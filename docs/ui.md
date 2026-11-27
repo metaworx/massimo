@@ -1429,7 +1429,9 @@ the newest read's line standing for the ones before it,
 a room whose thermostats disagree until they agree again,
 a thermostat off its week programme until it follows it again,
 a room's setpoint not confirmed until every thermostat shows its re-send;
-a device's communication error, link error and battery warning
+a device's batteries low, at the line of its level,
+until its level is ok again, by new batteries marked or the server's rules;
+a device's communication error and link error
 while the device has them, at the line that set them;
 a communication error's line names the radiogram that failed,
 "communication error: TimeInformation (0x03)", as the badge's tooltip does.
@@ -1443,7 +1445,8 @@ A device's battery level, the server's, has a line of its own at each change,
 in the badge's words with the level before in a short word:
 "Batteries low, replace now (before: weak)";
 the device's own flag, `battery_low`,
-is the **battery warning** of its state's line.
+is the **battery warning** of its state's line, at info like the line,
+and no problem of its own: it flickers under the valve motor's load.
 A device that reports while its communication error is set is reset by the server,
 once a day at most: the log's **communication error reset** line.
 Where the error is back within that day,
