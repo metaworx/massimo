@@ -106,6 +106,8 @@
   "api.noAnswer": "pas de réponse du serveur",
   "api.noAnswerWrite": "pas de réponse du serveur ; c'est peut-être fait quand même",
 
+  "err.alert_settled_otherwise": "la ligne {line} ({kind}) se règle d'elle-même dès que ce qu'elle signale est terminé, pas à la main",
+  "err.alert_unknown": "la ligne {line} n'est pas une alerte ouverte : elle est peut-être déjà réglée",
   "err.bad_header": "l'en-tête de l'intégration contient quelque chose qu'il ne peut pas contenir",
   "err.command_discarded": "rejeté par le Cube",
   "err.command_discarded_no_state": "rejeté par le Cube, qui n'a aucun état pour {devices} de la pièce {room} depuis son redémarrage : ouvrez et fermez la fenêtre, ou tournez la molette du thermostat, puis réessayez",
@@ -913,6 +915,7 @@
   "log.kind.log_rotated": "journal tourné",
   "log.kind.restore_started": "restauration",
   "log.kind.open_setup": "serveur ouvert",
+  "log.kind.settled": "réglé",
   "log.by": "{text}, par {name}",
   "log.sum.started": "démarré, version {version}",
   "log.sum.startedFrom": "démarré, version {version}, avant {before}",

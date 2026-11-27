@@ -104,6 +104,8 @@
   "api.noAnswer": "keine Antwort vom Server",
   "api.noAnswerWrite": "keine Antwort vom Server; es wurde vielleicht trotzdem ausgeführt",
 
+  "err.alert_settled_otherwise": "die Zeile {line} ({kind}) erledigt sich von selbst, sobald vorbei ist, was sie meldet, nicht von Hand",
+  "err.alert_unknown": "die Zeile {line} ist keine offene Warnung: vielleicht ist sie schon erledigt",
   "err.bad_header": "der Header der Integration enthält etwas, das er nicht darf",
   "err.command_discarded": "vom Cube verworfen",
   "err.command_discarded_no_state": "vom Cube verworfen, der für {devices} im Raum {room} seit seinem Neustart keinen Zustand hat: Fenster öffnen und schließen oder am Rad des Thermostats drehen, dann nochmals versuchen",
@@ -911,6 +913,7 @@
   "log.kind.log_rotated": "Log rotiert",
   "log.kind.restore_started": "Wiederherstellung",
   "log.kind.open_setup": "offener Server",
+  "log.kind.settled": "erledigt",
   "log.by": "{text}, durch {name}",
   "log.sum.started": "gestartet, Version {version}",
   "log.sum.startedFrom": "gestartet, Version {version}, vorher {before}",

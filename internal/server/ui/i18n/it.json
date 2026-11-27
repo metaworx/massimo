@@ -106,6 +106,8 @@
   "api.noAnswer": "nessuna risposta dal server",
   "api.noAnswerWrite": "nessuna risposta dal server; potrebbe essere stato fatto comunque",
 
+  "err.alert_settled_otherwise": "la riga {line} ({kind}) si risolve da sola quando ciò che segnala è finito, non a mano",
+  "err.alert_unknown": "la riga {line} non è un avviso aperto: forse è già risolto",
   "err.bad_header": "l'intestazione dell'integrazione contiene qualcosa che non può contenere",
   "err.command_discarded": "scartato dal Cube",
   "err.command_discarded_no_state": "scartato dal Cube, che non ha alcuno stato per {devices} della stanza {room} dal suo riavvio: apri e chiudi la finestra oppure gira la manopola del termostato, poi riprova",
@@ -913,6 +915,7 @@
   "log.kind.log_rotated": "registro ruotato",
   "log.kind.restore_started": "ripristino",
   "log.kind.open_setup": "server aperto",
+  "log.kind.settled": "risolto",
   "log.by": "{text}, da {name}",
   "log.sum.started": "avviato, versione {version}",
   "log.sum.startedFrom": "avviato, versione {version}, prima {before}",

@@ -250,7 +250,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers, and be notified; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
@@ -514,6 +514,13 @@ whose `error` names the link that refused:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `room_name_needed` | 409 | `room` | a listing into a room the Cube's list does not have, without `room_name`; `room` is also at the top level |
+
+**A settle of the log's alerts** (see "POST /api/v1/log/alerts/{id}/settle"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `alert_unknown` | 404 | `line` | the line is no open alert of the caller's: no line of that id, one settled already, or an audit's line for a caller without `audit` |
+| `alert_settled_otherwise` | 409 | `line`, `kind` | the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 
 ## Routes
 
@@ -4122,7 +4129,7 @@ the server's own events are kept by each Cube with an `id` of its own,
 and come once, with the first Cube's.
 A Cube's own log does not carry `cube_serial`.
 
-### GET /api/v1/log/alerts?after=
+### GET /api/v1/log/alerts?after=&seen=&lines=
 
 The log's warnings and errors that nothing has settled yet,
 of every Cube and the server's own (`read`), newest first,
@@ -4134,6 +4141,7 @@ and the worst of them, for the web UI's log button:
   "alerts": [
     {"id": 4720, "kind": "state", "level": "warn", "cube_serial": "KEQ0000100", "device": "0a0101", "serial": "MEQ0000101", "flag": "error",
      "failed_radiogram": {"code": 3, "name": "TimeInformation"}, "time": "…"},
+    {"id": 4717, "kind": "proxy_discarded", "level": "warn", "cube_serial": "KEQ0000100", "settle": true, "time": "…"},
     {"id": 4715, "kind": "restart", "level": "error", "time": "…"}
   ]
 }
@@ -4160,12 +4168,26 @@ of the same Cube, or of the server for the server's own:
 | `unconfirmed`, a room's setpoint or its re-send not confirmed, its re-send failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed` |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
 
-Any other, such as `proxy_discarded`, `proxy_delete_refused` and `open_setup`,
-is settled only by a person's mark.
+Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`,
+`structure` and `wall_reset`, is settled by a person's settle, for everyone:
+its alert carries `"settle": true`,
+and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
+that settles it.
+A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
+and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
 the preference `log.seen` (see "Preferences"),
 which the web UI writes and opening the log does not;
 a browser without a user keeps its marks itself and asks with `after`.
+`seen=true` lists the marked ones too,
+each alert with `"seen": true` or `false`,
+so that a client counts both the unseen and the open alerts;
+without it no alert has `seen`.
+`lines=true` gives each alert its `line`,
+its event exactly as `GET /api/v1/log` lists it,
+so that a client draws the open alerts of every Cube from one answer,
+however old their lines are.
+`level` is the worst of the alerts listed, the marked ones with `seen=true`.
 A device's battery is an alert by its level, not by the Cube's flag,
 which flickers under the valve motor's load:
 its `battery` event at warn once the level is `low` (the table above);
@@ -4193,6 +4215,38 @@ The audit's lines (`login_failed`, `locked_out`)
 are there for a holder of `audit` only.
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
+`400` for a bad `after`, `seen` or `lines`;
+`seen` and `lines` take `true` or `false`, `1` or `0`, or no value for `true`.
+
+### POST /api/v1/log/alerts/{id}/settle
+
+Settles the open alert of that line, for everyone (`read`),
+where nothing else would:
+its kind is one that no later event and no end settles
+(`"settle": true` in `GET /api/v1/log/alerts`).
+No body; it answers `{"ok": true}`.
+The server writes a `settled` line at `info`, source `system`,
+into the log the alert is in, the Cube's or the server's,
+naming who settled it in `by`,
+and in its `summary` the alert's `line` (its id) and `kind`:
+
+```json
+{"id": 4730, "kind": "settled", "source": "system", "level": "info", "cube_serial": "KEQ0000100",
+ "summary": {"line": 4717, "kind": "proxy_discarded"}, "by": {"name": "anna", "display_name": "Anna"}, "time": "…"}
+```
+
+That line settles the alert in every user's alerts,
+the marks of none changed.
+`404` (`alert_unknown`) for an id that is no open alert of the caller's:
+no line of that id, an alert settled already, or an audit's line
+for a caller without `audit`;
+`409` (`alert_settled_otherwise`) for an alert
+whose kind something else settles (the table above),
+a disconnect by the next connect, a device's flag by its clearing:
+it stays open until that happens;
+`400` for an id that is not a number.
+Sends nothing to a Cube; it is a command (see "Commands and Idempotency-Key"),
+audited as `log.settle` with the target `line:<id>`.
 
 ### GET /api/v1/cubes/{sn}/events
 
@@ -4316,7 +4370,10 @@ step failed),
 `restore_started` (`id`, `steps`, `radio_commands`),
 `open_setup` at `warn`, what was set up before the first regular user and still works
 (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any,
-and `via` `cli` where `massimo user add` made the user.
+and `via` `cli` where `massimo user add` made the user;
+`settled`, an alert settled by a person (POST /api/v1/log/alerts/{id}/settle):
+the `line` and its `kind`, with `by`, in the log of the alert's line,
+a Cube's or the server's.
 A Cube's own: `address_changed` (`from`, `to`, for a Cube that follows discovery)
 and `cube_gone` (with `cube`, a Cube found before that no longer answers).
 `change`, source `config`: every request that changed something, once it
@@ -4349,7 +4406,7 @@ the `outcome` (`done` at `info`, `not_confirmed` at `warn`),
 the free slots `before` the change and now (`free_slots`),
 the minutes since it (`minutes`), the slots still `held` or `no_reading`,
 and, at `warn`, the devices the change left `flagged` or with a `link_error`;
-it is settled only by a person's mark.
+it is settled only by a person (POST /api/v1/log/alerts/{id}/settle).
 `slots`, source `cube`, the Cube's memory slots held for an hour with nothing
 of the server's in flight (see `slots_low` under `GET /api/v1/cubes`):
 at `warn` with `state` `low` (fewer than 5 free), at `error` with `state`

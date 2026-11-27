@@ -104,6 +104,8 @@
   "api.noAnswer": "no answer from the server",
   "api.noAnswerWrite": "no answer from the server; it may have been done all the same",
 
+  "err.alert_settled_otherwise": "the line {line} ({kind}) settles by itself once what it says is over, not by hand",
+  "err.alert_unknown": "the line {line} is no open alert: it may be settled already",
   "err.bad_header": "the integration's header says something it may not",
   "err.command_discarded": "discarded by the Cube",
   "err.command_discarded_no_state": "discarded by the Cube, which holds no state for {devices} of the room {room} since its restart: open and close the window, or turn the thermostat's wheel, then retry",
@@ -911,6 +913,7 @@
   "log.kind.log_rotated": "log rotated",
   "log.kind.restore_started": "restore",
   "log.kind.open_setup": "open server",
+  "log.kind.settled": "settled",
   "log.by": "{text}, by {name}",
   "log.sum.started": "started, version {version}",
   "log.sum.startedFrom": "started, version {version}, before {before}",

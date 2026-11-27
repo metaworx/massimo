@@ -7,8 +7,9 @@ package server
 // preference log.seen, {"all": <id>, "lines": [<id>, …]}, which the web
 // UI writes: all marks every line up to that id seen ("Mark all as
 // seen"), lines the lines marked one by one ("Mark seen"). GET
-// /api/v1/log/alerts leaves out what the signed-in person marked.
-// Opening the log marks nothing. A browser without a user to keep them
+// /api/v1/log/alerts leaves out what the signed-in person marked, or
+// with seen=true says of each alert whether it is (AP OpenAlerts,
+// D2-B). Opening the log marks nothing. A browser without a user to keep them
 // for keeps its marks in its own storage and asks with after.
 
 import (

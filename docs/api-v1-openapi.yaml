@@ -3414,43 +3414,68 @@ paths:
         event has settled: a disconnect by the next connect, a command by
         the same command acknowledged, a failed backup by the next one;
         a hold and a lockout once they end; a kind without a counterpart
-        only by a mark. A device's communication error and link error are
+        or an end by a person's settle (POST
+        /api/v1/log/alerts/{id}/settle), for everyone, and such an alert
+        carries settle. A device's communication error and link error are
         alerts at warn while the device has them, at the state line that
         set them; its battery is one by its level, the battery event at
         low, settled by the next at ok, not by the Cube's flag. The audit's
-        lines for a holder of audit only.
-        A Cube without a row in the store adds nothing; without a store,
+        lines for a holder of audit only. The alerts the signed-in user
+        marked seen (the preference log.seen) are left out, unless seen
+        asks for them. A Cube without a row in the store adds nothing, and
+        a Cube removed takes its alerts with its row; without a store,
         none.
       parameters:
         - {name: after, in: query, description: "An event's id: only the alerts after it", schema: {type: integer, minimum: 0, example: 4711}}
+        - {name: seen, in: query, description: "true: the alerts the signed-in user marked seen too, each with seen; true or false, 1 or 0, or no value for true", schema: {type: boolean, default: false}}
+        - {name: lines, in: query, description: "true: each alert with its line as GET /api/v1/log lists it; true or false, 1 or 0, or no value for true", schema: {type: boolean, default: false}}
       responses:
         "200":
-          description: The alerts, newest first, and the worst level
+          description: The alerts, newest first, and the worst level of those listed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/LogAlerts"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/log/alerts/{id}/settle:
+    post:
+      summary: Settle an alert that nothing else settles, for everyone
+      x-capability: read
+      description: |
+        The open alert of that line among the signed-in user's alerts,
+        of a kind that no later event and no end settles (settle in GET
+        /api/v1/log/alerts), is settled for every user: the server writes
+        a settled line at info, source system, into the log the alert is
+        in, the Cube's or the server's, with who settled it in by and the
+        alert's line and kind in its summary. No body. Sends nothing to a
+        Cube; audited as log.settle, target line:<id>.
+      parameters:
+        - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      responses:
+        "200":
+          description: The settled line is written; the alert has left every user's alerts
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  level: {type: string, enum: ["", warn, error], description: "The worst of the alerts; empty for none"}
-                  alerts:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: {type: integer, description: The line's id in the log}
-                        kind: {type: string}
-                        level: {type: string, enum: [warn, error]}
-                        cube_serial: {type: string, description: "The Cube whose line it is; absent for the server's own"}
-                        device: {type: string, description: The device's radio address on its Cube}
-                        serial: {type: string}
-                        flag: {type: string, enum: [error, link_error], description: "The device's flag, for a state line"}
-                        failed_radiogram:
-                          description: "The error flag's: of the radiograms that failed while it stayed set, the most severe (Assignment and Remove, then Configuration, then Control, then the rest), of two as severe the oldest"
-                          allOf: [{$ref: "#/components/schemas/FailedRadiogram"}]
-                        time: {type: string, format: date-time}
+                  ok: {type: boolean}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: "No open alert of the user's has that id: no such line, one settled already, or an audit's line for a user without audit (code alert_unknown)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: "The alert's kind is settled by a later event or its end, a device's flag by its clearing, not by a person (code alert_settled_otherwise)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/cubes/{sn}/events:
     get:
@@ -5582,6 +5607,38 @@ components:
       properties:
         code: {type: integer, minimum: 0, maximum: 255, description: "The radiogram type's code, 3 for TimeInformation"}
         name: {type: string, description: "The original software's name of the type (its FrameType enum, docs/cube-protocol.md); absent for a code it lacks"}
+    LogAlerts:
+      type: object
+      description: GET /api/v1/log/alerts' answer
+      required: [level, alerts]
+      properties:
+        level: {type: string, enum: ["", warn, error], description: "The worst of the alerts listed, the marked ones with seen=true; empty for none"}
+        alerts:
+          type: array
+          description: Newest first
+          items: {$ref: "#/components/schemas/LogAlert"}
+    LogAlert:
+      type: object
+      description: A warning or an error of the log that nothing has settled yet, or a device's flag set now
+      required: [id, kind, level, time]
+      properties:
+        id: {type: integer, description: The line's id in the log}
+        kind: {type: string}
+        level: {type: string, enum: [warn, error]}
+        cube_serial: {type: string, description: "The Cube whose line it is; absent for the server's own"}
+        device: {type: string, description: The device's radio address on its Cube}
+        serial: {type: string}
+        flag: {type: string, enum: [error, link_error], description: "The device's flag, for a state line"}
+        failed_radiogram:
+          description: "The error flag's: of the radiograms that failed while it stayed set, the most severe (Assignment and Remove, then Configuration, then Control, then the rest), of two as severe the oldest"
+          allOf: [{$ref: "#/components/schemas/FailedRadiogram"}]
+        time: {type: string, format: date-time}
+        seen: {type: boolean, description: "With seen=true: whether the signed-in user marked it seen; absent without"}
+        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles; absent otherwise"}
+        line:
+          type: object
+          additionalProperties: true
+          description: "With lines=true: its line, the event as GET /api/v1/log lists it; absent without"
     State:
       type: object
       description: The device's last report; absent until it reported once

@@ -1434,8 +1434,8 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   (one that is not a default role, or a default one past its first version;
   never owner or integration) and the capabilities turned off;
   a request still waiting is not listed (AP AccessEnds, D15).
-  It is the log's `open_setup` line at warn, a log alert until a person marks it
-  seen, the form's toast and the command's second line
+  It is the log's `open_setup` line at warn, a log alert until a person settles
+  it, the form's toast and the command's second line
   (docs/api-v1.md, "Authentication").
   The setting `auth.keep_open` (false by default) keeps such a server open
   on purpose: the web UI does not ask for the first owner

@@ -1871,6 +1871,57 @@ export interface FailedRadiogram {
   name?: string;
 }
 
+/** GET /api/v1/log/alerts' answer */
+export interface LogAlerts {
+  /**
+   * The worst of the alerts listed, the marked ones with seen=true; empty for
+   * none
+   */
+  level: "" | "warn" | "error";
+  /** Newest first */
+  alerts: LogAlert[];
+}
+
+/**
+ * A warning or an error of the log that nothing has settled yet, or a device's
+ * flag set now
+ */
+export interface LogAlert {
+  /** The line's id in the log */
+  id: number;
+  kind: string;
+  level: "warn" | "error";
+  /** The Cube whose line it is; absent for the server's own */
+  cube_serial?: string;
+  /** The device's radio address on its Cube */
+  device?: string;
+  serial?: string;
+  /** The device's flag, for a state line */
+  flag?: "error" | "link_error";
+  /**
+   * The error flag's: of the radiograms that failed while it stayed set, the
+   * most severe (Assignment and Remove, then Configuration, then Control, then
+   * the rest), of two as severe the oldest
+   */
+  failed_radiogram?: FailedRadiogram;
+  /** @format date-time */
+  time: string;
+  /**
+   * With seen=true: whether the signed-in user marked it seen; absent without
+   */
+  seen?: boolean;
+  /**
+   * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
+   * kind that no later event and no end settles; absent otherwise
+   */
+  settle?: boolean;
+  /**
+   * With lines=true: its line, the event as GET /api/v1/log lists it; absent
+   * without
+   */
+  line?: Record<string, unknown>;
+}
+
 /** The device's last report; absent until it reported once */
 export interface State {
   mode?: Mode;

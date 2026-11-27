@@ -21,7 +21,7 @@ export const LOG_PAGE = 200;
 export const LOG_KINDS = ["connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
   "device_forgotten", "cube_found", "restore_step", "restore_done", "disagree", "drift",
   "cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
-  "update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup",
+  "update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
   "change", "command", "hold", "structure", "unconfirmed", "battery", "error_reset", "error_watch", "slots", "mismatch", "login", "login_failed", "locked_out", "audit_pruned",
   "proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning"];
 
@@ -48,7 +48,7 @@ export const LOG_POLL_PAGES = LOG_MAX_LINES / LOG_PAGE;
 /** LOG_SOURCES are the sources of an event, as the server names them, in the order of the source choice. */
 export const LOG_SOURCES = ["system", "config", "cube", "device", "queue", "server", "proxy"];
 
-/** LOG_KIND_SOURCE groups the kinds by the source they come from, for the kind choice; a kind of more than one (config) goes with the devices. */
+/** LOG_KIND_SOURCE groups the kinds by the source they come from, for the kind choice; a kind of more than one (config) goes with the devices, and one it does not name is the system's, as the server's own lines and settled are. */
 export const LOG_KIND_SOURCE: Record<string, string> = {
   state: "device", config: "device", paired: "device", device_forgotten: "device", battery: "device", error_reset: "device", error_watch: "device",
   unconfirmed: "device",

@@ -107,6 +107,8 @@
   "api.noAnswer": "brak odpowiedzi serwera",
   "api.noAnswerWrite": "brak odpowiedzi serwera; mogło to jednak zostać wykonane",
 
+  "err.alert_settled_otherwise": "wiersz {line} ({kind}) rozstrzyga się sam, gdy minie to, co zgłasza, nie ręcznie",
+  "err.alert_unknown": "wiersz {line} nie jest otwartym alertem: może został już rozstrzygnięty",
   "err.bad_header": "nagłówek integracji zawiera coś, czego nie może zawierać",
   "err.command_discarded": "odrzucone przez Cube",
   "err.command_discarded_no_state": "odrzucone przez Cube, który od ponownego uruchomienia nie ma stanu dla {devices} w pomieszczeniu {room}: otwórz i zamknij okno albo obróć pokrętło termostatu, a następnie spróbuj ponownie",
@@ -948,6 +950,7 @@
   "log.kind.log_rotated": "dziennik zrotowany",
   "log.kind.restore_started": "przywracanie",
   "log.kind.open_setup": "otwarty serwer",
+  "log.kind.settled": "rozstrzygnięto",
   "log.by": "{text}, przez {name}",
   "log.sum.started": "uruchomiono, wersja {version}",
   "log.sum.startedFrom": "uruchomiono, wersja {version}, wcześniej {before}",

@@ -105,6 +105,8 @@
   "api.noAnswer": "geen antwoord van de server",
   "api.noAnswerWrite": "geen antwoord van de server; het is misschien toch uitgevoerd",
 
+  "err.alert_settled_otherwise": "de regel {line} ({kind}) wordt vanzelf afgehandeld zodra voorbij is wat hij meldt, niet met de hand",
+  "err.alert_unknown": "de regel {line} is geen open waarschuwing: misschien is hij al afgehandeld",
   "err.bad_header": "de header van de integratie bevat iets wat niet mag",
   "err.command_discarded": "verworpen door de Cube",
   "err.command_discarded_no_state": "verworpen door de Cube, die sinds zijn herstart geen toestand heeft voor {devices} van de ruimte {room}: open en sluit het raam, of draai aan het instelwiel van de thermostaat, en probeer het dan opnieuw",
@@ -912,6 +914,7 @@
   "log.kind.log_rotated": "logboek geroteerd",
   "log.kind.restore_started": "herstel",
   "log.kind.open_setup": "open server",
+  "log.kind.settled": "afgehandeld",
   "log.by": "{text}, door {name}",
   "log.sum.started": "gestart, versie {version}",
   "log.sum.startedFrom": "gestart, versie {version}, eerder {before}",

@@ -115,3 +115,12 @@ var (
 	codeForbidden           = errorCode("forbidden", "the integration may not do this")
 	codeRoomNameNeeded      = errorCode("room_name_needed", "room %d is not in the Cube's room list; give room_name to list it there as a new room", "room")
 )
+
+// A settle of the log's alerts (logalerts.go, settleLogAlert): an id
+// that is no open alert of the signed-in person's, and an alert whose
+// kind something else settles, a later event, its end or a device's
+// flag clear again (AP OpenAlerts, D12-A).
+var (
+	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
+	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
+)
