@@ -1291,7 +1291,7 @@ or postponed because the radio stayed busy,
 or the next start refused the settings file, until its window closed,
 the backups, their prune and the log's, a restore started,
 and, at the server's first regular user, what was set up before it
-and still works, a warning until a person marks it seen ("First owner anna;
+and still works, a warning until a person settles it ("First owner anna;
 still in effect from before this user: 1 integration: Kitchen;
 roles added or changed: Viewer", "First user bob, Viewer, by the command line; …"
 where `massimo user add` made the user);
@@ -1333,7 +1333,8 @@ more to its thermostats", or why not ("not sent once more: once a day at most,
 and it was today"), then "sent once more, confirmed by every thermostat after
 25 s", which settles the warning, or a warning "sent once more, still not
 confirmed after 5 min: Window (mode auto, setpoint 20.0)".
-Any other write's warning is settled by a mark alone.
+Any other write's warning has no line that settles it, and no **Settle**:
+a mark takes its highlight, and it stays among the open alerts.
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
@@ -1347,7 +1348,8 @@ A device's state line that follows a command sent to it names that command too.
 The level choice "debug and above" also shows the debug lines, such as the
 greeting's hello, room and device list and configurations, each with its
 summary, which the log leaves out at "info and above", the default;
-"warnings" keeps the lost connections and the failures.
+"warnings and above" keeps the lost connections and the failures;
+"open alerts", the last, shows the open alerts alone (below).
 A line names its device by its room and name ("Kitchen › Window"),
 one without a name by its room and type ("Kitchen › Radiator thermostat");
 until the rooms are loaded, by the name a state line kept, else its type
@@ -1402,7 +1404,7 @@ and another Cube in the header starts the log over with every device.
 A sign-out, and another user's sign-in after an expired session,
 forget the log of whoever was in but its choices, which are its address:
 its lines, the search typed, the users of the who choice, the commands' details,
-every Cube's rooms and the problems not yet seen;
+every Cube's rooms and the open alerts;
 the who choice is also asked again where another user comes in without a sign-out,
 by a key pasted or as the first owner made on an open server;
 an answer still on its way lands nowhere,
@@ -1418,8 +1420,8 @@ waits for it to end, and where the server's log ends before the newest line,
 or past ten pages, the log loads again.
 
 A warning or an error of any Cube's log, or of the server's,
-stays a problem until a later line settles it
-or the person marks it seen (`docs/api-v1.md`, "GET /api/v1/log/alerts"):
+is an open alert until a later line settles it (`docs/api-v1.md`,
+"GET /api/v1/log/alerts"):
 a lost connection until the next one,
 a failed command until the same one is acknowledged,
 a failed backup until the next, a hold until it ends,
@@ -1435,12 +1437,49 @@ a device's communication error and link error
 while the device has them, at the line that set them;
 a communication error's line names the radiogram that failed,
 "communication error: TimeInformation (0x03)", as the badge's tooltip does.
-Its line is highlighted, a bar and its mark in amber or red,
-with **Mark seen**; **Mark all as seen** beside **Clear** marks every one.
+One that no later line settles,
+a command of a client of the LAN proxy discarded, a delete refused,
+a structure change not confirmed, a wall thermostat reset,
+or what was set up before the server's first regular user,
+has **Settle** on its line, for anyone who may read the log:
+the server writes a **settled** line,
+"the alert of line 4717 (proxy command discarded), by Anna",
+and that settles it for everyone;
+a lost connection, a device's flags
+and every kind a later line settles have none,
+and a refusal is said on the message line.
+After a **Settle** the focus goes to the next line's Settle below it,
+else to the one above, and after the last to the search.
+An open alert not yet seen is highlighted, a bar and its mark in amber or red,
+with **Mark seen**; a seen one is drawn plain and stays open.
+**Mark shown as seen** beside **Clear** marks the unseen alerts among the lines shown,
+one by one, and no other.
+While no unseen alert is shown and the log does not show every open alert,
+the button reads **Show all alerts**: it chooses "open alerts" and all Cubes,
+and clears the kind, the source or device, who and the filter.
 Opening the log marks nothing.
 The marks follow a signed-in user with `preferences` (the preference `log.seen`);
 anyone else's stay in the browser.
+☰ and its Log entry count the open alerts:
+"2/5" while 2 of the 5 are unseen, "5" once all are seen,
+nothing once none is open,
+in the worst open alert's colour, amber or red, seen or not,
+so that the sign stays until every alert is settled;
+a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
 The page asks at every poll.
+The level choice's "open alerts" shows the open alerts' lines alone,
+however old, newest first,
+through the Cubes, the kind, the source or device, who and the filter,
+the unseen highlighted with **Mark seen**, the seen plain;
+the range choice and Older are hidden, and no line comes in live:
+the list follows the alerts, at every poll and after a mark or a settle.
+Under **this Cube** it shows this Cube's alone;
+while the other Cubes or the server have open alerts that the other choices show,
+the Cubes choice is amber and its all Cubes says how many, "all Cubes (3 more)",
+and where this Cube has none to show,
+the lines give way to "Check all Cubes for more alerts" with **Show all Cubes**.
+With one Cube, and so no Cubes choice, the server's are shown with the Cube's.
+**Clear** goes back to "info and above".
 A device's battery level, the server's, has a line of its own at each change,
 in the badge's words with the level before in a short word:
 "Batteries low, replace now (before: weak)";
@@ -1502,7 +1541,7 @@ each left out at its default:
 `queue`, `server` and `proxy`,
 `device=` a device's serial number
 (a link's radio address takes the serial once the devices are loaded),
-`level=` `debug` or `warn`, and `user=` a login name,
+`level=` `debug`, `warn` or `open`, and `user=` a login name,
 so that a reload, a bookmark or a link opens the log with them,
 and the log's button opens it with the choices it had.
 A choice changes the address in place, so back still leaves the log.
@@ -3523,7 +3562,10 @@ the oldest out, worked out again only at a change of the choices or a load)
 and the scroll of the lines' box: the first line in view, among those that stay,
 put back where it stood as lines come in on top, the scroll kept at a full draw;
 `choices.ts` the choices' options and the device chosen put right against the devices;
-`alerts.ts` the unseen problems, `logAlerts`, and ☰'s sign;
+`alerts.ts` the open alerts, `logAlerts`, each with whether it is seen,
+☰'s sign and the marks, and the settle;
+under "open alerts" `store.ts` draws the alerts' lines (`openLines`)
+in place of the log's;
 `blocks.ts` the lines in blocks of about 200, cut over the lines' own order
 (not over what the filter shows) and kept by the lines' keys,
 so that a new line draws its block alone, not every line,
@@ -3548,8 +3590,10 @@ a ☰ entry's disk after its name (`Menu.tsx`, the forms of each page in `chrome
 System settings' `users roles providers integrations`; Cube settings' `cube`;
 Personal settings' `profile scheme`);
 ☰'s mark at its corner, the worse of the log's, which the log's part
-(`ui/src/log/alerts.ts`) hands it as `MassimoParts.chrome.log(count, tone)`,
-and the forms' of every entry (`unsavedTone`), with ☰'s name and tooltip.
+(`ui/src/log/alerts.ts`) hands it as `MassimoParts.chrome.log(unseen, open, tone)`,
+and the forms' of every entry (`unsavedTone`), with ☰'s name and tooltip;
+the log's count, "2/5" or "5" (`LogCount`),
+at ☰'s top corner and at its Log entry's end.
 ☰ and the header's page buttons are the chrome's too (AP UiParts Block 14,
 `ui/src/chrome/Menu.tsx`), drawn into the header's `nav#nav`:
 ↑, Rooms and ☰, its first row Massimo's mark (the shared `Brand`) and the server's

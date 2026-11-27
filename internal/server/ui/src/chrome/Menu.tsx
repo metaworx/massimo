@@ -20,7 +20,10 @@
  * version, which copies itself, a rule under it. ☰ carries the worse of
  * the log's mark and the unsaved settings' (AP UnsavedMarks, Block 5), an
  * entry the disk where a page it leads to holds a form unsaved or failed
- * (shared/forms.ts), and its name and tooltip say both. The entry of the
+ * (shared/forms.ts), and its name and tooltip say both. ☰ and its Log
+ * entry count the log's open alerts, "2/5" while 2 of 5 are unseen, "5"
+ * once all are seen, nothing once none is open, said "2 unseen of 5 open
+ * alerts" (AP OpenAlerts, D9-A). The entry of the
  * page shown is current, and ☰ filled while one of its pages is shown;
  * a choice closes ☰ (dropdown of components.js). Drawn once into the
  * header's nav, the details kept, so that ☰ stays open through data.
@@ -52,6 +55,22 @@ function ItemMark({ keys }: { keys: string[] }) {
   return <Sign kind="disk" state={tone} cls="menu-unsaved" label={t("problem.unsaved")} />;
 }
 
+/** LogCount is the log's open alerts as ☰ and its Log entry show them, "2/5" while some are unseen, "5" once all are seen, in their tone; nothing once none is open. Its words are the name of what shows it (logWords). */
+function LogCount({ unseen, open, tone }: { unseen: number; open: number; tone: "" | "warn" | "bad" }) {
+  if (!open) return null;
+  return (
+    <span class={"menu-count" + (tone ? " tone-" + tone : "")} aria-hidden="true">
+      {unseen ? unseen + "/" + open : String(open)}
+    </span>
+  );
+}
+
+/** logWords says the log's open alerts for a screen reader: "Log: 2 unseen of 5 open alerts", "Log: 5 open alerts", "" for none. */
+function logWords(unseen: number, open: number): string {
+  if (!open) return "";
+  return unseen ? tn("nav.logUnseen", open, { unseen }) : tn("nav.logOpen", open);
+}
+
 /** Menu is ☰ with its entries; view is the page shown. */
 function Menu({ view }: { view: string }) {
   useLang();
@@ -60,7 +79,8 @@ function Menu({ view }: { view: string }) {
   const keys = MENU_PAGES.flatMap((p) => p.forms);
   const forms = unsavedTone(keys);
   const tone = worse(log.tone, forms);
-  const extra = [log.count ? t("nav.logAlerts", { count: log.count }) : "", forms ? t("problem.unsaved") : ""].filter(Boolean);
+  const words = logWords(log.unseen, log.open);
+  const extra = [words, forms ? t("problem.unsaved") : ""].filter(Boolean);
   const label = [t("nav.more"), ...extra].join(", ");
   const title = [t("nav.moreTitle"), ...extra].join(" · ");
   const servers = !!appConnect();
@@ -70,16 +90,19 @@ function Menu({ view }: { view: string }) {
   const entry = (p: (typeof MENU_PAGES)[number]) => (
     <MenuItem key={p.view} id={p.id} cls={p.needs || undefined} current={view === p.view ? "page" : undefined}
       icon={p.view === "log" ? <Sign kind="log" state={log.tone} blink="log-sign" /> : <Icon symbol={p.icon} cls="ni" />}
-      label={t(p.key)} aria={p.view === "log" && log.count ? t("nav.logAlerts", { count: log.count }) : undefined}
+      label={t(p.key)} aria={p.view === "log" && words ? words : undefined}
       title={p.view === "me" && who.name ? t("nav.userNamed", { name: who.name }) : undefined}
-      after={p.forms.length ? <ItemMark keys={p.forms} /> : undefined} onClick={() => showView(p.view)} />
+      after={p.view === "log" ? <LogCount {...log} /> : p.forms.length ? <ItemMark keys={p.forms} /> : undefined} onClick={() => showView(p.view)} />
   );
   return (
     <Dropdown id="nav-menu" cls="nav-menu" summaryCls={view in MENU_VIEWS ? "nav-btn active" : "nav-btn"} summaryRef={mainMenuButton} label={label} title={title}
       summary={
         <>
           <Icon symbol="icon-menu" cls="ni" />
-          <span class="menu-mark">{tone && <Mark state={tone} blink="log-sign-menu" />}</span>
+          <span class="menu-mark">
+            {tone && <Mark state={tone} blink="log-sign-menu" />}
+            <LogCount {...log} />
+          </span>
         </>
       }>
       <VersionRow id="version-short" copy />

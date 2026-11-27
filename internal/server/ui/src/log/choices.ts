@@ -5,8 +5,10 @@
  * @file internal/server/ui/src/log/choices.ts
  *
  * The log's choices (AP UiParts, Block 11; log.js fillLogSelects): the
- * Cubes, shown with more than one Cube (or All Cubes chosen); every kind
- * the server sends, grouped by source; the level; who, for those who may
+ * Cubes, shown with more than one Cube (or All Cubes chosen), under Open
+ * alerts and this Cube amber with the alerts it leaves out in its All
+ * Cubes option (AP OpenAlerts, D4-A); every kind the server sends,
+ * grouped by source; the level, Open alerts last; who, for those who may
  * list the users; how far back; and a source or a device, the Cube's
  * devices by name and S/N, under All Cubes every Cube's, a group each.
  * settleChoices puts a device chosen right against the devices there are
@@ -16,7 +18,7 @@
 
 import type { Device } from "../api";
 import type { SelectOption } from "../shared/field";
-import { LOG_KIND_SOURCE, LOG_KINDS, LOG_LEVELS, LOG_RANGES, LOG_SOURCES } from "./kinds";
+import { LOG_KIND_SOURCE, LOG_KINDS, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES, LOG_SOURCES } from "./kinds";
 import { logState } from "./state";
 import { logDeviceKey, logDevicesOf, logKind, logRoomsOf } from "./text";
 
@@ -59,11 +61,17 @@ export function settleChoices(): boolean {
   return changed;
 }
 
-/** cubeOptions are the Cubes choice's: this Cube, all Cubes. */
+/** cubesMore is how many open alerts this Cube leaves out under Open alerts, which All Cubes would add (logState.openMore); 0 otherwise. */
+export function cubesMore(): number {
+  return logState.level === LOG_OPEN && !logState.cubes ? logState.openMore : 0;
+}
+
+/** cubeOptions are the Cubes choice's: this Cube, all Cubes, "all Cubes (2 more)" while this Cube leaves open alerts out (cubesMore). */
 export function cubeOptions(): SelectOption[] {
+  const more = cubesMore();
   return [
     ["", t("log.thisCube")],
-    ["all", t("log.allCubes")],
+    ["all", more ? t("log.allCubesMore", { n: more }) : t("log.allCubes")],
   ];
 }
 
@@ -78,9 +86,9 @@ export function kindOptions(): SelectOption[] {
   return ([["", t("log.allKinds")]] as SelectOption[]).concat(groups);
 }
 
-/** levelOptions are the levels and above, but error alone. */
+/** levelOptions are the levels and above, but error alone, then Open alerts (D3-A). */
 export function levelOptions(): SelectOption[] {
-  return LOG_LEVELS.filter((l) => l !== "error").map((l): SelectOption => [l, t("log.level." + l)]);
+  return LOG_LEVEL_CHOICES.map((l): SelectOption => [l, t("log.level." + l)]);
 }
 
 /** userOptions are everyone and the users listed, and the user chosen where the list has it not (an address's). */

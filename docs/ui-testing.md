@@ -1,4 +1,4 @@
-# Testing the web UI (v1.35.0)
+# Testing the web UI (v1.36.0)
 
 An evaluation of a Cypress suite for the web UI, against the alternatives:
 what the Playwright smoke test covers today and what it cannot do well,
@@ -975,6 +975,23 @@ the server's and the test's, in order,
   and only for `state` events.
   A probe that the log never shows is sent until the page hands one on to the log,
   in place of a fixed wait of 1.6 s.
+- **The log's open alerts answered** (`AlertsStub(page, alerts)` of `helpers.py`,
+  AP OpenAlerts, Block 3):
+  `GET /api/v1/log/alerts` and `POST …/{id}/settle` answered from the test's alerts
+  as the server answers them, in place of the server's own:
+  each alert a dict of the answer's fields,
+  with `seen`, `settle` and `line` (its event as `GET /api/v1/log` lists it)
+  as the test gives them;
+  without `seen=true` the seen ones are left out and none says `seen`,
+  without `lines=true` none has its line;
+  a settle takes an alert with `settle` out of the list,
+  and refuses one without (409) and an id not listed (404), each with its code.
+  The test changes the list as it goes, and the page shows it at its next read
+  (`MassimoParts.log.loadAlerts()`, the poll);
+  `asked` keeps the reads' addresses, `settled` the ids settled,
+  and `off()` ends it.
+  A server set has no alert of a kind a person settles to give,
+  and its own alerts change with the run (`test_log_alerts.py`).
 - **One safe route** (`safe_route(page, pattern, handler)`):
   on Playwright's error in a handler the request is aborted:
   where the page closed with it on its way or it was answered already,

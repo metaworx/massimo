@@ -14,7 +14,8 @@ section 9): Reads answers the page's own reads with the server's data
 and what a test put in, a device's or a room's in the rooms' read among
 it (Reads.device, Reads.room), kept through the server's own events of
 them; Stream watches the page's event stream from a mark; isolate_log
-keeps a log of the test's own lines; wait_log_live waits until the log
+keeps a log of the test's own lines; AlertsStub answers the log's open
+alerts and their settle from the test's list; wait_log_live waits until the log
 takes the stream's state events; safe_route is the one route handler
 that lets go a request the page no longer waits for; undo is a cleanup
 that says what it could not undo; held_poll holds the page's poll while
@@ -1675,3 +1676,84 @@ LOG_CMD_DETAIL = {"id": "00000000-0000-0000-0000-000000000077", "action": "setpo
 def stub_log_command(page):
     """The test's command's detail, GET /api/v1/commands/77; the route as routed."""
     return safe_route(page, f"**/api/v1/commands/{LOG_CMD}", lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps(LOG_CMD_DETAIL)))
+
+
+# --- the log's open alerts (test_log_alerts.py) ---------------------------
+
+# GET /api/v1/log/alerts with its query, and POST …/{id}/settle: a glob's
+# * stops at a slash, so the settle's path needs a pattern of its own.
+LOG_ALERTS = re.compile(r"/api/v1/log/alerts(?:\?|/|$)")
+
+
+def _query_flag(q, name):
+    """A flag of the alerts' query as the server reads it: true, 1 or no
+    value for true; absent or false, 0 for false."""
+    v = q.get(name)
+    return v is not None and v[0] in ("", "true", "1")
+
+
+class AlertsStub:
+    """GET /api/v1/log/alerts and POST /api/v1/log/alerts/{id}/settle
+    answered from the test's alerts as the server answers them (AP
+    OpenAlerts, Block 2): alerts is a list, newest first, of the answer's
+    entries, each with seen (whether the token's user marked it, False
+    where it is not given), settle (a kind only a person settles) and
+    line (its event as GET /api/v1/log lists it) as the test gives them.
+    A GET without seen=true leaves out the alerts seen and says seen of
+    none; without lines=true no alert has its line; level is the worst
+    of those listed. A settle of an alert with settle takes it out of
+    alerts and answers {"ok": true}; one without settle answers 409, an
+    id not listed 404, each with its code, as the server refuses them.
+    The test changes alerts as it goes, and the page shows it at its
+    next read (MassimoParts.log.loadAlerts(), the poll). asked keeps the
+    GETs' URLs, settled the ids settled; off() takes the route away."""
+
+    def __init__(self, page, alerts):
+        self.page, self.alerts = page, alerts
+        self.asked = []
+        self.settled = []
+        self.routed = safe_route(page, LOG_ALERTS, self.answer)
+
+    def answer(self, route):
+        req = route.request
+        url = urlparse(req.url)
+        m = re.search(r"/api/v1/log/alerts/(\d+)/settle$", url.path)
+        if m and req.method == "POST":
+            self._settle(route, int(m.group(1)))
+            return
+        if req.method != "GET" or not url.path.endswith("/api/v1/log/alerts"):
+            route.fallback()
+            return
+        self.asked.append(req.url)
+        q = parse_qs(url.query, keep_blank_values=True)
+        with_seen, with_lines = _query_flag(q, "seen"), _query_flag(q, "lines")
+        out = []
+        for a in self.alerts:
+            seen = bool(a.get("seen"))
+            if seen and not with_seen:
+                continue
+            entry = {k: v for k, v in a.items() if k not in ("seen", "line")}
+            if with_seen:
+                entry["seen"] = seen
+            if with_lines and "line" in a:
+                entry["line"] = a["line"]
+            out.append(entry)
+        level = "error" if any(a["level"] == "error" for a in out) else ("warn" if out else "")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": level, "alerts": out}))
+
+    def _settle(self, route, id):
+        a = next((x for x in self.alerts if x["id"] == id), None)
+        if a is None:
+            status, body = 404, {"error": f"line {id}: no open alert", "code": "alert_unknown", "params": {"line": id}}
+        elif not a.get("settle"):
+            status, body = 409, {"error": f"line {id} ({a['kind']}) settles by itself", "code": "alert_settled_otherwise",
+                                 "params": {"line": id, "kind": a["kind"]}}
+        else:
+            self.alerts.remove(a)
+            self.settled.append(id)
+            status, body = 200, {"ok": True}
+        route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+    def off(self):
+        if not self.page.is_closed():
+            self.page.unroute(LOG_ALERTS, self.routed)

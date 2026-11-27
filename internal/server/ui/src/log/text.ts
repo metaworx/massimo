@@ -283,7 +283,7 @@ function logConfigText(changes: Loose): string {
  * logSummaryText is what a line says of itself where it names no
  * differences: a connection's devices, rooms, firmware, budget and how
  * long the Cube was lost; a hello's budget; a list's rooms and devices; a
- * configuration's main values.
+ * configuration's main values; an alert settled, by its line and kind.
  */
 function logSummaryText(kind: string, s: Loose, serial: string): string {
   const num = (v: unknown) => (v === undefined || v === null ? "–" : String(v));
@@ -343,6 +343,9 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       return t("log.sum.restoreStarted", { steps: num(s.steps) });
     case "open_setup":
       return logOpenSetupText(s);
+    case "settled":
+      // an alert settled by a person (AP OpenAlerts, D10-B): the line and its kind; who, as every line by someone says it
+      return t("log.sum.settled", { line: num(s.line), kind: s.kind ? logKind(s.kind) : "–" });
     case "address_changed":
       return t("log.sum.addressChanged", { from: s.from || "–", to: s.to || "–" });
     case "change":

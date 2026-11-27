@@ -238,6 +238,8 @@ or the log and System settings from ☰ on a narrow screen,
 My profile and My settings from the 👤 menu.
 It also holds what the fixtures `reads` and `stream` are made of,
 and `isolate_log` (the log holds the test's own lines alone),
+`AlertsStub` (the log's open alerts and their settle answered
+from the test's list, as the server answers them),
 `wait_log_live` (the log takes the stream's state events: in place of a
 fixed wait of 1.6 s), `safe_route` (the one route handler that lets go
 a request the page no longer waits for, and reports to the guard any

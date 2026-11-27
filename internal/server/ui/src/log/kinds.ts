@@ -6,8 +6,9 @@
  *
  * The log's fixed lists and sizes (AP UiParts, Block 11, from log.js):
  * the kinds of event the server sends, which TestLogKinds compares with
- * the server's, the sources, the levels, the ranges of how far back, and
- * how many lines a page asks for and the view holds.
+ * the server's, the sources, the levels and the level choice's values,
+ * the ranges of how far back, and how many lines a page asks for and the
+ * view holds.
  */
 
 /** LOG_MAX_LINES is how many lines live events may grow the log to before the oldest go, beyond the pages Older fetched. */
@@ -64,3 +65,9 @@ export const LOG_KIND_SOURCE: Record<string, string> = {
 
 /** LOG_LEVELS are the levels of an event, lowest first, as the server names them. */
 export const LOG_LEVELS = ["debug", "info", "warn", "error"];
+
+/** LOG_OPEN is the level choice's Open alerts: the log's open alerts, of every level they have (AP OpenAlerts, D3-A). */
+export const LOG_OPEN = "open";
+
+/** LOG_LEVEL_CHOICES are the level choice's values, in its order: each level and above, but error alone, then Open alerts, last. */
+export const LOG_LEVEL_CHOICES = ["debug", "info", "warn", LOG_OPEN];
