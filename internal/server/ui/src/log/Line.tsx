@@ -12,9 +12,9 @@
  * S/N; a removed device is named by the text alone. Under All Cubes a
  * Cube's line names its Cube first, "Upstairs › Kitchen › Window", and
  * the Cube's own lines by it alone. An open alert not marked seen is
- * highlighted, with its mark and Mark seen; an open alert that only a
- * person settles, seen or not, has Settle beside it (AP OpenAlerts,
- * D10-B); a command's line has its button, which opens the command's
+ * highlighted, with its mark and Mark seen; an open alert that a person
+ * settles, seen or not, has Settle beside it (AP OpenAlerts, D10-B,
+ * D15-A); a command's line has its button, which opens the command's
  * detail under it. A line is drawn once and updated in place: its alert
  * (levelOf, settleOf) and its detail are read by the line itself, so that
  * a change of either draws that line alone.

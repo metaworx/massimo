@@ -1436,8 +1436,6 @@ or why not ("not sent once more: once a day at most, and it was today"),
 then "sent once more, confirmed by every thermostat after 25 s",
 which settles the warning, or a warning "sent once more,
 still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
-Any other write's warning has no line that settles it, and no **Settle**:
-a mark takes its highlight, and it stays among the open alerts.
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
@@ -1545,12 +1543,14 @@ One that no later line settles,
 a command of a client of the LAN proxy discarded, a delete refused,
 a structure change not confirmed,
 or what was set up before the server's first regular user,
-has **Settle** on its line, for anyone who may read the log:
+has **Settle** on its line, for anyone who may read the log,
+and so have a failed command and a write not confirmed,
+whose later line may never come:
 the server writes a **settled** line,
 "the alert of line 4717 (proxy command discarded), by Anna",
 and that settles it for everyone;
 a lost connection,
-a device's flags and every kind a later line settles have none,
+a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.

@@ -2074,7 +2074,8 @@ export interface LogAlert {
   seen?: boolean;
   /**
    * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
-   * kind that no later event and no end settles; absent otherwise
+   * kind that no later event and no end settles, or a command or an unconfirmed
+   * write, beside its counterpart; absent otherwise
    */
   settle?: boolean;
   /**

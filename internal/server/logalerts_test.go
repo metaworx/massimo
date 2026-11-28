@@ -640,8 +640,10 @@ func TestLogAlertsSeenAndLines(t *testing.T) {
 // open_setup by another leave the alerts of both, each by a settled
 // line at info in the alert's log, the Cube's or the server's, with the
 // line, the kind and the person; a second settle finds it settled. A
-// disconnect, which the next connect settles, is 409; an unknown id 404,
-// and so is an audit line for a person without audit.
+// failed command and an unconfirmed write, which their counterpart
+// settles too, carry settle and are settled so as well (Block 4,
+// D15-A). A disconnect, which the next connect settles, is 409; an
+// unknown id 404, and so is an audit line for a person without audit.
 func TestLogAlertSettle(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored())
@@ -653,11 +655,22 @@ func TestLogAlertSettle(t *testing.T) {
 	insertLine(t, st, 0, event{Kind: "open_setup", Source: "system", Level: "warn", Summary: map[string]any{"user": "anna", "role": "owner"}})
 	insertLine(t, st, row.ID, event{Kind: "disconnected"})
 	insertLine(t, st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", Summary: map[string]any{"user": "nobody", "remote": "192.0.2.10"}, audit: true})
+	insertLine(t, st, row.ID, event{Kind: "command", Source: "queue", Level: "warn", Device: "0a0101", Error: "no answer",
+		Summary: map[string]any{"state": "failed", "step": 1, "key": "temp:0a0101"}})
+	insertLine(t, st, row.ID, event{Kind: "unconfirmed", Source: "device", Level: "warn", Device: "0a0101",
+		Summary: map[string]any{"write": "lock", "target": "device:0a0101", "source": "api", "outcome": "not_confirmed", "minutes": 5, "confirmed": 0}})
 	open, _ := alertsOf(t, ts, anna, "")
 	ids := byKind(t, open)
 	discarded, setup, lost, failed := ids["proxy_discarded"], ids["open_setup"], ids["disconnected"], ids["login_failed"]
-	if discarded == 0 || setup == 0 || lost == 0 || failed == 0 {
+	command, unconfirmed := ids["command"], ids["unconfirmed"]
+	if discarded == 0 || setup == 0 || lost == 0 || failed == 0 || command == 0 || unconfirmed == 0 {
 		t.Fatalf("the alerts: %v", ids)
+	}
+	for _, a := range open {
+		want := a.Kind != "disconnected" && a.Kind != "login_failed"
+		if settle := a.Settle != nil && *a.Settle; settle != want {
+			t.Errorf("%s: settle %v, want %v", a.Kind, a.Settle, want)
+		}
 	}
 	settle := func(token string, id string) (int, string) {
 		t.Helper()
@@ -683,22 +696,37 @@ func TestLogAlertSettle(t *testing.T) {
 	if code, body := settleID(ben, setup); code != 200 {
 		t.Fatalf("ben settles the open setup: %d %s", code, body)
 	}
+	if code, body := settleID(anna, command); code != 200 {
+		t.Fatalf("anna settles the failed command: %d %s", code, body)
+	}
+	if code, body := settleID(ben, unconfirmed); code != 200 {
+		t.Fatalf("ben settles the unconfirmed write: %d %s", code, body)
+	}
 	for _, who := range []string{anna, ben} {
 		got, _ := alertsOf(t, ts, who, "?seen=true")
-		if gotIDs := alertIDs(got); slices.Contains(gotIDs, discarded) || slices.Contains(gotIDs, setup) || !slices.Contains(gotIDs, lost) {
-			t.Errorf("the alerts after the settles: %v, want neither %d nor %d, and %d", gotIDs, discarded, setup, lost)
+		gotIDs := alertIDs(got)
+		for _, id := range []int64{discarded, setup, command, unconfirmed} {
+			if slices.Contains(gotIDs, id) {
+				t.Errorf("the alerts after the settles: %v, want no %d", gotIDs, id)
+			}
+		}
+		if !slices.Contains(gotIDs, lost) {
+			t.Errorf("the alerts after the settles: %v, want the disconnect %d", gotIDs, lost)
 		}
 	}
 
 	var settled []event
-	if code := getJSON(t, ts, anna, "/api/v1/log?kind=settled", &settled); code != 200 || len(settled) != 2 {
+	if code := getJSON(t, ts, anna, "/api/v1/log?kind=settled", &settled); code != 200 || len(settled) != 4 {
 		t.Fatalf("the settled lines: %d %+v", code, settled)
 	}
 	for i, want := range []struct {
 		line       int64
 		kind, cube string
 		by         string
-	}{{discarded, "proxy_discarded", "KEQ0000100", "anna"}, {setup, "open_setup", "", "ben"}} {
+	}{
+		{discarded, "proxy_discarded", "KEQ0000100", "anna"}, {setup, "open_setup", "", "ben"},
+		{command, "command", "KEQ0000100", "anna"}, {unconfirmed, "unconfirmed", "KEQ0000100", "ben"},
+	} {
 		l := settled[i]
 		if l.Level != "info" || l.Source != "system" || l.CubeSerial != want.cube || summaryText(&l, "line") != strconv.FormatInt(want.line, 10) || summaryText(&l, "kind") != want.kind ||
 			l.By == nil || l.By.Name != want.by {
@@ -730,7 +758,10 @@ func TestLogAlertSettle(t *testing.T) {
 // settles is settled by a later settled of the same Cube (or the
 // server's) whose line is its id, also one past what float64 prints
 // whole; not by one naming another id, one before it or another
-// Cube's; and a kind something else settles not at all.
+// Cube's; and a kind something else settles alone not at all. A failed
+// command, which a person settles too (Block 4, D15-A), is settled by a
+// settled line naming it or by its counterpart, the same key
+// acknowledged, whichever comes; not by one naming another id.
 func TestSettledSettles(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -741,6 +772,19 @@ func TestSettledSettles(t *testing.T) {
 		return event{ID: id, Kind: "settled", Level: "info", CubeSerial: cube, Summary: map[string]any{"line": line, "kind": "proxy_discarded"},
 			Time: now.Add(time.Duration(id%1000-100) * time.Second)}
 	}
+	command := func(id int64, state, key string) event {
+		e := ev(id, "command", "KEQ0000100")
+		e.Device, e.Summary = "0a0101", map[string]any{"state": state, "key": key}
+		if state == "acknowledged" {
+			e.Level = "info"
+		}
+		return e
+	}
+	settledCommand := func(id int64, line any) event {
+		e := settled(id, "KEQ0000100", line)
+		e.Summary["kind"] = "command"
+		return e
+	}
 	lines := []event{
 		ev(1, "proxy_discarded", "KEQ0000100"),
 		ev(3, "proxy_discarded", "KEQ0000100"),
@@ -748,6 +792,9 @@ func TestSettledSettles(t *testing.T) {
 		ev(8, "proxy_delete_refused", "KEQ0000100"),
 		ev(10, "disconnected", "KEQ0000100"),
 		ev(12, "proxy_discarded", "KEQ0000100"),
+		command(20, "failed", "mode:0a0101"),
+		command(22, "failed", "temp:0a0101"),
+		command(24, "failed", "lock:0a0101"),
 		ev(2000001, "structure", "KEQ0000100"),
 	}
 	settling := []event{
@@ -758,12 +805,17 @@ func TestSettledSettles(t *testing.T) {
 		settled(11, "KEQ0000100", float64(10)),    // a disconnect is the next connect's
 		settled(13, "KEQ0000200", float64(12)),    // another Cube's
 		settled(2000002, "KEQ0000100", 2000001.0), // as the store gives it back
+
+		// the failed commands
+		settledCommand(21, float64(20)),            // a person settles 20
+		command(23, "acknowledged", "temp:0a0101"), // its counterpart settles 22
+		settledCommand(25, float64(99)),            // another id: 24 stays open
 	}
 	var got []int64
 	for _, a := range unsettled(lines, settling, now) {
 		got = append(got, a.ID)
 	}
-	if want := []int64{3, 8, 10, 12}; !slices.Equal(got, want) {
+	if want := []int64{3, 8, 10, 12, 24}; !slices.Equal(got, want) {
 		t.Fatalf("unsettled %v, want %v", got, want)
 	}
 }

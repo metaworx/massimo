@@ -4823,7 +4823,7 @@ of the same Cube, or of the server for the server's own:
 | Kind | Settled by |
 |------|------------|
 | `disconnected`, also one the link held | the next `connected` |
-| `command` retried, failed or dropped | the same command key acknowledged for the same device |
+| `command` retried, failed or dropped | the same command key acknowledged for the same device, or a person's settle |
 | `hold` | its end: the duty cycle's reset, or the wait for free slots |
 | `backup`, `restore_done`, `update_result`, `log_rotated` failed | the next one of its kind below warn |
 | `settings_read` with a value the next start would refuse, a file that does not parse or is there but cannot be read, or a note on the file | the next `settings_read`, also one at `warn`, whose line holds all that its read found, so that the newest is the alert; or `server_started` (a start's own notes follow it, as a `settings_read` of their own) |
@@ -4835,7 +4835,7 @@ of the same Cube, or of the server for the server's own:
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
-| `unconfirmed`, a room's setpoint or its re-send not confirmed, its re-send failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed` |
+| `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning: a room put right within 10 minutes, or a line without a `room`, by nothing, and no person settles it either: a mark hides it |
 
@@ -4844,6 +4844,11 @@ and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
 that settles it.
+So are a `command` and an `unconfirmed`, beside their counterpart,
+whichever comes first,
+since a command may never be sent again,
+a write other than a room's setpoint is not sent again,
+and a re-send may never come.
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
@@ -4892,9 +4897,10 @@ without a store, there are none.
 ### POST /api/v1/log/alerts/{id}/settle
 
 Settles the open alert of that line, for everyone (`read`),
-where nothing else would:
-its kind is one that no later event and no end settles
-(`"settle": true` in `GET /api/v1/log/alerts`).
+where nothing else would or its counterpart may never come:
+its kind is one that no later event and no end settles,
+or a `command` or an `unconfirmed` (the table above;
+`"settle": true` in `GET /api/v1/log/alerts`).
 No body; it answers `{"ok": true}`.
 The server writes a `settled` line at `info`, source `system`,
 into the log the alert is in, the Cube's or the server's,
@@ -4912,7 +4918,7 @@ the marks of none changed.
 no line of that id, an alert settled already, or an audit's line
 for a caller without `audit`;
 `409` (`alert_settled_otherwise`) for an alert
-whose kind something else settles (the table above),
+whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
 it stays open until that happens;
 `400` for an id that is not a number.
@@ -5109,7 +5115,8 @@ with what `not_confirmed` has.
 A device's write has the device in `device`,
 and so has each device's of a configuration; a room's setpoint none.
 A room setpoint's warning, its re-send's included, is settled by a later
-`resend_confirmed` of the same room; any other only by a person's mark.
+`resend_confirmed` of the same room,
+and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/settle).
 The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`).

@@ -1,3 +1,3 @@
-- API: an alert that nothing else settles is settled by a person, for
-  everyone (`POST /api/v1/log/alerts/{id}/settle`); the alerts list the
-  seen ones and their lines on request.
+- API: a person's `POST /api/v1/log/alerts/{id}/settle` settles, for
+  everyone, a failed command, an unconfirmed write and an alert nothing
+  else settles; the alerts list the seen ones and their lines on request.

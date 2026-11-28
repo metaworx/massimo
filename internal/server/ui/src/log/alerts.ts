@@ -257,7 +257,7 @@ export function markLogSeen(ids: number[]): void {
 }
 
 /**
- * settleLogAlert settles an open alert that only a person settles, for
+ * settleLogAlert settles an open alert that a person settles, for
  * everyone (POST /api/v1/log/alerts/{id}/settle), then asks for the
  * alerts again; a refusal is said on the message line, in the page's
  * language, and the alerts are asked for all the same.
