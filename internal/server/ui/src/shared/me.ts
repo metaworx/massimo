@@ -100,9 +100,9 @@ export function canManageUsersOf(m: Me | null = me.value): boolean {
 /**
  * systemOf reports whether who is in sees System settings or Maintenance:
  * a capability of one of their cards, Maintenance's among them: settings
- * for the Maintenance card's settings, and the server's backups
- * (backup.server, backup.retry) and the Cubes' (backup) (hasSystem of
- * login.js).
+ * for the Maintenance card's and the Limits card's settings (AP
+ * ServerLimits, D6-A), and the server's backups (backup.server,
+ * backup.retry) and the Cubes' (backup) (hasSystem of login.js).
  */
 export function systemOf(m: Me | null = me.value): boolean {
   return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server", "backup.retry"]

@@ -65,7 +65,9 @@ The repetition is outlined in red while it is not empty and differs from the fir
 **The two passwords differ.** on a line under it, its description,
 both gone as the two match (D98-A), the line's place kept,
 so that nothing under it moves as it comes and goes;
-the submit says it as before.
+a submit where they differ says it there alone, the form's own line nothing,
+and puts the focus in the repetition (D118-A);
+a repetition left empty, which has no such line, the form's line says.
 Once the card has closed on a sign-in or a new owner and the page's first reads after it,
 of who is in and of the user's settings, have settled,
 its password fields and the API key's are emptied (AP LooseEnds, D13, D41-A):
@@ -316,7 +318,8 @@ never at a refusal, Skip for now, Back or Escape;
 what Create the owner finds wrong is said alone,
 the focus on the field to change: the name, Password where the rule refuses it,
 which its line under Password says (above),
-or Again where the two passwords differ;
+or Again where the two passwords differ,
+which the line under Again says alone (D118-A);
 a missing password the browser refuses itself, its focus on Password;
 under the form, **Skip for now**, which shows the page as it is for this load,
 and the next load asks again, and **Keep it open…**,
@@ -691,7 +694,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   each for the roles that may open it and with the icon of its page: **Log**;
   **Cube settings**, the chosen Cube's, for a role with `cubes` or with `pair`,
   **System settings**, for a role with one of its capabilities, **Maintenance**,
-  for those and a role with `backup`, `update`, `restart` or `reboot`,
+  for those and a role with `backup`, `settings`, `update`,
+  `restart` or `reboot`,
   and **System info**, for every role with `read`; **Personal settings**,
   its tooltip naming whose they are, by display name and login;
   a rule, then in the app **App settings** and **This server's settings**,
@@ -855,7 +859,9 @@ Every room has a tile:
   a window contact reporting it:
   blue for its first 5 minutes, then amber with a triangle,
   red with a cross after 10
-  (the server's settings `window_warn_after` and `window_alert_after`);
+  (the server's settings `window_warn_after` and `window_alert_after`,
+  Maintenance → **Limits**, see Maintenance),
+  and at a change of them, from this page or another, the sign follows at once;
   an hourglass, amber, a device that has not shown a write by its deadline
   (`docs/api-v1.md`, "Writes confirmed by the devices"):
   five minutes after a setpoint, a key lock or a display mode,
@@ -1693,7 +1699,9 @@ the line keeps it once the toast has gone:
   and one eye for it and its repetition,
   which is outlined in red while it differs (above, at the sign-in);
   a Save the rule refuses says so there, puts the focus in it,
-  and sends nothing.
+  and sends nothing;
+  a Save where the two differ says so under the repetition alone,
+  the focus in it (D118-A).
   **Reset** empties the fields;
   a new password typed is marked as the display name is,
   but kept nowhere but in its field, and gone at a sign-out;
@@ -2624,7 +2632,8 @@ settings forms and have none of it.
 ## Maintenance
 
 ☰ → **Maintenance** keeps the server itself going,
-in four cards as wide as the page, **Software update**, **Maintenance**,
+in five cards as wide as the page,
+**Software update**, **Maintenance**, **Limits**,
 **Server backups** and **Cube backups**, the two backup cards together,
 under the page's row with **Sections** at its right end, as System settings has.
 It is for every role that has System settings,
@@ -2892,12 +2901,15 @@ The server's sign, when it says an update is out, opens it at Software update.
 
   | Event | When the server sends it | What Maintenance reads |
   |---|---|---|
-  | `change` of `announce` or an interval | the setting set, from any browser | the settings (`GET /api/v1/settings`) |
+  | `change` of `announce`, an interval or a window limit | the setting set, from any browser | the settings (`GET /api/v1/settings`), Limits' with them; for a window limit the rooms too, whatever page is shown |
   | `settings_read` | the settings file read again: changed on disk, SIGHUP, Reload now; and at the start, after `server_started`, where the start found notes on the file | at `info` nothing: the event names what waits for the next start, its time is when the file was read, and the next start refuses nothing, so the card takes a refusal away; at `warn` the restart's row (`GET /api/v1/restart`): the read found the next start refuses something, or a note on the file, and the row names what the next start refuses, never a note |
   | `reboot` | a reboot asked for, begun or failed | the reboot's state (`GET /api/v1/reboot`) |
   | `reboot_cancelled` | a reboot taken back, or the owner's switch turned off | the same |
   | `resync` | the stream opened again with no replay: after the server's restart | the settings, the restart's row and the reboot's |
 
+  A `change` of a window limit reads the rooms on every page, not only here:
+  the server sends a `change` to every stream, which needs `read` alone,
+  so the rooms are read again for every role, `settings` held or not.
   `restart` reads nothing: the server is going away,
   and its start says what it is like when it is back.
   A restart or a reboot this page follows reads at its own pace,
@@ -2907,6 +2919,49 @@ The server's sign, when it says an update is out, opens it at Software update.
   An event's read of the settings or of the reboot waits
   while this page's own request of them is under way and is made once when it has ended,
   and its answer shows nothing where one was made meanwhile.
+- **Limits** (with `settings`, AP ServerLimits), after Maintenance:
+  how long a thing may last before the page warns of it,
+  with its help in the card's head.
+  **Window open: warning after** and **Window open: alert after**
+  choose the settings `window_warn_after` and `window_alert_after` (`docs/api-v1.md`,
+  "GET and PUT /api/v1/settings"):
+  how long a window may stay open before its sign on its room's tile,
+  in the room's list and in the Cube's problems turns amber with a triangle,
+  and then red with a cross.
+  Each is a list saved as it is chosen, as the Cube intervals are,
+  staying on with the choice in it while its request runs:
+  first **Default** with the server's value,
+  "Default (5 min)" and "Default (10 min)",
+  which is sent as none, so that the store keeps no copy of it;
+  then the steps 1, 2, 3, 5, 10, 15, 20, 30 and 45 minutes,
+  1, 2, 4, 8, 12 and 24 hours,
+  and a value set through the API that is none of them, listed as itself.
+  The line under each says what it does, and names the steps it cannot take.
+  The server refuses an alert under the warning, equal allowed,
+  and the steps it would refuse are listed but off,
+  by the other's value in effect as the page last read it:
+  in the warning's list each step above the alert in effect,
+  in the alert's each step under the warning in effect,
+  Default too where its value would be refused.
+  The line under the row says the change was saved, and it applies at once,
+  or why it was not, the server's refusal in the page's language
+  (`setting_alert_under_warning`, `docs/api-v1.md`, "Error codes");
+  a change that failed reads the settings again,
+  so that the steps that are off follow what the server holds.
+  A read that fails says so on each row,
+  but on one whose line says already that its own change failed,
+  as it does under **Announce on the LAN**;
+  the next read that succeeds takes that back from every row it was said on,
+  Announce on the LAN's too, and leaves a change's own line.
+  At a change of either, made on this page or another,
+  the page reads its rooms again, whatever page is shown:
+  the server gives each open window its times by them (`docs/api-v1.md`,
+  a device's `window`), and an open window's sign follows at once.
+  The server sends the `change` to every stream,
+  so the rooms are read again for every role, `settings` held or not.
+  The card is read with Maintenance's settings, in one read,
+  each time Maintenance is shown and at the events that read them (above),
+  and is drawn in place, the focus where it was.
 - **Server backups** (with `backup.retry`, which `backup.server` includes;
   `docs/api-v1.md`, "Server backups"):
   the server's own store and the files beside it, encrypted for the keys set,
@@ -3252,7 +3307,7 @@ in the order `uiPartials` in `internal/server/ui.go` lists them,
 and serves the result at `/`: the header, My settings' notes,
 System settings' section cards (in two markers,
 before and in the cards that flow in two columns), Maintenance's cards,
-the server's own first, then Server backups and Cube backups,
+the server's own and Limits first, then Server backups and Cube backups,
 System info's card, the Cube page, the devices without a room and the toast.
 A frame that would be one element, the place a part draws into,
 is in `index.html` itself.
@@ -3310,7 +3365,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | the Cubes' backups: Cube backups, and Cube settings' Backup and restore | `backups/` | `#backups-cubes`, `#cube-backup-body` | `backups.cubeChanged`, `backups.restoreEvent`, `backups.resynced` (app.js) |
 | the log | `log/` | `#logview` | `log.mount`, `log.event`, `log.render`, `log.load`, `log.poll`, `log.prune`, `log.cubesPolled`, `log.cubeChanged`, `log.selects`, `log.choicesChanged`, `log.loadAlerts`, `log.sign`, `log.kinds` (app.js); `log.focusHead` (the sign-in's first owner's toast); `log.state`, `log.alerts`, `log.matches`, `log.ofChoices`, `log.rangeStart`, `log.upperFirst` (the UI tests) |
 | Software update | `software/` | `#sys-software-body` | `software.load` (header.js) |
-| Maintenance | `maintenance/` | `#sys-maint-body` | — |
+| Maintenance and Limits | `maintenance/` | `#sys-maint-body`, `#sys-limits-body` | — |
 | Server backups | `serverbackups/` | `#sys-server-backups-body` | — |
 | System info | `sysinfo/` | `#sys-info-body` | — |
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
@@ -3503,6 +3558,9 @@ a restore's to `MassimoParts.backups`, `cube_found` to `addFound`,
 `notification` to `notifyToast`,
 and every other kind the log knows (`MassimoParts.log.kinds`) to the log and to
 `MassimoParts.serverEvent`.
+A `change` of a window limit has the maintenance region call `loadRooms` on every page,
+so that the tiles' window signs follow at once (AP ServerLimits, D5-A):
+the server sends a `change` to every stream, whatever the role holds.
 An event's read of a thing waits for the page's own request for it to end,
 and reads once (`burstReader` of `shared/burst.ts`).
 
@@ -3761,7 +3819,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Adder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Users, Roles, Sign-in providers) | `id` (the button's), `formId` (the form's place), `label`, `shown`, `set(shown)`, the form as children |
 | `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
 | `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, inside its box, labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows it as text while the field holds it, not after an edit, a change by the form, a submit or a new start, and whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `also` (the form's other field: `set` filled with the suggestion, `get` what it holds), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
-| `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch, then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain` and `inputRef` (the first's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too); `password`, `again`, `context` |
+| `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too); `password`, `again`, `context` |
 | `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
 | `suggestPassword`, `words`, `chars`, `wordList` | `suggest.ts` | a suggested password (AP PasswordRules, D14-A to D19-A): five words of EFF's long list joined by "-" or twenty characters of the 56 letters and digits without `0 O o 1 l I`, picked by `crypto.getRandomValues` without bias (a word's 32-bit number at or above floor(2^32 / 7776) × 7776, a character's byte at or above 224, drawn again), drawn again where the rule given refuses it, at most 20 times, null after; the list `/ui/words-en.txt` fetched once at the first suggestion of words, a fetch running shared, taken only as 7,776 lines of the list's form (`a-z`, `-` inside, none twice), one that fails a `ListError`, tried again at the next; which kind a press asks for is its field's (`PasswordField`), nothing kept in the browser; `MassimoParts.suggestPassword`, so that the UI test draws a thousand | `kind`, `refused(password)`; `list`; —; — |
 | `toServers` | `app.ts` | back to the app's servers where the page is in the app (`appConnect` of `login.js`): ☰'s Select server, the sign-in's ☰ and Cancels, the first owner's Cancel | |

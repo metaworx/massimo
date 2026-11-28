@@ -515,6 +515,28 @@ def fill_owner(page, name="owner", password="own-secret-1", again="own-secret-1"
     page.locator("#setup-again").fill(again)
 
 
+# What a submit of a new password typed twice left: the repetition's line,
+# the form's own line (msg) and the field in focus.
+SAID_ONCE = """([again, msg]) => {
+  const line = document.getElementById(again + '-problem');
+  return {line: line ? line.textContent : null, msg: document.querySelector(msg).textContent,
+          focus: document.activeElement ? document.activeElement.id : null};
+}"""
+
+
+def mismatch_said_once(page, again, msg, what, focus=None):
+    """A submit where the two new passwords differ, the repetition typed,
+    has said it once: on the line under the repetition, again, the form's
+    own line, msg, saying nothing, the focus in the repetition, or in
+    focus where the browser refused a field first (AP MobileApp, D118-A).
+    Fails on the page before: the form's line said it too, and My profile
+    left the focus on Save."""
+    frames(page)
+    s = page.evaluate(SAID_ONCE, [again, msg])
+    want = {"line": page.evaluate("t('setup.mismatch')"), "msg": "", "focus": focus or again}
+    assert s == want, f"{what}: the mismatch said once, under the repetition: {s}"
+
+
 def test_skip_and_cancel_are_off_while_create_turns(new_context, case, watch, guard):
     """While Create the owner turns, Skip for now and the app's Cancel are
     off; a card closed meanwhile all the same (the dialog's close stands
@@ -579,36 +601,37 @@ def test_a_late_creation_leaves_a_later_sign_in_open(new_context, case, watch, g
 
 
 def test_the_passwords_are_checked_before_anything_is_sent(new_context, case, watch, guard):
-    """The two passwords read at the submit: where they differ, the form
-    says so, the mismatch first even with the first one empty, and
-    nothing is sent. A forward guard: the page before checked them so in
-    its tile."""
+    """The two passwords read at the submit: where they differ, the line
+    under Again says so, the form's own line nothing (AP MobileApp,
+    D118-A), also with the first one empty, which the browser refuses
+    first, the fields being required; nothing is sent. A forward guard:
+    the page before checked them so in its tile."""
     page = start_page(new_context, guard, watch, OPEN)
     owner_card(page)
-    for password, again in (("own-secret-1", "other"), ("", "own-secret-1")):
+    for password, again, focus in (("own-secret-1", "other", None), ("", "own-secret-1", "setup-password")):
         fill_owner(page, password=password, again=again)
         page.locator("#setup-form button[type=submit]").click()
-        assert wait_until(page, "document.getElementById('setup-msg').textContent === t('setup.mismatch')", 3), \
-            f"the passwords differ: {password!r}, {again!r}"
+        mismatch_said_once(page, "setup-again", "#setup-msg", f"the passwords differ: {password!r}, {again!r}", focus)
     assert not sent(page, "POST", "/register") and not sent(page, "POST", "/api/v1/users"), "nothing sent"
 
 
 def test_the_form_says_only_what_is_wrong_now(new_context, case, watch, guard):
     """Each Create the owner says what is wrong at that submit alone and
     puts the focus on the field to change, in its handler: a mismatch says
-    so with the focus on Again; Again fixed and a bad name, the name's rule
-    alone, the mismatch's line gone, the focus on the name. No password at
-    all the browser refuses itself (the fields are required), Password
-    invalid and in focus. Nothing is sent. Fails on the page before: the
-    mismatch's line stayed beside the name's rule, and the focus stayed on
-    Create the owner (the walk-through of AP LooseEnds, finding 3)."""
+    so once, under Again, with the focus on Again (AP MobileApp, D118-A);
+    Again fixed and a bad name, the name's rule alone, the mismatch's line
+    gone, the focus on the name. No password at all the browser refuses
+    itself (the fields are required), Password invalid and in focus.
+    Nothing is sent. Fails on the page before: the mismatch's line stayed
+    beside the name's rule, and the focus stayed on Create the owner (the
+    walk-through of AP LooseEnds, finding 3); and the form's line said the
+    mismatch beside Again's (D118-A)."""
     page = start_page(new_context, guard, watch, OPEN)
     owner_card(page)
     submit = page.locator("#setup-form button[type=submit]")
     fill_owner(page, password="own-secret-1", again="other")
     submit.click()
-    assert wait_until(page, "document.getElementById('setup-msg').textContent === t('setup.mismatch')", 3), "the passwords differ"
-    assert page.evaluate("document.activeElement.id") == "setup-again", "the focus on Again"
+    mismatch_said_once(page, "setup-again", "#setup-msg", "the passwords differ")
     fill_owner(page, name="bad name", password="own-secret-1", again="own-secret-1")
     submit.click()
     assert wait_until(page, "!document.getElementById('setup-name-msg').classList.contains('hidden')", 3), "the name's rule"
@@ -645,7 +668,7 @@ def test_the_owner_card_empties_its_passwords_after_the_owner(new_context, case,
     page.route("**/api/v1/me/preferences", prefs)
     fill_owner(page, password="own-secret-1", again="other")
     page.locator("#setup-form button[type=submit]").click()
-    assert wait_until(page, "document.getElementById('setup-msg').textContent === t('setup.mismatch')", 3), "the passwords differ"
+    mismatch_said_once(page, "setup-again", "#setup-msg", "the passwords differ")
     page.locator("#setup-keep-open").click()
     page.locator("#keep-open-back").click()
     frames(page)

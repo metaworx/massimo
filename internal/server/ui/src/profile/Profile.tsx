@@ -88,7 +88,10 @@ function NameForm({ u }: { u: User }) {
  * new one is held to the rule, which its line says while it is typed; a
  * Save it refuses sends nothing, says so in that line alone and puts the
  * focus in it (AP PasswordRules, Block 2); the dice beside it suggests
- * one and fills both fields (Block 4).
+ * one and fills both fields (Block 4). A Save where the two differ says
+ * so under the repetition alone and puts the focus in it (AP MobileApp,
+ * D118-A); a repetition left empty, which no line under it says, the
+ * form's line says.
  */
 function PasswordForm({ who }: { who: User }) {
   useLang();
@@ -99,6 +102,7 @@ function PasswordForm({ who }: { who: User }) {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const newRef = useRef<HTMLInputElement>(null);
+  const againRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
   // the new password's two fields alone: a current one a password manager fills in is no change
   const changed = password !== "" || again !== "";
@@ -120,6 +124,11 @@ function PasswordForm({ who }: { who: User }) {
         said.password = null;
         setRefused((r) => r + 1);
         newRef.current?.focus();
+      } else if (problem.again) {
+        // the two differing: said by the repetition's line alone, the focus in it, the form's line cleared too (AP
+        // MobileApp, D118-A)
+        said.password = null;
+        againRef.current?.focus();
       } else passwordMsg(problem.text, false);
       return;
     }
@@ -132,7 +141,7 @@ function PasswordForm({ who }: { who: User }) {
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
           cls={"me-current-field" + hid(!hasPw)} reset={profile.passwordOpen} value={current} set={typed(setCurrent)} />
         <NewPassword ids={["me-new", "me-again"]} names={["password", "again"]} label={t("users.password")} reset={profile.passwordOpen}
-          value={password} set={typed(setPassword)} again={again} setAgain={typed(setAgain)} inputRef={newRef} context={() => [who.name, who.display_name || ""]}
+          value={password} set={typed(setPassword)} again={again} setAgain={typed(setAgain)} inputRef={newRef} againRef={againRef} context={() => [who.name, who.display_name || ""]}
           refused={refused} suggest />
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} after={help.button} />
         <ResultLine id="me-password-msg" cls="small cubes-msg" role="status" res={said.password} />

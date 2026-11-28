@@ -48,8 +48,8 @@ function canManageUsers() {
 // hasSystem reports whether the signed-in user sees System settings or
 // Maintenance: one of the capabilities of their cards, Cubes, users,
 // roles, the Cubes' backups, and the software's update, the server's
-// restart, the computer's reboot, the Maintenance card's settings and the
-// server's backups.
+// restart, the computer's reboot, the Maintenance card's and the Limits
+// card's settings (AP ServerLimits, D6-A) and the server's backups.
 function hasSystem() {
   return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server",
     "backup.retry"].some(hasCap) || canManageUsers();
@@ -57,7 +57,7 @@ function hasSystem() {
 
 // hasSettingsPage reports whether the signed-in user may open System
 // settings: one of its cards' capabilities, without those only
-// Maintenance's cards use (backup, update, restart, reboot).
+// Maintenance's cards use (backup, update, restart, reboot, settings).
 function hasSettingsPage() {
   return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some(hasCap) || canManageUsers();
 }

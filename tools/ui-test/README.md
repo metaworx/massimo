@@ -730,6 +730,7 @@ hence `failed_checks_forgotten`.
   with the login not kept in the app;
   a card closed while it turns starts the page once,
   and the late end leaves a later sign-in open; the passwords' mismatch first,
+  said once, under Again (AP MobileApp, D118-A),
   the name checked 2 s after the last keystroke under the paused clock;
   a 401 or a 409 turns the card to the sign-in, nothing carried over,
   no write said not sent after the sign-in;

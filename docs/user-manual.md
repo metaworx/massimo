@@ -259,3 +259,4 @@ that does it on the server's box, `massimo user add`, on a line of its own:
 touch it, or its copy icon, to copy it.
 A new password is typed twice; one eye shows and hides both,
 and the second field turns red, with a line under it, while the two differ.
+Submitted so, the form says it there only and puts you in the second field.
