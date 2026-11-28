@@ -11,7 +11,7 @@ package server
 // its version, which the night installs as it would unanswered; Skip
 // holds its version back from the night, and the question with it, until
 // a newer release is out; Install now starts the update at once, as POST
-// /api/v1/update does, and keeps nothing. A person may still install a
+// /api/v1/update does, its backup of the server first, and keeps nothing. A person may still install a
 // skipped version with Update.
 
 import (
@@ -94,23 +94,22 @@ func (s *Server) putUpdateAnswer(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx := r.Context()
 	v, _ := s.updateRelease(ctx, false)
-	if !v.Available || req.Version != v.Latest {
-		offered := v.Latest
-		if !v.Available {
-			offered = "none"
-		}
-		return fail(http.StatusConflict, "%q is not the version offered (%s)", req.Version, offered)
+	switch {
+	case !v.Available:
+		return refuse(http.StatusConflict, codeUpdateNoneOffered, req.Version)
+	case req.Version != v.Latest:
+		return refuse(http.StatusConflict, codeUpdateNotOffered, req.Version, v.Latest)
 	}
 	if req.Answer == answerNow {
-		v, err := s.beginUpdate(ctx, userIDOf(r), false)
+		v, err := s.beginUpdate(ctx, userIDOf(r), false, false)
 		if err != nil {
 			return err
 		}
-		writeJSON(w, http.StatusAccepted, map[string]any{"ok": true, "requested": v.Latest, "channel": v.Channel})
+		writeJSON(w, http.StatusAccepted, acceptedUpdate(v))
 		return nil
 	}
 	if !s.nightAt(ctx, time.Now()).on {
-		return fail(http.StatusConflict, "automatic updates are off (the setting %s): there is no night to install it in or to skip", store.UpdateAutoKey)
+		return refuse(http.StatusConflict, codeUpdateAutoOff, store.UpdateAutoKey)
 	}
 	a := updateAnswer{Version: req.Version, Answer: req.Answer, At: time.Now().UTC()}
 	if id := userIDOf(r); id != 0 {

@@ -36,6 +36,7 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/push"
 	"go.metaworx.ch/massimo/internal/server"
+	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -86,7 +87,8 @@ type Config struct {
 	Token string
 	// PollInterval, RefreshInterval and DiscoverInterval win over the
 	// store's settings for this run where they are set, 0 included
-	// (never, or only on request); nil takes the store's setting, else
+	// (never, or only on request: a PollInterval of 0 or less polls
+	// never); nil takes the store's setting, else
 	// server.DefaultPollInterval and the others.
 	PollInterval, RefreshInterval, DiscoverInterval *time.Duration
 	// StaleAfter wins over the store's stale_after and stale_after_wall
@@ -312,6 +314,9 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src certs.Source, 
 			*d.v = v
 		}
 	}
+	if cfg.PollInterval != nil && *cfg.PollInterval <= 0 {
+		poll = -1 // never, where the server takes 0 for its default
+	}
 
 	// The duty cycle's hold (AP LegacyLogs, D143-A) has no flag.
 	var queue engine.Options
@@ -339,7 +344,9 @@ func open(ctx context.Context, cfg Config, root *slog.Logger, src certs.Source, 
 	srv := server.New(server.Options{Cubes: su.cubes, Token: cfg.Token, PollInterval: poll, CubeHold: cfg.CubeHold, RefreshInterval: refresh, DiscoverInterval: discover, DiscoveryTargets: cfg.DiscoveryTargets, DiscoveryAddr: cfg.DiscoveryListen, DiscoveryWait: cfg.discoveryWait, Logger: root, Version: cfg.Version, Proxy: su.listeners, ShowHidden: cfg.ShowHidden,
 		Store: st, Queue: queue, FileCubes: su.fileCubes, SettingsFile: cfg.SettingsFile, SettingsNotes: cfg.SettingsNotes, StaleAfter: staleAfter, StaleAfterWall: staleAfterWall, SettingsFixedBy: fixedBy, ProxyFixed: len(cfg.Proxies) > 0, Update: cfg.Update, TLS: src, HSTSDays: cfg.HSTSDays, TrustedProxies: cfg.TrustedProxies,
 		Restart: cfg.Restart, Reboot: cfg.Reboot, Install: cfg.Install, Deliverers: cfg.Deliverers, FindIntegrations: find, BrowseServers: browseServers,
-		Announce: server.AnnounceState{On: cfg.Announce.On && st != nil, FixedBy: cfg.Announce.FixedBy, Loopback: LoopbackListen(cfg.Listen)}})
+		BackupTLSFiles:  func() []serverbackup.TLSFile { return BackupTLSFiles(cfg.TLS, cfg.DataDir) },
+		RestoreTLSPlace: func() serverbackup.TLSPlace { return RestoreTLSPlace(cfg.TLS, cfg.DataDir) },
+		Announce:        server.AnnounceState{On: cfg.Announce.On && st != nil, FixedBy: cfg.Announce.FixedBy, Loopback: LoopbackListen(cfg.Listen)}})
 	// An error of the box's state, such as a port taken, names its
 	// setting as the start's checks name theirs (cmd/massimo).
 	ln, err := net.Listen("tcp", cfg.Listen)
@@ -395,6 +402,7 @@ func (i *Instance) Run(ctx context.Context) error {
 		attrs = append(attrs, "store", "none (-addr)")
 	}
 	i.log.Info("api listening", attrs...)
+	defer i.publishAPI()()
 	if i.cfg.Announce.On {
 		defer i.announce(ctx)()
 	}

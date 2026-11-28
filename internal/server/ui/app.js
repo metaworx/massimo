@@ -217,7 +217,8 @@ function forgetUserSettings() {
 
 // setSetting changes a setting: on this device only where it is kept for
 // this device, else the user's value, which goes to the server as well
-// (login.js schedulePreferences).
+// (login.js schedulePreferences), and goes back where its push meets a
+// 401 (login.js noteHeld, takeBack).
 function setSetting(key, v) {
   state.settings[key] = v;
   const d = deviceOverrides();
@@ -226,6 +227,7 @@ function setSetting(key, v) {
     storeDeviceOverrides(d);
     return;
   }
+  noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
   storeUserSetting(key, v);
   schedulePreferences("ui");
 }
@@ -276,10 +278,20 @@ const API_WAIT_MS = 20000;
 // which a request may first wait for while another holds it, so twice
 // that (update_api.go); the look for integrations on the LAN 30 s; the end
 // of a sign-in through a provider up to 10 s for each of its calls there
-// (oidc.go). The stream's ticket asks no Cube.
+// (oidc.go); a job of the server's backups, which has no limit of its own
+// and waits for the one that runs, a backup made, copied, checked or
+// retried, a copy deleted or a target added and read, a quarter of an
+// hour, and a target's test, a minute there (serverbackups.go); a new
+// box's start from a backup, a target's list read, a backup fetched,
+// planned or restored, as long (newbox.go). The stream's ticket asks no
+// Cube.
 function waitOf(method, path) {
   const route = path.split("?")[0];
   if (route === "api/v1/cubes/discover") return 90000;
+  if (method === "POST" && /^api\/v1\/server-backup-targets\/[^/]+\/test$/.test(route)) return 75000;
+  if (method !== "GET" && /^api\/v1\/server-backups(\/|$)/.test(route) && !/\/pin$/.test(route)) return 900000;
+  if (method === "POST" && /^api\/v1\/setup\/backup(\/|$)/.test(route)) return 900000;
+  if (method === "POST" && route === "api/v1/server-backup-targets") return 900000;
   if (method !== "GET" && /^api\/v1\/cubes\/[^/]+\/events\/ticket$/.test(route)) return API_WAIT_MS;
   if (method !== "GET" && /^api\/v1\/cubes\/[^/]+\/(.+\/)?repair\//.test(route)) return 630000;
   if (method !== "GET" && (route === "api/v1/cubes" || /^api\/v1\/cubes\/[^/]+\/./.test(route))) return 330000;
@@ -386,10 +398,13 @@ function refusalText(obj, serial, fallback) {
 }
 
 // refusalParams are a refusal's params as its text shows them: room, a
-// room's id, by the room's name, device, a radio address or a serial, by
-// the device's (deviceName), and each of devices so, where serial is the
-// selected Cube's and its rooms are loaded; every other value, and these
-// of another Cube, as given, a list joined by commas.
+// room's id, by the room's name, and so a parameter whose name ends in
+// _room, device, a radio address or a serial, by the device's
+// (deviceName), and each of devices so, where serial is the selected
+// Cube's and its rooms are loaded; a refusal that stopped this one (an
+// object with its error, code and params, as reason) by its own text
+// (refusalText); every other value, and these of another Cube, as given,
+// a list joined by commas.
 function refusalParams(params, serial) {
   const out = {};
   const own = !!serial && !!state.serial && state.roomsOf === state.serial && String(serial).toLowerCase() === String(state.serial).toLowerCase();
@@ -400,13 +415,15 @@ function refusalParams(params, serial) {
     return d ? deviceName(d) : String(v);
   };
   for (const [k, v] of Object.entries(params && typeof params === "object" ? params : {})) {
-    if (k === "room" && own) {
+    if ((k === "room" || k.endsWith("_room")) && own) {
       const r = state.rooms.find((x) => x.id === Number(v));
       out[k] = r ? r.name : String(v);
     } else if (k === "device" && own) {
       out[k] = device(v);
     } else if (Array.isArray(v)) {
       out[k] = v.map((x) => (k === "devices" && own ? device(x) : String(x))).join(", ");
+    } else if (v && typeof v === "object") {
+      out[k] = refusalText(v, serial, "");
     } else {
       out[k] = v;
     }
@@ -1086,18 +1103,25 @@ async function connectEvents() {
   if (loginPromise && loginPromise.ask && loginPromise.ask.still) return;
   closeEvents();
   const gen = eventsGen;
-  if (!state.serial) return;
-  let ticket;
-  try {
-    ticket = (await api("POST", base() + "/events/ticket")).ticket;
-  } catch (e) {
-    if (gen === eventsGen) retryEvents(gen);
-    return;
-  }
-  if (gen !== eventsGen) return; // another connect or close came first
-  const serial = state.serial;
+  // A ticket opens the stream of the Cube it was asked for alone: where
+  // another Cube is shown once it comes, chosen meanwhile or the one asked
+  // for gone from the list (loadCubes), it is dropped and the shown Cube's
+  // is asked for, rather than open that Cube's stream with it, which the
+  // server refuses (AP SteadyTests v1.2, Block 20).
+  let serial, ticket;
+  do {
+    serial = state.serial;
+    if (!serial) return;
+    try {
+      ticket = (await api("POST", "api/v1/cubes/" + encodeURIComponent(serial) + "/events/ticket")).ticket;
+    } catch (e) {
+      if (gen === eventsGen) retryEvents(gen);
+      return;
+    }
+    if (gen !== eventsGen) return; // another connect or close came first
+  } while (state.serial !== serial);
   const resume = eventsLast && eventsLast.serial === serial ? eventsLast.id : "";
-  const es = new EventSource(base() + "/events?devices=all&ticket=" + encodeURIComponent(ticket) +
+  const es = new EventSource("api/v1/cubes/" + encodeURIComponent(serial) + "/events?devices=all&ticket=" + encodeURIComponent(ticket) +
     (resume ? "&last_event_id=" + encodeURIComponent(resume) : ""));
   state.events = es;
   // on adds a listener that first notes the event's id for the next stream.

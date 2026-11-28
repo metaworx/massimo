@@ -6,8 +6,8 @@ page 👤 opens, the page shown in the address, each page's own scroll
 position, and expert mode's line of the chosen Cube's radio budget."""
 import json
 
-from helpers import (CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled, scroll_settled,
-                     scroll_width, settled, show_view, wait_held, wait_until)
+from helpers import (CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled, scroll_settled, scroll_width,
+                     scrolled_to, settled, show_view, wait_held, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
 # header, so that its size does not depend on whether the button is shown;
@@ -412,13 +412,6 @@ SPACERS = """() => { for (const id of ['rooms', 'system']) {
 } }"""
 
 
-def scrolled_to(page, y):
-    """Scrolls the window to y at once and waits until it rests there."""
-    page.evaluate("(y) => window.scrollTo({top: y, behavior: 'instant'})", y)
-    assert scroll_settled(page), f"the page rests at {y}"
-    return page.evaluate("window.scrollY")
-
-
 def test_each_page_keeps_its_scroll(page, case):
     """Each page comes back where it was left: Rooms scrolled, System
     settings opened at its top the first time, scrolled on its own, and
@@ -450,16 +443,16 @@ def test_each_page_keeps_its_scroll(page, case):
 
 def test_versions_copy(page, case):
     """☰'s version and System Info's copy the whole version, as
-    the tooltip names it, without " (server version)"; System Info's by a
-    click on it and by its icon (D94-A)."""
+    the tooltip names it, without " (server version)"; ☰'s closing ☰ (AP
+    MobileApp, Block 20; test_main_menu.py); System Info's by a click on
+    it and by its icon (D94-A)."""
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
     whole = page.evaluate("state.version")
     page.evaluate("navigator.clipboard.writeText('')")
     page.locator("#nav-menu > summary").click()
     page.locator("#version-short").click()
     assert wait_until(page, "navigator.clipboard.readText().then((t) => t === state.version)", 3), "☰'s version copies whole"
-    assert page.evaluate("document.getElementById('nav-menu').open"), "☰ stays open"
-    page.keyboard.press("Escape")
+    assert wait_until(page, "!document.getElementById('nav-menu').open", 3), "☰ closed"
     assert "(" not in whole or "server version" not in whole, "without the tooltip's words"
     show_view(page, "info")
     cell = page.locator("#info-version")

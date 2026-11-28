@@ -11,8 +11,9 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, frames, named_buttons,
-                     open_personal_page, pause_clock, scroll_settled, show_view, sign_out, wait_held, wait_until)
+from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, css_hidden, frames, named_buttons,
+                     open_main_menu, open_personal_page, pause_clock, scroll_settled, show_view, sign_out, taken, wait_held,
+                     wait_until)
 from test_connect import server_page
 
 
@@ -20,8 +21,9 @@ def test_sign_in_and_out(new_context, case, watch, guard):
     """The sign-in dialog opens without a token, in the middle of the
     window, its title centred, and refuses a wrong
     password, and two submits send one sign-in; the operator signs in,
-    sees the tiles and no System settings →
-    Users, Roles or Cubes; the 👤 menu names the operator, and Sign out
+    sees the tiles and no System settings, its backup being Maintenance's
+    Cube backups, which it has, without the restart (AP ServerBackup,
+    Block 3); the 👤 menu names the operator, and Sign out
     forgets the token and the Cube's data and brings the dialog back,
     with nothing of the page but the name and the version; signed in
     again, the page is back."""
@@ -64,12 +66,13 @@ def test_sign_in_and_out(new_context, case, watch, guard):
         "the missing capabilities are on the body"
     assert page.locator(".room .tile-cog").first.is_visible() and not page.locator(".room .menu-delete").first.is_visible(), \
         "an operator configures but does not delete rooms"
-    show_view(page, "system")
-    assert not page.locator(".users-settings").is_visible(), "no System settings → Users for an operator"
-    assert not page.locator(".roles-settings").is_visible(), "no System settings → Roles for an operator"
-    assert not page.locator(".cubes-settings.needs-cubes").is_visible(), "no System settings → Cubes for an operator"
+    open_main_menu(page)
+    assert css_hidden(page, "#menu-system"), "no System settings for an operator"
+    page.keyboard.press("Escape")
+    show_view(page, "maint")
+    assert page.locator("#maint-page .backup-settings").is_visible(), "Maintenance → Cube backups for an operator"
     assert not page.locator(".restart.needs-restart").is_visible(), "no restart for an operator"
-    named_buttons(page, "the settings as an operator")
+    named_buttons(page, "Maintenance as an operator")
     open_personal_page(page)
     assert "operator" in page.locator("#me-line").inner_text(), "the personal page says who is signed in"
     assert page.locator("#logout-btn").inner_text() == SIGN_OUT[case.lang], "a session is signed out"
@@ -610,7 +613,7 @@ def test_a_refused_key_leaves_the_session(new_context, case, watch, guard):
     old, tid = page.evaluate("[state.token, state.me.token.id]")
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
-    with page.expect_response(read_with(WRONG_KEY)):
+    with taken(page, read_with(WRONG_KEY)):
         send_key(page, WRONG_KEY)
     frames(page)
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [old, old], "the session is still the page's token"
@@ -632,7 +635,7 @@ def test_the_app_keeps_no_refused_key(new_context, case, watch, guard):
     bridge kept the refused key."""
     page = server_page(new_context, guard, watch, {"status": {"can": False, "user": "", "ask": "start", "plain": False}})
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in card in the app"
-    with page.expect_response(read_with(WRONG_KEY)):
+    with taken(page, read_with(WRONG_KEY)):
         send_key(page, WRONG_KEY)
     frames(page)
     assert page.evaluate("window.__fakeBridge.calls.filter((c) => c[0] === 'setToken' && c[1]).length") == 0, "the refused key never handed to it"
@@ -664,7 +667,7 @@ def test_a_late_key_answer_makes_no_token(new_context, case, watch, guard):
     sign_in(page, "operator", OPERATOR_PASSWORD)
     session = page.evaluate("state.token")
     assert page.evaluate("state.me.token.kind") == "session", "in with the password"
-    with page.expect_response(read_with(TOKEN)):
+    with taken(page, read_with(TOKEN)):
         held.pop().continue_()
     frames(page)
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [session, session], "the session stays the page's token"
@@ -701,7 +704,7 @@ def test_a_late_key_refusal_writes_nothing(new_context, case, watch, guard):
     way.click()
     page.locator("#login-token").fill("typed-in-the-new-opening")
     way.focus()
-    with page.expect_response(read_with(WRONG_KEY)):
+    with taken(page, read_with(WRONG_KEY)):
         held.pop().continue_()
     frames(page)
     assert not page.evaluate(KEY_ERROR), "no refusal said in the new opening"
@@ -800,7 +803,7 @@ def test_a_late_password_refusal_writes_nothing(new_context, case, watch, guard)
     page.locator("#login-user").fill("typed-in-the-new-opening")
     page.locator("#login-user").focus()
     # the start answered, then the password's refusal, after argon2id has turned in the page
-    with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith(("/api/v1/login", "/api/v1/login/finish")), timeout=10000):
+    with taken(page, lambda r: r.request.method == "POST" and r.url.endswith(("/api/v1/login", "/api/v1/login/finish")), timeout=10000):
         held.pop().continue_()
     frames(page)
     assert page.locator("#login-error").is_hidden(), "no refusal said in the new opening"
@@ -889,7 +892,7 @@ def test_an_answer_after_another_way_set_its_token_makes_none(new_context, case,
     assert wait_held(page, settles, 10), "the password's sign-in has its token, its check of who signed in held"
     session = page.evaluate("state.token")
     assert session not in (first, TOKEN), "the password's session is the page's token"
-    with page.expect_response(read_with(TOKEN)):
+    with taken(page, read_with(TOKEN)):
         keys.pop().continue_()
     frames(page)
     assert page.evaluate("state.token") == session, "the key's answer sets no token over the session"
@@ -1085,9 +1088,8 @@ def test_profile_marks_a_key(new_context, case, watch, guard):
         def redrawn_unmarked(change, what):
             """change reads My profile's keys again, which its part draws in
             place (AP UiParts, Block 13); then none is marked."""
-            with at.expect_response(lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/users/operator/tokens"), timeout=5000) as read:
+            with taken(at, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/users/operator/tokens"), timeout=5000):
                 change()
-            read.value.finished()
             frames(at)
             assert at.locator(f"#profile-tokens li[data-id='{last}']").count() == 1, f"the keys drawn again: {what}"
             assert at.locator("#profile-tokens li.token-marked").count() == 0, f"nothing marked: {what}"

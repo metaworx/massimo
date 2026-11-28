@@ -19,7 +19,7 @@
 // markup, what it alone allows.
 const CAPABILITIES = ["read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
   "guests", "users", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
-  "auth", "integrations"];
+  "auth", "integrations", "backup.server", "backup.retry"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
 // that cannot read the roles.
@@ -45,18 +45,21 @@ function canManageUsers() {
   return hasCap("users") || hasCap("guests") || hasCap("passwords") || hasCap("integrations");
 }
 
-// hasSystem reports whether the signed-in user sees System settings: one
-// of the capabilities of its panels, Cubes, backups, users, roles, and
-// the software's update, the server's restart and the computer's reboot.
+// hasSystem reports whether the signed-in user sees System settings or
+// Maintenance: one of the capabilities of their cards, Cubes, users,
+// roles, the Cubes' backups, and the software's update, the server's
+// restart, the computer's reboot, the Maintenance card's settings and the
+// server's backups.
 function hasSystem() {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot"].some(hasCap) || canManageUsers();
+  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations", "update", "restart", "reboot", "settings", "backup.server",
+    "backup.retry"].some(hasCap) || canManageUsers();
 }
 
 // hasSettingsPage reports whether the signed-in user may open System
 // settings: one of its cards' capabilities, without those only
-// Maintenance's cards use (update, restart, reboot).
+// Maintenance's cards use (backup, update, restart, reboot).
 function hasSettingsPage() {
-  return ["cubes", "pair", "backup", "roles", "capabilities", "auth", "integrations"].some(hasCap) || canManageUsers();
+  return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some(hasCap) || canManageUsers();
 }
 
 // isSelf reports whether a user is the signed-in one.
@@ -348,6 +351,7 @@ async function forgetSession(synced) {
   state.me = null;
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
+  prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
@@ -669,7 +673,11 @@ function notSentSaid() {
 // for this device only, so that the next to sign in neither sees them
 // nor hands them to its own account, as loadPreferences would hand over
 // what a server lacks (forgetSession). Neither request asks for a
-// sign-in.
+// sign-in. In the app (appConnect) the app's list shows once the session
+// is ended and forgotten, in place of this server's sign-in card (AP
+// MobileApp, Block 20), the bridge told first that the page holds no
+// token; where the app does not take the page there, the card shows, as
+// in a browser.
 async function logout() {
   // a settings form with changes not saved: the page's dialog lists them and asks first (ui/src/leaving/)
   if (!(await MassimoParts.leaving.signOut())) return;
@@ -686,8 +694,13 @@ async function logout() {
       // the session may be gone already
     }
   }
-  setToken(null);
+  const told = setToken(null);
   await forgetSession(synced);
+  const back = appConnect();
+  if (back) {
+    await told; // the app holds no session of the page's before its list shows
+    if (await back().then(() => true, () => false)) return;
+  }
   await loadMeAndPreferences();
   startPolling();
   refresh().then((fresh) => fresh && connectEvents());
@@ -703,11 +716,67 @@ function canSync() {
   return !!(me && me.mode === "users" && me.user && hasCap("preferences"));
 }
 
-const prefsSync = { timer: null, keys: new Set() };
+// prefsSync holds the preferences waiting for their second to be sent
+// (timer, keys) and held, by preference (ui, schemes), the user's
+// settings and schemes that hold: as the server took them last or gave
+// them (pushPreferences, loadPreferences), else as the browser kept them
+// before the first change since (noteHeld); null where the page knows
+// none. A change whose push met a 401 goes back to them (takeBack).
+const prefsSync = { timer: null, keys: new Set(), held: { ui: null, schemes: null } };
 
 // PREFS_DELAY is how long a change waits for the next before it goes to
 // the server, so that a poll interval typed digit by digit is one write.
 const PREFS_DELAY = 1000;
+
+// keptPreference is a preference as the browser keeps it: ui the user's
+// values (storedSettings of app.js), schemes the user's schemes
+// (storedSchemes of theme.js), which are the ones before a change while
+// it is made.
+function keptPreference(key) {
+  return key === "ui" ? storedSettings() : schemesDocument(storedSchemes());
+}
+
+// noteHeld keeps a preference, ui or schemes, as the browser has it
+// before a change as the one that holds, where the page knows none
+// (prefsSync): that of a server that has not taken one yet, which a
+// sign-in would hand the browser's (loadPreferences). setSetting of
+// app.js and storeCustomSchemes of theme.js call it.
+function noteHeld(key) {
+  if (!prefsSync.held[key] && canSync()) prefsSync.held[key] = keptPreference(key);
+}
+
+// takeBack takes back a change of a preference, ui or schemes, whose push
+// met a 401, which the page said was not sent (AP SteadyTests v1.1,
+// D14-A; v1.2, Block 19): what the push sent otherwise than what holds
+// (prefsSync.held) goes back to it, where the browser still keeps what
+// was sent, and the page shows it: each setting, and each colour scheme,
+// one added going (takeBackSchemes of theme.js). So that "not sent" stays
+// true, the page does not send the change later by itself: not with a
+// later push, nor with the browser's settings and schemes that a sign-in
+// hands a server without the user's; the user makes it again. A setting
+// or a scheme changed again since keeps its change, which a push of its
+// own sends.
+function takeBack(key, sent) {
+  const held = prefsSync.held[key];
+  if (!held) return Promise.resolve();
+  const back = key === "ui" ? takeBackSettings(sent, held) : takeBackSchemes(sent, held); // theme.js
+  return back ? applyStoredSettings() : Promise.resolve();
+}
+
+// takeBackSettings takes back each setting the push sent otherwise than
+// held where the browser still keeps what was sent (takeBack); it returns
+// whether one went back.
+function takeBackSettings(sent, held) {
+  const now = storedSettings(); // app.js
+  let back = false;
+  for (const k of SETTING_KEYS) {
+    if (sent[k] !== held[k] && now[k] === sent[k]) {
+      storeUserSetting(k, held[k]);
+      back = true;
+    }
+  }
+  return back;
+}
 
 // schedulePreferences sends a preference (ui or schemes) to the server
 // shortly, when the settings follow the user.
@@ -735,14 +804,19 @@ function preferenceBody(key) {
   return key === "ui" ? storedSettings() : schemesDocument(); // app.js, theme.js
 }
 
-// pushPreferences sends the preferences scheduled.
+// pushPreferences sends the preferences scheduled. The settings and the
+// schemes sent are then the ones that hold; a 401 takes their change back
+// (takeBack).
 async function pushPreferences() {
   for (const key of takeScheduled()) {
     const n = MassimoParts.session();
+    const body = preferenceBody(key);
     try {
-      await api("PUT", "api/v1/me/preferences/" + key, preferenceBody(key));
+      await api("PUT", "api/v1/me/preferences/" + key, body);
+      if (MassimoParts.stillSession(n)) prefsSync.held[key] = body;
     } catch (e) {
       if (!MassimoParts.stillSession(n)) return;
+      if (e.status === 401) await takeBack(key, body); // said not sent (app.js notSent), and not sent later
       showMessage(t("prefs.saveFailed", { error: e.message }), false);
     }
   }
@@ -765,7 +839,9 @@ function flushPreferences() {
 // of the user's resolves and a deleted one stays deleted, then ui,
 // applied where this device does not keep its own. What the server lacks
 // it learns from the browser, so that the first sign-in keeps the
-// settings and the schemes the browser had.
+// settings and the schemes the browser had; a change said not sent is no
+// longer among them (takeBack). The server's ui and schemes are then the
+// ones that hold (prefsSync.held).
 async function loadPreferences() {
   if (!canSync()) return;
   const n = MassimoParts.session();
@@ -778,6 +854,7 @@ async function loadPreferences() {
   if (!MassimoParts.stillSession(n)) return; // the settings of the user before
   if (prefs.schemes) {
     takeSchemes(prefs.schemes); // theme.js
+    prefsSync.held.schemes = schemesDocument();
   } else if (themeState.custom.length) {
     schedulePreferences("schemes");
   }
@@ -787,6 +864,7 @@ async function loadPreferences() {
       const v = validSetting(k, ui[k]);
       if (v !== undefined) storeUserSetting(k, v);
     }
+    prefsSync.held.ui = storedSettings(); // app.js
   } else {
     schedulePreferences("ui");
   }

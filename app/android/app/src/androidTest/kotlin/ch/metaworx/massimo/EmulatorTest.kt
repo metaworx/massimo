@@ -61,6 +61,18 @@ abstract class EmulatorTest {
         list()
     }
 
+    /**
+     * relaunch closes the activity and launches it anew, its tasks taken out
+     * of recents between: the app started again, at the list or at the
+     * server marked to open at start, which the first server added is.
+     */
+    protected fun relaunch() {
+        scenario?.close()
+        Rig.removeTasks()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        page = Page(sc)
+    }
+
     /** list waits for the connect page with its list read. */
     protected fun list() {
         page.waitFor("location.href.startsWith(${q(Origins.CONNECT_URL)}) && $LIST_READY", "the list of servers")
@@ -124,6 +136,16 @@ abstract class EmulatorTest {
         page.waitFor("!!document.querySelector(${q(row(id) + " .server-panel")})", "the server's settings")
     }
 
+    /**
+     * section shows the section [key] (connection, login or certificate) of
+     * the server [id]'s open settings by its tab, as a user does (AP
+     * MobileApp, D111-A).
+     */
+    protected fun section(id: String, key: String) {
+        page.click(row(id) + " .server-tab[data-tab=\"$key\"]")
+        page.waitFor("!!document.querySelector(${q(row(id) + " .server-section[data-section=\"$key\"]:not(.hidden)")})", "the $key section")
+    }
+
     /** card waits for the sign-in card on the page of [t]. */
     protected fun card(t: Target) {
         page.waitFor(
@@ -168,7 +190,7 @@ abstract class EmulatorTest {
         signedIn(t)
     }
 
-    /** toList goes back to the list from a server's page, by ☰'s Select server…. */
+    /** toList goes back to the list from a server's page, by ☰'s Select server. */
     protected fun toList() {
         page.click("#menu-servers")
         list()

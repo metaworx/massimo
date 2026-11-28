@@ -143,11 +143,11 @@ virtual output HTTP calls to the API with a scoped key,
 Loxone Config template export (XML), a LoxBerry plugin.
 
 Home Assistant is the other platform, and where a site makes it the hub,
-it takes the role Loxone has here
-([homeassistant.md](homeassistant.md); AP HomeAssistant, 2026-11-09):
-Massimo publishes its own rooms and devices,
-and the platform renders them as one more client, beside the web UI and the
-apps; its writes go through the API, the queue and the radio budget.
+it takes the role Loxone has here ([homeassistant.md](homeassistant.md);
+AP HomeAssistant, 2026-11-09): Massimo publishes its own rooms and devices,
+and the platform renders them as one more client,
+beside the web UI and the apps; its writes go through the API,
+the queue and the radio budget.
 Until Massimo's own integration exists, Home Assistant's `maxcube` reads
 the Cube through the LAN proxy.
 The integration signs in with a key of the role `integration`,
@@ -198,8 +198,10 @@ a support bundle with secrets redacted;
 `/metrics` for Prometheus and `/healthz`.
 Versioned JSON/YAML export and import with a schema version, dry run,
 selective scope; device backup of the Cube's full configuration (exists today);
-scheduled database snapshots to local, SMB, WebDAV or S3,
-encrypted when they contain secrets.
+scheduled snapshots of the whole store and the files beside it (built:
+docs/store.md, "Server backups"), encrypted always, for the owner's keys,
+made once a night and copied to targets, local first,
+each with its own retention, retries and alerts.
 Security: argon2id, secrets encrypted at rest, TLS, CSRF protection,
 rate limiting, signed releases.
 

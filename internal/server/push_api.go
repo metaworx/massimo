@@ -243,7 +243,7 @@ func (s *Server) deletePush(w http.ResponseWriter, r *http.Request) error {
 	auditTarget(r, "push:"+strconv.FormatInt(id, 10))
 	switch err := st.DeletePushSubscription(r.Context(), p.user.ID, id); {
 	case errors.Is(err, store.ErrNoPushSubscription):
-		return fail(http.StatusNotFound, "no subscription %d of yours", id)
+		return refuse(http.StatusNotFound, codePushSubscriptionUnknown, id)
 	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
@@ -383,6 +383,9 @@ const maxDeliveries = 8
 // hands it to Web Push and to the other deliverers on goroutines of
 // their own, which the server's stop ends.
 func (s *Server) deliverNotification(userID int64, n notify.Notification) {
+	if c, ok := notifyNeeds[n.Kind]; ok && !s.userHolds(context.Background(), userID, c) {
+		return
+	}
 	s.logNotification(userID, n)
 	s.streamNotification(userID, n)
 	var ds []push.Deliverer

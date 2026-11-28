@@ -39,8 +39,9 @@
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
-//	POST /api/v1/update                              ask the update helper to install it (needs a token)
+//	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
 //	PUT  /api/v1/update/answer                       answer the question of the automatic update: now, tonight or skip (update_answer.go)
+//	POST /api/v1/update/backup                       the backup of the server an update takes first, alone, for massimo update by hand (update_backup.go)
 //	GET  /api/v1/restart                             whether the server can be restarted from here (restart_api.go)
 //	POST /api/v1/restart                             restart it through its service manager
 //	POST /api/v1/reload                              read the settings file again at once, as SIGHUP does
@@ -56,6 +57,7 @@
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
+//	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
 //	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled   the roles and their sets (roles_api.go)
 //	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
@@ -108,6 +110,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/push"
+	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/slogx"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
@@ -166,7 +169,9 @@ type Options struct {
 	AuthFailures int
 	AuthWindow   time.Duration
 	AuthLockout  time.Duration
-	PollInterval time.Duration // L polling; 0 is DefaultPollInterval
+	// PollInterval is how often each Cube is asked for its device list:
+	// 0 is DefaultPollInterval, a negative value never (serve -poll 0).
+	PollInterval time.Duration
 	// SettingsFixedBy names, by a setting's key, the flag that decides
 	// its value for this run instead of the store (serve -poll for
 	// poll_interval), for GET /api/v1/settings' fixed_by.
@@ -353,6 +358,20 @@ type Options struct {
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
 	TrustedProxies []netip.Prefix
+	// BackupTLSFiles are the TLS files a server backup carries beside
+	// the store and the settings file (SettingsFile), with their roles,
+	// read at each backup: what serve was started with (internal/serve,
+	// BackupTLSFiles); nil for none (serverbackups.go).
+	BackupTLSFiles func() []serverbackup.TLSFile
+	// RestoreTLSPlace is where a restore of a server backup puts its TLS
+	// files on this box (internal/serve, RestoreTLSPlace); nil restores
+	// none (serverrestore.go).
+	RestoreTLSPlace func() serverbackup.TLSPlace
+	// serverBackupClock and serverBackupZone are the schedule's clock
+	// and the box's time zone, for the tests; nil for the real time and
+	// time.Local.
+	serverBackupClock notify.Clock
+	serverBackupZone  *time.Location
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -406,6 +425,10 @@ type Server struct {
 	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
 	tickets             *ticketStore
 	refusals            *refusalAudit // nil without a store
+	// codeRefusals are the revokes by code that matched no token, or were
+	// refused: one row per address and minute of their own, apart from
+	// the other refused requests (quietAudit); nil without a store.
+	codeRefusals *refusalAudit
 	// steps writes the queues' step rows in order (commands.go).
 	steps   serialWorker
 	updates updateCheck
@@ -423,6 +446,10 @@ type Server struct {
 	// lists what applies only at the next one, and refused what the
 	// next start refuses (SetRefused).
 	restartGate restartGate
+	// sb is the state of the server's backups (serverbackups.go).
+	sb serverBackups
+	// newBox is the backup a new box was handed to start from (newbox.go).
+	newBox newBoxState
 	// reboot is the reboot that waits (reboot_api.go).
 	reboot    rebootPlan
 	pendingMu sync.Mutex
@@ -598,7 +625,7 @@ func (rt *runtime) lockStructure(ctx context.Context) (func(), error) {
 	case rt.structure <- struct{}{}:
 		return func() { <-rt.structure }, nil
 	case <-ctx.Done():
-		return nil, fail(http.StatusServiceUnavailable, "another change of the cube's rooms and devices is still running")
+		return nil, refuse(http.StatusServiceUnavailable, codeStructureBusy)
 	}
 }
 
@@ -616,9 +643,15 @@ type event struct {
 	Source string `json:"source,omitempty"`
 	// Level is how much the event matters: debug, info, warn or error,
 	// as the server's text log names them.
-	Level string      `json:"level,omitempty"`
-	Error string      `json:"error,omitempty"`
-	State interface{} `json:"state,omitempty"`
+	Level string `json:"level,omitempty"`
+	// Error is what failed, in the server's English words; Code and
+	// Params its code and params where it has them (failed, AP
+	// ErrorCodes), which the page says in its language. An event kept
+	// before it had a code keeps its text alone.
+	Error  string         `json:"error,omitempty"`
+	Code   string         `json:"code,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+	State  interface{}    `json:"state,omitempty"`
 	// Changes says, for a "state" event, which values differ from the
 	// device's previous state event and how; absent on the first one.
 	// For a "config" event, which values of the configuration differ
@@ -859,18 +892,23 @@ func New(opts Options) *Server {
 	}
 	s.streamKeepAlive.Store(int64(30 * time.Second))
 	s.pushSlots = make(chan struct{}, maxDeliveries)
+	s.sb = newServerBackups()
 	s.reboot.allowed = opts.Reboot.Allowed
 	s.SetStaleAfter(opts.StaleAfter)
 	s.SetStaleAfterWall(opts.StaleAfterWall)
 	s.SetWindowLimits(0, 0)
 	if opts.Store != nil {
 		s.loadWindowLimits(context.Background())
+		if !opts.Store.ReadOnly() {
+			removeNewBoxLeft(opts.Store.Dir(), s.log) // a new box's window ended with the server before (newbox.go)
+		}
 	}
 	s.loadFound()
 	if opts.Store != nil {
 		s.notify = s.newNotify()
 		s.webPush = s.newWebPush()
 		s.refusals = newRefusalAudit(s.writeRefusal)
+		s.codeRefusals = newRefusalAudit(s.writeRefusal)
 		// MASSIMO_API_TOKEN becomes the owner's key, or follows the file (docs/store.md section 6);
 		// an owner made from it is told what the open server left (AP AccessEnds, D14).
 		if res, err := opts.Store.Bootstrap(context.Background(), opts.Token); err != nil {
@@ -880,7 +918,7 @@ func New(opts Options) *Server {
 		}
 		s.DropKeepOpen(context.Background())
 		s.warnIntegrationUsersOnly(context.Background())
-		if n, err := opts.Store.DropUnfinished(context.Background(), "server restarted"); err != nil {
+		if n, err := opts.Store.DropUnfinished(context.Background(), codeServerRestarted.format, codeServerRestarted.name); err != nil {
 			s.log.Error("store: unfinished commands not dropped", "error", err)
 		} else if n > 0 {
 			s.log.Info("unfinished commands dropped", "count", n)
@@ -949,6 +987,8 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.opts.Store != nil {
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.serverBackupLoop(ctx) }()
 	}
 	<-ctx.Done()
 	s.logStopping() // before the writer stops, which writes it
@@ -965,6 +1005,7 @@ func (s *Server) Run(ctx context.Context) error {
 	s.wg.Wait()
 	s.steps.flush(5 * time.Second) // the drained commands' steps, before the store closes
 	s.refusals.close()
+	s.codeRefusals.close()
 	stopWriter()
 	<-writerDone
 	return ctx.Err()
@@ -1153,7 +1194,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				}
 			}
 			if e.Err != nil {
-				ev.Error = e.Err.Error()
+				ev.setFailure(e.Err)
 			}
 			if e.Kind == cubelan.EventForgotten {
 				delete(rt.last, e.Device)
@@ -1444,7 +1485,7 @@ func (s *Server) routes() {
 	// wrapper authenticates, checks the capability, and maps the handler's
 	// error to a status.
 	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
-		if capability != capNone && capability != capAny && !validCapability(capability) {
+		if capability != capNone && capability != capAny && capability != capOwner && !validCapability(capability) {
 			panic(fmt.Sprintf("route %s: unknown capability %q", pattern, capability))
 		}
 		action, audited := actions[pattern]
@@ -1511,6 +1552,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/logout", "any", s.logout)
 	api("DELETE /api/v1/me/token", "any", s.deleteMyToken)
+	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
 	api("GET /api/v1/audit", "audit", s.getAudit)
 	api("GET /api/v1/commands/{id}", "read", s.getCommand)
@@ -1529,6 +1571,8 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/users/{name}", "users", s.deleteUser)
 	api("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
 	api("POST /api/v1/users/{name}/tokens", "users", s.postToken)
+	api("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
+	api("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
 	api("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
 	api("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
@@ -1601,6 +1645,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/update", "read", s.getUpdate)
 	api("POST /api/v1/update", "update", s.startUpdate)
 	api("PUT /api/v1/update/answer", "update", s.putUpdateAnswer)
+	api("POST /api/v1/update/backup", "update", s.postUpdateBackup)
 	api("GET /api/v1/restart", "restart", s.getRestart)
 	api("POST /api/v1/restart", "restart", s.startRestart)
 	api("POST /api/v1/reload", "restart", s.reloadSettings)
@@ -1611,6 +1656,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/config", "settings", s.getConfig)
 	s.configRoutes(api)
 	s.repairRoutes(api)
+	s.serverBackupRoutes(api)
+	s.newBoxRoutes(api)
 	s.uiRoutes(mux)
 	s.mux = mux
 	// A write that another site's page sent is refused before it is
@@ -1645,7 +1692,7 @@ func (s *Server) crossOriginRefused(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeError(w, http.StatusForbidden, "cross-origin request refused")
+	writeRefusal(w, refuse(http.StatusForbidden, codeCrossOriginRefused))
 }
 
 type httpError struct {
@@ -1729,7 +1776,7 @@ func deviceOf(rt *runtime, name string) (cube.RFAddress, error) {
 			return 0, fail(http.StatusBadRequest, "bad device %q: a radio address of six hex digits, or a serial number", name)
 		}
 		if rf == cube.ZeroAddress {
-			return 0, fail(http.StatusBadRequest, "%v", cube.ErrZeroAddress)
+			return 0, refuseSaying(http.StatusBadRequest, cube.ErrZeroAddress.Error(), codeDeviceZeroAddress)
 		}
 		return rf, nil
 	}
@@ -1984,7 +2031,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusOK, s.virtualDetail(rt, room))
 		return nil
 	} else if roomAlias.MatchString(r.PathValue("rf")) {
-		return fail(http.StatusNotFound, "no room %s", strings.TrimPrefix(strings.ToLower(r.PathValue("rf")), "room-"))
+		return noAliasRoom(r.PathValue("rf"))
 	}
 	rf, err := deviceOf(rt, r.PathValue("rf"))
 	if err != nil {
@@ -2113,7 +2160,7 @@ func (s *Server) deleteRoom(w http.ResponseWriter, r *http.Request) error {
 	}
 	for _, d := range md.Devices {
 		if int(d.RoomID) == id {
-			return fail(http.StatusConflict, "room %d still has device %s; move it first", id, d.RFAddress)
+			return refuse(http.StatusConflict, codeRoomNotEmpty, id, d.RFAddress.String())
 		}
 	}
 	cp := *md
@@ -2164,7 +2211,7 @@ func (s *Server) setpoint(w http.ResponseWriter, r *http.Request, rt *runtime, t
 	}
 	mode, err := cube.ParseMode(req.Mode)
 	if err != nil {
-		return fail(http.StatusBadRequest, "mode must be auto, manual, vacation or boost")
+		return refuse(http.StatusBadRequest, codeSetpointModeInvalid)
 	}
 	if mode == cube.ModeBoost && req.Temp == 0 {
 		// The thermostats ignore the temperature of a boost: they open
@@ -2180,10 +2227,21 @@ func (s *Server) setpoint(w http.ResponseWriter, r *http.Request, rt *runtime, t
 	var until cube.Until
 	if mode == cube.ModeVacation {
 		if err := until.UnmarshalText([]byte(req.Until)); err != nil {
-			return fail(http.StatusBadRequest, "%v", err)
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeUntilInvalid)
+		}
+	}
+	if !(mode == cube.ModeAuto && req.Temp == 0) {
+		// the temperature as CmdSetTemperature checks it, with its code
+		if _, err := cube.EncodeTemp(req.Temp); err != nil {
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeTempInvalid, "temp")
 		}
 	}
 	m, err := cube.CmdSetTemperature(t, req.Temp, mode, until)
+	if err != nil && mode == cube.ModeVacation {
+		// the temperature checked, what is left is the end's encoding:
+		// on the half hour, a date the protocol holds
+		return refuseSaying(http.StatusBadRequest, err.Error(), codeUntilInvalid)
+	}
 	if err != nil {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
@@ -2218,7 +2276,7 @@ func (s *Server) getBackup(w http.ResponseWriter, r *http.Request) error {
 	}
 	f, err := backup.Take(rt.client.Snapshot(), ntp, s.opts.Version, time.Now(), rt.hidden())
 	if err != nil {
-		return fail(http.StatusServiceUnavailable, "%v", err)
+		return backupNotTaken(err)
 	}
 	yaml := r.URL.Query().Get("format") == "yaml"
 	data, err := f.Marshal(yaml)

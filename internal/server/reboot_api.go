@@ -73,16 +73,19 @@ type rebootPlan struct {
 	gen   uint64
 	at    time.Time // when the waiting reboot is asked for; zero: none waits
 	begun bool      // the delay is over and Reboot was called
-	err   string    // why the last one failed
+	err   failure   // why the last one failed, with its code
 }
 
+// rebootView is GET /api/v1/reboot: blocked, why a reboot is refused
+// now, with its code and params (blocking); error, why the last one
+// failed, with its code and params (failure).
 type rebootView struct {
-	Available bool       `json:"available"`
-	By        string     `json:"by,omitempty"`
-	Blocked   string     `json:"blocked,omitempty"`
-	At        *time.Time `json:"at,omitempty"`
-	Begun     bool       `json:"begun,omitempty"`
-	Error     string     `json:"error,omitempty"`
+	Available bool   `json:"available"`
+	By        string `json:"by,omitempty"`
+	blocking
+	At    *time.Time `json:"at,omitempty"`
+	Begun bool       `json:"begun,omitempty"`
+	failure
 }
 
 // SetRebootAllowed changes the owner's switch (cmd/massimo, the settings
@@ -120,23 +123,25 @@ func (s *Server) rebootWaits() bool {
 }
 
 // rebootState says whether the request could reboot the computer, and
-// why not; open is set when the reason is an open server.
-func (s *Server) rebootState(r *http.Request) (v rebootView, open bool) {
+// why not: the refusal a request for it meets, nil where it could, its
+// text the view's blocked; a 403 for an open server's, else a 409.
+func (s *Server) rebootState(r *http.Request) (v rebootView, why error) {
 	o := s.opts.Reboot
 	p := &s.reboot
 	p.mu.Lock()
 	allowed, at, begun := p.allowed, p.at, p.begun
-	v.Error, v.Begun = p.err, p.begun
+	v.failure, v.Begun = p.err, p.begun
 	p.mu.Unlock()
 	if !at.IsZero() {
 		v.At = &at
 	}
 	if o.Reboot == nil || o.By == "" {
-		v.Blocked = o.Blocked
-		if v.Blocked == "" {
-			v.Blocked = "this server does not reboot the computer it runs on"
+		why = refuse(http.StatusConflict, codeRebootUnavailable)
+		if o.Blocked != "" {
+			why = refuseSaying(http.StatusConflict, o.Blocked, codeRebootUnavailable)
 		}
-		return v, false
+		v.blocking = blockingOf(why)
+		return v, why
 	}
 	helper := ""
 	if o.Helper != nil && allowed {
@@ -144,22 +149,23 @@ func (s *Server) rebootState(r *http.Request) (v rebootView, open bool) {
 	}
 	switch {
 	case !allowed:
-		v.Blocked = rebootSwitchedOff
+		why = refuse(http.StatusConflict, codeRebootSwitchedOff)
 	case helper != "":
-		v.Blocked = helper
+		why = refuseSaying(http.StatusConflict, helper, codeRebootNoHelper)
 	case begun:
-		v.Blocked = rebootBegun
+		why = refuse(http.StatusConflict, codeRebootBegun)
 	case !at.IsZero():
-		v.Blocked = rebootWaiting
+		why = refuse(http.StatusConflict, codeRebootWaiting)
 	case s.restartGate.asked.Load():
-		v.Blocked = "a restart is under way"
+		why = refuse(http.StatusConflict, codeRestartUnderWay)
 	case s.updateRunning():
-		v.Blocked = "an update is running"
+		why = refuse(http.StatusConflict, codeUpdateRunning)
 	case !s.authenticated(r.Context()) && !fromTheBox(r):
-		v.Blocked, open = openRebootRefused, true
+		why = refuse(http.StatusForbidden, codeRebootOpen)
 	}
-	v.By, v.Available = o.By, v.Blocked == ""
-	return v, open
+	v.blocking = blockingOf(why)
+	v.By, v.Available = o.By, why == nil
+	return v, why
 }
 
 func (s *Server) getReboot(w http.ResponseWriter, r *http.Request) error {
@@ -178,20 +184,17 @@ func (s *Server) startReboot(w http.ResponseWriter, r *http.Request) error {
 	delay := DefaultRebootDelay
 	if req.Delay != nil {
 		if *req.Delay < 0 || *req.Delay > int(MaxRebootDelay/time.Second) {
-			return fail(http.StatusBadRequest, "delay: want 0 to %d seconds", int(MaxRebootDelay/time.Second))
+			return refuse(http.StatusBadRequest, codeRebootDelayBad, int(MaxRebootDelay/time.Second))
 		}
 		delay = time.Duration(*req.Delay) * time.Second
 	}
-	v, open := s.rebootState(r)
-	switch {
-	case open:
-		return fail(http.StatusForbidden, "%s", v.Blocked)
-	case !v.Available:
-		return fail(http.StatusConflict, "%s", v.Blocked)
+	v, why := s.rebootState(r)
+	if why != nil {
+		return why
 	}
 	at, ok := s.planReboot(delay)
 	if !ok {
-		return fail(http.StatusConflict, rebootWaiting)
+		return refuse(http.StatusConflict, codeRebootWaiting)
 	}
 	s.noteStop("reboot")
 	s.logServer(systemEvent("reboot", userIDOf(r), map[string]any{"by": v.By, "at": at.UTC().Format(time.RFC3339)}))
@@ -209,7 +212,7 @@ func (s *Server) planReboot(delay time.Duration) (time.Time, bool) {
 	}
 	p.gen++
 	gen := p.gen
-	p.at, p.err = time.Now().Add(delay).UTC(), ""
+	p.at, p.err = time.Now().Add(delay).UTC(), failure{}
 	p.timer = time.AfterFunc(delay, func() { s.rebootNow(gen) })
 	return p.at, true
 }
@@ -230,16 +233,17 @@ func (s *Server) rebootNow(gen uint64) {
 	if err != nil {
 		s.noteStop("")
 		failed := systemEvent("reboot", 0, map[string]any{"by": s.opts.Reboot.By})
-		failed.Level, failed.Error = "error", err.Error()
+		failed.Level = "error"
+		failed.setFailure(err)
 		s.logServer(failed)
-		p.failed(gen, err.Error())
+		p.failed(gen, asFailure(passed(http.StatusInternalServerError, err, codeRebootFailed)))
 		return
 	}
 	// The helper took it; a server still here later did not go down
 	// with the computer, and the next reboot may be asked for.
 	stuck := cmp.Or(s.opts.rebootStuck, defaultRebootStuck)
 	time.AfterFunc(stuck, func() {
-		if p.failed(gen, "the computer has not rebooted within "+stuck.String()+"; the reboot helper's log says why") {
+		if p.failed(gen, asFailure(refuse(http.StatusInternalServerError, codeRebootNotDone, stuck.String()))) {
 			s.log.Error("the computer has not rebooted", "after", stuck.String())
 		}
 	})
@@ -247,7 +251,7 @@ func (s *Server) rebootNow(gen uint64) {
 
 // failed ends the reboot gen with its reason, unless another has
 // followed it; it reports whether it did.
-func (p *rebootPlan) failed(gen uint64, why string) bool {
+func (p *rebootPlan) failed(gen uint64, why failure) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.gen != gen || !p.begun {
@@ -261,7 +265,7 @@ func (p *rebootPlan) failed(gen uint64, why string) bool {
 // only from the box, as the request.
 func (s *Server) cancelReboot(w http.ResponseWriter, r *http.Request) error {
 	if !s.authenticated(r.Context()) && !fromTheBox(r) {
-		return fail(http.StatusForbidden, openRebootRefused)
+		return refuse(http.StatusForbidden, codeRebootOpen)
 	}
 	p := &s.reboot
 	p.mu.Lock()
@@ -270,9 +274,9 @@ func (s *Server) cancelReboot(w http.ResponseWriter, r *http.Request) error {
 	p.mu.Unlock()
 	switch {
 	case begun:
-		return fail(http.StatusConflict, rebootBegun)
+		return refuse(http.StatusConflict, codeRebootBegun)
 	case !waits || !taken:
-		return fail(http.StatusConflict, "no reboot is waiting")
+		return refuse(http.StatusConflict, codeRebootNotWaiting)
 	}
 	s.noteStop("")
 	s.logServer(systemEvent("reboot_cancelled", userIDOf(r), nil))

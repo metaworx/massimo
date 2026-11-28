@@ -16,8 +16,8 @@ package server
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net"
+	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -74,7 +74,7 @@ func CubeFromRow(row store.Cube) (CubeConfig, error) {
 	for _, a := range row.Hidden {
 		rf, err := cube.ParseRFAddress(a)
 		if err != nil {
-			return CubeConfig{}, err
+			return CubeConfig{}, refuseSaying(http.StatusConflict, err.Error(), codeCubeHiddenBad, a)
 		}
 		c.Hidden = append(c.Hidden, rf)
 	}
@@ -120,7 +120,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	rt.clock = s.checkNow
 	rt.ring = &s.ring
 	rt.resets.hold = rt.errWatch.hold // a flag that keeps coming back (errorwatch.go)
-	copts := cubelan.Options{Addr: addr, PollInterval: opts.PollInterval, Hold: opts.CubeHold, Logger: s.partLog("cube", rt), EventLines: true}
+	copts := cubelan.Options{Addr: addr, PollInterval: max(opts.PollInterval, 0), Hold: opts.CubeHold, Logger: s.partLog("cube", rt), EventLines: true}
 	if opts.cubeOptions != nil {
 		opts.cubeOptions(&copts)
 	}
@@ -158,7 +158,7 @@ func (s *Server) register(rt *runtime) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, taken := s.cubes[key]; taken {
-		return fmt.Errorf("cube %s is served already", key)
+		return refuse(http.StatusConflict, codeCubeServedAlready, key)
 	}
 	s.cubes[key] = rt
 	s.order = append(s.order, key)

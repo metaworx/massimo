@@ -116,11 +116,7 @@ var (
 	codeRoomNameNeeded      = errorCode("room_name_needed", "room %d is not in the Cube's room list; give room_name to list it there as a new room", "room")
 )
 
-// A settle of the log's alerts (logalerts.go, settleLogAlert): an id
-// that is no open alert of the signed-in person's, and an alert whose
-// kind something else settles, a later event, its end or a device's
-// flag clear again (AP OpenAlerts, D12-A).
-var (
-	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
-	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
-)
+// The revoke of a token by its code (POST /api/v1/tokens/revoke, AP
+// MobileApp v1.6, D112-A): a body that is not {"code": …} with 64
+// lower-case hex digits, which the apps drop rather than post again.
+var codeRevokeCodeMalformed = errorCode("revoke_code_malformed", "body must be {\"code\": \"<64 lower-case hex digits>\"}")

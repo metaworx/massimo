@@ -175,6 +175,10 @@ body:not(.expert) .expert-only { display: none !important; }
    copies itself; a rule under it */
 .menu-version { display: flex; align-items: center; gap: 8px; margin: 2px 10px 0; color: var(--muted); }
 .menu-version #version-short { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* ☰'s version with its copy icon (shared/server.tsx VersionRow), the icon
+   at the row's end, as the app's list has its own (AP MobileApp, Block 20) */
+.menu-version > .copy-pair { flex: 1 1 auto; }
+.menu-version > .copy-pair > button.copy-icon { margin-left: auto; }
 .menu-brand { --brand-cover: var(--card); display: inline-grid; flex: none; }
 .menu-brand > svg { grid-area: 1 / 1; height: 16px; overflow: visible; }
 .menu-brand .brand-logo { display: none; }
@@ -219,25 +223,34 @@ body.signed-out:has(#login-dialog[open]) {
 }
 /* Copying (components.js copyable, copyIcon, copyEl): a text that copies
    on a click shows the pointer and a focus ring; "Copied" shows above it
-   for a moment. The fallback's text area stays out of sight. */
+   for a moment, in the bubble. The fallback's text area stays out of
+   sight. */
 .copyable { cursor: copy; border-radius: 4px; position: relative; }
 .copyable:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
 .copyable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.copyable.copied::after {
-  content: attr(data-copied);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 4px);
-  transform: translateX(-50%);
+/* The bubble (components.js showBubble): a short text for a moment, fixed
+   in the window above its control, where the script places it, or at the
+   window's bottom centre above the safe area without one (.foot); as wide
+   as its text, 8 px inside the window's edges at most; over the toast. */
+.bubble {
+  position: fixed;
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100% - 16px);
   padding: 2px 8px;
   border-radius: 6px;
   background: var(--fg);
   color: var(--bg);
   font-family: system-ui, sans-serif;
   font-size: 0.75rem;
-  white-space: nowrap;
+  text-align: center;
+  overflow-wrap: anywhere;
   pointer-events: none;
-  z-index: 5;
+}
+.bubble.foot {
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
 }
 .copy-pair { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; }
 .copy-pair > .mono { overflow-wrap: anywhere; }
@@ -653,11 +666,13 @@ body.scrolled .page-bar { border-bottom-color: var(--line); box-shadow: 0 8px 8p
 .page-link-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 899px) {
   /* the sections menu's place kept on every page, and the page shown as
-     wide on every page: the longest name (ui/src/chrome/Bar.tsx Switch) */
+     wide on every page: the longest name (ui/src/chrome/Bar.tsx Switch);
+     the page bar's alone, so that the connect page's sections keep their
+     names (.server-tabs) */
   .page-switch { max-width: calc(100% - 48px); }
-  .page-link.current { width: calc(var(--tab-name) + 46px); }
-  .page-link:not(.current) { flex: none; width: 40px; padding: 0; justify-content: center; }
-  .page-link:not(.current) > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .page-switch .page-link.current { width: calc(var(--tab-name) + 46px); }
+  .page-switch .page-link:not(.current) { flex: none; width: 40px; padding: 0; justify-content: center; }
+  .page-switch .page-link:not(.current) > .page-link-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
 .menu.sec-menu > summary {
   display: inline-flex;
@@ -810,7 +825,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-page .panel.cube-panel > summary::before { display: none; }
 /* its Backup and restore under the panel (backup.js renderCubeBackup) */
 .cube-page > .section-card { margin-top: 16px; }
-/* System settings → Backup and restore: a fold per Cube, its head as a
+/* Maintenance → Cube backups: a fold per Cube, its head as a
    Cube's in the Cubes card, its sign before its name */
 .backups-cubes { display: grid; gap: 8px; }
 .backup-fold > summary > .conn-sign, .backup-fold > summary > .cube-icon { width: 18px; height: 18px; flex: none; }
@@ -831,8 +846,9 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .cube-differs { border-left: 3px solid var(--warn); padding: 2px 0 2px 10px; margin: 0 0 10px; }
 .cube-differs p { margin: 0 0 6px; overflow-wrap: anywhere; }
 .cube-form input[type="text"] { min-width: 0; max-width: 100%; }
-/* System settings → Backup and restore (backup.js): the stored backups, each
-   a row with its actions, and a restore's plan */
+/* a Cube's box, on Maintenance → Cube backups and on Cube settings
+   (ui/src/backups/): the stored backups, each a row with its actions,
+   and a restore's plan */
 .backup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 6px; }
 .settings .backup-bar .field { margin: 0; }
 .backups-list { margin: 8px 0 14px; }
@@ -850,6 +866,69 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 }
 .backup-diff ul, .restore-steps, .restore-notes { margin: 4px 0; padding-left: 1.4em; overflow-wrap: anywhere; }
 .backup-diff p { margin: 4px 0 0; }
+/* Maintenance → Server backups (ui/src/serverbackups/): its top with
+   Back up now, then the backups, the targets and the keys, each under a
+   grey heading; a fold per backup and per target, a row per copy and per
+   key, a long key wrapped anywhere */
+.sb-status { padding-top: 0; border-top: none; }
+.sb-status .notice { margin: 0; }
+.sb-group-title { margin: 0; padding: 12px 0 6px; border-top: 1px solid var(--line); color: var(--muted); font-size: 1rem; font-weight: 600; }
+.sb-group > p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sb-backup-list, .sb-target-list { display: grid; gap: 8px; margin-bottom: 8px; }
+.sb-backup, .sb-target { padding: 8px 12px; }
+.sb-backup > summary > .sb-size, .sb-target > summary > .muted { white-space: nowrap; }
+.sb-fact, .sb-backup-error, .sb-target-facts { margin: 0 0 6px; overflow-wrap: anywhere; }
+.sb-backup-error, .sb-copy-error { color: var(--bad); }
+.sb-copies, .sb-key-list, .sb-target-states { list-style: none; margin: 0 0 6px; padding: 0; }
+.sb-copy, .sb-key, .sb-target-state { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
+.sb-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.settings .sb-row-head > .actions { margin: 0 0 0 auto; gap: 6px; }
+.sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
+.settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
+.sb-backup-actions > .confirm-box { flex-basis: 100%; }
+.sb-identity { display: block; overflow-wrap: anywhere; word-break: break-all; }
+.sb-made, .sb-key-confirm { margin-top: 8px; }
+.sb-made .notice { margin-bottom: 8px; }
+.sb-keeps { border: none; padding: 0; margin: 0 0 6px; min-width: 0; }
+.sb-keeps legend { padding: 0; margin-bottom: 4px; }
+.sb-keeps-row { display: flex; flex-wrap: wrap; gap: 0 16px; }
+.settings .sb-keeps-row .field { margin-bottom: 6px; }
+.sb-target-form, .sb-key-form { display: flex; flex-direction: column; gap: 6px; }
+/* a field's note while its value matches the kind's warn (plain http),
+   and the line over a target's fields kept while its kind is unknown */
+.sb-field-warn, .sb-kind-unknown { margin: 0 0 6px; overflow-wrap: anywhere; }
+.sb-field-warn > .mark-sign, .sb-kind-unknown > .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
+/* a server backup's restore and its check with the key (Restore.tsx), a
+   modal dialog as wide as a phone allows: the key's box, a switch per
+   scope and Cube with its line under it, the files with why one is off,
+   a refusal with the rows it lists, each long text wrapped anywhere */
+dialog.sb-restore-dialog { width: min(92vw, 560px); }
+.sb-restore-dialog h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sb-restore-dialog p, .sb-restore-dialog .notice { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sb-restore-dialog .field > label:not(.switch), .sb-restore-dialog label.switch { margin-bottom: 0; }
+.sb-restore-dialog textarea { resize: vertical; min-height: 5.5em; word-break: break-all; }
+.sb-restore-h { margin: 4px 0 8px; font-size: 1rem; }
+.sb-restore-h.ok { color: var(--ok); }
+.sb-restore-h.bad, .sb-restore-dialog p.bad { color: var(--bad); }
+.sb-restore-keyfile { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.sb-restore-dialog .sb-restore-keyfile-actions { justify-content: flex-start; margin: 0 0 8px; }
+.sb-restore-group { border: none; padding: 0; margin: 0 0 8px; min-width: 0; }
+.sb-restore-group > legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+.sb-restore-scope { margin-bottom: 6px; }
+.sb-restore-dialog .switch:has(> input:disabled) { opacity: 0.5; cursor: default; }
+.sb-restore-dialog .sb-restore-line { margin: 0 0 0 48px; }
+.sb-restore-missing, .sb-restore-what, .sb-restore-cubes ul { margin: 0 0 8px; padding-left: 1.4em; overflow-wrap: anywhere; }
+/* an SFTP target's key line for the host's authorized_keys, wrapped
+   anywhere; the host's key its test stopped at, amber where it is to be
+   trusted, red beside the one trusted where it changed */
+.sb-public-key, .sb-host-key { margin: 0 0 8px; overflow-wrap: anywhere; }
+.sb-public-key > .action-title, .sb-public-key-hint, .sb-host-key > p { margin: 0 0 4px; }
+.sb-public-key > .copy-pair { display: flex; align-items: flex-start; }
+.sb-public-key-line { word-break: break-all; }
+.sb-host-key { margin-top: 8px; }
+.sb-host-key-bad { color: var(--bad); }
+.sb-host-key .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
+.settings .sb-host-key-actions { justify-content: flex-start; margin: 6px 0 0; }
 .restore-plan { margin-top: 10px; padding: 8px 12px; }
 .restore-title { font-weight: 600; margin: 0 0 4px; overflow-wrap: anywhere; }
 .restore-steps li { margin: 2px 0; }
@@ -1693,7 +1772,7 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
 .flag.fill-info { background: var(--fill-info); color: var(--fill-fg); border-color: var(--fill-info); }
 .flag.fill-open { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); } /* a window open briefly */
 
-button, select, input {
+button, select, input, textarea {
   font: inherit;
   color: var(--fg);
   background: var(--card);
@@ -1753,12 +1832,15 @@ dialog::backdrop { background: rgba(0, 0, 0, 0.45); }
    signed-out page's flow, centred there, its title under the logo. */
 #login-dialog[open] { position: static; margin: 0 auto; }
 .login-title { text-align: center; }
-/* in the app, the server under the title (ui/src/signin/Server.tsx): its
+/* in the app, the server above the title (ui/src/signin/Server.tsx): its
    name and its address on a line that wraps at a phone's width, the ⓘ at
-   its end, and under it the facts the ⓘ shows, each copied with a tap */
-.login-server { margin: -6px 0 12px; text-align: center; }
+   the address's end in one box with it, so that no line breaks between
+   them, and under it the facts the ⓘ shows, each copied with a tap or by
+   its icon (AP MobileApp, Block 20) */
+.login-server { margin: -14px 0 10px; text-align: center; }
 .login-server-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 8px; margin: 0; }
 .login-server-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.login-server-where { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; }
 .login-server-address { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 button.login-server-more { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; background: none; color: var(--muted); }
 button.login-server-more:hover, button.login-server-more:focus-visible, button.login-server-more[aria-expanded="true"] { color: var(--accent); }
@@ -1766,6 +1848,10 @@ button.login-server-more .ni { width: 18px; height: 18px; }
 .login-server-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 10px; margin: 4px 0 0; text-align: left; }
 .login-server-facts dt { color: var(--muted); font-size: 0.85rem; }
 .login-server-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+/* the first owner's command under its text (ui/src/signin/Owner.tsx), in
+   monospace, never wrapped, its copy icon after it */
+.setup-command { margin: -4px 0 12px; }
+.setup-command-text { white-space: nowrap; }
 /* its ☰, the language and the mode: drawn as the header's, at the end of
    the row of the ways to sign in, dropping down from the card's right
    edge */
@@ -1835,6 +1921,14 @@ button.pw-dice .ni { width: 20px; height: 20px; }
    as a refused value's, and its line, sign and words, in the same red */
 .pw-box > input[aria-invalid="true"] { border-color: var(--bad); outline-color: var(--bad); }
 .pw-rule-line.refused, .pw-rule-line.refused .pw-rule-sign { color: var(--bad); }
+/* a new password's repetition that differs from it (NewPassword; AP
+   MobileApp, D98-A): its box outlined as above, and the line under it in
+   the same red while the two differ, its place, as tall as its text,
+   kept while it is empty, so that nothing under it moves as it comes and
+   goes */
+.pw-problem { display: grid; flex-basis: 100%; margin: 2px 0 0; color: var(--bad); }
+.pw-problem > span { grid-area: 1 / 1; }
+.pw-problem-room { visibility: hidden; }
 /* a switch's label beside it, the switch at the left */
 dialog label.switch { flex-direction: row; align-items: center; align-self: flex-start; gap: 8px; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
@@ -2138,10 +2232,12 @@ massimo-week-program { display: contents; }
    markup marks what each one hides with needs-<capability>, with
    needs-cubes-or-pair what either of the two shows (System settings →
    Cubes), with needs-maintenance what restart, settings or reboot shows
-   (Maintenance), and with needs-system what one of System settings' does */
+   (Maintenance), and with needs-system what one of System settings' does;
+   the dot of a capability's name is a dash (backup.retry, needs-backup-retry) */
 .no-read .needs-read, .no-setpoint .needs-setpoint, .no-lock .needs-lock, .no-configure .needs-configure,
 .no-rename .needs-rename, .no-structure .needs-structure, .no-pair .needs-pair, .no-discover .needs-discover,
-.no-backup .needs-backup, .no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
+.no-backup .needs-backup, .no-backup-server .needs-backup-server, .no-backup-retry .needs-backup-retry,
+.no-restore .needs-restore, .no-repair .needs-repair, .no-users-admin .needs-users-admin, .no-roles .needs-roles,
 .no-roles-disable .needs-roles-disable, .no-capabilities .needs-capabilities, .no-cubes .needs-cubes, .no-cubes-reboot .needs-cubes-reboot,
 .no-settings .needs-settings, .no-auth .needs-auth, .no-integrations .needs-integrations, .no-update .needs-update, .no-restart .needs-restart, .no-reboot .needs-reboot, .no-sync .needs-sync,
 .no-system .needs-system, .no-maint .needs-maint,
@@ -2165,6 +2261,27 @@ massimo-week-program { display: contents; }
 #keep-open-warning { font-weight: 600; }
 .keep-open-origin { overflow-wrap: anywhere; }
 .login-owner-more { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+/* the start from a backup in the first owner's place (ui/src/signin/
+   FromBackup.tsx), at its own height: what it shows grows with the
+   backup, the key's field a few lines of monospace that keeps its lines */
+.new-box, .new-box-target, .new-box-held, .new-box-plan { display: flex; flex-direction: column; gap: 8px; }
+.new-box p { margin: 0; overflow-wrap: anywhere; }
+.new-box .notice { margin: 0; }
+.new-box .actions { margin-top: 0; }
+.new-box-plan { padding-top: 8px; border-top: 1px solid var(--line); }
+.new-box-key {
+  font: inherit;
+  font-family: var(--mono, monospace);
+  font-size: 0.8rem;
+  color: var(--fg);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  resize: vertical;
+  min-height: 4.5em;
+}
 #me-line { margin: 8px 0 4px; }
 #me-password { margin-bottom: 8px; }
 #me-password summary { cursor: pointer; color: var(--muted); font-size: 0.9rem; }
@@ -2265,8 +2382,20 @@ massimo-week-program { display: contents; }
 /* a grid item's margins collapse with nothing outside it: the first line's
    top margin, which collapsed with the row's above it, would add itself */
 .login-forms > * > :first-child { margin-top: 0; }
-/* Revoke, or in its place the settings file's key's word (shared/tokens.tsx), at the row's end */
-.user-tokens li .revoke-token, .user-tokens li .token-settings { margin-left: auto; }
+/* Change…, New secret and Revoke, or in their place the settings file's
+   key's word (shared/tokens.tsx), at the row's end; a key's Change… form
+   on a line of its own under the row (AP KeyLife, Block 3) */
+.user-tokens li .token-buttons, .user-tokens li .token-settings { margin-left: auto; }
+.user-tokens li .token-buttons { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.user-tokens li .token-change { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.user-tokens li .token-change .actions { margin-left: auto; }
+/* Change…'s end date with No end on a line of their own, wrapping at a
+   phone's width (AP KeyLife, Block 4) */
+.user-tokens li .token-change .token-end-field { flex: 1 1 100%; }
+.user-tokens li .token-change .token-end-field .inline { flex-wrap: wrap; justify-content: flex-end; }
+/* New secret's question on a line of its own under the row, in place of
+   its buttons (AP KeyLife, Block 5) */
+.user-tokens li .confirm-box { flex-basis: 100%; }
 /* the key My profile was opened with (#profile?key=<id>, ui/src/profile/
    store.ts markKey, shared/tokens.tsx): tinted and outlined in the
    accent, in either theme */
@@ -2305,11 +2434,19 @@ massimo-week-program { display: contents; }
 .dev-last { margin-bottom: 10px; }
 
 /* The apps' connect page (connect.html, connect.js, docs/app.md): the
-   servers, each a row whose wide button opens it, its name, its address
-   and what the probe found, the cog its settings under it; the servers
-   found on the network; the address to add; the fingerprint sheet. A
-   reading width, phone first. */
-.connect-main { display: grid; gap: 16px; max-width: 640px; }
+   list's ☰ in the header at the logo's right, where a server's page has
+   its ☰; the servers, each a row whose wide button opens it, its name,
+   its address and what the probe found, the cog its settings under it;
+   the servers found on the network; the address to add; the fingerprint
+   sheet. The page's full width, up to a server's page's 1100 px (AP
+   MobileApp, D92-A), phone first. */
+.connect-top > .brand { flex: 0 1 auto; margin-right: auto; }
+.connect-main { display: grid; gap: 16px; max-width: 1100px; }
+/* the ☰'s first row, the app's version (connect.js initVersion), with its
+   copy icon at the row's end */
+.servers-menu .menu-version { margin: 2px 4px 0 10px; }
+.servers-menu .menu-version #menu-version { min-width: 0; overflow-wrap: anywhere; }
+.servers-menu .menu-version button.copy-icon { margin-left: auto; padding: 0; }
 .notice a { color: inherit; font-weight: 600; }
 .connect-sub { font-size: 0.95rem; font-weight: 600; margin: 0 0 6px; }
 .server-list, .found-servers { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
@@ -2331,11 +2468,31 @@ massimo-week-program { display: contents; }
 /* a server's lines in its settings: the login kept, the session, the
    certificate, each with its button */
 .server-login-kept, .server-fact { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; overflow-wrap: anywhere; }
-/* the list's ☰ in the card's head, its items dropping down from it */
+/* the list's ☰ in the header, its items dropping down from it */
 .menu.nav-menu.servers-menu { position: relative; flex: none; }
 .servers-ask:not(:empty) { margin-top: 10px; }
 .cert-value { overflow-wrap: anywhere; }
 .server-row > .server-panel { flex-basis: 100%; }
+/* a server's settings in three sections (connect.js settingsPanel, AP
+   MobileApp D111-A): the head, the server's name and ✕; the row of tabs
+   as System settings' page row looks (.page-link), never folded to icons,
+   their names alone, the one shown filled, the three on one line at a
+   phone's width in the six languages; Connection's tab with the
+   "changed here" disk while it differs, Login's with a dot while a key or
+   a session is left there, each at its tab's top right corner, taking no
+   room from the names */
+.server-panel-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+.server-panel-title { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.server-panel-head .card-close { flex: none; }
+.server-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 14px; }
+.server-tab { position: relative; flex: 0 1 auto; padding: 0 8px; }
+.server-tab-mark:empty { display: none; }
+.server-tab-mark, .server-tab-left { position: absolute; top: -7px; right: -5px; display: inline-flex; }
+.server-tab .server-tab-unsaved { width: 16px; height: 16px; border-radius: 50%; background: var(--card); }
+.server-tab .server-tab-unsaved.tone-warn { color: var(--warn-mark); }
+.server-tab-left { top: -4px; right: -4px; }
+.server-tab-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--warn-mark); box-shadow: 0 0 0 2px var(--card); }
+.server-cert .cert-address { margin: 0 0 10px; }
 /* Remove server on a line of its own under Cancel and Save, after a rule,
    with what it does above it (connect.js settingsPanel, AP MobileApp F34) */
 .server-remove-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }

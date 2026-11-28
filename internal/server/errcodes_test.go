@@ -51,7 +51,8 @@ const errorCodesHeading = "### Error codes"
 // of it (repair.place); and its row in the table of docs/api-v1.md,
 // "Error codes", with its parameters, and no row of a code not
 // declared. Every code is declared at the package's level, and every
-// refusal names one with as many parameters as it declares.
+// refusal names one with as many parameters as it declares; and no
+// answer a page meets is given without a code (refusalsCarryCodes).
 func TestErrorCodes(t *testing.T) {
 	t.Parallel()
 	if len(errorCodes) < 10 {
@@ -129,6 +130,220 @@ func TestErrorCodes(t *testing.T) {
 	}
 
 	refusalsNameDeclaredCodes(t, declared)
+	refusalsCarryCodes(t)
+}
+
+// codeStatuses are the statuses a page meets for what it asked, which
+// no answer gives without a code: a refusal of the caller, of the
+// thing, of its state, of the Cube, of the server's load.
+var codeStatuses = map[string]bool{"StatusUnauthorized": true, "StatusForbidden": true, "StatusNotFound": true, "StatusConflict": true,
+	"StatusPreconditionFailed": true, "StatusRequestEntityTooLarge": true, "StatusTooManyRequests": true, "StatusBadGateway": true,
+	"StatusServiceUnavailable": true}
+
+// withoutCode are the answers of codeStatuses that no page meets, by
+// their file and the format they give, each with why.
+var withoutCode = map[string]string{
+	// setProxyVirtual reads the row of a Cube the request found served
+	// with a row a moment before, under cubeMu: a row gone in between
+	// is a race no page can bring about.
+	`proxy_virtual.go "cube %d has no row"`: "the row read just before, under cubeMu",
+}
+
+// uncodedList is the list of the refusals that came to main without a
+// code before refusalsCarryCodes (AP ErrorCodes v1.1, D9-A): a source
+// file and its count a line, # a comment.
+const uncodedList = "testdata/uncoded.txt"
+
+// uncodedLine is a line of uncodedList: a source file and its count.
+var uncodedLine = regexp.MustCompile(`^(\S+\.go)\s+(\d+)$`)
+
+// readUncoded reads uncodedList.
+func readUncoded(t *testing.T) map[string]int {
+	t.Helper()
+	b, err := os.ReadFile(uncodedList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for n, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := uncodedLine.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("%s:%d: want a source file and its count", uncodedList, n+1)
+		}
+		if _, twice := out[m[1]]; twice {
+			t.Fatalf("%s:%d: %s listed twice", uncodedList, n+1, m[1])
+		}
+		out[m[1]], _ = strconv.Atoi(m[2])
+	}
+	return out
+}
+
+// uncodedProblems compares the refusals without a code found, each
+// file's in the order found, with listed, uncodedList's counts: a file
+// with more than its line says (none is 0) has a new one, each named;
+// one with fewer had one coded, which its line has not taken; a line of
+// no source file is left over.
+func uncodedProblems(found map[string][]string, listed map[string]int, sources map[string]bool) []string {
+	var out []string
+	files := slices.Sorted(maps.Keys(found))
+	for f := range listed {
+		if _, ok := found[f]; !ok {
+			files = append(files, f)
+		}
+	}
+	slices.Sort(files)
+	for _, f := range files {
+		got, want := len(found[f]), listed[f]
+		switch {
+		case !sources[f]:
+			out = append(out, fmt.Sprintf("%s: %s is listed with %d, but the package has no such source file: take its line out", uncodedList, f, want))
+		case got > want:
+			out = append(out, fmt.Sprintf("internal/server/%s: %d refusals without a code, %d listed in %s: a new one may not come; "+
+				"refuse with a code (errcodes.go), or name what no page can meet in withoutCode with why (AP ErrorCodes v1.1, D9-A)", f, got, want, uncodedList))
+			out = append(out, found[f]...)
+		case got < want:
+			lower := fmt.Sprintf("lower its line to %d", got)
+			if got == 0 {
+				lower = "take its line out"
+			}
+			out = append(out, fmt.Sprintf("internal/server/%s: %d refusals without a code, %d listed in %s: %s in this commit, "+
+				"so that the count does not rise again (AP ErrorCodes v1.1, D9-A)", f, got, want, uncodedList, lower))
+		}
+	}
+	return out
+}
+
+// refusalsCarryCodes reads the package's sources (AP ErrorCodes, Block
+// 5): no fail() gives a status of codeStatuses, or one not written as a
+// constant, which could be one, no httpError is made with one and no
+// code, and writeError writes none, but where withoutCode names the
+// answer with why. The refusals that came to main without a code before
+// the rule are counted per file against uncodedList (D9-A): a count may
+// fall, with its line in the same commit, and may not rise.
+func refusalsCarryCodes(t *testing.T) {
+	t.Helper()
+	files, _ := filepath.Glob("*.go")
+	found := map[string][]string{} // the refusals without a code, by file
+	sources := map[string]bool{}
+	fset := token.NewFileSet()
+	allowed := map[string]bool{}
+	status := func(e ast.Expr) (string, bool) {
+		sel, ok := e.(*ast.SelectorExpr)
+		if !ok {
+			return "", false
+		}
+		if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "http" {
+			return "", false
+		}
+		return sel.Sel.Name, true
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		sources[f] = true
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		uncoded := func(format string, args ...any) { found[f] = append(found[f], fmt.Sprintf(format, args...)) }
+		ast.Inspect(file, func(n ast.Node) bool {
+			if fn, ok := n.(*ast.FuncDecl); ok && (fn.Name.Name == "fail" || fn.Name.Name == "writeError") && fn.Recv == nil {
+				return false // the functions themselves
+			}
+			switch n := n.(type) {
+			case *ast.CallExpr:
+				at := fset.Position(n.Pos())
+				if !isCall(n, "fail") && !isCall(n, "writeError") {
+					return true
+				}
+				i, what := 0, "fail"
+				if isCall(n, "writeError") {
+					i, what = 1, "writeError"
+				}
+				if len(n.Args) <= i+1 {
+					return true
+				}
+				name, constant := status(n.Args[i])
+				if constant && !codeStatuses[name] {
+					return true
+				}
+				format := ""
+				if lit, ok := n.Args[i+1].(*ast.BasicLit); ok {
+					format = lit.Value
+				}
+				key := f + " " + format
+				if _, ok := withoutCode[key]; ok {
+					allowed[key] = true
+					return true
+				}
+				if !constant {
+					uncoded("%s: %s with a status that is no constant, which could be one a page meets; refuse with a code", at, what)
+					return true
+				}
+				uncoded("%s: %s with http.%s, which a page meets: refuse with a code (errcodes.go), or name it in withoutCode with why", at, what, name)
+			case *ast.CompositeLit:
+				if id, ok := n.Type.(*ast.Ident); !ok || id.Name != "httpError" {
+					return true
+				}
+				var st string
+				coded := false
+				for _, e := range n.Elts {
+					kv, ok := e.(*ast.KeyValueExpr)
+					if !ok {
+						continue
+					}
+					switch k := kv.Key.(*ast.Ident); {
+					case k == nil:
+					case k.Name == "status":
+						st, _ = status(kv.Value)
+					case k.Name == "code":
+						coded = true
+					}
+				}
+				if codeStatuses[st] && !coded {
+					uncoded("%s: an httpError with http.%s and no code", fset.Position(n.Pos()), st)
+				}
+			}
+			return true
+		})
+	}
+	for key := range withoutCode {
+		if !allowed[key] {
+			t.Errorf("withoutCode names %s, which no source gives: take it out", key)
+		}
+	}
+	for _, problem := range uncodedProblems(found, readUncoded(t), sources) {
+		t.Error(problem)
+	}
+}
+
+// uncodedProblems says a file's new refusal without a code with its
+// sites, a coded one its line has not taken, and a line of no file; a
+// file at its count, and one with none and no line, say nothing.
+func TestUncodedProblems(t *testing.T) {
+	t.Parallel()
+	found := map[string][]string{"a.go": {"a.go:1:1: one", "a.go:2:1: two"}, "b.go": {"b.go:3:1: three"}, "c.go": {"c.go:4:1: four"}}
+	listed := map[string]int{"a.go": 2, "b.go": 0, "c.go": 2, "d.go": 1, "gone.go": 1}
+	sources := map[string]bool{"a.go": true, "b.go": true, "c.go": true, "d.go": true, "e.go": true}
+	got := uncodedProblems(found, listed, sources)
+	want := []string{
+		"internal/server/b.go: 1 refusals without a code, 0 listed in " + uncodedList + ": a new one may not come; " +
+			"refuse with a code (errcodes.go), or name what no page can meet in withoutCode with why (AP ErrorCodes v1.1, D9-A)",
+		"b.go:3:1: three",
+		"internal/server/c.go: 1 refusals without a code, 2 listed in " + uncodedList + ": lower its line to 1 in this commit, " +
+			"so that the count does not rise again (AP ErrorCodes v1.1, D9-A)",
+		"internal/server/d.go: 0 refusals without a code, 1 listed in " + uncodedList + ": take its line out in this commit, " +
+			"so that the count does not rise again (AP ErrorCodes v1.1, D9-A)",
+		uncodedList + ": gone.go is listed with 1, but the package has no such source file: take its line out",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("uncodedProblems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
 }
 
 // errorCodeRows reads the table of docs/api-v1.md, "Error codes": each
@@ -262,6 +477,10 @@ func refusalsNameDeclaredCodes(t *testing.T, declared map[string]*errCode) {
 				code = 1
 			case isCall(call, "refuseSaying"):
 				code = 2
+			case isCall(call, "passed"):
+				// passed(status, err, code, args…): the error's text the
+				// code's last parameter
+				code = 2
 			}
 			if code < 0 {
 				return true
@@ -276,8 +495,12 @@ func refusalsNameDeclaredCodes(t *testing.T, declared map[string]*errCode) {
 				t.Errorf("%s: a refusal names a declared code's variable", at)
 				return true
 			}
-			if c := vars[id.Name]; len(call.Args)-code-1 != len(c.params) {
-				t.Errorf("%s: %s with %d parameters, where it declares %v", at, c.name, len(call.Args)-code-1, c.params)
+			given := len(call.Args) - code - 1
+			if isCall(call, "passed") {
+				given++
+			}
+			if c := vars[id.Name]; given != len(c.params) {
+				t.Errorf("%s: %s with %d parameters, where it declares %v", at, c.name, given, c.params)
 			}
 			return true
 		})
@@ -436,7 +659,8 @@ func TestLookupCodes(t *testing.T) {
 
 // commandError gives each result's error its code, its English text the
 // error's as before, and the room's members without state as params
-// beside no_state; an error of no kind it knows keeps none.
+// beside no_state; an error of no kind it knows is command_failed, its
+// text the reason.
 func TestCommandErrorCodes(t *testing.T) {
 	t.Parallel()
 	// 0a0109, room 2's only thermostat, has no state: its entry is gone
@@ -478,7 +702,9 @@ func TestCommandErrorCodes(t *testing.T) {
 		{fmt.Errorf("wakeup: %w", cubelan.ErrNotConnected), 0, http.StatusBadGateway, plain("cube_not_connected", "wakeup: cubelan: not connected")},
 		{cubelan.ErrBusy, 0, http.StatusBadGateway, plain("cube_busy", "cubelan: another command is waiting for its reply")},
 		{context.DeadlineExceeded, 0, http.StatusBadGateway, plain("command_timed_out", "context deadline exceeded")},
-		{errors.New("something else"), 0, http.StatusBadGateway, plain("", "something else")},
+		{fmt.Errorf("wakeup: %w", cubelan.ErrReplyTimeout), 0, http.StatusBadGateway, plain("cube_no_reply", "wakeup: cubelan: no reply within the reply timeout")},
+		{errors.New("something else"), 0, http.StatusBadGateway,
+			"{\n  \"code\": \"command_failed\",\n  \"error\": \"something else\",\n  \"params\": {\n    \"reason\": \"something else\"\n  }\n}\n"},
 	} {
 		status, body := answer(rg.s.commandError(rg.rt, engine.Result{Err: tc.err}, tc.room))
 		if status != tc.status || body != tc.want {

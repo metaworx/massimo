@@ -91,6 +91,10 @@ var settleRules = map[string]settleRule{
 	"backup": {by: []string{"backup"}},
 	// a restore failed: the next one done
 	"restore_done": {by: []string{"restore_done"}},
+	// a server backup, or its copy to a target, that failed and is not
+	// retried: a later success of its step on the same target
+	// (serverbackups.go)
+	"server_backup": {by: []string{"server_backup"}, match: serverBackupSettles},
 	// the proxy refused a client while the Cube was not yet connected
 	"proxy_refused": {by: []string{"connected", "proxy_connected"}},
 	// the proxy saw the original software's pairing go wrong
@@ -136,6 +140,13 @@ var settleRules = map[string]settleRule{
 	// a device's battery level low (battery.go): the same device's level
 	// ok again, by new batteries marked or by the server's rules
 	"battery": {by: []string{"battery"}, match: batteryOK},
+	// a wall thermostat back on another mode after a silence, as after
+	// new batteries (wallreset.go): its room's members agreeing again,
+	// as the room check finds once it found them differ (drift.go); a
+	// room put right before that check, or without one, by nothing, and
+	// no person settles it either, since the kind has by: only a mark
+	// hides it
+	"wall_reset": {by: []string{"disagree"}, match: wallAgreed},
 }
 
 // batteryOK: a later battery event of the same device whose level is ok.

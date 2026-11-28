@@ -16,7 +16,7 @@ from collections import Counter
 
 import pytest
 
-from conftest import URL, api_call
+from conftest import URL, api_call, server_holds_settings
 from helpers import OPERATOR_PASSWORD, frames, held_poll, hold, open_personal_page, scroll_settled, show_view, wait_held, wait_until
 from test_login import sign_in
 from test_preferences import clear_user, operator_key
@@ -33,16 +33,23 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # settings' pairing takes the chosen Cube's rooms from the page's own,
 # state.rooms, where it read them again at each showing; since AP
 # BackupWatch D6-A System settings also reads the Cubes not served
-# that keep backups, backups/unserved, at each showing.
+# that keep backups, backups/unserved, at each showing; since AP
+# ServerBackup's Block 3 Maintenance reads the Cubes' backups,
+# Cube backups being its card; since its Block 4 the server's backups,
+# their targets and their keys, Server backups being its card, and at
+# its first showing the kinds of target, which change only with the
+# server.
+SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-targets": 1}
 READS = (
-    ("system", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
-    ("maint", {"reboot": 1, "restart": 1, "settings": 2, "update": 1}),
+    ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
+    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
+               "server-backup-targets/kinds": 1}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1}),
     ("tiles", {}),
-    ("system", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
-    ("maint", {"reboot": 1, "restart": 1, "settings": 2, "update": 1}),
+    ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
+    ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1}),
@@ -173,6 +180,9 @@ def test_no_read_of_my_profile_while_signing_out(new_context, case, watch, guard
         page.goto(URL)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         page.evaluate("setSetting('lang', 'fr')")
+        # the reload takes the settings the server holds: the operator's French, not the defaults the sign-in pushed,
+        # whichever of the reload's read and the push of the change, sent as the page is left, comes first
+        server_holds_settings(True, token=op, lang="fr")
         page.reload()  # the operator's French alone loaded, German not
         page.wait_for_selector(".room", timeout=10000)
         assert wait_until(page, "i18n.lang === 'fr' && !I18N.de", 5), "the page in French, German not loaded"
@@ -276,6 +286,9 @@ def test_a_sign_out_forgets_before_the_language(new_context, case, watch, guard)
         page.goto(URL)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         page.evaluate("setSetting('lang', 'fr')")
+        # the reload takes the settings the server holds: the operator's French, not the defaults the sign-in pushed,
+        # whichever of the reload's read and the push of the change, sent as the page is left, comes first
+        server_holds_settings(True, token=op, lang="fr")
         page.reload()  # the operator's French alone loaded, German not
         page.wait_for_selector(".room", timeout=10000)
         assert wait_until(page, "i18n.lang === 'fr' && !I18N.de && state.eventsOpen", 5), "the page in French, German not loaded, the stream open"
