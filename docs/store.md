@@ -643,6 +643,64 @@ CREATE TABLE user_identities (                  -- migration 0016, made again by
 );
 -- unique (provider_id, subject) where bound, (provider_id, email) where not,
 -- (integration_id, subject) for an integration's, each among the identities not removed
+
+CREATE TABLE server_backup_keys (               -- migration 0103: the server's backups
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,
+    label        TEXT    NOT NULL DEFAULT '',   -- in plain in every manifest
+    recipient    TEXT    NOT NULL,              -- age1pq1…, age1… or ssh-ed25519 …
+    fingerprint  TEXT    NOT NULL UNIQUE,
+    kind         TEXT    NOT NULL,              -- pq, x25519 or ssh-ed25519
+    confirm_hash TEXT    NOT NULL DEFAULT '',   -- a key made, unconfirmed: hash of its last six characters
+    created_at   TEXT    NOT NULL,
+    created_by   INTEGER REFERENCES users (id)
+);
+
+CREATE TABLE server_backup_targets (            -- migration 0103
+    id         INTEGER PRIMARY KEY,
+    uuid       TEXT    NOT NULL UNIQUE,
+    name       TEXT    NOT NULL,                -- unique without regard to case
+    kind       TEXT    NOT NULL,                -- local, webdav, sftp, smb, s3
+    config     TEXT    NOT NULL DEFAULT '{}',   -- the kind's fields as JSON, its secret aside
+    secret     TEXT    NOT NULL DEFAULT '',     -- sealed, the uuid the additional data
+    takes      TEXT    NOT NULL DEFAULT 'every',-- every, daily, weekly or monthly
+    retention  TEXT    NOT NULL DEFAULT '{}',   -- JSON: last, daily, weekly, monthly, yearly
+    enabled    INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT    NOT NULL,
+    updated_at TEXT    NOT NULL,
+    updated_by INTEGER REFERENCES users (id)
+);
+
+CREATE TABLE server_backups (                   -- migration 0103
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,       -- the manifest's
+    time         TEXT    NOT NULL,              -- the manifest's created; a failed one's last try
+    trigger      TEXT    NOT NULL,              -- scheduled, manual, before-update, before-restore, uploaded
+    user_id      INTEGER REFERENCES users (id), -- who asked; NULL: the schedule, a scan
+    state        TEXT    NOT NULL DEFAULT 'made', -- made or failed
+    size         INTEGER NOT NULL DEFAULT 0,
+    sha256       TEXT    NOT NULL DEFAULT '',   -- the file's
+    manifest     TEXT    NOT NULL DEFAULT '',   -- manifest.json as signed
+    signature    TEXT    NOT NULL DEFAULT '',   -- manifest.sig
+    pinned_until TEXT,
+    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's
+    tries        INTEGER NOT NULL DEFAULT 0,
+    next_try     TEXT
+);
+
+CREATE TABLE server_backup_copies (             -- migration 0103
+    backup_id  INTEGER NOT NULL REFERENCES server_backups (id) ON DELETE CASCADE,
+    target_id  INTEGER NOT NULL REFERENCES server_backup_targets (id) ON DELETE CASCADE,
+    path       TEXT    NOT NULL DEFAULT '',     -- the file's name there
+    state      TEXT    NOT NULL,                -- there, failed or missing
+    pulled     INTEGER NOT NULL DEFAULT 0,      -- pulled by hand: kept until deleted
+    pushed_at  TEXT,
+    checked_at TEXT,
+    error      TEXT    NOT NULL DEFAULT '',
+    tries      INTEGER NOT NULL DEFAULT 0,
+    next_try   TEXT,
+    PRIMARY KEY (backup_id, target_id)
+);
 ```
 
 Notes on the tables:
@@ -810,6 +868,16 @@ Notes on the tables:
   A row has no `uuid`, `version`, `deleted_at` or `origin`:
   the watch is this server's, is not replicated,
   and is deleted rather than marked.
+- `server_backup_keys`, `server_backup_targets`, `server_backups` and
+  `server_backup_copies` (migration 0103) are the catalogue of the server's own
+  backups ("Server backups", section 7).
+  They are this server's: not replicated, without `version`,
+  `deleted_at` or `origin`, deleted rather than marked,
+  and never replaced by a restore.
+  A target's `secret` is sealed as a provider's client secret is (section 6,
+  "Sign-in through OpenID Connect"), its `uuid` the additional data.
+  A key made by the server is kept pending with a hash of its identity's last six
+  characters, never the identity, and goes after an hour unconfirmed.
 - `auth_failures` is the `authLimiter` of #7 keyed by address,
   plus a key per user name so that password guessing from many addresses behind
   a reverse proxy locks the name rather than the proxy.
@@ -1133,6 +1201,16 @@ columns of 0001 that every binary reads as this one does,
 and moves `revoke_hash` (0100) with them,
 so a binary for 24 to 102 lets the new secret in
 and refuses the old one as a revoked token, and `min_reader` stays 24.
+`0103_server_backups.sql`, the fourth of `main`'s block,
+after 0102 (AP ServerBackup v1.0, Block 2),
+adds the four tables of the server's backups and seeds `backup.retry` for `manager`,
+additively, keeping `min_reader` 24:
+a binary for 24 to 102 leaves the tables alone and ignores the capability.
+Its down part, `0103_server_backups.down.sql`, drops the tables
+and removes `backup.server` and `backup.retry` from every role,
+taking the file back to 102;
+it loses the catalogue, and only that: the files stay on their targets,
+and a target added again is scanned for them.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
@@ -1330,12 +1408,15 @@ The capabilities, what each allows and the routes it guards
 are the table of docs/api-v1.md ("Authentication"),
 held to the routes the server registers by a test
 (`TestCapabilityTableCoversRoutes` in `internal/server/openapi_test.go`).
-`integrations` came with migration 0021, `repair` with 0022.
+`integrations` came with migration 0021, `repair` with 0022,
+`backup.server` and `backup.retry` with 0103.
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
 their holder passes every check of `restart` as a holder of `restart` does,
 and `GET /api/v1/me` lists `restart` beside them.
+`backup.server` includes `backup.retry` alike: who makes,
+pushes and pulls the server's backups sees their state and retries one.
 The include is taken at the check, on the set the bounds leave
 (the role's set less the capabilities disabled for every role,
 an integration's ceiling and maximum, a call's level):
@@ -1385,14 +1466,20 @@ The default roles, as seeded.
 | `passwords` | ✓ | | | | |
 | `restart` | ✓ | | | | ✓ |
 | `integrations` | ✓ | | | | |
+| `backup.retry` | ✓ | | | | |
 | `cubes`, `cubes.reboot`, `settings`, `update`, `reboot`, `audit` | | | | | ✓ |
-| `users`, `roles`, `roles.disable`, `capabilities`, `auth` | | | | | |
+| `users`, `roles`, `roles.disable`, `capabilities`, `auth`, `backup.server` | | | | | |
 
 So `manager` is `operator` plus guests, pairing, names, structure, restore,
 the server's restart (migration 0006, 2026-11-07),
 the passwords of other users (migration 0008,
 2026-11-08) and the repairs (migration 0022, 2026-11-15, AP RadioHealth,
-D166-A), which the role integration gains with its ceiling;
+D166-A), which the role integration gains with its ceiling,
+and the state of the server's backups with the retry of a failed one (`backup.retry`,
+migration 0103, 2026-11-27, AP ServerBackup, D13-A), which it does not (D15-A);
+`backup.server`, which makes, pushes and pulls the server's backups,
+is seeded for no role, as `auth` is: a server backup holds the people,
+the sign-in and the integrations, and the owner gives it;
 `reboot` is seeded for no role (2026-11-08):
 restarting the server is not rebooting a computer that may run other services too;
 nor is `cubes.reboot` (2026-11-14):
@@ -1407,7 +1494,8 @@ and the ceiling of every call through an integration ("Integrations", below).
 It holds every capability but those that manage people,
 sign-in and the integrations themselves (`users`, `passwords`, `roles`,
 `roles.disable`, `capabilities`, `auth`, `integrations`),
-so that an integration can never widen its own users;
+and the server's backups, which hold all that (`backup.server`, `backup.retry`;
+AP ServerBackup, D15-A), so that an integration can never widen its own users;
 each integration's maximum narrows it further.
 It cannot be changed, disabled or given to a regular user.
 Its users before 0021, API keys made by hand for an integration,
@@ -2115,12 +2203,630 @@ The exceptions are `user` (section 6) and `store` (stage (a):
 `store info` for the version and the counts,
 `store downgrade -to <N>` to take it back for an older binary, section 5,
 "Migrations"), which open the store directly.
+`store keygen`, `store inspect` and `store decrypt`
+handle the keys and the files of the server's backups,
+and open no store ("Server backups", below).
+`store backup` without a file makes a server backup now (`-target <name>`,
+`-label <text>`), `store backups` lists them,
+`store push <id> <target>` and `store pull <id> <target>` copy one,
+`store restore <file|id> -scope <list> -key <file>` restores one by scope:
+these go through this box's running `serve`, its API with `MASSIMO_API_TOKEN`,
+so that the job is the server's, and open the store otherwise.
+`serve` publishes its API's address in the data directory, `serve.api`,
+however `-listen` was given (a flag, the settings file, a systemd drop-in,
+the Windows service's arguments), and removes it at its stop;
+without one the commands ask the address of `MASSIMO_LISTEN` on this box
+(`https` where `MASSIMO_TLS` is on).
+The key goes only to a server whose `/healthz` names the node of the store
+in the data directory; another that answers there gets none.
+On the store, a command takes the jobs' lock `.serverbackup.lock`,
+which serve's jobs take as well, and waits up to 30 seconds for another job.
+They are the command line's first use of the API;
+the `-server <url>` mode below would widen it.
 
 A later mode `massimo -server <url> status` lets the commands use the server's
 API with a key instead of the Cube protocol,
 which gives them the server's names and hidden lists, the audit,
 and the no-direct-fallback behaviour the handover asks for.
 It is not part of the store stages.
+
+### Server backups
+
+A server backup holds the whole store and the files beside it,
+encrypted for the owner's keys (`internal/serverbackup`).
+It is one zip, stored without compression, of three files in this order:
+
+| File | What it is |
+|------|------------|
+| `manifest.json` | plain: what the backup is, without a name of a Cube, a room or a user |
+| `payload.age` | an [age](https://age-encryption.org/v1) file for the owner's recipients (`filippo.io/age`), of a deflated zip: `files.json`, `massimo.db`, `opaque.key`, `node.key`, `env` (the env file `serve` reads, where it has one) and `tls/<name>` (the TLS files) |
+| `manifest.sig` | the Ed25519 signature of `manifest.json`'s bytes by `node.key`, in base64 |
+
+The manifest is found through the zip's central directory,
+so a target lists its backups by ranged reads, without fetching a whole file,
+and the payload's size and hash are checked without the key.
+
+A backup is made in steps, and nothing of it is held whole in memory:
+the snapshot (`VACUUM INTO`, as `store backup <file>` writes it)
+goes to a temporary directory in the data directory;
+the payload is encrypted into a temporary `payload.age` and hashed as it is written;
+the snapshot is removed, the manifest signed,
+and the archive written whole (`internal/safefile`), mode 0600.
+When the backup ends, failing or not, its temporary files are gone,
+and so is the file's name where it failed.
+A crash leaves them:
+the temporary directory, `.serverbackup-*` in the data directory,
+holds the snapshot in plain until the next backup removes it,
+once it is older than six hours;
+the file's name, empty, and safefile's temporary file beside it
+hold nothing of the store in plain.
+It needs about twice the store free in the data directory
+and the store's size where the file goes;
+with less, it is refused with the numbers before anything is written.
+
+The manifest's fields, format 1:
+
+| Field | What it holds |
+|-------|---------------|
+| `format` | 1; a newer one is refused with "update first" |
+| `kind` | `store-snapshot`, a snapshot of the whole store; a later export would be a kind of its own |
+| `uuid` | the backup's, a UUIDv7, the same wherever a copy of it is |
+| `created` | when it was made, UTC |
+| `trigger` | `scheduled`, `manual`, `before-update` or `before-restore`; `uploaded` is a file that came in by upload, which keeps the trigger it was made with |
+| `label` | the owner's text, at most 100 characters, without control characters; left out where empty |
+| `version` | Massimo's version of the server that made it |
+| `schema` | the snapshot's `version` and `min_reader` |
+| `node` | the box that made it: `public_key`, `node.key`'s public part in base64, and its `fingerprint` |
+| `counts` | rows not removed: `users` (not an integration's), `integrations`, `cubes`, `rooms`, `audit`, `log` |
+| `files` | what the payload holds beside the store and its keys: `env`, whether the env file, and `tls`, how many TLS files |
+| `recipients` | for each recipient its `label`, `kind` (`pq`, `x25519` or `ssh-ed25519`) and `fingerprint` |
+| `payload` | `size` and `sha256` (hex) of `payload.age`, the encrypted file |
+
+A manifest whose text is not one Massimo writes is refused as no backup,
+signed or not:
+a label or a recipient's label with a control character,
+another trigger, a uuid that is not one, a version that is not printable,
+a fingerprint or a hash that is not one.
+
+`files.json`, first in the payload, names each other file of it once,
+with its `role` and its `source`, where it was on the box that made it,
+so that a restore puts each back:
+
+| Role | File |
+|------|------|
+| `store` | `massimo.db`, the snapshot |
+| `opaque-key`, `node-key` | `opaque.key`, `node.key` |
+| `env` | `env`, the env file `serve` reads |
+| `tls-cert`, `tls-key` | `tls/<name>`, the files `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` name |
+| `acme-account`, `acme-cert`, `acme-key`, `acme-…` | `tls/<name>`, the files of `tls/acme/` |
+
+Two TLS files of one name are `tls/<name>` and `tls/2-<name>`.
+A name the payload holds is one of these,
+checked for every system it may be opened on:
+nothing outside the directory,
+no Windows device name such as `CON` or `nul.txt`,
+no trailing dot or space.
+
+The signature says who made a backup:
+this box, another box with its fingerprint, or bad.
+It is checked with the public key the manifest names,
+so it proves that nothing was changed since that box made it,
+not that a box is to be trusted.
+A bad signature, or a payload whose size or hash differs from the manifest's,
+is refused before the payload is opened.
+Opening reads the payload from the file once:
+it is copied into the directory it is opened into while it is hashed,
+and decrypted from that copy, so that what is opened is what was hashed,
+whatever a target answers a second time.
+Each file is written no longer than its size,
+and sizes the free space cannot take are refused first.
+A fingerprint is `SHA256:` and the unpadded base64 of a SHA-256:
+of the node's 32-byte public key;
+of an `ssh-ed25519` key's wire form, as `ssh-keygen -l` shows it;
+of an age recipient's line.
+
+The keys are of two kinds, which do not go into one file,
+since a classic recipient beside a post-quantum one would open what that one keeps closed;
+age itself refuses the mix, and a box's recipients are all of one kind:
+
+- **Post-quantum**, `age1pq1…`, ML-KEM-768 with X25519, about 2000 characters:
+  a copy taken today stays closed to a quantum computer later.
+- **Classic**, X25519, `age1…`, 62 characters,
+  and the owner's own `ssh-ed25519` line, which goes beside it.
+
+The server keeps the recipients alone; the secret key stays with the owner,
+and only it opens a backup.
+On the command line:
+
+- `massimo store keygen -kind pq|classic [-out <file>]` makes a key;
+  the kind has no default.
+  The secret key goes to the file, mode 0600, never over one that exists,
+  or to standard output with a warning;
+  the public key, the line the server takes, is printed.
+  The file is as `age-keygen` writes it.
+- `massimo store inspect <file>` prints the manifest,
+  who signed it (this box being the one whose `node.key` is in the data directory),
+  and whether the payload is the one the manifest names; it needs no key.
+  Of a manifest whose signature does not verify it prints nothing.
+- `massimo store decrypt <file> -key <file> -out <dir>` checks the signature and the hash,
+  then writes the payload's files, `files.json` among them,
+  into an empty or new directory, mode 0600.
+  It prints who signed the backup, and warns where that was another box.
+  The key is an age key file or an OpenSSH `ssh-ed25519` private key without a passphrase.
+
+A backup opens without Massimo too, with `unzip` and age:
+
+```sh
+unzip -p backup.zip payload.age | age -d -i key.txt > payload.zip
+unzip payload.zip -d restored
+```
+
+`age -d -i ~/.ssh/id_ed25519` opens one made for an `ssh-ed25519` line,
+and asks for the key's passphrase where it has one.
+
+#### The catalogue
+
+The store keeps what is known of the backups (migration 0103, section 5;
+`internal/store/serverbackups.go`), and `internal/serverbackup`'s `Catalogue`
+runs the jobs on it, for `serve` and for `massimo store` alike:
+
+- **The keys** a backup is encrypted for, each with its label,
+  in plain in every manifest.
+  Only the owner adds and removes one (docs/api-v1.md, "Server backups").
+  A key the server made is pending until the owner types back the last six
+  characters of its identity, which it showed once;
+  the store keeps the recipient and a hash of those six, never the identity,
+  and drops a pending key after an hour.
+  Pending keys encrypt nothing.
+- **The targets** the copies go to, each of a kind (`serverbackup.Kind`:
+  its fields, the card's form, and how to make one; `local` first, WebDAV, SFTP,
+  SMB and S3 after), with its fields as JSON and its one secret field sealed
+  with its `uuid` as the additional data, what it takes and its retention.
+  A change to the fields of a kind with a secret field brings the secret again,
+  since they say where it goes: else a user who may change targets,
+  but never sees a secret, could send it to a server of their own.
+  A target added is scanned: the backups it holds are added by their manifests,
+  read with ranged reads and without the key,
+  so that a new box sees them at once; a copy no longer there is `missing`.
+  Where a backup finds no target at all, the local one is made:
+  `backups/` in the data directory, every backup, the default retention.
+  A local target holds a copy on the same disk as the store,
+  which does not survive that disk.
+- **The backups**, one row each, its `uuid` the manifest's,
+  with the file's size and hash, the manifest as signed and its signature,
+  and **their copies**, one per target that holds the file, under the same name
+  (`massimo-<UTC time>-<uuid>.zip`).
+  A copy is put by a temporary name and renamed, so that one broken off leaves
+  nothing under the name.
+
+#### The schedule
+
+- One schedule makes each backup once (D11-A), daily at `serverbackup.time`,
+  `03:30` by default, in the box's local time:
+  after a change to summer time the night is 23 hours, after the change back 25,
+  and a time the change skips is the hour after it.
+- A run missed while the server was down is made five minutes after its start.
+- Nothing is made while no key is set.
+- Each target takes every backup, or the first of each day, week (Monday to
+  Sunday) or month of which it holds none, in the box's time.
+  A backup that no target takes, one made by hand on a daily target's day,
+  goes to the local targets.
+
+#### Retention
+
+Each target keeps its copies by restic's forget policy (D12-A),
+`{"last": N, "daily": D, "weekly": W, "monthly": M, "yearly": Y}`:
+the N newest, and the newest of each of the last D days, W weeks, M months and
+Y years that hold a copy; a copy any of them keeps is kept,
+and the others are deleted, the files with their rows.
+Beyond restic, a pinned backup is kept while it is pinned (one before an update
+or a restore for 30 days, one pinned by hand until it is unpinned),
+a copy pulled to local stays until it is deleted,
+a target's newest copy is never pruned, and a policy of zeros keeps everything,
+as restic refuses an empty one.
+A new target keeps 7 days, 4 weeks and 6 months.
+The prune runs after each copy to the target; a backup left without a copy goes
+from the catalogue.
+A copy the target refuses to delete for its lock (`ErrRetained`: an S3 bucket's
+object lock, a key that may not delete) is kept, with a warning in the log,
+and tried again at the next prune.
+
+#### Retries and alerts
+
+A backup is a `failed` row until its first copy is there, its error saying so,
+so that a stop or a crash in the middle of its copies leaves a backup to retry,
+never one made without a file;
+the catalogue's writes after the backup is made outlive a request gone or a stop.
+A scheduled backup that fails, before its file or with no copy there,
+is kept as `failed`, and so is a copy of one that fails;
+each is tried again after 5 minutes, 30 minutes and 2 hours,
+the backup in its own row, with its `uuid` and its tries counted on,
+a copy as the same file put again from a copy that is there.
+After the third retry the failure is a warning in the log, `server_backup`,
+an alert of the log until a later success on its target,
+and, once, the notification `server_backup_failed`, on by default,
+for the users who hold `backup.retry`; then it waits for a retry by hand.
+A backup made by hand, by a command, before an update or a restore,
+is not retried by itself: its failure is its request's answer and a warning,
+it is not kept where no copy of it is there,
+and its failed copies wait for a retry by hand.
+The next scheduled run replaces a scheduled backup that failed.
+A run the schedule missed counts as missed while no scheduled backup since it
+has a copy there.
+One job runs at a time on a data directory, serve's and a command's alike:
+each takes the lock `.serverbackup.lock` in it (flock, LockFileEx).
+A holder of `backup.retry` retries at once what failed: as the schedule made it,
+pruning no more than the schedule would, and revealing nothing,
+the file being encrypted (D13-A).
+
+#### WebDAV
+
+A target of the kind `webdav` is a folder on a WebDAV server,
+such as Nextcloud with an app password, a Synology box or a storage box,
+reached with the standard library alone (`internal/serverbackup/webdav.go`):
+
+| Field | What it holds |
+|-------|---------------|
+| `url` | the folder: `https://` where the URL names no scheme, `http://` only where it says so, which the card warns of, since the password then travels in clear; without a user, a password, a query or a fragment in it |
+| `user` | the user it signs in as, by basic authentication, without a colon |
+| `password` | the secret, sealed; an app password where the server has them |
+
+- A copy is put (`PUT`) to a hidden name beside its own,
+  `.<name>.<random>.tmp`, and moved (`MOVE`, `Overwrite: F`) to its name,
+  so that a put broken off leaves nothing under the name;
+  its temporary file is deleted, or by a later put once it is a day old;
+  a hidden file of a name not of that form stays, whoever made it.
+  A name goes into the URL escaped, as one part of its path,
+  and one that would name the folder itself or another is refused.
+  A put asks `Expect: 100-continue`,
+  so that a refusal, a quota spent among them, comes before the file is sent.
+- A file of the name that is there already is not replaced:
+  of the same size it is taken for the copy (a move whose answer was lost),
+  of another the put fails and says so.
+- A folder missing is made (`MKCOL`), its parents too.
+- The backups are listed with `PROPFIND` at depth 1
+  and read with ranged `GET`s of 4 MiB at least,
+  so that reads that follow one another come from one request.
+- The card's Test makes the folder where it is missing,
+  puts a small file as a copy is put, reads it back and deletes it.
+- A redirect is not followed, the password would go along:
+  the error names where it points, to be put in the target.
+- The client waits 30 s for a connection and for TLS,
+  5 minutes for an answer once the request is sent,
+  and gives a transfer up once no byte moved for 2 minutes.
+- An error names the server, the request, the file and the HTTP status
+  with what it means (`401`, `403`, `413`, `423`, `507`), never the password.
+
+#### The SFTP target
+
+The kind `sftp` (D8-A) reaches a directory on a host that speaks SSH,
+in-process, with `golang.org/x/crypto/ssh` and `github.com/pkg/sftp`
+(`internal/serverbackup/sftp.go`);
+NAS boxes and storage boxes speak it, and OpenSSH's `scp` runs over it.
+
+| Field | What it holds |
+|-------|---------------|
+| `host` | the host's name or address |
+| `port` | 22 by default |
+| `user` | the user it logs in as |
+| `path` | the directory, relative to the user's login directory where not absolute, that directory where empty; made where missing |
+| `host_key` | the host's key, confirmed: its fingerprint, `SHA256:…`, or its public key line |
+
+- **Its key**, an Ed25519 pair of its own,
+  is made by the server when the target is added (`Kind.MakeSecret`):
+  the private part, in OpenSSH's form, is the target's secret,
+  sealed as the others are and never answered;
+  the public line, `ssh-ed25519 AAAA… massimo-server-backup`,
+  is the target's `public_key`,
+  for the user's `~/.ssh/authorized_keys` on the host.
+  Nobody enters the secret: `"secret": ""` makes a new pair,
+  also for a target whose key no longer opens (`secret_lost`).
+- **A host whose key is not confirmed** is offered nothing,
+  and nothing is written:
+  the connection stops at the host's key (`serverbackup.HostKeyError`),
+  and the add's scan and the target's test answer its fingerprint.
+  The owner compares it with the host's own,
+  `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the host,
+  and confirms it as `host_key`.
+  A key that changed is refused with both fingerprints, every time,
+  until the owner confirms the new one.
+  Ed25519 is asked for first, then ECDSA, then RSA signed with SHA-2;
+  a key line in `host_key` asks for its own kind alone.
+- **A copy** goes to a hidden temporary name beside its own,
+  `.<name>.<random>.part`, mode 0600 where the host takes it, and is renamed:
+  in one step by `posix-rename@openssh.com` where the host offers it,
+  else by removing the name first, which SFTP's own rename does not replace.
+  A copy broken off leaves nothing under its name;
+  a temporary file a broken line left is removed by the next copy after a day,
+  and the hidden files of other programs stay.
+  A copy is read by ranges, so a scan reads the manifests alone.
+- **Each job** opens a connection of its own, with timeouts:
+  30 seconds to connect, 45 up to the SFTP session,
+  and 2 minutes without a byte from the host,
+  which a keepalive every 30 seconds keeps from striking a connection merely idle.
+  An error names `user@host:port` and what refused:
+  the host's key, the target's key with where its line goes,
+  or the host's SFTP status.
+
+#### The SMB target
+
+An SMB target, of kind `smb`, is a folder of a share on a NAS,
+a Windows computer or Samba (`internal/serverbackup/smb.go`).
+It is reached in-process over SMB 2 and 3,
+with `github.com/cloudsoda/go-smb2`, the same on every platform:
+no share is mounted on the box,
+so Windows' service account needs no rights on one.
+
+| Field | What it holds |
+|-------|---------------|
+| `host` | the server's name or address, without `smb://` or `\\` |
+| `port` | 445 by default |
+| `share` | the share's name, without `/` or `\` |
+| `path` | a folder in the share, its parts separated by `/` or `\`, the share's root where empty; made where it is missing |
+| `user` | the user it signs in as; `DOMAIN\user`, with no `domain` given, is taken as both |
+| `password` | the user's password, the target's secret |
+| `domain` | the domain or workgroup, where the server asks for one |
+
+- It signs in by NTLM with the user and the password,
+  and signs every message,
+  which also refuses a server that would take a wrong password for its guest.
+- It offers SMB 3.1.1 with AES-GCM and AES-CCM,
+  and encrypts where the server asks for it:
+  Samba's `server smb encrypt = required`,
+  Windows' `Set-SmbShare -EncryptData $true`.
+  It cannot ask for encryption where a server only offers it:
+  go-smb2 encrypts where the server asks, for the session or the share,
+  and has no setting by which a client asks for it,
+  so a share that does not ask is reached signed, not encrypted.
+  A copy is encrypted by age in any case;
+  the share's encryption hides the names and the listing on the network too.
+- Each call connects, signs in, mounts the share and logs off again;
+  a copy opened for ranged reads keeps its connection until it is closed.
+  Each request to the server has a minute,
+  the connection with its sign-in among them:
+  one that takes longer ends the connection, and its error says so.
+- A copy is written to a hidden temporary name beside its own,
+  `.<name>.<random>.part`, in writes of 1 MiB,
+  then flushed, closed and renamed over the name,
+  so that a copy broken off leaves nothing under the name;
+  the temporary file is removed where the put fails,
+  and one a crash left by the next put,
+  once the server's clock says it is a day old.
+- The card's Test makes the folder where it is missing,
+  and writes, reads back and deletes a small file in it:
+  a target that cannot delete cannot prune.
+- An error names the target as `//host/share/path` and what the server answered,
+  "The attempted logon is invalid" for a refused password,
+  "{Network Name Not Found}" for a share that is not there;
+  it never holds the password.
+- `make target-test` tests it against Samba with signing and encryption required
+  (`tools/target-test/README.md`).
+
+#### The S3 target
+
+The kind `s3` keeps the copies in a bucket of an S3-compatible store (D10-A):
+AWS, MinIO, Backblaze B2, Wasabi, Cloudflare R2 and Hetzner among them.
+It speaks five calls of the S3 API, signed with AWS Signature Version 4,
+all with Go's standard library:
+`PUT`, `GET` with a range, `HEAD`, `DELETE` and `ListObjectsV2`.
+
+| Field | What it holds |
+|-------|---------------|
+| `endpoint` | the store's URL without a path, such as `https://s3.eu-central-1.amazonaws.com`; `https` where it names no scheme, `http` only where it says so |
+| `region` | the bucket's region, `us-east-1` by default; R2 takes `auto` |
+| `bucket` | the bucket, made with the store's own tools |
+| `prefix` | a folder in the bucket, empty for its top; the backups go directly under it, and keys below it are left alone |
+| `path_style` | the bucket reached by path, `https://host/bucket/…`, not by virtual host, `https://bucket.host/…`; MinIO needs it, and so do an endpoint given by its address and a bucket with dots over `https` |
+| `access_key` | the key's id |
+| `secret_key` | the key's secret, the kind's secret field, sealed by the store |
+
+- A copy is put in one `PUT`, under its final name:
+  S3 has no rename and needs none, since a `PUT` is atomic,
+  and one broken off or refused leaves nothing.
+  One `PUT` takes at most 5 GiB, so a larger backup is refused with its size.
+  The body is sent unsigned (`UNSIGNED-PAYLOAD`),
+  with its `Content-MD5`, read once ahead from the file on the box
+  (or from the copy on another target a push reads, which is read twice),
+  since a bucket with object lock takes no `PUT` without it,
+  AWS's rule, and the store checks the body by it;
+  TLS carries it, and the check reads the copy back with its hash.
+- A copy is read by ranges, each a `GET` with `Range`,
+  and with `If-Match` on the version `HEAD` found,
+  so that an object replaced while it is read is refused.
+  A read that follows the one before fetches twice as much ahead, up to 8 MiB,
+  so that a copy read whole costs a few requests.
+- The list goes page by page, with its continuation token,
+  and holds the names a backup may have, directly under the prefix.
+- The card's test lists the bucket,
+  then writes, reads back and deletes a probe, `.massimo-check-<random>`.
+- The key needs `s3:ListBucket` on the bucket,
+  and `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` under the prefix.
+- A request that moves no byte for two minutes is broken off,
+  and so is an answer whose header takes as long; a redirect is not followed.
+  An error says the store's status, its code and its message,
+  and the bucket's region where the store names another.
+- **Object lock.**
+  A bucket with object lock is versioned,
+  and there a `DELETE` succeeds by hiding the object behind a delete marker:
+  the copy goes from the catalogue,
+  while the locked version stays in the bucket until its lock ends,
+  out of the key's reach, and the store's own tools bring it back.
+  A `DELETE` the store refuses keeps the copy (`ErrRetained`):
+  `AccessDenied`, a key that may not delete,
+  or an answer that speaks of a lock, a retention or WORM,
+  such as MinIO's for a locked version.
+  The prune warns, `server backups: a copy the target keeps`, and goes on;
+  a copy deleted by hand stays, the request answering `409` with why.
+- `TestS3Live` runs the target against a real store,
+  where `MASSIMO_TARGET_TEST_S3_ENDPOINT`, `_BUCKET`, `_REGION`, `_KEY`
+  and `_SECRET` are set, as `make target-test` sets them for its MinIO,
+  and against a bucket with object lock and a default retention too,
+  `_LOCK_BUCKET`.
+
+#### Restore by scope
+
+The owner restores chosen scopes of a backup (D6-A, D7-A;
+`internal/serverbackup`, `Catalogue.Restore`; docs/api-v1.md, "Server backups").
+Each table of the store belongs to scopes by its rows,
+in one list beside the store's queries (`internal/store/restore.go`,
+`scopeTables`), and a test fails on a table that is in none:
+a table added later is placed there, or a restore would leave it out.
+
+| Scope | Rows | File |
+|-------|------|------|
+| `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys | – |
+| `users` | the users that are not an integration's, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
+| `integrations` | the integrations, their users, identities, keys and preferences | – |
+| `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
+| `history` | `audit`, `log`, the commands of no Cube | – |
+| the identity, ticked | `node.id`, `tenant.id` | `node.key` |
+| never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
+
+The env file and the TLS files are restored only where ticked, each on its own,
+since a new box's paths can differ:
+the env file goes where this server reads its own,
+the TLS files where it keeps its own (files mode's,
+else the self-signed pair's place, and the ACME directory).
+Each file replaced stays beside as `<name>.before-restore`.
+A place this server cannot write refuses the restore, and the plan says so,
+of the env file and of the TLS files whether they are asked for or not:
+under the systemd unit's protection (`ProtectSystem=strict`) only the data
+directory and the log's are writable to `serve`, so `/etc/massimo/env` and
+`/etc/massimo/cert.pem` are put in place by hand, from `massimo store decrypt`.
+
+A restore, in this order:
+
+1. The backup is opened with the owner's key,
+   which the request carries and nothing writes,
+   into a temporary directory in the data directory (`.serverbackup-restore-*`,
+   removed at its end, or by the next backup after a crash).
+   A backup whose store is of a newer schema than this one's is refused first:
+   update first.
+   One of an older schema is migrated there, on its copy alone.
+2. It is planned: run in a transaction and rolled back.
+   A refusal takes no backup.
+   Users and sign-in, or the identity,
+   are refused where the server cannot restart itself,
+   since it keeps their keys in memory.
+3. Every file is written beside its place, with a copy of the file it replaces,
+   so that nothing but renames is left once the store is restored;
+   one that cannot be written refuses the restore here.
+4. A local backup is taken, pinned for 30 days (`before-restore`).
+   What the server writes from then until the store's commit, a few seconds,
+   is in neither: the answer names both times (`before_backup_time`,
+   `restored_at`).
+5. The scopes are replaced whole, in one transaction:
+   - A row of the backup takes the id of the live row of its uuid,
+     or of its natural key (a role's key, a Cube's serial, a target's name,
+     a key's fingerprint), or a new one;
+     its references follow through a map of the backup's ids to this store's,
+     read from the schema (`PRAGMA foreign_key_list`),
+     so that a later table's are followed without new code.
+     A reference to a row of another scope maps to the live row of its uuid.
+   - A reference to a row of another scope that this store lacks refuses the restore
+     with the list of what is missing (a user by name, a Cube by serial, …).
+     One the schema lets go (`ON DELETE SET NULL`) is cleared,
+     and so is one to a session, which never comes back.
+   - A live row the backup lacks is removed.
+     Where a row outside the scopes still names it and its table keeps removed
+     rows (`deleted_at`), it stays, marked removed:
+     a user who left since the backup stays in the audit's rows.
+     What the schema removes with it (`ON DELETE CASCADE`) goes,
+     the sessions of a user removed among them.
+     A target that holds a copy of a pinned backup stays whatever the backup says,
+     so that the backup taken first keeps its copy and undoes the restore by its id.
+   - The audit's and the log's rows take ids above those this store gave,
+     as new rows would, so that the newest line a user saw (`log.seen`)
+     hides nothing that comes after.
+   - Users and sign-in that would leave no owner, where there was one,
+     is refused.
+   - The sealed secrets of the rows taken are opened with the backup's
+     `opaque.key` and sealed with this store's.
+     With users and sign-in, `opaque.key` travels too, since a password of
+     version 2 opens with it alone: every sealed secret, the live ones too,
+     is then sealed with the backup's (D7-A).
+6. The files are renamed into place: `opaque.key` with users and sign-in,
+   `node.key` with the identity, the env file and the TLS files where ticked.
+7. The server restarts, as `POST /api/v1/restart` does:
+   it keeps `opaque.key` and its node in memory.
+   It restarts also where a file failed after the store's commit,
+   which the answer then names.
+
+This box keeps its `node.key` unless "take the backup's identity" is ticked;
+the plan says whether the box that made the backup still answers on the network,
+since two boxes of one identity clash.
+A Cube restored is the store's rows alone:
+writing its configuration onto the Cube stays the Cube restore
+(`POST /api/v1/cubes/{sn}/restore`), with its radio cost,
+which the restore's answer offers for each Cube with the newest of its Cube backups.
+"Check with the key" opens a backup into a temporary directory the same way
+and runs `PRAGMA integrity_check` on its store, changing nothing:
+a backup nobody has opened is a hope, not a backup.
+
+On the command line, `massimo store restore <file|id> -scope <list> -key <file>`,
+with `-identity`, `-env`, `-tls` and `-plan`,
+goes through a running `serve` (its API with `MASSIMO_API_TOKEN`,
+a file uploaded first), so that the restore is that server's,
+and acts on the store otherwise: under the jobs' lock,
+with the store held alone,
+which a `serve` that has it open refuses (`store.ErrInUse`);
+`-plan` prints what it would do and changes nothing,
+a file uploaded for it removed again where the server did not hold it.
+
+A new box starts from a backup in its first owner's window (AP ServerBackup,
+Block 11; docs/api-v1.md, "A new box from a backup"): every scope,
+no backup taken first, since the box has nothing to keep and no key yet,
+and the restore refused, counted in the restore's own transaction,
+where the store has a regular user (`RestoreSelection.NoUsers`),
+so that a first owner another request made meanwhile is never restored over;
+where it holds a configured Cube, a room or an integration (`NoData`,
+`Store.NewBoxHolds`), which a restore without a backup first would lose; and,
+with users and sign-in,
+where the backup leaves no enabled regular owner (`NoUsers`,
+`ErrRestoreNoOwner`): the box would stay open,
+to be restored and restarted again, or have nobody to sign in as its owner.
+The backup handed waits in `.serverbackup-newbox-*` in the data directory,
+encrypted as it came, for at most an hour,
+and goes with the first owner made and at the server's next start.
+`massimo store restore` on a new box, a store without a regular user, a key,
+a configured Cube, a room or an integration,
+takes no backup first either and says so on standard error:
+on the store with `NoUsers` and `NoData` too, any scopes;
+through the box's open `serve` by these routes,
+a file and every scope (`-scope all`).
+Elsewhere it takes the backup first as before.
+
+#### Before an update
+
+Every update the server starts, by hand, at night or as Install now,
+first takes a backup, trigger `before-update`,
+to the local targets alone and pinned for 30 days,
+as the server and under whoever holds `update`, with no backup capability;
+its `uuid` goes into the update's history (`update.history`) and its log line.
+A request is answered at once, the update being started while the backup runs,
+on a context of its own that a client giving up does not end,
+within 30 minutes, the wait for another backup job included.
+Without a key the update goes on, and says so.
+A backup that fails stops the update, which says why,
+and leaves no row, as no backup by hand does;
+Update without a backup goes on without one,
+`no_backup`, an audit row of its own.
+A new backup before an update takes the pin of an earlier one no update used,
+so that tries in a row, or the route's calls, keep one pinned.
+`massimo update` by hand has this box's running `serve` take it
+(`POST /api/v1/update/backup`), found and proved by its node
+as the server backups' commands find it,
+with the key, the address and the TLS of the environment,
+and where nobody names a data directory or a settings file, as for root,
+of the service's settings file for what the environment leaves unset.
+Where no `serve` takes it, none answering or the key refused,
+the store's keys decide, read without writing:
+without a key the update goes on, with a line;
+with one the backup is made on the store, under the jobs' lock,
+carrying the service's settings file and TLS files,
+but never by root on a store that is another user's:
+it stops instead, and `-no-backup` installs without one.
+The update helper takes none: the server that wrote its request took it.
 
 ## 8. Migration of an installed box
 
@@ -2435,7 +3141,8 @@ Implemented on 2026-11-07 (AP StoreBackups v1.0).
   and `GET /api/v1/backups/unserved` lists the rows not served that keep backups,
   with the count and the newest's time,
   both from one grouped query by serial (`KeptBackups`).
-- UI: Settings → Backup and restore: the download as YAML or JSON,
+- UI: Maintenance → Cube backups, and Cube settings → Backup and restore
+  for the chosen Cube: the download as YAML or JSON,
   a backup by hand, the list with download, the comparison with the one before,
   restore and delete, a restore from a file; a restore shows its plan first,
   then each step as the Cube took it.
