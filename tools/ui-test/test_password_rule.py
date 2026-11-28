@@ -25,7 +25,7 @@ import os
 
 from conftest import TOKEN, api_call
 from helpers import OPERATOR_PASSWORD, frames, show_view, wait_until
-from test_first_owner import OPEN, owner_card, sent, start_page, stub_creation
+from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import fresh_page
 from test_users import remove_user
@@ -232,8 +232,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     assert page.evaluate("document.activeElement.id") == "setup-password", "the focus in Password"
     page.locator("#setup-password").fill(FINE)
     submit.click()
-    assert wait_until(page, "document.getElementById('setup-msg').textContent === t('setup.mismatch')", 3), "then the mismatch"
-    assert page.evaluate("document.activeElement.id") == "setup-again", "its focus on Again"
+    mismatch_said_once(page, "setup-again", "#setup-msg", "then the mismatch")
     # a fill without an input event: the line is brought up to date at the submit, and by a change event
     page.locator("#setup-password").fill("")
     page.locator("#setup-user").focus()
@@ -304,7 +303,11 @@ def check_profile(page, name):
         assert page.evaluate("document.activeElement.id") == "me-new", "the focus in the new password"
         assert not out and page.evaluate("window.__registered") == [], f"nothing registered, nothing sent: {out}"
         submit_profile(page, FINE, FINE + "x")
-        assert wait_until(page, "document.getElementById('me-password-msg').textContent === t('setup.mismatch')", 3), "then the mismatch"
+        mismatch_said_once(page, "me-again", "#me-password-msg", "then the mismatch")
+        # the repetition left empty has no line under it that says so: the form's line says it, once
+        submit_profile(page, FINE, "")
+        assert wait_until(page, "document.getElementById('me-password-msg').textContent === t('setup.mismatch')", 3), "an empty repetition"
+        assert page.evaluate("document.getElementById('me-again-problem').textContent") == "", "said once, on the form's line"
         submit_profile(page, FINE, FINE)
         assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "eight characters are saved"
         assert page.evaluate("window.__registered") == [FINE] and len(put) == 1 and put[0].get("record") == "r", f"registered and sent: {put}"

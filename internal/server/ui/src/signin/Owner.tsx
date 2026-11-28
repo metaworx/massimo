@@ -27,7 +27,8 @@
  * Password says alone, as it does while it is typed (AP PasswordRules,
  * Block 2), with the name as it is typed, so that the line follows a
  * name changed after the password (Block 3), or Again where the two
- * passwords differ; a dice beside Password suggests one and fills both
+ * passwords differ, which the line under Again says alone (AP MobileApp,
+ * D118-A); a dice beside Password suggests one and fills both
  * (Block 4); a
  * missing password the browser refuses itself, the fields being
  * required, its focus on Password (AP LooseEnds, Block 2). A
@@ -192,13 +193,14 @@ export function Owner() {
     const n = name.trim();
     const password = passRef.current?.value || "";
     const again = againRef.current?.value || "";
-    const problem = n ? newPasswordProblem(password, again, [name]) : { text: t("login.missing"), rule: false };
+    const problem = n ? newPasswordProblem(password, again, [name]) : { text: t("login.missing"), rule: false, again: false };
     if (problem) {
       // the focus on the field to change, in the submit's handler: the name missing, the password the rule refuses, which
-      // its line says (it alone, so that nothing contradicts it once the password can be set), or the two differing; no
-      // password at all never comes here, the browser refusing the required fields first
+      // its line says (it alone, so that nothing contradicts it once the password can be set), or the two differing, which
+      // Again's line says, alone too (AP MobileApp, D118-A); no password at all never comes here, the browser refusing the
+      // required fields first
       if (problem.rule) setRefused((r) => r + 1);
-      else say(problem.text);
+      else if (!problem.again) say(problem.text);
       (!n ? nameRef : problem.rule ? passRef : againRef).current?.focus();
       return;
     }
