@@ -28,6 +28,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -137,8 +138,8 @@ func (s *Server) endStart() {
 	u.step, u.version, u.since = "", "", time.Time{}
 }
 
-// startUnderWay is a fail's 409 where an update is being started, nil
-// where none is.
+// startUnderWay is the refusal, 409 and update_starting, where an
+// update is being started, nil where none is.
 func (s *Server) startUnderWay() error {
 	u := &s.updates.start
 	u.mu.Lock()
@@ -146,7 +147,7 @@ func (s *Server) startUnderWay() error {
 	if u.step == "" {
 		return nil
 	}
-	return fail(http.StatusConflict, "an update to %s is being started: the server's backup runs", u.version)
+	return refuseSaying(http.StatusConflict, fmt.Sprintf("an update to %s is being started: the server's backup runs", u.version), codeUpdateStarting)
 }
 
 // noteStartFailure keeps a start that failed before the helper was
@@ -278,19 +279,20 @@ func (s *Server) backupForUpdate(ctx context.Context, userID int64) (updateBacku
 	return updateBackupTaken{uuid: b.UUID}, nil
 }
 
-// updateBackupFailed is the error of an update whose backup failed, the
-// update not started: 409 where no local target is switched on, 503
-// where its context ended first, else 500; its text says how to go on
-// without one.
+// updateBackupFailed is the refusal of an update whose backup failed,
+// the update not started: 409 and update_backup_no_local_target where no
+// local target is switched on, else update_backup_failed with err as its
+// reason, 503 where its context ended first, else 500; its text says how
+// to go on without one.
 func updateBackupFailed(err error) error {
-	status := http.StatusInternalServerError
+	msg := fmt.Sprintf("the backup of the server before the update failed, so the update did not start: %v (Update without a backup, no_backup, starts it without one)", err)
 	switch {
 	case errors.Is(err, serverbackup.ErrNoTarget):
-		status = http.StatusConflict
+		return refuseSaying(http.StatusConflict, msg, codeUpdateBackupNoLocal)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		status = http.StatusServiceUnavailable
+		return refuseSaying(http.StatusServiceUnavailable, msg, codeUpdateBackupFailed, refusalOf(err))
 	}
-	return fail(status, "the backup of the server before the update failed, so the update did not start: %v (Update without a backup, no_backup, starts it without one)", err)
+	return refuseSaying(http.StatusInternalServerError, msg, codeUpdateBackupFailed, refusalOf(err))
 }
 
 // updateBackupState is the backup an update takes first, as GET
@@ -343,7 +345,7 @@ func (s *Server) postUpdateBackup(w http.ResponseWriter, r *http.Request) error 
 		return fail(http.StatusBadRequest, "to: want the version the update installs, such as v0.17.0, not %q", req.To)
 	}
 	if cur, ok := update.ParseVersion(cmp.Or(s.opts.Update.Version, s.opts.Version)); ok && update.Compare(to, cur) == 0 {
-		return fail(http.StatusConflict, "%s runs already: no update to back up for", req.To)
+		return refuse(http.StatusConflict, codeUpdateBackupSameVersion, req.To)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), updateBackupTimeout)
 	defer cancel()

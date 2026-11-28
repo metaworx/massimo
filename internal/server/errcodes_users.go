@@ -41,7 +41,8 @@ func withRetryAfter(err error, seconds int) error {
 // that asks for no key answers its local network only; a write another
 // site's page sent; a token nobody holds or that ended, alike; an
 // address or a name locked out after failed checks; a user or a role
-// that may not use the API now; a capability the caller lacks.
+// that may not use the API now; a capability the caller lacks, and a
+// route that is the owner's alone (capOwner).
 var (
 	codeServerOpenLocalOnly = errorCode("server_open_local_only", openRefused)
 	codeCrossOriginRefused  = errorCode("cross_origin_refused", "cross-origin request refused")
@@ -52,6 +53,7 @@ var (
 	codeUserAccountExpired  = errorCode("user_account_expired", "user %s has expired", "user")
 	codeRoleDisabled        = errorCode("role_disabled", "role %s is disabled", "role")
 	codeCapabilityRequired  = errorCode("capability_required", "capability %q required", "capability")
+	codeCapabilityOwnerOnly = errorCode("capability_owner_only", ownerOnly)
 )
 
 // The sign-ins by password, by OPAQUE, by an API key and through a

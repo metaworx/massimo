@@ -310,7 +310,7 @@ func TestServerBackupAPI(t *testing.T) {
 	post("/api/v1/server-backup-keys/"+uuid+"/confirm", `{"last_six":"AAAAAA"}`, 422)
 	post("/api/v1/server-backup-keys/"+uuid+"/confirm", `{"last_six":"`+strings.ToLower(identity[len(identity)-6:])+`"}`, 200)
 	pq, _ := serverbackup.GenerateKey(serverbackup.KindPostQuantum)
-	if v := post("/api/v1/server-backup-keys", `{"label":"pq","recipient":"`+pq.Recipient.Line+`"}`, 409); v["code"] != "mixed_kinds" {
+	if v := post("/api/v1/server-backup-keys", `{"label":"pq","recipient":"`+pq.Recipient.Line+`"}`, 409); v["code"] != "server_backup_key_mixed_kinds" {
 		t.Fatalf("a mix: %v", v)
 	}
 	post("/api/v1/server-backup-keys", `{"recipient":"`+identity+`"}`, 400)

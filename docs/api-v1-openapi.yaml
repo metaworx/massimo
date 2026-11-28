@@ -4587,8 +4587,9 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
           description: |
-            Refused: rows of other scopes missing (code missing), no owner
-            left (code no_owner), each with the report; or no key for the
+            Refused: rows of other scopes missing (code
+            server_restore_missing), no owner left (code
+            server_restore_no_owner), each with the report; or no key for the
             backup taken first, no copy, a restart or an update under way,
             or users and sign-in or the identity on a server that cannot
             restart itself
@@ -4598,7 +4599,8 @@ paths:
                 type: object
                 properties:
                   error: {type: string}
-                  code: {type: string, enum: [missing, no_owner]}
+                  code: {type: string, description: "server_restore_missing or server_restore_no_owner, with the report; else the refusal's own (docs/api-v1.md, \"Error codes\")"}
+                  params: {type: object, additionalProperties: true}
                   report: {$ref: "#/components/schemas/ServerRestoreReport"}
         "422":
           description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
@@ -4928,7 +4930,7 @@ paths:
         and encrypts nothing until then. The server keeps the public part
         and a hash of those six characters, never the identity. A box's
         keys are all post-quantum or all classic: a key of the other kind
-        is refused with code mixed_kinds.
+        is refused with code server_backup_key_mixed_kinds.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: true
@@ -4959,14 +4961,14 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: The key is there already, or of another kind than the box's (code mixed_kinds)
+          description: The key is there already (code server_backup_key_exists), or of another kind than the box's (code server_backup_key_mixed_kinds)
           content:
             application/json:
               schema:
                 type: object
                 properties:
                   error: {type: string}
-                  code: {type: string, enum: [mixed_kinds]}
+                  code: {type: string, enum: [server_backup_key_exists, server_backup_key_mixed_kinds]}
         "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/server-backup-keys/{uuid}/confirm:
     post:
@@ -5225,7 +5227,7 @@ paths:
         transaction, refused where a regular user exists or data came,
         the store counting again in that transaction (409), so that a
         first owner made meanwhile stays, and refused for a backup without
-        an enabled regular owner (409, code no_owner), which would leave
+        an enabled regular owner (409, code server_restore_no_owner), which would leave
         the box open or with nobody to sign in as its owner; no backup
         taken first, since the box has nothing to keep; opaque.key with the users, the backup's node.key
         and node id with take_identity, the env file with env and the TLS
