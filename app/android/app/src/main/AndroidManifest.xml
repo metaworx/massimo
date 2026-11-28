@@ -32,6 +32,27 @@
             android:name="android.webkit.WebView.EnableSafeBrowsing"
             android:value="false" />
 
+        <!-- No emoji font from Google Play services: androidx.emoji2, which
+             appcompat brings, would load it at the start from the font
+             provider of Google Play services' persistent process, and
+             Android ends the app when that process dies (AP MobileApp,
+             D120-A). The page's emoji are the WebView's own, and
+             androidx.startup's other initializers stay. Its provider comes
+             with the libraries at run time alone, which lint does not see;
+             ManifestTest checks the merged manifest. The WebView still takes
+             fonts of its own from that provider as it starts, which no
+             setting of the app's turns off (tools/app-emulator/README.md). -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:ignore="MissingClass"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.emoji2.text.EmojiCompatInitializer"
+                tools:node="remove" />
+        </provider>
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density"
