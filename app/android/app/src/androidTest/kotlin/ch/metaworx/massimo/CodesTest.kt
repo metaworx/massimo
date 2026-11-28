@@ -157,7 +157,7 @@ class CodesTest : EmulatorTest() {
         assertFalse("gone.json still holds it", gone.isFile)
         page.run("await massimo.trust(${q(again.getString("id"))}, ${q(t.fp)}); return 1;", "trusting $A again")
         reloadList() // the list's probe finds it, and its check posts the codes first
-        revokedByCode(h, mark, session)
+        h.revokedByCode(mark, session)
         assertEquals(401, h.status(token))
     }
 
