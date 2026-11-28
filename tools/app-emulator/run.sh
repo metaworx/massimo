@@ -579,7 +579,11 @@ tally() {
 # kill by the system with its reason, the remove-task timer before one, a
 # process that never attached, a crash (its stack in crash.txt), an ANR,
 # the low-memory killer. Gradle's logcat of a test whose instrumentation
-# was killed before the test began holds none of it.
+# was killed before the test began holds none of it. A kill that "depends
+# on provider ... in dying proc ..." went with the process of a provider
+# the app held: Google Play services' font provider, which the WebView
+# holds some 10 s as it starts, and androidx.emoji2 did before AP
+# MobileApp's D120-A (tools/app-emulator/README.md, "The results").
 deaths() {
 	local lines=()
 	mapfile -t lines < <(grep -E "ActivityManager: Killing [0-9]+:$app_re(\.test)?/|$timer_re|$app_re(\.test)?/u0a[0-9]+\} failed to attach|AndroidRuntime: Process: $app_re|Fatal signal .*massimo|ANR in $app_re|lowmemorykiller: Kill '$app_re" "$out/logcat.txt" 2>/dev/null |
