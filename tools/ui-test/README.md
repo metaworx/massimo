@@ -265,11 +265,12 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
 
 `conftest.py` also holds `api_call`, a request of the test's own to the API,
 `clear_preferences`, which the page fixture calls,
-and `server_holds_settings(holds, token=None, **values)`,
-which sets whether the server holds a user's settings,
+and `server_holds_settings(holds, token=None, schemes=(), **values)`,
+which sets whether the server holds a user's settings and colour schemes,
 the page fixture's user's unless a token is given:
 with `holds` the preference `ui`, the values given over the page's defaults,
-without it none (AP SteadyTests v1.1, D14-A).
+and the preference `schemes`, the list of the schemes given, empty by default;
+without it neither (AP SteadyTests v1.1, D14-A, and v1.2, Block 19).
 A sign-in and a page's load take what it holds, and hand a server that holds
 none the browser's, so a test whose outcome depends on which sets it
 (`docs/ui-testing.md`, section 1).
@@ -447,9 +448,10 @@ hence `failed_checks_forgotten`.
   a plan goes with its backup, a plan that answers late shows nothing,
   and the backups are forgotten for another user after a 401;
   a backup's Delete asking and the format chosen stay,
-  and a restore shown on Cube settings shows in System settings' fold;
-  after a sign-out, and for another user signed in after an expired session,
-  nothing typed, no list, no key made and no restore shown is left.
+  and a restore shown on Cube settings shows in Maintenance's fold,
+  Cube backups'; after a sign-out,
+  and for another user signed in after an expired session, nothing typed,
+  no list, no key made and no restore shown is left.
   The users, roles, providers, integrations and backups it makes it removes.
   The server takes ten registration requests of integrations per address in ten minutes:
   each case makes two real ones,
@@ -627,11 +629,14 @@ hence `failed_checks_forgotten`.
   and Create key and Revoke work there;
   a viewer (`/me` stubbed) has no ⚙, and System settings open as it signs in
   gives way to Rooms.
-- `test_backup.py`, System settings → Backup and restore against the fake Cube's store:
+- `test_backup.py`, Cube settings → Backup and restore and Maintenance → Cube backups
+  against the fake Cube's store:
   the Cube's backup downloads as YAML,
   one taken by hand shows in the list as "by hand" and downloads,
   its plan says the Cube holds it already,
-  it compares with the one before when there is one, and it is deleted again.
+  it compares with the one before when there is one, and it is deleted again;
+  a role with `backup` alone (`/me` stubbed) has Maintenance with Cube backups
+  and no System settings.
 - `test_users.py`, System settings → Users and Roles as the owner:
   the owner and the operator the runner creates (`massimo user add operator`,
   password `op-password`) are listed with the operator's tokens,
@@ -650,7 +655,7 @@ hence `failed_checks_forgotten`.
 - `test_login.py`, in a fresh browser context without the stored token:
   the sign-in dialog opens in the middle of the window, its title centred,
   refuses a wrong password, signs in as the operator,
-  who sees the tiles but neither Users, Roles nor Cubes,
+  who sees the tiles and Maintenance's Cube backups but no System settings,
   and is named in the 👤 menu,
   whose Sign out brings the dialog back and forgets the token;
   a sign-in at the page's start, and again after Sign out, starts the page once:
@@ -675,9 +680,10 @@ hence `failed_checks_forgotten`.
   marks nothing for an id that is not one of the user's keys,
   and nothing once the address or the page shown changes.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
-  the sign-in's password, the first owner's two,
-  My profile's three and the new user's each have it,
-  which turns the field to text and back with the value,
+  the sign-in's password, My profile's current one and the new user's have it,
+  and a new password typed twice, the first owner's and My profile's,
+  has one for both, on its first field (Block 20),
+  which turns the field, or the two, to text and back with the value,
   the caret and the focus kept, by a click and by the keyboard,
   labelled Show password and Hide password and pressed while it shows;
   an API key's field has none; the password hidden again at the submit,
@@ -914,19 +920,22 @@ hence `failed_checks_forgotten`.
   and the server's page in the app takes its token from the bridge,
   keeps none in the browser, and hands a sign-in and a sign-out to the bridge;
   its sign-in card has Cancel left of each Sign in and of Create the owner,
-  and "Select server…" last in its ☰, each calling `connect()`;
+  and "Select server" last in its ☰, each calling `connect()`;
   with a login kept,
   the row with the fingerprint is on one line at 390 px in all six languages,
   the card centred,
   and the fingerprint's spinner turns inside its button in the icon's place;
-  the card names its server under its title, in the app alone,
-  with the name once where it is the address and an ⓘ for the instance id
-  and the fingerprint, each copied with a tap,
+  the card names its server above its title, in the app alone,
+  with the name once where it is the address
+  and an ⓘ on the address's line for the instance id and the fingerprint,
+  each copied with a tap and by its icon,
   fitting the card at 390 px in all six languages (and in `test_keep_open.py` on
   the first owner's steps);
-  ☰ in the app has This server's settings… and App settings… after Select server…,
-  each calling the bridge, fitting ☰ in all six languages,
+  ☰ in the app has App settings and This server's settings before Select server,
+  none with "…", between two rules, each calling the bridge,
+  fitting ☰ in all six languages,
   and the connect page opens a server's settings from `#settings=<id>`;
+  Sign out on a server's page shows the app's list (Block 20);
   My profile in the app tags the key the phone keeps "this device's key",
   by `login.status()`'s `key_id`,
   and reads its keys once the sign-in's revoke is done,
@@ -1152,7 +1161,8 @@ Node is not needed.
   is held while a test checks it after more than one look
   (`with held_timers(page, "copied"):`), not raced.
 - A test whose outcome depends on whether the server holds the user's settings
-  at a sign-in or a load sets it (`server_holds_settings` of `conftest.py`),
+  or colour schemes at a sign-in or a load sets it
+  (`server_holds_settings` of `conftest.py`),
   while the page is signed out or right before the load,
   rather than taking what the page's own pushes or an earlier test left;
   where the outcome must hold in both, it is parametrised over both.

@@ -466,6 +466,9 @@ paths:
         setup is true on an open server for a caller on the local
         network, which may create the first owner; kept_open is true on an
         open server while the setting auth.keep_open is on, and absent
+        otherwise; new_box is true where setup is and the store holds no
+        configured Cube, room or integration, so that the server may start
+        from a backup instead (POST /api/v1/setup/backup), and absent
         otherwise.
       responses:
         "200":
@@ -3787,6 +3790,7 @@ paths:
                 update.channel: {value: alpha, default: alpha, set: false, in_effect: alpha, applies: now}
                 update.auto: {value: "off", default: "off", set: false, in_effect: "off", applies: now}
                 update.auto_window: {value: "03:00-05:00", default: "03:00-05:00", set: false, in_effect: "03:00-05:00", applies: now}
+                serverbackup.time: {value: "03:30", default: "03:30", set: false, in_effect: "03:30", applies: now}
                 poll_interval: {value: 10s, default: 10s, set: false, in_effect: 10s, applies: restart}
                 node.id: {value: 01a1ae5a-6bee-7ed4-bb4e-3baa2c43fe55, set: true, read_only: true}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -3833,7 +3837,9 @@ paths:
         or night, whether the box installs a release itself, inside the
         window update.auto_window, HH:MM-HH:MM in the server's time, at
         least 30 minutes, its end past midnight allowed (03:00-05:00 by
-        default); null goes back to the default. Every value is checked before any is written. The
+        default); serverbackup.time, HH:MM in the server's time, the daily
+        time of the server's own backups (03:30 by default); null goes back
+        to the default. Every value is checked before any is written. The
         answer is that of GET.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
@@ -3906,14 +3912,29 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "429": {$ref: "#/components/responses/LockedOut"}
     post:
-      summary: Ask the update helper to install the newest release
+      summary: Ask the update helper to install the newest release, a backup of the server first
       x-capability: update
       description: |
         Needs a configured API token even where the other routes are open.
-        The helper (massimo-update.service, root) verifies the release
-        signature and checksum, replaces the binary, restarts the server and
-        rolls back if the new version does not come up.
+        The server first takes a backup of itself to its local targets,
+        pinned for 30 days, its id in the history's entry; without a key it
+        goes on. Where it takes one, 202 comes at once with starting, and
+        GET says starting until the helper is asked; a backup that fails
+        stops the update (GET's backup says failed, start_error why).
+        no_backup goes on without one, audited as update.no_backup. The
+        helper (massimo-update.service, root)
+        verifies the release signature and checksum, replaces the binary,
+        restarts the server and rolls back if the new version does not
+        come up.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                no_backup: {type: boolean, description: "Update without a backup: no backup of the server first"}
       responses:
         "202":
           description: Requested; follow the progress with GET
@@ -3925,6 +3946,8 @@ paths:
                   ok: {type: boolean}
                   requested: {type: string, description: The release tag that is newest now}
                   channel: {type: string}
+                  starting: {$ref: "#/components/schemas/UpdateStarting"}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "403":
@@ -3933,7 +3956,12 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: Up to date, no release on the channel, or an update is running
+          description: Up to date, no release on the channel, an update is running or being started
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "500":
+          description: The helper could not be asked or started
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -3982,6 +4010,7 @@ paths:
                   ok: {type: boolean}
                   requested: {type: string}
                   channel: {type: string}
+                  starting: {$ref: "#/components/schemas/UpdateStarting"}
         "400":
           description: Not a version and an answer
           content:
@@ -4001,6 +4030,61 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "503":
           description: The server has no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/update/backup:
+    post:
+      summary: Take the backup of the server an update takes first, alone
+      x-capability: update
+      description: |
+        For massimo update by hand, which then installs the release
+        itself: the backup POST /api/v1/update takes first, to the local
+        targets, pinned for 30 days, its trigger before-update; to is the
+        version the update installs, another than the running one. A new
+        backup before an update takes the pin of an earlier one no update
+        used. Audited as update.backup.
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: string, description: "The version the update installs, such as v0.17.0"}
+      responses:
+        "200":
+          description: No key is set; the update goes on without a backup
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [skipped]
+                properties:
+                  skipped: {type: string, enum: [no_key]}
+        "201":
+          description: The backup made and the steps that copied and pruned it
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: to is the version that runs, or no local target is switched on
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "500":
+          description: The backup failed; the update is not to go on
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503":
+          description: The server has no store, or one opened read-only
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -4217,6 +4301,975 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/server-backups:
+    get:
+      summary: The server's backups with their copies, each target's state, the keys set and the schedule
+      x-capability: backup.retry
+      description: |
+        backup.server includes backup.retry. Newest first; a backup that
+        failed is a row too, with its tries and its next retry. A target
+        is behind where its last copy, or without one its creation, is
+        older than two of its periods (a day for every and daily, a week,
+        a month). Nothing is made while keys is 0.
+      responses:
+        "200":
+          description: The backups, the targets' states, how many keys, the daily time and the next run
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupList"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    post:
+      summary: Make a server backup now
+      x-capability: backup.server
+      description: |
+        To the target named, a uuid or a name, alone; without one to every
+        target that takes it, or where none does to the local ones. Each
+        target that took a copy is pruned by its retention after.
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, maxLength: 100, description: In plain in the manifest}
+                target: {type: string, description: A target's uuid or name}
+      responses:
+        "201":
+          description: The backup made and the steps that copied and pruned it; a copy that failed is in its copies
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: No key is set
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The backup failed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/server-backups/upload:
+    post:
+      summary: Upload a server backup made elsewhere to the local target
+      x-capability: backup.server
+      description: |
+        The body is the file, at most 8 GiB. It is refused where it is no
+        backup (400), of a newer format, or changed since it was made, its
+        signature or its payload (422). It stays on the local target until
+        it is deleted (pulled), its trigger in the catalogue uploaded, its
+        manifest keeping the one it was made with.
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema: {type: string, format: binary}
+      responses:
+        "201":
+          description: The backup as the catalogue now holds it
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "413": {description: Larger than 8 GiB}
+        "422":
+          description: Of a newer format, or changed since it was made
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}:
+    delete:
+      summary: Remove a server backup of which no target holds a copy
+      x-capability: backup.server
+      description: |
+        A backup that failed, or whose copies a stop of the server broke
+        off, goes from the catalogue. One that a target holds a copy of is
+        refused; its copies are deleted first (DELETE …/copies/{target}).
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: A target holds a copy of it
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/pin:
+    put:
+      summary: Pin a server backup, or unpin it
+      x-capability: backup.server
+      description: A pinned backup is kept by every retention; without until it stays pinned until it is unpinned.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pinned]
+              properties:
+                pinned: {type: boolean}
+                until: {type: string, format: date-time}
+      responses:
+        "200":
+          description: The backup
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/check:
+    post:
+      summary: Read a server backup's copies back for their size and hash
+      x-capability: backup.server
+      description: |
+        Each copy read whole, without the key: its size, the file's hash,
+        and the payload's against the signed manifest. A copy that differs
+        is failed, one that is not there missing. With target, the copy
+        on that target alone.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                target: {type: string, description: A target's uuid or name}
+      responses:
+        "200":
+          description: The backup and a step per copy checked
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/file:
+    get:
+      summary: Download a server backup
+      x-capability: backup.server
+      description: From a target that holds it, the local ones first; a Range is answered.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      responses:
+        "200":
+          description: The file
+          content:
+            application/zip:
+              schema: {type: string, format: binary}
+        "206": {description: The range asked for}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: No target holds a copy
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/restore/plan:
+    post:
+      summary: What a restore of a server backup would do; the owner's alone
+      x-capability: owner
+      description: |
+        The backup opened with key_file, held in memory for the request
+        alone and never written, its store migrated beside where older;
+        then the restore run and rolled back: the rows per scope and
+        table, what is missing, the references cleared, the Cubes the
+        backup holds. Without scopes, every scope. A restore the store
+        would refuse is answered in refused, with the report's list. A
+        backup of another box says whether that box still answers on the
+        network (identity.answers, null where it was not looked for).
+        Whether the env file and the TLS files the backup holds could be
+        put in place is answered for each, asked for or not (env_refused,
+        tls_refused).
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServerRestoreRequest"}
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerRestorePlan"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: No target holds a copy
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/restore:
+    post:
+      summary: Restore scopes of a server backup, then restart; the owner's alone
+      x-capability: owner
+      description: |
+        The scopes (settings, users, integrations, cubes, cube:<serial>,
+        history, all), each replaced whole in one transaction, a pinned
+        local backup taken first; opaque.key with users, the backup's
+        node.key and node id with take_identity, the env file with env and
+        the TLS files with tls, each file replaced kept beside as
+        <name>.before-restore. Then the server restarts, as POST
+        /api/v1/restart does, and the answer says so first; where it
+        cannot, restart says why, and the server is to be restarted by
+        hand. The Cubes restored are named, with the Cube backup the Cube
+        restore could write onto each (POST /api/v1/cubes/{sn}/restore).
+        The key is held in memory for the request alone, never written,
+        and kept by no audit row.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServerRestoreRequest"}
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerRestoreResult"}
+        "500":
+          description: Restored, but a file failed after the store's commit; the server restarts all the same
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerRestoreResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: |
+            Refused: rows of other scopes missing (code missing), no owner
+            left (code no_owner), each with the report; or no key for the
+            backup taken first, no copy, a restart or an update under way,
+            or users and sign-in or the identity on a server that cannot
+            restart itself
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  code: {type: string, enum: [missing, no_owner]}
+                  report: {$ref: "#/components/schemas/ServerRestoreReport"}
+        "422":
+          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/check-key:
+    post:
+      summary: Check a server backup with the key; the owner's alone
+      x-capability: owner
+      description: |
+        The backup opened with key_file into a temporary directory, its
+        files listed and its store checked with PRAGMA integrity_check,
+        changing nothing; scopes and the other fields are not read.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServerRestoreRequest"}
+      responses:
+        "200":
+          description: What the check found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean, description: The store is sound}
+                  integrity: {type: array, items: {type: string}, description: '"ok", or what PRAGMA integrity_check found'}
+                  this_box: {type: boolean}
+                  files:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        role: {type: string}
+                  backup:
+                    type: object
+                    properties:
+                      uuid: {type: string}
+                      time: {type: string, format: date-time}
+                      schema: {type: integer}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: No target holds a copy
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "422":
+          description: The key does not open the backup, or its file was changed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/retry:
+    post:
+      summary: Retry a failed server backup, or its failed copies
+      x-capability: backup.retry
+      description: |
+        A scheduled backup that failed is made again in its row as the
+        schedule made it, its tries counted on; a backup's failed copies
+        are put again from a copy that is there, the same file; each
+        target that took a copy is pruned after, as the schedule would. A
+        backup made by hand that failed is made again by hand (409). It
+        reveals nothing, the file being encrypted.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: The backup and the steps the retry took
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: Nothing of the backup failed, it was made by hand and failed, or no key is set
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backups/{id}/copies/{target}:
+    put:
+      summary: Push a server backup to a target
+      x-capability: backup.server
+      description: From a copy that is there, the local ones first. The copy is pruned at the target's next prune, as any copy.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}]
+      responses:
+        "200":
+          description: The backup with its copies
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: No target holds a copy to push from
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The target refused the copy
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+    delete:
+      summary: Delete a server backup's copy on a target
+      x-capability: backup.server
+      description: The file is removed from the target; the backup goes from the catalogue with its last copy.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}]
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The target keeps the file, such as an S3 bucket's object lock; the copy stays
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The target did not delete the file
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/server-backups/{id}/copies/{target}/pull:
+    post:
+      summary: Pull a server backup from a target to the local target
+      x-capability: backup.server
+      description: The copy stays on the local target until it is deleted, whatever its retention.
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}]
+      responses:
+        "200":
+          description: The backup with its copies
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerBackupResult"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The target holds no copy, or it is the only local target
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The copy could not be read or written
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/server-backup-targets:
+    get:
+      summary: The targets of the server's backups, with their fields but their secrets
+      x-capability: backup.server
+      responses:
+        "200":
+          description: The targets
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ServerBackupTarget"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    post:
+      summary: Add a target, which is scanned at once for the backups it holds
+      x-capability: backup.server
+      description: |
+        The kind's fields as GET …/kinds names them, its secret apart. A
+        path relative to the data directory is taken from there; the
+        retention is the default (7 days, 4 weeks, 6 months) where left
+        out. A name is unique without regard to case.
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServerBackupTargetRequest"}
+      responses:
+        "201":
+          description: The target, how many backups its scan found, the files it skipped, and why a scan failed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  target: {$ref: "#/components/schemas/ServerBackupTarget"}
+                  found: {type: integer}
+                  skipped: {type: array, items: {type: string}}
+                  scan_error: {type: string}
+                  host_key: {type: string, description: "An SFTP host's key, SHA256:…, where the scan stopped at it: to compare with the host's and confirm as the target's host_key"}
+                  pinned_host_key: {type: string, description: The host_key confirmed, where the host's differs from it}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: A target of that name exists
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backup-targets/kinds:
+    get:
+      summary: The kinds of target this server knows, with the fields of their forms
+      x-capability: backup.server
+      description: A field's text is serverbackup.field.<kind>.<key> in the web UI's languages; secret names the kind's secret field.
+      responses:
+        "200":
+          description: The kinds, by name
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ServerBackupKind"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backup-targets/{uuid}:
+    put:
+      summary: Change a target
+      x-capability: backup.server
+      description: The fields given change, the others stay; secret replaces the secret, "" removes it, and of a kind that makes its secret (sftp) makes a new one. Of a kind with a secret field, a change to config needs secret in the same request (400 without), since the config says where the secret goes. The kind does not change.
+      parameters: [{$ref: "#/components/parameters/serverBackupTargetUUID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ServerBackupTargetRequest"}
+      responses:
+        "200":
+          description: The target
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  target: {$ref: "#/components/schemas/ServerBackupTarget"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: A target of that name exists
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    delete:
+      summary: Remove a target from the catalogue
+      x-capability: backup.server
+      description: Its copies go from the catalogue, its files stay where they are; a backup left without a copy goes too.
+      parameters: [{$ref: "#/components/parameters/serverBackupTargetUUID"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backup-targets/{uuid}/test:
+    post:
+      summary: Test a target, reached and written to
+      x-capability: backup.server
+      parameters: [{$ref: "#/components/parameters/serverBackupTargetUUID"}]
+      responses:
+        "200":
+          description: Whether the test passed, and why not; an SFTP host's key to confirm
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  error: {type: string}
+                  host_key: {type: string, description: "An SFTP host's key, SHA256:…, not confirmed or not the one confirmed: to compare with the host's and confirm as the target's host_key"}
+                  pinned_host_key: {type: string, description: The host_key confirmed, where the host's differs from it}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backup-keys:
+    get:
+      summary: The keys the server's backups are encrypted for
+      x-capability: backup.server
+      description: Their public parts; a pending key, made and not confirmed, with its end.
+      responses:
+        "200":
+          description: The keys, oldest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/ServerBackupKey"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+    post:
+      summary: Add a key, pasted or made; the owner's alone
+      x-capability: owner
+      description: |
+        recipient, a public key (age1pq1…, age1… or an ssh-ed25519 line),
+        or make, pq or classic, which makes a key and answers its secret
+        identity once, as text and as a key file: it is pending until its
+        last six characters are typed back (…/confirm), an hour at most,
+        and encrypts nothing until then. The server keeps the public part
+        and a hash of those six characters, never the identity. A box's
+        keys are all post-quantum or all classic: a key of the other kind
+        is refused with code mixed_kinds.
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: {type: string, maxLength: 100}
+                recipient: {type: string}
+                make: {type: string, enum: [pq, classic]}
+      responses:
+        "201":
+          description: The key; a key made with its identity and key file, shown this once
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {$ref: "#/components/schemas/ServerBackupKey"}
+                  identity: {type: string}
+                  key_file: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The key is there already, or of another kind than the box's (code mixed_kinds)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: {type: string}
+                  code: {type: string, enum: [mixed_kinds]}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backup-keys/{uuid}/confirm:
+    post:
+      summary: Confirm a key made by its last six characters; the owner's alone
+      x-capability: owner
+      parameters: [{$ref: "#/components/parameters/serverBackupKeyUUID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [last_six]
+              properties:
+                last_six: {type: string, minLength: 6, maxLength: 6, description: Without regard to case}
+      responses:
+        "200":
+          description: The key, no longer pending
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {$ref: "#/components/schemas/ServerBackupKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {description: 'No such key, or its hour is over'}
+        "422":
+          description: Not the key's last six characters
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/server-backup-keys/{uuid}:
+    delete:
+      summary: Remove a key; the owner's alone
+      x-capability: owner
+      description: Later backups are not encrypted for it; those made before still are.
+      parameters: [{$ref: "#/components/parameters/serverBackupKeyUUID"}]
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema: {type: object, properties: {ok: {type: boolean}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/setup/backup:
+    post:
+      summary: Hand a new box the backup it starts from; only while the server is open
+      x-capability: owner
+      description: |
+        A new box started from a backup (docs/api-v1.md, "A new box from a
+        backup"): only while the server is open, before its first regular
+        user, to every caller of the local network, and only while its store
+        holds no configured Cube, room or integration, since no backup of it
+        is taken first (409 naming what it holds; GET /api/v1/me says
+        new_box where it may); once a regular user exists, 401 without a
+        session, 403 for a user who is not the owner, 409 for the owner. The body is the file, at most 8 GiB, refused
+        where it is no backup (400), of a newer format, or changed since it
+        was made (422). It is held in a temporary directory of the data
+        directory for the plan and the restore, for at most an hour, one
+        at a time: a backup handed replaces the one before, and a second
+        upload while one is received is 409. The answer is its manifest,
+        read without the key.
+      requestBody:
+        required: true
+        content:
+          application/zip:
+            schema: {type: string, format: binary}
+      responses:
+        "200":
+          description: The backup held
+          content:
+            application/json:
+              schema: {type: object, properties: {backup: {$ref: "#/components/schemas/NewBoxBackup"}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: Beyond the local network, or a user who is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The server has users, or a backup is being received
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {description: Larger than 8 GiB}
+        "422":
+          description: Of a newer format, or changed since it was made
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/setup/backup/list:
+    post:
+      summary: The backups on a target, for a new box; only while the server is open
+      x-capability: owner
+      description: |
+        The target the body describes, of a kind of GET
+        /api/v1/server-backup-targets/kinds but one that makes its own key
+        (SFTP: its key is in the old box's backup alone), is used for this
+        request and stored nowhere; its backups are found by their
+        manifests, without the key, the newest first, and the files that
+        are none counted in skipped. Open as POST /api/v1/setup/backup is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewBoxTarget"}
+      responses:
+        "200":
+          description: The target's backups
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  backups: {type: array, items: {$ref: "#/components/schemas/NewBoxBackup"}}
+                  skipped: {type: integer, description: Files on the target that are no backup this server reads}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: Beyond the local network, or a user who is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The server has users
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {description: A body of more than 1 MiB}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The target could not be listed
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/setup/backup/fetch:
+    post:
+      summary: Fetch a backup from a target for a new box; only while the server is open
+      x-capability: owner
+      description: |
+        The backup of name, a file the target lists, fetched from the
+        target the body describes, which is stored nowhere, and held as
+        POST /api/v1/setup/backup holds an upload. Open as that route is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: "#/components/schemas/NewBoxTarget"}
+                - type: object
+                  required: [name]
+                  properties:
+                    name: {type: string, description: The backup's file on the target, as the list names it}
+      responses:
+        "200":
+          description: The backup held
+          content:
+            application/json:
+              schema: {type: object, properties: {backup: {$ref: "#/components/schemas/NewBoxBackup"}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: Beyond the local network, or a user who is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The server has users, or a backup is being received
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {description: Larger than 8 GiB, or a body of more than 1 MiB}
+        "422":
+          description: Of a newer format, or changed since it was made
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502":
+          description: The target could not be read
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/setup/backup/plan:
+    post:
+      summary: What a new box's restore of the backup held would do; only while the server is open
+      x-capability: owner
+      description: |
+        As POST /api/v1/server-backups/{id}/restore/plan, of every scope
+        of the backup handed, named by its uuid (backup; another handed
+        since is 409): changing nothing, refused where a regular user
+        exists or data came, the store counting again (409); a backup
+        without an enabled regular owner is answered in refused. The server's restart,
+        which the restore of users and sign-in needs, is offered from the
+        local network too. Open as POST /api/v1/setup/backup is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewBoxRestoreRequest"}
+      responses:
+        "200":
+          description: The plan
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerRestorePlan"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: Beyond the local network, or a user who is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404":
+          description: No backup handed, or the one handed waited more than an hour
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The server has users
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {description: A body of more than 1 MiB}
+        "422":
+          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/setup/backup/restore:
+    post:
+      summary: Start a new box from the backup held, then restart; only while the server is open
+      x-capability: owner
+      description: |
+        Every scope of the backup handed, named by its uuid (backup;
+        another handed since is 409), each replaced whole in one
+        transaction, refused where a regular user exists or data came,
+        the store counting again in that transaction (409), so that a
+        first owner made meanwhile stays, and refused for a backup without
+        an enabled regular owner (409, code no_owner), which would leave
+        the box open or with nobody to sign in as its owner; no backup
+        taken first, since the box has nothing to keep; opaque.key with the users, the backup's node.key
+        and node id with take_identity, the env file with env and the TLS
+        files with tls, each file replaced kept beside as
+        <name>.before-restore. Then the server restarts, from the local
+        network too, and the answer says so first; a server that cannot
+        restart itself is refused before anything is done. The backup held
+        goes once the server changed. The key is held in memory for the
+        request alone, never written, and kept by no audit row. Open as
+        POST /api/v1/setup/backup is.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewBoxRestoreRequest"}
+      responses:
+        "200":
+          description: Restored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerRestoreResult"}
+        "500":
+          description: Restored, but a file failed after the store's commit; the server restarts all the same
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ServerRestoreResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: Beyond the local network, or a user who is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404":
+          description: No backup handed, or the one handed waited more than an hour
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409":
+          description: The server has users, a restart or an update is under way, or the server cannot restart itself
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413": {description: A body of more than 1 MiB}
+        "422":
+          description: The key does not open the backup, its file was changed, or its store is newer than this server's (update first)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
 components:
   securitySchemes:
     bearer:
@@ -4264,6 +5317,30 @@ components:
       in: path
       required: true
       description: An integration's or a registration request's uuid
+      schema: {type: string}
+    serverBackupID:
+      name: id
+      in: path
+      required: true
+      description: A server backup's uuid
+      schema: {type: string}
+    serverBackupTarget:
+      name: target
+      in: path
+      required: true
+      description: A target of the server's backups, by its uuid or its name
+      schema: {type: string}
+    serverBackupTargetUUID:
+      name: uuid
+      in: path
+      required: true
+      description: A target's uuid
+      schema: {type: string}
+    serverBackupKeyUUID:
+      name: uuid
+      in: path
+      required: true
+      description: A server backup key's uuid
       schema: {type: string}
     ifMatch:
       name: If-Match
@@ -5073,6 +6150,7 @@ components:
           items: {type: string}
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
+        new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
         token: {$ref: "#/components/schemas/Token"}
         integration:
           type: object
@@ -5466,6 +6544,30 @@ components:
           type: array
           description: The last ten updates, newest first; empty without a store
           items: {$ref: "#/components/schemas/UpdateEntry"}
+        backup:
+          type: object
+          description: "The backup of the server an update takes first; absent without a store, or with one opened read-only"
+          required: [state]
+          properties:
+            state: {type: string, enum: [ready, no_key, failed], description: "ready: an update takes one, local and pinned for 30 days; no_key: no key is set, and an update goes on without one; failed: the last update's backup failed, and no update has started since"}
+            error: {type: string, description: "Why it failed, for failed"}
+            at: {type: string, format: date-time, description: "When it failed, for failed"}
+        starting: {$ref: "#/components/schemas/UpdateStarting"}
+        start_error:
+          type: object
+          description: "The last start that failed before the helper was asked, its backup's among them, until an update starts"
+          required: [error, at]
+          properties:
+            error: {type: string}
+            at: {type: string, format: date-time}
+    UpdateStarting:
+      type: object
+      description: "An update being started: the server's backup runs before the helper is asked"
+      required: [step, version, since]
+      properties:
+        step: {type: string, enum: [backup]}
+        version: {type: string, description: The version it asks for}
+        since: {type: string, format: date-time}
     UpdateEntry:
       type: object
       description: "An update: started in Massimo (by, to), or found at a start (outside); completed by the next start with another version"
@@ -5486,6 +6588,8 @@ components:
         reached_at: {type: string, format: date-time}
         auto: {type: boolean, description: "The server started it itself, at night; by is absent then"}
         result: {type: string, enum: [failed, rolled-back, up-to-date], description: "The update helper's outcome where the box did not stay on a new version, rolled-back after reached ran: taken at the next read or the next update started where the helper did not restart the server, else at the next start"}
+        backup: {type: string, description: "The uuid of the server's backup the update took first"}
+        backup_skipped: {type: string, enum: [asked, no_key], description: "Why it took none: asked, Update without a backup (no_backup); no_key, no key was set"}
     UpdateStatus:
       type: object
       description: The update helper's last run
@@ -6073,3 +7177,309 @@ components:
         until:
           type: string
           description: "Vacation end, YYYY-MM-DD HH:MM on a half hour; required for vacation"
+    ServerBackupList:
+      type: object
+      properties:
+        backups: {type: array, items: {$ref: "#/components/schemas/ServerBackup"}}
+        targets: {type: array, items: {$ref: "#/components/schemas/ServerBackupTargetState"}}
+        keys: {type: integer, description: 'The keys set, not the pending ones; 0 makes no backup'}
+        time: {type: string, description: "The daily time, HH:MM in the box's time (setting serverbackup.time)"}
+        next_run: {type: string, format: date-time}
+    ServerBackupResult:
+      type: object
+      properties:
+        backup: {$ref: "#/components/schemas/ServerBackup"}
+        steps: {type: array, items: {$ref: "#/components/schemas/ServerBackupStep"}}
+    ServerBackupStep:
+      type: object
+      properties:
+        step: {type: string, enum: [make, copy, prune, scan, check, pull, upload]}
+        target: {type: string, description: The target's name}
+        ok: {type: boolean}
+        error: {type: string}
+        removed: {type: integer, description: What a prune removed}
+        added: {type: integer, description: What a scan added}
+    ServerBackup:
+      type: object
+      properties:
+        uuid: {type: string, description: 'The manifest''s, the same file on every target'}
+        time: {type: string, format: date-time}
+        trigger: {type: string, enum: [scheduled, manual, before-update, before-restore, uploaded]}
+        by: {type: string, description: Who asked; absent for the schedule and a scan}
+        state: {type: string, enum: [made, failed]}
+        size: {type: integer}
+        sha256: {type: string, description: 'The file''s; absent for one a scan found, until a check'}
+        label: {type: string}
+        version: {type: string, description: 'Massimo''s, of the server that made it'}
+        node: {type: string, description: The fingerprint of the box that made it}
+        this_box: {type: boolean, description: Signed by this box's node key}
+        manifest: {type: object, additionalProperties: true, description: 'manifest.json, plain and signed (docs/store.md, "Server backups")'}
+        pinned_until: {type: string, format: date-time, nullable: true}
+        error: {type: string, description: A failed one's last error}
+        tries: {type: integer}
+        next_try: {type: string, format: date-time, nullable: true}
+        copies: {type: array, items: {$ref: "#/components/schemas/ServerBackupCopy"}}
+    ServerBackupCopy:
+      type: object
+      properties:
+        target: {type: string, description: The target's uuid}
+        target_name: {type: string}
+        path: {type: string, description: The file's name on the target}
+        state: {type: string, enum: [there, failed, missing]}
+        pulled: {type: boolean, description: 'Put there by hand, kept until deleted'}
+        pushed_at: {type: string, format: date-time, nullable: true}
+        checked_at: {type: string, format: date-time, nullable: true}
+        error: {type: string}
+        tries: {type: integer}
+        next_try: {type: string, format: date-time, nullable: true}
+    ServerBackupTargetState:
+      type: object
+      properties:
+        uuid: {type: string}
+        name: {type: string}
+        kind: {type: string}
+        takes: {type: string, enum: [every, daily, weekly, monthly]}
+        enabled: {type: boolean}
+        last_success: {type: string, format: date-time, nullable: true, description: Its newest copy put there}
+        behind: {type: boolean, description: Two of its periods without a copy}
+    ServerBackupTarget:
+      allOf:
+        - {$ref: "#/components/schemas/ServerBackupTargetState"}
+        - type: object
+          properties:
+            config: {type: object, additionalProperties: {type: string}, description: The kind's fields but its secret}
+            has_secret: {type: boolean}
+            secret_lost: {type: boolean, description: Its sealed secret does not open; enter it again}
+            public_key: {type: string, description: "Of a secret the server made, its public part: an SFTP target's key line, ssh-ed25519 AAAA… massimo-server-backup, for the user's authorized_keys on the host"}
+            retention: {$ref: "#/components/schemas/ServerBackupPolicy"}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+    ServerBackupTargetRequest:
+      type: object
+      properties:
+        name: {type: string, maxLength: 64}
+        kind: {type: string, description: A kind of GET …/kinds; fixed once added}
+        config: {type: object, additionalProperties: {type: string}}
+        secret: {type: string, description: 'The kind''s secret field; "" removes it, left out keeps it. A kind that makes its secret (sftp) takes none, and "" makes a new one'}
+        takes: {type: string, enum: [every, daily, weekly, monthly], description: every where left out}
+        retention: {$ref: "#/components/schemas/ServerBackupPolicy"}
+        enabled: {type: boolean, description: true where left out}
+    ServerBackupPolicy:
+      type: object
+      description: restic's forget policy; all 0 keeps every copy. A pinned or pulled copy and a target's newest are kept whatever it says.
+      properties:
+        last: {type: integer, minimum: 0, maximum: 10000}
+        daily: {type: integer, minimum: 0, maximum: 10000}
+        weekly: {type: integer, minimum: 0, maximum: 10000}
+        monthly: {type: integer, minimum: 0, maximum: 10000}
+        yearly: {type: integer, minimum: 0, maximum: 10000}
+    ServerBackupKind:
+      type: object
+      properties:
+        name: {type: string}
+        secret: {type: string, description: 'The key of its secret field, given apart'}
+        makes_secret: {type: boolean, description: 'The server makes its secret, which nobody enters (an SFTP target''s key): a new box cannot read from such a target'}
+        fields:
+          type: array
+          items:
+            type: object
+            properties:
+              key: {type: string}
+              type: {type: string, enum: [text, number, path, secret, bool, choice]}
+              required: {type: boolean}
+              default: {type: string}
+              choices: {type: array, items: {type: string}}
+              warn: {type: string, description: 'A pattern, in the syntax RE2 and JavaScript share, of the values the card warns of beside the field, with the text serverbackup.warn.<kind>.<key>; it refuses nothing'}
+    ServerRestoreRequest:
+      type: object
+      required: [key_file]
+      properties:
+        key_file: {type: string, description: 'The key file''s text: an age identity, or an OpenSSH ssh-ed25519 key without a passphrase'}
+        scopes:
+          type: array
+          items: {type: string}
+          description: settings, users, integrations, cubes (every Cube of the backup), cube:<serial>, history, or all; each item may list several, separated by commas
+        take_identity: {type: boolean, description: Take the backup's node.key and node id; this box keeps its own without}
+        env: {type: boolean, description: Put the backup's env file where this server reads its own}
+        tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}
+    ServerRestoreReport:
+      type: object
+      properties:
+        tables:
+          type: array
+          items:
+            type: object
+            properties:
+              scope: {type: string}
+              table: {type: string}
+              restored: {type: integer, description: Rows taken from the backup}
+              replaced: {type: integer, description: 'Of them, those that took a live row''s place'}
+              removed: {type: integer, description: Live rows the backup lacks}
+              kept_removed: {type: integer, description: 'Of them, those kept, marked removed, since a row outside the scopes names them'}
+        missing:
+          type: array
+          description: Rows of other scopes the backup's rows name and this server lacks
+          items:
+            type: object
+            properties:
+              table: {type: string}
+              uuid: {type: string}
+              name: {type: string}
+              by: {type: string, description: The table that names it}
+        cleared:
+          type: array
+          items: {$ref: "#/components/schemas/ServerRestoreCount"}
+        removed:
+          type: array
+          description: Live rows outside the scopes that went with a row the restore removed
+          items: {$ref: "#/components/schemas/ServerRestoreCount"}
+        secrets_lost: {type: integer, description: 'Sealed secrets that did not open, each to be entered again'}
+        cubes:
+          type: array
+          items: {$ref: "#/components/schemas/ServerRestoreCube"}
+    ServerRestoreCount:
+      type: object
+      properties:
+        table: {type: string}
+        column: {type: string}
+        rows: {type: integer}
+    ServerRestoreCube:
+      type: object
+      properties:
+        serial: {type: string}
+        name: {type: string}
+        live: {type: boolean, description: This server held it before}
+        backup: {type: string, description: 'Its newest Cube backup, the configuration the Cube restore could write onto it'}
+    ServerRestoreFile:
+      type: object
+      properties:
+        role: {type: string}
+        name: {type: string, description: Its name in the backup}
+        to: {type: string, description: Where it goes on this box}
+        before: {type: string, description: Where the file it replaced stays}
+    ServerRestorePlan:
+      type: object
+      properties:
+        backup:
+          type: object
+          properties:
+            uuid: {type: string}
+            time: {type: string, format: date-time}
+            trigger: {type: string}
+            label: {type: string}
+            version: {type: string}
+            schema: {type: integer}
+        identity:
+          type: object
+          properties:
+            this_box: {type: boolean}
+            fingerprint: {type: string}
+            node: {type: string, description: The backup's node id}
+            answers: {type: boolean, nullable: true, description: The box of another backup still answers on the network}
+        migrated: {type: boolean, description: 'A backup of an older schema, brought to this server''s'}
+        scopes: {type: array, items: {type: string}}
+        serials: {type: array, items: {type: string}}
+        cubes:
+          type: array
+          items:
+            type: object
+            properties:
+              serial: {type: string}
+              name: {type: string}
+              live: {type: boolean}
+        env: {type: boolean, description: The backup holds an env file}
+        tls: {type: integer, description: The TLS files it holds}
+        env_refused: {type: string, description: 'Why the env file could not be put in place on this server, asked for or not; empty where it could or the backup holds none'}
+        tls_refused: {type: string, description: 'Why the TLS files could not be put in place on this server, asked for or not; empty where they could or the backup holds none'}
+        files: {type: array, items: {$ref: "#/components/schemas/ServerRestoreFile"}}
+        restart:
+          type: object
+          properties:
+            available: {type: boolean, description: This server can restart itself}
+            by: {type: string}
+            blocked: {type: string}
+        report: {$ref: "#/components/schemas/ServerRestoreReport"}
+        refused: {type: string, description: 'Why the restore would be refused: rows missing, a place this server cannot write, or no restart for users or the identity; empty for not'}
+    ServerRestoreResult:
+      type: object
+      properties:
+        restart:
+          type: object
+          properties:
+            started: {type: boolean}
+            by: {type: string}
+            blocked: {type: string, description: Why the server did not restart; restart it by hand}
+        error: {type: string, description: 'A failure after the store''s commit, a file not put in place; the server restarts all the same'}
+        before_backup: {type: string, description: The pinned local backup taken first}
+        before_backup_time: {type: string, format: date-time, description: 'When it was made: what the server wrote from then until restored_at is in neither'}
+        restored_at: {type: string, format: date-time}
+        scopes: {type: array, items: {type: string}}
+        serials: {type: array, items: {type: string}}
+        report: {$ref: "#/components/schemas/ServerRestoreReport"}
+        files: {type: array, items: {$ref: "#/components/schemas/ServerRestoreFile"}}
+        cubes: {type: array, items: {$ref: "#/components/schemas/ServerRestoreCube"}}
+    NewBoxBackup:
+      type: object
+      description: A backup handed to a new box, or on a target, as its manifest says it, read without the key
+      properties:
+        uuid: {type: string}
+        time: {type: string, format: date-time}
+        trigger: {type: string}
+        label: {type: string}
+        version: {type: string, description: 'Massimo''s, of the server that made it'}
+        schema: {type: integer}
+        newer: {type: boolean, description: 'Its store is of a newer schema than this server''s: update this server first'}
+        fingerprint: {type: string, description: The fingerprint of the node key of the box that made it}
+        size: {type: integer}
+        counts:
+          type: object
+          description: Its rows per scope
+          properties:
+            users: {type: integer}
+            integrations: {type: integer}
+            cubes: {type: integer}
+            rooms: {type: integer}
+            audit: {type: integer}
+            log: {type: integer}
+        files:
+          type: object
+          properties:
+            env: {type: boolean, description: It holds an env file}
+            tls: {type: integer, description: The TLS files it holds}
+        name: {type: string, description: Its file on the target}
+        recipients:
+          type: array
+          description: The keys it is encrypted for, by their labels and fingerprints
+          items:
+            type: object
+            properties:
+              label: {type: string}
+              fingerprint: {type: string}
+    NewBoxTarget:
+      type: object
+      required: [kind]
+      description: A target for a new box's request alone, stored nowhere
+      properties:
+        kind: {type: string, description: 'A kind of GET /api/v1/server-backup-targets/kinds that does not make its own key: not sftp'}
+        config: {type: object, additionalProperties: {type: string}, description: Its fields}
+        secret: {type: string, description: Its secret field's value}
+    NewBoxRestoreRequest:
+      type: object
+      required: [backup, key_file]
+      properties:
+        backup: {type: string, description: 'The uuid of the backup handed, as POST /api/v1/setup/backup or …/fetch answered it; another handed since is 409'}
+        key_file: {type: string, description: 'The key file''s text: an age identity, or an OpenSSH ssh-ed25519 key without a passphrase'}
+        take_identity: {type: boolean, description: Take the backup's node.key and node id; this box keeps its own without}
+        env: {type: boolean, description: Put the backup's env file where this server reads its own}
+        tls: {type: boolean, description: Put the backup's TLS files where this server keeps its own}
+    ServerBackupKey:
+      type: object
+      properties:
+        uuid: {type: string}
+        label: {type: string}
+        recipient: {type: string, description: The public key}
+        fingerprint: {type: string}
+        kind: {type: string, enum: [pq, x25519, ssh-ed25519]}
+        pending: {type: boolean, description: Made and not confirmed yet; it encrypts nothing}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time, nullable: true, description: A pending key's end}
