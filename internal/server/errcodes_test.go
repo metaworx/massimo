@@ -149,14 +149,86 @@ var withoutCode = map[string]string{
 	`proxy_virtual.go "cube %d has no row"`: "the row read just before, under cubeMu",
 }
 
+// uncodedList is the list of the refusals that came to main without a
+// code before refusalsCarryCodes (AP ErrorCodes v1.1, D9-A): a source
+// file and its count a line, # a comment.
+const uncodedList = "testdata/uncoded.txt"
+
+// uncodedLine is a line of uncodedList: a source file and its count.
+var uncodedLine = regexp.MustCompile(`^(\S+\.go)\s+(\d+)$`)
+
+// readUncoded reads uncodedList.
+func readUncoded(t *testing.T) map[string]int {
+	t.Helper()
+	b, err := os.ReadFile(uncodedList)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]int{}
+	for n, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := uncodedLine.FindStringSubmatch(line)
+		if m == nil {
+			t.Fatalf("%s:%d: want a source file and its count", uncodedList, n+1)
+		}
+		if _, twice := out[m[1]]; twice {
+			t.Fatalf("%s:%d: %s listed twice", uncodedList, n+1, m[1])
+		}
+		out[m[1]], _ = strconv.Atoi(m[2])
+	}
+	return out
+}
+
+// uncodedProblems compares the refusals without a code found, each
+// file's in the order found, with listed, uncodedList's counts: a file
+// with more than its line says (none is 0) has a new one, each named;
+// one with fewer had one coded, which its line has not taken; a line of
+// no source file is left over.
+func uncodedProblems(found map[string][]string, listed map[string]int, sources map[string]bool) []string {
+	var out []string
+	files := slices.Sorted(maps.Keys(found))
+	for f := range listed {
+		if _, ok := found[f]; !ok {
+			files = append(files, f)
+		}
+	}
+	slices.Sort(files)
+	for _, f := range files {
+		got, want := len(found[f]), listed[f]
+		switch {
+		case !sources[f]:
+			out = append(out, fmt.Sprintf("%s: %s is listed with %d, but the package has no such source file: take its line out", uncodedList, f, want))
+		case got > want:
+			out = append(out, fmt.Sprintf("internal/server/%s: %d refusals without a code, %d listed in %s: a new one may not come; "+
+				"refuse with a code (errcodes.go), or name what no page can meet in withoutCode with why (AP ErrorCodes v1.1, D9-A)", f, got, want, uncodedList))
+			out = append(out, found[f]...)
+		case got < want:
+			lower := fmt.Sprintf("lower its line to %d", got)
+			if got == 0 {
+				lower = "take its line out"
+			}
+			out = append(out, fmt.Sprintf("internal/server/%s: %d refusals without a code, %d listed in %s: %s in this commit, "+
+				"so that the count does not rise again (AP ErrorCodes v1.1, D9-A)", f, got, want, uncodedList, lower))
+		}
+	}
+	return out
+}
+
 // refusalsCarryCodes reads the package's sources (AP ErrorCodes, Block
 // 5): no fail() gives a status of codeStatuses, or one not written as a
 // constant, which could be one, no httpError is made with one and no
 // code, and writeError writes none, but where withoutCode names the
-// answer with why.
+// answer with why. The refusals that came to main without a code before
+// the rule are counted per file against uncodedList (D9-A): a count may
+// fall, with its line in the same commit, and may not rise.
 func refusalsCarryCodes(t *testing.T) {
 	t.Helper()
 	files, _ := filepath.Glob("*.go")
+	found := map[string][]string{} // the refusals without a code, by file
+	sources := map[string]bool{}
 	fset := token.NewFileSet()
 	allowed := map[string]bool{}
 	status := func(e ast.Expr) (string, bool) {
@@ -173,10 +245,12 @@ func refusalsCarryCodes(t *testing.T) {
 		if strings.HasSuffix(f, "_test.go") {
 			continue
 		}
+		sources[f] = true
 		file, err := parser.ParseFile(fset, f, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
+		uncoded := func(format string, args ...any) { found[f] = append(found[f], fmt.Sprintf(format, args...)) }
 		ast.Inspect(file, func(n ast.Node) bool {
 			if fn, ok := n.(*ast.FuncDecl); ok && (fn.Name.Name == "fail" || fn.Name.Name == "writeError") && fn.Recv == nil {
 				return false // the functions themselves
@@ -208,10 +282,10 @@ func refusalsCarryCodes(t *testing.T) {
 					return true
 				}
 				if !constant {
-					t.Errorf("%s: %s with a status that is no constant, which could be one a page meets; refuse with a code", at, what)
+					uncoded("%s: %s with a status that is no constant, which could be one a page meets; refuse with a code", at, what)
 					return true
 				}
-				t.Errorf("%s: %s with http.%s, which a page meets: refuse with a code (errcodes.go), or name it in withoutCode with why", at, what, name)
+				uncoded("%s: %s with http.%s, which a page meets: refuse with a code (errcodes.go), or name it in withoutCode with why", at, what, name)
 			case *ast.CompositeLit:
 				if id, ok := n.Type.(*ast.Ident); !ok || id.Name != "httpError" {
 					return true
@@ -232,7 +306,7 @@ func refusalsCarryCodes(t *testing.T) {
 					}
 				}
 				if codeStatuses[st] && !coded {
-					t.Errorf("%s: an httpError with http.%s and no code", fset.Position(n.Pos()), st)
+					uncoded("%s: an httpError with http.%s and no code", fset.Position(n.Pos()), st)
 				}
 			}
 			return true
@@ -242,6 +316,33 @@ func refusalsCarryCodes(t *testing.T) {
 		if !allowed[key] {
 			t.Errorf("withoutCode names %s, which no source gives: take it out", key)
 		}
+	}
+	for _, problem := range uncodedProblems(found, readUncoded(t), sources) {
+		t.Error(problem)
+	}
+}
+
+// uncodedProblems says a file's new refusal without a code with its
+// sites, a coded one its line has not taken, and a line of no file; a
+// file at its count, and one with none and no line, say nothing.
+func TestUncodedProblems(t *testing.T) {
+	t.Parallel()
+	found := map[string][]string{"a.go": {"a.go:1:1: one", "a.go:2:1: two"}, "b.go": {"b.go:3:1: three"}, "c.go": {"c.go:4:1: four"}}
+	listed := map[string]int{"a.go": 2, "b.go": 0, "c.go": 2, "d.go": 1, "gone.go": 1}
+	sources := map[string]bool{"a.go": true, "b.go": true, "c.go": true, "d.go": true, "e.go": true}
+	got := uncodedProblems(found, listed, sources)
+	want := []string{
+		"internal/server/b.go: 1 refusals without a code, 0 listed in " + uncodedList + ": a new one may not come; " +
+			"refuse with a code (errcodes.go), or name what no page can meet in withoutCode with why (AP ErrorCodes v1.1, D9-A)",
+		"b.go:3:1: three",
+		"internal/server/c.go: 1 refusals without a code, 2 listed in " + uncodedList + ": lower its line to 1 in this commit, " +
+			"so that the count does not rise again (AP ErrorCodes v1.1, D9-A)",
+		"internal/server/d.go: 0 refusals without a code, 1 listed in " + uncodedList + ": take its line out in this commit, " +
+			"so that the count does not rise again (AP ErrorCodes v1.1, D9-A)",
+		uncodedList + ": gone.go is listed with 1, but the package has no such source file: take its line out",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("uncodedProblems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

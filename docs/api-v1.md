@@ -458,7 +458,11 @@ and `params`, the values its text names, by name (AP ErrorCodes):
   an id out of range) or a failure on the server's side.
   A route's refusal with `401`, `403`, `404`, `409`, `412`, `413`, `429`, `502`
   or `503` has one wherever a client can meet it,
-  which `TestErrorCodes` holds the server's sources to.
+  which `TestErrorCodes` holds the server's sources to;
+  those that came without one before the rule, the server's backups' and
+  a new box's among them, are counted by file in
+  `internal/server/testdata/uncoded.txt`, a count that may fall and may not rise,
+  until they have their codes too (AP ErrorCodes, D9-A).
 - A Go error the server passes on, the store's, a package's or the link's,
   keeps its own words as `error`, with the code of its kind;
   one of no kind a client meets keeps none,
