@@ -138,9 +138,9 @@ export interface CommandStep {
    */
   request?: Record<string, unknown>;
   /**
-   * discarded, the budget the Cube reported, the error, answers (the Cube's
-   * answer to each line, in order, up to the first failure) and discarded_line
-   * (the line the Cube discarded)
+   * discarded, the budget the Cube reported, the error with its code and params
+   * where it has them, answers (the Cube's answer to each line, in order, up to
+   * the first failure) and discarded_line (the line the Cube discarded)
    */
   result?: Record<string, unknown>;
   /** @format date-time */
@@ -781,6 +781,11 @@ export interface Me {
    * UI does not ask for the first owner
    */
   kept_open?: boolean;
+  /**
+   * With setup, a store that holds no configured Cube, room or integration: the
+   * server may start from a backup (POST /api/v1/setup/backup)
+   */
+  new_box?: boolean;
   token?: Token;
   /**
    * The registered integration whose key it is; null for any other key, and on
@@ -831,6 +836,10 @@ export interface RestoreStepResult {
   /** The Cube refused the radiogram; present when true */
   discarded?: boolean;
   error?: string;
+  /** The error's code where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The error's params, by name */
+  params?: Record<string, unknown>;
   budget?: Budget;
   /** @format date-time */
   time?: string;
@@ -922,6 +931,10 @@ export interface RepairResult {
     accepted?: number;
     discarded?: boolean;
     error?: string;
+    /** The error's code where it has one */
+    code?: string;
+    /** The error's params, by name */
+    params?: Record<string, unknown>;
   }[];
   budget?: Budget;
   /**
@@ -986,6 +999,10 @@ export interface RestoreState {
   radio_commands?: number;
   /** Which step failed and why, for a failed restore */
   error?: string;
+  /** The error's code where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The error's params, by name */
+  params?: Record<string, unknown>;
 }
 
 /** The restore field of restore_step and restore_done events */
@@ -1001,6 +1018,10 @@ export interface RestoreProgress {
   /** Present when true */
   discarded?: boolean;
   error?: string;
+  /** The error's code where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The error's params, by name */
+  params?: Record<string, unknown>;
   /** restore_done only */
   state?: "done" | "failed";
   /** Steps the Cube accepted; restore_done only */
@@ -1014,6 +1035,13 @@ export interface RestartInfo {
   by?: "systemd" | "launchd" | "windows" | "exit";
   /** Why the restart is not available */
   blocked?: string;
+  /**
+   * The code of blocked, the refusal a POST meets now (docs/api-v1.md, "Error
+   * codes")
+   */
+  blocked_code?: string;
+  /** The params of blocked, by name */
+  blocked_params?: Record<string, unknown>;
   /**
    * The settings file's variables that changed since the start and apply only
    * at the next one; names, never values
@@ -1062,6 +1090,13 @@ export interface RebootInfo {
   /** Why the reboot is not available */
   blocked?: string;
   /**
+   * The code of blocked, the refusal a POST meets now (docs/api-v1.md, "Error
+   * codes")
+   */
+  blocked_code?: string;
+  /** The params of blocked, by name */
+  blocked_params?: Record<string, unknown>;
+  /**
    * When a reboot that waits, or has begun, is asked for
    * @format date-time
    */
@@ -1070,6 +1105,10 @@ export interface RebootInfo {
   begun?: boolean;
   /** Why the last reboot failed */
   error?: string;
+  /** The error's code: reboot_failed or reboot_not_done */
+  code?: string;
+  /** The error's params, by name */
+  params?: Record<string, unknown>;
 }
 
 export interface ReloadResult {
@@ -1321,6 +1360,13 @@ export interface UpdateInfo {
    * setting, a development build)
    */
   blocked?: string;
+  /**
+   * The code of blocked, the refusal a POST meets now (docs/api-v1.md, "Error
+   * codes")
+   */
+  blocked_code?: string;
+  /** The params of blocked, by name */
+  blocked_params?: Record<string, unknown>;
   helper?: UpdateStatus;
   /** The automatic update at night; absent without a store */
   auto?: {
@@ -1363,6 +1409,46 @@ export interface UpdateInfo {
   };
   /** The last ten updates, newest first; empty without a store */
   history: UpdateEntry[];
+  /**
+   * The backup of the server an update takes first; absent without a store, or
+   * with one opened read-only
+   */
+  backup?: {
+    /**
+     * ready: an update takes one, local and pinned for 30 days; no_key: no key
+     * is set, and an update goes on without one; failed: the last update's
+     * backup failed, and no update has started since
+     */
+    state: "ready" | "no_key" | "failed";
+    /** Why it failed, for failed */
+    error?: string;
+    /**
+     * When it failed, for failed
+     * @format date-time
+     */
+    at?: string;
+  };
+  starting?: UpdateStarting;
+  /**
+   * The last start that failed before the helper was asked, its backup's among
+   * them, until an update starts
+   */
+  start_error?: {
+    error: string;
+    /** @format date-time */
+    at: string;
+  };
+}
+
+/**
+ * An update being started: the server's backup runs before the helper is asked
+ */
+export interface UpdateStarting {
+  step: "backup";
+  /** The version it asks for */
+  version: string;
+  /** @format date-time */
+  since: string;
 }
 
 /**
@@ -1411,6 +1497,13 @@ export interface UpdateEntry {
    * started where the helper did not restart the server, else at the next start
    */
   result?: "failed" | "rolled-back" | "up-to-date";
+  /** The uuid of the server's backup the update took first */
+  backup?: string;
+  /**
+   * Why it took none: asked, Update without a backup (no_backup); no_key, no
+   * key was set
+   */
+  backup_skipped?: "asked" | "no_key";
 }
 
 /** The update helper's last run */
@@ -2115,7 +2208,12 @@ export interface DeviceResult {
   name?: string;
   ok?: boolean;
   discarded?: boolean;
+  /** Why the device's settings were not sent */
   error?: string;
+  /** The error's code where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The error's params, by name */
+  params?: Record<string, unknown>;
 }
 
 export interface RoomConfig {
@@ -2343,4 +2441,428 @@ export interface Setpoint {
   temp?: number;
   /** Vacation end, YYYY-MM-DD HH:MM on a half hour; required for vacation */
   until?: string;
+}
+
+export interface ServerBackupList {
+  backups?: ServerBackup[];
+  targets?: ServerBackupTargetState[];
+  /** The keys set, not the pending ones; 0 makes no backup */
+  keys?: number;
+  /** The daily time, HH:MM in the box's time (setting serverbackup.time) */
+  time?: string;
+  /** @format date-time */
+  next_run?: string;
+}
+
+export interface ServerBackupResult {
+  backup?: ServerBackup;
+  steps?: ServerBackupStep[];
+}
+
+export interface ServerBackupStep {
+  step?: "make" | "copy" | "prune" | "scan" | "check" | "pull" | "upload";
+  /** The target's name */
+  target?: string;
+  ok?: boolean;
+  error?: string;
+  /** What a prune removed */
+  removed?: number;
+  /** What a scan added */
+  added?: number;
+}
+
+export interface ServerBackup {
+  /** The manifest's, the same file on every target */
+  uuid?: string;
+  /** @format date-time */
+  time?: string;
+  trigger?: "scheduled" | "manual" | "before-update" | "before-restore" | "uploaded";
+  /** Who asked; absent for the schedule and a scan */
+  by?: string;
+  state?: "made" | "failed";
+  size?: number;
+  /** The file's; absent for one a scan found, until a check */
+  sha256?: string;
+  label?: string;
+  /** Massimo's, of the server that made it */
+  version?: string;
+  /** The fingerprint of the box that made it */
+  node?: string;
+  /** Signed by this box's node key */
+  this_box?: boolean;
+  /** manifest.json, plain and signed (docs/store.md, "Server backups") */
+  manifest?: Record<string, unknown>;
+  /** @format date-time */
+  pinned_until?: string | null;
+  /** A failed one's last error */
+  error?: string;
+  tries?: number;
+  /** @format date-time */
+  next_try?: string | null;
+  copies?: ServerBackupCopy[];
+}
+
+export interface ServerBackupCopy {
+  /** The target's uuid */
+  target?: string;
+  target_name?: string;
+  /** The file's name on the target */
+  path?: string;
+  state?: "there" | "failed" | "missing";
+  /** Put there by hand, kept until deleted */
+  pulled?: boolean;
+  /** @format date-time */
+  pushed_at?: string | null;
+  /** @format date-time */
+  checked_at?: string | null;
+  error?: string;
+  tries?: number;
+  /** @format date-time */
+  next_try?: string | null;
+}
+
+export interface ServerBackupTargetState {
+  uuid?: string;
+  name?: string;
+  kind?: string;
+  takes?: "every" | "daily" | "weekly" | "monthly";
+  enabled?: boolean;
+  /**
+   * Its newest copy put there
+   * @format date-time
+   */
+  last_success?: string | null;
+  /** Two of its periods without a copy */
+  behind?: boolean;
+}
+
+export interface ServerBackupTarget extends ServerBackupTargetState {
+  /** The kind's fields but its secret */
+  config?: Record<string, string>;
+  has_secret?: boolean;
+  /** Its sealed secret does not open; enter it again */
+  secret_lost?: boolean;
+  /**
+   * Of a secret the server made, its public part: an SFTP target's key line,
+   * ssh-ed25519 AAAA… massimo-server-backup, for the user's authorized_keys
+   * on the host
+   */
+  public_key?: string;
+  retention?: ServerBackupPolicy;
+  /** @format date-time */
+  created_at?: string;
+  /** @format date-time */
+  updated_at?: string;
+}
+
+export interface ServerBackupTargetRequest {
+  name?: string;
+  /** A kind of GET …/kinds; fixed once added */
+  kind?: string;
+  config?: Record<string, string>;
+  /**
+   * The kind's secret field; "" removes it, left out keeps it. A kind that
+   * makes its secret (sftp) takes none, and "" makes a new one
+   */
+  secret?: string;
+  /** every where left out */
+  takes?: "every" | "daily" | "weekly" | "monthly";
+  retention?: ServerBackupPolicy;
+  /** true where left out */
+  enabled?: boolean;
+}
+
+/**
+ * restic's forget policy; all 0 keeps every copy. A pinned or pulled copy and a
+ * target's newest are kept whatever it says.
+ */
+export interface ServerBackupPolicy {
+  last?: number;
+  daily?: number;
+  weekly?: number;
+  monthly?: number;
+  yearly?: number;
+}
+
+export interface ServerBackupKind {
+  name?: string;
+  /** The key of its secret field, given apart */
+  secret?: string;
+  /**
+   * The server makes its secret, which nobody enters (an SFTP target's key): a
+   * new box cannot read from such a target
+   */
+  makes_secret?: boolean;
+  fields?: ({
+    key?: string;
+    type?: "text" | "number" | "path" | "secret" | "bool" | "choice";
+    required?: boolean;
+    default?: string;
+    choices?: string[];
+    /**
+     * A pattern, in the syntax RE2 and JavaScript share, of the values the card
+     * warns of beside the field, with the text serverbackup.warn.<kind>.<key>;
+     * it refuses nothing
+     */
+    warn?: string;
+  })[];
+}
+
+export interface ServerRestoreRequest {
+  /**
+   * The key file's text: an age identity, or an OpenSSH ssh-ed25519 key without
+   * a passphrase
+   */
+  key_file: string;
+  /**
+   * settings, users, integrations, cubes (every Cube of the backup),
+   * cube:<serial>, history, or all; each item may list several, separated by
+   * commas
+   */
+  scopes?: string[];
+  /** Take the backup's node.key and node id; this box keeps its own without */
+  take_identity?: boolean;
+  /** Put the backup's env file where this server reads its own */
+  env?: boolean;
+  /** Put the backup's TLS files where this server keeps its own */
+  tls?: boolean;
+}
+
+export interface ServerRestoreReport {
+  tables?: {
+    scope?: string;
+    table?: string;
+    /** Rows taken from the backup */
+    restored?: number;
+    /** Of them, those that took a live row's place */
+    replaced?: number;
+    /** Live rows the backup lacks */
+    removed?: number;
+    /**
+     * Of them, those kept, marked removed, since a row outside the scopes names
+     * them
+     */
+    kept_removed?: number;
+  }[];
+  /** Rows of other scopes the backup's rows name and this server lacks */
+  missing?: {
+    table?: string;
+    uuid?: string;
+    name?: string;
+    /** The table that names it */
+    by?: string;
+  }[];
+  cleared?: ServerRestoreCount[];
+  /** Live rows outside the scopes that went with a row the restore removed */
+  removed?: ServerRestoreCount[];
+  /** Sealed secrets that did not open, each to be entered again */
+  secrets_lost?: number;
+  cubes?: ServerRestoreCube[];
+}
+
+export interface ServerRestoreCount {
+  table?: string;
+  column?: string;
+  rows?: number;
+}
+
+export interface ServerRestoreCube {
+  serial?: string;
+  name?: string;
+  /** This server held it before */
+  live?: boolean;
+  /**
+   * Its newest Cube backup, the configuration the Cube restore could write onto
+   * it
+   */
+  backup?: string;
+}
+
+export interface ServerRestoreFile {
+  role?: string;
+  /** Its name in the backup */
+  name?: string;
+  /** Where it goes on this box */
+  to?: string;
+  /** Where the file it replaced stays */
+  before?: string;
+}
+
+export interface ServerRestorePlan {
+  backup?: {
+    uuid?: string;
+    /** @format date-time */
+    time?: string;
+    trigger?: string;
+    label?: string;
+    version?: string;
+    schema?: number;
+  };
+  identity?: {
+    this_box?: boolean;
+    fingerprint?: string;
+    /** The backup's node id */
+    node?: string;
+    /** The box of another backup still answers on the network */
+    answers?: boolean | null;
+  };
+  /** A backup of an older schema, brought to this server's */
+  migrated?: boolean;
+  scopes?: string[];
+  serials?: string[];
+  cubes?: {
+    serial?: string;
+    name?: string;
+    live?: boolean;
+  }[];
+  /** The backup holds an env file */
+  env?: boolean;
+  /** The TLS files it holds */
+  tls?: number;
+  /**
+   * Why the env file could not be put in place on this server, asked for or
+   * not; empty where it could or the backup holds none
+   */
+  env_refused?: string;
+  /**
+   * Why the TLS files could not be put in place on this server, asked for or
+   * not; empty where they could or the backup holds none
+   */
+  tls_refused?: string;
+  files?: ServerRestoreFile[];
+  restart?: {
+    /** This server can restart itself */
+    available?: boolean;
+    by?: string;
+    blocked?: string;
+  };
+  report?: ServerRestoreReport;
+  /**
+   * Why the restore would be refused: rows missing, a place this server cannot
+   * write, or no restart for users or the identity; empty for not
+   */
+  refused?: string;
+}
+
+export interface ServerRestoreResult {
+  restart?: {
+    started?: boolean;
+    by?: string;
+    /** Why the server did not restart; restart it by hand */
+    blocked?: string;
+  };
+  /**
+   * A failure after the store's commit, a file not put in place; the server
+   * restarts all the same
+   */
+  error?: string;
+  /** The pinned local backup taken first */
+  before_backup?: string;
+  /**
+   * When it was made: what the server wrote from then until restored_at is in
+   * neither
+   * @format date-time
+   */
+  before_backup_time?: string;
+  /** @format date-time */
+  restored_at?: string;
+  scopes?: string[];
+  serials?: string[];
+  report?: ServerRestoreReport;
+  files?: ServerRestoreFile[];
+  cubes?: ServerRestoreCube[];
+}
+
+/**
+ * A backup handed to a new box, or on a target, as its manifest says it, read
+ * without the key
+ */
+export interface NewBoxBackup {
+  uuid?: string;
+  /** @format date-time */
+  time?: string;
+  trigger?: string;
+  label?: string;
+  /** Massimo's, of the server that made it */
+  version?: string;
+  schema?: number;
+  /**
+   * Its store is of a newer schema than this server's: update this server first
+   */
+  newer?: boolean;
+  /** The fingerprint of the node key of the box that made it */
+  fingerprint?: string;
+  size?: number;
+  /** Its rows per scope */
+  counts?: {
+    users?: number;
+    integrations?: number;
+    cubes?: number;
+    rooms?: number;
+    audit?: number;
+    log?: number;
+  };
+  files?: {
+    /** It holds an env file */
+    env?: boolean;
+    /** The TLS files it holds */
+    tls?: number;
+  };
+  /** Its file on the target */
+  name?: string;
+  /** The keys it is encrypted for, by their labels and fingerprints */
+  recipients?: {
+    label?: string;
+    fingerprint?: string;
+  }[];
+}
+
+/** A target for a new box's request alone, stored nowhere */
+export interface NewBoxTarget {
+  /**
+   * A kind of GET /api/v1/server-backup-targets/kinds that does not make its
+   * own key: not sftp
+   */
+  kind: string;
+  /** Its fields */
+  config?: Record<string, string>;
+  /** Its secret field's value */
+  secret?: string;
+}
+
+export interface NewBoxRestoreRequest {
+  /**
+   * The uuid of the backup handed, as POST /api/v1/setup/backup or …/fetch
+   * answered it; another handed since is 409
+   */
+  backup: string;
+  /**
+   * The key file's text: an age identity, or an OpenSSH ssh-ed25519 key without
+   * a passphrase
+   */
+  key_file: string;
+  /** Take the backup's node.key and node id; this box keeps its own without */
+  take_identity?: boolean;
+  /** Put the backup's env file where this server reads its own */
+  env?: boolean;
+  /** Put the backup's TLS files where this server keeps its own */
+  tls?: boolean;
+}
+
+export interface ServerBackupKey {
+  uuid?: string;
+  label?: string;
+  /** The public key */
+  recipient?: string;
+  fingerprint?: string;
+  kind?: "pq" | "x25519" | "ssh-ed25519";
+  /** Made and not confirmed yet; it encrypts nothing */
+  pending?: boolean;
+  /** @format date-time */
+  created_at?: string;
+  /**
+   * A pending key's end
+   * @format date-time
+   */
+  expires_at?: string | null;
 }

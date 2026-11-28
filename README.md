@@ -14,7 +14,8 @@ every release is a pre-release on the `alpha` channel (see [Versions](#versions)
 - [Documentation](#documentation)
 - [Installing](#installing): [Linux](#linux), [Windows](#windows),
   [macOS](#macos), [From source](#from-source)
-- [Server](#server), with [Screenshots](#screenshots)
+- [Server](#server), with [Moving to a new box](#moving-to-a-new-box) and
+  [Screenshots](#screenshots)
 - [Command line](#command-line), with the [Cube variables](#cube-variables)
 - [Original software](#original-software)
 - [Versions](#versions)
@@ -302,6 +303,11 @@ sudo massimo install -remove              # -purge: the settings, state, logs an
 ([Versions](#versions)) and puts the old
 binary back when the restarted server does not report the new version
 (`-rollback` goes back by hand);
+before it installs, the running server takes a backup of itself, kept 30 days,
+asked with the key of the service's settings file ([docs/store.md](docs/store.md),
+"Before an update"):
+without a key for the server's backups it goes on,
+where the backup fails it stops, and `-no-backup` installs without one;
 the button under System settings → Software in the web UI asks the helper to do the same,
 which needs `MASSIMO_API_TOKEN`.
 Running `install` again from a newer binary replaces the binary and the units
@@ -913,6 +919,34 @@ Windows' mDNS);
 where multicast is missing, as in a container without it,
 `serve` logs that it is not announced and runs on.
 
+### Moving to a new box
+
+A new box takes over from an old one by a server backup of the old box
+(`massimo store backup`, or Maintenance → Server backups) and its key.
+Install Massimo on the new box and open its page before anyone is made there
+and before a Cube is added:
+the sign-in card that asks for the first owner offers **Start from a backup…**
+while the new box holds no Cube, room or integration,
+since it takes no backup of itself first.
+Choose the backup's file, or the target that holds it (WebDAV, SMB, S3
+or a directory of the new box; for SFTP download the file first),
+paste its key or read it from its file, and **Open with the key**:
+the card says what the backup holds and what it replaces.
+A backup without an enabled owner is refused.
+**Start from this backup** takes every part of it, its users and sign-in,
+settings and targets, integrations, Cubes and history,
+then the server restarts and the old box's users sign in as before.
+The key is used for that start alone and stored nowhere.
+The old box's identity is taken only where ticked, best once the old box is off,
+and its settings file and certificate files likewise where the new box may write them.
+This is open only while the new box has no user,
+to anyone on the local network who has the backup and its key,
+as making the first owner is (docs/api-v1.md, "A new box from a backup").
+On the box itself, `massimo store restore <file> -scope all -key key.txt` does the same,
+through the running service, or on the store with the service stopped:
+a new box, without a regular user or a key, takes no backup of itself first,
+and the command says so.
+
 ### Screenshots
 
 The web UI against the fake Cube, light and dark,
@@ -1231,6 +1265,50 @@ it undoes the newer migrations by their down parts,
 and leaves the file as it was as `massimo.db.before-downgrade-<version>` (docs/store.md,
 "Migrations").
 `update`'s rollback does it by itself.
+`store keygen -kind pq` or `-kind classic` makes a key for the server's backups,
+encrypted zips of the store and the files beside it.
+The kind has no default, and the two are not mixed:
+`pq` is post-quantum, `age1pq1…` and about 2000 characters long;
+`classic` is X25519, `age1…`, and goes beside an `ssh-ed25519` key.
+With `-out key.txt` the secret key goes to that file, mode 0600, never over one,
+and the public key the server takes is printed;
+without, the secret key goes to standard output.
+`store inspect <file>` prints a backup's manifest, which box signed it
+and whether its payload is intact, without the key;
+`store decrypt <file> -key key.txt -out <dir>` opens it into an empty directory,
+as `age -d -i key.txt` does with its `payload.age`,
+and says which box made it.
+`serve` makes such a backup each night at 03:30 (the setting `serverbackup.time`)
+once the owner has given a key, copies it to its targets
+(`backups/` in the data directory at first) and keeps each target's retention.
+`store backup` without a file makes one now,
+`-target <name>` to that target alone and `-label <text>` in plain in its manifest;
+`store backups` lists them with their copies,
+`store push <id> <target>` copies one to a target and `store pull <id> <target>`
+fetches a target's copy to the local target, where it stays until it is deleted.
+`store restore <file|id> -scope users,cube:KEQ0000000 -key key.txt` restores the
+scopes named (`settings`, `users`, `integrations`, `cubes` or `cube:<serial>`,
+`history`, `all`), each replaced whole,
+a pinned backup of the store taken first;
+`-identity` takes the backup's `node.key`,
+`-env` its env file and `-tls` its TLS files,
+each file replaced kept beside as `<name>.before-restore`;
+`-plan` prints what it would do and changes nothing.
+The key is read into memory and written nowhere.
+A new box, without a regular user or a key, takes no backup of itself first
+and says so on standard error;
+through its open `serve` it takes a file and every scope, `-scope all`
+("Moving to a new box").
+On the store, without a `serve`, the restore needs the store alone:
+stop the service first.
+These five go through this box's running `serve`, with `MASSIMO_API_TOKEN`,
+found by the address it publishes in the data directory (`serve.api`)
+and proved by its node, and act on the store otherwise,
+one job at a time with serve's; a restore through `serve` restarts it.
+Every update first takes one to the local targets, kept 30 days:
+the web UI's, the night's and `massimo update`'s, which `-no-backup` skips.
+The details are in docs/store.md, "Server backups",
+and the API's in docs/api-v1.md, "Server backups".
 
 `massimo user` manages the users of the store from the box (docs/api-v1.md,
 "Authentication"):

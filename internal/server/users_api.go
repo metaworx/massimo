@@ -96,11 +96,11 @@ func expiresOf(raw json.RawMessage) (t time.Time, set bool, err error) {
 	}
 	var s string
 	if json.Unmarshal(raw, &s) != nil {
-		return time.Time{}, false, fail(http.StatusBadRequest, "expires_at: want a time such as 2026-12-24T18:00:00Z, or null")
+		return time.Time{}, false, refuse(http.StatusBadRequest, codeUserExpiresAtBad)
 	}
 	t, err = time.Parse(time.RFC3339, s)
 	if err != nil {
-		return time.Time{}, false, fail(http.StatusBadRequest, "expires_at: %v", err)
+		return time.Time{}, false, refuseSaying(http.StatusBadRequest, "expires_at: "+err.Error(), codeUserExpiresAtBad)
 	}
 	if t.IsZero() {
 		return time.Time{}, false, refuse(http.StatusBadRequest, codeEndDateYearOne, s)
@@ -118,8 +118,9 @@ func endFail(err error, end time.Time) error {
 	return err
 }
 
-// userFail maps a store error of the users and roles to a status. A
-// request whose client went away before the store answered says so
+// userFail maps a store error of the users and roles to a status and
+// its code (storeCodes), its English text the store's without "store: ".
+// A request whose client went away before the store answered says so
 // (clientGone): only a route that checks or hashes a password says
 // that it waited for its turn, through passwordFail (AP MobileApp v1.5,
 // D106-A).
@@ -138,19 +139,15 @@ func userFail(err error) error {
 	// wrong; a client shows the rest as it is.
 	text := strings.TrimPrefix(err.Error(), "store: ")
 	switch {
-	case errors.Is(err, store.ErrNoUser), errors.Is(err, store.ErrNoRole), errors.Is(err, store.ErrNoToken):
-		return fail(http.StatusNotFound, "%s", text)
-	case errors.Is(err, store.ErrUserExists), errors.Is(err, store.ErrRoleExists), errors.Is(err, store.ErrLastOwner), errors.Is(err, store.ErrRoleInUse):
-		return fail(http.StatusConflict, "%s", text)
 	case errors.Is(err, store.ErrBadName):
 		// the name's rule, which the page's check of a new name words alike
 		return refuseSaying(http.StatusBadRequest, text, codeUserNameBad)
-	case errors.Is(err, store.ErrBadRole), errors.Is(err, store.ErrBadMessage):
+	case errors.Is(err, store.ErrBadMessage):
+		// a message no page's OPAQUE client sends
 		return fail(http.StatusBadRequest, "%s", text)
-	case errors.Is(err, store.ErrNoOpaque):
-		return fail(http.StatusServiceUnavailable, "%s", text)
-	case errors.Is(err, store.ErrImmutable), errors.Is(err, store.ErrIntegrationUser):
-		return fail(http.StatusForbidden, "%s", text)
+	}
+	if refused := storeRefusal(err, text); refused != nil {
+		return refused // with the code of its sentinel (storeCodes)
 	}
 	return fail(http.StatusInternalServerError, "%s", text)
 }
@@ -169,12 +166,13 @@ func noWayIn(u store.User) error {
 // newPassword holds a plain password that a request sets to the rule of
 // internal/password, with the user's names and the server's as its
 // context: 400 with the rule's words where it fails, which name no word
-// of the context. A record registered by OPAQUE is never seen and so
-// never checked, and the callers leave out an empty password, which
-// means none (AP PasswordRules, D11-A, D50-A).
+// of the context, and the rule's code (passwordRefusal). A record
+// registered by OPAQUE is never seen and so never checked, and the
+// callers leave out an empty password, which means none (AP
+// PasswordRules, D11-A, D50-A).
 func (s *Server) newPassword(r *http.Request, pw string, names ...string) error {
 	if err := password.Check(pw, append(names[:len(names):len(names)], s.serverNames(r)...)...); err != nil {
-		return fail(http.StatusBadRequest, "%v", err)
+		return passwordRefusal(err)
 	}
 	return nil
 }
@@ -236,7 +234,7 @@ const clientGoneText = "the client went away before the answer"
 // for any other error.
 func clientGone(err error) error {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return fail(http.StatusServiceUnavailable, clientGoneText)
+		return refuse(http.StatusServiceUnavailable, codeClientGone)
 	}
 	return nil
 }
@@ -727,7 +725,7 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusConflict, codeFirstOwnerExists)
 	}
 	if errors.Is(err, store.ErrNoRole) {
-		return fail(http.StatusBadRequest, "%v", err)
+		return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 	}
 	if err != nil {
 		return passwordFail(err)
@@ -738,6 +736,7 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("first owner created", "user", created.Name, "remote", s.clientIP(r))
 		// the owner is written: a client gone now leaves the line to be said all the same
 		out.OpenSetup = s.tellOpenSetup(context.WithoutCancel(ctx), created.Name, created.Role)
+		s.dropNewBox() // the window of a new box has closed: a backup handed goes (newbox.go)
 	} else {
 		s.log.Info("user added", "user", created.Name, "role", created.Role, "remote", s.clientIP(r))
 	}
@@ -914,7 +913,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}, by)
 		if errors.Is(err, store.ErrNoRole) {
-			return fail(http.StatusBadRequest, "%v", err)
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeRoleNotFound)
 		}
 		if err != nil {
 			return userFail(err)

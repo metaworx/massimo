@@ -15,7 +15,7 @@
  * /api/v1/cubes/{sn}/refresh, one after the other) and the computer's
  * reboot (GET, POST and DELETE /api/v1/reboot), the restart and the
  * reboot each followed by /healthz every two seconds until the server
- * reports a new start. While Maintenance is shown, an event of the
+ * reports a new start (shared/restart.ts). While Maintenance is shown, an event of the
  * stream that says one of these changed reads it again
  * (serverEvent); a window limit or a stale threshold set, from any page,
  * reads the rooms again whatever page is shown, so that the tiles' signs follow at once
@@ -33,13 +33,10 @@ import { session, stillSession } from "../shared/session";
 import { isShown } from "../shared/pages";
 import { can } from "../shared/me";
 import { cubePath } from "../shared/path";
+import { followStart, RESTART_POLL_MS, RESTART_WAIT_MS, serverBack, startedAt } from "../shared/restart";
 
 /** A text said in the page's language at its drawing. */
 export type Say = () => string;
-
-/** RESTART_POLL_MS is how often the page asks /healthz while the server restarts, RESTART_WAIT_MS how long it waits for it to come back. */
-const RESTART_POLL_MS = 2000;
-const RESTART_WAIT_MS = 2 * 60 * 1000;
 
 /** REBOOT_WAIT_MS is how long the page waits for the computer to come back, from the reboot's time; REBOOT_DELAY_MAX the longest delay. */
 const REBOOT_WAIT_MS = 5 * 60 * 1000;
@@ -254,8 +251,8 @@ export function limitRefused(lim: LimitSetting, n: number): boolean {
   return n > inEffect(lim.notAbove) || n < inEffect(lim.notUnder); // false against NaN
 }
 
-/** The timers following the server: the restart's step, the reboot's wait or step. */
-const timers = { restart: 0 as ReturnType<typeof setTimeout> | 0, reboot: 0 as ReturnType<typeof setTimeout> | 0 };
+/** The timer following the server through a reboot, its wait or its step, and the end of the restart's following (followStart), null for none. */
+const timers = { reboot: 0 as ReturnType<typeof setTimeout> | 0, restart: null as (() => void) | null };
 
 /** rebootBefore is the start the page waits to see change through a reboot. */
 let rebootBefore = "";
@@ -341,16 +338,6 @@ export function intervalWaits(v: Setting | null | undefined): boolean {
 /** waiting counts what waits for the next start: the settings file's settings and the card's own (the card's badge). */
 export function waiting(): number {
   return restart.pending.length + (announceWaits(settings.announce) ? 1 : 0) + INTERVALS.filter((iv) => intervalWaits(settings.intervals[iv.key])).length;
-}
-
-/** startedAt is the server's start from /healthz, "" when it does not answer; /healthz is always open, so it needs no sign-in. */
-async function startedAt(): Promise<string> {
-  try {
-    const h = await apiRequest<{ started_at?: string }>("GET", "healthz", undefined, { auth: false });
-    return (h && h.started_at) || "";
-  } catch {
-    return "";
-  }
 }
 
 /** backAt is the start the server reports, as the page says it. */
@@ -485,7 +472,8 @@ async function putLimit(lim: LimitSetting, choice: string): Promise<boolean> {
 function renderRestart(v: RestartInfo): void {
   lastRestart = v;
   restart.shown = v.available;
-  const reason = v.blocked || "";
+  // blocked in the page's language by its code (refusalText)
+  const reason = refusalText({ error: v.blocked, code: v.blocked_code, params: v.blocked_params }, "", v.blocked || "");
   restart.text = !v.available && reason ? () => t("restart.unavailable", { reason }) : () => t("maint.restartText");
   restart.pending = v.pending || [];
   restart.refused = v.refused || [];
@@ -572,39 +560,25 @@ export async function runRefreshNow(): Promise<void> {
   }
 }
 
-/** serverBack reads the data again and opens the stream again, the server back with a new start. */
-function serverBack(): void {
-  checkVersion(); // header.js: the start in the settings, and a reload for a new version
-  refresh().then((fresh) => {
-    if (fresh) connectEvents(); // false: answered after the session ended
-  });
-}
-
 /**
- * followRestart asks /healthz every RESTART_POLL_MS until the server
- * answers with another start than before, then reads the data and opens
- * the stream again; after until it gives up and says so. A sign-out ends
- * it.
+ * followRestart follows the server until it reports another start than
+ * before (followStart), then says since when it is back, the data read
+ * and the stream opened again; after RESTART_WAIT_MS it gives up and says
+ * so. A sign-out ends it.
  */
-function followRestart(n: number, before: string, until: number): void {
-  timers.restart = setTimeout(async () => {
-    const now = await startedAt();
-    if (!stillSession(n)) return;
-    if (now && now !== before) {
-      restart.following = false;
-      restart.off = false;
-      restart.text = backAt("restart.back", now);
-      serverBack();
-      return;
-    }
-    if (Date.now() > until) {
-      restart.following = false;
-      restart.off = false;
-      restart.text = () => t("restart.notBack");
-      return;
-    }
-    followRestart(n, before, until);
-  }, RESTART_POLL_MS);
+function followRestart(before: string): void {
+  timers.restart?.();
+  timers.restart = followStart(before, Date.now() + RESTART_WAIT_MS, (now) => {
+    timers.restart = null;
+    restart.following = false;
+    restart.off = false;
+    restart.text = backAt("restart.back", now);
+  }, () => {
+    timers.restart = null;
+    restart.following = false;
+    restart.off = false;
+    restart.text = () => t("restart.notBack");
+  });
 }
 
 /** runRestart asks the server to restart and follows it until /healthz reports a new start. */
@@ -625,7 +599,7 @@ export async function runRestart(): Promise<void> {
   if (!stillSession(n)) return;
   restart.text = () => t("restart.restarting");
   restart.following = true;
-  followRestart(n, before, Date.now() + RESTART_WAIT_MS);
+  followRestart(before);
 }
 
 // --- the reboot of the computer (with reboot) ----------------------------
@@ -671,8 +645,10 @@ function renderReboot(v: RebootInfo | null): void {
     timers.reboot = setTimeout(() => followReboot(at), Math.min(Math.max(0, at - Date.now()), 2147483647));
     return;
   }
-  const text = [v.available ? t("maint.rebootText") : t("reboot.unavailable", { reason: v.blocked || "" })];
-  if (v.error) text.push(t("reboot.lastFailed", { error: v.error }));
+  // why not, and why the last one failed, in the page's language by their codes (refusalText)
+  const blocked = refusalText({ error: v.blocked, code: v.blocked_code, params: v.blocked_params }, "", v.blocked || "");
+  const text = [v.available ? t("maint.rebootText") : t("reboot.unavailable", { reason: blocked })];
+  if (v.error) text.push(t("reboot.lastFailed", { error: refusalText(v, "", v.error) }));
   const said = text.join(" ");
   reboot.text = () => said;
 }
@@ -878,9 +854,9 @@ export function quiet(): void {
  * and the settings' rows, the limits' among them, are read again for the next user.
  */
 export function forgetMaintenance(): void {
-  if (timers.restart) clearTimeout(timers.restart);
+  timers.restart?.();
   if (timers.reboot) clearTimeout(timers.reboot);
-  timers.restart = 0;
+  timers.restart = null;
   timers.reboot = 0;
   rebootBefore = "";
   waitAt = NaN;

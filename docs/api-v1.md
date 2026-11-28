@@ -181,7 +181,9 @@ those that are not an integration's, disabled ones included:
   `the server is open: its last regular user was removed; create the owner`,
   naming whom and by whom.
   `POST /api/v1/users` from an address on the local network creates the first
-  owner (see that route), and `massimo user add` does the same on the box.
+  owner (see that route), and `massimo user add` does the same on the box;
+  or the server starts from another box's backup, with that box's users
+  ("A new box from a backup", under "Server backups").
   The first regular user,
   made either way or from `MASSIMO_API_TOKEN` at a start or a reload of the settings file,
   is told once what was set up before it and still works, where anything was,
@@ -273,17 +275,21 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `cubes` | add, configure and remove Cubes | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings`, `GET /api/v1/store`, `GET /api/v1/config` |
-| `update` | start a software update and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `PUT /api/v1/update/answer` |
+| `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
 | `restart` | restart the server through the service manager that runs it, read its settings file again, and read a Cube again at once | `GET`/`POST /api/v1/restart`, `POST /api/v1/reload`, `POST /api/v1/cubes/{sn}/refresh` |
 | `reboot` | reboot the computer the server runs on, where its owner switched that on; includes `restart`; seeded for no role | `GET`/`POST`/`DELETE /api/v1/reboot` |
 | `audit` | read the audit | `GET /api/v1/audit` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
+| `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
+| `backup.retry` | see the state of the server's backups and retry a failed backup or copy, nothing more (the manager's by default) | `GET /api/v1/server-backups`, `POST …/server-backups/{id}/retry` |
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
 their holder passes every check of `restart` as a holder of `restart` does,
 and `GET /api/v1/me` lists `restart` beside them.
+`backup.server` includes `backup.retry` alike: who makes,
+pushes and pulls the server's backups sees their state and retries one.
 The include is taken at the check, on the set the bounds leave
 (the role's set less the capabilities disabled for every role,
 an integration's ceiling and maximum, a call's level):
@@ -327,7 +333,7 @@ and set no password of it ("Users", below).
 The default roles and their sets are those of docs/store.md section 6:
 `owner` has every capability and cannot be changed,
 `manager` is `operator` plus guests, pairing, names, structure,
-restore, the repairs and the restart,
+restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
 `guest` is `operator` without the lock, backups, discovery and preferences,
 `viewer` reads, and `integration`, fixed like `owner`, is the role of the
@@ -339,6 +345,10 @@ and a capability disabled for every role but `owner`,
 through the routes of `/api/v1/roles` and `/api/v1/capabilities`.
 A user's own user and the routes of `/api/v1/users/{name}` with the user's
 own name are open to it for its display name and its password.
+The keys of the server's backups and their restore are the owner's alone,
+a user of the role `owner` and never a call through an integration:
+no capability gives them (`x-capability: owner` in the OpenAPI file;
+"Server backups", below).
 
 Ten failed token checks from one address within a minute lock that
 address out for five minutes: every `/api` request from it is then
@@ -446,6 +456,40 @@ and `params`, the values its text names, by name (AP ErrorCodes):
   shows `error` and goes by the status.
 - An error without a code is input no client sends (a body that does not parse,
   an id out of range) or a failure on the server's side.
+  A route's refusal with `401`, `403`, `404`, `409`, `412`, `413`, `429`, `502`
+  or `503` has one wherever a client can meet it,
+  which `TestErrorCodes` holds the server's sources to;
+  those that came without one before the rule, the server's backups' and
+  a new box's among them, are counted by file in
+  `internal/server/testdata/uncoded.txt`, a count that may fall and may not rise,
+  until they have their codes too (AP ErrorCodes, D9-A).
+- A Go error the server passes on, the store's, a package's or the link's,
+  keeps its own words as `error`, with the code of its kind;
+  one of no kind a client meets keeps none,
+  and a command's that is of no known kind is `command_failed`,
+  its words the `reason`.
+
+**An error kept with a result**,
+of a step or a run that failed and that no refusal answered,
+has the same three fields beside the result's own:
+
+```json
+{"ok": false, "error": "step 3 (…): engine: command discarded by the cube", "code": "command_discarded"}
+```
+
+- So do a command's row and its steps (`GET /api/v1/commands/{id}`)
+  and the replay of its `Idempotency-Key`,
+  a restore's run and steps
+  (`GET …/restore`, the events `restore_step` and `restore_done`),
+  a room configuration's devices, a repair's steps,
+  the log's lines and the stream's events,
+  and the last failed reboot (`GET /api/v1/reboot`).
+- Why an action is refused now, `blocked` of `GET /api/v1/reboot`,
+  `GET /api/v1/restart` and `GET /api/v1/update`,
+  has its code and params beside it as `blocked_code` and `blocked_params`:
+  the refusal a `POST` meets.
+- One kept before the server gave codes has its `error` alone,
+  which a client shows as it is.
 
 The web UI says each code in the page's language (docs/ui.md,
 "Signs, texts and buttons").
@@ -502,6 +546,9 @@ and the Cube's structure, which one change at a time writes:
 | `device_room_needed` | 409 | `device` | a device in no room yet, written without a `room_id` |
 | `device_settings_not_copied` | 502, 409 | `device`, `room`, `reason` | the device is in the room, but copying the room's settings to it stopped, for `reason`, with its status |
 | `setpoint_mode_invalid` | 400 | – | a setpoint's `mode` is none of `auto`, `manual`, `vacation`, `boost` |
+| `device_zero_address` | 400 | – | the path names the radio address 000000, which a Cube may list but is no device |
+| `metadata_not_written` | 400 | `reason` | the Cube's room and device list with the change cannot be encoded, for `reason` |
+| `setpoint_until_invalid` | 400 | – | a vacation's `until` is no `YYYY-MM-DD HH:MM` on the hour or the half hour, or a date out of range |
 
 **A device's and a room's configuration**,
 a value out of the range the original software offers:
@@ -514,6 +561,10 @@ a value out of the range the original software offers:
 | `config_boost_valve_invalid` | 400 | – | `boost_valve_pct` is not 0..100 in steps of 5 |
 | `config_decalc_hour_invalid` | 400 | – | `decalc_hour` is not 0..23 |
 | `config_valve_pct_invalid` | 400 | `field` | `max_valve_pct` or `valve_offset_pct`, `field`, is not 0..100 |
+| `temp_invalid` | 400 | `field` | a temperature, `field` (`temp` of a setpoint), is no multiple of 0.5 from 4.5 to 30.5 °C |
+| `config_decalc_day_invalid` | 400 | – | `decalc_day` is no day of the week |
+| `config_not_encodable` | 400, 502 | `reason` | the settings merged with the device's own cannot be encoded, for `reason`; `502` as a copy's `reason` |
+| `program_day_invalid` | 400 | `day`, `reason` | a day of the week programme cannot be written, for `reason`: too many switch points, times that do not increase, not ending at 24:00, a temperature out of range |
 | `program_changed` | 412 | – | a week programme's `If-Match` names another tag than its current one, which `etag` carries |
 
 **A room's virtual wall thermostat** (see "The virtual wall thermostat"):
@@ -549,6 +600,9 @@ a value out of the range the original software offers:
 | `cube_not_connected` | 502, 503 | – | the server's connection to the Cube is down: a command's result `502`; `503` for a request that needs the connection before it sends, as pairing, a removal, a repair, a backup or a restore |
 | `cube_busy` | 502 | – | another command is waiting for the Cube's reply |
 | `command_timed_out` | 502 | – | the command's time ran out before the Cube answered, waiting for the radio budget or its turn |
+| `cube_no_reply` | 502 | – | the Cube left a line of the command unanswered within the reply timeout |
+| `command_failed` | 502 | `reason` | the command failed for another `reason`, the link's own words: the connection dropped, a reconnect failed |
+| `server_restarted` | 503 | – | a command's row the server's start dropped while its request ran; a replay of its `Idempotency-Key` answers it |
 
 **A Cube added, changed or removed**
 (`POST /api/v1/cubes`, `PUT` and `DELETE /api/v1/cubes/{sn}`),
@@ -567,6 +621,9 @@ its fields as typed in its form:
 | `cube_restore_not_removed` | 409 | `cube` | `POST` with `restore`: the serial has a row that is not removed |
 | `cube_restore_unknown` | 404 | `restore`, `cube` | `POST` with `restore`: the serial has no removed row of that uuid |
 | `cube_not_stored` | 409 | `cube` | the Cube is served for this run only (`-addr`, `-sn`), not from the store, so its row is not changed or removed here |
+| `cube_hidden_bad` | 400, 409 | `address` | an address of `hidden` is no radio address of six hex digits; `409` for a stored row's |
+| `cube_row_not_found` | 404 | – | the store has no row of the Cube, or no removed one of the `restore` |
+| `cube_row_exists` | 409 | – | `POST`: the store has a row of the serial |
 
 **A Cube's refresh and reboot** (`POST …/refresh`, `POST …/reboot`),
 and a change of a Cube that has not said its serial:
@@ -577,6 +634,9 @@ and a change of a Cube that has not said its serial:
 | `cube_address_not_known_yet` | 409 | – | the Cube has no address: none is given, and discovery has not found it |
 | `cube_rebooting` | 409 | – | a refresh while the Cube reboots: its greeting after the reboot reads it again |
 | `cube_reboot_pending` | 409 | `pending` | more radiograms are pending, as the Cube last said, than the request's `pending`: a reboot drops them |
+| `cube_refresh_failed` | 502 | `cube`, `reason` | the refresh's reconnect failed, for `reason`, with the link's state where it is down |
+| `cube_reboot_failed` | 502 | `cube`, `reason` | the R was not sent, for `reason` |
+| `discovery_port_taken` | 503 | – | `POST …/discover`: another program holds the discovery port |
 
 **A Cube's backups and restores** (`…/backups`, `…/restore`):
 
@@ -592,6 +652,8 @@ and a change of a Cube that has not said its serial:
 | `restore_backup_other_cube` | 400 | `from`, `cube` | the backup is of the Cube `from`, not of `cube` |
 | `restore_file_too_large` | 413 | `max` | the file in the body is larger than `max` bytes |
 | `restore_file_empty` | 400 | – | the body is empty |
+| `restore_file_bad` | 400 | `reason` | the file is no backup the server reads, for `reason` |
+| `restore_backup_not_stored` | 503 | `reason` | the backup before the restore was not stored; `reason` is that refusal as an error answer, or its text |
 
 A backup taken or a restore planned while the server is not connected to the Cube
 is refused with `503` and `cube_not_connected`.
@@ -614,6 +676,8 @@ is refused with `503` and `cube_not_connected`.
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `update_running` | 409 | – | an update is running, which a second update, a restart and a reboot wait for; `error` names the helper's state where it knows it |
 | `reload_no_settings_file` | 409 | – | `POST /api/v1/reload`: the server reads no settings file |
+| `reboot_failed` | – | `reason` | `GET /api/v1/reboot`, the last reboot's `error`: the helper refused it, for `reason` |
+| `reboot_not_done` | – | `after` | `GET /api/v1/reboot`, the last reboot's `error`: the computer is still up after `after` |
 
 **An update** (`POST /api/v1/update`, `PUT /api/v1/update/answer`):
 first why this box starts none from the API, then why not now:
@@ -635,6 +699,8 @@ first why this box starts none from the API, then why not now:
 | `update_not_offered` | 409 | `version`, `offered` | `PUT …/update/answer`: the answer's `version` is not the one offered, `offered` |
 | `update_none_offered` | 409 | `version` | `PUT …/update/answer`: no version is offered |
 | `update_auto_off` | 409 | `setting` | `PUT …/update/answer`, `tonight` or `skip`, while automatic updates are off by the setting `setting` |
+| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, and no release is known |
+| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason` |
 
 **The log and the server's facts**:
 
@@ -642,6 +708,7 @@ first why this box starts none from the API, then why not now:
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
+| `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
 
 **A call through an integration** (see "Acting for an integration's users"),
 whose `error` names the link that refused:
@@ -678,6 +745,9 @@ whose `error` names the link that refused:
 | `repair_hidden_room` | 409 | `device`, `room` | the Cube has the device in its hidden room |
 | `repair_listed_already` | 409 | `device`, `room` | the Cube's list has the device in the room the Cube has |
 | `room_name_needed` | 409 | `room` | a listing into a room the Cube's list does not have, without `room_name`; `room` is also at the top level |
+| `repair_no_other_thermostat` | 409 | `room` | `…/repair/resend`: the room has no other thermostat to take the configuration from |
+| `repair_no_valid_thermostat` | 409 | `room`, `dead` | `…/repair/resend`: the room's `dead` other thermostats have no valid state the Cube holds |
+| `repair_resend_impossible` | 400 | `device`, `reason` | `…/repair/resend`: the device's configuration cannot be built, for `reason` |
 
 **The server's door and the token check** (see "Authentication");
 a token nobody holds and one that ended are one code, as their `error` is one:
@@ -717,6 +787,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `first_owner_not_local` | 403 | – | the first owner is created from an address beyond the local network |
 | `first_owner_password_needed` | 400 | – | the first owner has no password |
 | `first_owner_exists` | 409 | – | another request made the first owner meanwhile |
+| `opaque_no_keys` | 503 | – | the store's OPAQUE keys are not readable |
 
 **Users and their tokens** (see "Users" and "Tokens"):
 
@@ -743,6 +814,15 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
 | `token_unknown` | 404 | `user`, `token` | the user has no live token of that id |
 | `token_settings_key` | 409 | – | a revoke of the settings file's `MASSIMO_API_TOKEN`, a change of its life (`PUT …/tokens/{id}`) or a new secret for it (`POST …/tokens/{id}/rekey`) |
+| `user_not_found` | 404 | – | the store has no such user, where the path's name is no longer there |
+| `user_exists` | 409 | – | a user of the name exists |
+| `user_last_owner` | 409 | – | the change would leave no enabled owner without an end date |
+| `user_integration_alone` | 403 | – | the store refuses a way in of its own for an integration's user |
+| `user_expires_at_bad` | 400 | – | `expires_at` is no time in RFC 3339, nor `null` |
+| `password_too_short` | 400 | `min` | the new password has fewer than `min` characters |
+| `password_too_long` | 400 | `max` | the new password has more than `max` characters |
+| `password_has_name` | 400 | – | the new password contains the user's or the server's name, which it does not name |
+| `token_not_found` | 404 | – | the store has no such token |
 
 **Roles and capabilities** (see "Roles" and "Capabilities"):
 
@@ -750,6 +830,11 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `capability_unknown` | 400, 404 | `capability` | no capability of that name: in a role's set `400`, as the path's `404` |
 | `role_name_long` | 400 | `max` | the role's name is longer than `max` bytes |
+| `role_not_found` | 404, 400 | – | no role of the key: as the path's `404`, given to a user or as a provider's `auto_role` `400` |
+| `role_exists` | 409 | – | a role of the key exists |
+| `role_in_use` | 409 | – | the role still has users |
+| `role_key_bad` | 400 | – | the key is not a lower-case letter, then up to 31 lower-case letters, digits, `_` and `-` |
+| `role_immutable` | 403 | – | the roles `owner` and `integration` are not changed |
 
 **Sign-in providers and identities** (see "Providers" and "Identities"):
 
@@ -762,6 +847,18 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `identity_confirm_own_only` | 403 | – | a pending link read, confirmed or dropped for another user |
 | `identity_link_unknown` | 404 | – | no pending link under the code, or it took too long |
 | `identity_taken` | 409 | – | the account is linked to another user |
+| `provider_not_found` | 404 | – | the store has no such provider |
+| `provider_exists` | 409 | – | a provider of the key exists |
+| `provider_bad` | 400 | `reason` | the provider's settings break the store's rule, `reason` |
+| `provider_auto_role_owner` | 400 | `role` | `auto_role` is `owner` |
+| `provider_auto_role_admin` | 400 | `role`, `capability` | `auto_role` holds an administrative capability, `capability` |
+| `provider_issuer_unreached` | 400 | `issuer`, `reason` | an enabled provider's issuer was not reached, for `reason` |
+| `provider_issuer_other` | 400 | `named`, `issuer` | the issuer's document names another issuer, `named` |
+| `provider_unreached` | 502 | `provider`, `reason` | a sign-in or a link: the provider was not reached, for `reason` |
+| `identity_not_found` | 404 | – | the store has no such identity |
+| `identity_exists` | 409 | – | the account is linked already |
+| `identity_used` | 409 | – | the identity was used for a sign-in, so its subject is not changed |
+| `email_bad` | 400 | – | the e-mail is not valid |
 
 **Integrations** (see "Integrations"):
 
@@ -772,6 +869,11 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `integration_capability_beyond` | 400 | `capability` | `max_caps` names a capability beyond the role `integration` |
 | `integration_name_length` | 400 | `max` | the name is empty or longer than `max` bytes |
 | `integration_unknown` | 404 | `integration` | no integration of that uuid, or a request only |
+| `integration_not_found` | 404 | – | the store has no such integration, or no request under the code |
+| `integration_not_pending` | 410 | – | the integration is no pending request any more |
+| `integration_request_gone` | 410 | – | the request was refused or expired, or its key was collected and used |
+| `integration_requests_waiting` | 429 | – | too many registration requests wait for the owner; `Retry-After` is 60 |
+| `integration_link_bad` | 400 | – | an integration's user linked to a Massimo user that is no user of its own |
 
 **Settings** (see "GET and PUT /api/v1/settings"):
 
@@ -782,6 +884,8 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
 | `setting_duration_range_off` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range, which `0` switches off |
 | `setting_alert_under_warning` | 400 | `alert`, `warning` | `window_alert_after`, its duration `alert`, under `window_warn_after`, its duration `warning`, each as the request leaves it in effect |
+| `update_window_bad` | 400 | `window`, `example` | `update.auto_window` is no window `HH:MM-HH:MM`, such as `example` |
+| `update_window_short` | 400 | `window`, `min` | `update.auto_window` is shorter than `min` minutes |
 
 **Preferences, notifications and commands**
 (see "Preferences", "Notifications" and "Commands and Idempotency-Key"):
@@ -789,11 +893,15 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `preference_no_user` | 409 | – | no user is signed in: an open server, or its one token |
-| `preference_unknown` | 404 | `preference` | the user has no preference of that key |
+| `preference_unknown` | 404, 400 | `preference` | the user has no preference of that key; a key the store refuses `400` |
 | `push_subscription_unknown` | 404 | `subscription` | the user has no subscription of that id |
 | `idempotency_running` | 409 | – | the request of the same `Idempotency-Key` still runs |
 | `idempotency_reused` | 422 | – | the `Idempotency-Key` was used for another request |
 | `command_unknown` | 404 | `command` | no command of that id the caller may read |
+| `preference_value_bad` | 400 | `preference`, `reason` | the document is not one the server reads as that preference, for `reason` |
+| `preference_too_large` | 413 | `max` | the preference is larger than `max` bytes |
+| `stream_tickets_too_many` | 503 | – | `POST …/events/ticket`: too many stream tickets are outstanding |
+| `client_gone` | 503 | – | the request ended, its client gone or its time up, before the store answered |
 
 **An API key's life and its new secret**
 (AP KeyLife; see "Tokens"):
@@ -1014,6 +1122,9 @@ the one that may create the first owner,
 an integration's users beside it or not.
 `kept_open` is true on an open server while the setting `auth.keep_open` is on,
 and absent otherwise: the web UI then does not ask for the first owner.
+`new_box` is true where `setup` is and the store holds no configured Cube,
+room or integration, and absent otherwise:
+the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
 
@@ -1987,7 +2098,8 @@ keep the default:
 ```json
 {"cube_offline": {"on": true, "after_min": 10}, "window_open": {"on": true, "after_min": 30},
  "frost": {"on": true, "below_c": 8}, "battery_low": {"on": true}, "battery_weak": {"on": true}, "device_error": {"on": true},
- "device_stale": {"on": false}, "paired": {"on": false}, "cube_found": {"on": false}, "update": {"on": false}}
+ "device_stale": {"on": false}, "paired": {"on": false}, "cube_found": {"on": false}, "update": {"on": false},
+ "server_backup_failed": {"on": true}}
 ```
 
 | Kind | Told when | Default |
@@ -2003,6 +2115,7 @@ keep the default:
 | `paired` | a device joined by pairing | off |
 | `cube_found` | discovery found a Cube that is not configured | off |
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
+| `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` | on |
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -2028,7 +2141,8 @@ for `cube_offline`, `cube_online` and `window_open`; `values` are the kind's:
 `minutes` (the delay), `down_minutes` (`cube_online`),
 `error` and `link_error` (`device_error`), `actual_c` and `below_c` (`frost`),
 `type` (`paired`), `address` (`cube_found`, whose `cube` is the one found),
-`version` (`update`).
+`version` (`update`), `step`, `target` and `backup` (`server_backup_failed`:
+`make` or `copy`, the target's name, the backup's uuid).
 A `device_error` names the flags set then:
 `error` the communication error, with `failed_radiogram`,
 the type of the radiogram that failed, where the device gives it
@@ -2145,10 +2259,11 @@ Needs `audit`, which only `owner` has by default; `503` without a store.
 Every route but the `GET`s and the stream ticket leaves a row:
 `action` names what was asked (`setpoint`, `device.lock`, `device.update`,
 `room.rename`, `room.config`, `room.program`, `room.delete`, `update.answer`,
-`pairing.start`, `restore.start`, `cube.add`, `settings.update`, `login`,
-`login.failed`, `logout`, `user.add`, `token.add`, `role.update`,
-`capability.disable`, …), `cube` the Cube of the route, `target` the device,
-room, user, role, token or Cube concerned,
+`update.no_backup` (an update started without its backup), `pairing.start`,
+`restore.start`, `cube.add`, `settings.update`, `login`, `login.failed`,
+`logout`, `user.add`, `token.add`, `role.update`, `capability.disable`, …),
+`cube` the Cube of the route, `target` the device, room, user, role,
+token or Cube concerned,
 `user` and `token_id` who asked (absent without authentication,
 for a failed login, and for `massimo user` on the box, whose `remote` is `cli`),
 `effective_user` and `real_user` the users of the row ("Who did it", below),
@@ -2279,7 +2394,9 @@ and a step by its radio address, the radio command's:
 A step's `result` also gives `answers`,
 the Cube's answer to each of its lines in order up to the first failure (`S:`
 for a radio line, `A:` for `t:`), and `discarded_line`,
-the line the Cube discarded, where it discarded one.
+the line the Cube discarded, where it discarded one;
+a step that failed has its `error`, with its `code` and `params` where it has
+them ("Errors").
 
 Needs `read`; a user without `audit` sees its own commands only,
 and another's is `404`.
@@ -2293,11 +2410,13 @@ and sends nothing to the Cube; the same key with another request (the method,
 the path, the query or the body differ) is `422`,
 and one whose request is still running `409`.
 A key whose request was running when the server stopped is `503`
-with the row's `{"error": "server restarted"}`, since it got no answer.
+with the row's `{"error": "server restarted", "code": "server_restarted"}`,
+since it got no answer.
 A page that lost the connection while a setpoint was on its way retries
 with the key and learns the outcome without a second radio command.
 A command keeps its answer without `password`, `current_password` and `token`,
-so the replay of a new API key's creation answers without the key.
+so the replay of a new API key's creation answers without the key;
+a refusal keeps its `code`, `params` and `error`.
 The login, the logout, the stream ticket and the preferences take no key
 and are no commands.
 
@@ -2654,6 +2773,7 @@ The server's settings in the store:
   "update.channel":    {"value": "alpha", "default": "alpha", "set": false, "in_effect": "alpha", "applies": "now"},
   "update.auto":       {"value": "off", "default": "off", "set": false, "in_effect": "off", "applies": "now"},
   "update.auto_window": {"value": "03:00-05:00", "default": "03:00-05:00", "set": false, "in_effect": "03:00-05:00", "applies": "now"},
+  "serverbackup.time": {"value": "03:30", "default": "03:30", "set": false, "in_effect": "03:30", "applies": "now"},
   "node.id":           {"value": "01a1ae5a-6bee-7ed4-bb4e-3baa2c43fe55", "set": true, "read_only": true},
   "tenant.id":         {"value": "01a1ae5a-6bee-7edb-b3d5-390730e9e1c5", "set": true, "read_only": true}
 }
@@ -2766,6 +2886,8 @@ the build's flavour by default, and applies at once;
 inside the window `update.auto_window`, `HH:MM-HH:MM` in the server's time,
 `03:00-05:00` by default, at least 30 minutes, its end past midnight allowed
 (`23:30-01:30`); both apply at once (see `GET /api/v1/update`, `auto`).
+`serverbackup.time` is the daily time of the server's own backups, `HH:MM`
+in the server's time, `03:30` by default; it applies at once ("Server backups").
 `PUT` takes an object of keys and durations,
 `{"stale_after": "36h", "refresh_interval": null}`,
 with `null` for the default and `"0"` to switch the refresh or the periodic discovery off.
@@ -2773,7 +2895,8 @@ A number setting takes a JSON number, or the number as a string,
 `auth.password_login`, `integrations.requests`, `auth.keep_open`
 and `auth.password_reveal` `true` or `false`,
 `announce` `auto`, `on` or `off`, `update.channel` a name,
-`update.auto` `off` or `night`, and `update.auto_window` a window as above.
+`update.auto` `off` or `night`, `update.auto_window` a window as above,
+and `serverbackup.time` a time `HH:MM`.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,
@@ -4240,7 +4363,7 @@ also while discovery does not hear it and `GET /api/v1/cubes` does not list it:
 Their backups are listed, downloaded, compared and deleted through
 `GET …/backups` and its routes (above).
 The served Cubes are not in it, and a server without a store lists none (`[]`).
-Web UI: System settings → Backup and restore draws a fold for each.
+Web UI: Maintenance → Cube backups draws a fold for each.
 Capability `backup`.
 
 ### POST /api/v1/cubes/{sn}/restore/plan
@@ -4846,7 +4969,7 @@ which set nothing (a later line of a name given twice, a line without a name,
 a `MASSIMO_ENV_FILE` line), after "the settings file: ",
 each naming its lines by their numbers, never a value,
 and after the refusals where both stand:
-`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user.
+`the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user.
 A Cube's own: `address_changed` (`from`, `to`,
 for a Cube that follows discovery) and `cube_gone` (with `cube`,
 a Cube found before that no longer answers).
@@ -5223,8 +5346,9 @@ a channel set later is checked within a minute.
   "can_update": true,
   "helper": {"state": "done", "from": "v0.1.0-alpha.8", "to": "v0.1.0-alpha.9", "channel": "alpha", "time": "…"},
   "auto": {"mode": "night", "window": "03:00-05:00", "next": "2026-11-06T03:00:00+01:00"},
+  "backup": {"state": "ready"},
   "history": [
-    {"at": "2026-11-05T12:01:00Z", "by": {"name": "anna", "display_name": "Anna"}, "from": "v0.1.0-alpha.8", "to": "v0.1.0-alpha.9", "channel": "alpha", "reached": "v0.1.0-alpha.9", "reached_at": "2026-11-05T12:02:10Z"},
+    {"at": "2026-11-05T12:01:00Z", "by": {"name": "anna", "display_name": "Anna"}, "from": "v0.1.0-alpha.8", "to": "v0.1.0-alpha.9", "channel": "alpha", "backup": "0193…", "reached": "v0.1.0-alpha.9", "reached_at": "2026-11-05T12:02:10Z"},
     {"at": "2026-10-30T07:15:00Z", "outside": true, "manager": "apt", "from": "v0.1.0-alpha.7", "channel": "alpha", "reached": "v0.1.0-alpha.8", "reached_at": "2026-10-30T07:15:00Z"}
   ]
 }
@@ -5335,7 +5459,24 @@ An outcome the helper reports while the server runs on,
 is taken at the next read of this route or at the next update started;
 one that comes with a restart, at that start.
 An entry the helper reports no outcome for stays open.
+`backup` is the uuid of the server's backup the update took first (`POST`),
+`backup_skipped` why it took none:
+`asked` (`no_backup`, Update without a backup) or `no_key`;
+both are absent for an update from outside Massimo.
 The log keeps an update's lines for a month only.
+`backup`, outside the history, is the backup an update takes first,
+absent without a store or with one opened read-only:
+`state` `ready`, where it takes one;
+`no_key`, where no key is set and an update goes on without one;
+or `failed`, where the last update's backup failed,
+and no update has started since, with its `error` and `at`;
+the server keeps that in memory,
+and after a restart the next update tries again.
+`starting` is an update being started, until the helper is asked:
+`step` `backup` while the server's backup runs,
+the `version` it asks for and `since`; `can_update` is false meanwhile.
+`start_error` is the last start that failed before the helper was asked,
+its backup's among them, with its `error` and `at`, until an update starts.
 
 ### POST /api/v1/update
 
@@ -5364,6 +5505,28 @@ so the most the API can do is install the newest signed release,
 or what the box's package source has of it (`latest`).
 Answers `202` with `{"ok":true,"requested":"v…", "channel":"…"}`;
 follow the progress with GET.
+Where the server takes a backup first, the `202` comes at once with `starting`,
+GET's while the backup runs:
+the backup and the request then run on a context of their own,
+which a client that gives up does not end, within 30 minutes,
+the wait for a backup job that runs included.
+
+Before it asks the helper, the server takes a backup of itself (docs/store.md,
+"Server backups"):
+to its local targets alone, trigger `before-update`,
+pinned for 30 days, as the server and with no backup capability,
+after a scheduled backup that runs;
+its uuid goes into the history's entry and the `update` line of the log.
+The night's update and `PUT /api/v1/update/answer`'s `now` take it too.
+Without a key the update goes on, and its line says `no_key`.
+A backup that fails stops the update before the request:
+an `update` line at `error`, GET's `backup` says `failed` and `start_error` why;
+the night's try for that night is spent.
+A new backup before an update takes the pin of an earlier one no update used,
+made by the version that runs and named by no entry of the history,
+so that tries in a row keep one pinned.
+`{"no_backup": true}` (Update without a backup) starts it without one,
+for any holder of `update`, audited as `update.no_backup`.
 
 Needs the API token: without `MASSIMO_API_TOKEN` it answers `403` even though
 the other routes are open.
@@ -5371,10 +5534,28 @@ the other routes are open.
 and with GET's `blocked` as the error wherever that names a reason;
 `409` when already up to date,
 when the channel has no release, while an update is running (on Windows also
-in the moment between the start of the helper and its first status),
+in the moment between the start of the helper and its first status) or being started,
 when the package source has the release not yet, or while it is held;
-`500` on Windows when the helper could not be started (the request is withdrawn);
+`500` on Windows when the helper could not be started (the request is withdrawn),
+where no backup ran first; after one, GET's `start_error` says it;
 `502` when GitHub or the package source could not be asked.
+
+### POST /api/v1/update/backup
+
+The backup `POST /api/v1/update` takes first, alone, for a holder of `update`:
+`massimo update` by hand asks a running server for it,
+then installs the release itself.
+`{"to": "v0.17.0"}` names the version the update installs,
+another than the one that runs (`400` without one, `409` for the running one),
+and a new backup takes the pin of an earlier one no update used,
+as `POST /api/v1/update`'s does.
+Answers `201` with the backup and its steps,
+as `POST /api/v1/server-backups` does,
+and `200` with `{"skipped": "no_key"}` where no key is set,
+which lets the update go on;
+a failure as `POST /api/v1/update`'s backup fails, `500` or `409`,
+which stops it; `503` without a store or with one opened read-only.
+Audited as `update.backup`; the job writes its own `server_backup` lines.
 
 ### PUT /api/v1/update/answer
 
@@ -5461,6 +5642,8 @@ a loopback peer with no `X-Forwarded-For`, `X-Real-IP` or `Forwarded` header,
 so that nobody on the LAN, and no client of a reverse proxy on the box,
 can restart it;
 anyone else gets `403` with the reason.
+A new box started from a backup restarts after its restore all the same ("Server backups",
+"A new box from a backup"), since its users came with it.
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
 or `-restart off`),
@@ -5600,6 +5783,336 @@ and `"secret": true` with no `value`,
 since it may hold a secret under a name the rule misses,
 such as `MASSIMO_API_TOKEN_OLD`.
 `503` when the server has no store, or does not show its settings.
+
+### Server backups
+
+The server's own backups (docs/store.md, "Server backups"):
+the whole store and the files beside it, encrypted for the owner's keys,
+made once each night at `serverbackup.time` (`03:30` by default, the box's time;
+`GET`/`PUT /api/v1/settings`) and copied to the targets that take them,
+each target keeping them by its retention.
+A backup is one file, the same on every target,
+its copies the targets that hold it.
+Nothing is made while no key is set.
+Each update takes one first, to the local targets, pinned for 30 days,
+under `update` and no backup capability (`POST /api/v1/update`).
+`backup.server` makes, pushes and pulls; `backup.retry` sees the state and
+retries what failed, and `backup.server` includes it.
+The keys are the owner's alone.
+Neither capability is an integration's, nor may a provider's role hold one.
+
+`GET /api/v1/server-backups` (`backup.retry`) lists the backups, newest first,
+each with its copies, and each target's state:
+
+```json
+{"backups": [{"uuid": "0193…", "time": "2026-11-27T02:30:00Z", "trigger": "scheduled",
+  "state": "made", "size": 26717, "sha256": "8468…", "label": "", "version": "v0.18.0",
+  "node": "SHA256:…", "this_box": true, "manifest": {"format": 1, …}, "pinned_until": null,
+  "tries": 0, "next_try": null,
+  "copies": [{"target": "0193…", "target_name": "local", "path": "massimo-20261127-023000-0193….zip",
+    "state": "there", "pulled": false, "pushed_at": "…", "checked_at": null, "tries": 0, "next_try": null}]}],
+ "targets": [{"uuid": "0193…", "name": "local", "kind": "local", "takes": "every", "enabled": true,
+   "last_success": "…", "behind": false}],
+ "keys": 1, "time": "03:30", "next_run": "2026-11-28T02:30:00Z"}
+```
+
+- A backup's `trigger` is `scheduled`, `manual`, `before-update`,
+  `before-restore`, or `uploaded` for a file uploaded,
+  whose manifest keeps the trigger it was made with.
+  A backup that `failed` is a row too, with its `error`, `tries` and `next_try`.
+- A copy is `there`, `failed` (a copy that did not go through, or that a check
+  found changed) or `missing` (gone from the target at its scan).
+  `pulled` is a copy put on the local target by hand, kept until it is deleted.
+- A target is `behind` where its newest copy, or without one its creation,
+  is older than two of its periods:
+  a day where it takes `every` or `daily` backup, a week for `weekly`,
+  a month for `monthly`.
+
+`POST /api/v1/server-backups` makes one now, `{"label": "…", "target": "…"}`,
+the label at most 100 characters in plain in the manifest,
+the target a uuid or a name; without one it goes to every target that takes it,
+or where none does to the local ones; `409` without a key.
+Each answer of a job is
+`{"backup": {…}, "steps": [{"step": "copy", "target": "local", "ok": true}, …]}`:
+what it made, copied, pruned, scanned or checked.
+A copy that failed is in the backup's copies, and the answer is still `201`.
+
+The schedule:
+
+- A run missed while the server was down is made five minutes after its start.
+- Each target takes every backup, or the first of each day,
+  week (Monday to Sunday) or month of which it holds none, in the box's time.
+- After each copy, the target keeps what its retention keeps,
+  restic's forget policy:
+  `{"last": N, "daily": D, "weekly": W, "monthly": M, "yearly": Y}`,
+  the newest of each of the last D days that hold a copy, and so on;
+  a pinned backup,
+  a pulled copy and the target's newest are kept whatever it says,
+  and a policy of zeros keeps everything.
+  A new target keeps 7 days, 4 weeks and 6 months.
+- A scheduled backup, or a copy of one,
+  that fails is tried again after 5 minutes, 30 minutes and 2 hours,
+  the backup in its row, a copy as the same file again.
+  After the third retry it is a warning in the log,
+  an alert there (`GET /api/v1/log/alerts`) until a later success on its target,
+  and, once,
+  a notification `server_backup_failed` to every user who holds `backup.retry`;
+  then it waits for a retry by hand.
+  A backup made by hand is not retried by itself: its failure is the answer,
+  and a warning in the log.
+  `POST …/server-backups/{id}/retry` (`backup.retry`) tries again at once
+  what of a backup failed, as the schedule made it, and prunes no more than the
+  schedule would; `409` where nothing of the backup failed,
+  or for a backup made by hand that failed, which is made again by hand.
+- A backup is a failed row until its first copy is there,
+  so that a stop of the server in the middle of its copies leaves a backup to retry;
+  `DELETE …/server-backups/{id}` removes one of which no target holds a copy.
+
+The other routes of a backup, `backup.server`'s:
+
+- `PUT …/server-backups/{id}/pin`, `{"pinned": true}`, keeps it from every
+  retention until `{"pinned": false}`, or until `until`.
+- `POST …/server-backups/{id}/check` reads each copy back whole,
+  without the key: its size,
+  the file's hash and the payload's against the signed manifest;
+  `{"target": "…"}` checks one.
+- `GET …/server-backups/{id}/file` downloads it from a target that holds it,
+  the local ones first, a `Range` answered.
+- `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
+  takes a backup made elsewhere to the local target, pulled;
+  `400` for a file that is no backup,
+  `422` for one of a newer format or changed since it was made.
+- `PUT …/server-backups/{id}/copies/{target}` pushes it to the target,
+  a uuid or a name, from a copy that is there;
+  `DELETE` removes the copy, the file included,
+  and the backup goes from the catalogue with its last copy;
+  `409` where the target keeps the file, such as an S3 bucket's object lock,
+  the copy staying.
+- `POST …/server-backups/{id}/copies/{target}/pull` fetches the target's copy
+  to the local target, where it stays until it is deleted.
+
+The targets, `backup.server`'s:
+`GET /api/v1/server-backup-targets/kinds` names the kinds this server knows,
+with the fields of each one's form,
+the web UI's texts `serverbackup.field.<kind>.<key>`:
+
+```json
+[{"name": "local", "fields": [{"key": "path", "type": "path", "required": false, "default": "backups"}]}]
+```
+
+A field's `type` is `text`, `number`, `path` (a directory of this box,
+relative to the data directory), `secret`, `bool` or `choice` (with `choices`);
+`secret` names the kind's secret field, given apart and kept sealed,
+and `makes_secret` marks a kind whose secret the server makes itself (`sftp`'s key).
+A field's `warn`, where it has one,
+is a pattern in the syntax RE2 and JavaScript share,
+of the values the card warns of beside the field,
+with the text `serverbackup.warn.<kind>.<key>`; it refuses nothing.
+The kind `webdav` takes `url`, `user` and the secret `password`,
+its `url` warned of where it is plain `http:` (`^[Hh][Tt][Tt][Pp]:`),
+since the password then travels in clear (docs/store.md, "WebDAV").
+`POST /api/v1/server-backup-targets` adds one,
+`{"name": "NAS", "kind": "local", "config": {"path": "/mnt/nas/massimo"},
+"secret": "…", "takes": "daily", "retention": {"daily": 7, "weekly": 4},
+"enabled": true}`,
+a name unique without regard to case (`409`), and scans it at once:
+`{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
+added to the catalogue by their manifests, read without the key.
+`PUT …/server-backup-targets/{uuid}` changes what it is given,
+`secret` replaced, `""` removing it, left out kept;
+of a kind with a secret field, a change to `config` keeps no secret:
+the config says where the secret goes, so the secret comes again with it,
+or the change is refused with `400`;
+`DELETE` removes the target and its copies from the catalogue,
+the files staying; `POST …/{uuid}/test` reaches and writes to it,
+`{"ok": false, "error": "…"}` where not.
+A target's list (`GET /api/v1/server-backup-targets`) shows its fields,
+never its secret, but whether it has one (`has_secret`)
+and whether that does not open (`secret_lost`), to be entered again.
+Where no target exists, the first backup makes `local`,
+`backups/` in the data directory.
+
+An SFTP target, `sftp` (`host`, `port` 22, `user`, `path`, `host_key`),
+takes no secret: the server makes its key, an Ed25519 pair, when it is added,
+and `PUT` with `"secret": ""` makes a new one.
+The target shows the key's public line as `public_key`,
+`ssh-ed25519 AAAA… massimo-server-backup`,
+for the user's `authorized_keys` on the host.
+Until `host_key` is set, and while the host shows another key,
+the server stops at the host's key, offering it nothing and writing nothing:
+the add's scan and `POST …/{uuid}/test` answer `"host_key": "SHA256:…"`,
+the host's, and `"pinned_host_key"`, the one confirmed,
+where the host's changed.
+The owner compares it with the host's own
+(`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` there)
+and confirms it with a `PUT` of the target's config, `host_key` set
+to the fingerprint or to the host's key line.
+
+The keys: `GET /api/v1/server-backup-keys` (`backup.server`) lists their public parts.
+`POST /api/v1/server-backup-keys` (the owner's alone) takes
+`{"label": "laptop", "recipient": "age1…"}`, a post-quantum `age1pq1…`,
+a classic `age1…` or an `ssh-ed25519` line,
+or `{"label": "safe", "make": "pq"}` (or `"classic"`), which makes a key and
+answers it once, `{"key": {…, "pending": true, "expires_at": "…"},
+"identity": "AGE-SECRET-KEY-…", "key_file": "# created: …"}`.
+A key made encrypts nothing until `POST …/server-backup-keys/{uuid}/confirm`,
+`{"last_six": "…"}`, gets the identity's last six characters,
+without regard to case (`422` for others), within an hour, after which it goes.
+The server keeps the public part and a hash of those six, never the identity,
+and no audit row or command keeps either.
+A box's keys are all post-quantum or all classic, as age requires:
+another kind is `409` with `"code": "mixed_kinds"`.
+`DELETE …/server-backup-keys/{uuid}` removes one;
+backups made before stay encrypted for it.
+
+The restore, the owner's alone, as the keys are (docs/store.md,
+"Restore by scope"): each route takes the key in its body,
+held in memory for the request alone, never written, and kept by no audit row,
+
+```json
+{"key_file": "# created: …\nAGE-SECRET-KEY-…", "scopes": ["users", "cube:KEQ0000000"],
+ "take_identity": false, "env": false, "tls": false}
+```
+
+`key_file` an age identity or an OpenSSH `ssh-ed25519` key without a passphrase;
+`scopes` of `settings`, `users`, `integrations`,
+`cubes` (every Cube of the backup), `cube:<serial>`, `history` and `all`;
+`take_identity` the backup's `node.key` and node id,
+this box keeping its own without;
+`env` the backup's env file where this server reads its own,
+`tls` its TLS files where this server keeps its own,
+each file replaced kept beside as `<name>.before-restore`.
+A key that does not open the backup is `422`,
+and so is a backup whose store is newer than this server's: update first.
+
+- `POST …/server-backups/{id}/restore/plan` answers what a restore would do
+  and changes nothing, every scope where none is named: the backup (`uuid`,
+  `time`, `trigger`, `label`, `version`, `schema`), its `identity` (`this_box`,
+  `fingerprint`, its `node` id,
+  and for another box's whether that box still `answers` on the network,
+  `null` where not looked for),
+  whether its store was `migrated` from an older schema,
+  the `cubes` it holds (`serial`, `name`, `live` where this server has it),
+  whether it holds an `env` file and how many `tls` files,
+  and for each why this server could not put it in place,
+  asked for or not (`env_refused`, `tls_refused`, empty where it could),
+  the `files` the options would put in place (`role`, `to`),
+  whether this server can `restart` itself (`available`, `by`, `blocked`),
+  the `report` and, where the restore would be refused, why (`refused`):
+  what is missing,
+  a place this server cannot write (the systemd unit keeps `/etc/massimo`
+  read-only to it),
+  or users and sign-in or the identity on a server that cannot restart itself.
+- `POST …/server-backups/{id}/restore` writes the files beside their places,
+  takes a pinned local backup, replaces the scopes whole in one transaction,
+  renames the files into place,
+  and restarts the server as `POST /api/v1/restart` does,
+  also where a file failed after the commit: then `500`,
+  with the answer and its `error`.
+  What the server wrote between the backup taken first and the commit is in neither:
+  the answer names both times, `before_backup_time` and `restored_at`.
+  Users and sign-in, or the identity,
+  are `409` on a server that cannot restart itself.
+  The answer says so first,
+  `{"restart": {"started": true, "by": "systemd"}, …}`, or why not (`blocked`):
+  the server is then to be restarted by hand,
+  since it keeps `opaque.key` and its node in memory.
+  It names the backup taken first (`before_backup`), the `report`, the `files`,
+  and the `cubes` restored,
+  each with the Cube backup the Cube restore could write onto it (`backup`;
+  `POST /api/v1/cubes/{sn}/restore`, with its radio cost).
+  `409` with `"code": "missing"` where rows of other scopes the backup's rows name
+  are missing here, `"no_owner"` where users and sign-in would leave no owner,
+  each with the `report`.
+- `POST …/server-backups/{id}/check-key` opens the backup into a temporary
+  directory and checks its store, `PRAGMA integrity_check`, changing nothing:
+  `{"ok": true, "integrity": ["ok"], "this_box": true, "files": [{"name": "massimo.db", "role": "store"}, …], "backup": {…}}`.
+
+The `report` gives, per scope and table, the rows `restored` from the backup,
+of them those that `replaced` a live row,
+the live rows the backup lacks (`removed`),
+of them those `kept_removed` since a row outside the scopes names them;
+the rows `missing`, each with its `table`, `uuid`,
+`name` and the table that names it (`by`);
+the references `cleared` and the rows `removed` with a row the restore removed;
+and the sealed secrets that did not open (`secrets_lost`),
+each to be entered again.
+
+#### A new box from a backup
+
+A new box starts from another box's backup while it is open,
+before its first regular user ("Authentication"):
+whoever may make that user may instead hand it a backup and its key,
+and the server takes every scope of it and restarts, with the backup's users.
+The routes of `/api/v1/setup/backup…` answer in that window alone,
+every caller of the local network as every route of an open server;
+once a regular user exists they are `401` without a session,
+`403` for a user who is not the owner, and `409` for the owner,
+who restores from the routes above.
+The OpenAPI file gives them `x-capability: owner` for that.
+Since no backup of the box is taken first,
+they answer only while its store holds no configured Cube, room or integration,
+and are `409` otherwise, naming what it holds:
+a server kept open on purpose, or one whose only users are an integration's,
+may hold them; `GET /api/v1/me` says `new_box` where they answer.
+
+- `POST /api/v1/setup/backup`, the file as the body (at most 8 GiB),
+  hands the server the backup, `400` for a file that is no backup,
+  `422` for one of a newer format or changed since it was made.
+  It waits in a temporary directory of the data directory, one at a time,
+  for at most an hour:
+  another backup handed replaces it, the restore removes it,
+  and so do the first owner made, a later request of these routes
+  once the hour has passed, and the server's next start;
+  a second upload while one is received is `409`.
+  The answer is its manifest, read without the key,
+  `{"backup": {"uuid": "0193…", "time": "…", "trigger": "scheduled", "version": "v0.18.0", "schema": 100, "newer": false, "fingerprint": "SHA256:…", "size": 26717, "counts": {"users": 3, "cubes": 1, …}, "files": {"env": true, "tls": 2}, "recipients": [{"label": "laptop", "fingerprint": "…"}]}}`, `newer` where its store is of a newer schema than this server's, which takes it once updated.
+- `POST /api/v1/setup/backup/list`,
+  `{"kind": "webdav", "config": {"url": "https://…", "user": "…"}, "secret": "…"}`,
+  lists the backups on that target,
+  which is used for the request alone and stored nowhere:
+  `{"backups": [{…, "name": "massimo-20261127-023000-0193….zip"}], "skipped": 1}`,
+  found by their manifests, the newest first,
+  `skipped` counting the files that are no backup.
+  A kind whose `makes_secret` is set, `sftp`, is `400`:
+  it signs in with the old box's key, which only that box's backup holds;
+  download the backup from it and hand the file.
+  The restore of the settings brings the old box's targets back.
+- `POST /api/v1/setup/backup/fetch`, the same with `"name"`,
+  a file the list names, fetches that backup and holds it as an upload;
+  `404` for a name it does not list.
+- `POST /api/v1/setup/backup/plan`,
+  `{"backup": "0193…", "key_file": "…", "take_identity": false, "env": false,
+  "tls": false}`,
+  answers as `POST …/server-backups/{id}/restore/plan` does, for every scope,
+  and changes nothing;
+  `backup` is the uuid the upload or the fetch answered,
+  so that the plan and the restore are of the backup planned:
+  another handed since is `409`;
+  `404` where no backup was handed or the one handed waited more than an hour.
+  A backup without an enabled regular owner is refused (`refused`):
+  its restore would leave the box open, to be restored and restarted again,
+  or closed with nobody to sign in as its owner.
+- `POST /api/v1/setup/backup/restore`, the same body,
+  restores every scope without a backup first,
+  since the box has nothing to keep, and restarts the server,
+  answering as `POST …/server-backups/{id}/restore` does.
+  The store counts its regular users, and what it holds, again in the restore's
+  own transaction: a first owner made meanwhile by another request stays,
+  and the restore is `409`; a backup without an enabled regular owner is `409`
+  with `"code": "no_owner"`, nothing changed and no restart.
+  The restart, which the restore of users and sign-in needs,
+  is started from the local network too,
+  though an open server otherwise restarts only from the box itself
+  (`POST /api/v1/restart`);
+  a server that cannot restart itself is refused with `409` before anything is done:
+  stop it and run `massimo store restore` on the box.
+
+The key is held in memory for the request alone, never written,
+and kept by no audit row, nor is a target's secret.
+After the restart the server has the backup's users,
+and a client signs in as on the old box: a password of version 2 too,
+since `opaque.key` came with the users.
 
 ## The LAN proxy
 
