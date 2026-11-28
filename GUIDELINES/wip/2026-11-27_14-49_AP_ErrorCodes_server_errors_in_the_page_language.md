@@ -1,4 +1,4 @@
-# AP ErrorCodes v1.0: Server errors in the page's language
+# AP ErrorCodes v1.1: Server errors in the page's language
 
 ## TL;DR
 
@@ -19,7 +19,8 @@ Then the "Copied" bubble becomes `showBubble(text, ctrl)`.
   pointing to the repair's "Place in its listed room" (D4-A)
 - toast → none; a refusal stays where the action was (D5-A)
 - branches → Block 1 on `maint/0.17` (D3-B), the rest on `main`
-- open → D6, D7
+- refusals other plans brought uncoded → a list that may only shrink;
+  Block 7 codes them (D9-A)
 
 ### Blocks
 
@@ -31,6 +32,7 @@ Then the "Copied" bubble becomes `showBubble(text, ctrl)`.
 5. Passed: Go errors passed through, stored and streamed errors;
    no refusal left without a code
 6. Bubble: `showBubble(text, ctrl)`, the "Copied" bubble its first user
+7. Listed: the refusals the list holds get codes, and the list goes
 
 ## Discussion
 
@@ -66,27 +68,28 @@ where `ctrl` would be the control above which the bubble should appear,
 in the screen's bottom center if `undefined`.
 (the implementation details can differ, this explains the concept)" (Block 6).
 
-### Open: the owner's
+### Decided at the later gates
 
-- **D6.
-  Block 6's branch.**
-  - **A (recommended).**
-    `main`, for 0.18: a refactor with a new form (the bottom centre) no caller
-    of 0.17 needs.
-  - **B.**
-    `maint/0.17`, with or after Block 1:
-    0.17 gets a function nothing in it calls without a control,
-    after the freeze.
-- **D7.
-  The list of codes in the documents.**
-  - **A (recommended).**
-    A table in `docs/api-v1.md`, "Error codes", by area,
-    held to the declared codes by `TestErrorCodes`:
-    a client, Home Assistant's integration or a script,
-    reads what it may branch on,
-    and a code once released is never renamed.
-  - **B.**
-    None: the source is the list; a client has to read Go.
+- **D6-A.**
+  Block 6 on `main`, for 0.18 ("EXEC+ as recommended", 2026-11-27).
+- **D7-A.**
+  The codes in a table of `docs/api-v1.md`, "Error codes", by area,
+  held to the declared codes by `TestErrorCodes` (the same).
+- **D8-A.**
+  Block 5's pull request once Blocks 2 to 4 were merged (2026-11-27).
+- **D9-A.**
+  Block 5's rule met 45 refusals that other plans had brought to `main`
+  without a code: ServerBackup's in `newbox.go`, `serverbackups.go`,
+  `serverrestore.go` and `update_backup.go`, two in `update_api.go`
+  and the owner-only 403 of `auth.go`.
+  They are listed by file and count, a count that may fall and may not rise,
+  and Block 7 codes them
+  (2026-11-28, "EXEC++ D10-A D9-A implement block 7 and merge both PRs").
+- **D10-A.**
+  AP ServerLimits' session brings its #505 and #508 up to `main`,
+  and they are merged before #502.
+
+The owner, 2026-11-28: "no local tests. run them in CI".
 
 ### What stays as it is
 
@@ -379,7 +382,10 @@ placeholders only (`KEQ0000000`, `0a0101`).
   3. The parts showing them (`backups`, `maintenance`, `sysinfo`, `log`)
      through `errorText(obj)`.
   4. `TestErrorCodes` also refuses a `fail()` with 401, 403, 404, 409, 412, 413,
-     429, 502 or 503 (a scan of the sources).
+     429, 502 or 503 (a scan of the sources);
+     the sites that came to `main` without a code before it are listed by file
+     and count in `internal/server/testdata/uncoded.txt`,
+     a count that may fall and may not rise (D9-A).
 - **Tests:**
   as Block 2's; each stored kind's code across a restart of the server;
   the UI tests of the cards touched.
@@ -419,6 +425,35 @@ placeholders only (`KEQ0000000`, `0a0101`).
   the UI's own Go tests; `make ui-check`; the four test files in the four cases;
   `GUIDELINES/shared/tools/check`.
 
+### Block 7: Listed
+
+- **Goal:**
+  the refusals that `internal/server/testdata/uncoded.txt` lists carry codes,
+  and the list goes (D9-A).
+- **Changes:**
+  1. Codes for ServerBackup's refusals (`newbox.go`, `serverbackups.go`,
+     `serverrestore.go`, `update_backup.go`), the two of `update_api.go`
+     and the owner-only 403 of `auth.go`, in an `errcodes_<area>.go`,
+     each site's English text and status as before;
+     a status that is no constant made one.
+  2. `err.<code>` in all six tables, FR/IT/NL/PL machine-translated;
+     their rows in `docs/api-v1.md`.
+  3. The list and its reading in `TestErrorCodes` taken out once no entry is
+     left.
+- **Tests:**
+  `TestErrorCodes`; each code asserted at its site; in CI only.
+- **Documents:**
+  `docs/api-v1.md`, "Error codes".
+- **CHANGELOG:**
+  `Changed`: "The server's backups, a new box and a server's restore say
+  their refusals in the page's language."
+- **Commit:**
+  `feat(api): Codes for the refusals of the server's backups and the new box`
+- **Verification,** each by its exit code:
+  `make ui`; `gofmt -l .` prints nothing;
+  `go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...`;
+  `make ui-check`; `GUIDELINES/shared/tools/check`; the tests in CI.
+
 ## Proposed commit message
 
 The plan's own, onto `maint/0.17`:
@@ -444,8 +479,11 @@ Key changes:
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
-Blocks 2–6: as their **Commit** lines,
+Blocks 2–7: as their **Commit** lines,
 each with its Key changes and the same trailer.
+
+This revision: `chore(aps): +ErrorCodes v1.1` onto `maint/0.17`,
+then `merge: maint/0.17 into main, with ErrorCodes v1.1`.
 
 ## Change History
 
@@ -453,3 +491,6 @@ each with its Key changes and the same trailer.
   from the owner's answers at the TL;DR gate and its EVAL (D1-A, D2-A, D3-B,
   D4-A, D5-A) and "PLAN+ as recommended" with the bubble (Block 6);
   D6 and D7 open.
+- v1.1 (2026-11-28): Block 7 and the list of refusals that came to `main`
+  uncoded (D9-A); D6-A to D10-A decided at the gates after v1.0;
+  the tests in CI only.
