@@ -7,7 +7,9 @@
  * The first owner's form in the sign-in card (AP FirstOwner, Block 2;
  * Setup.tsx, a tile among the rooms, before): on a server without users
  * the card opens with it instead of the ways to sign in (askLogin
- * "owner" of login.js). The name, checked as Add a user checks it
+ * "owner" of login.js). Its text, then the command that creates the
+ * owner on the box, `massimo user add`, on a line of its own, copied by
+ * a tap or by its icon (AP MobileApp, Block 20). The name, checked as Add a user checks it
  * (shared/username.tsx), the password twice (shared/password.tsx), each
  * with its eye, hidden again at each opening and after a success, and in
  * the app where the phone can and the address takes a key the switch that
@@ -38,7 +40,11 @@
  * card's ☰ closed first where it is open (AP LooseEnds, D3); and Keep it
  * open… shows the confirmation that keeps the server open (KeepOpen.tsx,
  * AP FirstOwner, Block 3) in the form's place, the two of one height,
- * where the server is not kept open already. Its fields are not controlled, as the card's
+ * where the server is not kept open already; and Start from a backup…,
+ * where who is in says the server may (new_box: its store holds no Cube,
+ * room or integration), shows the start from another box's backup (FromBackup.tsx, AP
+ * ServerBackup, Block 11) in place of both, at its own height, since what
+ * it shows grows with the backup. Its fields are not controlled, as the card's
  * (UiParts D210): no drawing writes what they hold, they are read at the
  * submit and emptied at each opening, never at a dismissal nor at the
  * turn to the sign-in, and the two passwords once the card has closed on
@@ -54,6 +60,7 @@ import { openSetupText } from "../model/opensetup";
 import { app, toServers } from "../shared/app";
 import { showCard } from "../shared/card";
 import { ResultLine } from "../shared/badge";
+import { Copy } from "../shared/copy";
 import { hid } from "../shared/cls";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem } from "../shared/password";
@@ -64,8 +71,9 @@ import { keptOpen } from "../shared/owner";
 import { showView } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
 import { offer } from "./app";
+import { FromBackup } from "./FromBackup";
 import { KeepOpen } from "./KeepOpen";
-import { ask, card, creationEnded, keepAsk, leaves, skip } from "./store";
+import { ask, backupAsk, card, creationEnded, keepAsk, leaves, skip } from "./store";
 
 /**
  * doneToast says that the owner name was created and signed in, and in the app where the login by fingerprint was not
@@ -97,6 +105,9 @@ function doneToast(name: string, kept: boolean, open?: OpenSetup): void {
   showToast(text + " " + t("setup.openSetup", { what }), { ms: 30000, tone: "warn", action: { label: t("setup.openSetupShow"), run: show } });
 }
 
+/** OWNER_COMMAND is the command that creates the owner on the server's box, as setup.text names it. */
+const OWNER_COMMAND = "massimo user add";
+
 /** Owner is the first owner's place in the card: the form, and under it the row with Skip for now. */
 export function Owner() {
   useLang();
@@ -104,6 +115,9 @@ export function Owner() {
   const step = card.ownerStep;
   const working = card.working;
   const kept = keptOpen(me.value);
+  // the start from a backup where who is in says the server may (new_box): open, its store holding no Cube, room or
+  // integration, which a restore without a backup first would lose
+  const newBox = !!me.value?.new_box;
   const opened = card.opened;
   const succeeded = card.succeeded;
   const focus = card.focus;
@@ -117,6 +131,7 @@ export function Owner() {
   const passRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
+  const backupRef = useRef<HTMLButtonElement>(null);
   const nc = useNameCheck(() => []);
   const create = useBusy();
   const byUser = shown && card.byUser && card.shown;
@@ -155,6 +170,7 @@ export function Owner() {
   useLayoutEffect(() => {
     if (!focus.n) return;
     if (focus.on === "keepButton") keepRef.current?.focus();
+    if (focus.on === "backupButton") backupRef.current?.focus();
     if (focus.on !== "owner") return;
     if (matchMedia("(pointer: coarse)").matches) return;
     nameRef.current?.focus();
@@ -231,10 +247,12 @@ export function Owner() {
   };
   return (
     <div id="setup" class={"login-owner" + hid(!shown)}>
-      <div class="owner-steps">
+      <div class={"owner-steps" + hid(step === "backup")}>
         <div id="setup-step" class={"owner-step" + hid(step !== "form")}>
           <form id="setup-form" class="setup-form" onSubmit={submit}>
             <p class="muted">{t("setup.text")}</p>
+            {/* the command on a line of its own, never wrapped, copied by a tap or by its icon (AP MobileApp, Block 20) */}
+            <p id="setup-command" class="setup-command" translate={false}><Copy text={OWNER_COMMAND} icon cls="mono setup-command-text" /></p>
             <p id="setup-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{t("header.selfSigned")}</p>
             <UserNameField label={t("users.name")} id="setup-user" msgId="setup-name-msg" nc={nc} autocomplete="username" inputRef={nameRef} typed={setTypedName} />
             <NewPassword ids={["setup-password", "setup-again"]} label={t("login.password")} inputRefs={[passRef, againRef]} required reset={opened + succeeded}
@@ -255,10 +273,14 @@ export function Owner() {
           <div id="setup-more" class="login-owner-more">
             <button type="button" id="setup-skip" disabled={working} onClick={skip}>{t(card.byUser ? "setup.back" : "setup.skip")}</button>
             <button ref={keepRef} type="button" id="setup-keep-open" class={hid(kept).trim() || undefined} disabled={working} onClick={keepAsk}>{t("setup.keepOpen")}</button>
+            <button ref={backupRef} type="button" id="setup-from-backup" class={hid(!newBox).trim() || undefined} disabled={working} onClick={backupAsk}>
+              {t("setup.fromBackup")}
+            </button>
           </div>
         </div>
         <KeepOpen />
       </div>
+      <FromBackup />
     </div>
   );
 }

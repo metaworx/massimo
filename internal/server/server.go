@@ -39,8 +39,9 @@
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
-//	POST /api/v1/update                              ask the update helper to install it (needs a token)
+//	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
 //	PUT  /api/v1/update/answer                       answer the question of the automatic update: now, tonight or skip (update_answer.go)
+//	POST /api/v1/update/backup                       the backup of the server an update takes first, alone, for massimo update by hand (update_backup.go)
 //	GET  /api/v1/restart                             whether the server can be restarted from here (restart_api.go)
 //	POST /api/v1/restart                             restart it through its service manager
 //	POST /api/v1/reload                              read the settings file again at once, as SIGHUP does
@@ -56,6 +57,7 @@
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
+//	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
 //	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled   the roles and their sets (roles_api.go)
 //	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
@@ -108,6 +110,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/push"
+	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/slogx"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
@@ -355,6 +358,20 @@ type Options struct {
 	// X-Real-IP name the client (clientIP); empty, the headers are
 	// ignored.
 	TrustedProxies []netip.Prefix
+	// BackupTLSFiles are the TLS files a server backup carries beside
+	// the store and the settings file (SettingsFile), with their roles,
+	// read at each backup: what serve was started with (internal/serve,
+	// BackupTLSFiles); nil for none (serverbackups.go).
+	BackupTLSFiles func() []serverbackup.TLSFile
+	// RestoreTLSPlace is where a restore of a server backup puts its TLS
+	// files on this box (internal/serve, RestoreTLSPlace); nil restores
+	// none (serverrestore.go).
+	RestoreTLSPlace func() serverbackup.TLSPlace
+	// serverBackupClock and serverBackupZone are the schedule's clock
+	// and the box's time zone, for the tests; nil for the real time and
+	// time.Local.
+	serverBackupClock notify.Clock
+	serverBackupZone  *time.Location
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -429,6 +446,10 @@ type Server struct {
 	// lists what applies only at the next one, and refused what the
 	// next start refuses (SetRefused).
 	restartGate restartGate
+	// sb is the state of the server's backups (serverbackups.go).
+	sb serverBackups
+	// newBox is the backup a new box was handed to start from (newbox.go).
+	newBox newBoxState
 	// reboot is the reboot that waits (reboot_api.go).
 	reboot    rebootPlan
 	pendingMu sync.Mutex
@@ -870,12 +891,16 @@ func New(opts Options) *Server {
 	}
 	s.streamKeepAlive.Store(int64(30 * time.Second))
 	s.pushSlots = make(chan struct{}, maxDeliveries)
+	s.sb = newServerBackups()
 	s.reboot.allowed = opts.Reboot.Allowed
 	s.SetStaleAfter(opts.StaleAfter)
 	s.SetStaleAfterWall(opts.StaleAfterWall)
 	s.SetWindowLimits(0, 0)
 	if opts.Store != nil {
 		s.loadWindowLimits(context.Background())
+		if !opts.Store.ReadOnly() {
+			removeNewBoxLeft(opts.Store.Dir(), s.log) // a new box's window ended with the server before (newbox.go)
+		}
 	}
 	s.loadFound()
 	if opts.Store != nil {
@@ -961,6 +986,8 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.opts.Store != nil {
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.updateLoop(ctx) }()
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.serverBackupLoop(ctx) }()
 	}
 	<-ctx.Done()
 	s.logStopping() // before the writer stops, which writes it
@@ -1457,7 +1484,7 @@ func (s *Server) routes() {
 	// wrapper authenticates, checks the capability, and maps the handler's
 	// error to a status.
 	api := func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error) {
-		if capability != capNone && capability != capAny && !validCapability(capability) {
+		if capability != capNone && capability != capAny && capability != capOwner && !validCapability(capability) {
 			panic(fmt.Sprintf("route %s: unknown capability %q", pattern, capability))
 		}
 		action, audited := actions[pattern]
@@ -1543,6 +1570,8 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/users/{name}", "users", s.deleteUser)
 	api("GET /api/v1/users/{name}/tokens", "users", s.listTokens)
 	api("POST /api/v1/users/{name}/tokens", "users", s.postToken)
+	api("PUT /api/v1/users/{name}/tokens/{id}", "users", s.putToken)
+	api("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
 	api("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
 	api("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
@@ -1614,6 +1643,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/update", "read", s.getUpdate)
 	api("POST /api/v1/update", "update", s.startUpdate)
 	api("PUT /api/v1/update/answer", "update", s.putUpdateAnswer)
+	api("POST /api/v1/update/backup", "update", s.postUpdateBackup)
 	api("GET /api/v1/restart", "restart", s.getRestart)
 	api("POST /api/v1/restart", "restart", s.startRestart)
 	api("POST /api/v1/reload", "restart", s.reloadSettings)
@@ -1624,6 +1654,8 @@ func (s *Server) routes() {
 	api("GET /api/v1/config", "settings", s.getConfig)
 	s.configRoutes(api)
 	s.repairRoutes(api)
+	s.serverBackupRoutes(api)
+	s.newBoxRoutes(api)
 	s.uiRoutes(mux)
 	s.mux = mux
 	// A write that another site's page sent is refused before it is

@@ -87,14 +87,14 @@ func TestOpenMigratesAnEmptyFile(t *testing.T) {
 	if s2.Created() || logged.Count(m, nil) != 0 {
 		t.Fatalf("second open: created %v, log %v", s2.Created(), logged.Since(m, nil))
 	}
+	// One row per migration: the numbers come in blocks of 100 (docs/store.md,
+	// "Two lines of releases"), so there are fewer than the last one's.
 	var rows int
 	s2.db.QueryRow(`SELECT count(*) FROM schema_version`).Scan(&rows)
 	all, err := loadMigrations(embeddedMigrations())
 	if err != nil {
 		t.Fatal(err)
 	}
-	// a row per migration: since the numbers come in blocks of 100, not
-	// the schema's version
 	if rows != len(all) {
 		t.Fatalf("%d schema_version rows, %d migrations", rows, len(all))
 	}
@@ -151,13 +151,14 @@ func TestSyncColumns(t *testing.T) {
 // The six default roles and their sets, as docs/store.md section 6
 // lists them (preferences seeded by migration 0003; integrations for
 // manager and the role integration fixed at the ceiling by 0021; repair
-// for both by 0022); owner has every capability by code and no rows.
+// for both by 0022; backup.retry for manager by 0103, backup.server for
+// none); owner has every capability by code and no rows.
 func TestSeededRoles(t *testing.T) {
 	t.Parallel()
 	s := openFresh(t, t.TempDir())
 	want := map[string][]string{
 		"owner":       nil,
-		"manager":     {"backup", "configure", "discover", "guests", "integrations", "lock", "pair", "passwords", "preferences", "read", "rename", "repair", "restart", "restore", "setpoint", "structure"},
+		"manager":     {"backup", "backup.retry", "configure", "discover", "guests", "integrations", "lock", "pair", "passwords", "preferences", "read", "rename", "repair", "restart", "restore", "setpoint", "structure"},
 		"operator":    {"backup", "configure", "discover", "lock", "preferences", "read", "setpoint"},
 		"guest":       {"configure", "read", "setpoint"},
 		"viewer":      {"preferences", "read"},
