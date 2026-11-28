@@ -1,4 +1,4 @@
-# AP SteadyTests v1.2: Steady tests at their cause
+# AP SteadyTests v1.3: Steady tests at their cause
 
 ## TL;DR
 
@@ -9,7 +9,8 @@ and a guard keeps the pattern closed
 `wip/2026-11-27_13-12_ANALYSIS_SteadyTests_eval_and_soak.md`).
 v1.0's nine blocks carried AccessEnds' nine flakes;
 v1.1 added five for what the run, the soak and other sessions found;
-v1.2 adds seven for the flakes of 2026-11-28 and the page defects behind them.
+v1.2 added seven for the flakes of 2026-11-28 and the page defects behind them;
+v1.3 adds five for what v1.2's run found outside it.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -22,6 +23,8 @@ v1.2 adds seven for the flakes of 2026-11-28 and the page defects behind them.
 - a room check skipped → the rig waits for the server's own reasons
 - the host's network change → the guard's, not the page's
 - a refused change → taken back (settings, #498; schemes); two page races
+- a product timer inside a slow test → set by the test; one change per field;
+  `make test` without the checkout's `.env`; the emulator's first boot measured
 
 ### Blocks
 
@@ -46,6 +49,11 @@ v1.2 adds seven for the flakes of 2026-11-28 and the page defects behind them.
 19. RefusedSchemes: a refused colour scheme goes back, as a refused setting does
 20. TicketSwitch: a Cube switch drops the ticket asked for the other Cube
 21. LatePairingRead: a pairing read older than a join's event keeps the joined device
+22. FollowUpWindow: a test that counts lines sets the follow-up's re-reads
+23. OneChange: a field typed and committed once, through a kit helper
+24. TestEnv: `make test` runs without the checkout's `.env`, as `make race` does
+25. AppClock: the app's unit tests bound no wall-clock time
+26. EmulatorBoot: the emulator's first boot measured, then fixed where it waits
 
 ## Discussion
 
@@ -124,6 +132,28 @@ D17 and D18 taking their recommended options:
   in one product-fix pull request into `maint/0.17` after #498,
   with Block 19.
 
+The owner, 2026-11-28, on v1.2's completion gate:
+
+- **D21-A.** The app killed with Google Play services' process, which holds
+  its font provider, is a fix in the app: handed to AP MobileApp's session
+  with CI's evidence.
+- **D22-A.** The ANR at the connect page's close, likely discovery's work on
+  the app's main thread, goes the same way.
+- **D23-A.** The smaller findings of v1.2's run become v1.3, a block per
+  pattern, once #503 and #504 have merged; both have.
+
+Open, for the plan gate of v1.3:
+
+- **D24.** Where v1.3's blocks go:
+  - **A (recommended).** One pull request against `main`:
+    they are the tests' and the build's, and 0.17's line has its fixes.
+  - **B.** Also into `maint/0.17` for Blocks 22 and 24,
+    whose tests and target are on that line too.
+- **D25.** How Block 26 sets the emulator's first boot:
+  - **A (recommended).** First measured, on CI and on a loaded host:
+    where the 420 s go; then the fix the measurement shows, recorded in a NOTE.
+  - **B.** CI's `APP_EMU_BOOT_TIMEOUT` raised to 900 s.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -161,6 +191,11 @@ D17 and D18 taking their recommended options:
   one for the app's (16), one for the page's (19 to 21).
 - **v1.2's plan commit** goes onto `maint/0.17` and is merged upward,
   with #498.
+- **v1.3's builders:** one for the Go and build blocks (22, 24),
+  one for the UI block (23), one for the app's (25, 26);
+  their commits taken onto one branch, `claude/steady-loose-ends`.
+- **v1.3's plan commit** goes onto `maint/0.17`, where Blocks 19 to 21
+  shipped, and is merged upward.
 
 ## Analysis
 
@@ -281,6 +316,34 @@ CI fix and of #498 found the page defects. Each passed on a rerun.
   once in CI; the app's process killed when Google Play services' died,
   likely appcompat's emoji font from its font provider, unconfirmed,
   for AP MobileApp.
+
+### For Blocks 22 to 26: what v1.2's run found
+
+`wip/2026-11-28_16-20_NOTE_SteadyTests_v1.2_how_the_run_went.md`,
+"Found outside the plan", holds them; by pattern:
+
+- **A product timer inside a slow test** (Block 22):
+  at a quarter CPU under QEMU the copy tests
+  (`TestCopyKeepsTheRoomsManualSetpoint`, `TestCopyTakesANewerSetpoint`,
+  `TestCopyReadsTheRoomBeforeTheLinks`,
+  `TestCopyTakesTheRoomsConfigurationPerGroup`)
+  run past 15 s, so `DefaultFollowUpDelays`' first re-read
+  (`internal/server/followup.go`) adds a `c:0a0201` that `sameLines` counts.
+  `confirm_test.go` and `etag_test.go` set `FollowUpDelays` already.
+- **Two changes for one value** (Block 23):
+  a UI test fills a field and dispatches `change`, and the field's blur
+  sends a second; 11 such pairs in 4 test files.
+  `test_sign_in_resend.py`'s dismissed test relies on the second push.
+- **The checkout's real hardware in a test run** (Block 24):
+  `make test` runs `go test ./...` without `MASSIMO_ENV_FILE=/dev/null`,
+  which `make race` and `make test-armv6` set; the contract asks for it.
+- **A wall-clock bound** (Block 25): `AddressesTest`, the app's JVM tests,
+  asserts a pick under 2000 ms against a planted 3000 ms,
+  and a 100 ms delay inside a 1000 ms grace.
+- **A fixed window on the host's boot** (Block 26):
+  the emulator's first setup missed `APP_EMU_BOOT_TIMEOUT` (420 s) once in CI
+  and three times on jaguar at 420 and 900 s, at a load of 28 to 38,
+  waiting for SystemUI's view of the SIM.
 
 ## Implementation Plan
 
@@ -705,6 +768,79 @@ taken onto its branch in their order.
 - **Commit:** `fix(ui): …`
 - **Verification:** `make ui-check`; the four cases of the touched files.
 
+### Block 22: FollowUpWindow
+
+- **Goal:** a test that counts the lines the fake Cube received is not
+  overtaken by the follow-up's re-reads.
+- **Changes:**
+  - The sweep: the tests that compare the fake's lines exactly
+    (`sameLines`, `radioSince` and the like) in a rig whose follow-up keeps
+    `DefaultFollowUpDelays`.
+  - The rig's options set `FollowUpDelays` where the test does not check a
+    re-read, as `confirm_test.go` does; a test that checks one sets its own.
+  - `docs/testing.md`, the window the test should set.
+- **Tests:** the copy tests at a quarter CPU under QEMU, or a planted
+  15 s past the copy: old fails with the extra `c:`, new passes, three runs each.
+- **CHANGELOG:** none where only tests change.
+- **Commit:** `test(server): …`
+- **Verification:** `go test ./internal/server/...`; `-race` at scale 2.
+
+### Block 23: OneChange
+
+- **Goal:** a UI test that types a value commits it once,
+  as a person's typing and leaving the field does.
+- **Changes:**
+  - `tools/ui-test/helpers.py`: a helper that fills a field and commits it
+    with one change (the blur's, or the event's with the focus kept).
+  - The 11 pairs take it; the dismissed sign-in test states the push it needs.
+  - The idioms guard counts a fill followed by a synthetic `change`,
+    its list at the counts left.
+  - `docs/ui-testing.md` section 1, `docs/testing.md`.
+- **Tests:** the touched tests count one push or one save where they
+  counted the first; a planted second change fails the helper's check.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commit:** `test(ui-test): …`
+- **Verification:** the touched files in the four cases; the whole suite
+  once in one case.
+
+### Block 24: TestEnv
+
+- **Goal:** no make target runs the tests against the checkout's `.env`.
+- **Changes:** `Makefile`: `test` sets `MASSIMO_ENV_FILE=/dev/null`
+  as `race` and `test-armv6` do; the sweep: every target that runs `go test`
+  or a server; `docs/testing.md`'s commands.
+- **Tests:** a planted `.env` naming an unreachable Cube: `make test`
+  reads it before, not after.
+- **CHANGELOG:** a fragment: the `Makefile` is shipped.
+- **Commit:** `build(make): …`
+- **Verification:** `make test` once; `check`.
+
+### Block 25: AppClock
+
+- **Goal:** the app's unit tests check order and outcome, not elapsed time.
+- **Changes:** `AddressesTest`: the pick's choice checked against the
+  delays' order, through a clock or latch the test controls;
+  the sweep: the app's JVM tests that bound wall-clock time.
+- **Tests:** a planted 1.5 s stall of the test's thread: old fails,
+  new passes, three runs each.
+- **CHANGELOG:** none: the app's tests are not shipped.
+- **Commit:** `test(app): …`
+- **Verification:** the app's JVM tests (`./gradlew test`).
+
+### Block 26: EmulatorBoot
+
+- **Goal:** the emulator's first boot fails a run only where the emulator
+  is broken, not where the host is slow.
+- **Changes:**
+  - First the measurement (D25-A): where the first setup's time goes, on CI
+    and on a host at a load of 30, from `run.sh`'s log and the emulator's.
+  - Then the fix it shows, in `tools/app-emulator/run.sh` and CI's job,
+    recorded in a NOTE; `tools/app-emulator/README.md`.
+- **Tests:** the measurement's runs; the emulator suite once whole on CI.
+- **CHANGELOG:** a fragment where `.github/` changes.
+- **Commit:** `ci(android): …` or `test(app-emulator): …`
+- **Verification:** `make app-emulator-test`; `make actionlint`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -717,7 +853,9 @@ The plan: `chore(aps): +SteadyTests v1.0, +ANALYSIS SteadyTests`;
 its revision: `chore(aps): +SteadyTests v1.1, +ANALYSIS SteadyTests eval_and_soak`,
 onto `maint/0.17`, then `merge: maint/0.17 into main, with SteadyTests v1.1`;
 v1.2: `chore(aps): +SteadyTests v1.2`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.2 and #498`.
+then `merge: maint/0.17 into main, with SteadyTests v1.2 and #498`;
+v1.3: `chore(aps): +SteadyTests v1.3`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.3`.
 
 Block 1:
 
@@ -752,3 +890,6 @@ Assisted-by: claude-code:claude-opus-5-5
   2026-11-28 (AP MobileApp's, AP ErrorCodes') and the page defects found by
   Block 11, #473's CI fix and #498; the NOTEs' D10-A, D11-A, D14-A, D15-A
   named; two pull requests, against `main` and into `maint/0.17`.
+- v1.3 (2026-11-28): from the owner's D21-A, D22-A and D23-A on v1.2's
+  completion gate: Blocks 22 to 26 for v1.2's findings outside the plan,
+  the app's two to AP MobileApp; D24 and D25 open.
