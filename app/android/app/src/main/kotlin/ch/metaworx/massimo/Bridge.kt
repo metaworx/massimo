@@ -277,7 +277,8 @@ class Bridge(
             }
             "discover" -> {
                 val ms = (args.opt(0) as? Number)?.toLong() ?: DISCOVER_MS
-                discovery.search(ms.coerceIn(MIN_DISCOVER_MS, MAX_DISCOVER_MS), ::event) { answer.ok(null) }
+                // A search that fails as it starts ends the page's discover with the error.
+                discovery.search(ms.coerceIn(MIN_DISCOVER_MS, MAX_DISCOVER_MS), ::event) { e -> if (e == null) answer.ok(null) else answer.fail(e) }
             }
             "probe" -> {
                 val urls = strings(args.optJSONArray(0) ?: throw bad())

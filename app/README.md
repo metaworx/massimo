@@ -60,7 +60,7 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | `ServerApi` | the adapter's own requests at an address of the server's, over the probe's trust: the user (`GET /api/v1/me`), the key (`POST /api/v1/users/{name}/tokens`), the session from it (`POST /api/v1/login/key`), the revoke, a key's own with the key alone (`DELETE /api/v1/me/token`, at a server older than the route by its user and id), the logout; the kept key never over plain HTTP outside the private ranges |
 | `Biometric` | the prompt, with the key's cipher for a login, without one for the cover; one the stopped activity cannot show is answered at once as dismissed |
 | `Prober` | `GET <url>healthz` of each address in parallel, within four seconds; a certificate the system does not trust for the host counts only where its fingerprint is the one given, and is otherwise reported with its fingerprint, nothing read; the certificate's subject, issuer, names and validity with it (`CertDetails`) |
-| `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event |
+| `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event; its calls into the system, NsdManager's and the multicast lock's, on a thread of the activity's (`Discovery.worker`) that takes them in the order asked, a stop after its start and the lock let go last, as the network callback's are, so that the main thread never waits for them (AP MobileApp, D121-A); a search that cannot start, or whose call into the system throws, ends the page's `discover` with the error |
 
 The icon is Massimo's mark as an adaptive icon,
 with a monochrome layer for themed icons:
@@ -191,7 +191,8 @@ Lint runs with every warning an error.
 The unit tests run on the JVM (`app/src/test/`): the server store,
 the token store with a JVM key, the probe against a local HTTP server,
 the trust manager with a self-signed certificate, fingerprints,
-origins and who may call what, the discovery event;
+origins and who may call what, the discovery event,
+and where and in what order a search calls the system (`DiscoveryTest`);
 the login store with JVM keys, the login's requests against a local HTTP server,
 and where each choice of when the fingerprint is asked keeps a session;
 what a tap in the list does, row for row of its rule (`OpeningTest`),
