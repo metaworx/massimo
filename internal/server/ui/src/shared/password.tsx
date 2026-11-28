@@ -156,10 +156,17 @@ export function passwordSaid(answer: PasswordAnswer, refused = false): string {
   return SAID[answer][refused ? "refused" : "now"]();
 }
 
-/** What newPasswordProblem finds: its words, and whether it is the rule's, the first field's to change, not the pair's. */
+/**
+ * What newPasswordProblem finds: its words; whether it is the rule's, the
+ * first field's to change, not the pair's; and whether it is the two
+ * differing with the repetition typed (again), the repetition's to
+ * change, which the line under it says already (NewPassword, D98-A), so
+ * that the form's own line says nothing of it (AP MobileApp, D118-A).
+ */
 export interface NewPasswordProblem {
   text: string;
   rule: boolean;
+  again: boolean;
 }
 
 /**
@@ -167,13 +174,14 @@ export interface NewPasswordProblem {
  * null for nothing: the first typed and broken by the rule
  * (passwordRefusal, with the user's names), which its line says
  * already, so that the two need not be typed alike first; then the two
- * differ, or none is typed.
+ * differ, which the repetition's line says where it is typed, or none is
+ * typed.
  */
 export function newPasswordProblem(password: string, again: string, context: readonly string[]): NewPasswordProblem | null {
   const answer = password ? passwordRefusal(password, context) : "";
-  if (answer) return { text: passwordSaid(answer, true), rule: true };
-  if (password !== again) return { text: t("setup.mismatch"), rule: false };
-  if (!password) return { text: t("login.missing"), rule: false };
+  if (answer) return { text: passwordSaid(answer, true), rule: true, again: false };
+  if (password !== again) return { text: t("setup.mismatch"), rule: false, again: again !== "" };
+  if (!password) return { text: t("login.missing"), rule: false, again: false };
   return null;
 }
 
@@ -715,18 +723,19 @@ export function PasswordField(props: One & {
 
 /** The two fields' values: the caller's state and its setters, or, not controlled, the refs the caller reads them through. */
 type Pair =
-  | { value: string; set: (v: string) => void; again: string; setAgain: (v: string) => void; inputRefs?: undefined; inputRef?: Ref<HTMLInputElement> }
-  | { value?: undefined; set?: undefined; again?: undefined; setAgain?: undefined; inputRefs: [Ref<HTMLInputElement>, Ref<HTMLInputElement>]; inputRef?: undefined };
+  | { value: string; set: (v: string) => void; again: string; setAgain: (v: string) => void; inputRefs?: undefined; inputRef?: Ref<HTMLInputElement>; againRef?: Ref<HTMLInputElement> }
+  | { value?: undefined; set?: undefined; again?: undefined; setAgain?: undefined; inputRefs: [Ref<HTMLInputElement>, Ref<HTMLInputElement>]; inputRef?: undefined; againRef?: undefined };
 
 /**
  * NewPassword is the new password's two fields, one eye for both: ids
  * their inputs' ids, label the first's (Again the second's); value and
  * again are what the caller keeps of each, set and setAgain told of every
- * keystroke, with inputRef the first's ref, for its focus, or instead
- * inputRefs, the fields not controlled (the sign-in card's first owner's
- * form); names their name attributes where the caller's form names them
- * (My profile's), none without (the first owner's, as its plain markup
- * had them); required marks both required (the first owner's form);
+ * keystroke, with inputRef the first's ref and againRef the second's, for
+ * their focus, or instead inputRefs, the fields not controlled (the
+ * sign-in card's first owner's form); names their name attributes where
+ * the caller's form names them (My profile's), none without (the first
+ * owner's, as its plain markup had them); required marks both required
+ * (the first owner's form);
  * reset hides both again at each of its changes (the card's openings, My
  * profile's fold); context are the rule's words, and the rule's line is
  * the first field's (PasswordField's rule), refused its count of the
@@ -742,7 +751,10 @@ type Pair =
  * under the pair moves as it comes and goes: of the caller's values, or, the
  * fields not controlled, of what their keystrokes, fills and change
  * events leave, read again at each submit and empty again at each new
- * start (reset), at which the caller empties them.
+ * start (reset), at which the caller empties them. The caller's submit
+ * where they differ leaves it to that line, its form's own saying nothing
+ * of it, and puts the focus in the second (newPasswordProblem's again,
+ * D118-A).
  */
 export function NewPassword(props: Pair & {
   ids: [string, string];
@@ -757,7 +769,7 @@ export function NewPassword(props: Pair & {
   const { ids, names, label, required, reset, context, refused, suggest } = props;
   // the second field's element, for a suggestion where it is not controlled; the caller's ref told too
   const againEl = useRef<HTMLInputElement | null>(null);
-  const againRef = props.inputRefs?.[1];
+  const againRef = props.inputRefs?.[1] ?? props.againRef;
   const bindAgain = useCallback((v: HTMLInputElement | null) => {
     againEl.current = v;
     setRef(againRef, v);
