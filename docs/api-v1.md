@@ -726,6 +726,7 @@ first why this box starts none from the API, then why not now:
 | `server_backup_failed` | 502 | `reason` | the job failed, for `reason`: a target, the store or a file |
 | `backup_target_unknown` | 404 | `target` | no target of the path's uuid |
 | `backup_target_not_found` | 404 | – | the target a job names is none, or switched off |
+| `backup_target_no_copy` | 404 | – | `POST …/server-backups/{id}/check` of the copy on a target that holds none of the backup, one deleted meanwhile |
 | `backup_target_exists` | 409 | – | a target of that name exists |
 | `backup_target_keeps_file` | 409 | – | the target keeps the file, as an S3 bucket's object lock does |
 | `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know |
@@ -6012,6 +6013,9 @@ each with its copies, and each target's state:
   `path` is the file's name on the target; a copy on a local target has its
   `full_path` on this box too, for a holder of `backup.server`,
   who sees the targets' fields, here and in a job's answer.
+  To any other reader the `error` of the backup, of a local copy and of a
+  job's step names no directory of the box: each absolute path in it is cut
+  to its last element, `…/massimo-….zip`.
 - A target is `behind` where its newest copy, or without one its creation,
   is older than two of its periods:
   a day where it takes `every` or `daily` backup, a week for `weekly`,
@@ -6064,7 +6068,9 @@ The other routes of a backup, `backup.server`'s:
 - `POST …/server-backups/{id}/check` reads each copy back whole,
   without the key: its size,
   the file's hash and the payload's against the signed manifest;
-  `{"target": "…"}` checks one.
+  `{"target": "…"}` checks one, `404` `backup_target_no_copy` where that
+  target holds none.
+  A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
   the local ones first, a `Range` answered.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),

@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -505,11 +506,18 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at 
 			v.ThisBox = sig.Verdict(s.opts.Store.NodePublicKey()) == serverbackup.ThisBox
 		}
 	}
+	if !at.full {
+		v.Error = withoutDirs(v.Error)
+	}
 	for _, c := range b.Copies {
 		cv := serverBackupCopyAt{Target: c.TargetUUID, TargetName: at.names[c.TargetUUID], Path: c.Path, State: c.State, Pulled: c.Pulled,
 			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Tries: c.Tries, NextTry: timeOrNil(c.NextTry)}
-		if t, ok := at.local[c.TargetUUID]; ok && c.Path != "" {
-			cv.FullPath, _ = at.cat.LocalFile(t, c.Path)
+		if t, ok := at.local[c.TargetUUID]; ok {
+			if !at.full {
+				cv.Error = withoutDirs(cv.Error)
+			} else if c.Path != "" {
+				cv.FullPath, _ = at.cat.LocalFile(t, c.Path)
+			}
 		}
 		v.Copies = append(v.Copies, cv)
 	}
@@ -517,31 +525,45 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at 
 }
 
 // copyPlaces are what a backup's copies are shown with: the targets'
-// names by uuid, and the local targets by uuid with the catalogue that
-// opens them, whose copies show their full paths on this box; no local
-// target for who does not hold backup.server.
+// names by uuid; the local targets by uuid; whether the reader holds
+// backup.server, who sees the targets' fields (full), and then the
+// catalogue that opens the local targets, whose copies show their full
+// paths on this box. To any other reader neither a local copy's error
+// nor the backup's or a job step's names a directory (withoutDirs).
 type copyPlaces struct {
 	names map[string]string
 	local map[string]store.ServerBackupTarget
+	full  bool
 	cat   *serverbackup.Catalogue
 }
 
-// placesOf are the copies' places for who asks (r): the targets' names,
-// and for a holder of backup.server, who sees the targets' fields, the
-// local targets, so that a copy there shows its full path.
+// placesOf are the copies' places for who asks (r).
 func (s *Server) placesOf(r *http.Request, ts []store.ServerBackupTarget) copyPlaces {
-	at := copyPlaces{names: map[string]string{}, local: map[string]store.ServerBackupTarget{}}
-	full := principalOf(r).has("backup.server")
+	at := copyPlaces{names: map[string]string{}, local: map[string]store.ServerBackupTarget{}, full: principalOf(r).has("backup.server")}
 	for _, t := range ts {
 		at.names[t.UUID] = t.Name
-		if full && t.Kind == serverbackup.KindLocal {
+		if t.Kind == serverbackup.KindLocal {
 			at.local[t.UUID] = t
 		}
 	}
-	if len(at.local) > 0 {
+	if at.full && len(at.local) > 0 {
 		at.cat = s.catalogue()
 	}
 	return at
+}
+
+// dirsInText are the directories of the absolute paths in an error's
+// text: after its start, a space, a quote, a parenthesis or "=", a
+// slash or a backslash, on Windows after a drive letter, then what runs
+// to the path's last separator; a URL's path, after its host, is none.
+var dirsInText = regexp.MustCompile(`(^|[\s"'(=])((?:[A-Za-z]:)?[/\\][^\s:"']*[/\\])`)
+
+// withoutDirs is an error's text with each absolute path cut to its last
+// element, "…/massimo-….zip", for a reader who does not see the targets'
+// fields: a local target's error names the box's directories, the data
+// directory among them.
+func withoutDirs(msg string) string {
+	return dirsInText.ReplaceAllString(msg, "${1}…/")
 }
 
 // targetState is a target as the list of backups shows it: its state,
@@ -625,12 +647,19 @@ type outcomeView struct {
 	Added   int    `json:"added,omitempty"`
 }
 
-func outcomeViews(outs []serverbackup.Outcome) []outcomeView {
+// outcomeViews are a job's steps as an answer names them, at the
+// copies' places (placesOf): the backup's own step's error, and a local
+// target's, without their directories for a reader who does not hold
+// backup.server.
+func outcomeViews(outs []serverbackup.Outcome, at copyPlaces) []outcomeView {
 	v := []outcomeView{}
 	for _, o := range outs {
 		ov := outcomeView{Step: o.Step, Target: o.Target, OK: o.Err == nil, Removed: o.Removed, Added: o.Added}
 		if o.Err != nil {
 			ov.Error = o.Err.Error()
+			if _, local := at.local[o.TargetUUID]; !at.full && (local || o.TargetUUID == "") {
+				ov.Error = withoutDirs(ov.Error)
+			}
 		}
 		v = append(v, ov)
 	}
@@ -643,7 +672,8 @@ func (s *Server) answerBackup(w http.ResponseWriter, r *http.Request, status int
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	writeJSON(w, status, map[string]any{"backup": s.viewServerBackup(r.Context(), b, s.placesOf(r, ts)), "steps": outcomeViews(outs)})
+	at := s.placesOf(r, ts)
+	writeJSON(w, status, map[string]any{"backup": s.viewServerBackup(r.Context(), b, at), "steps": outcomeViews(outs, at)})
 	return nil
 }
 

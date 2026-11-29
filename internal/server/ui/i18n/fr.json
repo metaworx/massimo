@@ -121,6 +121,7 @@
   "err.backup_target_kind_unknown": "ce Massimo ne connaît pas le type {kind} de la cible : mettez-le d'abord à jour",
   "err.backup_target_name_bad": "le nom d'une cible a au plus {max} caractères, sans caractères de contrôle",
   "err.backup_target_no_backup": "la cible ne détient pas de sauvegarde {name} : listez à nouveau ses sauvegardes",
+  "err.backup_target_no_copy": "cette cible ne détient plus de copie de cette sauvegarde",
   "err.backup_target_not_found": "la cible n'existe pas, ou elle est désactivée",
   "err.backup_target_secret_again": "ces réglages disent où va le secret de la cible : saisissez à nouveau le secret avec la modification",
   "err.backup_target_settings_bad": "les réglages de la cible ne sont pas acceptés : {reason}",

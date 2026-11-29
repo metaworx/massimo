@@ -126,6 +126,7 @@
   "err.backup_target_kind_unknown": "ten Massimo nie zna rodzaju {kind} miejsca docelowego: najpierw go zaktualizuj",
   "err.backup_target_name_bad": "nazwa miejsca docelowego ma najwyżej {max} znaków, bez znaków sterujących",
   "err.backup_target_no_backup": "miejsce docelowe nie ma kopii {name}: pokaż jego kopie ponownie",
+  "err.backup_target_no_copy": "to miejsce docelowe nie ma już kopii tej kopii zapasowej",
   "err.backup_target_not_found": "tego miejsca docelowego nie ma albo jest wyłączone",
   "err.backup_target_secret_again": "te ustawienia mówią, dokąd trafia sekret miejsca docelowego: wpisz sekret ponownie razem ze zmianą",
   "err.backup_target_settings_bad": "ustawienia miejsca docelowego nie zostały przyjęte: {reason}",

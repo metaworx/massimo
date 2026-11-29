@@ -665,6 +665,68 @@ func TestServerBackupCopyFullPath(t *testing.T) {
 			}
 		}
 	}
+
+	// The copy on abs gone, a check of it finds it missing, in words that
+	// name no path; a target that holds no copy is refused with its code.
+	id := made.Backup.UUID
+	os.Remove(filepath.Join(abs, made.Backup.Copies[0].Path))
+	code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+id+"/check", "secret", `{"target":"abs"}`)
+	if code != 200 || !strings.Contains(text, `"state": "missing"`) || !strings.Contains(text, `"error": "not on the target at its check"`) {
+		t.Fatalf("abs's copy checked: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", `{"name":"empty","kind":"local","config":{"path":"empty"}}`); code != 201 {
+		t.Fatalf("add empty: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+id+"/check", "secret", `{"target":"empty"}`); code != 404 || !strings.Contains(text, `"code": "backup_target_no_copy"`) {
+		t.Fatalf("a check on a target without a copy: %d %s", code, text)
+	}
+
+	// A local copy that failed, its directory under a file: its error names
+	// the directories to the owner alone; to a holder of backup.retry
+	// neither the list nor a retry's steps name any of the box's.
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", `{"name":"broken","kind":"local","config":{"path":`+quotedJSON(filepath.Join(blocker, "sb"))+`}}`); code != 201 {
+		t.Fatalf("add broken: %d %s", code, text)
+	}
+	callAPI(t, r.ts, "PUT", "/api/v1/server-backups/"+id+"/copies/broken", "secret", "")
+	if code, text := callAPI(t, r.ts, "GET", "/api/v1/server-backups", "secret", ""); code != 200 || !strings.Contains(text, quotedJSON(blocker)[1:len(quotedJSON(blocker))-1]) {
+		t.Fatalf("the owner reads the failed copy's words whole: %d %s", code, text)
+	}
+	dirs := []string{dir, abs, filepath.Dir(blocker)}
+	for _, call := range []struct{ method, path string }{{"GET", "/api/v1/server-backups"}, {"POST", "/api/v1/server-backups/" + id + "/retry"}} {
+		code, text := callAPI(t, r.ts, call.method, call.path, retrier, "")
+		if code != 200 || !strings.Contains(text, "not a directory") && !strings.Contains(text, "…/file") {
+			t.Fatalf("the retrier's %s %s: %d %s", call.method, call.path, code, text)
+		}
+		for _, d := range dirs {
+			if strings.Contains(text, quotedJSON(d)[1:len(quotedJSON(d))-1]) {
+				t.Errorf("the retrier's %s %s names %s: %s", call.method, call.path, d, text)
+			}
+		}
+	}
+}
+
+// withoutDirs cuts each absolute path in a text to its last element, on
+// Unix and on Windows, and leaves a URL, a relative path and a root's
+// name as they are.
+func TestWithoutDirs(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"serverbackup: local target: mkdir /var/lib/massimo/backups: not a directory": "serverbackup: local target: mkdir …/backups: not a directory",
+		"open /data/sb/massimo-x.zip: no such file or directory":                      "open …/massimo-x.zip: no such file or directory",
+		`serverbackup: local target: mkdir C:\ProgramData\Massimo\backups: denied`:    `serverbackup: local target: mkdir …/backups: denied`,
+		`the directory "/srv/a/b" is not absolute`:                                    `the directory "…/b" is not absolute`,
+		"PUT https://cloud.example.com/remote.php/dav/files/u/x.zip: 507":             "PUT https://cloud.example.com/remote.php/dav/files/u/x.zip: 507",
+		"rel/dir/x.zip and /x": "rel/dir/x.zip and /x",
+		"":                     "",
+	} {
+		if got := withoutDirs(in); got != want {
+			t.Errorf("withoutDirs(%q) = %q, want %q", in, got, want)
+		}
+	}
 }
 
 // quotedJSON is s as a JSON string, quoted.

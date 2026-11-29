@@ -4489,7 +4489,7 @@ paths:
         Each copy read whole, without the key: its size, the file's hash,
         and the payload's against the signed manifest. A copy that differs
         is failed, one that is not there missing. With target, the copy
-        on that target alone.
+        on that target alone; 404 backup_target_no_copy where it holds none.
       parameters: [{$ref: "#/components/parameters/serverBackupID"}]
       requestBody:
         required: false

@@ -119,6 +119,7 @@
   "err.backup_target_kind_unknown": "this Massimo does not know the target's kind {kind}: update it first",
   "err.backup_target_name_bad": "a target's name has at most {max} characters, without control characters",
   "err.backup_target_no_backup": "the target holds no backup {name}: list its backups again",
+  "err.backup_target_no_copy": "that target holds no copy of this backup any more",
   "err.backup_target_not_found": "the target is not there, or it is switched off",
   "err.backup_target_secret_again": "these settings say where the target's secret goes: enter the secret again with the change",
   "err.backup_target_settings_bad": "the target's settings are not taken: {reason}",

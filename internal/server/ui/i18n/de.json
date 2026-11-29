@@ -119,6 +119,7 @@
   "err.backup_target_kind_unknown": "dieses Massimo kennt die Art {kind} des Ziels nicht: zuerst aktualisieren",
   "err.backup_target_name_bad": "der Name eines Ziels hat höchstens {max} Zeichen, ohne Steuerzeichen",
   "err.backup_target_no_backup": "das Ziel hält keine Sicherung {name}: seine Sicherungen erneut auflisten",
+  "err.backup_target_no_copy": "dieses Ziel hält keine Kopie dieser Sicherung mehr",
   "err.backup_target_not_found": "das Ziel gibt es nicht, oder es ist ausgeschaltet",
   "err.backup_target_secret_again": "diese Einstellungen sagen, wohin das Geheimnis des Ziels geht: das Geheimnis mit der Änderung erneut eingeben",
   "err.backup_target_settings_bad": "die Einstellungen des Ziels werden nicht angenommen: {reason}",

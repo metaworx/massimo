@@ -120,6 +120,7 @@
   "err.backup_target_kind_unknown": "deze Massimo kent de soort {kind} van het doel niet: werk hem eerst bij",
   "err.backup_target_name_bad": "de naam van een doel heeft hoogstens {max} tekens, zonder stuurtekens",
   "err.backup_target_no_backup": "het doel heeft geen back-up {name}: geef de back-ups opnieuw weer",
+  "err.backup_target_no_copy": "dit doel heeft geen kopie van deze back-up meer",
   "err.backup_target_not_found": "het doel bestaat niet, of het staat uit",
   "err.backup_target_secret_again": "deze instellingen bepalen waar het geheim van het doel heen gaat: voer het geheim opnieuw in met de wijziging",
   "err.backup_target_settings_bad": "de instellingen van het doel worden niet aangenomen: {reason}",

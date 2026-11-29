@@ -121,6 +121,7 @@
   "err.backup_target_kind_unknown": "questo Massimo non conosce il tipo {kind} della destinazione: aggiornalo prima",
   "err.backup_target_name_bad": "il nome di una destinazione ha al massimo {max} caratteri, senza caratteri di controllo",
   "err.backup_target_no_backup": "la destinazione non ha alcun backup {name}: elenca di nuovo i suoi backup",
+  "err.backup_target_no_copy": "questa destinazione non ha più una copia di questo backup",
   "err.backup_target_not_found": "la destinazione non c'è, oppure è disattivata",
   "err.backup_target_secret_again": "queste impostazioni dicono dove va il segreto della destinazione: inserisci di nuovo il segreto con la modifica",
   "err.backup_target_settings_bad": "le impostazioni della destinazione non sono accettate: {reason}",
