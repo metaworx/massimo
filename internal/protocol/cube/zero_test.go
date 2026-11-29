@@ -59,7 +59,8 @@ func TestCheckZero(t *testing.T) {
 const zeroRecord = "testdata/cube-fw0113-zero-record.txt"
 
 // The C line at 000000 is a wall thermostat's record in size, all zero
-// but its length byte and the last three, and it is no configuration.
+// but its length byte and the last three, and it is refused as no
+// device's configuration, not as a Cube's come short.
 func TestConfigZeroRecord(t *testing.T) {
 	raw, err := os.ReadFile(zeroRecord)
 	if err != nil {
@@ -83,7 +84,11 @@ func TestConfigZeroRecord(t *testing.T) {
 	if !bytes.Equal(b, want) {
 		t.Fatalf("payload, %d bytes:\n% x\nwant %d bytes:\n% x", len(b), b, len(want), want)
 	}
-	if c, err := ParseConfig(msgs[0].Data); err == nil {
-		t.Fatalf("the record at 000000 read as a configuration: %+v", c)
+	c, err := ParseConfig(msgs[0].Data)
+	if !errors.Is(err, ErrZeroAddress) {
+		t.Fatalf("the record at 000000: %+v, %v; want ErrZeroAddress", c, err)
+	}
+	if want := "C: radio address 000000 is no device (207 bytes)"; err.Error() != want {
+		t.Fatalf("error %q, want %q", err, want)
 	}
 }

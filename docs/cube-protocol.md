@@ -1198,7 +1198,9 @@ kept here because they cost time to learn.
   its L line holds `0b 00 00 00 09 00 …`, 000000 without flags,
   and its greeting a C line `C:000000,…` of 207 bytes, length byte 0xce,
   address and type bytes zero: type 0 is the Cube's own,
-  whose configuration needs 238 bytes, so the line cannot be read.
+  but the line is no device's configuration,
+  and the decoder refuses it as such (`cube.ErrZeroAddress`),
+  not as a Cube's configuration, which needs 238 bytes.
   No C line of a device and no room name it, and no record says how it came.
   Massimo shows no device there and keeps both lines as received,
   so that its proxy and a backup give what the Cube gave;
