@@ -154,6 +154,7 @@ two reads where one moment is compared.
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_started`, `wait_log_live` | the page's start; the log taking the stream's state events | "The page's start"; "The log live" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
+| UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
 | UI | `safe_route(page, pattern, handler)` | every route of a test's: a request still on its way when its page closes is let go | "One safe route" |
 | UI | an end of the page's own: a later read through the same route, a timer it has not set | that an action brought nothing | "Nothing came, against an end" |
@@ -226,7 +227,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 
 | Suite | Guard | What it holds | In full |
 |-------|-------|---------------|---------|
-| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name and the writes of the page's state, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
+| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state and the fills followed by a change of the test's own, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit; each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |

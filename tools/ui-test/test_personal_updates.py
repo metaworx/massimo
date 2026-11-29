@@ -15,7 +15,8 @@ import os
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import OPERATOR_PASSWORD, frames, hold, mark, open_main_menu, owner_page, pause_clock, replaced, show_view, taken, undo, wait_held, wait_until
+from helpers import (OPERATOR_PASSWORD, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, replaced, show_view, taken, undo,
+                     wait_held, wait_until)
 from test_admin_updates import menu_mark, out
 from test_login import sign_in
 from test_notifications import FAKE_PUSH, reload_with
@@ -445,8 +446,7 @@ def test_a_rule_being_written_stays_when_shown_again(page, case):
     reload_with(page, FAKE_PUSH)
     notify_shown(page)
     box = page.locator(WINDOW)
-    box.fill("2000")
-    box.dispatch_event("change")
+    commit_field(box, "2000")
     row = page.locator("#notify-rules .notify-row[data-kind=window_open]")
     row.locator(".warn-text").wait_for(state="visible")
     label = page.locator("#notify-label")
@@ -465,8 +465,7 @@ def test_a_rule_being_written_stays_when_shown_again(page, case):
     assert page.evaluate("document.activeElement === document.querySelector(%r)" % WINDOW), "the focus where it was"
     assert label.input_value() == "Typed device name", "the name typed kept"
     assert writes == [], f"nothing sent: {writes}"
-    box.fill("30")
-    box.dispatch_event("change")
+    commit_field(box, "30")
     row.locator(".warn-text").wait_for(state="hidden")
     show_view(page, "tiles")
 

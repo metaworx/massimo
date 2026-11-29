@@ -32,8 +32,8 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings
-from helpers import (OPERATOR_PASSWORD, frames, held_timers, open_cube_panel, open_personal_page, scaled, sent_requests, settled, show_view,
-                     sign_out, wait_held, wait_until)
+from helpers import (OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, scaled, sent_requests, settled,
+                     show_view, sign_out, wait_held, wait_until)
 from test_login import sign_in
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
@@ -274,7 +274,12 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     (server_holds_settings). Fails on the page before where the server
     holds none: the browser still kept the change, and the sign-in handed
     it over. Only the change's own PUTs are counted: the page's start
-    sends the browser's settings to a server without them by itself."""
+    sends the browser's settings to a server without them by itself. The
+    field's change is one (commit_field), so the pushes after the refusal
+    are the sign-in's alone: one, the browser's, to a server that held
+    none, and none to a server that held them, where a change the test
+    dispatched once had the field's blur, as the card took the focus, push
+    the settings again (AP SteadyTests v1.4, Block 23)."""
     watch.expected.append(("/me/preferences/ui", 401))
     seen, pushes = tickets(page), settings_pushes(page)
     refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
@@ -284,8 +289,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     was = page.evaluate("state.settings.poll")
     shown = f"state.settings.poll === {was} && document.getElementById('poll-input').value === '{was}'"
     show_view(page, "prefs")
-    page.locator("#poll-input").fill("37")
-    page.locator("#poll-input").dispatch_event("change")
+    commit_field(page.locator("#poll-input"), "37")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens, a second after the change"
     said = "!document.getElementById('message').classList.contains('hidden') && " \
            f"document.getElementById('message').textContent.includes({json.dumps(NOT_SENT[case.lang])})"
@@ -308,6 +312,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     assert page.evaluate(shown), f"the field shows {was} after the sign-in"
     assert all(b.get("poll") != 37 for b in bodies), f"no push after the refusal carries the change: {bodies}"
     assert len(refusal.sent) == 1, f"the change is not sent again: {len(refusal.sent)}, with {bodies}"
+    assert len(bodies) == (0 if holds else 1), f"after the refusal only a server that held none is pushed the settings, once: {bodies}"
 
 
 # A scheme on the page: kept in the browser, chosen, offered by My settings' choice.
@@ -616,28 +621,38 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     A later read's 401 and its sign-in show nothing of that write again,
     nor send it with the settings' push that sign-in held and sends on
     (AP SteadyTests v1.1, D14-A), whether the server holds the user's
-    settings at the sign-in or holds none (server_holds_settings). Fails
-    on the page before where the server holds none."""
+    settings at the sign-in or holds none (server_holds_settings). That
+    push is the test's own, scheduled after the dismissal as a change of a
+    setting schedules one: the field's change is one (commit_field), its
+    push the one the 401 met, and none waits after it, where a change the
+    test dispatched once had the field's blur, as the card took the focus,
+    push the settings again (AP SteadyTests v1.4, Block 23). Fails on the
+    page before where the server holds none."""
     watch.expected.extend([("/me/preferences/ui", 401), ("/me?again=1", 401)])
     seen, pushes = tickets(page), settings_pushes(page)
     Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET")
     show_view(page, "prefs")
-    page.locator("#poll-input").fill("37")
-    page.locator("#poll-input").dispatch_event("change")
+    commit_field(page.locator("#poll-input"), "37")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens, a second after the change"
     said = "!document.getElementById('message').classList.contains('hidden') && " \
            f"document.getElementById('message').textContent.includes({json.dumps(NOT_SENT[case.lang])})"
     assert wait_until(page, said, 5), "the message line says it was not sent"
-    # the dismissal sends the settings' push it held a second later, without a session: refused and said not sent
-    # anew, it would open a sign-in of its own; held until the later read's 401 has opened the sign-in, which takes it
+    assert page.evaluate("!prefsSync.timer && loginPromise.ask.held.prefs.length === 0"), \
+        "no push of the settings waits, nor does the sign-in hold one: the change was pushed once"
+    # the push the later sign-in holds and sends on, the test's own: the settings scheduled after the dismissal, as a
+    # change of a setting schedules them (schedulePreferences of login.js); held until the later read's 401 has
+    # opened the sign-in, which takes it, since without a session it would be refused and said not sent anew,
+    # opening a sign-in of its own
     with held_timers(page, "push"):
         page.evaluate("document.getElementById('login-dialog').close()")
         assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "dismissed: the page is back"
         assert page.evaluate(said), "with the line"
+        page.evaluate("schedulePreferences('ui')")
         page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
         assert wait_until(page, DIALOG_OPEN, 5), "a read's 401 opens the sign-in again"
         assert wait_held(page, reads.sent), "the read meets the 401"
+        assert page.evaluate("loginPromise.ask.held.prefs.includes('ui')"), "the read's sign-in holds the settings' push"
     server_holds_settings(holds)  # the page is signed out: no push of its own reaches the server before the sign-in
     before, pushed = len(seen), len(pushes)
     sign_in_key(page)
