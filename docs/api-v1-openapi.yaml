@@ -687,10 +687,12 @@ paths:
   /api/v1/me/push/{id}:
     delete:
       summary: Remove one of the signed-in user's push subscriptions
-      x-capability: preferences
+      x-capability: any
       description: >-
-        An audit row (push.unsubscribe), no command. A call through an integration for one of its users removes only
-        one made through that user.
+        With preferences any of the user's. Without it only one of the caller's own: made with its session or key, with
+        the key its session was made from or with the session made from its key. A call through an integration for one
+        of its users removes only one made through that user, with preferences or without, never one of the user's own
+        browsers'. An audit row (push.unsubscribe), no command.
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer}}
       responses:
@@ -706,7 +708,9 @@ paths:
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404":
-          description: The user has no subscription of that id, or through an integration none made through its user
+          description: >-
+            The user has no subscription of that id, through an integration none made through its user, or otherwise
+            without preferences none of the caller's own
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
