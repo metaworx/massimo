@@ -2666,8 +2666,9 @@ export interface ServerBackupKind {
      * How the field tells where the kind's secret goes: url, a URL by its
      * scheme, host and port (https and its port where it names none); value,
      * the value itself; domain, the DOMAIN\ part of a user given as
-     * DOMAIN\user. A change that gives another place needs the secret again;
-     * left out for a field that tells none
+     * DOMAIN\user, else the part after its last @ in lower case (user@domain).
+     * A change that gives another place needs the secret again; left out for a
+     * field that tells none
      */
     where?: "url" | "value" | "domain";
   })[];

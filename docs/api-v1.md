@@ -6102,7 +6102,8 @@ says how it tells where the kind's secret goes:
 `url`, a URL by its scheme, host and port
 (`https` and its port where it names none);
 `value`, the value itself;
-`domain`, the `DOMAIN\` part of a user given as `DOMAIN\user`.
+`domain`, the `DOMAIN\` part of a user given as `DOMAIN\user`,
+else the part after its last `@`, in lower case (`user@domain`).
 WebDAV's `url` and Nextcloud's `server` have `url`,
 SMB's `host`, `port` and `domain` have `value` and its `user` has `domain`.
 The kind `webdav` takes `url`, `user` and the secret `password`,

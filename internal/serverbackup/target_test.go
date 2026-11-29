@@ -95,8 +95,9 @@ func TestKindCheck(t *testing.T) {
 // A target's secret is asked for again only where a change sends it
 // elsewhere (D26-A): of WebDAV and Nextcloud another scheme, host or
 // port of the URL or the server, its folder, its user or its case aside;
-// of SMB another host, port or domain, given as domain or as
-// DOMAIN\user, a share, a folder or a user aside; of S3, whose secret
+// of SMB another host, port or domain, given as domain, as DOMAIN\user
+// or as user@domain (its case aside), a share, a folder or a user aside;
+// of S3, whose secret
 // signs and is never sent, and of SFTP, which has none, nothing. The
 // stored fields are read with their defaults.
 func TestSecretMovedBy(t *testing.T) {
@@ -119,6 +120,9 @@ func TestSecretMovedBy(t *testing.T) {
 		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "port": "4450", "share": "backups", "user": "massimo"}, "port"},
 		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "share": "backups", "user": `OTHER\massimo`}, "user"},
 		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo", "domain": "OTHER"}, "domain"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@other.example"}, "user"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@corp.example"}, map[string]string{"host": "nas.example", "share": "backups", "user": "anna@CORP.example"}, ""},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@corp.example"}, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@a@other.example"}, "user"},
 		{KindS3, map[string]string{"endpoint": "https://s3.example", "bucket": "b", "access_key": "AKIA"}, map[string]string{"endpoint": "https://attacker.example", "bucket": "c", "access_key": "AKIB"}, ""},
 		{KindSFTP, map[string]string{"host": "nas.example", "user": "massimo"}, map[string]string{"host": "attacker.example", "user": "massimo"}, ""},
 	} {

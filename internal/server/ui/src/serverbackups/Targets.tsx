@@ -171,12 +171,17 @@ function secretOf(kind?: ServerBackupKind) {
  * server reads it (serverbackup.Field.Where, D26-A): of a URL its scheme,
  * host and port, https and its port where it names none, the host in
  * lower case, and a value that reads as no URL as it is; of a user its
- * DOMAIN\ part, "" where it has none; else the value itself.
+ * DOMAIN\ part, else the part after its last @ in lower case
+ * (user@domain), "" where it has neither; else the value itself. Where
+ * this browser reads a host otherwise than the server (an IDN), the
+ * server's refusal asks for the secret all the same (refusedFor).
  */
 function placeOf(where: string, v: string): string {
   if (where === "domain") {
     const i = v.indexOf("\\");
-    return i < 0 ? "" : v.slice(0, i);
+    if (i >= 0) return v.slice(0, i);
+    const at = v.lastIndexOf("@");
+    return at < 0 ? "" : v.slice(at + 1).toLowerCase();
   }
   if (where !== "url") return v;
   try {
@@ -398,7 +403,10 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   // a change that would send a secret kept elsewhere asks for it again, naming the fields, as the server does (D26-A)
   const cfg = v.config.draft;
   const moved = secretOf(kind) && tg.has_secret && cfg?.changed ? movedBy(kind, cfg.stored, cfg.value) : [];
-  const again = moved.map((fl) => fieldLabel(kind?.name || "", fl.key || "")).join(", ");
+  // where the server refused these very fields without it, though this page read their place as the same (an IDN): asked for all the same
+  const refused = targetUI.of(uuid).refused;
+  const refusedFor = !moved.length && secretOf(kind) && refused && cfg && configNorm(refused) === configNorm(cfg.value) ? fieldsOf(kind).filter((fl) => fl.where) : [];
+  const again = [...moved, ...refusedFor].map((fl) => fieldLabel(kind?.name || "", fl.key || "")).join(", ");
   form.track(changed, [...drafts, { take: () => setSecret("") }]);
   const submit = (ev: Event) => {
     ev.preventDefault();

@@ -88,8 +88,15 @@ export function hostAt(config?: Record<string, string>): string {
   return (config?.host || "") + "\n" + (config?.port || "");
 }
 
-/** Per target, by its uuid: its panel open, how its last test went, and the host's key it stopped at. */
-export const targetUI = liveMap(() => ({ open: false, said: null as Outcome | null, host: null as HostKey | null }));
+/**
+ * Per target, by its uuid: its panel open, how its last test went, the
+ * host's key it stopped at, and the fields whose save the server refused
+ * without the secret (backup_target_secret_again) until a save goes
+ * through: where the page read their place as the same (a host this
+ * browser writes otherwise, an IDN), the form asks for the secret for
+ * them all the same.
+ */
+export const targetUI = liveMap(() => ({ open: false, said: null as Outcome | null, host: null as HostKey | null, refused: null as Record<string, string> | null }));
 
 /** The counts of a target's retention, in the form's order (serverbackup.Policy). */
 export const KEEPS = ["last", "daily", "weekly", "monthly", "yearly"] as const;

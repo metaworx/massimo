@@ -344,11 +344,22 @@ function sayTarget(uuid: string): (res: Outcome | null) => void {
   };
 }
 
-/** saveTarget sends a target's fields (PUT …/{uuid}), the secret only where one is typed; saved, the host's key a test met goes, to be met again by the next test. */
+/**
+ * saveTarget sends a target's fields (PUT …/{uuid}), the secret only
+ * where one is typed; saved, the host's key a test met goes, to be met
+ * again by the next test. Refused for want of the secret
+ * (backup_target_secret_again), the fields sent are kept, so that the
+ * form asks for it while it holds them (targetUI's refused).
+ */
 export function saveTarget(tg: ServerBackupTarget, body: Record<string, unknown>): Promise<boolean> {
   const name = String(body.name || tg.name || "");
-  return act(sayTarget(tg.uuid || ""), reloadJob, () => api("PUT", targetPath(tg), body), () => {
-    targetUI.of(tg.uuid || "").host = null;
+  const ui = targetUI.of(tg.uuid || "");
+  return act(sayTarget(tg.uuid || ""), reloadJob, () => api("PUT", targetPath(tg), body).catch((e: Error & { code?: string }) => {
+    if (e.code === "backup_target_secret_again") ui.refused = (body.config as Record<string, string> | undefined) || null;
+    throw e;
+  }), () => {
+    ui.refused = null;
+    ui.host = null;
     return { text: t("serverbackup.target.saved", { name }), ok: true };
   }, "serverbackup.target.failed");
 }

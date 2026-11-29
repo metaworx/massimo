@@ -58,8 +58,10 @@ func init() {
 	Register(Kind{
 		Name: KindSMB,
 		// the password signs in at the host and port, for the domain, given
-		// as domain or as DOMAIN\user: another of them asks for it again,
-		// a new share, folder or user keeps it (D26-A)
+		// as domain, as DOMAIN\user or as user@domain, whose suffix a
+		// domain-joined host resolves and passes the sign-in on to: another
+		// of them asks for it again, a new share, folder or user keeps it
+		// (D26-A)
 		Fields: []Field{
 			{Key: "host", Type: FieldText, Required: true, Where: WhereValue},
 			{Key: "port", Type: FieldNumber, Default: strconv.Itoa(DefaultSMBPort), Where: WhereValue},

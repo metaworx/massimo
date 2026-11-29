@@ -59,8 +59,10 @@ func TestNextcloudKind(t *testing.T) {
 
 // The URL is the server's address with its path, then
 // remote.php/dav/files/, the user and the folder, each part escaped; an
-// address that is no server's alone, a user a path or basic
-// authentication cannot carry, and a folder that is none are refused.
+// address that is no server's alone or whose path has a ".", a ".." or
+// an empty part, a user that is "." or "..", or that a path or basic
+// authentication cannot carry, and a folder that is none are refused:
+// none of them reaches the user's folder.
 func TestNextcloudURL(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ server, user, folder, want string }{
@@ -89,6 +91,15 @@ func TestNextcloudURL(t *testing.T) {
 		{"https://cloud.example.com/#x", "anna", "Massimo"},
 		{"https://cloud.example.com/remote.php", "anna", "Massimo"},
 		{"https://cloud example.com", "anna", "Massimo"},
+		{"https://example.com/a/../nextcloud", "anna", "Massimo"},
+		{"https://example.com/./nextcloud", "anna", "Massimo"},
+		{"https://example.com/nextcloud/..", "anna", "Massimo"},
+		{"https://example.com/%2e%2e/nextcloud", "anna", "Massimo"},
+		{"https://example.com//nextcloud", "anna", "Massimo"},
+		{"https://example.com/nextcloud//", "anna", "Massimo"},
+		{"https://example.com//", "anna", "Massimo"},
+		{"cloud.example.com", ".", "Massimo"},
+		{"cloud.example.com", "..", "Massimo"},
 		{"cloud.example.com", "", "Massimo"},
 		{"cloud.example.com", "an/na", "Massimo"},
 		{"cloud.example.com", `an\na`, "Massimo"},

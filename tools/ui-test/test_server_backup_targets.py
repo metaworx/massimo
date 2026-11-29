@@ -266,6 +266,56 @@ def test_secret_asked_again_and_http_warned(page, case):
     show_view(page, "tiles")
 
 
+def test_secret_asked_where_the_server_reads_another_place(page, case, watch):
+    """Where this browser reads a host as the stored one but the server
+    does not (127.1 is 127.0.0.1 to the browser, another host to the
+    server, as an IDN and its punycode are), Save is refused for want of
+    the password (backup_target_secret_again) and the form asks for it
+    all the same, naming the URL, until a save with it goes through. An
+    SMB user given as user@domain names another domain: the password is
+    asked for, naming the user."""
+    clean()
+    name = f"Odd {case.width} {case.lang}"
+    target = api_call("POST", TARGETS, {"name": name, "kind": "webdav", "config": {"url": "https://127.0.0.1:1/dav", "user": "backup"},
+                                        "secret": "first", "retention": KEEP})["target"]
+    share = api_call("POST", TARGETS, {"name": "Share " + name, "kind": "smb", "config": {"host": "127.0.0.1", "port": "1", "share": "backups",
+                                       "user": "massimo"}, "secret": "first", "retention": KEEP})["target"]
+    uuid = target["uuid"]
+    watch.expected.append(("/api/v1/server-backup-targets/" + uuid, 400))
+    try:
+        show_view(page, "maint")
+        panel = page.locator(f".sb-target[data-uuid='{uuid}']")
+        panel.wait_for(timeout=10000)
+        panel.locator(":scope > summary").click()
+        secret = panel.locator(f"#sb-target-{uuid}-secret")
+        again = panel.locator(f"#sb-target-{uuid}-secret-again")
+        panel.locator(f"#sb-target-{uuid}-field-url").fill("https://127.1:1/dav")
+        answered(page)
+        assert again.count() == 0, "the same host to this browser: not asked for"
+        panel.locator("button[type=submit]").click()
+        again.wait_for(timeout=10000)
+        assert again.inner_text().strip() == text(page, "serverbackup.target.secretAgain", fields=text(page, "serverbackup.field.webdav.url")), \
+            "refused by the server: asked for, naming the URL"
+        assert secret.evaluate("(i) => i.required"), "required"
+        assert target_now(uuid)["config"]["url"] == "https://127.0.0.1:1/dav", "nothing saved"
+        secret.fill("second")
+        panel.locator("button[type=submit]").click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved with it"
+        assert target_now(uuid)["config"]["url"] == "https://127.1:1/dav"
+        assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-secret-again')", 5), "asked for no more"
+
+        smb = page.locator(f".sb-target[data-uuid='{share['uuid']}']")
+        smb.locator(":scope > summary").click()
+        smb.locator(f"#sb-target-{share['uuid']}-field-user").fill("massimo@other.example")
+        note = smb.locator(f"#sb-target-{share['uuid']}-secret-again")
+        note.wait_for(timeout=5000)
+        assert note.inner_text().strip() == text(page, "serverbackup.target.secretAgain", fields=text(page, "serverbackup.field.smb.user")), \
+            "user@domain names another domain"
+    finally:
+        clean()
+    show_view(page, "tiles")
+
+
 def test_nextcloud_form_tests_what_is_saved(page, case, watch):
     """A Nextcloud target added through the form (v1.1, Block 12): the
     kind's note, its fields with their hints, the folder's default; a

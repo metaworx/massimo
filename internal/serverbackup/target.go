@@ -111,7 +111,7 @@ type Field struct {
 
 // The ways a field tells where its kind's secret goes (Field.Where): a
 // URL by its scheme, host and port, its path aside; the value itself; the
-// domain that a user given as DOMAIN\user names.
+// domain that a user given as DOMAIN\user or as user@domain names.
 const (
 	WhereURL    = "url"
 	WhereValue  = "value"
@@ -315,7 +315,9 @@ func (k Kind) SecretMovedBy(before, cfg map[string]string) []string {
 // whereOf is the place a field's value tells by its Where: of a URL its
 // scheme, host and port, https and its port where it names none, the
 // host in lower case, and a value that reads as no URL as it is; of a
-// user the DOMAIN\ part, "" where it has none; else the value itself.
+// user the DOMAIN\ part, else the part after the last @ in lower case (a
+// user@domain, whose suffix a domain-joined host resolves and passes the
+// sign-in on to), "" where it has neither; else the value itself.
 func whereOf(where, v string) string {
 	switch where {
 	case WhereURL:
@@ -335,6 +337,9 @@ func whereOf(where, v string) string {
 	case WhereDomain:
 		if domain, _, ok := strings.Cut(v, `\`); ok {
 			return domain
+		}
+		if i := strings.LastIndexByte(v, '@'); i >= 0 {
+			return strings.ToLower(v[i+1:])
 		}
 		return ""
 	}

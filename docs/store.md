@@ -2464,7 +2464,8 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
   of WebDAV and Nextcloud the scheme, host and port
   of the `url` or the `server`;
   of SMB the `host`, the `port` and the domain,
-  given as `domain` or as `DOMAIN\user`.
+  given as `domain`, as `DOMAIN\user` or as `user@domain`,
+  whose suffix a domain-joined host resolves and passes the sign-in on to.
   A new folder, user, share, name, retention or schedule keeps the secret;
   S3's secret key signs each request and is never sent (`Kind.SecretStays`),
   and SFTP's key is the server's own, so neither is ever asked for again.
@@ -2591,8 +2592,8 @@ ownCloud serves its files at the same path, and is reached the same way:
 
 | Field | What it holds |
 |-------|---------------|
-| `server` | the address Nextcloud opens at, such as `https://cloud.example.com`, with the path it is served under where it has one (`https://example.com/nextcloud`): `https://` where it names no scheme, `http://` only where it says so, warned of as WebDAV's `url` is; without a user, a query, a fragment or `remote.php` in it |
-| `user` | the user, as in the WebDAV address of the user's Files settings, without `/`, `\` or `:` |
+| `server` | the address Nextcloud opens at, such as `https://cloud.example.com`, with the path it is served under where it has one (`https://example.com/nextcloud`): `https://` where it names no scheme, `http://` only where it says so, warned of as WebDAV's `url` is; without a user, a query, a fragment or `remote.php` in it, its path without a `.`, a `..` or an empty part (`//`) |
+| `user` | the user, as in the WebDAV address of the user's Files settings, not `.` or `..`, without `/`, `\` or `:` |
 | `folder` | a folder in the user's files, `Massimo` by default, its parts separated by `/`, without `.` or `..`; made where it is missing |
 | `password` | the secret, sealed: an app password, made in Nextcloud under Settings → Security |
 

@@ -64,8 +64,10 @@ func NewNextcloud(server, user, folder string, password []byte) (*WebDAV, error)
 // then remote.php/dav/files/, the user and the folder's parts, each
 // escaped as one part of the path. An address with a user, a query, a
 // fragment or remote.php in it is refused, the server's address alone
-// asked for; so is a user with a slash, a backslash or a colon, and a
-// folder that is none, or has a "." or ".." part.
+// asked for, and so is one whose path has a ".", a ".." or an empty part
+// (//); so is a user that is "." or "..", or has a slash, a backslash or
+// a colon, and a folder that is none, or has a "." or ".." part: each
+// would reach another folder than the user's.
 func NextcloudURL(server, user, folder string) (string, error) {
 	s := strings.TrimSpace(server)
 	if !strings.Contains(s, "://") {
@@ -85,8 +87,10 @@ func NextcloudURL(server, user, folder string) (string, error) {
 		return "", errors.New("serverbackup: nextcloud: the server's address has a query or a fragment")
 	case strings.Contains(u.Path+"/", "/remote.php/"):
 		return "", fmt.Errorf("serverbackup: nextcloud: the server's address alone, such as %s: the folder's path is made of the user and the folder", nextcloudExample)
-	case user == "" || strings.ContainsAny(user, `/\:`):
-		return "", errors.New(`serverbackup: nextcloud: a user, without /, \ or :`)
+	case badPath(u.Path):
+		return "", fmt.Errorf("serverbackup: nextcloud: the server's address %q: a path without . or .. or // in it, such as https://example.com/nextcloud", server)
+	case user == "" || user == "." || user == ".." || strings.ContainsAny(user, `/\:`):
+		return "", errors.New(`serverbackup: nextcloud: a user, not . or .., without /, \ or :`)
 	}
 	var parts []string
 	for _, p := range strings.Split(folder, "/") {
@@ -103,4 +107,19 @@ func NextcloudURL(server, user, folder string) (string, error) {
 	}
 	return u.Scheme + "://" + u.Host + strings.TrimSuffix(u.EscapedPath(), "/") + "/remote.php/dav/files/" +
 		url.PathEscape(user) + "/" + strings.Join(parts, "/") + "/", nil
+}
+
+// badPath reports whether a server's path, as read from its address, has
+// a ".", a ".." or an empty part, its one leading and one trailing slash
+// aside: "/nextcloud/" is a path, "/a/../b", "/./a" and "//a" are not.
+func badPath(p string) bool {
+	if p == "" || p == "/" {
+		return false
+	}
+	for _, part := range strings.Split(strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/"), "/") {
+		if part == "" || part == "." || part == ".." {
+			return true
+		}
+	}
+	return false
 }

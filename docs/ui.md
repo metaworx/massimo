@@ -3135,10 +3135,14 @@ The server's sign, when it says an update is out, opens it at Software update.
     and required again where one is kept and a change would send it elsewhere
     (AP ServerBackup v1.1, D26-A: a field's `where`,
     a WebDAV URL's or a Nextcloud server's scheme, host or port,
-    an SMB host, port or domain),
+    an SMB host, port or domain, a `user@domain`'s among them),
     with a note under it in place of whether one is kept, amber with its mark,
     naming the fields and saying why:
     the server takes such a change only with it;
+    where the server refuses a save for want of it (`backup_target_secret_again`)
+    though the page read the place as the same (a host the browser writes otherwise,
+    an IDN or `127.1`), the note names the fields of a `where`,
+    until a save goes through;
     a new folder, user or schedule asks for nothing;
     a switch and a choice show the field's default where nothing is set;
     a text has its hint `serverbackup.hint.<kind>.<key>` under it,
