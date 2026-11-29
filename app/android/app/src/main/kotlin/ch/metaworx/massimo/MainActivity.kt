@@ -56,6 +56,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -76,6 +77,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : AppCompatActivity() {
     private val main = Handler(Looper.getMainLooper())
     private val io: ExecutorService = Executors.newCachedThreadPool()
+
+    // The activity's calls into the system that its pause must not wait
+    // for (D121-A): the network callback's and discovery's, one after the
+    // other in the order they were asked for, a stop after its start.
+    private val calls = Discovery.worker("massimo-calls")
     private lateinit var web: WebView
     private lateinit var swipe: SwipeRefreshLayout
     private lateinit var bridge: Bridge
@@ -91,7 +97,7 @@ class MainActivity : AppCompatActivity() {
     private var channelFor: String? = null
     private var listening = false
     private var warned = false
-    private var networkSince = 0L
+    @Volatile private var networkSince = 0L
     private var files: ValueCallback<Array<Uri>>? = null
 
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -135,7 +141,7 @@ class MainActivity : AppCompatActivity() {
         }
         val texts = Texts { id, args -> getString(id, *args) }
         val agent = agent()
-        discovery = Discovery(this, main)
+        discovery = Discovery(this, main, calls)
         biometric = Biometric(this, getString(android.R.string.cancel))
         // The servers, the sessions held and what was checked of them are
         // the process's (MassimoApp), so that an activity made anew keeps them.
@@ -246,18 +252,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // The network callback is registered and unregistered on [calls], as
+    // discovery's calls are: binder calls into the system, which a busy
+    // phone answers late, and which the main thread does not wait for.
     override fun onStart() {
         super.onStart()
         if (!::bridge.isInitialized) return
-        networkSince = SystemClock.elapsedRealtime()
-        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
+        later {
+            networkSince = SystemClock.elapsedRealtime()
+            runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
+        }
         if (covered) unlock()
     }
 
     override fun onStop() {
         super.onStop()
         if (!::bridge.isInitialized) return
-        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
+        later { runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) } }
         discovery.stop()
         // Hidden: a page asked at each return is covered, but for the app's
         // own prompt and file chooser, which hide nothing.
@@ -283,8 +294,21 @@ class MainActivity : AppCompatActivity() {
         if (::biometric.isInitialized) biometric.close()
         if (::bridge.isInitialized) bridge.close()
         if (::web.isInitialized) web.destroy()
+        // What was asked of [calls] before still runs, the stops among it,
+        // and the thread ends after it.
+        if (::discovery.isInitialized) discovery.stop()
+        calls.shutdown()
         io.shutdownNow()
         super.onDestroy()
+    }
+
+    // later hands [task] to [calls]; after onDestroy nothing more is taken.
+    private fun later(task: () -> Unit) {
+        try {
+            calls.execute { task() }
+        } catch (e: RejectedExecutionException) {
+            // the activity has ended
+        }
     }
 
     // setUp gives the WebView what the pages need and nothing more: no

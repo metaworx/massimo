@@ -244,6 +244,11 @@ the guard's PIN then only clears the screen.
 In the runs, SystemUI's ANRs came within 75 s of its start alone,
 mostly before the setup's end.
 An app in front that stops answering is killed so too.
+The app was, four times in AP SteadyTests' runs of 2026-11-28,
+at the connect page's close:
+discovery's calls into the system held its main thread 5 to 6 s,
+and the activity's pause timed out;
+they are made off the main thread since (AP MobileApp, D121-A).
 The app goes with its instrumentation ("Test instrumentation process crashed"),
 which the run names after a failure (below, "The results"),
 and Settings so ends the enrollment;
@@ -322,6 +327,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aKeyLeftWithItsCodeIsTakenAtTheProbeAndNoToastShows` | a key left with its code is taken at the probe, and no toast shows | 21 |
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
 | `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 7, a server's call refused | 3, 19 |
+| `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),
@@ -374,7 +380,8 @@ Still written by hand:
 What the owner's phone check keeps:
 a real fingerprint sensor, the phone maker's autofill and password manager,
 and the look.
-Nor does it cover discovery (an emulator hears no `serve` on the host's LAN),
+Nor does it cover what discovery finds (an emulator hears no `serve` on the host's LAN,
+though a case starts and stops a search),
 push, a server over plain HTTP outside the home network, or Android 8 to 10,
 whose prompt takes no PIN.
 

@@ -241,10 +241,13 @@ abstract class EmulatorTest {
         private const val GONE_MS = 10_000L
         private const val PAGE_TEXT = 4000
 
-        // the connect page has started and drawn the list it read (connect.js
-        // init, renderServers): a row per server, or the Add card where there
-        // is none, which the markup hides until then
-        private const val LIST_READY =
+        /**
+         * LIST_READY is true once the connect page has started and drawn
+         * the list it read (connect.js init, renderServers): a row per
+         * server, or the Add card where there is none, which the markup
+         * hides until then.
+         */
+        const val LIST_READY =
             "document.readyState === 'complete' && typeof conn === 'object' && !!conn.bridge && " +
                 "((conn.servers.length === 0 && !document.getElementById('add').classList.contains('hidden')) || " +
                 "(conn.servers.length > 0 && document.querySelectorAll('#server-list .server-row').length === conn.servers.length))"
