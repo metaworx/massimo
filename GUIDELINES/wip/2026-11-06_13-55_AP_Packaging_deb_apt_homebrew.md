@@ -1,25 +1,28 @@
-# AP Packaging v1.1: deb, apt, Homebrew, site
+# AP Packaging v1.2: deb, apt, Homebrew, site
 
 ## TL;DR
 
 Massimo has packages beside its raw binaries, with one rule:
 one owner of the binary per box, recorded by a marker the package ships,
 so that `massimo update` defers to apt or brew where they own `/usr/bin/massimo`.
-Blocks 1 to 3 are merged; Blocks 4 to 10 wait for their conditions;
-Block 11, new in v1.1, gives the project a site of its own.
+Blocks 1 to 3 and Block 11 are built; Blocks 4 to 10 wait for their
+conditions or went to another plan.
 
 - `.deb` by nfpm (amd64, arm64, armhf), the marker, `massimo update` and the
-  web UI deferring to apt; the Homebrew tap with `brew services` → done
-- apt repository → `metaworx.github.io/massimo/apt/` → `massimo.metaworx.ch/apt/`:
-  the CNAME, the domain in the Pages settings and HTTPS are set (2026-11-09),
-  one base URL changes in `publish.sh`; the tree is under `/apt/` already;
-  three Pis follow the old address, which GitHub redirects to `http://` first,
-  so apt refuses it: their sources line changes by hand, once
-- the site's one index page → `packaging/site/`:
-  the home with the install routes, the privacy policy both app stores ask for,
-  in English and German
-- Windows signing, rpm, MSI, the container, LoxBerry, `.pkg` → each a
-  revision when its condition holds (D8); the button's helper → AP AptUpdate
+  web UI deferring to apt; the Homebrew tap with `brew services` → built,
+  merged 2026-11-06 (Blocks 1 to 3); the apt upgrade 0.10.0 → 0.11.0 checked
+  on a Pi (2026-11-08); the tap is published, `Formula/massimo-alpha.rb`
+- apt repository → `massimo.metaworx.ch/apt/` (CNAME, Pages domain and HTTPS set
+  2026-11-09); the old address works for apt again, the hand edit of the
+  sources line stays recommended
+- the site's index page and the privacy policy (English,
+  German) → `packaging/site/`, built (Block 11);
+  contact `massimo@metaworx.ch` (D12)
+- Windows signing → D5 stands, unsigned; SignPath waits for reputation (D23-A)
+- rpm, MSI, the container, LoxBerry, `.pkg` → each a revision when its
+  condition holds (D8); the button's helper → AP AptUpdate
+- left for the owner: the ruleset's two Debian checks, the served site and
+  `apt update` on a Pi after the next release, `brew install` on a Mac
 
 Rests on
 [2026-11-06_13-05_ANALYSIS_Packaging_packages_signing_channels.md](2026-11-06_13-05_ANALYSIS_Packaging_packages_signing_channels.md)
@@ -32,14 +35,15 @@ the owner's decisions D1 to D11 are in the Discussion.
 1. Deb: nfpm, the maintainer scripts, the derived unit,
    the marker and its readers, `make packages`,
    the packages in the release and the manifest, the container test,
-   the documents (done)
+   the documents (built, merged 2026-11-06)
 2. Apt: the publishing script, the keyring package,
    the Pages deploy behind the secret, the CI test with a throwaway key,
-   the documents and the owner's steps (done)
+   the documents and the owner's steps (built, merged 2026-11-06)
 3. Homebrew: the formula template with its service block and test,
    the render script, the publish workflow, the macOS CI test,
-   the documents (done)
-4. Windows signing: SignPath first, Certum as fallback (waits, D5)
+   the documents (built, merged 2026-11-06)
+4. Windows signing: SignPath first, Certum as fallback (waits, D5;
+   SignPath waits for reputation, D23-A)
 5. Rpm: the package for dnf boxes (waits for a request)
 6. MSI and winget: the WiX installer and the manifest (waits for a beta or stable channel)
 7. Helper: the web UI's update button running apt or brew (carried over to AP AptUpdate)
@@ -48,7 +52,7 @@ the owner's decisions D1 to D11 are in the Discussion.
 10. Pkg: the notarized `.pkg` with a cask (waits for Mac users off Homebrew)
 11. Site: `massimo.metaworx.ch` on the project's GitHub Pages, the apt
     repository under `/apt/`, the home and privacy pages, the documents;
-    the owner's DNS and Pages steps
+    the owner's DNS and Pages steps (built, with D12 to D14)
 
 ## Discussion
 
@@ -88,7 +92,9 @@ The owner answered on 2026-11-06 with `PLAN++` and "no special windows signing A
 
 **Names chosen here**, routine and not decisions of the owner's:
 the package `massimo`, the keyring package `massimo-archive-keyring`,
-the marker `/usr/share/massimo/packaged` (`share/massimo/packaged` under brew's prefix),
+the marker `/usr/share/massimo/packaged` (`share/massimo/packaged` under brew's
+prefix; three lines as built: the manager, the upgrade command,
+the remove command),
 the tap `metaworx/homebrew-massimo` with the formula `massimo-alpha` for the
 channel `alpha` and `massimo` for a stable channel, the workflow `publish.yml`,
 the site path `https://metaworx.github.io/massimo/apt/`,
@@ -175,6 +181,84 @@ roadmap and this Discussion use.
 `packaging/site/` with `index.html` and `privacy.html`;
 the branch `claude/packaging-site`.
 
+**Decisions at Block 11's gates of 2026-11-09**
+(NOTE Packaging v1.1: block 11 site):
+
+- **D12, the contact:**
+  `Martin Rüegg <massimo@metaworx.ch>`, the owner's choice of address,
+  on the privacy page, as the package's maintainer in `packaging/nfpm.yaml`
+  (the keyring package takes it from there),
+  and as `Upstream-Contact` in `packaging/deb/copyright`;
+  the two packaging files are outside the block's list.
+  Released packages keep the address they were built with.
+- **D13-C, one text for the page and the README:**
+  the owner asked the guidelines session "CLI scripts libraries"
+  (mwx-guidelines) to teach `sync-docs.sh` to fill a `GENERATED PARTIAL` block
+  in an HTML document; the request went out on 2026-11-09.
+  Until a guidelines release with it reaches Massimo's submodule pin,
+  `packaging/site/index.html` is written by hand;
+  its links are absolute, as a fragment shared with `README.md` needs them.
+  Moving the shared parts into a fragment is a later change.
+- **D14-A, Homebrew on the page:**
+  the owner made the tap `metaworx/homebrew-massimo` and its deploy key on 2026-11-09;
+  the tap holds `Formula/massimo-alpha.rb`.
+
+**Decision of 2026-11-09 on Block 4**
+(NOTE Packaging v1.1: signpath waits for reputation),
+taken after reading SignPath Foundation's application form; the plan's D5,
+no Windows code signing for now, stands:
+
+- **D23-A, the owner's:**
+  Windows stays unsigned (D5),
+  and the application to SignPath waits until the Reputation field has something
+  to name: the site live, with its download and privacy pages;
+  a thread or two where MAX! users are (the FHEM, LoxBerry,
+  ioBroker and openHAB communities); some stars and links from outside.
+  The analysis's fallback holds from the application on:
+  declined, or no answer two months after it, then Certum in the cloud.
+  The name given in the form should be one a search finds, such as "Massimo,
+  a server for eQ-3 MAX!
+  Cubes".
+- **D23-B, left:**
+  Certum's Open Source Code Signing in the Cloud: no reputation test,
+  identity only; 49 EUR a year; the owner's name on every dialog;
+  the reputation restarting with each yearly certificate;
+  "Product is out of stock" again on 2026-11-09.
+- **D23-C, left:**
+  Azure Artifact Signing: 9.99 USD a month;
+  Microsoft's newer quickstart lists Switzerland for organisations
+  and individuals only in the US and Canada,
+  so it needs metaworx to qualify as an organisation,
+  with three years of verifiable history in the analysis's reading.
+- **What the form asks** (read at https://signpath.org/apply on 2026-11-09;
+  the analysis, section 4.1, had the terms, not the form): Project Name,
+  required ("A Google search for this name should clearly identify your
+  project": "Massimo" alone finds a clothing brand and a vehicle maker,
+  a search with "MAX!
+  Cube" and "metaworx" found nothing that day); Reputation,
+  required (links or information showing the project is widely used or trusted:
+  media coverage, blog posts, download statistics, GitHub insights,
+  community discussions); Download URL, optional,
+  but the page "must mention that the project uses the SignPath Foundation for
+  code signing"; also required: the repository and homepage addresses,
+  a tagline, a category, a description, the build system,
+  and the applicant's name and e-mail address for a SignPath account;
+  the form sits behind a reCAPTCHA.
+- **Where Massimo stood** on 2026-11-09:
+  the repository created on 2026-11-03, without stars, forks or watchers;
+  14 releases with 2,555 asset downloads, many of them the owner's own boxes;
+  no third-party mention found; the site live only with the next release.
+  The owner judged that an application would be refused,
+  and the read of the form agreed.
+- **Unsigned meanwhile** costs what `README.md` already says under Windows:
+  SmartScreen's "Windows protected your PC" on a double-click in Explorer,
+  passed with "Run anyway", and nothing from a console;
+  `massimo update` never meets SmartScreen (`docs/update-windows.md`,
+  "Defender and SmartScreen").
+- Sources, read 2026-11-09: https://signpath.org/apply;
+  https://learn.microsoft.com/azure/artifact-signing/quickstart;
+  https://shop.certum.eu/open-source-code-signing-on-simplysign.html.
+
 ## Analysis
 
 What changes, by file:
@@ -184,7 +268,7 @@ What changes, by file:
 | `packaging/nfpm.yaml` | 1 | new: the package from `dist/`, expanded from `VERSION`, `NFPM_ARCH`, `BINARY`; depends on adduser and init-system-helpers, recommends logrotate; xz |
 | `packaging/deb/preinst`, `postinst`, `prerm`, `postrm` | 1 | new: the hand-install guard; the user, `/etc/massimo`, the settings from the template, enable and start through deb-systemd-helper; stop on remove; purge |
 | `packaging/deb/unit.sh` | 1 | new: derives `dist/deb/massimo.service` from the embedded unit (`/usr/bin/massimo`, no `-update-request`), asserting both substitutions |
-| `packaging/deb/packaged`, `copyright` | 1 | new: the marker (`apt`, the upgrade command); the DEP-5 copyright |
+| `packaging/deb/packaged`, `copyright` | 1 | new: the marker (`apt`, the upgrade command, the remove command); the DEP-5 copyright |
 | `packaging/deb/test.sh` | 1 | new: the container test: install, the user and modes, the marker, `install` and `update` refusing, the kept settings, the guard, purge |
 | `packaging/env.template`, `embed.go` | 1 | the settings template moves out of `install.go` and is embedded, so the deb ships the same bytes |
 | `internal/install/install.go`, `packaged.go`, tests | 1 | `Packaged(root)` reads the marker at its absolute path and beside the binary; `Install` configures only on a packaged box, `Remove` refuses |
@@ -224,7 +308,8 @@ the two-job release with the key in `sign` only,
 - `Packaged` is read by `install`,
   `update` and `serve` from `/usr/share/massimo/packaged` and from
   `<dir of the binary>/../share/massimo/packaged` (brew's Cellar);
-  its two lines give the manager and the command, and the text "managed by apt:
+  its three lines give the manager, the upgrade command and the remove command
+  (which `massimo install -remove` prints), and the text "managed by apt:
   sudo apt …" is what `updateBlocked` returns first,
   what `massimo update` prints, and what `install` says before configuring only.
 - The derived unit is the embedded one with two substitutions,
@@ -232,7 +317,8 @@ the two-job release with the key in `sign` only,
   so a change to `massimo.service` reaches the deb on the next build.
 - The apt site is derived from the releases:
   the publish script lists them with `gh`, takes the newest ten per channel,
-  downloads their debs into `pool/<channel>/`,
+  downloads their debs into `pool/<channel>/` (the site has no state,
+  so a release deleted on GitHub leaves the pool at the next release),
   writes `dists/<channel>/` with apt-ftparchive and signs `InRelease`;
   the test feeds it a directory of debs and a throwaway key instead.
 - The formula builds from the tag's source tarball with `std_go_args`,
@@ -358,7 +444,8 @@ each with its CHANGELOG bullet.
    `deb-systemd-helper purge`, `deluser --system massimo`.
    All four POSIX sh, shellcheck clean.
 4. `packaging/deb/packaged` (`apt`,
-   `sudo apt update && sudo apt install massimo`) and `copyright` (DEP-5,
+   `sudo apt update && sudo apt install massimo`,
+   and the remove command on a third line) and `copyright` (DEP-5,
    AGPL-3.0-or-later).
 5. `packaging/nfpm.yaml`:
    name, `arch: ${NFPM_ARCH}` (`amd64`, `arm64`, `arm6`),
@@ -436,8 +523,61 @@ each with its CHANGELOG bullet.
 the test gate; `make packages` with a tag-shaped `VERSION` gives three debs
 whose `dpkg-deb -I` shows the version `0.7.0~alpha.1`,
 the depends and the scripts, and `dpkg-deb -c` the six paths;
-`lintian` reports nothing worse than a warning; `make deb-test` passes here;
+`lintian` reports no more than the two errors that are by design (see How it
+went); `make deb-test` passes here;
 `shellcheck -s sh` is clean on the four scripts.
+
+**How it went**
+(NOTE Packaging v1.0: blocks 1 to 3, Block 1; NOTE Packaging v1.1:
+apt upgrade check):
+
+1. The marker has three lines, not two: the manager, the upgrade command,
+   and the remove command, which `massimo install -remove` prints;
+   the plan read the remove hint from Go.
+2. `lintian` reports two errors, not "nothing worse than a warning":
+   `statically-linked-binary` (every Go binary) and `no-changelog`
+   (the Debian changelog format; the changelog is `CHANGELOG.md` on GitHub).
+   Both are by design and documented in packaging/README.md.
+3. The updater's test (`TestUpdateRefusesPackaged`) swaps a package-level hook
+   for `install.Packaged` rather than going through `-binary`:
+   the marker is read beside the running binary,
+   which a test cannot place next to `go test`'s binary without touching the build tree.
+4. `packaging/deb/test.sh` checks the `ExecStart=` line alone for `-update-request`,
+   since the derived unit keeps the embedded one's comment naming the flag;
+   the header the derivation adds says why there is no helper.
+5. The container cannot start the service (no systemd);
+   the enable is proved through deb-systemd-helper's symlinks,
+   the start on a real box is the owner's check (done below).
+6. Two checks fed through a pipe to `grep -q` misread a success under `pipefail`;
+   both tests feed such checks from here-strings, as the shell rules ask.
+7. The owner's check, 2026-11-08 (roadmap check 1.10),
+   on a Raspberry Pi 5 without a Cube,
+   with Massimo 0.10.0~alpha.1 from the suite `alpha` and the marker (`apt`,
+   the upgrade command, the remove command); nothing was sent over the radio:
+   - Signed in, the owner saw Update offer 0.11.0-alpha.1 as newer,
+     "managed by apt" with `sudo apt update && sudo apt install massimo`,
+     and the button install nothing.
+   - `GET /api/v1/update` answers 401 without a token on a box with users
+     and no `MASSIMO_API_TOKEN`: only a signed-in user sees it, as intended.
+   - `sudo apt-get update && sudo apt-get install --only-upgrade massimo`
+     brought 0.11.0~alpha.1 and left the box's other upgrades alone.
+     The service restarted with a new PID and no loop,
+     stayed enabled and kept its `listen.conf`;
+     `/healthz` reported the new version,
+     the store migrated from schema 5 to 7 and made its OPAQUE key,
+     and the only warning was "no cube configured yet".
+     The marker was unchanged.
+8. The owner's question of an apt source for the regular `apt update`
+   and `apt upgrade`: the `.sources` file of `packaging/README.md`,
+   "The apt repository", after the keyring package, is that;
+   `unattended-upgrades` takes the repository only with `"origin=Massimo";` in
+   its `Origins-Pattern`, which the same section says.
+   Nothing to change.
+9. The DNS-01 hooks need `curl` and `jq` (found by the TLS checks):
+   the package ships both hooks and names neither,
+   and a hook run on a box without `jq` fails.
+   AP HookDeps takes it: the hooks check for both,
+   and the package suggests them.
 
 ### Block 2: Apt
 
@@ -449,14 +589,14 @@ the depends and the scripts, and `dpkg-deb -c` the six paths;
    keeps the newest `n` per channel (`sort -V` within a channel),
    downloads `*.deb` into `pool/<channel>/`,
    adds the keyring deb (built with nfpm from the exported public key,
-   `Architecture: all`, version `1.0.<key date>`),
+   `Architecture: all`, version `1.0.<UTC time of the publish to the second>`),
    writes `dists/<channel>/main/binary-<arch>/Packages` and `.gz` through
    `apt-ftparchive packages` split by architecture,
    `Release` with Origin and Label `Massimo`, Suite and Codename the channel,
    the architectures and `main`,
    `InRelease` by `gpg --clearsign` and `Release.gpg` by `--detach-sign`,
-   `massimo.asc` at the root,
-   a `massimo.sources` sample and a one-page `index.html`.
+   `massimo.asc` at the root (exported from the key in CI at each release,
+   not committed), a `massimo.sources` sample and a one-page `index.html`.
 2. `packaging/apt/keyring.nfpm.yaml`:
    `massimo-archive-keyring`,
    `/usr/share/keyrings/massimo-archive-keyring.gpg` from `${KEYRING}`.
@@ -471,7 +611,8 @@ the depends and the scripts, and `dpkg-deb -c` the six paths;
    the keyring in `/usr/share/keyrings`.
 4. `.github/workflows/ci.yml`:
    the apt test after the deb test in the same job (amd64 only).
-   `.github/workflows/release.yml`: in `sign`,
+   `.github/workflows/release.yml`: two jobs, `apt-build` in the `signing`
+   environment and `apt-deploy` in `github-pages`,
    after the release is published and only when `MASSIMO_APT_KEY` is set:
    import the key with its passphrase, `publish.sh --out site`,
    `actions/upload-pages-artifact`, `actions/deploy-pages`;
@@ -491,6 +632,31 @@ the depends and the scripts, and `dpkg-deb -c` the six paths;
 `packaging/apt/test.sh` passes here and in CI; `shellcheck` clean;
 a release without the secret skips the steps (the `if` on the mapped environment
 variable); the site's `InRelease` verifies with `gpgv` against `massimo.asc`.
+
+**How it went**
+(NOTE Packaging v1.0: blocks 1 to 3, Block 2; NOTE Packaging v1.1:
+apt upgrade check):
+
+1. The repository's public key is not committed to the repository:
+   the site serves it as `massimo.asc`,
+   exported from the key in CI at each release,
+   so that nothing can drift between the two; the plan had a committed copy.
+2. The keyring package's version was first the key's expiry date,
+   so that an extended key is a newer package;
+   it is now the time of the publish, `1.0.<UTC time to the second>`,
+   since `fix(apt): version the keyring package by the time of the publish` (the
+   box of the owner's check had `1.0.20261107084637`,
+   from the publish of 0.10.0-alpha.1).
+3. The container test keeps Debian's own sources:
+   the slim images lack `adduser`, which the package depends on;
+   `apt-cache policy` proves the package itself came from the suite.
+4. The apt steps are two jobs, `apt-build` in the `signing` environment and
+   `apt-deploy` in `github-pages`, rather than steps of the sign job:
+   an environment secret and a Pages deployment cannot share one job,
+   and the sign job stays what it was.
+   `apt-build` installs `apt-utils` when the runner lacks it.
+5. The pool keeps the newest ten releases per channel and the site has no state,
+   so a release deleted on GitHub leaves the pool at the next release.
 
 ### Block 3: Homebrew
 
@@ -517,8 +683,8 @@ variable); the site's `InRelease` verifies with `gpgv` against `massimo.asc`.
    clone `metaworx/homebrew-massimo` over SSH with the deploy key,
    `Formula/<name>.rb`, commit and push.
 4. `.github/workflows/ci.yml`, the macOS job:
-   a tarball of the checkout with `git archive`,
-   the formula rendered with a `file://` URL,
+   a tarball of the checkout with `git archive`, served over a local port,
+   the formula rendered with that URL,
    `brew install --build-from-source`, `brew test`, the marker's text,
    `massimo update` and `massimo install -dry-run` refusing with "brew",
    `brew uninstall`.
@@ -535,10 +701,36 @@ variable); the site's `InRelease` verifies with `gpgv` against `massimo.asc`.
 (where brew is available); the macOS CI job installs, tests and uninstalls it;
 `shellcheck` clean.
 
+**How it went**
+(NOTE Packaging v1.0: blocks 1 to 3, Block 3; NOTE Packaging v1.1:
+apt upgrade check):
+
+1. The formula is `massimo-alpha` for the channel and `massimo` for stable from the start,
+   each conflicting with the other, as the plan named them.
+2. The formula states its `version` explicitly,
+   since a tarball served from a local port in CI carries no version in its URL.
+3. CI's macOS job serves the tarball of the checkout over a local port
+   (`python3 -m http.server`) rather than a `file://` URL,
+   which brew's downloader may not take;
+   `brew test` and the marker checks run against that install.
+4. `brew audit` did not run on the build machine (no Homebrew there);
+   the formula's Ruby syntax is checked,
+   and the macOS CI job is the first build of it.
+5. The formula's test starts `serve -listen 127.0.0.1:<port> -proxy off`
+   and reads `/healthz`,
+   which answers with no Cube configured (checked on Linux).
+6. The tap is published: `metaworx/homebrew-massimo` exists,
+   with `Formula/massimo-alpha.rb` for v0.12.0-alpha.1,
+   pushed by the publish workflow on 2026-11-09.
+   Not checked: `brew install` and `brew services` on a Mac (roadmap check 1.7).
+
 ### Block 4: Windows signing
 
 Waits for the owner's D5 to change: SignPath Foundation first, Certum as the
 fallback (the addendum); written as a revision when it does.
+D23-A (2026-11-09): the application to SignPath waits until its Reputation
+field has something to name (see the Discussion); nothing is built.
+Block 4 was not started during the run of Blocks 1 to 3, per D5.
 
 ### Block 5: Rpm
 
@@ -612,6 +804,71 @@ the test gate; `packaging/apt/test.sh` passes with the two pages checked;
 where available) and read at 390 px;
 `/usr/lib/apt/apt-helper download-file https://massimo.metaworx.ch/apt/dists/alpha/InRelease <file>` succeeds, as it does today; after the next release the index page served is the one from `packaging/site/` and `privacy.html` answers 200; on one Pi, on the owner's word, `sudo apt update` after the hand edit lists the suite without an error.
 
+**How it went**
+(NOTE Packaging v1.1: block 11 site):
+
+1. **The old address works for apt again.**
+   Checked at 05:25 on 2026-11-09: GitHub answers
+   `https://metaworx.github.io/massimo/apt/…` with a 301 straight to
+   `https://massimo.metaworx.ch/apt/…`,
+   and `apt-helper download-file` on the old address succeeds.
+   Earlier that day the redirect went through `http://`, which apt refuses.
+   The hand edit of the sources line stays recommended,
+   since the redirect is GitHub's and not documented;
+   `packaging/README.md`, "Moving from the old address", says both.
+2. **What the privacy page describes beyond the plan's list:**
+   the server's own connections (GitHub for the release check,
+   when System settings is opened or `massimo update` runs;
+   the certificate authority and the DNS provider with `-tls acme`);
+   and notifications as AP MobileApp and AP ServerAnnouncements plan them:
+   Web Push, encrypted for the device, through UnifiedPush,
+   or Firebase Cloud Messaging in the Google Play build.
+   Where those blocks land differently, the page changes with them.
+3. **The index page has no line for the apps**, which do not exist yet.
+4. **`publish.sh`** puts the suites into the placeholder joined by ", ".
+   The page's snippet names the project's address whatever `--base-url` says;
+   only the `.sources` sample follows the option.
+5. **`GUIDELINES/project/CI.md`** is v1.14.0:
+   section 6 gains a fact, which GOVERNANCE.md §1.1 counts as a minor change.
+6. **Verification:**
+   tidy is not installed on the build machine, so `tidy -q -e` (5.8.0) ran in a
+   `debian:trixie-slim` container, on the pages of a site `publish.sh` built;
+   the pages were rendered at 390 and 1100 px, light and dark,
+   with the Playwright venv of the main checkout,
+   and no element is wider than the viewport.
+   Left to the owner: the pages served after the next release,
+   `privacy.html` answering 200, and `apt update` on one Pi after the hand edit.
+
+## How the run went
+
+From NOTE Packaging v1.0: blocks 1 to 3 ("Across the run",
+"The owner's steps left") and NOTE Packaging v1.1: apt upgrade check:
+
+1. Windows code signing (Block 4) was not started, per the owner's D5.
+2. The IDE's quality pass was unavailable; the fallback was `gofmt`,
+   `go vet` for the three platforms, `shellcheck` and `bash -n` on every script,
+   a YAML parse of the workflows, `reflow.sh` on the documents and
+   `GUIDELINES/shared/tools/check`.
+3. The guidelines' checks reported one finding that predated the work,
+   a reflow warning in `tools/ui-test/README.md`.
+4. The owner's steps left after Blocks 1 to 3:
+   - Add the new required checks to the ruleset on `main`:
+     "Debian package (debian:trixie-slim)" and "(debian:bookworm-slim)".
+     State on 2026-11-09: `main` requires Vet and test, Guidelines,
+     govulncheck (linux), govulncheck (windows), Windows service,
+     macOS LaunchDaemon and Screenshots;
+     the two Debian checks are not among them yet.
+   - The apt key, its secrets and Pages from GitHub Actions (`MASSIMO_APT_KEY`,
+     `MASSIMO_APT_KEY_PASSPHRASE` in `signing`; packaging/README.md,
+     "The apt repository"): done by 2026-11-08, the repository was live.
+   - The tap and its deploy key `HOMEBREW_TAP_DEPLOY_KEY`:
+     done 2026-11-09 (D14-A).
+   - On the Pi: `sudo massimo install -remove`, the apt snippet,
+     `sudo apt install massimo`, `sudo massimo install -listen :80`,
+     once a release with the package is out: the upgrade was checked 2026-11-08.
+   - The package's maintainer field carries the owner's public git identity,
+     now `massimo@metaworx.ch` (D12).
+
 ## Proposed commit messages
 
 The revision's registration, a commit of its own on `main`:
@@ -649,3 +906,8 @@ Block 11,
   apt repository under `/apt/` and the pages the app stores ask for,
   from the TL;DR gate of 2026-11-09 (D9 to D11);
   Blocks 4 to 10 given their headings; Block 7 carried over to AP AptUpdate.
+- v1.2 (2026-11-29): every NOTE folded in at the owner's word before the retirement:
+  NOTE Packaging v1.0: blocks 1 to 3;
+  NOTE Packaging v1.1: block 11 site;
+  NOTE Packaging v1.1: apt upgrade check;
+  NOTE Packaging v1.1: signpath waits for reputation.
