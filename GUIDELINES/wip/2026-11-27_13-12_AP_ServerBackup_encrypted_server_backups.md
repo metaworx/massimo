@@ -1,22 +1,25 @@
-# AP ServerBackup v1.0: Encrypted backups of the server
+# AP ServerBackup v1.1: Encrypted backups of the server
 
 ## TL;DR
 
 The server backs up its whole store and the files beside it,
 encrypted for the owner's key, onto several targets,
-and restores one scope at a time; for the next version
+and restores one scope at a time
 (`wip/2026-11-25_10-31_ANALYSIS_ServerBackup_roadmap_item_4.md`).
+Blocks 1 to 11 are on `main` (#492 to #495);
+v1.1 adds what the owner's first use of a Nextcloud target asked for.
 
 - `store backup <file>`, by hand, open → a scheduled zip:
   plain manifest, `payload.age`, a signature by `node.key`
 - the key → its public part alone on the server; pasted, or made and shown once
-- targets → local, WebDAV, SFTP, SMB, S3; each its own backups and retention
-- a backup → one file, its copies per target; push, pull, download, upload, check
+- targets → local, WebDAV, Nextcloud, SFTP, SMB, S3; each its own retention
+- a backup → one file, its copies per target; push, pull, download, verify
 - restore → by scope, each replaced whole, a pinned backup first; the owner's alone
 - a failure → retried three times, then an alert
 - rights → `backup.server`, `backup.retry`; the update's backup under `update`
 - UI → Maintenance: Server backups, and Cube backups moved from System settings
-- also → a backup before each update; a new box from a backup
+- v1.1 → a Nextcloud kind; a password asked again only where it would go
+  elsewhere; each copy a menu with its state; keys' labels editable
 
 ### Blocks
 
@@ -31,6 +34,9 @@ and restores one scope at a time; for the next version
 9. S3: the S3 target
 10. BeforeUpdate: a pinned backup before each update
 11. NewBox: a new box started from a backup, in the first-owner card
+12. TargetForm: a Nextcloud kind, the secret by where it goes, Test after Save
+13. BackupRows: the digest, a menu for the backup, a menu per copy with Verify
+14. KeyLabels: labels editable, an SSH line's comment, the kinds the box takes
 
 ## Discussion
 
@@ -111,35 +117,69 @@ and on the TL;DR gates of 2026-11-25 and 2026-11-27 (`PLAN+ as recommended`):
   restoring Users and sign-in from a backup in which one was owner
   makes one owner, and a key of one's own reads every later backup.
 
-### Open
+### Decided at the plan gate
 
-Two, found while the plan was written:
+The owner, 2026-11-27 (NOTE "gate decisions"):
+**D16-A**, the fork of go-smb2 pinned at a commit;
+**D17-C**, whoever sets up the backup chooses between the post-quantum
+and the classic key.
 
-- **D16. The SMB module.**
-  `cloudsoda/go-smb2` has no release (a pseudo-version of 2026-11-05)
-  and links Kerberos: `jcmturner/gokrb5/v8` with five more `jcmturner` modules,
-  `hashicorp/go-uuid`, `cloudsoda/sddl` and `geoffgarside/ber`.
-  - **A (recommended).** The fork, pinned at a commit,
-    and checked again when Block 8 starts:
-    it is maintained and speaks SMB 3.1.1; Dependabot moves the pin.
-  - **B.** The original, `hirochachacha/go-smb2` v1.1.0:
-    a release and one module beside it,
-    but unmaintained since 2022, while it parses what a NAS answers.
-  - **C.** Back to D9-A: a mounted share as a local target, no module;
-    Windows' service account then needs rights on the share.
-- **D17. The key "Make a key" and `store keygen` make.**
-  age v1.3 adds a post-quantum hybrid recipient
-  (ML-KEM-768 with X25519, `age1pq1…`),
-  which age refuses to mix with other recipients in one file.
-  - **A (recommended).** A post-quantum key:
-    a backup lives for years, and a copy taken today stays closed
-    to a quantum computer later.
-    Its recipient is about 2000 characters,
-    so the card shows it as a file and a copy button.
-    A box's recipients are then all post-quantum or all not,
-    and the card says why it refuses a mix.
-  - **B.** X25519 (`age1…`, 62 characters):
-    short, and it mixes with an `ssh-ed25519` line, but it is not post-quantum.
+### v1.1: after the owner's first use
+
+The owner set up a Nextcloud target on their box and pushed a backup to it,
+which shows "there", then listed what to change;
+on the EVAL of 2026-11-29, `PLAN++ as recommended`:
+
+- **D25-A. Nextcloud is a kind of its own,** built on WebDAV:
+  server (`https://example.com`), user, folder and app password;
+  the URL is `<server>/remote.php/dav/files/<user>/<folder>`;
+  ownCloud takes the same path, which its help says.
+- **D26-A. A target's secret is asked again only where it would go elsewhere:**
+  for WebDAV and Nextcloud the URL's scheme, host or port,
+  for SMB the host, port or domain;
+  a new folder, name, retention or schedule keeps it;
+  S3 and SFTP send no secret, so they never ask.
+  It replaces the rule of v1.0's targets' review,
+  which asked for the secret at any change of the configuration.
+- **D27-A. Test is off while the form has unsaved changes,**
+  with "Save first" beside it.
+- **D28-A. The backup's row:**
+  - its head keeps time, size, digest and trigger,
+    with a menu (the shared `Dropdown`) holding Download, Check all, Pin,
+    Restore…, Check with the key… and Delete;
+  - each target a menu button named after it:
+    green with ✓ where the copy is there, amber where it was never pushed,
+    red where it is missing or failed, each with an icon and a word too;
+  - its menu shows the copy's path and file name (local's full path, copiable)
+    and its last-checked SHA-256,
+    then Push or Pull and Delete where they apply, and Verify.
+- **The fixes the EVAL settled:**
+  - the card's message line cleared by the next success
+    (it kept "reading it failed" after a good save and Test);
+  - "Folder URL"'s help and error naming a whole URL, with an example;
+  - the SHA-256 after the size, copiable;
+  - an `active` badge where copies go to a target,
+    and the switch renamed "Backups are pushed here automatically";
+  - a key's label editable;
+  - a pasted `ssh-…` line's comment as the label where none is typed,
+    a fingerprint like `d6:e5:…` stripped;
+  - "Make a key" with the kind the box's keys no longer accept off.
+- **The owner's question on `StepSelect`:** it is AP ServerLimits'
+  (on its branch, not yet on `main`), a row for the numeric steps of a setting
+  saved at once (durations, days, `useSetRow`).
+  It draws with the shared `Select` (`src/shared/field.tsx`),
+  whose options carry a disabled flag already (`SelectOption`),
+  and "Make a key" uses that `Select` today;
+  so the kind no longer accepted becomes a disabled option of it,
+  and nothing is extracted.
+- **"Fingerprint (if exists)"** in a copy's menu is read as the copy's SHA-256
+  as last checked; an SFTP target's host-key fingerprint stays on its target.
+- **One pull request** for Blocks 12 to 14, `claude/server-backup-v1-1`,
+  from `main`; builders side by side and a second reader each, as in v1.0's run.
+
+Open: **D24**, the analysis at the retirement (A delete, B back to
+`messages/`, C keep), asked at the completion gate of 2026-11-28;
+the retirement comes after v1.1.
 
 ### Decided in the writing
 
@@ -267,6 +307,21 @@ What it does not hold, and what each block rests on:
 - The card is AP FirstOwner's (built, its retirement open),
   and AP SecondFactor, for the next version too, changes the sign-in card;
   whichever comes second merges the other.
+
+### For Blocks 12 to 14: what they touch
+
+- Block 12: `internal/serverbackup/webdav.go`, with the Nextcloud kind beside it;
+  `sameConfig` in `internal/server/serverbackups.go`, which a kind's own rule of
+  where its secret goes replaces; `ui/src/serverbackups/Targets.tsx`, `send.ts`.
+- Block 13: `ui/src/serverbackups/Backups.tsx` with `Dropdown` and `MenuItem` of
+  `src/shared/menu.tsx`; the check route takes a `target` already
+  (`checkServerBackup`), so Verify needs no new route;
+  push, pull and a copy's delete exist.
+- Block 14: no route changes a key's label yet, so
+  `PUT /api/v1/server-backup-keys/{uuid}` (the owner's) comes with it;
+  the comment is taken where a key is added, in the server,
+  so that the command line has it too;
+  `ui/src/serverbackups/Keys.tsx`'s `Select` takes the disabled flag.
 
 ## Implementation Plan
 
@@ -532,6 +587,68 @@ a `CHANGELOG.d/` fragment, its paths being shipped.
 - **Verification:** `go test ./internal/server`; `make ui-check`;
   the touched UI files in four cases.
 
+### Block 12: TargetForm
+
+- **Goal:** a target is set up and changed as the owner expects
+  (D25-A, D26-A, D27-A).
+- **Changes:**
+  - `internal/serverbackup/nextcloud.go`: kind `nextcloud` on the WebDAV client;
+    fields server, user, folder and password (the secret); the URL built,
+    each part escaped; its texts; its subsection in `docs/store.md`.
+  - Each kind says where its secret goes;
+    `internal/server/serverbackups.go` asks for the secret only when that
+    changes; `docs/store.md` and `docs/api-v1.md` say so;
+    the card asks for it only then.
+  - The card: Test off while the form has unsaved changes, "Save first";
+    the message line cleared by the next success;
+    "Folder URL"'s help and error with an example;
+    the `active` badge; the switch's new label.
+- **Tests:** the Nextcloud URL built (a user and a folder that need escaping),
+  a round trip against `x/net/webdav` under that path;
+  the secret rule per kind (a folder kept without it, a host refused without
+  it, S3 and SFTP never asking); in the UI, Test off while edited,
+  the old message gone, the badge.
+- **Commits:** `feat(server): A Nextcloud target for the server's backups`;
+  `feat(server): A target's password is asked again only where it would go elsewhere`;
+  `fix(ui): The target form tests what is saved and forgets an old error`.
+- **Verification:** `go test` of `internal/serverbackup` and `internal/server`;
+  `make ui-check`; the touched UI files in the four cases.
+
+### Block 13: BackupRows
+
+- **Goal:** a backup's row shows its digest and holds its actions in menus (D28-A).
+- **Changes:** `ui/src/serverbackups/Backups.tsx`: the digest after the size,
+  copiable; the head's menu; a menu button per target with its state, icon
+  and word; its entries (path and file, local's full path; the last-checked
+  SHA-256; Push, Pull, Delete where they apply; Verify through
+  `POST …/server-backups/{id}/check` with its `target`);
+  the copies' answer gains what the menu shows where it lacks it;
+  `docs/ui.md`; the six i18n files.
+- **Tests:** `test_server_backups.py`, `test_server_backup_targets.py`,
+  `test_server_restore.py` follow the menus; each state with its word;
+  Verify per copy; 390 px; the touched files in the four cases.
+- **Commit:** `feat(ui): A backup's row holds its actions in menus, a copy's state in its target's button`.
+- **Verification:** `make ui-check`; the touched UI files in the four cases;
+  `go test ./internal/server` where the answer changes.
+
+### Block 14: KeyLabels
+
+- **Goal:** a key's label is the owner's to change,
+  and the card offers only the kinds the box takes.
+- **Changes:** `PUT /api/v1/server-backup-keys/{uuid}` (`capOwner`) for the
+  label, with its audit line; where a key is added without a label, an
+  `ssh-…` line's comment becomes it, an MD5 or SHA256 fingerprint stripped;
+  `Keys.tsx`: the label edited in place, with a draft; "Make a key"'s
+  `Select` with the kind the box's keys no longer accept disabled;
+  `docs/api-v1.md`, the OpenAPI file, `docs/store.md`; the six i18n files.
+- **Tests:** the route (the owner's alone, its audit line); the comment
+  (with a fingerprint, without, none at all); in the UI, a label changed,
+  the kind off.
+- **Commits:** `feat(server): A key's label is the owner's to change, and an SSH line names itself`;
+  `feat(ui): The keys' labels are edited in place, and only the kinds the box takes are offered`.
+- **Verification:** `go test ./internal/server ./internal/serverbackup`;
+  `make ui-check`; the touched UI files in the four cases.
+
 ### Before each pull request
 
 The branch merges `origin/main`; `GUIDELINES/shared/tools/check` passes;
@@ -540,7 +657,8 @@ the pull request's text in commit form, each block's proofs in it.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +ServerBackup v1.0, +ANALYSIS ServerBackup`
+The plan: `chore(aps): +ServerBackup v1.0, +ANALYSIS ServerBackup`;
+its revision: `chore(aps): +ServerBackup v1.1`
 
 Block 1:
 
@@ -565,3 +683,7 @@ Assisted-by: claude-code:claude-opus-5-5
   on the TL;DR gate of 2026-11-27:
   D1–D12 as recommended but D9-B, D13-A as `backup.server` and `backup.retry`,
   D14-C, D15-A; D16 and D17 open.
+- v1.1 (2026-11-29): after the owner's first use of a Nextcloud target,
+  `PLAN++ as recommended` on the EVAL of the same day:
+  D16-A and D17-C of the plan gate recorded; D25-A to D28-A;
+  Blocks 12 to 14 added; D24 open.
