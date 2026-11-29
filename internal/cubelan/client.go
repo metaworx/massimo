@@ -113,6 +113,11 @@ type Client struct {
 	// rebootAt and rebootUntil: a reboot was sent then, and is waited
 	// for until then (reboot.go).
 	rebootAt, rebootUntil time.Time
+	// warned holds what fold has warned of, for the client's whole run:
+	// a C line kept as received by its text, and the entry at 000000
+	// (zeroEntryKey); see warnOnce and forgetWarned. warnMu guards it.
+	warnMu sync.Mutex
+	warned map[string]bool
 
 	addrMu sync.Mutex
 	addr   string        // host:port; "" until known, see SetAddress
@@ -667,14 +672,18 @@ func (c *Client) fold(m cube.Message) {
 	evs, err := c.snap.apply(m, time.Now())
 	switch {
 	case errors.Is(err, ErrKeptAsReceived):
-		c.log.Warn("cube: a line it sent cannot be read; kept as received for the proxy and backups",
+		c.warnOnce(m.String())("cube: a line it sent cannot be read; kept as received for the proxy and backups",
 			"addr", c.Address(), "type", string(m.Type), "error", err)
 	case err != nil:
 		c.log.Warn("bad message from cube", "type", string(m.Type), "error", err)
 	}
-	if greeting && m.Type == 'L' && c.snap.listsZero() {
-		c.log.Warn("cube: its device list has an entry at radio address 000000; it is no device, not shown and sent nothing",
-			"addr", c.Address())
+	if greeting && m.Type == 'L' && !c.snap.inGreeting() {
+		zero := c.snap.listsZero()
+		c.forgetWarned(zero)
+		if zero {
+			c.warnOnce(zeroEntryKey)("cube: its device list has an entry at radio address 000000; it is no device, not shown and sent nothing",
+				"addr", c.Address())
+		}
 	}
 	if m.Type == 'H' {
 		c.noteBudget(c.snap.Hello())
@@ -684,6 +693,43 @@ func (c *Client) fold(m cube.Message) {
 			c.logGreeting(e)
 		}
 		c.emit(e) // never blocks: it drops the oldest event
+	}
+}
+
+// zeroEntryKey stands for the device list's entry at radio address
+// 000000 among the lines the client has warned of (Client.warned),
+// where a C line kept as received stands by its text.
+const zeroEntryKey = "L entry 000000"
+
+// warnOnce gives the level a warning of key is logged at: Warn the first
+// time, Debug while the greetings after it repeat it (forgetWarned), so
+// that a line the Cube sends at every greeting is not warned of at every
+// re-read.
+func (c *Client) warnOnce(key string) func(msg string, args ...any) {
+	c.warnMu.Lock()
+	defer c.warnMu.Unlock()
+	if c.warned[key] {
+		return c.log.Debug
+	}
+	if c.warned == nil {
+		c.warned = map[string]bool{}
+	}
+	c.warned[key] = true
+	return c.log.Warn
+}
+
+// forgetWarned, at a greeting's end, forgets the warnings of what the
+// greeting did not repeat: a C line the snapshot no longer keeps as
+// received, and the entry at 000000 where zero is false. One that comes
+// back is warned of again.
+func (c *Client) forgetWarned(zero bool) {
+	kept := c.snap.keptLines()
+	c.warnMu.Lock()
+	defer c.warnMu.Unlock()
+	for key := range c.warned {
+		if !kept[key] && (key != zeroEntryKey || !zero) {
+			delete(c.warned, key)
+		}
 	}
 }
 

@@ -172,6 +172,12 @@ func DecodeConfig(b []byte) (*DeviceConfig, error) {
 		Serial:     string(b[8:18]),
 		Raw:        append([]byte(nil), b...),
 	}
+	// A Cube may send a record for 000000, zero but its length byte and
+	// its last three (docs/cube-protocol.md): its zero type byte is the
+	// Cube's own, but it is no device's configuration.
+	if c.RFAddress == ZeroAddress {
+		return nil, fmt.Errorf("C: %w (%d bytes)", ErrZeroAddress, len(b))
+	}
 	need := func(n int) error {
 		if len(b) < n {
 			return fmt.Errorf("C: %s payload too short (%d bytes, need %d)", c.Type, len(b), n)

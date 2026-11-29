@@ -313,6 +313,18 @@ func (s *Snapshot) keepAsReceivedLocked(m cube.Message) {
 	s.asReceived = append(s.asReceived, m)
 }
 
+// keptLines gives the texts of the C lines the snapshot keeps as
+// received (asReceived).
+func (s *Snapshot) keptLines() map[string]bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[string]bool, len(s.asReceived))
+	for _, m := range s.asReceived {
+		out[m.String()] = true
+	}
+	return out
+}
+
 // inGreeting tells whether a new connection's greeting is being read.
 func (s *Snapshot) inGreeting() bool {
 	s.mu.RLock()
