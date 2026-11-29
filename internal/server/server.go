@@ -1567,7 +1567,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/push/vapid", "read", s.getVAPID)
 	api("GET /api/v1/me/push", "preferences", s.listPush)
 	api("POST /api/v1/me/push", "preferences", s.addPush)
-	api("DELETE /api/v1/me/push/{id}", "preferences", s.deletePush)
+	api("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
 	api("GET /api/v1/users", "users", s.listUsers)
 	api("POST /api/v1/users", "users", s.postUser)
 	api("GET /api/v1/users/{name}", "users", s.getUser)

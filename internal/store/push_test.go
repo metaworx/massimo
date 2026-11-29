@@ -6,6 +6,8 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -65,6 +67,116 @@ func TestPushSubscriptions(t *testing.T) {
 	}
 	if list, _ := s.PushSubscriptions(ctx, 0); len(list) != 0 {
 		t.Fatalf("after the removal: %+v", list)
+	}
+}
+
+// A subscription of one's own is removed by the session or key that
+// made it and by the other token of its key's line, the key a session
+// was made from or the session made from a key, one that has ended
+// among them, one at a time; not one of the user's other keys or
+// sessions, nor another user's made with the same key, as a call
+// through an integration makes one for the user it acts as (AP
+// SubscriptionRemoval, D1-A).
+func TestDeleteOwnPushSubscription(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, err := Open(copied(t), Options{Logger: quiet()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	anna, _ := s.AddUser(ctx, User{Name: "anna", Role: RoleViewer}, "pw", 0)
+	bob, _ := s.AddUser(ctx, User{Name: "bob", Role: RoleViewer}, "pw", 0)
+	end := time.Now().Add(time.Hour)
+	key, _, err := s.AddToken(ctx, anna.ID, TokenAPI, "phone", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, _, err := s.AddKeySession(ctx, key.ID, "phone", end)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, _ := s.AddToken(ctx, anna.ID, TokenAPI, "laptop", time.Time{})
+	signIn, _, _ := s.AddToken(ctx, anna.ID, TokenSession, "browser", end)
+	tablet, _, _ := s.AddToken(ctx, anna.ID, TokenAPI, "tablet", time.Time{})
+	ended, _, err := s.AddKeySession(ctx, tablet.ID, "tablet", time.Now().Add(-time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	add := func(userID, tokenID int64) int64 {
+		t.Helper()
+		n++
+		p, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: userID, TokenID: tokenID, Endpoint: fmt.Sprintf("https://push.example.net/%d", n), P256dh: "k", Auth: "a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.ID
+	}
+	byKey, byKeyToo := add(anna.ID, key.ID), add(anna.ID, key.ID)
+	bySession, bySessionToo := add(anna.ID, session.ID), add(anna.ID, session.ID)
+	bySecond, bySignIn, bobsByKey := add(anna.ID, second.ID), add(anna.ID, signIn.ID), add(bob.ID, key.ID)
+	byEnded := add(anna.ID, ended.ID)
+	if live, _ := s.PushSubscriptions(ctx, 0); slices.ContainsFunc(live, func(p PushSubscription) bool { return p.ID == byEnded }) {
+		t.Fatal("the ended session's subscription is sent to")
+	}
+	// left counts every row, those not sent to among them.
+	left := func() int {
+		t.Helper()
+		n := 0
+		for _, u := range []int64{anna.ID, bob.ID} {
+			list, err := s.PushSubscriptions(ctx, u)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n += len(list)
+		}
+		return n
+	}
+	type removal struct {
+		what            string
+		user, token, id int64
+	}
+	for _, c := range []removal{
+		{"the key, the second key's", anna.ID, key.ID, bySecond},
+		{"the key, the sign-in's", anna.ID, key.ID, bySignIn},
+		{"the key, bob's made with it", anna.ID, key.ID, bobsByKey},
+		{"the session, the second key's", anna.ID, session.ID, bySecond},
+		{"the session, the sign-in's", anna.ID, session.ID, bySignIn},
+		{"the session, bob's made with its key", anna.ID, session.ID, bobsByKey},
+		{"the second key, the key's", anna.ID, second.ID, byKey},
+		{"the second key, the session's", anna.ID, second.ID, bySession},
+		{"the sign-in, the key's", anna.ID, signIn.ID, byKey},
+		{"the sign-in, the session's", anna.ID, signIn.ID, bySession},
+		{"bob with the key, anna's made with it", bob.ID, key.ID, byKey},
+		{"bob with the key, anna's made with its session", bob.ID, key.ID, bySession},
+		{"the key, the tablet's ended session's", anna.ID, key.ID, byEnded},
+		{"the tablet, the key's", anna.ID, tablet.ID, byKey},
+		{"the key, none of that id", anna.ID, key.ID, 9999},
+	} {
+		if err := s.DeleteOwnPushSubscription(ctx, c.user, c.token, c.id); !errors.Is(err, ErrNoPushSubscription) {
+			t.Errorf("%s: %v", c.what, err)
+		}
+	}
+	if got := left(); got != 8 {
+		t.Fatalf("%d subscriptions after the refusals, want the 8 kept", got)
+	}
+	for i, c := range []removal{
+		{"the key, its own", anna.ID, key.ID, byKey},
+		{"the key, its session's", anna.ID, key.ID, bySession},
+		{"the session, its own", anna.ID, session.ID, bySessionToo},
+		{"the session, its key's", anna.ID, session.ID, byKeyToo},
+		{"bob with the key, his made with it", bob.ID, key.ID, bobsByKey},
+		{"the second key, its own", anna.ID, second.ID, bySecond},
+		{"the sign-in, its own", anna.ID, signIn.ID, bySignIn},
+		{"the tablet, its ended session's", anna.ID, tablet.ID, byEnded},
+	} {
+		if err := s.DeleteOwnPushSubscription(ctx, c.user, c.token, c.id); err != nil {
+			t.Errorf("%s: %v", c.what, err)
+		}
+		if got, want := left(), 7-i; got != want {
+			t.Fatalf("%s: %d subscriptions left, want %d", c.what, got, want)
+		}
 	}
 }
 
