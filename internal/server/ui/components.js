@@ -852,14 +852,53 @@ function placeMenus(root = document) {
 
 addEventListener("resize", () => placeMenus());
 
-// menuArrows lets the arrow keys move the focus between the items of
-// an open dropdown, the elements matching selector: down and up, round
-// at the ends, from its summary down to the first and up to the last.
-function menuArrows(details, selector) {
+// menuArrows gives a dropdown the arrow keys of a menu button, its items
+// the elements matching selector that are shown, with a box and not
+// hidden by visibility (a role's needs-* class hides some of ☰'s).
+// Closed, ArrowDown and Alt+ArrowDown on its summary open it, and with
+// choice (the choice of one item, the Picker of ui/src/shared/menu.tsx)
+// Alt+ArrowUp and F4 too, as a select opens its list: the key's default,
+// a scroll of the page, prevented, the list placed, and the focus on a
+// choice's item marked current, else on the first item; with none on,
+// the focus stays on the summary. Open, down and up move the focus
+// between the items, round at the ends, from its summary down to the
+// first and up to the last; on the summary of a menu with none on they
+// scroll nothing. An element of the menu that takes the arrow keys itself
+// (a list, a field, a radio button) keeps them.
+function menuArrows(details, selector, choice = false) {
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    // checkVisibilityCSS is visibilityProperty's name before Chromium 121 and Firefox 122
+    if (el.checkVisibility) return el.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true });
+    return getComputedStyle(el).visibility === "visible";
+  };
+  const shown = () => [...details.querySelectorAll(selector)].filter(visible);
+  const keepsKeys = (el) =>
+    el.isContentEditable || el.matches("select, textarea, input:not([type=checkbox], [type=button], [type=submit], [type=reset], [type=image])");
+  const opens = (ev) => {
+    if (ev.ctrlKey || ev.metaKey || ev.shiftKey) return false;
+    if (ev.key === "ArrowDown") return true;
+    return choice && ((ev.key === "ArrowUp" && ev.altKey) || (ev.key === "F4" && !ev.altKey));
+  };
   details.addEventListener("keydown", (ev) => {
-    if (!details.open || (ev.key !== "ArrowDown" && ev.key !== "ArrowUp")) return;
-    const items = [...details.querySelectorAll(selector)];
-    if (!items.length) return;
+    const summary = details.querySelector(":scope > summary");
+    if (!details.open) {
+      if (ev.target !== summary || !opens(ev)) return;
+      ev.preventDefault();
+      details.open = true;
+      placeMenu(details);
+      const items = shown();
+      const b = (choice && items.find((x) => x.getAttribute("aria-current") === "true")) || items[0];
+      if (b) b.focus();
+      return;
+    }
+    if ((ev.key !== "ArrowDown" && ev.key !== "ArrowUp") || keepsKeys(ev.target)) return;
+    const items = shown();
+    if (!items.length) {
+      if (ev.target === summary) ev.preventDefault();
+      return;
+    }
     ev.preventDefault();
     const i = items.indexOf(document.activeElement);
     const next = ev.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);

@@ -29,8 +29,11 @@
  * once all are seen, nothing once none is open, said "2 unseen of 5 open
  * alerts" (AP OpenAlerts, D9-A). The entry of the
  * page shown is current, and ☰ filled while one of its pages is shown;
- * a choice closes ☰ (dropdown of components.js). Drawn once into the
- * header's nav, the details kept, so that ☰ stays open through data.
+ * a choice closes ☰ (dropdown of components.js), the arrow keys move
+ * between its entries shown, and ArrowDown and Alt+ArrowDown open it
+ * closed, the focus on its first (AP ServerLimits, D16-A). Drawn once
+ * into the header's nav, the details kept, so that ☰ stays open through
+ * data.
  */
 
 import { toAppSettings, toServerSettings, toServers } from "../shared/app";
@@ -40,7 +43,7 @@ import { Icon, IconButton, Mark, Sign } from "../shared/icon";
 import { useLang } from "../shared/lang";
 import { firstOwnerOf, me, whoOf } from "../shared/me";
 import { askOwner } from "../shared/owner";
-import { Dropdown, MenuItem, mainMenuButton } from "../shared/menu";
+import { Dropdown, MENU_BUTTONS, MenuItem, mainMenuButton } from "../shared/menu";
 import { page, showView } from "../shared/pages";
 import { MENU_PAGES } from "./pages";
 import { toTop } from "./scroll";
@@ -105,7 +108,7 @@ function Menu({ view }: { view: string }) {
   );
   return (
     <Dropdown id="nav-menu" cls="nav-menu" summaryCls={view in MENU_VIEWS ? "nav-btn active" : "nav-btn"} summaryRef={mainMenuButton} label={label} title={title}
-      summary={
+      arrows={MENU_BUTTONS} summary={
         <>
           <Icon symbol="icon-menu" cls="ni" />
           <span class="menu-mark">

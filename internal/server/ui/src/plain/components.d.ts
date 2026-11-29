@@ -33,8 +33,13 @@ declare global {
   function dropdown(details: HTMLDetailsElement): HTMLDetailsElement;
   /** Places the list of every open menu under root (the whole page by default) in the window again, where its summary has moved. */
   function placeMenus(root?: ParentNode): void;
-  /** Lets the arrow keys move the focus between the items of an open dropdown that match selector. */
-  function menuArrows(details: HTMLDetailsElement, selector: string): void;
+  /**
+   * Gives a dropdown the arrow keys of a menu button, its items those shown that match selector: closed, ArrowDown and
+   * Alt+ArrowDown on its summary open it, a choice's (choice) Alt+ArrowUp and F4 too, the focus on a choice's current item,
+   * else the first; open, the arrow keys move the focus between them, a list, a field or a radio button in the menu keeping
+   * its own.
+   */
+  function menuArrows(details: HTMLDetailsElement, selector: string, choice?: boolean): void;
   /** Puts text on the clipboard; whether it did. */
   function copyText(text: string): Promise<boolean>;
   /** Says in a bubble above el, or with el null at the window's foot, and to a screen reader, that something was copied, or that it could not be. */

@@ -4,7 +4,8 @@
 eco or comfort temperature (AP RoomMajority, D19-A) and keep the room's
 mode, the Hold (Manual) switch, shown while the room is in Auto, makes
 them hold it in Manual, and Holiday… opens the holiday form; the arrow
-keys move between its items and Escape closes it. A room on holiday
+keys move between its items and Escape closes it, and closed it opens
+at ArrowDown and Alt+ArrowDown (AP ServerLimits, D16-A). A room on holiday
 shows the holiday's end on More, in the room's problem pill and in the
 device list; its tile's tools stay level with AUTO where More wraps
 under it, and the device list's values end at the row's right edge
@@ -24,7 +25,7 @@ import time
 
 from playwright.sync_api import Error as PlaywrightError
 
-from helpers import hold, scaled, wait_held, wait_until
+from helpers import click_aside, hold, open_by_key, scaled, wait_held, wait_until
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -261,6 +262,25 @@ def test_the_menu_by_keyboard(page, case):
     assert page.evaluate(focused).startswith("vacation-until"), "its end date has the focus"
     tile.locator(".vacation-panel .form-cancel").click()
     assert not tile.locator(".vacation-panel").is_visible(), "Cancel closes it"
+
+
+def test_more_opens_at_the_arrow_keys(page, case):
+    """Closed, More opens at ArrowDown and at Alt+ArrowDown on it, the
+    page not scrolling, the focus on Eco, its first item, and on no other
+    (AP ServerLimits, D16-A); Escape closes it, the focus back on More,
+    and so does a click outside."""
+    tile, sel = tile_of(page, page.evaluate(ROOM))
+    more = tile.locator(".more-menu")
+    eco = sel + " .more-menu .menu-items > .menu-eco"
+    focused = "(() => { const a = document.activeElement; return a ? a.className : ''; })()"
+    for key in ("ArrowDown", "Alt+ArrowDown"):
+        open_by_key(page, sel + " .more-menu", key, eco)
+        page.keyboard.press("Escape")
+        assert more.get_attribute("open") is None, f"{key}: Escape closes More"
+        assert "more-sum" in page.evaluate(focused).split(), f"{key}: the focus back on More"
+    open_by_key(page, sel + " .more-menu", "ArrowDown", eco)
+    click_aside(page)
+    assert more.get_attribute("open") is None, "a click outside closes More"
 
 
 def test_a_holiday_shows_its_end(page, case, reads):

@@ -11,7 +11,9 @@ package store
 // a step takes its states from the engine. The client's Idempotency-Key
 // is kept per user for 24 hours, so that a retried write answers what
 // the first one did; finished rows stay for commands.keep_days, 0 for
-// ever.
+// ever, pruned in chunks: by a write at most once an hour, one chunk,
+// the rest handed to the events' writer, and by the writer within
+// moments at a change of the setting (PruneCommandsSoon).
 
 import (
 	"context"
@@ -43,7 +45,7 @@ const keyKeep = 24 * time.Hour
 
 // commandsPruneEvery is how often a write prunes the commands: the retention
 // counts in days, and a prune on every write would scan the table each
-// time.
+// time. A write removes one chunk at most (pruneCommands).
 const commandsPruneEvery = time.Hour
 
 // commandByKey finds the parent a user's Idempotency-Key names within
@@ -144,10 +146,16 @@ func (s *Store) AddCommand(ctx context.Context, c Command) (Command, error) {
 	defer tx.Rollback()
 	now := s.now()
 	if last := s.commandsPruned.Load(); last == 0 || now.Sub(time.Unix(0, last)) >= commandsPruneEvery {
-		if err := s.pruneCommands(ctx, tx, now); err != nil {
+		more, err := s.pruneCommands(ctx, tx, now)
+		if err != nil {
 			return Command{}, err
 		}
 		s.commandsPruned.Store(now.UnixNano())
+		// A full chunk may leave more: the writer prunes the rest in
+		// chunks, and without one the next write takes the next chunk.
+		if more && !s.pruneCommandsSoon() {
+			s.commandsPruned.Store(0)
+		}
 	}
 	if c.Key != "" {
 		have, err := scanCommand(tx.QueryRowContext(ctx, commandByKey, nullID(c.UserID), c.Key, formatTime(now.Add(-keyKeep))))
@@ -385,23 +393,138 @@ func (s *Store) settingInt(ctx context.Context, q queryer, key string) (int, err
 	return n, nil
 }
 
+// clearKeys forgets the Idempotency-Keys older than keyKeep; the
+// argument is the oldest created_at whose key is kept.
+const clearKeys = `UPDATE commands SET idempotency_key = '' WHERE idempotency_key <> '' AND created_at < ?`
+
+// finishedBefore selects the finished parents older than a time, the
+// argument.
+const finishedBefore = `parent_id IS NULL AND finished_at IS NOT NULL AND finished_at < ?`
+
+// commandsChunk is how many finished commands a prune removes per
+// statement, each with its steps and the audit and log rows it unlinks,
+// so some four times as many rows changed: a write waits for one chunk
+// at most, which a larger chunk would lengthen more than it shortens the
+// whole prune; a variable so that the tests may lower it.
+var commandsChunk = 100
+
+// deleteFinished removes a chunk of the finished parents older than a
+// time, the oldest first; the arguments are the time and the chunk.
+const deleteFinished = `DELETE FROM commands WHERE id IN (SELECT id FROM commands WHERE ` + finishedBefore + ` LIMIT ?)`
+
+// PruneCommandsSoon asks the events' writer to prune the finished
+// commands now, after a change of commands.keep_days, rather than at the
+// next write up to an hour later (AP ServerLimits v1.1, Block 6): the
+// writer prunes in chunks (PruneCommands), between which it goes on with
+// its work and the store's one connection serves the others, and ends at
+// its stop as its prune of the log does. The prune counts as the hour's
+// of a write from now, so that no write prunes meanwhile. Without a
+// writer the next write prunes, an hour after the last at the latest.
+func (s *Store) PruneCommandsSoon() {
+	s.pruneCommandsSoon()
+}
+
+// pruneCommandsSoon is PruneCommandsSoon, and reports whether a writer
+// runs to take the prune.
+func (s *Store) pruneCommandsSoon() bool {
+	w := &s.ev
+	w.mu.Lock()
+	running := w.done != nil
+	w.mu.Unlock()
+	if !running {
+		return false
+	}
+	s.commandsPruned.Store(s.now().UnixNano())
+	select {
+	case w.pruneCommands <- struct{}{}:
+	default: // one is pending already
+	}
+	return true
+}
+
+// PruneCommands clears the Idempotency-Keys older than keyKeep and
+// removes the finished commands older than commands.keep_days before
+// now, their steps with them (ON DELETE CASCADE) and their audit and log
+// rows unlinked (ON DELETE SET NULL), in chunks of commandsChunk, each a
+// statement of its own, so that the store's one connection is never held
+// for long; it returns how many commands it removed, their steps not
+// counted. A prune that ends counts as the hour's of a write
+// (AddCommand); one that fails or is stopped leaves the next write to
+// prune.
+func (s *Store) PruneCommands(ctx context.Context, now time.Time) (int, error) {
+	return s.pruneCommandChunks(ctx, now, nil)
+}
+
+// pruneCommandChunks is PruneCommands with between, when given, run
+// after each chunk that removed rows; the prune stops where it returns
+// false. A chunk walks the parents from the oldest.
+func (s *Store) pruneCommandChunks(ctx context.Context, now time.Time, between func() bool) (removed int, err error) {
+	if err := s.writable(); err != nil {
+		return 0, err
+	}
+	stopped := false
+	defer func() {
+		if err != nil || stopped {
+			s.commandsPruned.Store(0) // the next write prunes
+		} else {
+			s.commandsPruned.Store(now.UnixNano())
+		}
+	}()
+	if _, err := s.db.ExecContext(ctx, clearKeys, formatTime(now.Add(-keyKeep))); err != nil {
+		return 0, fmt.Errorf("store: prune commands: %w", err)
+	}
+	days, err := s.CommandsKeepDays(ctx)
+	if err != nil || days <= 0 {
+		return 0, err
+	}
+	cutoff := formatTime(now.Add(-time.Duration(days) * 24 * time.Hour))
+	for {
+		res, err := s.db.ExecContext(ctx, deleteFinished, cutoff, commandsChunk)
+		if err != nil {
+			return removed, fmt.Errorf("store: prune commands: %w", err)
+		}
+		n, _ := res.RowsAffected()
+		removed += int(n)
+		if pruneStep != nil {
+			pruneStep()
+		}
+		if n == 0 {
+			break
+		}
+		if between != nil && !between() {
+			stopped = true
+			break
+		}
+	}
+	if removed > 0 || stopped {
+		s.log.Info("commands pruned", "removed", removed, "keep_days", days, "stopped", stopped)
+	}
+	return removed, nil
+}
+
 // pruneCommands clears the keys older than keyKeep and, with a
-// retention set, removes the finished parents older than it, their
-// steps with them (ON DELETE CASCADE) and their audit rows unlinked
-// (ON DELETE SET NULL).
-func (s *Store) pruneCommands(ctx context.Context, tx *sql.Tx, now time.Time) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE commands SET idempotency_key = '' WHERE idempotency_key <> '' AND created_at < ?`, formatTime(now.Add(-keyKeep))); err != nil {
-		return fmt.Errorf("store: commands: %w", err)
+// retention set, removes one chunk of the finished parents older than
+// it, their steps with them (ON DELETE CASCADE) and their audit and log
+// rows unlinked (ON DELETE SET NULL), in the write's transaction, so
+// that a write holds the store's one connection no longer for a backlog:
+// what a stopped or failed prune left, or a retention a restore or the
+// command line shortened. It reports whether the chunk came back full,
+// so that more may be left.
+func (s *Store) pruneCommands(ctx context.Context, tx *sql.Tx, now time.Time) (more bool, err error) {
+	if _, err := tx.ExecContext(ctx, clearKeys, formatTime(now.Add(-keyKeep))); err != nil {
+		return false, fmt.Errorf("store: commands: %w", err)
 	}
 	days, err := s.settingInt(ctx, tx, CommandsKeepDaysKey)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if days <= 0 {
-		return nil
+		return false, nil
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM commands WHERE parent_id IS NULL AND finished_at IS NOT NULL AND finished_at < ?`, formatTime(now.Add(-time.Duration(days)*24*time.Hour))); err != nil {
-		return fmt.Errorf("store: commands: %w", err)
+	res, err := tx.ExecContext(ctx, deleteFinished, formatTime(now.Add(-time.Duration(days)*24*time.Hour)), commandsChunk)
+	if err != nil {
+		return false, fmt.Errorf("store: commands: %w", err)
 	}
-	return nil
+	n, _ := res.RowsAffected()
+	return n >= int64(commandsChunk), nil
 }

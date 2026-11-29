@@ -7,8 +7,11 @@
  * What Maintenance → Maintenance is drawn from, read and sent, line for
  * line as maintenance.js did: the announcement on the LAN and the Cube
  * intervals (GET and PUT /api/v1/settings, each saved at once), and the
- * Limits card's window limits, stale thresholds and log's days read with
- * them, a shorter log asked first (AP ServerLimits), the
+ * Limits card's window limits, stale thresholds and the days the log,
+ * the audit and the finished commands are kept read with them, a
+ * shorter time asked first, each row's question its own (AP
+ * ServerLimits, D7-A; v1.1, D10-A), each row's line
+ * kept here for its list (useSetRow, AP ServerLimits v1.1, D18-A), the
  * settings file read again (POST /api/v1/reload), the server's restart
  * (GET and POST /api/v1/restart) with what waits for the next start and
  * what that start refuses, every Cube read again at once (POST
@@ -28,7 +31,10 @@ import type { RebootInfo, Refusal, RestartInfo, Setting } from "../api";
 import { type ServerEvent, settingsChanged } from "../model/event";
 import type { Outcome } from "../shared/action";
 import { burstReader } from "../shared/burst";
+import { parseGoDuration } from "../shared/duration";
 import { live } from "../shared/live";
+import type { RowLine } from "../shared/question";
+import { stepOf } from "../shared/steps";
 import { session, stillSession } from "../shared/session";
 import { isShown } from "../shared/pages";
 import { can } from "../shared/me";
@@ -95,11 +101,11 @@ export const settings = live({
   intervals: {} as Record<string, Setting | null>,
   /** The Limits card's settings, by their keys (AP ServerLimits). */
   limits: {} as Record<string, Setting | null>,
-  /** How the announcement's last change went, or why the settings could not be read. */
+  /** How the announcement's last change went (useSetRow), or why the settings could not be read. */
   announceSaid: null as Said | null,
-  /** How each interval's last change went, by its setting. */
-  intervalSaid: {} as Record<string, Outcome | null>,
-  /** How each limit's last change went, or why the settings could not be read, by its setting. */
+  /** How each interval's last change went (useSetRow), or why the settings could not be read, by its setting. */
+  intervalSaid: {} as Record<string, Said | null>,
+  /** How each limit's last change went (useSetRow), or why the settings could not be read, by its setting. */
   limitSaid: {} as Record<string, Said | null>,
 });
 
@@ -129,14 +135,16 @@ export const INTERVALS: Interval[] = [
 
 /**
  * One of the Limits card's rows (AP ServerLimits): a setting the server
- * applies at once, chosen from steps, its default a choice of its own,
- * which is sent as null: a duration in seconds, written as the API reads
- * one, or with days a whole number of days, 0 for ever. notAbove and
- * notUnder name the setting whose value in effect it may not be above or
- * under, equal allowed, as the server refuses it (D4-A); rooms says that
- * the server gives the rooms' devices their times or flags by it, so
- * that a change reads the rooms again (D5-A); asksLower, that a choice
- * under the value in effect asks first (D7-A).
+ * applies at once, chosen from steps (StepSelect), its default a choice
+ * of its own, which is sent as null: a duration in seconds, written as
+ * the API reads one, or with days a whole number of days, 0 for ever.
+ * notAbove and notUnder name the setting whose value in effect it may
+ * not be above or under, equal allowed, as the server refuses it
+ * (D4-A); rooms says that the server gives the rooms' devices their
+ * times or flags by it, so that a change reads the rooms again (D5-A);
+ * asks, that a choice under the value in effect asks first, with its
+ * question's text (D7-A); needs, a capability besides settings that who
+ * is in needs for the row, the audit's own for the audit's days (D10-A).
  */
 export interface LimitSetting {
   /** The setting. */
@@ -147,8 +155,6 @@ export interface LimitSetting {
   title: string;
   /** The text key of what it does. */
   hint: string;
-  /** The text key of the line that says it was saved. */
-  saved: string;
   /** The steps offered, in seconds or with days in days, within the API's range. */
   steps: number[];
   /** A whole number of days, 0 for ever, not a duration. */
@@ -159,8 +165,10 @@ export interface LimitSetting {
   notUnder?: string;
   /** The rooms' devices take their times or flags by it. */
   rooms?: boolean;
-  /** A choice under the value in effect asks first. */
-  asksLower?: boolean;
+  /** A choice under the value in effect asks first: the text key of the question, which names the value. */
+  asks?: string;
+  /** A capability besides settings that who is in needs for the row. */
+  needs?: string;
 }
 
 /** WINDOW_STEPS are the window limits' steps in seconds: 1, 2, 3, 5, 10, 15, 20, 30 and 45 min, 1, 2, 4, 8, 12 and 24 h, the API's 1 min to 24 h. */
@@ -176,22 +184,29 @@ const STALE_STEPS = [12 * HOUR, 24 * HOUR, 36 * HOUR, 50 * HOUR, 3 * DAY, 4 * DA
 /** STALE_WALL_STEPS are a wall thermostat's: 6, 12, 24, 36 and 48 h, 3 and 7 days. */
 const STALE_WALL_STEPS = [6 * HOUR, 12 * HOUR, 24 * HOUR, 36 * HOUR, 48 * HOUR, 3 * DAY, 7 * DAY];
 
-/** KEEP_STEPS are the log's days: 14, 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, 0 (the API's 0 to 3650). */
+/** KEEP_STEPS are the log's days, and the finished commands': 14, 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, 0 (the API's 0 to 3650). */
 const KEEP_STEPS = [14, 30, 60, 90, 180, 365, 730, 1825, 3650, 0];
+
+/** AUDIT_KEEP_STEPS are the audit's days: 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, 0. */
+const AUDIT_KEEP_STEPS = [30, 60, 90, 180, 365, 730, 1825, 3650, 0];
 
 /**
  * LIMITS are the Limits card's rows, in its order: how long a window may
  * stay open before its sign warns, and before it alerts, never before the
  * warning (D2-A, D4-A); how long a radiator and a wall thermostat may
  * report nothing new before they count as stale; how long the log keeps
- * the Cubes' events, a shorter time asking first (D1-A, D7-A).
+ * the Cubes' events, the audit its rows, for who may read them, and the
+ * server its finished commands, a shorter time asking first in each
+ * (D1-A, D7-A; v1.1, D10-A).
  */
 export const LIMITS: LimitSetting[] = [
-  { key: "window_warn_after", id: "limit-window-warn", title: "limits.windowWarn", hint: "limits.windowWarnHint", saved: "limits.saved", steps: WINDOW_STEPS, notAbove: "window_alert_after", rooms: true },
-  { key: "window_alert_after", id: "limit-window-alert", title: "limits.windowAlert", hint: "limits.windowAlertHint", saved: "limits.saved", steps: WINDOW_STEPS, notUnder: "window_warn_after", rooms: true },
-  { key: "stale_after", id: "limit-stale", title: "limits.stale", hint: "limits.staleHint", saved: "limits.saved", steps: STALE_STEPS, rooms: true },
-  { key: "stale_after_wall", id: "limit-stale-wall", title: "limits.staleWall", hint: "limits.staleWallHint", saved: "limits.saved", steps: STALE_WALL_STEPS, rooms: true },
-  { key: "log.keep_days", id: "limit-log-keep", title: "limits.keepLog", hint: "limits.keepLogHint", saved: "limits.keepSaved", steps: KEEP_STEPS, days: true, asksLower: true },
+  { key: "window_warn_after", id: "limit-window-warn", title: "limits.windowWarn", hint: "limits.windowWarnHint", steps: WINDOW_STEPS, notAbove: "window_alert_after", rooms: true },
+  { key: "window_alert_after", id: "limit-window-alert", title: "limits.windowAlert", hint: "limits.windowAlertHint", steps: WINDOW_STEPS, notUnder: "window_warn_after", rooms: true },
+  { key: "stale_after", id: "limit-stale", title: "limits.stale", hint: "limits.staleHint", steps: STALE_STEPS, rooms: true },
+  { key: "stale_after_wall", id: "limit-stale-wall", title: "limits.staleWall", hint: "limits.staleWallHint", steps: STALE_WALL_STEPS, rooms: true },
+  { key: "log.keep_days", id: "limit-log-keep", title: "limits.keepLog", hint: "limits.keepLogHint", steps: KEEP_STEPS, days: true, asks: "limits.keepAsk" },
+  { key: "audit.keep_days", id: "limit-audit-keep", title: "limits.keepAudit", hint: "limits.keepAuditHint", steps: AUDIT_KEEP_STEPS, days: true, asks: "limits.keepAuditAsk", needs: "audit" },
+  { key: "commands.keep_days", id: "limit-commands-keep", title: "limits.keepCommands", hint: "limits.keepCommandsHint", steps: KEEP_STEPS, days: true, asks: "limits.keepCommandsAsk" },
 ];
 
 /** limitValue is a limit's value as the API writes it, in the limit's unit: seconds, or days with 0 for ever; NaN for none. */
@@ -201,44 +216,50 @@ export function limitValue(lim: LimitSetting, text: string | undefined): number 
   return /^\d+$/.test(s) ? Number(s) : NaN;
 }
 
-/** limitOrder sorts a limit's values, the log's Forever, 0, after every number of days. */
-export function limitOrder(lim: LimitSetting): (a: number, b: number) => number {
-  const key = (n: number) => (lim.days && n === 0 ? Infinity : n);
-  return (a, b) => key(a) - key(b);
-}
-
-/** limitAsk is the question of the limit that asks first, the log's: whether it asks, and the choice it names. */
-export const limitAsk = live({ asking: false, choice: "" });
+/** The questions of the limits that ask first, one per row by its setting: whether it asks, and the choice of its list it names. */
+const asks: Record<string, { asking: boolean; choice: string }> = Object.fromEntries(
+  LIMITS.filter((x) => x.asks).map((x) => [x.key, live({ asking: false, choice: "" })]),
+);
 
 /**
- * limitLowers reports whether a choice of a limit that asks first is
- * under its value in effect: fewer days than it keeps now, or any number
- * of days where it keeps everything; Forever lowers nothing (D7-A).
+ * limitAsk is the question of a limit that asks first, by its setting,
+ * its row's own, so that each row asks on its own (AP ServerLimits v1.1,
+ * Block 6): whether it asks, and the choice of its list it names;
+ * undefined for a limit that never asks.
  */
-export function limitLowers(lim: LimitSetting, choice: string): boolean {
+export function limitAsk(key: string): { asking: boolean; choice: string } | undefined {
+  return asks[key];
+}
+
+/**
+ * limitLowers reports whether a choice of a limit that asks first, a
+ * step or null for the default, is under its value in effect: fewer days
+ * than it keeps now, or any number of days where it keeps everything;
+ * Forever lowers nothing (D7-A).
+ */
+export function limitLowers(lim: LimitSetting, n: number | null): boolean {
   const v = settings.limits[lim.key];
-  if (!lim.asksLower || !v) return false;
+  if (!lim.asks || !v) return false;
   const now = limitValue(lim, v.in_effect);
-  const c = choice === LIMIT_DEFAULT ? limitValue(lim, v.default) : Number(choice);
+  const c = n === null ? limitValue(lim, v.default) : n;
   if (isNaN(now) || isNaN(c) || c === 0) return false;
   return now === 0 || c < now;
 }
 
 /**
- * settleAsk takes the log's question back where its choice no longer
+ * settleAsk takes each row's question back where its choice no longer
  * shortens the value in effect, the limits just written: another browser
- * shortened the log further, or this one's save made it longer. Its
- * store takes it back as the restart's and the reboot's take theirs, and
- * useAsk gives the focus back where it was in the question.
+ * shortened the time further, or this one's save made it longer; a row
+ * whose choice still shortens it keeps its own. Its store takes it back
+ * as the restart's and the reboot's take theirs, and useAsk gives the
+ * focus back where it was in the question.
  */
 function settleAsk(): void {
-  if (!limitAsk.asking) return;
-  const lim = LIMITS.find((x) => x.asksLower);
-  if (!lim || !limitLowers(lim, limitAsk.choice)) limitAsk.asking = false;
+  for (const lim of LIMITS) {
+    const a = asks[lim.key];
+    if (a?.asking && !limitLowers(lim, stepOf(a.choice))) a.asking = false;
+  }
 }
-
-/** LIMIT_DEFAULT is the value of a limit's first choice, the server's default, sent as null (D3-A). */
-export const LIMIT_DEFAULT = "default";
 
 /**
  * limitRefused reports whether the server would refuse sec for the
@@ -297,24 +318,6 @@ function eventMine(o: Own): () => boolean {
 /** lastRestart is the restart's row as GET /api/v1/restart last gave it, which a settings_read event updates. */
 let lastRestart: RestartInfo | null = null;
 
-/** parseGoDuration is a duration as the API writes it (10s, 1m30s, 6h, 0) in seconds; NaN for anything else. */
-export function parseGoDuration(text: string | undefined): number {
-  const s = String(text || "").trim();
-  if (s === "0") return 0;
-  if (!s) return NaN;
-  const units: Record<string, number> = { h: 3600, m: 60, s: 1 };
-  const part = /^(\d+(?:\.\d+)?)(h|m|s)/;
-  let sec = 0;
-  let rest = s;
-  while (rest) {
-    const m = part.exec(rest);
-    if (!m) return NaN;
-    sec += Number(m[1]) * units[m[2]];
-    rest = rest.slice(m[0].length);
-  }
-  return Math.round(sec);
-}
-
 /** apiDuration writes seconds as the API reads a duration: 10s, 30m, 6h, 0. */
 function apiDuration(sec: number): string {
   if (sec === 0) return "0";
@@ -348,11 +351,32 @@ function backAt(key: string, now: string): Say {
 // --- the settings of the card (with settings) ----------------------------
 
 /**
+ * readSaid writes said, a failed read's line, on each row of a record of
+ * the settings' lines whose line does not say already that its own
+ * change failed; with null it takes back what a failed read wrote there,
+ * and leaves a change's outcome. The record is written whole where a
+ * line changes.
+ */
+function readSaid(record: "intervalSaid" | "limitSaid", keys: string[], said: Said | null): void {
+  const rows: Record<string, Said | null> = { ...settings[record] };
+  let changed = false;
+  for (const k of keys) {
+    const was = rows[k];
+    if (said ? !was || was.ok || was.read : was?.read) {
+      rows[k] = said;
+      changed = true;
+    }
+  }
+  if (changed) settings[record] = rows;
+}
+
+/**
  * loadSettings reads the announcement, the Cube intervals and the limits,
  * in one read, for a holder of settings. A read that fails says so under
- * the announcement, and on the Limits card's rows, each that does not
- * say already that its own change failed; a read that succeeds takes
- * back what a failed one said there, and leaves a change's outcome.
+ * the announcement, the Cube intervals and the Limits card's rows, each
+ * that does not say already that its own change failed; a read that
+ * succeeds takes back what a failed one said there, and leaves a
+ * change's outcome.
  */
 export async function loadSettings(mine: () => boolean = () => true): Promise<void> {
   if (!can("settings")) return;
@@ -369,95 +393,114 @@ export async function loadSettings(mine: () => boolean = () => true): Promise<vo
     settings.limits = lim;
     settleAsk();
     if (settings.announceSaid?.read) settings.announceSaid = null;
-    if (LIMITS.some((x) => settings.limitSaid[x.key]?.read)) {
-      const rows = { ...settings.limitSaid };
-      for (const x of LIMITS) if (rows[x.key]?.read) rows[x.key] = null;
-      settings.limitSaid = rows;
-    }
+    readSaid("intervalSaid", INTERVALS.map((x) => x.key), null);
+    readSaid("limitSaid", LIMITS.map((x) => x.key), null);
   } catch (e) {
     if (!stillSession(n) || !mine()) return;
     const said: Said = { text: t("maint.cannotAsk", { error: (e as Error).message }), ok: false, read: true };
-    settings.announceSaid = said;
-    const rows = { ...settings.limitSaid };
-    for (const x of LIMITS) {
-      const was = rows[x.key];
-      if (!was || was.ok || was.read) rows[x.key] = said; // a change that failed keeps its own line
-    }
-    settings.limitSaid = rows;
+    const was = settings.announceSaid;
+    if (!was || was.ok || was.read) settings.announceSaid = said; // a change that failed keeps its own line
+    readSaid("intervalSaid", INTERVALS.map((x) => x.key), said);
+    readSaid("limitSaid", LIMITS.map((x) => x.key), said);
   }
 }
 
-/** setAnnounce stores the choice, auto, the default, sent as null; it says how it went. */
+/**
+ * A row's line in a record of the settings' lines, by its setting, for
+ * useSetRow: read as a signal, written whole.
+ */
+function lineOf(record: "intervalSaid" | "limitSaid", key: string): RowLine {
+  return {
+    get: () => settings[record][key] || null,
+    set: (res) => {
+      settings[record] = { ...settings[record], [key]: res };
+    },
+  };
+}
+
+/** announceLine, intervalLine and limitLine are the rows' lines, which useSetRow writes, a failed read and quiet too. */
+export const announceLine: RowLine = {
+  get: () => settings.announceSaid,
+  set: (res) => {
+    settings.announceSaid = res;
+  },
+};
+export const intervalLine = (iv: Interval): RowLine => lineOf("intervalSaid", iv.key);
+export const limitLine = (lim: LimitSetting): RowLine => lineOf("limitSaid", lim.key);
+
+/** setAnnounce stores the choice, auto, the default, sent as null; it fails with the error, the row saying how it went (useSetRow). */
 export function setAnnounce(value: string): Promise<void> {
   return own(owns.settings, () => putAnnounce(value));
 }
 
-/** putAnnounce is setAnnounce's request. */
+/** putAnnounce is setAnnounce's request; an answer after a sign-out changes nothing, and its error is dropped. */
 async function putAnnounce(value: string): Promise<void> {
   const n = session();
   try {
     const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { announce: value === "auto" ? null : value })) || {};
-    if (!stillSession(n)) return;
-    settings.announce = all.announce || settings.announce;
-    settings.announceSaid = { text: t("maint.announceSaved"), ok: true };
+    if (stillSession(n)) settings.announce = all.announce || settings.announce;
   } catch (e) {
-    if (stillSession(n)) settings.announceSaid = { text: t("maint.announceFailed", { error: (e as Error).message }), ok: false };
+    if (stillSession(n)) throw e;
   }
-}
-
-/** saveInterval stores the interval chosen, in seconds; the default is sent as null, so that the store keeps no copy of it. */
-export function saveInterval(iv: Interval, sec: number): Promise<void> {
-  return own(owns.settings, () => putInterval(iv, sec));
-}
-
-/** putInterval is saveInterval's request. */
-async function putInterval(iv: Interval, sec: number): Promise<void> {
-  const v = settings.intervals[iv.key];
-  const def = v ? parseGoDuration(v.default) : NaN;
-  const n = session();
-  let said: Outcome;
-  try {
-    const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { [iv.key]: sec === def ? null : apiDuration(sec) })) || {};
-    if (!stillSession(n)) return;
-    settings.intervals = { ...settings.intervals, [iv.key]: all[iv.key] || v };
-    said = { text: t("maint.intervalSaved"), ok: true };
-  } catch (e) {
-    if (!stillSession(n)) return;
-    said = { text: t("maint.intervalFailed", { error: (e as Error).message }), ok: false };
-  }
-  settings.intervalSaid = { ...settings.intervalSaid, [iv.key]: said };
 }
 
 /**
- * saveLimit stores a limit's choice: its default sent as null, a step in
- * seconds as a duration; it says how it went. A change that failed reads
- * the settings again once it has ended: the server refuses a step by the
- * other limit's value in effect, which may have changed since the page
- * read it (D4-A); a change made meanwhile drops that read's answer.
+ * saveInterval stores the interval chosen, a step in seconds or null for
+ * the default, which is sent as null, so that the store keeps no copy of
+ * it (D15-A); it fails with the error, the row saying how it went
+ * (useSetRow).
  */
-export async function saveLimit(lim: LimitSetting, choice: string): Promise<void> {
-  if (!(await own(owns.settings, () => putLimit(lim, choice)))) loadSettings(eventMine(owns.settings));
+export function saveInterval(iv: Interval, sec: number | null): Promise<void> {
+  return own(owns.settings, () => putInterval(iv, sec));
 }
 
-/** putLimit is saveLimit's request, false where it failed for the session that sent it: the answer gives every limit again, the other's value in effect among them, which the steps refused follow. */
-async function putLimit(lim: LimitSetting, choice: string): Promise<boolean> {
+/** putInterval is saveInterval's request; an answer after a sign-out changes nothing, and its error is dropped. */
+async function putInterval(iv: Interval, sec: number | null): Promise<void> {
   const n = session();
-  let said: Outcome;
   try {
-    const value = choice === LIMIT_DEFAULT ? null : lim.days ? Number(choice) : apiDuration(Number(choice));
+    const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { [iv.key]: sec === null ? null : apiDuration(sec) })) || {};
+    if (stillSession(n)) settings.intervals = { ...settings.intervals, [iv.key]: all[iv.key] || settings.intervals[iv.key] || null };
+  } catch (e) {
+    if (stillSession(n)) throw e;
+  }
+}
+
+/**
+ * saveLimit stores a limit's choice, a step or null for its default,
+ * which is sent as null, a step in seconds as a duration; it fails with
+ * the error, the row saying how it went (useSetRow). A change that failed
+ * reads the settings again once it has ended: the server refuses a step
+ * by the other limit's value in effect, which may have changed since the
+ * page read it (D4-A); a change made meanwhile drops that read's answer.
+ */
+export async function saveLimit(lim: LimitSetting, n: number | null): Promise<void> {
+  try {
+    await own(owns.settings, () => putLimit(lim, n));
+  } catch (e) {
+    loadSettings(eventMine(owns.settings));
+    throw e;
+  }
+}
+
+/**
+ * putLimit is saveLimit's request: the answer gives every limit again,
+ * the other's value in effect among them, which the steps refused follow.
+ * An answer after a sign-out changes nothing, and its error is dropped,
+ * so that nothing is read again for the next user.
+ */
+async function putLimit(lim: LimitSetting, n: number | null): Promise<void> {
+  const at = session();
+  try {
+    const value = n === null ? null : lim.days ? n : apiDuration(n);
     const all = (await api<Record<string, Setting>>("PUT", "api/v1/settings", { [lim.key]: value })) || {};
-    if (!stillSession(n)) return true;
+    if (!stillSession(at)) return;
     const next = { ...settings.limits };
     for (const x of LIMITS) next[x.key] = all[x.key] || next[x.key] || null;
     settings.limits = next;
     settleAsk();
-    said = { text: t(lim.saved), ok: true };
   } catch (e) {
-    if (!stillSession(n)) return true;
-    said = { text: t("limits.failed", { error: (e as Error).message }), ok: false }; // a refusal in the page's language (AP ErrorCodes)
+    if (stillSession(at)) throw e;
   }
-  settings.limitSaid = { ...settings.limitSaid, [lim.key]: said };
-  return said.ok;
 }
 
 // --- the settings file and the restart (with restart) --------------------
@@ -849,7 +892,7 @@ export function quiet(): void {
 /**
  * forgetMaintenance forgets what the card kept of the user who was
  * signed in (MassimoParts.signedOut): the following of a restart or a
- * reboot ends with its timers, the questions go, the log's among them, the delay typed is 60
+ * reboot ends with its timers, the questions go, the limits' among them, the delay typed is 60
  * again, the Cubes' reads say nothing, and the restart's, the reboot's
  * and the settings' rows, the limits' among them, are read again for the next user.
  */
@@ -866,7 +909,7 @@ export function forgetMaintenance(): void {
   Object.assign(reboot, { shown: false, cancel: false, off: false, text: null, msg: null, following: false, delay: "60" });
   restartAsk.asking = false;
   rebootAsk.asking = false;
-  Object.assign(limitAsk, { asking: false, choice: "" });
+  for (const a of Object.values(asks)) Object.assign(a, { asking: false, choice: "" });
   Object.assign(refreshNow, { running: false, said: {} });
   Object.assign(settings, { announce: null, intervals: {}, limits: {}, announceSaid: null, intervalSaid: {}, limitSaid: {} });
 }

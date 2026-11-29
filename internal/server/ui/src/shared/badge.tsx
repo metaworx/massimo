@@ -71,10 +71,13 @@ export function Notice({ text, since, next, cls, id, role, hidden, children }: {
  * a form's actions); role status has a screen reader told of each, alert
  * at once (the sign-in's lines); id is
  * its element's, for a field it describes (aria-describedby) or a
- * section's message line the page names.
+ * section's message line the page names. With kept it stays in its
+ * place while there is none, empty, so that its status element stays in
+ * the accessibility tree and a screen reader is told of the next one (a
+ * row that saves at once, useSetRow).
  */
-export function ResultLine({ res, cls, role, id }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string }) {
-  return <p id={id} class={cls + (res ? (res.ok ? " ok" : " bad") : " hidden")} role={role}>{res?.text}</p>;
+export function ResultLine({ res, cls, role, id, kept }: { res: Outcome | null | undefined; cls: string; role?: "status" | "alert"; id?: string; kept?: boolean }) {
+  return <p id={id} class={cls + (res ? (res.ok ? " ok" : " bad") : kept ? "" : " hidden")} role={role}>{res?.text}</p>;
 }
 
 /**

@@ -7,7 +7,10 @@
  * Maintenance → Maintenance as a part, built once and updated in place,
  * in the owner's order: the announcement on the LAN and the Cube
  * intervals, each saved at once and kept on while it saves, so that the
- * focus stays on it (with settings), and under the refresh's Refresh
+ * focus stays on it, its line saying "Saved:" with the value, which goes
+ * after a few seconds (useSetRow), the intervals on the shared list of
+ * steps, their default first (StepSelect, AP ServerLimits v1.1, D14-A,
+ * D15-A) (with settings), and under the refresh's Refresh
  * now, every Cube read again at once (with restart); the settings file
  * read again and the server's restart, which asks in place of its
  * button, with the settings that wait for the next start and what that
@@ -24,57 +27,52 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Setting } from "../api";
 import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
+import { durationLabel, parseGoDuration } from "../shared/duration";
 import { NumberField, Select } from "../shared/field";
-import { BusyButton, busyProps, Question, useAsk, useSetAtOnce } from "../shared/question";
+import { BusyButton, busyProps, Question, useAsk, useSetRow } from "../shared/question";
+import { StepSelect } from "../shared/steps";
 import {
-  cancelReboot, INTERVALS, type Interval, intervalWaits, announceWaits, parseGoDuration, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
+  announceLine, cancelReboot, INTERVALS, type Interval, intervalLine, intervalWaits, announceWaits, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
 } from "./store";
 import { type BadgeSpec, cardBadges } from "../shared/card";
 import { useLook } from "../shared/look";
 
-/** intervalLabel is seconds in the language's short units ("10 s", "6 h", "1 min, 30 s"), Off for 0; the Limits card's steps too (Limits.tsx). */
-export function intervalLabel(sec: number): string {
-  if (isNaN(sec)) return "–";
-  if (sec === 0) return t("maint.off");
-  const parts: string[] = [];
-  for (const [unit, n] of [["day", 86400], ["hour", 3600], ["minute", 60], ["second", 1]] as [string, number][]) {
-    if (sec >= n) {
-      parts.push(fmtUnit(Math.floor(sec / n), unit)); // app.js
-      sec %= n;
-    }
-  }
-  return parts.join(", ");
-}
-
 /**
- * Announce is the announcement on the LAN: Automatic, On or Off, and what
- * it does, whether the server announces itself now, that a change waits
- * for the next start, or, where -announce or MASSIMO_ANNOUNCE decides, the
- * choice read-only with what sets it (AP AnnounceSetting, D15-A).
+ * Announce is the announcement on the LAN: Automatic, On or Off, and the
+ * line under it, which the list names as its description: what it does,
+ * and once it is read whether the server announces itself now, that a
+ * change waits for the next start, or, where -announce or
+ * MASSIMO_ANNOUNCE decides, the choice read-only with what sets it (AP
+ * AnnounceSetting, D15-A); saved at once in its row, its line naming the
+ * choice (useSetRow, AP ServerLimits v1.1, D18-A).
  */
 function Announce() {
   useLook();
   const v = settings.announce;
-  const choice = useSetAtOnce(v ? v.value || "auto" : "auto");
-  let text = "";
+  const options: [string, string][] = [["auto", t("maint.announceAuto")], ["on", t("maint.announceOn")], ["off", t("maint.announceOff")]];
+  const row = useSetRow(v ? v.value || "auto" : "auto", setAnnounce, {
+    line: announceLine,
+    named: (x) => options.find(([o]) => o === x)?.[1] || x,
+    failed: (error) => t("maint.announceFailed", { error }),
+  });
+  let text = t("maint.announceHint");
   if (v) {
     const now = t(v.in_effect === "on" ? "maint.announceNowOn" : "maint.announceNowOff");
-    text = v.fixed_by ? t("maint.announceFixed", { by: v.fixed_by }) + " " + now : t("maint.announceHint") + " " + (announceWaits(v) ? t("maint.announceWaits") : now);
+    text = v.fixed_by ? t("maint.announceFixed", { by: v.fixed_by }) + " " + now : text + " " + (announceWaits(v) ? t("maint.announceWaits") : now);
   }
   return (
     <div class="announce-row needs-settings">
-      <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={choice.value} disabled={!!(v && v.fixed_by)}
-        options={[["auto", t("maint.announceAuto")], ["on", t("maint.announceOn")], ["off", t("maint.announceOff")]]}
-        onChange={(x) => choice.set(x, setAnnounce)} />
-      <p id="announce-text" class="muted small field-hint">{text}</p>
-      <ResultLine id="announce-msg" cls="small cubes-msg" role="status" res={settings.announceSaid} />
+      <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={row.value} disabled={!!(v && v.fixed_by)}
+        options={options} hint={text} hintId="announce-text" onChange={row.change} />
+      <ResultLine id="announce-msg" cls="small cubes-msg" role="status" res={row.line} kept />
     </div>
   );
 }
 
-/** stateLine says what an interval does and this run's value, that a change waits for the restart, or what sets it. */
-function stateLine(iv: Interval, v: Setting): string {
-  const now = intervalLabel(parseGoDuration(v.in_effect));
+/** stateLine says what an interval does, and once it is read this run's value, that a change waits for the restart, or what sets it. */
+function stateLine(iv: Interval, v: Setting | null): string {
+  if (!v) return t(iv.hint);
+  const now = durationLabel(parseGoDuration(v.in_effect), t("maint.off"));
   const state = v.fixed_by ? t("maint.intervalFixed", { by: v.fixed_by, value: now })
     : intervalWaits(v) ? t("maint.intervalWaits", { value: now })
       : t("maint.intervalNow", { value: now });
@@ -83,24 +81,18 @@ function stateLine(iv: Interval, v: Setting): string {
 }
 
 /**
- * IntervalRow is one Cube interval: its steps, a stored value that is
- * none of them added, the line saying what it does; read-only with what
- * sets it where a flag decides (as the announcement, D15-A).
+ * IntervalRow is one Cube interval on the shared list of steps: its
+ * default first, sent as null (AP ServerLimits v1.1, D15-A), the line
+ * saying what it does, which the list names; read-only with what sets it
+ * where a flag decides (as the announcement, AP AnnounceSetting, D15-A).
  */
 function IntervalRow({ iv }: { iv: Interval }) {
   useLook();
   const v = settings.intervals[iv.key] || null;
-  const value = v ? parseGoDuration(v.value) : NaN;
-  const choice = useSetAtOnce(v ? String(value) : "");
-  const steps = !v ? [] : isNaN(value) || iv.steps.includes(value) ? iv.steps : [...iv.steps, value].sort((a, b) => a - b);
   return (
-    <div class="interval-row needs-settings">
-      <Select label={t(iv.title)} id={iv.id} labelCls="action-title" value={choice.value} disabled={!!(v && v.fixed_by)}
-        options={steps.map((sec): [string, string] => [String(sec), intervalLabel(sec)])}
-        onChange={(x) => choice.set(x, (s) => saveInterval(iv, Number(s)))} />
-      <p id={iv.id + "-text"} class="muted small field-hint">{v ? stateLine(iv, v) : ""}</p>
-      <ResultLine id={iv.id + "-msg"} cls="small cubes-msg" role="status" res={settings.intervalSaid[iv.key]} />
-    </div>
+    <StepSelect id={iv.id} title={t(iv.title)} cls="interval-row needs-settings" setting={v} read={parseGoDuration} steps={iv.steps} kind="duration"
+      zero={t("maint.off")} hint={stateLine(iv, v)} save={(sec) => saveInterval(iv, sec)} line={intervalLine(iv)}
+      failed={(error) => t("maint.intervalFailed", { error })} />
   );
 }
 

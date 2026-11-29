@@ -382,17 +382,31 @@ function cubeOfPath(path) {
   }
 }
 
+// REFUSAL_DURATIONS are, by a refusal's code, its params that are
+// durations as the API writes them ("2m"), which its text names as the
+// page's lists name them ("2 min", MassimoParts.apiDuration of
+// shared/duration.ts; AP ServerLimits v1.1, Block 4).
+const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"] };
+
 // refusalText is the page's text of a refusal of the server (AP
 // ErrorCodes): an error answer's {error, code, params}, or one kept with
 // a result that was no thrown error. Where English has a text for its
 // code (err.<code>), that text in the page's language, its params
-// filled (refusalParams) for serial, the Cube it concerns; else the
+// filled (refusalParams) for serial, the Cube it concerns, a duration
+// among them named as the lists name it (REFUSAL_DURATIONS); else the
 // server's English error; else fallback. A text, never markup.
 function refusalText(obj, serial, fallback) {
   const o = obj && typeof obj === "object" ? obj : {};
   if (typeof o.code === "string" && o.code) {
     const key = "err." + o.code;
-    if (t(key) !== key) return t(key, refusalParams(o.params, serial));
+    if (t(key) !== key) {
+      const params = refusalParams(o.params, serial);
+      const durations = Object.prototype.hasOwnProperty.call(REFUSAL_DURATIONS, o.code) ? REFUSAL_DURATIONS[o.code] : [];
+      for (const k of durations) {
+        if (typeof params[k] === "string") params[k] = MassimoParts.apiDuration(params[k]);
+      }
+      return t(key, params);
+    }
   }
   return (typeof o.error === "string" && o.error) || fallback || "";
 }
@@ -1059,6 +1073,23 @@ function restartPolling() {
   if (state.pollTimer) startPolling();
 }
 
+// homeShown polls where Rooms is shown from another page, left the page it
+// was shown in place of (by its button, back and forward, the address, a
+// room's form opened from another page, rooms/store.ts openRoom, or a page
+// the role may no longer open, applyCaps of login.js): the whole poll, the
+// rooms with it (poll(true)), then the poll started anew, so that its next
+// run comes a full interval later; the tiles are fresh after time spent
+// elsewhere, where the stream's events kept only what they tell (AP
+// ServerLimits, D17-A). Rooms shown again while it is shown reads nothing,
+// nor does the page's start, which reads the rooms itself (init), nor a
+// page whose poll does not run (signed out, held still behind a card) or
+// that asks for a sign-in, whose end reads them (afterLogin, login.js).
+function homeShown(left) {
+  if (!left || !state.pollTimer || loginPromise) return;
+  poll(true); // its failures caught, as every poll's
+  restartPolling();
+}
+
 // --- events -----------------------------------------------------------
 
 // The stream opens with a single-use ticket from POST …/events/ticket,
@@ -1299,6 +1330,7 @@ async function init() {
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
+  MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
   MassimoParts.log.mount(); // the log's page into its section
   initNotify(); // notify.js, before the page the address names is shown
   const hadSerial = !!state.serial;

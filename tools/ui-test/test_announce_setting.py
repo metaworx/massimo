@@ -5,10 +5,13 @@ v1.0, Block 2), as the owner: the test server listens on the loopback
 without -announce, so the choice is Automatic and the server does not
 announce itself. On is stored and waits for the next restart; where
 -announce or MASSIMO_ANNOUNCE decides, the choice is read-only and says
-so. Each case puts the setting back."""
+so. A save's line names the choice (AP ServerLimits v1.1, Block 4). Each
+case puts the setting back."""
+import json
 
 from conftest import api_call
 from helpers import named_buttons, scroll_width, show_view, wait_until
+from test_limits import saved
 
 
 def announce_setting():
@@ -16,18 +19,28 @@ def announce_setting():
 
 
 def test_announce_choice(page, case):
-    """Automatic at first, the hint saying the server does not announce
-    itself; On is stored and the hint says it waits for the restart."""
+    """Automatic at first, the hint, which the list names as its
+    description, saying the server does not announce itself; On is
+    stored, its line naming it, as high as it was while empty, so that
+    the rows below stay where they were, and the hint says it waits for
+    the restart."""
     api_call("PUT", "api/v1/settings", {"announce": None})
     try:
         show_view(page, "maint")
         sel = page.locator("#announce-mode")
-        assert wait_until(page, "document.querySelector('#announce-text').textContent.length > 0", 5), "the hint is filled"
+        now = page.evaluate("t('maint.announceNowOff')")
+        assert wait_until(page, "document.querySelector('#announce-text').textContent.endsWith(%s)" % json.dumps(now), 5), \
+            "the hint is filled: the server does not announce itself now"
+        assert sel.get_attribute("aria-describedby") == "announce-text", "the list described by its hint"
         assert sel.is_enabled() and sel.input_value() == "auto", "Automatic, and the choice open"
-        before = page.locator("#announce-text").inner_text()
+        height = "document.querySelector('#announce-msg').getBoundingClientRect().height"
+        before, empty = page.locator("#announce-text").inner_text(), page.evaluate(height)
+        assert empty > 0, "the empty line keeps its place"
         sel.select_option("on")
-        assert wait_until(page, "!document.querySelector('#announce-msg').classList.contains('hidden')", 5), "the change says how it went"
+        said = saved(page, page.evaluate("t('maint.announceOn')"))
+        assert wait_until(page, "document.querySelector('#announce-msg').textContent === %s" % json.dumps(said), 5), "the change says it saved On"
         assert "ok" in (page.locator("#announce-msg").get_attribute("class") or ""), "saved"
+        assert page.evaluate(height) == empty, f"the line as high as while empty: {page.evaluate(height)}, {empty}"
         assert announce_setting().get("value") == "on", "on stored"
         assert announce_setting().get("in_effect") == "off", "in effect only at the next start"
         after = page.locator("#announce-text").inner_text()

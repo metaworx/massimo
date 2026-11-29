@@ -2377,10 +2377,14 @@ massimo-week-program { display: contents; }
 .integration-request .kv dd:first-of-type { font-size: 1.3rem; letter-spacing: 0.15em; }
 .user-integration-links { margin: 0 0 8px; }
 /* Maintenance → Maintenance: the announcement on the LAN and the Cube intervals; Maintenance → Limits: its rows (ui/src/maintenance/) */
-.announce-row, .interval-row, .limit-row { padding: 10px 0; border-top: 1px solid var(--line); }
+.announce-row, .interval-row, .limit-row { padding: 10px 0 0; border-top: 1px solid var(--line); } /* the result line's room below takes the bottom's */
 .announce-row:first-child, .limit-row:first-child { border-top: none; padding-top: 0; } /* each card's first row */
 .announce-row p, .interval-row p, .limit-row p { margin: 0; overflow-wrap: anywhere; }
 .announce-row .field-hint, .interval-row .field-hint, .limit-row .field-hint { margin-top: 2px; }
+.settings .announce-row .field, .settings .interval-row .field, .settings .limit-row .field { margin-bottom: 0; } /* the result line's room below is the gap */
+/* a row's result line keeps one line while it is empty (useSetRow), so that no row below moves at a save, while it runs, or at its fade, 4px
+   above it setting it apart from the hint; 1.45em where lh is unknown, the body's line height */
+.announce-row .cubes-msg, .interval-row .cubes-msg, .limit-row .cubes-msg { padding-top: 4px; min-height: calc(1.45em + 4px); min-height: calc(1lh + 4px); }
 .login-providers { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .login-provider-buttons { display: flex; flex-direction: column; gap: 8px; }
 .login-providers button { width: 100%; }

@@ -29,8 +29,8 @@ import os
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_personal_page, settled,
-                     undo, wait_bubble_foot, wait_until)
+from helpers import (OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
+                     open_personal_page, settled, undo, wait_bubble_foot, wait_until)
 
 CONNECT = URL + "ui/connect.html"
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
@@ -883,7 +883,9 @@ CERT_SELF = {"en": "the certificate itself (self-signed)", "de": "das Zertifikat
 def test_connect_menu_and_add_card(new_context, case, watch, guard):
     """The Servers card's ☰ (AP MobileApp, F21, F22): Add server…, Sign
     out of all and App settings, Forget all stored credentials only where
-    a login is kept. Add server… shows the Add card, which takes the focus
+    a login is kept; closed, it opens at ArrowDown and Alt+ArrowDown too,
+    the focus on its first entry, the page not scrolling (AP ServerLimits,
+    D16-A). Add server… shows the Add card, which takes the focus
     and not its address field, searches as it opens, and closes with ×;
     the last server removed leaves the card shown without ×."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
@@ -898,6 +900,11 @@ def test_connect_menu_and_add_card(new_context, case, watch, guard):
     assert_axe(page, "the list's ☰")
     page.keyboard.press("Escape")
     assert wait_until(page, "!document.getElementById('servers-menu').open", 3), "Escape closes the ☰"
+    for key in ("ArrowDown", "Alt+ArrowDown"):
+        open_by_key(page, "#servers-menu", key, "#menu-add")
+        page.keyboard.press("Escape")
+        assert wait_until(page, "!document.getElementById('servers-menu').open", 3), f"{key}: Escape closes the ☰"
+        assert page.evaluate("document.activeElement === document.querySelector('#servers-menu > summary')"), f"{key}: the focus back on the ☰"
     assert wait_until(page, "!document.getElementById('search-btn').disabled", 3), "the start's search ends"
     before = discovers(page)
     open_add(page)

@@ -463,3 +463,88 @@ func TestUserRefusalCodesOfHandlers(t *testing.T) {
 		t.Errorf("the password checks all taken: %d %s, Retry-After %d", status, body, err.(*httpError).retryAfter)
 	}
 }
+
+// The audit's days need audit as well as settings (AP ServerLimits v1.2,
+// Block 7, D19-B): a role holding settings without audit is refused a
+// PUT of audit.keep_days, a value or null, with its code, and nothing of
+// the request is written, the log's days sent beside it neither; the
+// log's days alone it may set (D21-A), and a role holding both sets the
+// audit's. An integration whose maximum holds settings without audit is
+// refused alike, by its key alone and in a call for a user, and with
+// audit in its maximum it sets them; a server without users takes them
+// from the local network.
+func TestAuditDaysNeedAudit(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	ts, st := r.ts, r.s.opts.Store
+	ctx := t.Context()
+	for _, role := range []store.Role{
+		{Key: "keeper", Capabilities: []string{"read", "preferences", "settings"}},
+		{Key: "auditor", Capabilities: []string{"read", "preferences", "settings", "audit"}},
+	} {
+		if _, err := st.AddRole(ctx, role, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keeper := userToken(t, st, "kim", "keeper")
+	auditor := userToken(t, st, "ada", "auditor")
+	stored := func(key string) string {
+		n, ok, err := st.SettingInt(ctx, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !ok {
+			return "unset"
+		}
+		return fmt.Sprint(n)
+	}
+	const params = `{"capability":"audit","setting":"audit.keep_days"}`
+	const msg = `capability "audit" required to set audit.keep_days`
+	for _, body := range []string{`{"audit.keep_days": 1, "log.keep_days": 60}`, `{"audit.keep_days": null}`} {
+		code, text := callAPI(t, ts, "PUT", "/api/v1/settings", keeper, body)
+		if !isRefusal(code, text, http.StatusForbidden, "capability_required_to_set", params, msg) {
+			t.Errorf("%s without audit: %d %s", body, code, text)
+		}
+	}
+	if a, l := stored(store.AuditKeepDaysKey), stored(store.LogKeepDaysKey); a != "unset" || l != "unset" {
+		t.Fatalf("after the refusals: audit.keep_days %s, log.keep_days %s; want both unset", a, l)
+	}
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/settings", keeper, `{"log.keep_days": 60}`); code != http.StatusOK || stored(store.LogKeepDaysKey) != "60" {
+		t.Fatalf("the log's days without audit: %d %s, stored %s", code, text, stored(store.LogKeepDaysKey))
+	}
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/settings", auditor, `{"audit.keep_days": 30}`); code != http.StatusOK || stored(store.AuditKeepDaysKey) != "30" {
+		t.Fatalf("the audit's days with audit: %d %s, stored %s", code, text, stored(store.AuditKeepDaysKey))
+	}
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/settings", auditor, `{"audit.keep_days": null}`); code != http.StatusOK || stored(store.AuditKeepDaysKey) != "unset" {
+		t.Fatalf("the audit's default with audit: %d %s, stored %s", code, text, stored(store.AuditKeepDaysKey))
+	}
+
+	i, key := registerHA(t, st, []string{"read", "settings"})
+	calls := []map[string]string{nil, as(haAnna, LevelAdmin)} // its key alone, a call for a user
+	for _, h := range calls {
+		resp, text := callWith(t, ts, "PUT", "/api/v1/settings", key, `{"audit.keep_days": 1}`, h)
+		if !isRefusal(resp.StatusCode, text, http.StatusForbidden, "capability_required_to_set", params, msg) {
+			t.Errorf("the integration without audit in its maximum, %v: %d %s", h, resp.StatusCode, text)
+		}
+	}
+	if a := stored(store.AuditKeepDaysKey); a != "unset" {
+		t.Fatalf("after the integration's refusals: audit.keep_days %s", a)
+	}
+	if _, err := st.SetIntegration(ctx, i.UUID, func(i *store.Integration) error { i.MaxCaps = []string{"read", "settings", "audit"}; return nil }, 0); err != nil {
+		t.Fatal(err)
+	}
+	for n, h := range calls {
+		want := fmt.Sprint(40 + n)
+		if resp, text := callWith(t, ts, "PUT", "/api/v1/settings", key, `{"audit.keep_days": `+want+`}`, h); resp.StatusCode != http.StatusOK || stored(store.AuditKeepDaysKey) != want {
+			t.Errorf("the integration with audit in its maximum, %v: %d %s, stored %s", h, resp.StatusCode, text, stored(store.AuditKeepDaysKey))
+		}
+	}
+
+	open := startServer(t, withOptions(storeOptions(t, t.TempDir(), ""))).s
+	if rec := sendFrom(open, "PUT", "/api/v1/settings", "192.168.1.20:5000", "", `{"audit.keep_days": 1}`); rec.Code != http.StatusOK {
+		t.Fatalf("a server without users: %d %s", rec.Code, rec.Body.String())
+	}
+	if n, ok, err := open.opts.Store.SettingInt(ctx, store.AuditKeepDaysKey); err != nil || !ok || n != 1 {
+		t.Fatalf("a server without users: audit.keep_days %d %v %v, want 1", n, ok, err)
+	}
+}

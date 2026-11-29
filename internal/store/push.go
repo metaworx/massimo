@@ -23,7 +23,8 @@ import (
 const VAPIDKey = "push.vapid"
 
 // ErrNoPushSubscription is the error of a subscription that does not
-// exist, or is another user's.
+// exist, or is another user's, or is not the caller's own where only
+// that may be removed.
 var ErrNoPushSubscription = errors.New("store: no such push subscription")
 
 // ErrPushLinkEnded is the error of a subscription made through an
@@ -234,6 +235,32 @@ func (s *Store) RemovePushSubscription(ctx context.Context, id int64) error {
 	}
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ?`, id); err != nil {
 		return fmt.Errorf("store: push subscription %d: %w", id, err)
+	}
+	return nil
+}
+
+// DeleteOwnPushSubscription removes one of a user's subscriptions made
+// with the token tokenID or with the other token of its key's line: the
+// key a session tokenID was made from, or a session made from a key
+// tokenID (AP SubscriptionRemoval, D1-A). That includes a session that
+// has ended without being revoked, whose subscriptions are not sent to
+// and go at the key's next session: the key may remove them first, as
+// it may its live session's. It is one statement, so that
+// a subscription its endpoint gives to another caller meanwhile is not
+// removed. ErrNoPushSubscription when the user has none of that
+// identifier so made.
+func (s *Store) DeleteOwnPushSubscription(ctx context.Context, userID, tokenID, id int64) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?
+		AND (token_id = ? OR token_id = (SELECT parent_id FROM tokens WHERE id = ?) OR token_id IN (SELECT id FROM tokens WHERE parent_id = ?))`,
+		id, userID, tokenID, tokenID, tokenID)
+	if err != nil {
+		return fmt.Errorf("store: push subscription %d: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: %d", ErrNoPushSubscription, id)
 	}
 	return nil
 }

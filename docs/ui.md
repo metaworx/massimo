@@ -605,6 +605,14 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   virtual wall thermostats are unsaved or a save of them failed),
   each in its worst colour, and under it its serial and address,
   the list as wide as they need; the arrow keys move between them.
+  Closed, it opens at Alt+ArrowDown, Alt+ArrowUp and F4 too,
+  as a browser's list, and at ArrowDown, as every menu,
+  the focus on the chosen Cube,
+  and the page does not scroll (AP ServerLimits, D16-A);
+  open, it keeps a menu's keys:
+  ArrowDown and ArrowUp move between its entries that can be chosen,
+  the Cubes, the Cubes found, the search and, in the app, Select server,
+  Alt+ArrowUp as ArrowUp, and Escape closes it, but F4 and Alt+ArrowUp do not.
   Wherever a Cube is named with its sign, the cube is before its name,
   in the text's colour, and the sign after it;
   a blue cube is the sign of the Cubes found and not served.
@@ -724,6 +732,12 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and the sheet of its Log entry turns amber or red, both named with the count.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
+  Closed, it opens at ArrowDown and Alt+ArrowDown too,
+  the focus on its first entry, and the page does not scroll;
+  open, the arrow keys move between its entries, round at the ends,
+  and Escape closes it, the focus back on ☰ (AP ServerLimits, D16-A).
+  The version row's copy text and icon are not entries: Tab reaches them,
+  the arrow keys do not.
 - The settings pages, Cube settings, System settings,
   Maintenance and System info, each have a row kept under the header, and in it,
   in the title's place, a button for each of them the role may open,
@@ -750,6 +764,21 @@ The compacted header has **↑**, back to the top, first of the page buttons:
 - Each page comes back at the place it was left,
   by its button and by back and forward alike;
   a page opened for the first time starts at its top.
+- **Rooms** shown from another page,
+  by its button, by back and forward or by the address,
+  and by the page itself,
+  for a room's form left unsaved, opened by its item from another page,
+  or in place of a page the role may no longer open,
+  polls at once, the rooms with it, as **Refresh now** does,
+  so that the header and the tiles show what the server holds now,
+  also what no event of the stream tells,
+  and the poll starts anew,
+  its next run a whole interval later (AP ServerLimits, D17-A).
+  The house chosen while Rooms is shown reads nothing:
+  the tiles follow the stream while they are shown,
+  and **Refresh now** is the read asked for.
+  Nor does the page's start, which reads the rooms anyway,
+  nor a page signed out or asking for a sign-in, whose sign-in reads them.
 - **↑**, round and filled in the accent's blue at the bottom right,
   shows on every page once it is a screen down,
   and another ↑ in the compacted header, first of the page buttons;
@@ -1031,7 +1060,9 @@ Every room has a tile:
   and comes at once where one is changed at the device after that.
 - **AUTO** follows the week programme.
   **MANU** keeps the current temperature.
-  **MORE** opens a menu; the arrow keys move in it, Escape closes it:
+  **MORE** opens a menu, at ArrowDown and Alt+ArrowDown too,
+  the focus then on its first item;
+  the arrow keys move in it, Escape closes it:
   - **Eco** and **Comfort** set the room's eco or comfort temperature,
     its presets as SET's mark has them,
     shown under each (OFF for 4.5 °C), and keep the room's mode:
@@ -1838,6 +1869,8 @@ without the switches.
 - **Poll every**:
   how often the page asks the server for the state.
   Device changes arrive in between as they happen.
+  Rooms shown from another page polls at once, the rooms with it,
+  and the next poll comes a whole interval after it (see Header).
 - **Expert mode**:
   radio addresses, device types, the Cube's budget and the server version.
 - **Cube clock shown in**:
@@ -2177,6 +2210,8 @@ The page's row stays under the header while the page scrolls,
 with **Sections** at its right end (a bulleted list):
 it lists the cards the role sees, marks the one in view and brings the one
 chosen into view, opened.
+It opens at ArrowDown and Alt+ArrowDown too, the focus on its first card,
+and the arrow keys move between them, as in ☰.
 A card folds with the button in its heading,
 which also says what it holds at a glance (**up to date**, **1 served**,
 **2 users**, **all on**, **3 kept**), also while it is folded;
@@ -2844,7 +2879,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   the announcement by mDNS for `massimo discover`, the apps and Home Assistant,
   Automatic on unless the server listens on the loopback,
   as behind a reverse proxy.
-  The line under it says whether the server announces itself now,
+  The line under it, which the list names as its description,
+  says whether the server announces itself now,
   or that a change waits for the next restart;
   where `-announce` or `MASSIMO_ANNOUNCE` decides,
   the choice is read-only and names it (`docs/api-v1.md`,
@@ -2856,10 +2892,14 @@ The server's sign, when it says an update is out, opens it at Software update.
   6 h by default) and `discover_interval` (Off, 1 min to 1 day,
   30 min by default) from a list of steps,
   and **Re-read the radio budget after a hold every** the duty cycle's hold
-  `duty_wait` (1 min to 1 h, 10 min by default);
-  a value set through the API that is none of them is listed as well,
-  and the default is stored as none.
-  The line under each says what it does: the device list asked for,
+  `duty_wait` (1 min to 1 h, 10 min by default).
+  Each is the list of steps the Limits card's rows are (below):
+  first **Default** with the server's value, "Default (6 hr)",
+  which is sent as none, so that the store keeps no copy of it,
+  then the steps, the default's own among them, which the store then holds;
+  a value set through the API that is none of them is listed as well.
+  The line under each, which the list names as its description,
+  says what it does: the device list asked for,
   which costs the Cube no radio time;
   a new connection that reads everything the Cube holds;
   the search for Cubes on the LAN;
@@ -2905,6 +2945,17 @@ The server's sign, when it says an update is out, opens it at Software update.
   each staying on with the choice in it while its request, the PUT alone, runs,
   so that the focus stays on it,
   and showing what is stored once it has answered.
+  The line under each then says "Saved:" with the choice as its list names it,
+  "Saved: 1 hr.", "Saved: On.", in green, and goes after five seconds;
+  a change that failed says why, in red, and stays until the next choice,
+  which starts with the line empty, so that a screen reader is told of each.
+  The line keeps its place while it is empty,
+  so that no row below it moves at a save, while it runs, or at its fade,
+  and stands a little below the line that says what the row does,
+  apart from it, not only by its colour.
+  A read of the settings that fails says so on each of these rows,
+  but on one whose line says already that its own change failed;
+  the next read that succeeds takes that back.
   The restart's question goes where the restart is no longer offered,
   the reboot's where the reboot is not, or a reboot waits, asked for elsewhere.
   A sign-out ends the following of a restart or a reboot,
@@ -2934,7 +2985,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   and its answer shows nothing where one was made meanwhile.
 - **Limits** (with `settings`, AP ServerLimits), after Maintenance:
   how long a thing may last before the page warns of it,
-  and how long the log keeps its entries, with its help in the card's head.
+  and how long the log, the audit and the finished commands are kept,
+  with its help in the card's head.
   **Window open: warning after** and **Window open: alert after**
   choose the settings `window_warn_after` and `window_alert_after` (`docs/api-v1.md`,
   "GET and PUT /api/v1/settings"):
@@ -2956,16 +3008,19 @@ The server's sign, when it says an update is out, opens it at Software update.
   in the warning's list each step above the alert in effect,
   in the alert's each step under the warning in effect,
   Default too where its value would be refused.
-  The line under the row says the change was saved, and it applies at once,
+  The line under the row says "Saved:" with the value as its list names it,
+  "Saved: 3 min.", "Saved: Default (5 min).", and goes after five seconds,
   or why it was not, the server's refusal in the page's language
-  (`setting_alert_under_warning`, `docs/api-v1.md`, "Error codes");
+  (`setting_alert_under_warning`, `docs/api-v1.md`, "Error codes"),
+  its two times named as the lists name them, "15 min", not "15m",
+  which stays until the next choice;
   a change that failed reads the settings again,
   so that the steps that are off follow what the server holds.
   A read that fails says so on each row,
   but on one whose line says already that its own change failed,
-  as it does under **Announce on the LAN**;
+  as it does under **Announce on the LAN** and the Cube intervals;
   the next read that succeeds takes that back from every row it was said on,
-  Announce on the LAN's too, and leaves a change's own line.
+  theirs too, and leaves a change's own line.
   **Radiator thermostat unreachable after** and **Wall thermostat unreachable after**
   choose `stale_after` and `stale_after_wall`:
   how long a thermostat may report nothing new before its values count as out of date,
@@ -2993,8 +3048,40 @@ The server's sign, when it says an update is out, opens it at Software update.
   and **Cancel** or Escape leaves the value as it was, the focus on the list.
   A read or a save after which the choice shortens nothing takes the question back,
   another browser's shorter time among them.
-  Forever and a longer time are saved at once,
-  the row's line saying that the change applies at once.
+  Forever and a longer time are saved at once.
+  **Keep the audit** chooses `audit.keep_days`:
+  30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and **Forever**,
+  365 days by default;
+  the page offers it only to who holds `audit` as well,
+  who may read the audit,
+  and the server refuses the setting to anyone else (`docs/api-v1.md`,
+  `capability_required_to_set`; AP ServerLimits v1.2, Block 7).
+  **Keep finished commands** chooses `commands.keep_days`,
+  how long a command a line of the log opens is kept with its steps:
+  the log's steps, **Forever** by default,
+  so that any number of days asks first.
+  A shorter time in either asks first as the log's does,
+  since the older entries go at once (`docs/api-v1.md`,
+  "GET and PUT /api/v1/settings").
+  Each row's question is its own (AP ServerLimits v1.1, Block 6):
+  two rows may ask at once,
+  and an answer in one, or a read that takes one back, leaves the other's;
+  a row the page stops showing, its role having lost `audit`,
+  takes its question with it.
+  Every list of the card and of the Cube intervals names its times by one rule,
+  in the page's short units, as the browser writes them (`shared/duration.ts`):
+  seconds under a minute, minutes under an hour,
+  hours up to and including 48 hours, days up to 366 days, years beyond,
+  "10 sec", "30 min", "24 hr", "48 hr", "3 days";
+  a value not whole in its unit, which only the API sets,
+  adds the units below it ("1 hr, 30 min", "2 days, 2 hr");
+  the log's days read in days up to 366, then in years ("2 yrs"),
+  and 0 is the row's own word, Off or Forever.
+  A closed list opens at Space in every browser.
+  Firefox on Windows closes a list opened by Alt+ArrowDown at once,
+  a plain list on another page too, while Chrome keeps it open:
+  the browser's own behaviour, which the page does not change
+  (the owner's test of 2026-11-29).
   At a change of a window limit or a stale threshold,
   made on this page or another, the page reads its rooms again,
   whatever page is shown:
@@ -3568,6 +3655,7 @@ in the order the page loads them:
   the Cube clock), and a setpoint as the devices show it, OFF for 4.5 °C,
   for the plain scripts (`fmtSetpoint`, the week programme's kit;
   the parts' is `shared/setpoint.tsx`'), the loads, the poll,
+  Rooms' poll when it is shown from another page (`homeShown`),
   the event stream's connection and its kinds, each handed to its part,
   the language and `init`;
 - `header.js`, what stays plain of the header:
@@ -3651,6 +3739,11 @@ A `change` of a window limit or a stale threshold has the maintenance region
 call `loadRooms` on every page,
 so that the tiles' signs follow at once (AP ServerLimits, D5-A):
 the server sends a `change` to every stream, whatever the role holds.
+Rooms shown from another page reads them too, in a whole poll,
+`poll(true)`, then `restartPolling`,
+in `homeShown`, on the page store's `onView` (D17-A);
+the `change`'s read stays for a page that stays on Rooms,
+whose poll reads no rooms while the stream is open.
 An event's read of a thing waits for the page's own request for it to end,
 and reads once (`burstReader` of `shared/burst.ts`).
 
@@ -3736,6 +3829,9 @@ with its `params` filled in,
 a room and a device by the names the page has for them
 where the request was for the chosen Cube
 (a room so for a parameter whose name ends in `_room` too),
+a duration as the page's lists name it, "15 min" for the API's "15m",
+where the code's params are durations (`REFUSAL_DURATIONS`:
+the window rule's `alert` and `warning`; `MassimoParts.apiDuration`),
 and a refusal that stopped this one, its `reason`, by its own text;
 the server's English `error` where English has no text for the code,
 or the answer no code;
@@ -3839,9 +3935,9 @@ for the first owner's toast and the log's `open_setup` line.
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
 | `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges` |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
-| `Dropdown` | `menu.tsx` | a menu that drops down (`dropdown`), with `arrows` its arrow keys (`menuArrows`) and with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on); a click on any button of its list closes it, as `dropdown()` of `components.js` does for every menu of the page, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`) | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items), `focusCurrent`, `busy` (the summary turning while a request sent from its list runs), `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
+| `Dropdown` | `menu.tsx` | a menu that drops down (`dropdown`), with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; a click on any button of its list closes it, as `dropdown()` of `components.js` does for every menu of the page, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`) | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `busy` (the summary turning while a request sent from its list runs), `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
-| `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
+| `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a popup (`usePopup`): one open at a time, and one with the menus, Escape closing it alone, the focus staying on the button, a click outside and a sign-out closing it; the box kept in the window (`placePopup`); the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
 | `usePopup`, `placePopup`, `closePopups` | `popup.ts` | a box that its button opens beside itself (a `Tip`'s text, a room tile's SET list): one popup open at a time, and one with the menus: the click that opens it closes an open menu or popup, as every click outside one does (`dropdown`), and a menu that opens, by a click, the keyboard or the page's code, closes it, as does a click outside it and, with `leave`, the focus moving to an element outside it; Escape closes it and nothing else, seen first and stopped there (`stopPropagation`, marked as the menus' Escape is), `escaped` told whether the focus was in it; placed again at a resize; `placePopup` keeps its box 16 px inside the window's sides, and with the element that scrolls in it inside its height too, 16 px under what is pinned at the window's top (`pinned`, a sticky header's bottom, which the caller reads): upward where the room below is short and the box fits above, else downward, that element's height capped to the room below, 160 px at least where the window has room for that; `closePopups` closes it at a sign-out (`MassimoParts.signedOut`) | `usePopup(prefix, { within, place, escaped, leave })`, giving `{ id, open, toggle, close }`; `placePopup(box, scroll, pinned)`; `closePopups()` |
 | `actionRunner`, `fader` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok }`) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws, a success fading where a fade is given; `fader` is that fade alone, for a result set by other means | `where()`, `set(res)`, `fade` (ms), `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, and `say(text, ok)`; `set`, `ms` |
@@ -3854,7 +3950,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/data.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `ResultLine` | `badge.tsx` | the line that says how an action went, green or red, hidden while there is none (`showResult`), as an `actionRunner`'s `set` gives it | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes) |
+| `ResultLine` | `badge.tsx` | the line that says how an action went, green or red, hidden while there is none (`showResult`), as an `actionRunner`'s `set` gives it; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
 | `KindIcons`, `problemKinds`, `kindsLabel`, `entryItems` | `problems.tsx` | the kinds' icons of entries without the list; an entry's items, those of the entries under it too; the kinds themselves, to know whether there are any; the label naming the kinds among items in an order of kinds, "" for none | `entries`, `skip`; `entries`, `skip`; `items`, `kinds` |
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |
@@ -3864,9 +3960,11 @@ for the first owner's toast and the log's `open_setup` line.
 | `TextField` | `field.tsx` | a row with a text input that shows a stored text, from its draft, or a free text (a name offered) by `value` and `set`, or, with neither, a field not controlled that its caller reads through `inputRef` (the sign-in card's, UiParts D210); with `row={false}` the input alone, standing in a tile's head (the log's search), as plain as written: `aria` its name for a screen reader, no name, `autocomplete` or `spellcheck` of its own | `label`, `id`, `name`, `draft` and `show`, or `value` and `set`, or `inputRef` alone; `wide` (on by default), `unit`, `hint`, `help`, `cls`, `limit`, `placeholder`, `type` (`password` too, by `value` and `set` or not controlled, never a draft; `search`), `autocomplete`, `inputCls` (the input's class, `mono` for a key), `maxLength`, `pattern`, `required`, `disabled`, `inputRef`, `row`, `aria`, `describedBy` (the ids of a note the caller draws under the row that describes the input: a target's field warned of) |
 | `NumberField`, `numberNorm` | `field.tsx` | a number input that shows a stored number (`numberInput`), its draft the input's text, "" for none, or a free number (a time) by `value` and `set`; with `row={false}` the input alone, in a row of the caller's, which draws its notice (`Meanwhile`); how such a draft compares, as a number | `label`, `id`, `name`, `min`, `max`, `step`, `draft` and `show`, or `value` and `set`; `aria` (its name where no label names it), `disabled`, `inputMode` (the keyboard a phone offers: `numeric` for the reboot's delay), `inputRef`, `onChange` (told of the value as the field is left changed: My settings' poll, saved then), `row`, and a row's `wide`, `unit`, `hint`, `help`, `cls`, `limit`, `describedBy` (as `TextField`'s); `v` |
 | `Select` | `field.tsx` | a row with a select, its options (`SelectOption`) each kept while it is the same; with `row={false}` the select alone, in a row of the caller's, which draws its notice, or standing in a tile's head (the log's choices) | `label`, `id`, `name`, `options` (`[value, label, disabled]` or `{ group, options }`), `value` and `onChange`, or `draft` and `show`; `row`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which the select names as its description: the update channel's note, which changes with the choice), `help`, `cls`, `disabled`, `before` (between the label with its help and the select: a drawing's preview), `after` (after the select in its row: the language's note of a machine translation); without a row `aria` (its name for a screen reader) and `selectCls` (its own class, `hidden` for a choice left out); `describedBy` (as `TextField`'s, beside the hint) |
+| `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
 | `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications) | `iso` |
+| `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
 | `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), children after the switch |
 | `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, the House panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
 | `ChoiceGroup` | `choices.tsx` | the frame of a choice of several drawn as switches, which `Choices` is drawn with and a region uses where each switch is a part of its own (Capabilities for every role, each switch saved at once) | `id`, `cls`, `label` (the group's name for a screen reader), `legend` (a fieldset under it), `head`, the switches as children |
@@ -3885,6 +3983,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `useAsk` | `question.tsx` | a row that asks in its own place, the focus back on its button in the drawing's own turn, as `confirmInPlace` gave it at once (a layout effect); with `held`, whether it asks is a store's live state, which the store takes back where what it asked about changed and at a sign-out (a part drawn once for the page's life: Software update, Maintenance); a question the store takes back while the focus is in its box (`box`, handed to the `Question`'s `boxRef`, judged as the drawing that takes it away begins) gives it back to the button, or to the row where the button cannot take it, in the same turn; `done(false)` gives it to nothing, as before | `held` (`{ asking }`); gives `asking`, `ask`, `done`, `ref`, `row` (the row of the caller's, which holds the focus with `tabindex` -1 until it leaves, where the button cannot), `box` |
 | `useBusy`, `busyProps` | `question.tsx` | a button's request under way: busy, off, `aria-busy` (`whileBusy`, `setBusy`); with an epoch, a request belongs to the epoch it ran in, the button ready again in a later one (the sign-in card's opening) | `useBusy(epoch)`, `run(fn)`; `busyProps(cls, busy, off)` |
 | `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (the password sign-in, a capability for every role, whether integrations may ask, an integration's Enabled) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetRow`, `RowLine`, `RowAsk` | `question.tsx` | a row whose control saves its choice at once (`useSetAtOnce`; AP ServerLimits v1.1, D18-A), giving each place of the row what it draws: the control its value, change and ref; the line, "Saved: {value}." with the choice as `named` names it, taken back after `RESULT_FADE_MS` (`fader`), or `failed`'s text of the error, which stays until the next try, each try starting with the line empty; with `ask`, the question's properties while a choice asks first in the row, the focus left on the control, Escape on the row being Cancel; the line kept by the row's store (`RowLine`), which says there too that a read failed and takes it back as its page is shown again and at a sign-out (a `StepSelect`, the announcement on the LAN) | `stored`, `save(v)` (fails with the error), `{ line, named, failed, ask }`; gives `value`, `change`, `ref`, `row`, `keys`, `line`, `question`; `get()`, `set(res)`; `held`, `when(v)`, `text(v)`, `yes` |
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown`, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |
@@ -3900,7 +3999,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `showCard`, `wireCards`, `keepInView` | `card.ts` | a section card brought into view, unfolded, the focus on its heading's button, kept there for two seconds where its page has just been opened (`instant`); the cards' folds wired once, each kept in this browser (`massimo.fold.<card id>`), set on the skeleton at once; an element kept in view while the page's content changes size, for `ms` or until the user scrolls, a card at the top, a row in the middle (`block` `"center"`: My profile's marked key), keeping another ending the last | `id`, `instant`; `el`, `ms`, `block` |
 | `onFold` | `card.ts` | something a region has run each time its card is folded, by its button or as the page loads it folded: a key made's secret part taken away (Server backups) | `id`, `fn` |
 | `Brand`, `BrandName` | `brand.tsx` | Massimo's logo and small mark from the sprite (`brandMarks` of `components.js`, which draws them over the skeleton's `data-brand`), of which the place's style shows one, hidden from screen readers: ☰'s first row; `BrandName`, the big name under the logo, the first owner's form and the sign-in's card | |
-| `page`, `isShown`, `showView`, `onView`, `mayShow`, `setAddress`, `definePages`, `pagesPart` | `pages.ts` | the page of the main area shown, a signal: a drawing that reads `page.value` follows it, `isShown` asks at that moment and follows nothing (a handler, a reader, a timer), so that no request is sent again at a change of page; showing a page puts it into the address, as a new entry of the history or in place of the current one, and brings each page back at the scroll it was left at; `onView` runs at each showing, on the `viewshown` event; `mayShow` says who may open which, reading who is in; a page with an address of its own (the log's, `ui/src/log/index.tsx`) hands it over with `ownAddress`, a card's region what the card's address holds after its `?` with `readCardAddress` (My profile's key to mark), told of every address read, null for another, before the page is shown; the page's chrome hands over the pages at the start (`definePages`, `chrome/pages.ts`), the log puts its choices into the address in place (`setAddress`), and the plain code calls these as `MassimoParts.pages` (`pagesPart`) | `view`, `address`, `card`; `card`, `read(q)` |
+| `page`, `isShown`, `showView`, `onView`, `mayShow`, `setAddress`, `definePages`, `pagesPart` | `pages.ts` | the page of the main area shown, a signal: a drawing that reads `page.value` follows it, `isShown` asks at that moment and follows nothing (a handler, a reader, a timer), so that no request is sent again at a change of page; showing a page puts it into the address, as a new entry of the history or in place of the current one, and brings each page back at the scroll it was left at; `onView` runs at each showing, on the `viewshown` event, told the page it was shown in place of, null where it was shown already (Rooms' poll, `homeShown` of `app.js`); `mayShow` says who may open which, reading who is in; a page with an address of its own (the log's, `ui/src/log/index.tsx`) hands it over with `ownAddress`, a card's region what the card's address holds after its `?` with `readCardAddress` (My profile's key to mark), told of every address read, null for another, before the page is shown; the page's chrome hands over the pages at the start (`definePages`, `chrome/pages.ts`), the log puts its choices into the address in place (`setAddress`), and the plain code calls these as `MassimoParts.pages` (`pagesPart`) | `view`, `address`, `card`; `view`, `fn(left)`; `card`, `read(q)` |
 | `userPath`, `Run`, `loadTokens`, `revokeToken`, `revokeOwn`, `createKey`, `setTokenLife`, `rekeyToken`, `loadIdentities`, `addIdentity`, `changeIdentity`, `removeIdentity` | `account.ts` | what a user's sessions, keys and identities read and send (`…/users/{name}/tokens`, `…/identities`), for System settings → Users and My profile alike; a change through the caller's runner (`Run`), which reloads what it shows and says how it went in its own line, a text or one made from the answer once it came (a revoke's, which names the keys that went with it, `heirs`); a key made, or a key's new secret (`rekeyToken`, AP KeyLife, Block 5), handed to the caller alone before it reads again; Revoke of the token in use signs out | `name`, `rest`; `run`, `name`, and what each sends |
 | `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile): each with its id and Revoke, a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so in Revoke's place, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key and the key just made, shown once by the read that follows and kept in the part's own state alone, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); a key's line of its life under the idle limit and of its end date (`KeyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, the focus on the form's first field as it opens and back on Change… as it closes) on any API key but the settings file's and the one the page is signed in with, an integration's key's with the end alone, and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`) in place of the row's buttons, the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on it as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key; the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `help` (the group's ⓘ after Create key, My profile's), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list with Revoke, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A) |
 | `Identities`, `Changes` | `identities.tsx` | a user's identities at the sign-in providers (a user's panel, My profile): each with what the provider said and Remove; with `changes`, Change of one no sign-in used, a settings form kept by its key, the forms of identities gone or made unchangeable forgotten, and all of them where the box goes off; with `assign`, Assign; `after` what follows the list once read (My profile's Link buttons); `quiet` draws nothing while the list is empty and the caller offers nothing after it (`offer`: My profile's Link buttons, none in the app, where the rows are still named from every provider) | `u`, `off`, `open`, `reads`, `providers` (the enabled ones), `run`, `say`, `title`, `none`, `cls`, `changes` (`key(id)`, `under`, `ui(key)`, `forget(key)`, `show(key)`: the caller's forms and how one is brought into sight), `assign`, `after(list)`, `quiet`, `offer` |

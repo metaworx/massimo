@@ -4,12 +4,13 @@
 settings file's differing name is offered and taken back; hiding the
 devices of a room makes its tile go, showing them again brings it back;
 a Cube found on the LAN is added and removed again, and is then listed
-as found, with its removed row to restore. Each test puts the server's store back as it was, since every
+as found, with its removed row to restore; the header's Cube choice, by
+the mouse and by the keys. Each test puts the server's store back as it was, since every
 case uses the same server; nothing is sent to the fake Cube."""
 import json
 
-from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, cube_item, hold, named_buttons, open_cube_panel, open_found, safe_route, scroll_width,
-                     show_view, wait_held, wait_until)
+from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, click_aside, configured_only, cube_item, hold, named_buttons, open_by_key,
+                     open_cube_panel, open_found, press_prevented, safe_route, scroll_width, show_view, wait_held, wait_until)
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -216,6 +217,52 @@ def test_cube_choice_menu(page, case):
     item.click()
     assert page.locator("#cube-menu").get_attribute("open") is None, "a choice closes the menu"
     assert page.evaluate("state.serial") == "KEQ0000100", "the Cube stays chosen"
+
+
+# The keys that open the closed Cube choice (AP ServerLimits, D16-A):
+# ArrowDown and Alt+ArrowDown as every menu, Alt+ArrowUp and F4 as a
+# select opens its list, the choice being one.
+CHOICE_KEYS = ("ArrowDown", "Alt+ArrowDown", "Alt+ArrowUp", "F4")
+
+# The chosen Cube's entry of the choice.
+CHOSEN = "#cube-menu .menu-items > button[data-value='KEQ0000100']"
+
+
+def cube_before(cubes):
+    """The Cubes with another served Cube listed before the page's own,
+    so that the Cube chosen is not the choice's first entry."""
+    return [dict(configured_only(cubes)[0], serial="KEQ0000200", name="Cube before")] + cubes
+
+
+def test_cube_choice_by_keyboard(page, case, reads):
+    """The closed Cube choice opens at ArrowDown, Alt+ArrowDown,
+    Alt+ArrowUp and F4 on it, the page not scrolling, the focus on the
+    chosen Cube at once, and neither first nor after on the entry before
+    it (AP ServerLimits, D16-A); Escape closes it, the focus back on the choice, and so does a click
+    outside. ArrowUp alone and a key with Shift or Ctrl leave it closed.
+    The Cube before the chosen one is in the page's reads of the Cubes
+    (helpers.Reads)."""
+    reads.change(CUBES, cube_before)
+    menu = page.locator("#cube-menu")
+    try:
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "document.querySelector('#cube-menu .menu-items button')?.dataset.value === 'KEQ0000200'", 5), \
+            "another Cube the choice's first entry"
+        assert page.evaluate("state.serial") == "KEQ0000100", "the page's own Cube still chosen"
+        for key in CHOICE_KEYS:
+            open_by_key(page, "#cube-menu", key, CHOSEN)
+            page.keyboard.press("Escape")
+            assert menu.get_attribute("open") is None, f"{key}: Escape closes the choice"
+            assert page.evaluate("document.activeElement === document.getElementById('cube-choice')"), f"{key}: the focus back on the choice"
+        for key in ("ArrowUp", "Shift+ArrowDown", "Control+ArrowDown", "Shift+F4"):
+            press_prevented(page, key)
+            assert menu.get_attribute("open") is None, f"{key} leaves the choice closed"
+        open_by_key(page, "#cube-menu", "F4", CHOSEN)
+        click_aside(page)
+        assert menu.get_attribute("open") is None, "a click outside closes the choice"
+    finally:
+        reads.clear(CUBES)
+        page.evaluate("loadCubes()")
 
 
 DUTY = {"en": "Duty cycle", "de": "Duty Cycle"}

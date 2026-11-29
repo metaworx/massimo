@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A parent command and its steps move through the states; a key answers
@@ -205,6 +208,235 @@ func TestCommandsPrunedHourly(t *testing.T) {
 	if _, ok, _ := s.CommandByUUID(ctx, old.UUID); ok {
 		t.Fatal("not pruned an hour after the last prune")
 	}
+}
+
+// PruneCommands removes the finished parents older than
+// commands.keep_days in chunks, each a statement of its own: five old
+// ones in chunks of two, a prune stopped after its first chunk taking
+// two and the next the other three in two chunks, each with its step,
+// their audit rows kept and unlinked, while a newer finished one and an
+// unfinished one stay. One that ends counts as the hour's prune of a
+// write; one stopped, or one that fails, leaves the next write to prune
+// (AP ServerLimits v1.1, Block 6).
+func TestCommandsPrunedInChunks(t *testing.T) {
+	testkit.Swapping(t)
+	keep := commandsChunk
+	commandsChunk = 2
+	t.Cleanup(func() { commandsChunk = keep })
+	clock := time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC)
+	s, err := Open(copied(t), Options{Logger: quiet(), Now: func() time.Time { return clock }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	var old, steps []Command
+	var audits []int64
+	for range 5 {
+		c, _ := s.AddCommand(ctx, Command{Action: "setpoint"})
+		step, _ := s.AddStep(ctx, c.ID, Command{Target: "device:0a010d"})
+		s.SetCommandState(ctx, step.ID, StateAcknowledged, 0, nil)
+		s.SetCommandState(ctx, c.ID, StateAcknowledged, 200, nil)
+		id, _ := s.Audit(ctx, AuditEntry{Action: "setpoint", CommandID: c.ID})
+		old, steps, audits = append(old, c), append(steps, step), append(audits, id)
+	}
+	// Three days on, a write prunes, with nothing to remove; then a newer
+	// finished command and an unfinished one, within the hour.
+	clock = clock.Add(72 * time.Hour)
+	newer, _ := s.AddCommand(ctx, Command{Action: "setpoint"})
+	s.SetCommandState(ctx, newer.ID, StateAcknowledged, 200, nil)
+	running, _ := s.AddCommand(ctx, Command{Action: "setpoint"})
+	if err := s.SetSetting(ctx, CommandsKeepDaysKey, 1); err != nil {
+		t.Fatal(err)
+	}
+	// By their uuids: SQLite gives the next row the id a removed last one had.
+	kept := func(cs []Command) (n int) {
+		for _, c := range cs {
+			if _, ok, _ := s.CommandByUUID(ctx, c.UUID); ok {
+				n++
+			}
+		}
+		return n
+	}
+	clock = clock.Add(time.Minute)
+	if n, err := s.pruneCommandChunks(ctx, clock, func() bool { return false }); err != nil || n != 2 || kept(old) != 3 {
+		t.Fatalf("stopped after its first chunk: %d removed, %d left, %v; want 2 and 3", n, kept(old), err)
+	}
+	if s.commandsPruned.Load() != 0 {
+		t.Fatal("a stopped prune counted as the hour's")
+	}
+	chunks := 0
+	n, err := s.pruneCommandChunks(ctx, clock, func() bool { chunks++; return true })
+	if err != nil || n != 3 || chunks != 2 {
+		t.Fatalf("to the end: %d removed in %d chunks, %v; want 3 in 2", n, chunks, err)
+	}
+	if kept(old) != 0 || kept(steps) != 0 {
+		t.Fatalf("left: %d of the old commands, %d of their steps", kept(old), kept(steps))
+	}
+	if kept([]Command{newer, running}) != 2 {
+		t.Fatal("a command newer than the retention, or unfinished, removed")
+	}
+	rows, _ := s.AuditList(ctx, time.Time{}, 20, "")
+	found := 0
+	for _, r := range rows {
+		for _, id := range audits {
+			if r.ID == id {
+				found++
+				if r.CommandID != 0 {
+					t.Fatalf("an audit row still points at a removed command: %+v", r)
+				}
+			}
+		}
+	}
+	if found != len(audits) {
+		t.Fatalf("%d of the %d audit rows kept", found, len(audits))
+	}
+	if last := time.Unix(0, s.commandsPruned.Load()); !last.Equal(clock) {
+		t.Fatalf("the hour's prune counted from %v, want %v", last, clock)
+	}
+	// A command that passed the retention meanwhile; a prune that fails
+	// leaves the next write to prune it, within the hour of the last.
+	late, _ := s.AddCommand(ctx, Command{Action: "setpoint"})
+	s.SetCommandState(ctx, late.ID, StateAcknowledged, 200, nil)
+	if _, err := s.db.ExecContext(ctx, `UPDATE commands SET finished_at = ? WHERE id = ?`, formatTime(clock.Add(-72*time.Hour)), late.ID); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.PruneCommands(cancelled, clock); err == nil {
+		t.Fatal("a prune with its context cancelled did not fail")
+	}
+	clock = clock.Add(time.Minute)
+	s.AddCommand(ctx, Command{Action: "setpoint"})
+	if kept([]Command{late}) != 0 {
+		t.Fatal("the write after a failed prune did not prune")
+	}
+}
+
+// PruneCommandsSoon hands the prune to the events' writer, which prunes
+// in chunks and goes on between them, the store's one connection
+// serving the others meanwhile: an audit row written during the prune
+// is written before the prune's end. The prune counts as the hour's of
+// a write from the request on; without a writer nothing is pruned, and
+// the hour's prune stays as it was, so that the next write prunes
+// (AP ServerLimits v1.1, Block 6).
+func TestCommandsPruneSoon(t *testing.T) {
+	testkit.Swapping(t)
+	clock := testkit.NewClock(time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC))
+	s, err := Open(copied(t), Options{Logger: quiet(), Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Registered before the writer starts, so run after it stopped.
+	keep := commandsChunk
+	t.Cleanup(func() {
+		s.Close()
+		commandsChunk, pruneStep = keep, nil
+	})
+	commandsChunk = 10
+	ctx := context.Background()
+	for range 200 {
+		c, _ := s.AddCommand(ctx, Command{Action: "setpoint"})
+		s.SetCommandState(ctx, c.ID, StateAcknowledged, 200, nil)
+	}
+	clock.Add(72 * time.Hour)
+	if err := s.SetSetting(ctx, CommandsKeepDaysKey, 1); err != nil {
+		t.Fatal(err)
+	}
+	finished := func() (n int) {
+		s.db.QueryRowContext(ctx, `SELECT count(*) FROM commands WHERE finished_at IS NOT NULL`).Scan(&n)
+		return n
+	}
+	before := s.commandsPruned.Load()
+	s.PruneCommandsSoon()
+	if s.commandsPruned.Load() != before || finished() != 200 {
+		t.Fatalf("without a writer: %d of 200 left, the hour's prune moved", finished())
+	}
+	startWriter(t, s)
+	flush(t, s) // the writer's own prune at its start has ended
+	var chunks, after atomic.Int32
+	var written atomic.Bool
+	inPrune := make(chan struct{})
+	pruneStep = func() {
+		if chunks.Add(1) == 1 {
+			close(inPrune)
+		}
+		if written.Load() {
+			after.Add(1)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	s.PruneCommandsSoon()
+	if got := time.Unix(0, s.commandsPruned.Load()); !got.Equal(clock.Now()) {
+		t.Fatalf("the hour's prune counted from %v, want the request's %v", got, clock.Now())
+	}
+	select {
+	case <-inPrune:
+	case <-time.After(testkit.Scale(5 * time.Second)):
+		t.Fatal("no prune of the commands")
+	}
+	if _, err := s.Audit(ctx, AuditEntry{Action: "setpoint"}); err != nil {
+		t.Fatal(err)
+	}
+	written.Store(true)
+	testkit.Eventually(t, "the prune's end", func() bool { return finished() == 0 }, testkit.For(10*time.Second))
+	if after.Load() == 0 {
+		t.Fatalf("the audit row waited for the whole prune (%d chunks)", chunks.Load())
+	}
+}
+
+// A write prunes one chunk at most (AddCommand), so that a backlog past
+// the retention never holds the store's one connection for long: seven
+// finished commands, in chunks of three, go three at the first write
+// and, without a writer, three at the next and the last one at the one
+// after, which then counts as the hour's prune; with a writer, the first
+// write's full chunk hands the rest to it, which prunes it with no
+// further write (AP ServerLimits v1.1, Block 6).
+func TestCommandsWritePrunesAChunk(t *testing.T) {
+	testkit.Swapping(t)
+	clock := testkit.NewClock(time.Date(2026, 11, 7, 12, 0, 0, 0, time.UTC))
+	s, err := Open(copied(t), Options{Logger: quiet(), Now: clock.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Registered before the writer starts, so run after it stopped.
+	keep := commandsChunk
+	t.Cleanup(func() {
+		s.Close()
+		commandsChunk = keep
+	})
+	commandsChunk = 3
+	ctx := context.Background()
+	if err := s.SetSetting(ctx, CommandsKeepDaysKey, 1); err != nil {
+		t.Fatal(err)
+	}
+	backlog := func() {
+		for range 7 {
+			c, _ := s.AddCommand(ctx, Command{Action: "setpoint"})
+			s.SetCommandState(ctx, c.ID, StateAcknowledged, 200, nil)
+		}
+	}
+	old := func() (n int) {
+		s.db.QueryRowContext(ctx, `SELECT count(*) FROM commands WHERE finished_at IS NOT NULL AND finished_at < ?`, formatTime(clock.Now().Add(-24*time.Hour))).Scan(&n)
+		return n
+	}
+	backlog() // the first of these writes prunes, with nothing to remove
+	clock.Add(72 * time.Hour)
+	for i, want := range []int{4, 1, 0} {
+		s.AddCommand(ctx, Command{Action: "setpoint"})
+		if got := old(); got != want {
+			t.Fatalf("without a writer, after write %d: %d left past the retention, want %d", i+1, got, want)
+		}
+	}
+	if last := time.Unix(0, s.commandsPruned.Load()); !last.Equal(clock.Now()) {
+		t.Fatalf("the hour's prune counted from %v, want %v", last, clock.Now())
+	}
+	backlog() // within the hour: no prune
+	clock.Add(72 * time.Hour)
+	startWriter(t, s)
+	flush(t, s) // the writer's own prune at its start has ended
+	s.AddCommand(ctx, Command{Action: "setpoint"})
+	testkit.Eventually(t, "the writer's prune of the rest", func() bool { return old() == 0 })
 }
 
 // The Idempotency-Key lookup is served by the index on (user_id,

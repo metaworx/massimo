@@ -255,7 +255,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers, and be notified; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers, and be notified; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -274,11 +274,11 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `capabilities` | disable and enable a capability for every role but `owner` | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}` |
 | `cubes` | add, configure and remove Cubes | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
-| `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings`, `GET /api/v1/store`, `GET /api/v1/config` |
+| `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
 | `restart` | restart the server through the service manager that runs it, read its settings file again, and read a Cube again at once | `GET`/`POST /api/v1/restart`, `POST /api/v1/reload`, `POST /api/v1/cubes/{sn}/refresh` |
 | `reboot` | reboot the computer the server runs on, where its owner switched that on; includes `restart`; seeded for no role | `GET`/`POST`/`DELETE /api/v1/reboot` |
-| `audit` | read the audit | `GET /api/v1/audit` |
+| `audit` | read the audit | `GET /api/v1/audit`; with `settings`, `PUT /api/v1/settings` with `audit.keep_days` |
 | `auth` | the OpenID Connect providers users sign in through; seeded for no role | `GET`/`POST /api/v1/providers`, `PUT`/`DELETE /api/v1/providers/{key}` |
 | `integrations` | the registered integrations: requests, approval, their maximum, their users and links ("Integrations", below); an integration's users but those stored as `owner`: their name, state, end date, keys and removal, and a role within their integration's maximum ("Users", below) | `GET /api/v1/integrations`, `GET …/integrations/found`, `GET`/`PUT`/`DELETE …/integrations/{uuid}`, `POST …/integrations/{uuid}/approve`, `POST …/integrations/{uuid}/refuse`, `POST …/integrations/{uuid}/accept-instance`, `PUT …/integrations/{uuid}/users/{id}`; the users routes for an integration's users |
 | `backup.server` | the server's own backups: make one now, pin, check, download and upload one, push and pull a copy, delete one, and the targets with what each takes and its retention; the keys' list; includes `backup.retry`; seeded for no role, never an integration's ("Server backups", below) | `POST /api/v1/server-backups`, `POST …/server-backups/upload`, `PUT …/server-backups/{id}/pin`, `POST …/server-backups/{id}/check`, `GET …/server-backups/{id}/file`, `PUT`/`DELETE …/server-backups/{id}/copies/{target}`, `POST …/copies/{target}/pull`, `DELETE …/server-backups/{id}`, `GET`/`POST /api/v1/server-backup-targets`, `GET …/server-backup-targets/kinds`, `PUT`/`DELETE …/server-backup-targets/{uuid}`, `POST …/server-backup-targets/{uuid}/test`, `GET /api/v1/server-backup-keys` |
@@ -953,6 +953,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
 | `setting_duration_range_off` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range, which `0` switches off |
 | `setting_alert_under_warning` | 400 | `alert`, `warning` | `window_alert_after`, its duration `alert`, under `window_warn_after`, its duration `warning`, each as the request leaves it in effect |
+| `capability_required_to_set` | 403 | `capability`, `setting` | the request sets `setting`, a value or `null`, which needs `capability` of the caller besides `settings`: `audit.keep_days` needs `audit`; refused before any of its keys is written |
 | `update_window_bad` | 400 | `window`, `example` | `update.auto_window` is no window `HH:MM-HH:MM`, such as `example` |
 | `update_window_short` | 400 | `window`, `min` | `update.auto_window` is shorter than `min` minutes |
 
@@ -2340,9 +2341,24 @@ and answers `404` for the others of the user it acts as,
 those of her own browsers among them,
 whose endpoints are not the integration's to know;
 she lists and removes every one of hers.
-The three need `preferences`, which manager, operator and viewer have:
-a guest has no notifications,
-and an integration has them where its maximum holds `preferences`.
+`GET` and `POST` need `preferences`, which manager, operator and viewer have,
+and `DELETE` needs it for any subscription but the caller's own:
+a guest cannot subscribe,
+and an integration can where its maximum holds `preferences`.
+Without it `DELETE` removes a subscription of the caller's own
+by the `id` its `POST` answered (AP SubscriptionRemoval, D1-A):
+one made with its session or key,
+with the key its session was made from,
+or with a session made from its key, an ended one among them,
+and answers `404` for any other, as for another user's;
+removing takes away only what the caller is sent.
+So a user whose role no longer has `preferences`,
+or an integration whose maximum no longer holds it,
+removes each subscription it made with the session or key that made it;
+another browser's goes at that browser's sign-out.
+Without it a call through an integration for one of its users removes,
+as with it, only one made through that user,
+never one of the user's own browsers'.
 Without a signed-in user they answer `409`, without a store `503`.
 `POST` and `DELETE` are audit rows (`push.subscribe`, `push.unsubscribe`,
 the target `push:<id>`), no command.
@@ -2546,6 +2562,11 @@ and are no commands.
 Finished commands are kept for `commands.keep_days` (`GET`/`PUT /api/v1/settings`),
 0 for ever, the default;
 the key is forgotten after 24 hours whatever the setting.
+A command finished longer ago goes with its steps at the next write,
+at most once an hour,
+and a `PUT` of the setting removes the older ones within moments;
+either removes them a few at a time, so that other requests go on meanwhile;
+its audit row and its events stay, naming no command.
 
 ### GET /api/v1/cubes
 
@@ -2935,13 +2956,18 @@ before it counts as open too long,
 a warning and then an alert (5 and 10 minutes, 1m to 24h,
 the alert not under the warning, at once; a device's `window`, above).
 `commands.keep_days` is how many days finished commands are kept (see Commands),
-a number, 0 for ever, and applies at once;
+a number, 0 for ever, the default, at most 3650, and applies at once:
+a lower value removes the older finished commands within moments;
 `log.keep_days` how many days the Cubes' events are kept (see `GET …/log`),
 30 by default, 0 for ever, at most 3650, and applies at once:
 a lower value removes the older events within moments;
 `audit.keep_days` how many days the audit's rows are kept (see `GET /api/v1/audit`),
 365 by default, 0 for ever, at most 3650, at once too,
-an `audit_pruned` line in the log saying how many went.
+an `audit_pruned` line in the log saying how many went;
+setting it, a value or `null`, needs `audit` as well as `settings`,
+so that no one who may not read the audit clears it by a low value:
+without, the request is refused, `403` `capability_required_to_set`,
+before any of its keys is written.
 The backups' settings are whole numbers that apply at once (see Backups):
 `backups.auto_min`,
 the minutes without a change before the automatic backup (60, 1 to 10080),
