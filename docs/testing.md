@@ -125,6 +125,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.dueNow(room)` of `internal/server`'s rig, the writes' deadline an hour (`confirming`) | what a write's deadline brings: its warning, its re-send | "A write's deadline" |
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
+| Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
 | UI | `held_timers(page, *kinds)` | a state the page takes back on a timer of its own: "Copied", the toast, the settings' push | "A timed state held" |
@@ -298,6 +299,21 @@ a write to it open, a window open -
 since a check that left a room out starts its ten minutes later than the test counts.
 A test that leaves a room out on purpose says why:
 `r.checkWhile(2, leftOutConfirming)`.
+
+A test whose check needs another process running, or a file held,
+lets it go itself once it has checked (AP SteadyTests, Block 27),
+never on a time of the child's own:
+a fixed life is a window a slow runner overruns,
+as 500 ms ran out on CI's Windows runner before the check of the rename
+a running child's image refuses.
+`internal/install`'s `startChild(t)` runs a copy of the test binary,
+which holds its image until `c.letGo()` closes its stdin,
+a scaled minute at most, and the cleanup ends it;
+`cmd/massimo`'s test of the update helper's starter gives it a `cmd.exe`
+that looks for a file `let-go` in its directory about once a second,
+since the starter gives the helper no stdin;
+`internal/safefile`'s hold of a file returns the close,
+which the test calls after the check that needs the hold.
 
 ## The scale
 
