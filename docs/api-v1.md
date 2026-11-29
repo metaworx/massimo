@@ -253,7 +253,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers, and be notified; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers, and be notified; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -1587,8 +1587,24 @@ and one whose session ended or whose user is disabled is not sent to.
 `GET /api/v1/me/push` lists the caller's, without their keys,
 `current` marking the one made with the caller's session or key;
 `DELETE …/{id}` removes one of them, `404` for another's.
-The three need `preferences`, which manager, operator and viewer have:
-a guest and an integration have no notifications.
+`GET` and `POST` need `preferences`, which manager, operator and viewer have,
+and `DELETE` needs it for any subscription but the caller's own:
+a guest cannot subscribe,
+and an integration can where its maximum holds `preferences`.
+Without it `DELETE` removes a subscription of the caller's own
+by the `id` its `POST` answered (AP SubscriptionRemoval, D1-A):
+one made with its session or key,
+with the key its session was made from,
+or with a session made from its key, an ended one among them,
+and answers `404` for any other, as for another user's;
+removing takes away only what the caller is sent.
+So a user whose role no longer has `preferences`,
+or an integration whose maximum no longer holds it,
+removes each subscription it made with the session or key that made it;
+another browser's goes at that browser's sign-out.
+Without it a call through an integration for one of its users removes only one
+made with the integration's key for that user,
+never one of the user's own browsers'.
 Without a signed-in user they answer `409`, without a store `503`.
 `POST` and `DELETE` are audit rows (`push.subscribe`, `push.unsubscribe`,
 the target `push:<id>`), no command.
