@@ -322,11 +322,13 @@ func TestStreamEndsWithItsInstallation(t *testing.T) {
 	own.AwaitN(t, own.Mark(), "three keep-alives of the integration's own stream after that end", 3, isKeepAlive)
 }
 
-// A request attached to the integration gives it the request's
-// installation id, as an acceptance does: the event stream the
-// installation accepted before opened for one of its users ends at a
-// keep-alive, as its calls are refused, and the integration's own stream
-// without the header goes on (AP LinkedRemoval, D4-A).
+// A request attached to the integration revokes its key and gives it the
+// request's installation id: the event streams of the old key end at a
+// keep-alive, as at a revoke, the one the installation accepted before
+// opened for one of its users and the integration's own without the
+// header, and the old key's calls are refused, 401; another key's stream
+// goes on (AP LinkedRemoval, D4-A; AP IntegrationLeftovers, D5-A, where
+// the integration's own stream went on).
 func TestStreamEndsAtAnAttach(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -336,8 +338,10 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 	i, key := registerHA(t, st, []string{"read", "preferences", "setpoint", "lock"})
 	old := openStreamWith(t, ts, key, as(haAnna, LevelControl))
 	own := openStreamWith(t, ts, key, nil)
+	stays := openStream(t, ts, "secret")
 	old.Await(t, 0, "a keep-alive of the installation's stream", isKeepAlive)
 	own.Await(t, 0, "a keep-alive of the integration's own stream", isKeepAlive)
+	stays.Await(t, 0, "a keep-alive of the owner's stream", isKeepAlive)
 	req, err := st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: "abcdef0123456789abcdef0123456789"}, "GHIJKL")
 	if err != nil {
 		t.Fatal(err)
@@ -346,11 +350,14 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 		t.Fatalf("the attach: %d %s", rec.Code, rec.Body.String())
 	}
 	testkit.Eventually(t, "the end of the stream of the installation accepted before the attach", old.Ended)
-	if old.Err() != nil {
-		t.Fatalf("the stream was cut, not ended: %v", old.Err())
+	testkit.Eventually(t, "the end of the integration's own stream of the old key", own.Ended)
+	if old.Err() != nil || own.Err() != nil {
+		t.Fatalf("the streams were cut, not ended: %v, %v", old.Err(), own.Err())
 	}
-	own.AwaitN(t, own.Mark(), "three keep-alives of the integration's own stream after that end", 3, isKeepAlive)
-	if rec := sendFromWith(s, "GET", "/api/v1/me", lan, key, "", as(haAnna, LevelControl)); rec.Code != 403 || !strings.Contains(rec.Body.String(), `"code": "instance_pending"`) {
-		t.Fatalf("a call of the installation accepted before the attach: %d %s", rec.Code, rec.Body.String())
+	stays.AwaitN(t, stays.Mark(), "three keep-alives of the owner's stream after those ends", 3, isKeepAlive)
+	for what, h := range map[string]map[string]string{"for one of its users": as(haAnna, LevelControl), "without the header": nil} {
+		if rec := sendFromWith(s, "GET", "/api/v1/me", lan, key, "", h); rec.Code != 401 {
+			t.Errorf("a call of the old key %s after the attach: %d %s", what, rec.Code, rec.Body.String())
+		}
 	}
 }

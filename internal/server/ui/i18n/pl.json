@@ -1795,7 +1795,7 @@
   "integrations.expires": "Czeka do",
   "integrations.attach": "Wcześniej zarejestrowana jako",
   "integrations.attachNone": "nowa integracja",
-  "integrations.attachHint": "Zatwierdzona jako wcześniej zarejestrowana integracja zachowuje jej użytkowników, powiązania i maksimum, jak po utracie klucza.",
+  "integrations.attachHint": "Zatwierdzona jako wcześniej zarejestrowana integracja zachowuje jej użytkowników, powiązania i maksimum, jak po utracie klucza; jej stary klucz przestaje działać.",
   "integrations.approve": "Zatwierdź",
   "integrations.approved": "{name} zatwierdzona: teraz odbiera swój klucz.",
   "integrations.refuse": "Odrzuć",

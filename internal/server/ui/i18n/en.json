@@ -1752,7 +1752,7 @@
   "integrations.expires": "Waits until",
   "integrations.attach": "Registered before as",
   "integrations.attachNone": "a new integration",
-  "integrations.attachHint": "Approved as an integration registered before, it keeps that one's users, links and maximum, as after a lost key.",
+  "integrations.attachHint": "Approved as an integration registered before, it keeps that one's users, links and maximum, as after a lost key; its old key stops working.",
   "integrations.approve": "Approve",
   "integrations.approved": "{name} approved: it now collects its key.",
   "integrations.refuse": "Refuse",

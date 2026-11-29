@@ -1752,7 +1752,7 @@
   "integrations.expires": "Wartet bis",
   "integrations.attach": "Früher registriert als",
   "integrations.attachNone": "eine neue Integration",
-  "integrations.attachHint": "Als früher registrierte Integration genehmigt, behält sie deren Benutzer, Verknüpfungen und Maximum, wie nach einem verlorenen Schlüssel.",
+  "integrations.attachHint": "Als früher registrierte Integration genehmigt, behält sie deren Benutzer, Verknüpfungen und Maximum, wie nach einem verlorenen Schlüssel; deren alter Schlüssel funktioniert nicht mehr.",
   "integrations.approve": "Genehmigen",
   "integrations.approved": "{name} genehmigt: Sie holt jetzt ihren Schlüssel ab.",
   "integrations.refuse": "Ablehnen",

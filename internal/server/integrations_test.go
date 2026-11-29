@@ -132,6 +132,98 @@ func TestIntegrationRegistrationRoutes(t *testing.T) {
 	}
 }
 
+// A request from a new installation attached to an integration whose
+// key was used, active, switched off, or for one of its users: from the
+// approval on no key of the old installation lets anything in, 401 with
+// the header and without, a stream ticket it took before included; and
+// the new installation collects its key as a new integration does, again
+// while it is unused, 410 once it is used, and acts for the
+// integration's users, kept: the same own user, and a user its old key
+// acted for the same user (AP IntegrationLeftovers, D5-A). Fails where
+// the attach left the old key alive: the collection answered 410, the
+// old key 200, the switched-off integration's too, refused 403 while it
+// was.
+func TestAttachCollectsWhereTheOldKeyWasUsed(t *testing.T) {
+	t.Parallel()
+	const newer = "abcdef0123456789abcdef0123456789"
+	for _, before := range []string{"active", "switched off", "for one of its users"} {
+		t.Run(before, func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+			ts, st := r.ts, r.s.opts.Store
+			i, old := registerHA(t, st, []string{"read", "preferences"})
+			var used map[string]string
+			if before == "for one of its users" {
+				used = as(haAnna, LevelView)
+			}
+			if resp, text := callWith(t, ts, "GET", "/api/v1/me", old, "", used); resp.StatusCode != 200 {
+				t.Fatalf("the old key used: %d %s", resp.StatusCode, text)
+			}
+			ticket := ticketFor(t, ts, old, "KEQ0000100")
+			if before == "switched off" {
+				if code, text := callAPI(t, ts, "PUT", "/api/v1/integrations/"+i.UUID, "secret", `{"state":"disabled"}`); code != 200 {
+					t.Fatalf("switched off: %d %s", code, text)
+				}
+				if code, text := callAPI(t, ts, "GET", "/api/v1/me", old, ""); code != 403 {
+					t.Fatalf("the old key while switched off: %d %s", code, text)
+				}
+			}
+			userName := i.UUID + ":" + haAnna
+			was, existed, _ := st.User(t.Context(), userName)
+			code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
+				`{"kind":"homeassistant","name":"Casa Leone","instance_id":"`+newer+`","url":"http://ha:8123","version":"2026.11.2"}`)
+			var req struct{ ID, Code string }
+			if decodeInto(t, text, &req); code != 201 {
+				t.Fatalf("the new installation's request: %d %s", code, text)
+			}
+			if code, text := callAPI(t, ts, "POST", "/api/v1/integrations/"+req.ID+"/approve", "secret", `{"attach":"`+i.UUID+`"}`); code != 200 {
+				t.Fatalf("the attach: %d %s", code, text)
+			}
+			for what, h := range map[string]map[string]string{"without the header": nil, "for a user": as(haAnna, LevelView), "from the new installation": asFrom(haAnna, LevelView, newer)} {
+				if resp, text := callWith(t, ts, "GET", "/api/v1/me", old, "", h); resp.StatusCode != 401 {
+					t.Errorf("the old key %s after the approval: %d %s", what, resp.StatusCode, text)
+				}
+			}
+			if code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+ticket, "", ""); code != 401 {
+				t.Errorf("a ticket the old key took, after the approval: %d %s", code, text)
+			}
+
+			collect := "/api/v1/integrations/requests/" + req.ID + "?code=" + req.Code
+			key := func() string {
+				t.Helper()
+				code, text := callAPI(t, ts, "GET", collect, "", "")
+				var got struct{ Key string }
+				if decodeInto(t, text, &got); code != 200 || len(got.Key) != 64 {
+					t.Fatalf("the collection after the attach: %d %s", code, text)
+				}
+				return got.Key
+			}
+			first := key()
+			second := key()
+			if code, _ := callAPI(t, ts, "GET", "/api/v1/me", first, ""); code != 401 {
+				t.Errorf("the first key collected, after the second: %d", code)
+			}
+			resp, text := callWith(t, ts, "GET", "/api/v1/me", second, "", asFrom(haAnna, LevelView, newer))
+			var me meView
+			if json.Unmarshal([]byte(text), &me); resp.StatusCode != 200 || me.User == nil || me.User.Name != userName {
+				t.Fatalf("the new key for the integration's user: %d %s", resp.StatusCode, text)
+			}
+			if now, _, _ := st.User(t.Context(), userName); existed != (before == "for one of its users") || existed && now.ID != was.ID {
+				t.Errorf("the integration's user, %v before the attach: %d, after it %d", existed, was.ID, now.ID)
+			}
+			if tok, ok, _ := st.TokenByHash(t.Context(), store.HashToken(second)); !ok || tok.UserID != i.UserID {
+				t.Errorf("the new key's user: %d, the integration's own %d", tok.UserID, i.UserID)
+			}
+			if code, text := callAPI(t, ts, "GET", collect, "", ""); code != 410 {
+				t.Errorf("the collection after the new key's use: %d %s", code, text)
+			}
+			if code, _ := callAPI(t, ts, "GET", "/api/v1/me", old, ""); code != 401 {
+				t.Errorf("the old key after the collection: %d", code)
+			}
+		})
+	}
+}
+
 // decodeInto reads a JSON answer into v.
 func decodeInto(t *testing.T, text string, v any) {
 	t.Helper()

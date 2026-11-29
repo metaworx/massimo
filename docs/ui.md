@@ -2478,6 +2478,10 @@ settings forms and have none of it.
   `restart` on and off with why where `update` or `reboot` is on,
   as in a role's set, **Registered before as**,
   where an integration of its kind is registered, the same installation chosen,
+  the switches then showing the maximum of the integration chosen,
+  and all on again for a new integration;
+  switches left as they are follow that integration's maximum and are not sent,
+  so that the attach keeps it as stored;
   **Refuse**, which asks first, and **Approve**.
   Approved, the integration's panel says until when Home Assistant may collect its key,
   and the page reads that integration again, every 3 s in the first minute,
@@ -2514,8 +2518,9 @@ settings forms and have none of it.
   a holder of `integrations` alone sees who each acts as,
   without Link (AP AccessEnds, D46-A, Users alone); and **Revoke**,
   which asks first.
-  A request's maximum and what it was registered as before stay as chosen
-  while the integrations are read again, until it is approved or refused.
+  A request's maximum, once changed, and what it was registered as before
+  stay as chosen while the integrations are read again,
+  until it is approved or refused.
   Under them the Home Assistant installations the server saw on the LAN,
   each with its address as a link, or as text where it announced none,
   either with a copy icon, and **registered** or **not registered**;
