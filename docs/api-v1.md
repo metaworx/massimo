@@ -4396,7 +4396,9 @@ The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`).
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
-`proxy_disconnected`, `proxy_refused` at `warn` (the Cube is not connected),
+`proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
+the Cube lost for two minutes),
+`proxy_refused` at `warn` (the Cube is not connected),
 `proxy_discarded` at `warn` (a radio command answered as discarded and not sent,
 the duty cycle at `duty_pct`), `proxy_deleted` (the `devices` a client deleted),
 `proxy_delete_refused` at `warn` (`why`: `hidden`, with the `devices`,

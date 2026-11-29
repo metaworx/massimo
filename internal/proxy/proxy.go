@@ -6,9 +6,17 @@
 // original software, FHEM, openHAB, the massimo commands) connects to
 // the proxy instead: reads are answered from the server's snapshot of
 // the Cube, writes go through the command queue to the real Cube and the
-// Cube's own answers are relayed. The proxy also answers the UDP
-// discovery request while the server has the Cube, so clients find it
-// like a Cube, and see it go with the Cube.
+// Cube's own answers are relayed. The greeting is the connected Cube's:
+// a client is greeted only while the server is connected to the Cube,
+// and otherwise waits up to Options.ConnectWait, which covers the
+// server's start and its own reconnects, and is refused without the
+// connection, so that no client takes a Cube the server has lost for a
+// live one. The clients connected when the Cube is lost are closed once
+// it has been lost for Options.LostGrace (watchLost): the server's own
+// reconnects are no loss, and a held connection that resumes within
+// the grace keeps them. The proxy also answers the UDP discovery request
+// while the server has the Cube, so clients find it like a Cube, and see
+// it go with the Cube.
 package proxy
 
 import (
@@ -49,6 +57,15 @@ type Options struct {
 	// ReplyTimeout bounds how long a client waits for the Cube's answer
 	// to a passed-through command (default one minute).
 	ReplyTimeout time.Duration
+	// ConnectWait bounds how long a new client waits for the server's
+	// connection to the Cube before it is refused: 0 is 15 s, which
+	// covers the server's own reconnects, and the tests set less.
+	ConnectWait time.Duration
+	// LostGrace is how long the Cube may be lost (cubelan.Client.Lost)
+	// before the clients connected are closed: 0 is 2 min, within which
+	// TCP's retransmissions resume a held connection, and the tests set
+	// less.
+	LostGrace time.Duration
 	// Hidden lists devices hidden from clients, in addition to those of
 	// cube.HiddenRoom: they are left out of the greeting, the L line and
 	// the C lines, and put back, with their rooms, into every metadata
@@ -140,6 +157,9 @@ type Proxy struct {
 type session struct {
 	conn net.Conn
 	wmu  sync.Mutex
+	// cubeLost, guarded by Proxy.mu, is set by watchLost before it
+	// closes the connection: the client goes for a Cube lost too long.
+	cubeLost bool
 
 	pmu       sync.Mutex
 	stopWatch func() // ends this client's watch of a running pairing
@@ -167,6 +187,12 @@ func New(opts Options) *Proxy {
 	if opts.ReplyTimeout == 0 {
 		opts.ReplyTimeout = time.Minute
 	}
+	if opts.ConnectWait == 0 {
+		opts.ConnectWait = 15 * time.Second
+	}
+	if opts.LostGrace == 0 {
+		opts.LostGrace = 2 * time.Minute
+	}
 	return &Proxy{opts: opts, log: opts.Logger, quiet: slogx.AtDebug(opts.Logger), conns: map[*session]struct{}{}}
 }
 
@@ -181,8 +207,13 @@ func (p *Proxy) Run(ctx context.Context, tcpAddr string) error {
 	return p.ServeTCP(ctx, ln)
 }
 
-// ServeTCP accepts clients on ln until ctx ends.
+// ServeTCP accepts clients on ln until ctx ends. While it runs, it
+// closes the clients connected once the Cube has been lost for
+// LostGrace (watchLost).
 func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
+	wctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go p.watchLost(wctx)
 	go func() {
 		<-ctx.Done()
 		ln.Close()
@@ -204,6 +235,72 @@ func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
 	}
 }
 
+// watchLost closes the clients connected once the Cube has been lost
+// (cubelan.Client.Lost) for LostGrace, until ctx ends. It follows the
+// Cube client through Changed, as its comment says: the channel first,
+// then Lost, then the wait on the channel. The change to lost arms the
+// grace, at the start too where the Cube is lost already, and the change
+// back stops it; while the Cube stays lost after the close, nothing is
+// armed again. The server's own reconnects leave Lost false, and a held
+// connection that resumes within the grace clears it, so neither closes
+// a client.
+func (p *Proxy) watchLost(ctx context.Context) {
+	c := p.opts.Client
+	var grace *time.Timer
+	var due <-chan time.Time
+	defer func() {
+		if grace != nil {
+			grace.Stop()
+		}
+	}()
+	lost := false
+	for {
+		changed := c.Changed()
+		now := c.Lost()
+		switch {
+		case now && !lost:
+			grace = time.NewTimer(p.opts.LostGrace)
+			due = grace.C
+		case !now && grace != nil:
+			grace.Stop()
+			grace, due = nil, nil
+		}
+		lost = now
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		case <-due:
+			grace, due = nil, nil
+			// The Cube can have come back as the grace ran out; a loss
+			// after that arms the grace again.
+			if lost = c.Lost(); lost {
+				p.closeLost()
+			}
+		}
+	}
+}
+
+// closeLost closes the connections of the clients connected, for a Cube
+// lost LostGrace: each is marked first, so that its proxy_disconnected
+// says why (serve).
+func (p *Proxy) closeLost() {
+	p.mu.Lock()
+	closing := make([]*session, 0, len(p.conns))
+	for s := range p.conns {
+		s.cubeLost = true
+		closing = append(closing, s)
+	}
+	p.mu.Unlock()
+	if len(closing) == 0 {
+		return
+	}
+	p.log.Info("proxy: cube lost, closing clients", "clients", len(closing), "grace", p.opts.LostGrace)
+	for _, s := range closing {
+		s.conn.Close()
+	}
+}
+
 // write sends one line to the client, serialised per connection.
 func (s *session) write(m cube.Message) error {
 	s.wmu.Lock()
@@ -213,8 +310,13 @@ func (s *session) write(m cube.Message) error {
 	return err
 }
 
-// serve handles one client connection: greeting, then one command per
-// line until q: or the connection ends.
+// serve handles one client connection: the greeting, then one command
+// per line until q: or the connection ends. The greeting is the
+// connected Cube's: a client that comes while the server is not
+// connected to the Cube waits for the connection, ConnectWait at most,
+// which covers the server's start and its own reconnects (the refresh,
+// a follow-up after a write, a new address), and is refused without it:
+// its connection is closed without a greeting.
 func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	s := &session{conn: conn}
 	remote := conn.RemoteAddr().String()
@@ -223,15 +325,20 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 		s.watchPairing(nil)
 		p.mu.Lock()
 		delete(p.conns, s)
+		lost := s.cubeLost
 		p.mu.Unlock()
-		p.note(Event{Kind: EventDisconnected, Level: slog.LevelInfo, Remote: remote}, "proxy: client disconnected", "remote", remote)
+		ev, attrs := Event{Kind: EventDisconnected, Level: slog.LevelInfo, Remote: remote}, []any{"remote", remote}
+		if lost {
+			// Closed by watchLost: the Cube has been lost LostGrace.
+			ev.Summary = map[string]any{"why": "cube_lost"}
+			attrs = append(attrs, "why", "cube_lost")
+		}
+		p.note(ev, "proxy: client disconnected", attrs...)
 	}()
-	// The greeting needs the Cube's data; wait a little for the first one.
-	select {
-	case <-p.opts.Client.Ready():
-	case <-ctx.Done():
-		return
-	case <-time.After(15 * time.Second):
+	if !p.waitConnected(ctx) {
+		if ctx.Err() != nil {
+			return
+		}
 		p.note(Event{Kind: EventRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"why": "cube not connected"}},
 			"proxy: cube not connected, refusing client", "remote", remote)
 		return
@@ -282,6 +389,32 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			if err := s.write(reply); err != nil {
 				return
 			}
+		}
+	}
+}
+
+// waitConnected waits until the server is connected to the Cube,
+// ConnectWait at most, and reports whether it is: false where the wait
+// ran out or ctx ended first. It waits through the Cube client's
+// Changed, as its comment says: the channel first, then Connected, then
+// the wait on the channel, so that no change in between is missed. A
+// held connection that resumes brings no greeting, and Changed tells it
+// all the same.
+func (p *Proxy) waitConnected(ctx context.Context) bool {
+	c := p.opts.Client
+	timer := time.NewTimer(p.opts.ConnectWait)
+	defer timer.Stop()
+	for {
+		changed := c.Changed()
+		if c.Connected() {
+			return true
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return false
 		}
 	}
 }
@@ -657,7 +790,9 @@ func (p *Proxy) hiddenRooms(md *cube.Metadata) map[uint8]bool {
 // not for this proxy's Cube, or while the server has lost the Cube
 // (cubelan.Client.Lost): a discovery answer says that a Cube is there,
 // and other servers and the original software are to see it go. The
-// TCP side still serves the last snapshot meanwhile.
+// TCP side greets no new client meanwhile (serve), and a client
+// connected already reads the last snapshot until the Cube has been lost
+// for LostGrace, when it is closed (watchLost).
 func (p *Proxy) discoveryReply(serial string, op byte) ([]byte, bool) {
 	h := p.opts.Client.Snapshot().Hello()
 	if h == nil {
