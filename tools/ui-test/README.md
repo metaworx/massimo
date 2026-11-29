@@ -316,10 +316,21 @@ What several test files did alike is there too:
 `stub_me` (the page signed in with given capabilities),
 `open_cube_panel` (the fake Cube's panel in System settings, open),
 `same_box` (the sign-in card where it was, by `LOGIN_BOX`),
-`scrolled_to` (the window scrolled at once, and at rest)
-and `commit_field` (a value typed into a field and committed with one change,
+`scrolled_to` (the window scrolled at once, and at rest),
+`commit_field` (a value typed into a field and committed with one change,
 as a person's leaving the field sends it, where four files dispatched a
-second one after the fill, `test_notifications.py`'s `set_value` among them).
+second one after the fill, `test_notifications.py`'s `set_value` among them),
+`open_by_key` (a closed menu opened by a key on its summary,
+the key's default prevented, so that the page did not scroll,
+and the focus moved once, to the element given),
+`press_watched` (a key's press watched from the window:
+whether its default was prevented,
+and each element that took the focus until the page settled,
+so that a focus given twice, a task apart, shows,
+looked at from here as `wait_until` does,
+so that it returns under a paused clock;
+`press_prevented` the first alone),
+and `click_aside` (a click in the page's margin, outside every menu).
 
 The four cases share the one server of a worker,
 so a test that changes the server's store puts it back,
@@ -558,7 +569,19 @@ hence `failed_checks_forgotten`.
 - `test_shell_updates.py`, the page's chrome as parts (AP UiParts, Block 14):
   every page with a row and Rooms, shown in turn twice with the poll held,
   read under `/api/v1/` what the page before the pages' store read at each showing,
-  path for path, and nothing more at a change of page;
+  path for path, and nothing more at a change of page,
+  but Rooms,
+  which polls, its rooms with it,
+  and starts the poll anew (AP ServerLimits, D17-A);
+  Rooms shown from Maintenance, by its button and by back,
+  polls once,
+  the Cubes, the log's alerts, the version, the rooms and the devices,
+  starts the poll anew,
+  and names a room as the rooms' read renamed it meanwhile;
+  under the paused clock Rooms shown polls at once, none comes at the old pace,
+  and the next a whole interval after it;
+  Rooms' button while Rooms is shown reads nothing and leaves the poll,
+  and the page's start reads the rooms once;
   Personal settings shown while a sign-out waits for the signed-out language's
   table reads nothing of My profile, and the page ends signed out;
   in that wait the rooms are gone, the stream closed, the poll stopped,
@@ -622,7 +645,16 @@ hence `failed_checks_forgotten`.
   a redraw of the open panel asks for nothing again,
   so the focus stays in the pairing form being typed in
   (the test holds a request for the pairing until it has typed);
-  Hide and Show again keep the name and the proxy address typed in the form.
+  Hide and Show again keep the name and the proxy address typed in the form;
+  the header's Cube choice, closed, opens at ArrowDown, Alt+ArrowDown,
+  Alt+ArrowUp and F4, the page not scrolling,
+  the focus on the chosen Cube and not on a Cube listed before it.
+- `test_menu_keys.py`, the menus' arrow keys (`menuArrows`) on a menu the test builds:
+  they pass over an item hidden by visibility and one without a box,
+  a list and a field in the menu keep their own,
+  and a menu with no item on opens at ArrowDown, the focus on its summary,
+  where the arrow keys then scroll nothing;
+  the kit's watch of a key returns with Playwright's clock paused.
 - `test_settings.py`:
   My settings and System settings open, each alone, with their parts;
   with the Cube's panel open in System settings,
@@ -911,6 +943,8 @@ hence `failed_checks_forgotten`.
   a self-signed certificate opens the fingerprint sheet,
   Cancel adds nothing and Trust pins it,
   and a changed certificate shows the old and the new fingerprint before the server opens;
+  the list's ☰, closed, opens at ArrowDown and Alt+ArrowDown,
+  the focus on Add server…;
   a server's settings open from ⚙ and a long press, save the biometric switch,
   and Remove server, on a line of its own under Cancel and Save after a rule,
   with what it does, asks in place;
@@ -1203,4 +1237,6 @@ Node is not needed.
 - A test that measures what the page does by itself,
   its drawings or times that stand still,
   holds the page's poll meanwhile (`with held_poll(page):`),
-  which fails where something started it again.
+  which fails where something started it again;
+  a block that shows Rooms from another page, which starts it anew,
+  holds it again after it (`poll.again()` of `with held_poll(page) as poll:`).

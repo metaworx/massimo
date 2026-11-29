@@ -164,14 +164,25 @@ export function mayShow(view: string): boolean {
 /** viewScroll is where each page was left, by view: the pages share the window's one scroll position, and each comes back at its own. */
 const viewScroll: Record<string, number> = {};
 
+/** The event a showing sends (showView): its detail the page's view, left the page it was shown in place of, null where it was shown already. */
+class ViewShown extends CustomEvent<string> {
+  left: string | null;
+
+  constructor(view: string, left: string | null) {
+    super("viewshown", { detail: view });
+    this.left = left;
+  }
+}
+
 /**
  * showView shows a page, Rooms in place of one the user may not open,
  * puts it into the address as address says (a new entry by default;
  * Rooms in place of a page refused), a page with an address of its own
  * with its choices, the personal page at a card by the card's address,
- * and tells those that load what it shows (onView); the card shown comes
- * into view where it may be shown; else the page comes back where
- * it was left.
+ * and tells those that load what it shows (onView), with the page it
+ * was shown in place of, none where it was shown already; the card
+ * shown comes into view where it may be shown; else the page comes back
+ * where it was left.
  */
 export function showView(view: string, address = "push", card?: string): void {
   if (!mayShow(view)) {
@@ -191,7 +202,7 @@ export function showView(view: string, address = "push", card?: string): void {
     for (const id of v.shows) document.getElementById(id)?.classList.toggle(v.hide || "hidden", view !== v.view);
   }
   if (own) own.opened();
-  document.dispatchEvent(new CustomEvent("viewshown", { detail: view }));
+  document.dispatchEvent(new ViewShown(view, left));
   if (card) showCard(card, true);
   else if (left) restoreScroll(viewScroll[view] || 0);
 }
@@ -217,10 +228,16 @@ function restoreScroll(y: number): void {
   setTimeout(stop, 1000);
 }
 
-/** onView runs fn each time a page is shown (the viewshown event showView sends), for a part that loads what the page shows. */
-export function onView(view: string, fn: () => void): void {
+/**
+ * onView runs fn each time a page is shown (the viewshown event showView
+ * sends), for a part that loads what the page shows: told the page it
+ * was shown in place of, null where it was shown already, as for an
+ * event that no showing sent (a test's), so that a page may read only
+ * when it comes from another (Rooms' poll, app.js homeShown).
+ */
+export function onView(view: string, fn: (left: string | null) => void): void {
   document.addEventListener("viewshown", (ev) => {
-    if ((ev as CustomEvent<string>).detail === view) fn();
+    if ((ev as CustomEvent<string>).detail === view) fn(ev instanceof ViewShown ? ev.left : null);
   });
 }
 

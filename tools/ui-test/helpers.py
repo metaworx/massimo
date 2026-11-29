@@ -461,6 +461,28 @@ def taken(page, predicate, seconds=5, **kw):
         f"the page read the answer of {answer.request.method} {answer.url} within {scaled(seconds):g} s"
 
 
+# The page's poll timer cleared, the one it runs, and handed back.
+CLEAR_POLL = "(() => { const t = state.pollTimer; clearInterval(t); return t; })()"
+
+
+class PollHold:
+    """The page's poll as held_poll holds it: timer is the poll's timer
+    it cleared last, which the hold's end finds the page's still."""
+
+    def __init__(self, page):
+        self.page = page
+        self.timer = page.evaluate(CLEAR_POLL)
+
+    def again(self):
+        """Holds the poll again where the page has started it anew since
+        the hold last cleared it, as Rooms shown from another page does
+        (homeShown of app.js; AP ServerLimits, D17-A), and reports whether
+        it had: the page's timer another than the one held."""
+        timer = self.page.evaluate(CLEAR_POLL)
+        anew, self.timer = timer != self.timer, timer
+        return anew
+
+
 @contextlib.contextmanager
 def held_poll(page):
     """The page's poll held for the with block: its timer cleared, and
@@ -468,14 +490,16 @@ def held_poll(page):
     what the page does by itself, which a poll would change (docs/ui-
     testing.md, section 1). Whatever calls startPolling() meanwhile ends
     the hold unseen: applySettings() (a setting changed, expert mode, a
-    sign-in), the poll's field, a sign-out. So a block that ends without
-    an error of its own fails where the timer is no longer the one the
-    hold cleared."""
-    timer = page.evaluate("(() => { const t = state.pollTimer; clearInterval(t); return t; })()")
+    sign-in), the poll's field, a sign-out, Rooms shown from another page.
+    So a block that ends without an error of its own fails where the
+    timer is no longer the one the hold cleared; a block that shows Rooms
+    from another page holds the poll again after it with the hold it is
+    given, again(), which says whether the page started it anew."""
+    hold = PollHold(page)
     try:
-        yield
+        yield hold
         now = page.evaluate("state.pollTimer")
-        assert now == timer, f"the page's poll stayed held: something started it again meanwhile (timer {timer}, now {now})"
+        assert now == hold.timer, f"the page's poll stayed held: something started it again meanwhile (timer {hold.timer}, now {now})"
     finally:
         if not page.is_closed():
             page.evaluate("startPolling()")
@@ -1286,6 +1310,104 @@ def open_main_menu(page):
         menu.locator("summary").click()
     menu.locator(".menu-items").wait_for(state="visible")
     return menu
+
+
+# The next keydown of a key, its modifiers' own apart, watched from the
+# window: whether a listener of the page prevented its default, seen
+# after the page's own listeners, and each element that takes the focus
+# from that keydown on (focusin, seen first), until KEY_DONE.
+KEY_WATCH = """() => { const w = window.__keyWatch = { prevented: null, trail: [], on: false };
+  const mod = (ev) => ["Alt", "Control", "Shift", "Meta"].includes(ev.key);
+  w.start = (ev) => { if (!mod(ev)) w.on = true; };
+  w.seen = (ev) => { if (mod(ev)) return; w.prevented = ev.defaultPrevented; removeEventListener("keydown", w.seen); };
+  w.focus = (ev) => { if (w.on) w.trail.push(ev.target); };
+  addEventListener("keydown", w.start, true);
+  addEventListener("keydown", w.seen);
+  addEventListener("focusin", w.focus, true); }"""
+
+# How many elements have taken the focus in KEY_WATCH's watch so far.
+KEY_TRAIL = "() => window.__keyWatch.trail.length"
+
+# KEY_WATCH's watch ended, its listeners gone: whether the key's default
+# was prevented, the trail of the focus described (tag, id, data-value,
+# classes) and, with a selector, whether each element of it is that one.
+KEY_DONE = """(sel) => {
+  const w = window.__keyWatch;
+  removeEventListener("keydown", w.start, true);
+  removeEventListener("keydown", w.seen);
+  removeEventListener("focusin", w.focus, true);
+  const said = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + (el.dataset && el.dataset.value ? "[" + el.dataset.value + "]" : "")
+    + (typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\\s+/).join(".") : "");
+  const want = sel ? document.querySelector(sel) : null;
+  return { prevented: w.prevented, trail: w.trail.map(said), at: w.trail.map((el) => el === want) };
+}"""
+
+# How long no element may take the focus before a key's watch has
+# settled, in real time: a window that waits for nothing, not scaled.
+KEY_QUIET = 0.2
+
+
+def press_watched(page, key, focus=None, seconds=2):
+    """Presses key, in Playwright's form ("Alt+ArrowDown"), on the element
+    in focus and watches it from the window (AP ServerLimits, Block 3):
+    whether the page prevented its default, which for an arrow key
+    scrolls the page, read after the page's own listeners; and the trail
+    of the focus, each element that took it from the key's keydown until
+    the page settled, no element taking it for KEY_QUIET of real time,
+    looked at from here as wait_until does (up to seconds, scaled), so
+    that the watch waits on no timer or frame of the page's and returns
+    under a paused clock (pause_clock). A focus given twice, at the key to
+    one element and a task later to another, shows as both: each look is
+    a task of the page's after the key's own. Gives {"prevented", "trail",
+    "at"}: the trail's elements described (tag, id, data-value, classes),
+    and whether each is the element of the selector focus."""
+    page.evaluate(KEY_WATCH)
+    page.keyboard.press(key)
+    end = time.time() + scaled(seconds)
+    last, since = page.evaluate(KEY_TRAIL), time.time()
+    while time.time() - since < KEY_QUIET and time.time() < end:
+        page.wait_for_timeout(50)
+        n = page.evaluate(KEY_TRAIL)
+        if n != last:
+            last, since = n, time.time()
+    return page.evaluate(KEY_DONE, focus)
+
+
+def press_prevented(page, key):
+    """Presses key on the element in focus and gives whether the page
+    prevented its default, read as soon as the key is pressed (KEY_WATCH,
+    whose trail it does not wait for)."""
+    page.evaluate(KEY_WATCH)
+    page.keyboard.press(key)
+    return page.evaluate(KEY_DONE, None)["prevented"]
+
+
+def open_by_key(page, menu, key, focus):
+    """The menu of the selector menu, a details.menu, closed, opened by
+    key on its summary, the focus put there first, as a keyboard's user
+    does (AP ServerLimits, D16-A): it was closed, it opens, the page
+    prevents the key's default, so that the page does not scroll, and the
+    focus moves once, to the element of the selector focus, and to no
+    other before or after it (press_watched's trail); with focus None it
+    stays on the summary."""
+    m = page.locator(menu)
+    assert m.get_attribute("open") is None, f"{menu} closed before {key}"
+    m.locator(":scope > summary").focus()
+    w = press_watched(page, key, focus)
+    assert w["prevented"], f"{key} on {menu}: its default prevented, the page not scrolled"
+    assert m.get_attribute("open") is not None, f"{key} opens {menu}"
+    want = [True] if focus else []
+    assert w["at"] == want, f"{key} on {menu}: the focus once, on {focus or 'the summary, where it was'}, not {w['trail']}"
+
+
+def click_aside(page):
+    """A click in the page's margin at the window's left edge, half way
+    down: outside every menu, popup and control, as a user's click
+    outside one; the point is checked to be the page's own first."""
+    y = page.evaluate("Math.round(innerHeight / 2)")
+    assert page.evaluate("(y) => [document.body, document.documentElement].includes(document.elementFromPoint(2, y))", y), \
+        "the page's margin at the window's left edge"
+    page.mouse.click(2, y)
 
 
 def open_personal_page(page):

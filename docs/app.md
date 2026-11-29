@@ -62,6 +62,11 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
   the sessions held in memory dropped,
   each one recorded as held ended by its revoke code at the next start's contact,
   nothing sent to a server, the app out of the recent apps (D91-A).
+  Closed, it opens at ArrowDown and Alt+ArrowDown too,
+  the focus on its first entry;
+  the arrow keys move between its entries,
+  and the version's copy text and icon are reached by Tab alone,
+  as in a server's ☰ (docs/ui.md; AP ServerLimits, D16-A).
   The Servers card keeps ↻ alone; pulling the list down in the app,
   at its top, does what ↻ does (the event `refresh`, version 7);
 - **add a server**, a card shown while the list is empty,

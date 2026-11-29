@@ -9,7 +9,10 @@ The pages shown are a signal (ui/src/shared/pages.ts): a part that read
 the page shown in a drawing or an effect would follow it and could read
 again at each change of page. The regions ask MassimoParts.pages.isShown, which follows
 nothing; the first test counts every read of each showing of every page
-against what the page before the store read. The rows (ui/src/chrome/
+against what the page before the store read. Rooms shown from another
+page polls, its rooms with it, and starts the poll anew, so that its
+next run comes a whole interval later; Rooms shown again, and the
+page's start, read nothing more (AP ServerLimits, D17-A). The rows (ui/src/chrome/
 Bar.tsx) keep their sections menu through who is in read again, and the
 row of the page shown alone gives the cards' scroll margin its height."""
 from collections import Counter
@@ -17,7 +20,8 @@ from collections import Counter
 import pytest
 
 from conftest import URL, api_call, server_holds_settings
-from helpers import OPERATOR_PASSWORD, frames, held_poll, hold, open_personal_page, scroll_settled, show_view, wait_held, wait_until
+from helpers import (OPERATOR_PASSWORD, answered, api_reads, frames, held_poll, hold, open_personal_page, pause_clock, route_matches, scaled,
+                     scroll_settled, sent_requests, settled, show_view, wait_held, wait_started, wait_until)
 from test_login import sign_in
 from test_preferences import clear_user, operator_key
 
@@ -38,8 +42,12 @@ WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
 # Cube backups being its card; since its Block 4 the server's backups,
 # their targets and their keys, Server backups being its card, and at
 # its first showing the kinds of target, which change only with the
-# server.
+# server; since AP ServerLimits D17-A Rooms shown from another page
+# polls, the Cubes, the log's alerts and the Cube's rooms and devices
+# (ROOMS_SHOWN; its version read, /healthz, is not under /api/v1/), and
+# starts the poll anew.
 SERVER_BACKUPS = {"server-backups": 1, "server-backup-keys": 1, "server-backup-targets": 1}
+ROOMS_SHOWN = {"cubes": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/rooms": 1, "log/alerts": 1}
 READS = (
     ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS,
@@ -47,13 +55,13 @@ READS = (
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/devices": 1, "cubes/KEQ0000100/pairing": 1}),
-    ("tiles", {}),
+    ("tiles", ROOMS_SHOWN),
     ("system", {"integrations": 1, "integrations/found": 1, "login/providers": 1, "providers": 1, "roles": 1, "settings": 2, "users": 2}),
     ("maint", {"backups/unserved": 1, "cubes/KEQ0000100/backups": 1, "reboot": 1, "restart": 1, "settings": 2, "update": 1, **SERVER_BACKUPS}),
     ("info", {"config": 1, "store": 1, "system": 1}),
     ("me", {"login/providers": 1, "me/preferences": 1, "me/push": 1, "users/owner": 1, "users/owner/identities": 1, "users/owner/tokens": 1}),
     ("cube", {"cubes/KEQ0000100/backups": 1, "cubes/KEQ0000100/pairing": 1}),
-    ("tiles", {}),
+    ("tiles", ROOMS_SHOWN),
 )
 
 # The page's own requests counted while they run: fetch wrapped once.
@@ -68,8 +76,10 @@ def test_pages_read_at_each_showing_what_they_read(page, case):
     """Every page with a row and Rooms shown in turn, twice, the poll
     held: each showing reads under /api/v1/ what the page before the
     pages' store read, path for path, and nothing more at a change of
-    page. A forward guard: the page before the store passes it too, from
-    which READS was taken."""
+    page, but Rooms, which polls, its rooms with it, and starts the poll
+    anew, held again after it (AP ServerLimits, D17-A); no other page
+    starts it. A forward guard: the page before the store passes it too,
+    from which READS was taken, Rooms' poll aside."""
     page.evaluate(INFLIGHT)
     show_view(page, "tiles")
     assert page.evaluate(SETTLED), "Rooms comes to rest"
@@ -81,16 +91,145 @@ def test_pages_read_at_each_showing_what_they_read(page, case):
 
     page.on("request", note)
     try:
-        with held_poll(page):
+        with held_poll(page) as poll:
             for view in WALK:
                 cur.clear()
                 show_view(page, view)
                 assert page.evaluate(SETTLED), f"{view} comes to rest"
-                got.append((view, dict(Counter(cur))))
+                got.append((view, dict(Counter(cur)), poll.again()))
     finally:
         page.remove_listener("request", note)
-    for (view, want), (_, reads) in zip(READS, got):
+    for (view, want), (_, reads, anew) in zip(READS, got):
         assert reads == want, f"{view}: read {reads}, the page before the store read {want}"
+        assert anew == (view == "tiles"), f"{view}: the poll started anew {anew}, as Rooms shown from another page alone starts it"
+
+
+# The page's reads of the chosen Cube's rooms and of its devices
+# (fetchRooms of app.js), and the poll's of the Cubes, the log's alerts
+# and the version (poll, checkVersion of header.js).
+ROOMS_READ = "**/api/v1/cubes/*/rooms?devices=all"
+DEVICES_READ = "**/api/v1/cubes/*/devices?devices=real"
+CUBES_READ = "**/api/v1/cubes"
+ALERTS_READ = "**/api/v1/log/alerts*"
+VERSION_READ = "**/healthz"
+# A room's name the rooms' read gives while another page is shown,
+# which no event tells the page.
+AWAY = "Renamed while away"
+
+
+def renamed(rid):
+    """A change of the rooms' read (Reads.change) that names the room rid
+    AWAY."""
+    def rename(rooms):
+        for r in rooms or []:
+            if r.get("id") == rid:
+                r["name"] = AWAY
+        return rooms
+    return rename
+
+
+def tile_name(page, rid):
+    """The name the room rid's tile shows."""
+    return page.evaluate("(rid) => document.querySelector(`#rooms .room[data-id=\"${rid}\"] .room-name`)?.textContent ?? null", rid)
+
+
+@pytest.mark.parametrize("way", ["button", "back"])
+def test_rooms_shown_from_another_page_polls(page, case, reads, way):
+    """Rooms shown from Maintenance, by its button or the browser's back,
+    polls once, the rooms with it, as Refresh now does: the Cubes, the
+    log's alerts, the version, the Cube's rooms and its devices, each read
+    once, and starts the poll anew (AP ServerLimits, D17-A); a room renamed
+    in the rooms' read while Maintenance was shown, which no event tells
+    the page, is named so on its tile. Fails on the page before, where
+    showing Rooms read nothing and the tile kept the old name until the
+    next event or reload, and on the first tree of the block, which read
+    the rooms alone and so put the poll's own reads off."""
+    rid = page.evaluate("state.rooms[0].id")
+    before = tile_name(page, rid)
+    assert before and before != AWAY, f"the tile named as the server names it: {before!r}"
+    show_view(page, "maint")
+    answered(page)
+    reads.change(ROOMS_READ, renamed(rid))
+    try:
+        sent = {what: sent_requests(page, "GET", pattern) for what, pattern in (
+            ("the Cubes", CUBES_READ), ("the alerts", ALERTS_READ), ("the version", VERSION_READ),
+            ("the rooms", ROOMS_READ), ("the devices", DEVICES_READ))}
+        timer = page.evaluate("state.pollTimer")
+        if way == "button":
+            show_view(page, "tiles")
+        else:
+            page.go_back()
+            page.locator("#rooms").wait_for(state="visible")
+        answered(page)
+        counts = {what: len(got) for what, got in sent.items()}
+        assert counts == dict.fromkeys(sent, 1), f"one poll, the rooms with it: {counts}"
+        assert page.evaluate("state.pollTimer") != timer, "the poll started anew"
+        assert settled(page, lambda: tile_name(page, rid), lambda n: n == AWAY)[0], f"the tile named as read: {tile_name(page, rid)!r}"
+    finally:
+        reads.clear(ROOMS_READ)
+
+
+def test_rooms_shown_again_reads_nothing(page, case):
+    """Rooms' button while Rooms is shown reads no rooms and leaves the
+    poll as it runs: the tiles follow the stream while they are shown, and
+    Refresh now is the read asked for. The end is a read of the page's own
+    through the same route after the click, the one read counted. A
+    forward guard: the page before passes it; a page that read at every
+    showing of Rooms fails it."""
+    answered(page)
+    rooms = sent_requests(page, "GET", ROOMS_READ)
+    timer = page.evaluate("state.pollTimer")
+    show_view(page, "tiles")
+    page.evaluate("loadRooms()")
+    answered(page)
+    assert len(rooms) == 1, f"the page's own read alone: {len(rooms)}"
+    assert page.evaluate("state.pollTimer") == timer, "the poll as it ran"
+
+
+@pytest.mark.clock
+def test_the_poll_comes_an_interval_after_rooms_shown(page, case):
+    """Under the paused clock, the poll started on Maintenance, Rooms shown
+    half an interval later: a poll at once, none at the interval the poll
+    ran at, and the next a whole interval after Rooms was shown (AP
+    ServerLimits, D17-A). Fails on the page before, whose poll came at its
+    old pace, half an interval after Rooms was shown, and none in the last
+    window; and on the first tree of the block, whose Rooms read no Cubes,
+    putting the poll off by a whole interval without a poll."""
+    show_view(page, "maint")
+    answered(page)
+    cubes = sent_requests(page, "GET", CUBES_READ)
+    pause_clock(page)
+    try:
+        every = page.evaluate("state.settings.poll") * 1000
+        page.evaluate("startPolling()")  # the poll's next run an interval from now
+        page.clock.run_for(every // 2)
+        n = len(cubes)
+        show_view(page, "tiles")
+        answered(page)
+        assert len(cubes) == n + 1, f"a poll as Rooms is shown: {len(cubes) - n}"
+        n = len(cubes)
+        page.clock.run_for(every // 2 + 1000)  # past the old pace's run
+        answered(page)
+        with page.expect_request(lambda r: r.method == "GET" and route_matches(CUBES_READ, r.url), timeout=scaled(5) * 1000):
+            page.clock.run_for(every // 2)  # past a whole interval after Rooms shown
+        answered(page)
+        assert len(cubes) == n + 1, f"one poll, an interval after Rooms shown, none at the old pace: {len(cubes) - n}"
+    finally:
+        page.clock.resume()
+
+
+def test_the_start_reads_the_rooms_once(page, case):
+    """The page's start on Rooms reads the rooms once, the Cube's rooms and
+    its devices, as before: Rooms shown at the start, from no other page,
+    adds no read (AP ServerLimits, D17-A). A forward guard: the page
+    before passes it; a page that read at every showing of Rooms fails
+    it."""
+    rooms, devices = sent_requests(page, "GET", ROOMS_READ), sent_requests(page, "GET", DEVICES_READ)
+    page.reload()
+    wait_started(page, api_reads(page))
+    assert wait_until(page, "state.eventsOpen", 10), "the page started, its stream open"
+    answered(page)
+    assert (len(rooms), len(devices)) == (1, 1), f"the rooms and the devices read once each: {len(rooms)}, {len(devices)}"
 
 
 def test_sections_menu_kept_through_who_is_in_and_the_language(page, case):

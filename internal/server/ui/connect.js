@@ -1400,12 +1400,14 @@ async function initApp() {
 }
 
 // initMenu shows the list's ☰ in the header, makes it a dropdown of the
-// page (dropdown, components.js) and wires its entries.
+// page (dropdown, components.js) and wires its entries; the arrow keys
+// move between its entries, the list's own buttons, and not to the
+// version row's copy icon, as in a server's ☰ (menuArrows).
 function initMenu() {
   const menu = $("servers-menu");
   menu.classList.remove("hidden");
   dropdown(menu);
-  menuArrows(menu, ".menu-items button:not(.hidden)");
+  menuArrows(menu, ".menu-items > button:not(.hidden)");
   $("menu-add").addEventListener("click", openAdd);
   $("menu-sign-out-all").addEventListener("click", signOutAll);
   $("menu-forget-all").addEventListener("click", forgetAll);

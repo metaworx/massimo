@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """System settings as section cards (ui/src/shared/card.ts, ui/src/chrome/):
-their order, the sections menu and no row of
+their order, the sections menu, by the mouse and by the keys, and no row of
 section buttons, folding kept in the browser, back to top, the columns
 where there is room, and a Cube's panel in two columns."""
-from helpers import ApiReads, boxes, named_buttons, scroll_settled, scroll_width, show_view, wait_until
+from helpers import ApiReads, boxes, named_buttons, open_by_key, scroll_settled, scroll_width, show_view, wait_until
 
 CARDS = ["sys-cubes", "sys-users", "sys-providers", "sys-integrations", "sys-roles", "sys-caps"]
 # Maintenance's page (AP GlobalMenu, Block 4; AP ServerLimits, Block 1: Limits after Maintenance; AP ServerBackup, Blocks 3 and 4: the two
@@ -47,6 +47,36 @@ def test_cards_and_contents(page, case):
     else:
         assert len(lefts) == 1, f"one column on a phone ({lefts})"
     assert scroll_width(page) <= case.width, "no horizontal scroll in System settings"
+    show_view(page, "tiles")
+
+
+def test_sections_menu_by_keyboard(page, case):
+    """System settings' sections menu, closed, opens at ArrowDown and at
+    Alt+ArrowDown on it, the page not scrolling, the focus on its first
+    item, Cubes, and on no other (AP ServerLimits, D16-A); Escape closes
+    it, the focus back on its button. Open, the arrow keys move between
+    its items, round at the ends."""
+    show_view(page, "system")
+    menu = "#system .sec-menu"
+    first = menu + " .menu-items > .toc-link[data-target='%s']" % CARDS[0]
+    target = "document.activeElement && document.activeElement.dataset.target || ''"
+    on_menu = "document.activeElement === document.querySelector('#system .sec-menu > summary')"
+    m = page.locator(menu)
+    for key in ("ArrowDown", "Alt+ArrowDown"):
+        open_by_key(page, menu, key, first)
+        page.keyboard.press("Escape")
+        assert m.get_attribute("open") is None, f"{key}: Escape closes the menu"
+        assert page.evaluate(on_menu), f"{key}: the focus back on its button"
+    open_by_key(page, menu, "ArrowDown", first)
+    order = []
+    for _ in range(len(CARDS)):
+        page.keyboard.press("ArrowDown")
+        order.append(page.evaluate(target))
+    assert order == CARDS[1:] + CARDS[:1], f"down through the items, round at the end: {order}"
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate(target) == CARDS[-1], f"up from the first to the last: {page.evaluate(target)!r}"
+    page.keyboard.press("Escape")
+    assert m.get_attribute("open") is None, "Escape closes it"
     show_view(page, "tiles")
 
 
