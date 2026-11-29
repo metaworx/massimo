@@ -1,16 +1,16 @@
-# AP ServerLimits v1.1: Limits set in the page
+# AP ServerLimits v1.2: Limits set in the page
 
 ## TL;DR
 
 The server's limits that only the settings API set are rows of a card of their
 own on the Maintenance page (Blocks 1 and 2, merged);
-v1.1 adds the owner's points of 2026-11-29:
-the audit's and the finished commands' days,
-one shared list of steps whose saved line names its value and fades,
-menus that open at the arrow keys, and Home reading its rooms; for 0.18,
-on `main`.
+v1.1 added the owner's points of 2026-11-29 (Blocks 3 to 5 merged, Block 6 open);
+v1.2 has the server refuse the audit's days from who may not read the audit;
+for 0.18, on `main`.
 
-- Blocks 1, 2 → merged (#505, #508)
+- Blocks 1 to 5 → merged (#505, #508, #523, #526, #525); Block 6 → #528
+- `audit.keep_days` from a holder of `settings` without `audit` → refused
+  (`403`, a code of its own), so that no one clears the audit by a low value
 - a closed menu (the Cube choice, ☰, MORE) → opens at ArrowDown, Alt+ArrowDown
 - Limits rows, Cube intervals → one shared `StepSelect` on `useSetRow`;
   one label rule; "Saved: {value}." fading after 5 s; Default first everywhere
@@ -25,10 +25,11 @@ on `main`.
 1. The window limits: a card of their own on the Maintenance page (merged, #505)
 2. The stale thresholds and the log's days,
    and `-stale-after`'s `fixed_by` (merged, #508)
-3. Menus open at the arrow keys
-4. One list of steps for the Maintenance page
-5. Home reads its rooms when it is shown
-6. The audit's and the finished commands' days
+3. Menus open at the arrow keys (merged, #523)
+4. One list of steps for the Maintenance page (merged, #526)
+5. Home reads its rooms when it is shown (merged, #525)
+6. The audit's and the finished commands' days (#528)
+7. The audit's days need the audit at the API too (on #528)
 
 ## Discussion
 
@@ -205,6 +206,34 @@ D9, asked at the completion gate of v1.0 (the Limits card's 24 h step read
   - **B.**
     `StepSelect` alone.
 
+### Taken for v1.2
+
+The owner, 2026-11-29, at the completion gate of v1.1's run:
+"D19-B, as otherwise a user can simply clear the audit by setting it to a low
+value", then "EXEC D19-B after the merge fix", and "D21-A", "D22-A".
+
+- **D19-B.
+  The server refuses `audit.keep_days` without `audit`.**
+  - **A.**
+    The page's rule alone: it shows the audit's row to holders of `audit`,
+    and the API takes the key from any holder of `settings`.
+  - **B (taken).**
+    A `PUT` of `audit.keep_days` from a holder of `settings` without `audit` is
+    refused, so that no one shortens, and so clears, a record they cannot read.
+- **D21-A.
+  Which keys: `audit.keep_days` alone.**
+  - **A (taken).**
+    The audit is the record of who did what.
+  - **B.**
+    `commands.keep_days` and `log.keep_days` too, whose rows say in part who did
+    what.
+- **D22-A.
+  Where: on #528's branch, a commit of its own after Block 6's.**
+  - **A (taken).**
+    The page's rule and the server's land together; #528 named Blocks 6 and 7.
+  - **B.**
+    A pull request of its own after #528.
+
 ### What stays as it is
 
 - The server's rules for these keys: their ranges, the default as `null`,
@@ -358,11 +387,24 @@ in Firefox and Chrome on Windows.
 - The card's store holds one question (`limitAsk`; `settleAsk` finds the one row
   that asks), so each row's question must become its own first.
 
+### For Block 7: the audit's days at the API
+
+- `GET` and `PUT /api/v1/settings` need `settings` alone
+  (`internal/server/server.go`); `putSettings` checks no capability per key.
+  Since Block 6 the page shows the audit's row only to holders of `audit`
+  as well, and says the API takes the key from any holder of `settings`.
+- AP ErrorCodes' rule (`TestErrorCodes`): a refusal with `403` fails
+  `go test` unless it refuses with a declared code;
+  no page meets this one, since the page hides the row.
+- By default the owner's role and the integration role hold both `settings`
+  and `audit`; only a custom role can hold the one without the other.
+
 ## Implementation Plan
 
-Blocks 1 and 2 are merged, as #505 and #508.
-Each later block is one pull request against `main`:
-Blocks 3, 4 and 5 on branches from `origin/main`, Block 6 on Block 4's branch;
+Blocks 1 to 5 are merged, as #505, #508, #523, #526 and #525.
+Each block is one pull request against `main`:
+Blocks 3, 4 and 5 on branches from `origin/main`, Block 6 on Block 4's branch
+(#528), Block 7 a commit of its own on Block 6's branch (D22-A);
 a second reader reads each block before its pull request;
 the owner merges.
 
@@ -674,10 +716,63 @@ the owner merges.
   `feat(ui): The audit's and the finished commands' days set on the Maintenance page`.
 - **Verification,** each by its exit code: as Block 2's.
 
+### Block 7: The audit's days need the audit at the API too
+
+- **Goal:**
+  a `PUT` of `audit.keep_days` from a holder of `settings` without `audit`
+  refused, so that no one clears the audit by a low value (D19-B, D21-A).
+- **Changes:**
+  1. `putSettings` (`internal/server/settings_api.go`): a write of
+     `audit.keep_days`, a value or `null`, from a principal without `audit`
+     is refused with `403` before any key of the request is written or
+     audited, with a declared code (e.g. `setting_needs_capability`,
+     its params the setting and the capability), its English text saying so.
+  2. Its code in `internal/server/errcodes*.go`, its text in the six tables
+     where the rule asks for one.
+- **Tests:**
+  Go, `internal/server`: a custom role holding `settings` without `audit`:
+  the `PUT` of `audit.keep_days` refused with its code and nothing of the
+  request written; another key of the same role taken;
+  a holder of both taken; seen failing before.
+- **Documents:**
+  `docs/api-v1.md` (the setting, and the Error codes' row);
+  `docs/ui.md` (Limits: the page's rule and the server's agree).
+- **CHANGELOG:**
+  `CHANGELOG.d/Security/claude-serverlimits-audit-days-need-audit.md`:
+  "- Setting the days the audit keeps needs the capability audit too,
+  so that a holder of settings alone cannot clear the audit."
+- **Commit:**
+  `fix(security:api): Setting the audit's days needs the audit capability too`
+- **Verification,** each by its exit code:
+  `gofmt -l .`; `go vet` for linux, windows and darwin;
+  `MASSIMO_ENV_FILE=/dev/null go test ./internal/server ./internal/store`;
+  `MASSIMO_TEST_SCALE=2 go test -race -count=1 ./internal/server`;
+  `make ui` and `make ui-check` where a table changes;
+  `reflow.sh --check` on both documents; `changelog.sh check --staged --strict`;
+  `GUIDELINES/shared/tools/check`.
+
 ## Proposed commit message
 
-The plan: `chore(aps): +ServerLimits v1.0`; the revision:
-`chore(aps): ServerLimits v1.1`
+The plan: `chore(aps): +ServerLimits v1.0`; the revisions:
+`chore(aps): ServerLimits v1.1`, `chore(aps): ServerLimits v1.2`
+
+Block 7:
+
+```
+fix(security:api): Setting the audit's days needs the audit capability too
+
+AP ServerLimits v1.2, Block 7 (D19-B, D21-A): a PUT of audit.keep_days from a holder of settings without audit is refused, so that no one clears the audit by setting a low value.
+
+Key changes:
+- internal/server/settings_api.go: the audit's days need audit as well as settings, refused before any key is written
+- internal/server: the refusal's code
+- Tests: a role with settings alone refused, another key taken, a holder of both taken
+- Docs: docs/api-v1.md, docs/ui.md; a Security fragment
+
+The page already showed the audit's row only to holders of audit (Block 6); the server now holds the same rule.
+
+Assisted-by: claude-code:claude-opus-5-5
+```
 
 Block 1:
 
@@ -805,3 +900,6 @@ Assisted-by: claude-code:claude-opus-5-5
   after #505 and #508 merged, the answers at two TL;DR gates and "PLAN++":
   D10-A, D11-C, D12-B and D13-A to D18-A taken; D9 answered by D13 and D14;
   the native lists' Alt+ArrowDown found to be Firefox's own.
+- v1.2 (2026-11-29): Block 7, from the owner's "D19-B" at the completion gate
+  of v1.1's run and "EXEC D19-B after the merge fix": D19-B, D21-A and D22-A
+  taken; Blocks 3 to 5 marked merged, Block 6 open as #528.
