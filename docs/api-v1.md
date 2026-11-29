@@ -458,11 +458,7 @@ and `params`, the values its text names, by name (AP ErrorCodes):
   an id out of range) or a failure on the server's side.
   A route's refusal with `401`, `403`, `404`, `409`, `412`, `413`, `429`, `502`
   or `503` has one wherever a client can meet it,
-  which `TestErrorCodes` holds the server's sources to;
-  those that came without one before the rule, the server's backups' and
-  a new box's among them, are counted by file in
-  `internal/server/testdata/uncoded.txt`, a count that may fall and may not rise,
-  until they have their codes too (AP ErrorCodes, D9-A).
+  which `TestErrorCodes` holds the server's sources to.
 - A Go error the server passes on, the store's, a package's or the link's,
   keeps its own words as `error`, with the code of its kind;
   one of no kind a client meets keeps none,
@@ -701,6 +697,74 @@ first why this box starts none from the API, then why not now:
 | `update_auto_off` | 409 | `setting` | `PUT …/update/answer`, `tonight` or `skip`, while automatic updates are off by the setting `setting` |
 | `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, and no release is known |
 | `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason` |
+| `update_starting` | 409 | – | an update is being started already, the server's backup before it running; `error` names its version where it knows it |
+| `update_backup_same_version` | 409 | `version` | `POST …/update/backup` for `version`, the one that runs |
+| `update_backup_no_local_target` | 409 | – | the server's backup before the update failed, so the update did not start: no local target is switched on |
+| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer: `503` where its time ran out |
+
+**The server's backups, their targets and keys**
+(see "Server backups"); an error of a job keeps its own words as `error`:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `server_backup_store_read_only` | 503 | – | the store is open read-only |
+| `server_backup_unknown` | 404 | `backup` | no server backup of the path's uuid |
+| `server_backup_not_found` | 404 | – | the backup a job names is none, or gone meanwhile |
+| `server_backup_no_key` | 409 | – | no key is set, so no backup is made |
+| `server_backup_no_copy` | 409 | – | no target holds a copy of the backup |
+| `server_backup_has_copies` | 409 | – | `DELETE …/server-backups/{id}` of a backup a target holds a copy of |
+| `server_backup_not_retried` | 409 | – | a retry of a backup made by hand that failed |
+| `server_backup_nothing_to_retry` | 409 | – | a retry of a backup of which nothing failed |
+| `server_backup_pull_local` | 409 | – | a pull from the local target |
+| `server_backup_job_running` | 409 | – | another job of the server's backups runs on the data directory: serve's schedule, or a command |
+| `server_backup_too_large` | 413 | `max` | an upload, or a new box's backup, larger than `max` bytes |
+| `server_backup_not_a_backup` | 400 | – | the file is no server backup |
+| `server_backup_newer_format` | 422 | – | the backup is of a newer format than this server reads |
+| `server_backup_bad_signature` | 422 | – | the manifest's signature does not verify |
+| `server_backup_payload_changed` | 422 | – | the payload is not the one the manifest names |
+| `server_backup_timed_out` | 503 | – | the job's time ran out, or its client went away, before it was done |
+| `server_backup_failed` | 502 | `reason` | the job failed, for `reason`: a target, the store or a file |
+| `backup_target_unknown` | 404 | `target` | no target of the path's uuid |
+| `backup_target_not_found` | 404 | – | the target a job names is none, or switched off |
+| `backup_target_exists` | 409 | – | a target of that name exists |
+| `backup_target_keeps_file` | 409 | – | the target keeps the file, as an S3 bucket's object lock does |
+| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know |
+| `backup_target_name_bad` | 400 | `max` | the name is empty, longer than `max` bytes, or holds a control character |
+| `backup_target_settings_bad` | 400 | `reason` | the kind does not take the target's settings, for `reason` |
+| `backup_target_secret_again` | 400 | – | a change to the settings that say where the secret goes, without the secret |
+| `server_backup_key_recipient_bad` | 400 | – | the recipient is no public key the server takes, or a secret key |
+| `server_backup_key_mixed_kinds` | 409 | – | a key of another kind than the keys set: post-quantum and classic do not go into one file |
+| `server_backup_key_exists` | 409 | – | the key is set already |
+| `server_backup_key_last_six` | 400 | – | `…/confirm` without six characters |
+| `server_backup_key_confirm_wrong` | 422 | – | `…/confirm` with six that are not the key's last |
+| `server_backup_key_unknown` | 404 | – | `…/confirm` of a key that is none, or whose hour is over |
+| `server_backup_key_not_found` | 404 | – | the key a route names is none, or gone meanwhile |
+
+**A server's restore and a new box from a backup**
+(see "Server backups" and "A new box from a backup"):
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `backup_key_file_bad` | 400 | – | `key_file` does not read as a key |
+| `server_backup_key_wrong` | 422 | – | none of the keys in `key_file` opens the backup |
+| `server_backup_newer_schema` | 422 | – | the backup's store is newer than this server's |
+| `server_restore_needs_restart` | 409 | `reason` | users and sign-in, or the identity, on a server that cannot restart itself; `reason` is why not, as an error answer |
+| `server_restore_missing` | 409 | – | the backup's rows name rows of other scopes this store lacks; with the `report` |
+| `server_restore_no_owner` | 409 | – | users and sign-in would leave the server without an enabled owner; with the `report` |
+| `new_box_closed` | 409 | – | the server has users: the new box's window has closed |
+| `new_box_holds` | 409 | – | the server holds a configured Cube, room or integration; `error` counts them |
+| `new_box_has_data` | 409 | – | data came meanwhile, which the restore without a backup first would lose |
+| `new_box_no_backup` | 404 | – | no backup was handed to the server |
+| `new_box_backup_expired` | 404 | `minutes` | the backup handed waited longer than `minutes`, and went |
+| `new_box_backup_replaced` | 409 | – | another backup was handed since; `error` names both uuids |
+| `new_box_receiving` | 409 | – | another backup is being received |
+| `new_box_body_too_large` | 413 | `max` | the body is larger than `max` bytes |
+| `backup_target_failed` | 502 | `reason` | the target the request describes failed, for `reason` |
+| `backup_target_no_backup` | 404 | `name` | the target lists no backup of that name |
+| `backup_target_fetch_failed` | 502 | `name`, `reason` | fetching the backup `name` failed, for `reason` |
+
+A restart or an update under way is `restart_under_way` and `update_running`;
+a request without a store `server_no_store`.
 
 **The log and the server's facts**:
 
@@ -765,6 +829,7 @@ a token nobody holds and one that ended are one code, as their `error` is one:
 | `user_account_expired` | 403 | `user` | the token's or the sign-in's user is past its end date |
 | `role_disabled` | 403 | `role` | the token's user's role is disabled |
 | `capability_required` | 403 | `capability` | the caller lacks the capability, outside a call through an integration (`forbidden`) |
+| `capability_owner_only` | 403 | – | the route is the owner's alone, and the caller is no owner |
 
 **The sign-ins** (see the sign-in routes);
 a wrong name and a wrong password are one code, as their `error` is one:
@@ -896,6 +961,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `preference_no_user` | 409 | – | no user is signed in: an open server, or its one token |
 | `preference_unknown` | 404, 400 | `preference` | the user has no preference of that key; a key the store refuses `400` |
+| `push_link_ended` | 403 | – | `POST …/me/push` through an integration for one of its users whose link ended while the subscription was made |
 | `push_subscription_unknown` | 404 | `subscription` | the user has no subscription of that id |
 | `idempotency_running` | 409 | – | the request of the same `Idempotency-Key` still runs |
 | `idempotency_reused` | 422 | – | the `Idempotency-Key` was used for another request |
@@ -1761,8 +1827,13 @@ An integration is registered by the owner, without a key typed anywhere:
    within the role `integration` and all of it by default;
    `"attach": "<uuid>"` makes the request an integration of the same kind that
    was registered before, with its users, links and maximum,
+   which `max_caps`, where given, replaces,
    as after a key lost or revoked,
-   and gives it the request's installation id as an acceptance does (below).
+   and gives it the request's installation id as an acceptance does (below);
+   the approval revokes the integration's keys as `DELETE` does,
+   with their sessions, the keys they made and their push subscriptions,
+   so that the old key stops working, also where the integration was switched
+   off (AP IntegrationLeftovers, D5-A).
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,
@@ -1775,6 +1846,8 @@ An integration is registered by the owner, without a key typed anywhere:
    Until then the approved integration carries `request_expires`,
    the end of those ten minutes; once they are over, Home Assistant
    registers again and the owner approves the new request.
+   A request attached to an integration collects its key as a new one does,
+   whether the old key was used or not: it went at the approval.
 
 The key belongs to the integration's own user, named `<uuid>:`
 after the integration's `uuid`, with the role `integration`;
@@ -1808,7 +1881,8 @@ the integration's users, each at its next keep-alive,
 as its calls are refused (AP LinkedRemoval, D4-A),
 also where an attach gave the integration another installation id;
 the integration's own stream, without the header,
-carries no installation id and is not held to one.
+carries no installation id and is not held to one,
+but ends at an attach, which revokes the key it was opened with.
 
 **On the LAN.**
 A server that announces itself (README.md, "Server") also looks for
@@ -1917,6 +1991,8 @@ on an open server the header is not read ("Integrations", above).
   its own or its linked user is removed, disabled or past its end,
   or another installation id than the one the stream came from is accepted
   or attached ("GET /api/v1/cubes/{sn}/events").
+  A push subscription made through the integration for one goes at once,
+  at its removal, an unlink or a link anew (below, "Notifications").
   Its own user and its system user are not removed ("Users", above).
 - **Without the header** the key acts as the integration itself:
   its role and its maximum (an integration's own polls and stream),
@@ -2217,6 +2293,16 @@ a label left out is the request's `User-Agent`, at most 100 characters.
 A subscription belongs to the user and to the session or API key that made it:
 revoking that, or removing the user, removes the subscription,
 and one whose session ended or whose user is disabled is not sent to.
+One made through an integration for one of its users
+("Acting for an integration's users") belongs to the user the call acted as,
+and names the integration's user it was made for and the installation id of the call:
+it goes with that link, at the integration user's removal,
+an unlink or a link to another user (AP IntegrationLeftovers, Block 1).
+A link that ends while the call makes it refuses the subscription,
+`403` with `push_link_ended`;
+the next call acts as the link stands then.
+One an earlier version made so names nobody and is removed at the update:
+the integration's next subscription of its endpoint makes it again.
 `GET /api/v1/me/push` lists the caller's, without their keys,
 `current` marking the one made with the caller's session or key;
 `DELETE …/{id}` removes one of them, `404` for another's.
@@ -2785,6 +2871,11 @@ The server's settings in the store:
 `in_effect` is what this run uses, which a serve flag (`-poll`, `-refresh`,
 `-discover-interval`, `-stale-after`) overrides for one run;
 `fixed_by` then names the flag.
+A `PUT` of a key a flag fixes is stored and answered as any other,
+and leaves `in_effect` the flag's:
+a start without the flag takes the stored value.
+`applies` stays the setting's own, `now` for a stale threshold,
+and `fixed_by` wins over it for the run.
 `serve -poll 0` asks the Cubes for their device lists never,
 `in_effect` `"0"` and `fixed_by` `-poll`, while the setting keeps its range.
 `poll_interval` is how often the server asks each Cube for its device list,
@@ -6017,7 +6108,7 @@ without regard to case (`422` for others), within an hour, after which it goes.
 The server keeps the public part and a hash of those six, never the identity,
 and no audit row or command keeps either.
 A box's keys are all post-quantum or all classic, as age requires:
-another kind is `409` with `"code": "mixed_kinds"`.
+another kind is `409` with `"code": "server_backup_key_mixed_kinds"`.
 `DELETE …/server-backup-keys/{uuid}` removes one;
 backups made before stay encrypted for it.
 
@@ -6077,8 +6168,9 @@ and so is a backup whose store is newer than this server's: update first.
   and the `cubes` restored,
   each with the Cube backup the Cube restore could write onto it (`backup`;
   `POST /api/v1/cubes/{sn}/restore`, with its radio cost).
-  `409` with `"code": "missing"` where rows of other scopes the backup's rows name
-  are missing here, `"no_owner"` where users and sign-in would leave no owner,
+  `409` with `"code": "server_restore_missing"` where rows of other scopes the
+  backup's rows name are missing here,
+  `"server_restore_no_owner"` where users and sign-in would leave no owner,
   each with the `report`.
 - `POST …/server-backups/{id}/check-key` opens the backup into a temporary
   directory and checks its store, `PRAGMA integrity_check`, changing nothing:
@@ -6156,7 +6248,7 @@ may hold them; `GET /api/v1/me` says `new_box` where they answer.
   The store counts its regular users, and what it holds, again in the restore's
   own transaction: a first owner made meanwhile by another request stays,
   and the restore is `409`; a backup without an enabled regular owner is `409`
-  with `"code": "no_owner"`, nothing changed and no restart.
+  with `"code": "server_restore_no_owner"`, nothing changed and no restart.
   The restart, which the restore of users and sign-in needs,
   is started from the local network too,
   though an open server otherwise restarts only from the box itself

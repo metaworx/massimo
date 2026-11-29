@@ -964,7 +964,7 @@ or that holds the file's lock while the store works.
   keeps `min_reader` 24 and opens with a binary for `prev` and for each version
   of `older`, such as 26, the 0.17 line's,
   and the migration's down part takes it back to the schema of `prev`,
-  every token row kept; it returns a copy of the filled file at `v`,
+  every row of every table kept; it returns a copy of the filled file at `v`,
   which the test opens with this binary, migrated to the newest version.
   A test does not read a file at `v` with this binary's reads,
   which need every later migration's columns:

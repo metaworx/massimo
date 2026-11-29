@@ -60,7 +60,7 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | `ServerApi` | the adapter's own requests at an address of the server's, over the probe's trust: the user (`GET /api/v1/me`), the key (`POST /api/v1/users/{name}/tokens`), the session from it (`POST /api/v1/login/key`), the revoke, a key's own with the key alone (`DELETE /api/v1/me/token`, at a server older than the route by its user and id), the logout; the kept key never over plain HTTP outside the private ranges |
 | `Biometric` | the prompt, with the key's cipher for a login, without one for the cover; one the stopped activity cannot show is answered at once as dismissed |
 | `Prober` | `GET <url>healthz` of each address in parallel, within four seconds; a certificate the system does not trust for the host counts only where its fingerprint is the one given, and is otherwise reported with its fingerprint, nothing read; the certificate's subject, issuer, names and validity with it (`CertDetails`) |
-| `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event |
+| `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event; its calls into the system, NsdManager's and the multicast lock's, on a thread of the activity's (`Discovery.worker`) that takes them in the order asked, a stop after its start and the lock let go last, as the network callback's are, so that the main thread never waits for them (AP MobileApp, D121-A); a search that cannot start, or whose call into the system throws, ends the page's `discover` with the error |
 
 The icon is Massimo's mark as an adaptive icon,
 with a monochrome layer for themed icons:
@@ -72,6 +72,14 @@ private ranges) and trusts the system's certificate authorities alone.
 Nothing of the app is backed up or moved to a new phone:
 the tokens could not be opened there anyway.
 The WebView's metrics and Safe Browsing are off.
+No emoji font is loaded from Google Play services:
+the manifest removes the start-up initializer of androidx.emoji2,
+which appcompat brings (AP MobileApp, D120-A):
+Android ends an app with Google Play services' persistent process
+while it holds that process's font provider;
+the page's emoji are the WebView's own.
+The WebView itself still fetches Google Sans and the emoji font from that provider
+as it starts, and holds it some 10 s, which no setting of the app's turns off.
 The User-Agent begins with `Massimo/<version> (Android <release>; <model>)`,
 so that the session the server labels with it names the phone.
 
@@ -191,7 +199,8 @@ Lint runs with every warning an error.
 The unit tests run on the JVM (`app/src/test/`): the server store,
 the token store with a JVM key, the probe against a local HTTP server,
 the trust manager with a self-signed certificate, fingerprints,
-origins and who may call what, the discovery event;
+origins and who may call what, the discovery event,
+and where and in what order a search calls the system (`DiscoveryTest`);
 the login store with JVM keys, the login's requests against a local HTTP server,
 and where each choice of when the fingerprint is asked keeps a session;
 what a tap in the list does, row for row of its rule (`OpeningTest`),
@@ -202,7 +211,8 @@ Turn off and Forget all on every path and the keys they leave,
 revoked at the next session (`FakeServer`),
 the certificate's details (`src/test/resources/san.pem`, made for the test,
 its key thrown away), the address the server opened at start is taken at,
-and the app's settings.
+the app's settings,
+and the merged manifest without the emoji font's initializer (`ManifestTest`).
 The WebView, the bridge,
 the prompt and the Keystore's keys bound to it are checked on an emulator:
 `make app-emulator-test`, at the repository's root,

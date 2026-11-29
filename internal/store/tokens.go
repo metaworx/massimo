@@ -307,8 +307,10 @@ func (s *Store) AddToken(ctx context.Context, userID int64, kind, label string, 
 }
 
 // addToken is AddToken; ofIntegration lets an integration's user have
-// it, for the integration's own key. The store makes the secret, so the
-// row keeps the hash of its revoke code.
+// it, which AddToken does not: the tests make an integration's key so,
+// where CollectIntegrationKey makes it through insertToken in its
+// transaction. The store makes the secret, so the row keeps the hash of
+// its revoke code.
 func (s *Store) addToken(ctx context.Context, userID int64, kind, label string, expires time.Time, ofIntegration bool) (Token, string, error) {
 	secret, err := NewSecret()
 	if err != nil {
@@ -390,41 +392,56 @@ func (s *Store) addTokenHash(ctx context.Context, userID int64, kind, hash, revo
 	if err := s.writable(); err != nil {
 		return Token{}, err
 	}
+	r, err := s.rule(ctx, s.now())
+	if err != nil {
+		return Token{}, err
+	}
+	id, err := s.insertToken(ctx, s.db, r, userID, kind, hash, revokeHash, expires, opts, ofIntegration)
+	if err != nil {
+		return Token{}, err
+	}
+	t, _, err := s.Token(ctx, id)
+	return t, err
+}
+
+// insertToken is addTokenHash's checks and insert in q, the database or a
+// transaction, and returns the token's id. Its maker, where opts name
+// one, is checked under the rule r, read before (rule reads through
+// s.db); a token without a maker needs none, and takes the zero rule.
+func (s *Store) insertToken(ctx context.Context, q interface {
+	queryer
+	execer
+}, r lifeRule, userID int64, kind, hash, revokeHash string, expires time.Time, opts KeyOptions, ofIntegration bool) (int64, error) {
 	if kind != TokenSession && kind != TokenAPI {
-		return Token{}, fmt.Errorf("store: token kind %q", kind)
+		return 0, fmt.Errorf("store: token kind %q", kind)
 	}
 	if !ofIntegration {
-		if err := noWayIn(ctx, s.db, "id = ?", userID); err != nil {
-			return Token{}, err
+		if err := noWayIn(ctx, q, "id = ?", userID); err != nil {
+			return 0, err
 		}
 	}
 	madeBy, makerHash, exempt := opts.MadeBy, "", opts.IdleExempt
 	if opts.Maker.ID != 0 {
 		if opts.Maker.hash == "" {
-			return Token{}, fmt.Errorf("%w: the maker %d was read without its secret", ErrNoToken, opts.Maker.ID)
+			return 0, fmt.Errorf("%w: the maker %d was read without its secret", ErrNoToken, opts.Maker.ID)
 		}
 		madeBy, makerHash = opts.Maker.ID, opts.Maker.hash
 	}
 	if kind != TokenAPI {
 		madeBy, makerHash, exempt = 0, "", false
 	}
-	r, err := s.rule(ctx, s.now())
-	if err != nil {
-		return Token{}, err
-	}
 	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), madeBy, madeBy, TokenAPI,
 		makerHash, makerHash}, r.args()...)
-	res, err := s.db.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash)
+	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
 	if err != nil {
-		return Token{}, fmt.Errorf("store: add token: %w", err)
+		return 0, fmt.Errorf("store: add token: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return Token{}, fmt.Errorf("%w: the maker %d is no live API key", ErrNoToken, madeBy)
+		return 0, fmt.Errorf("%w: the maker %d is no live API key", ErrNoToken, madeBy)
 	}
 	id, _ := res.LastInsertId()
-	t, _, err := s.Token(ctx, id)
-	return t, err
+	return id, nil
 }
 
 // Token returns a token by identifier, revoked or not.

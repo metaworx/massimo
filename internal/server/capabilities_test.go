@@ -237,7 +237,7 @@ func TestRolesAgainstRoutes(t *testing.T) {
 			// A route of capOwner admits the owner alone.
 			want := role == store.RoleOwner || has[r.capability] || r.capability == capNone || r.capability == capAny || r.capability == "users" && has["guests"]
 			if r.capability == capOwner {
-				refused = code == 403 && errorOf(text) == ownerOnly
+				refused = code == 403 && errorOf(text) == ownerOnly && refusalHas(t, text, "capability_owner_only", "null")
 				if want != !refused {
 					t.Errorf("%s: %s %s answered %d %s, want the owner's alone", role, r.method, r.path, code, text)
 				}

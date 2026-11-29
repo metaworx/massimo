@@ -49,6 +49,9 @@ const serverBackupMinWait = time.Second
 // maxServerBackupUpload bounds a server backup uploaded.
 const maxServerBackupUpload = 8 << 30
 
+// maxTargetName bounds a target's name, in bytes.
+const maxTargetName = 64
+
 // serverBackups is the state of the server's backups.
 type serverBackups struct {
 	// busy holds one job at a time; wake wakes the loop: a timer, a
@@ -404,9 +407,11 @@ func (s *Server) serverBackupRoutes(api func(pattern, capability string, h func(
 	api("POST /api/v1/server-backups/{id}/check-key", "owner", s.checkServerBackupKey)
 }
 
-// sbFail maps an error of the catalogue to a status: a copy the target
-// keeps (ErrRetained, an S3 bucket's object lock) is a conflict, not a
-// target that failed.
+// sbFail maps an error of the catalogue to the refusal a page meets,
+// its English text the error's own: a refusal as it is; one of sbCodes
+// with its status and code, a copy the target keeps (ErrRetained, an
+// S3 bucket's object lock) a conflict, not a target that failed; any
+// other a 502, server_backup_failed with its reason.
 func sbFail(err error) error {
 	var he *httpError
 	switch {
@@ -414,33 +419,26 @@ func sbFail(err error) error {
 		return nil
 	case errors.As(err, &he):
 		return err
-	case errors.Is(err, store.ErrNoServerBackup), errors.Is(err, serverbackup.ErrNoTarget), errors.Is(err, store.ErrNoServerBackupTarget),
-		errors.Is(err, store.ErrNoServerBackupKey):
-		return fail(http.StatusNotFound, "%v", err)
-	case errors.Is(err, serverbackup.ErrNoKey), errors.Is(err, serverbackup.ErrNoCopy), errors.Is(err, serverbackup.ErrSameTarget), errors.Is(err, serverbackup.ErrMixedKinds),
-		errors.Is(err, serverbackup.ErrNotRetried), errors.Is(err, serverbackup.ErrHasCopies), errors.Is(err, serverbackup.ErrJobRunning),
-		errors.Is(err, serverbackup.ErrRetained),
-		errors.Is(err, store.ErrServerBackupTargetExists), errors.Is(err, store.ErrServerBackupKeyExists):
-		return fail(http.StatusConflict, "%v", err)
-	case errors.Is(err, serverbackup.ErrNotABackup):
-		return fail(http.StatusBadRequest, "%v", err)
-	case errors.Is(err, serverbackup.ErrNewerFormat), errors.Is(err, serverbackup.ErrBadSignature), errors.Is(err, serverbackup.ErrPayloadChanged),
-		errors.Is(err, store.ErrServerBackupKeyConfirm):
-		return fail(http.StatusUnprocessableEntity, "%v", err)
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return fail(http.StatusServiceUnavailable, "%v", err)
 	}
-	return fail(http.StatusBadGateway, "%v", err)
+	for _, m := range sbCodes {
+		if errors.Is(err, m.sentinel) {
+			he = m.code.refusal(m.status)
+			he.msg = err.Error()
+			return he
+		}
+	}
+	return passed(http.StatusBadGateway, err, codeServerBackupFailed)
 }
 
-// sbStore is the store, or 503 without one.
+// sbStore is the store, or 503 without one, and with one opened
+// read-only.
 func (s *Server) sbStore() (*store.Store, error) {
 	st, err := s.cubeStore()
 	if err != nil {
 		return nil, err
 	}
 	if st.ReadOnly() {
-		return nil, fail(http.StatusServiceUnavailable, "the store is open read-only")
+		return nil, refuse(http.StatusServiceUnavailable, codeServerBackupStoreReadOnly)
 	}
 	return st, nil
 }
@@ -694,7 +692,7 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		return fail(http.StatusRequestEntityTooLarge, "a server backup of more than %d bytes", int64(maxServerBackupUpload))
+		return refuse(http.StatusRequestEntityTooLarge, codeServerBackupTooLarge, int64(maxServerBackupUpload))
 	case err != nil:
 		return fail(http.StatusBadRequest, "the upload: %v", err)
 	}
@@ -798,7 +796,7 @@ func (s *Server) serverBackupFile(w http.ResponseWriter, r *http.Request) error 
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if !ok {
-		return fail(http.StatusNotFound, "no server backup %q", r.PathValue("id"))
+		return refuse(http.StatusNotFound, codeServerBackupUnknown, r.PathValue("id"))
 	}
 	f, size, name, err := s.catalogue().OpenCopy(r.Context(), b.UUID)
 	if err != nil {
@@ -826,10 +824,10 @@ func (s *Server) retryServerBackup(w http.ResponseWriter, r *http.Request) error
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if !ok {
-		return fail(http.StatusNotFound, "no server backup %q", id)
+		return refuse(http.StatusNotFound, codeServerBackupUnknown, id)
 	}
 	if b.State != store.ServerBackupFailed && !slices.ContainsFunc(b.Copies, func(c store.ServerBackupCopy) bool { return c.State == store.CopyFailed }) {
-		return fail(http.StatusConflict, "the backup %s has nothing that failed to retry", id)
+		return refuseSaying(http.StatusConflict, fmt.Sprintf("the backup %s has nothing that failed to retry", id), codeServerBackupNothingToRetry)
 	}
 	by := principalOf(r).userID()
 	var outs []serverbackup.Outcome
@@ -1033,8 +1031,8 @@ func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget)
 	if req.Name != nil {
 		t.Name = strings.TrimSpace(*req.Name)
 	}
-	if t.Name == "" || len(t.Name) > 64 || strings.ContainsFunc(t.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-		return fail(http.StatusBadRequest, "a target needs a name of at most 64 characters, without control characters")
+	if t.Name == "" || len(t.Name) > maxTargetName || strings.ContainsFunc(t.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return refuse(http.StatusBadRequest, codeBackupTargetNameBad, maxTargetName)
 	}
 	if req.Secret != nil {
 		_, field := k.Secret()
@@ -1058,10 +1056,11 @@ func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget)
 	}
 	cfg, err := k.Check(t.Config, t.Secret != "" || t.SecretLost)
 	if err != nil {
-		return fail(http.StatusBadRequest, "%v", err)
+		return passed(http.StatusBadRequest, err, codeBackupTargetSettingsBad)
 	}
 	if f, ok := k.Secret(); ok && req.Secret == nil && t.Secret != "" && !sameConfig(k, before, cfg) {
-		return fail(http.StatusBadRequest, `the settings of a %s target say where its %s goes: send it again, in "secret", with a change to them`, k.Name, f.Key)
+		return refuseSaying(http.StatusBadRequest, fmt.Sprintf(`the settings of a %s target say where its %s goes: send it again, in "secret", with a change to them`, k.Name, f.Key),
+			codeBackupTargetSecretAgain)
 	}
 	t.Config = cfg
 	if req.Takes != nil {
@@ -1176,14 +1175,14 @@ func (s *Server) putServerBackupTarget(w http.ResponseWriter, r *http.Request) e
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if !ok {
-		return fail(http.StatusNotFound, "no server backup target %q", r.PathValue("uuid"))
+		return refuse(http.StatusNotFound, codeBackupTargetUnknown, r.PathValue("uuid"))
 	}
 	if req.Kind != "" && req.Kind != cur.Kind {
 		return fail(http.StatusBadRequest, "a target's kind does not change; add a target of kind %s", req.Kind)
 	}
 	k, ok := serverbackup.KindOf(cur.Kind)
 	if !ok {
-		return fail(http.StatusConflict, "the target's kind %q is unknown to this Massimo", cur.Kind)
+		return refuse(http.StatusConflict, codeBackupTargetKindUnknown, cur.Kind)
 	}
 	t, err := st.UpdateServerBackupTarget(r.Context(), cur.UUID, func(t *store.ServerBackupTarget) error { return req.apply(k, t) }, principalOf(r).userID())
 	if err != nil {
@@ -1235,7 +1234,7 @@ func (s *Server) testServerBackupTarget(w http.ResponseWriter, r *http.Request) 
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	if !ok {
-		return fail(http.StatusNotFound, "no server backup target %q", r.PathValue("uuid"))
+		return refuse(http.StatusNotFound, codeBackupTargetUnknown, r.PathValue("uuid"))
 	}
 	tgt, err := s.catalogue().Open(t)
 	if err == nil {
@@ -1330,7 +1329,7 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		return fail(http.StatusBadRequest, "give a recipient, or make a key, not both")
 	case req.Recipient != "":
 		if rec, err = serverbackup.ParseRecipient(req.Recipient); err != nil {
-			return fail(http.StatusBadRequest, "%v", err)
+			return refuseSaying(http.StatusBadRequest, err.Error(), codeServerBackupKeyRecipientBad)
 		}
 	case req.Make == "pq" || req.Make == "classic":
 		kind := serverbackup.KindPostQuantum
@@ -1359,8 +1358,7 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		}
 	}
 	if err := serverbackup.CheckKinds(all); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "mixed_kinds"})
-		return nil
+		return refuseSaying(http.StatusConflict, err.Error(), codeServerBackupKeyKinds)
 	}
 	hash := ""
 	if made != nil {
@@ -1397,7 +1395,7 @@ func (s *Server) confirmServerBackupKey(w http.ResponseWriter, r *http.Request) 
 		return err
 	}
 	if len(strings.TrimSpace(req.LastSix)) != 6 {
-		return fail(http.StatusBadRequest, "give the key's last six characters as last_six")
+		return refuse(http.StatusBadRequest, codeServerBackupKeyLastSix)
 	}
 	keys, err := st.ServerBackupKeys(r.Context())
 	if err != nil {
@@ -1410,7 +1408,7 @@ func (s *Server) confirmServerBackupKey(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	if fp == "" {
-		return fail(http.StatusNotFound, "no server backup key %q, or its hour is over", r.PathValue("uuid"))
+		return refuseSaying(http.StatusNotFound, fmt.Sprintf("no server backup key %q, or its hour is over", r.PathValue("uuid")), codeServerBackupKeyUnknown)
 	}
 	k, err := st.ConfirmServerBackupKey(r.Context(), r.PathValue("uuid"), confirmHash(fp, req.LastSix))
 	if err != nil {

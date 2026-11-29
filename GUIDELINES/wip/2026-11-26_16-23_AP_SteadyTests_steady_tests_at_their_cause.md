@@ -1,4 +1,4 @@
-# AP SteadyTests v1.3: Steady tests at their cause
+# AP SteadyTests v1.4: Steady tests at their cause
 
 ## TL;DR
 
@@ -10,7 +10,8 @@ and a guard keeps the pattern closed
 v1.0's nine blocks carried AccessEnds' nine flakes;
 v1.1 added five for what the run, the soak and other sessions found;
 v1.2 added seven for the flakes of 2026-11-28 and the page defects behind them;
-v1.3 adds five for what v1.2's run found outside it.
+v1.3 added five for what v1.2's run found outside it;
+v1.4 adds a Windows test's child that outlived its window.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -24,7 +25,8 @@ v1.3 adds five for what v1.2's run found outside it.
 - the host's network change → the guard's, not the page's
 - a refused change → taken back (settings, #498; schemes); two page races
 - a product timer inside a slow test → set by the test; one change per field;
-  `make test` without the checkout's `.env`; the emulator's first boot measured
+  `make test` without the checkout's `.env`; the emulator's first boot measured;
+  a child process that lives until the test lets it go
 
 ### Blocks
 
@@ -54,6 +56,7 @@ v1.3 adds five for what v1.2's run found outside it.
 24. TestEnv: `make test` runs without the checkout's `.env`, as `make race` does
 25. AppClock: the app's unit tests bound no wall-clock time
 26. EmulatorBoot: the emulator's first boot measured, then fixed where it waits
+27. HeldChild: a test's child process lives until the test lets it go
 
 ## Discussion
 
@@ -154,6 +157,14 @@ Open, for the plan gate of v1.3:
     where the 420 s go; then the fix the measurement shows, recorded in a NOTE.
   - **B.** CI's `APP_EMU_BOOT_TIMEOUT` raised to 900 s.
 
+The owner, 2026-11-29, `PLAN++` with every decision open taking A:
+
+- **D24-A.** v1.3's and v1.4's blocks go in one pull request against `main`.
+- **D25-A.** Block 26 measures the emulator's first boot first,
+  and its fix is the one the measurement shows, recorded in a NOTE.
+- **D26-A.** `TestWriteAtomicOverAnExitingImage`'s failure on CI's Windows
+  runner of 2026-11-28 is Block 27, built with Blocks 22 to 26.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -191,7 +202,7 @@ Open, for the plan gate of v1.3:
   one for the app's (16), one for the page's (19 to 21).
 - **v1.2's plan commit** goes onto `maint/0.17` and is merged upward,
   with #498.
-- **v1.3's builders:** one for the Go and build blocks (22, 24),
+- **v1.3's builders:** one for the Go and build blocks (22, 24, and 27 of v1.4),
   one for the UI block (23), one for the app's (25, 26);
   their commits taken onto one branch, `claude/steady-loose-ends`.
 - **v1.3's plan commit** goes onto `maint/0.17`, where Blocks 19 to 21
@@ -344,6 +355,15 @@ CI fix and of #498 found the page defects. Each passed on a rerun.
   the emulator's first setup missed `APP_EMU_BOOT_TIMEOUT` (420 s) once in CI
   and three times on jaguar at 420 and 900 s, at a load of 28 to 38,
   waiting for SystemUI's view of the SIM.
+- **A child's fixed life** (Block 27, v1.4):
+  `TestWriteAtomicOverAnExitingImage` (`internal/install/windows_exit_test.go`)
+  failed once on CI's Windows runner (run 46192151791, 2026-11-28):
+  "a rename over a running image: <nil>, want access denied".
+  Its child says "up" and lives 500 ms; the test copies a 14 MB image,
+  writes a file and renames it over the image within that time,
+  which a loaded runner, likely scanning the new files, overran.
+  `startChild` gives four tests a fixed life (500 ms, 300 ms, a minute twice).
+  No earlier failure of it among CI's last 100 failed runs.
 
 ## Implementation Plan
 
@@ -841,6 +861,27 @@ taken onto its branch in their order.
 - **Commit:** `ci(android): …` or `test(app-emulator): …`
 - **Verification:** `make app-emulator-test`; `make actionlint`.
 
+### Block 27: HeldChild
+
+- **Goal:** a test that needs its child process running checks while it
+  surely runs, and lets it exit when the test says.
+- **Changes:**
+  - `internal/install/windows_exit_test.go`: `startChild`'s child lives until
+    the test lets it go (its stdin closed, or a line the test writes),
+    with a ceiling for a test that never does;
+    `TestWriteAtomicOverAnExitingImage` lets it go as `writeAtomic` starts,
+    so that the write meets the image while it is still held.
+  - The sweep: the other uses of `startChild` and every test that starts a
+    child with a fixed life (the update's and the service's tests).
+  - `docs/testing.md`, the window the test should set.
+- **Tests:** a planted second before the rename check: the old test fails
+  with "<nil>, want access denied", the new passes, three runs each;
+  the Windows test binary through interop, cross-compiled.
+- **CHANGELOG:** none where only tests change.
+- **Commit:** `test(install): …`
+- **Verification:** `GOOS=windows go vet ./...`; the package's tests on
+  Windows through interop.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -855,7 +896,9 @@ onto `maint/0.17`, then `merge: maint/0.17 into main, with SteadyTests v1.1`;
 v1.2: `chore(aps): +SteadyTests v1.2`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.2 and #498`;
 v1.3: `chore(aps): +SteadyTests v1.3`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.3`.
+then `merge: maint/0.17 into main, with SteadyTests v1.3`;
+v1.4: `chore(aps): +SteadyTests v1.4`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.4`.
 
 Block 1:
 
@@ -893,3 +936,6 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.3 (2026-11-28): from the owner's D21-A, D22-A and D23-A on v1.2's
   completion gate: Blocks 22 to 26 for v1.2's findings outside the plan,
   the app's two to AP MobileApp; D24 and D25 open.
+- v1.4 (2026-11-29): from the owner's `PLAN++` with D24-A, D25-A and D26-A:
+  Block 27 for a Windows test's child that outlived its fixed life;
+  Blocks 22 to 27 in one pull request against `main`.

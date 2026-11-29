@@ -41,7 +41,8 @@ func withRetryAfter(err error, seconds int) error {
 // that asks for no key answers its local network only; a write another
 // site's page sent; a token nobody holds or that ended, alike; an
 // address or a name locked out after failed checks; a user or a role
-// that may not use the API now; a capability the caller lacks.
+// that may not use the API now; a capability the caller lacks, and a
+// route that is the owner's alone (capOwner).
 var (
 	codeServerOpenLocalOnly = errorCode("server_open_local_only", openRefused)
 	codeCrossOriginRefused  = errorCode("cross_origin_refused", "cross-origin request refused")
@@ -52,6 +53,7 @@ var (
 	codeUserAccountExpired  = errorCode("user_account_expired", "user %s has expired", "user")
 	codeRoleDisabled        = errorCode("role_disabled", "role %s is disabled", "role")
 	codeCapabilityRequired  = errorCode("capability_required", "capability %q required", "capability")
+	codeCapabilityOwnerOnly = errorCode("capability_owner_only", ownerOnly)
 )
 
 // The sign-ins by password, by OPAQUE, by an API key and through a
@@ -157,11 +159,13 @@ var (
 )
 
 // The signed-in user's own preferences and push subscriptions
-// (me_api.go, push_api.go); the commands and Idempotency-Key
-// (commands.go).
+// (me_api.go, push_api.go), a subscription through an integration whose
+// link ended while it was made among them; the commands and
+// Idempotency-Key (commands.go).
 var (
 	codePreferenceNoUser        = errorCode("preference_no_user", "no user signed in: the preferences stay in the browser")
 	codePreferenceUnknown       = errorCode("preference_unknown", "no preference %q", "preference")
+	codePushLinkEnded           = errorCode("push_link_ended", "the link of the integration's user ended while the subscription was made; subscribe again")
 	codePushSubscriptionUnknown = errorCode("push_subscription_unknown", "no subscription %d of yours", "subscription")
 	codeIdempotencyRunning      = errorCode("idempotency_running", "a request with this Idempotency-Key is still running")
 	codeIdempotencyReused       = errorCode("idempotency_reused", "Idempotency-Key reused for another request")

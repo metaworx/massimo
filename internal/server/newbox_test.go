@@ -190,7 +190,8 @@ func TestNewBoxFromBackup(t *testing.T) {
 		Token string `json:"token"`
 	}
 	json.Unmarshal([]byte(body), &session)
-	if code, text := callAPI(t, r2.ts, "POST", "/api/v1/setup/backup/plan", session.Token, string(key)); code != 409 || !strings.Contains(text, "has users") {
+	if code, text := callAPI(t, r2.ts, "POST", "/api/v1/setup/backup/plan", session.Token, string(key)); code != 409 || !strings.Contains(text, "has users") ||
+		!refusalHas(t, text, "new_box_closed", "null") {
 		t.Errorf("the owner's plan once the server has users: %d %s", code, text)
 	}
 }
@@ -214,7 +215,7 @@ func TestNewBoxOnlyWhileOpen(t *testing.T) {
 		if code, text := callAPI(t, users.ts, "POST", path, viewer, key); code != 403 {
 			t.Errorf("%s of a viewer: %d %s", path, code, text)
 		}
-		if code, text := callAPI(t, users.ts, "POST", path, "secret", key); code != 409 || !strings.Contains(text, "has users") {
+		if code, text := callAPI(t, users.ts, "POST", path, "secret", key); code != 409 || !strings.Contains(text, "has users") || !refusalHas(t, text, "new_box_closed", "null") {
 			t.Errorf("%s of the owner: %d %s", path, code, text)
 		}
 	}
@@ -363,7 +364,8 @@ func TestNewBoxNeedsAnEnabledOwner(t *testing.T) {
 			if code != 200 || !strings.Contains(text, "enabled owner") {
 				t.Fatalf("%s, try %d: plan %d %s", name, try, code, text)
 			}
-			if code, text := callAPI(t, r.ts, "POST", "/api/v1/setup/backup/restore", "", body); code != 409 || !strings.Contains(text, "no_owner") {
+			if code, text := callAPI(t, r.ts, "POST", "/api/v1/setup/backup/restore", "", body); code != 409 || !strings.Contains(text, `"report"`) ||
+				!refusalHas(t, text, "server_restore_no_owner", "null") {
 				t.Fatalf("%s, try %d: restore %d %s", name, try, code, text)
 			}
 		}
@@ -410,7 +412,7 @@ func TestNewBoxOnlyOnAnEmptyServer(t *testing.T) {
 	body := string(jsonBody(map[string]any{"backup": "01930000-0000-7000-8000-000000000001", "key_file": keyFile}))
 	for path, b := range map[string]string{"/api/v1/setup/backup": string(backup), "/api/v1/setup/backup/plan": body, "/api/v1/setup/backup/restore": body,
 		"/api/v1/setup/backup/list": `{"kind":"local"}`} {
-		if code, text := callAPI(t, held.ts, "POST", path, "", b); code != 409 || !strings.Contains(text, "holds 1 Cube") {
+		if code, text := callAPI(t, held.ts, "POST", path, "", b); code != 409 || !strings.Contains(text, "holds 1 Cube") || !refusalHas(t, text, "new_box_holds", "null") {
 			t.Errorf("%s on a server with a Cube: %d %s", path, code, text)
 		}
 	}

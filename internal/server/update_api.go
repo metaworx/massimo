@@ -520,7 +520,7 @@ func (s *Server) beginUpdate(ctx context.Context, userID int64, auto, noBackup b
 	case v.Helper != nil && v.Helper.Running():
 		return v, refuseSaying(http.StatusConflict, fmt.Sprintf("an update is already running (%s)", v.Helper.State), codeUpdateRunning)
 	case v.Starting != nil:
-		return v, fail(http.StatusConflict, "an update to %s is being started: the server's backup runs", v.Starting.Version)
+		return v, refuseSaying(http.StatusConflict, fmt.Sprintf("an update to %s is being started: the server's backup runs", v.Starting.Version), codeUpdateStarting)
 	case v.Latest == "" && v.CheckError != "":
 		return v, refuse(http.StatusBadGateway, codeUpdateCheckFailed, v.CheckError)
 	case v.SourceError != "":
@@ -561,7 +561,7 @@ func (s *Server) beginUpdate(ctx context.Context, userID int64, auto, noBackup b
 	// The backup runs without the lock: a POST meanwhile is refused at
 	// once while the update is being started, rather than held.
 	if !s.claimStart(v.Latest) {
-		return v, fail(http.StatusConflict, "an update is being started: the server's backup runs")
+		return v, refuse(http.StatusConflict, codeUpdateStarting)
 	}
 	s.updateMu.Unlock()
 	locked = false

@@ -327,6 +327,8 @@ func TestUpdateBackupRoute(t *testing.T) {
 			t.Fatalf("%s: %d %s, want %d", c.body, code, body, c.want)
 		}
 	}
+	code, body = callAPI(t, b.ts, "POST", "/api/v1/update/backup", b.anna, `{"to": "v0.1.0-alpha.9"}`)
+	refusedWithCode(t, "a backup for the version that runs", code, body, 409, "update_backup_same_version", `{"version":"v0.1.0-alpha.9"}`)
 	made := func() serverBackupView {
 		t.Helper()
 		code, body := callAPI(t, b.ts, "POST", "/api/v1/update/backup", b.anna, to)
@@ -362,7 +364,8 @@ func TestUpdateBackupRoute(t *testing.T) {
 	addBackupKey(t, blocked)
 	blockLocal(t, blocked)
 	f := newBackupBox(t, blocked, nil)
-	if code, body := callAPI(t, f.ts, "POST", "/api/v1/update/backup", f.anna, to); code != 500 || !strings.Contains(body, "before the update failed") {
+	code, body = callAPI(t, f.ts, "POST", "/api/v1/update/backup", f.anna, to)
+	if c, _ := refusalCodeParams(t, body); code != 500 || !strings.Contains(body, "before the update failed") || c != "update_backup_failed" {
 		t.Fatalf("a failed backup: %d %s", code, body)
 	}
 }
@@ -390,7 +393,7 @@ func TestUpdateStartsInTheBackground(t *testing.T) {
 	if getJSON(t, b.ts, b.anna, "/api/v1/update", &got); got.Starting == nil || got.Starting.Version != "v0.1.0-alpha.10" || got.CanUpdate {
 		t.Fatalf("GET while starting: %+v", got)
 	}
-	if code, body := callAPI(t, b.ts, "POST", "/api/v1/update", b.anna, "{}"); code != 409 || !strings.Contains(body, "being started") {
+	if code, body := callAPI(t, b.ts, "POST", "/api/v1/update", b.anna, "{}"); code != 409 || !strings.Contains(body, "being started") || !refusalHas(t, body, "update_starting", "null") {
 		t.Fatalf("a second POST: %d %s", code, body)
 	}
 	<-b.s.sb.busy

@@ -101,10 +101,12 @@ var (
 	codeUpdateDevBuild = errorCode("update_dev_build", "this is a development or modified build; update it by hand (massimo update -force)")
 )
 
-// Why an update is not started now (beginUpdate), and the answer to the
-// automatic update's question (putUpdateAnswer).
+// Why an update is not started now (beginUpdate), one being started
+// already among them, its server's backup running (claimStart), and the
+// answer to the automatic update's question (putUpdateAnswer).
 var (
-	codeUpdateHeld = errorCode("update_held",
+	codeUpdateStarting = errorCode("update_starting", "an update is being started: the server's backup runs")
+	codeUpdateHeld     = errorCode("update_held",
 		"%s is held back: the update helper found nothing to install for it, and no check since has found it in %s", "version", "source")
 	codeUpdateNotInSource = errorCode("update_not_in_source", "%s is out, but %s has it not yet", "version", "source")
 	codeUpdateNoRelease   = errorCode("update_no_release", "no release on channel %s", "channel")

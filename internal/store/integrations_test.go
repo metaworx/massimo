@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -100,6 +101,217 @@ func TestIntegrationRegistration(t *testing.T) {
 	if acc, err := s.AcceptInstance(ctx, i.UUID, 0); err != nil || acc.InstanceID != instanceB || acc.PendingInstance != "" {
 		t.Fatalf("accepted %+v %v", acc, err)
 	}
+}
+
+// A request attached to an integration, its key never used, used while
+// active or used while switched off, revokes that key at the approval,
+// with what it subscribed to push, and collects its own key as a new
+// integration does: again while it is unused, never after its first use;
+// an attach after a revoke as before (AP IntegrationLeftovers, D5-A).
+// Fails where the attach left the old key alive: the collection was
+// ErrRequestGone where the key was used, and the key of the integration
+// switched off, refused while it was, alive again with the integration.
+func TestAttachRevokesTheOldKeys(t *testing.T) {
+	t.Parallel()
+	for _, before := range []string{"never used", "active", "switched off", "revoked"} {
+		t.Run(before, func(t *testing.T) {
+			t.Parallel()
+			s := open(t, t.TempDir())
+			ctx := context.Background()
+			req, _ := s.AddIntegrationRequest(ctx, haRequest(instanceA), "K7Q2PX")
+			i, err := s.ApproveIntegration(ctx, req.UUID, []string{"read"}, "", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key, _, err := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX")
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, _, _ := s.TokenByHash(ctx, HashToken(key))
+			if before != "never used" {
+				old = usedKey(t, s, key)
+			}
+			sub, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: i.UserID, TokenID: old.ID, Endpoint: "https://push.example.net/send/old", P256dh: "p", Auth: "a"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch before {
+			case "switched off":
+				if _, err := s.SetIntegration(ctx, i.UUID, func(i *Integration) error { i.State = IntegrationDisabled; return nil }, 0); err != nil {
+					t.Fatal(err)
+				}
+				// The server refuses the key of an integration switched off.
+				if of, ok, _ := s.IntegrationOfUser(ctx, old.UserID); !ok || of.State != IntegrationDisabled {
+					t.Fatalf("the key's integration switched off: %+v %v", of, ok)
+				}
+			case "revoked":
+				if err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			again, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "Z9Z9Z9")
+			back, err := s.ApproveIntegration(ctx, again.UUID, nil, i.UUID, 0)
+			if err != nil || back.UUID != i.UUID || back.State != IntegrationActive || back.InstanceID != instanceB {
+				t.Fatalf("attached %+v %v", back, err)
+			}
+			if _, alive, _ := s.TokenAlive(ctx, old.ID); alive {
+				t.Fatal("the old key alive after the approval")
+			}
+			if _, ok, _ := s.PushSubscription(ctx, sub.ID); ok {
+				t.Fatal("the old key's push subscription outlived the approval")
+			}
+			k1, got, err := s.CollectIntegrationKey(ctx, again.UUID, "Z9Z9Z9")
+			if err != nil || k1 == "" || got.UUID != i.UUID {
+				t.Fatalf("the attached request's key: %+v %v", got, err)
+			}
+			// The answer lost: the same code gives a new key, the first revoked.
+			k2, _, err := s.CollectIntegrationKey(ctx, again.UUID, "Z9Z9Z9")
+			if err != nil || k2 == k1 {
+				t.Fatalf("collect again %v", err)
+			}
+			if tok, ok, _ := s.TokenByHash(ctx, HashToken(k1)); ok && tok.DeletedAt.IsZero() {
+				t.Fatal("the first key still valid")
+			}
+			usedKey(t, s, k2)
+			if _, _, err := s.CollectIntegrationKey(ctx, again.UUID, "Z9Z9Z9"); !errors.Is(err, ErrRequestGone) {
+				t.Fatalf("collect after the key's use: %v", err)
+			}
+			if _, alive, _ := s.TokenAlive(ctx, old.ID); alive {
+				t.Fatal("the old key alive after the collections")
+			}
+		})
+	}
+}
+
+// An approval with attach that fails after the revoke undoes it with the
+// rest: the old key, its push subscription and the integration's
+// installation stay as they were, and the request still waits, approved
+// once what failed is gone (AP IntegrationLeftovers, D5-A). Fails where
+// the revoke was committed apart from the approval.
+func TestAttachUndoneWhenTheApprovalFails(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := context.Background()
+	req, _ := s.AddIntegrationRequest(ctx, haRequest(instanceA), "K7Q2PX")
+	i, err := s.ApproveIntegration(ctx, req.UUID, []string{"read"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, err := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := usedKey(t, s, key)
+	sub, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: i.UserID, TokenID: old.ID, Endpoint: "https://push.example.net/send/old", P256dh: "p", Auth: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The request's own row refuses to be marked merged, after the target's
+	// keys went.
+	if _, err := s.db.ExecContext(ctx, `CREATE TRIGGER merge_refused BEFORE UPDATE OF merged_into ON integrations BEGIN SELECT RAISE(ABORT, 'refused'); END`); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "Z9Z9Z9")
+	if _, err := s.ApproveIntegration(ctx, again.UUID, nil, i.UUID, 0); err == nil {
+		t.Fatal("the approval went through")
+	}
+	if _, alive, _ := s.TokenAlive(ctx, old.ID); !alive {
+		t.Error("the old key revoked by an approval that failed")
+	}
+	if _, ok, _ := s.PushSubscription(ctx, sub.ID); !ok {
+		t.Error("the old key's push subscription removed by an approval that failed")
+	}
+	if got, _, _ := s.IntegrationByUUID(ctx, i.UUID); got.InstanceID != instanceA {
+		t.Errorf("the installation changed by an approval that failed: %s", got.InstanceID)
+	}
+	if _, err := s.db.ExecContext(ctx, `DROP TRIGGER merge_refused`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApproveIntegration(ctx, again.UUID, nil, i.UUID, 0); err != nil {
+		t.Fatalf("the request after the failure: %v", err)
+	}
+	if _, alive, _ := s.TokenAlive(ctx, old.ID); alive {
+		t.Error("the old key alive after the approval")
+	}
+}
+
+// The old installation collecting its key again at the moment a request
+// is attached to the integration: the collection and the approval are
+// ordered by the store's one connection, so that no key the collection
+// answers outlives the attach, and the attached request collects its own.
+// The store's clock, which the collection reads after the check of the
+// code, starts the approval there and waits until it has run or waits
+// for the connection. Fails where the check and the key made were
+// separate statements: the approval ran between them, and the collection
+// made a live key after the approval's revoke.
+func TestCollectionRacingAnAttach(t *testing.T) {
+	t.Parallel()
+	var hook atomic.Pointer[func()]
+	s, err := Open(copied(t), Options{Logger: quiet(), Now: func() time.Time {
+		if f := hook.Swap(nil); f != nil {
+			(*f)()
+		}
+		return time.Now()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx := context.Background()
+	req, _ := s.AddIntegrationRequest(ctx, haRequest(instanceA), "K7Q2PX")
+	i, err := s.ApproveIntegration(ctx, req.UUID, []string{"read"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX"); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "Z9Z9Z9")
+	approved := make(chan error, 1)
+	attach := func() {
+		waits := s.db.Stats().WaitCount
+		go func() {
+			_, err := s.ApproveIntegration(ctx, again.UUID, nil, i.UUID, 0)
+			approved <- err
+		}()
+		testkit.Eventually(t, "the approval run, or waiting for the store's connection", func() bool {
+			return len(approved) > 0 || s.db.Stats().WaitCount > waits
+		})
+	}
+	hook.Store(&attach)
+	// The key unused, the answer lost: collected again.
+	racing, _, collectErr := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX")
+	if err := <-approved; err != nil {
+		t.Fatalf("the attach: %v", err)
+	}
+	if hook.Load() != nil {
+		t.Fatal("the collection read no clock")
+	}
+	if collectErr == nil {
+		if tok, ok, _ := s.TokenByHash(ctx, HashToken(racing)); ok && tok.DeletedAt.IsZero() {
+			t.Fatal("the key collected beside the attach outlived it")
+		}
+	} else if !errors.Is(collectErr, ErrNoIntegration) && !errors.Is(collectErr, ErrRequestGone) {
+		t.Fatalf("the collection beside the attach: %v", collectErr)
+	}
+	k, got, err := s.CollectIntegrationKey(ctx, again.UUID, "Z9Z9Z9")
+	if err != nil || k == "" || got.UUID != i.UUID {
+		t.Fatalf("the attached request's key: %+v %v", got, err)
+	}
+}
+
+// usedKey is the key whose secret is given, its use recorded as a call
+// records it.
+func usedKey(t *testing.T, s *Store, secret string) Token {
+	t.Helper()
+	tok, ok, err := s.TokenByHash(context.Background(), HashToken(secret))
+	if err != nil || !ok {
+		t.Fatalf("the key: %v %v", ok, err)
+	}
+	if err := s.TouchToken(context.Background(), tok.ID, "192.0.2.7", time.Time{}, ""); err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 // Refused and too many requests; a second integration of the same name

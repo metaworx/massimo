@@ -1296,6 +1296,11 @@ func (r *restorer) resealOne(sc sealedColumn, key []byte, aad, kept string) (str
 // removes the row naming it, one it lets go (SET NULL) is cleared, and
 // any other keeps the removed row, marked removed, where its table keeps
 // removed rows; else the restore is refused. Each round may make more.
+// Then, where users and sign-in or the integrations are restored, a push
+// subscription made through an integration whose identity no longer acts
+// for its user goes, as the end of its link takes it
+// (removeEndedLinkPush): the backup may hold one whose link has ended
+// since, and the identities it holds may end a link.
 func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) error {
 	cleared, removed := map[[2]string]int{}, map[string]int{}
 	now := r.s.nowText()
@@ -1354,6 +1359,15 @@ func (r *restorer) repair(ctx context.Context, baseline map[violation]bool) erro
 					return err
 				}
 			}
+		}
+	}
+	if r.scopes[ScopeUsers] || r.scopes[ScopeIntegrations] {
+		n, err := removeEndedLinkPush(ctx, r.tx)
+		if err != nil {
+			return fmt.Errorf("store: restore: %w", err)
+		}
+		if n > 0 {
+			removed["push_subscriptions"] += n
 		}
 	}
 	for k, n := range cleared {

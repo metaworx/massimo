@@ -244,6 +244,11 @@ the guard's PIN then only clears the screen.
 In the runs, SystemUI's ANRs came within 75 s of its start alone,
 mostly before the setup's end.
 An app in front that stops answering is killed so too.
+The app was, four times in AP SteadyTests' runs of 2026-11-28,
+at the connect page's close:
+discovery's calls into the system held its main thread 5 to 6 s,
+and the activity's pause timed out;
+they are made off the main thread since (AP MobileApp, D121-A).
 The app goes with its instrumentation ("Test instrumentation process crashed"),
 which the run names after a failure (below, "The results"),
 and Settings so ends the enrollment;
@@ -322,6 +327,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aKeyLeftWithItsCodeIsTakenAtTheProbeAndNoToastShows` | a key left with its code is taken at the probe, and no toast shows | 21 |
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
 | `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 7, a server's call refused | 3, 19 |
+| `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
 A step on the list or a server's page is a script in the WebView (`Page`),
@@ -374,7 +380,8 @@ Still written by hand:
 What the owner's phone check keeps:
 a real fingerprint sensor, the phone maker's autofill and password manager,
 and the look.
-Nor does it cover discovery (an emulator hears no `serve` on the host's LAN),
+Nor does it cover what discovery finds (an emulator hears no `serve` on the host's LAN,
+though a case starts and stops a search),
 push, a server over plain HTTP outside the home network, or Android 8 to 10,
 whose prompt takes no PIN.
 
@@ -459,6 +466,31 @@ Each test therefore takes the app's tasks out of recents once it has closed its 
 which leaves the clear no task to wait for.
 Where a passing run's log still shows the app's "Destroy timeout of remove-task",
 `run.sh` says so in a warning, with the lines, and the run passes.
+
+A kill whose reason is "depends on provider … in dying proc …"
+ended the app with another app's process whose content provider it held.
+CI saw it on 2026-11-27 and 2026-11-28, in `ConnectPageTest` and `CodesTest`:
+"depends on provider com.google.android.gms/.fonts.provider.FontsProvider
+in dying proc com.google.android.gms.persistent",
+Google Play services' font provider.
+Two parts of the app took fonts from it as it started:
+androidx.emoji2, which appcompat brings, the emoji font,
+and the WebView, Google Sans in three weights and the emoji font
+(`name=Google Sans&weight=400&besteffort=false` in that process's `FontLog` lines).
+The manifest removes emoji2's initializer (AP MobileApp, D120-A),
+and `ManifestTest`, a JVM test, checks the merged manifest;
+no setting of the app's turns the WebView's off.
+On 2026-11-28, with the initializer removed,
+the app held a stable connection to the provider for some 10 s from its WebView's start,
+and none after,
+and lived through a crash of the process then.
+On a busy host that process died every 30 to 60 s,
+for "bg anr" or "timeout publishing content providers",
+and a whole run still lost one test so, 2 s after its WebView's fonts;
+it passed when run again.
+Another provider in such a line is found in the merged manifest
+(`app/build/outputs/logs/manifest-merger-*-report.txt` names each entry's library)
+or in the providing process's log.
 
 The suite logs no key, token or password:
 the owner's key reaches the tests as a file on the emulator,

@@ -1133,7 +1133,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	p = q
 	if !s.allowed(p, capability, r) {
 		if capability == capOwner {
-			writeError(w, http.StatusForbidden, ownerOnly)
+			writeRefusal(w, refuse(http.StatusForbidden, codeCapabilityOwnerOnly))
 			return p, false
 		}
 		if p.integration != nil {

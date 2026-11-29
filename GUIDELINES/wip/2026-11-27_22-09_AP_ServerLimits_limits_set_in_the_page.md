@@ -1,30 +1,34 @@
-# AP ServerLimits v1.0: Limits set in the page
+# AP ServerLimits v1.1: Limits set in the page
 
 ## TL;DR
 
-The server's limits that only the settings API sets today become rows of a
-card of their own on the Maintenance page, closing roadmap item 6 whole;
-for 0.18, on `main`.
+The server's limits that only the settings API set are rows of a card of their
+own on the Maintenance page (Blocks 1 and 2, merged);
+v1.1 adds the owner's points of 2026-11-29:
+the audit's and the finished commands' days,
+one shared list of steps whose saved line names its value and fades,
+menus that open at the arrow keys, and Home reading its rooms; for 0.18,
+on `main`.
 
-- window limits `window_warn_after`, `window_alert_after` → two rows,
-  steps the server would refuse disabled (alert not under warning)
-- stale thresholds `stale_after`,
-  `stale_after_wall` and `log.keep_days` → three rows;
-  read-only where `-stale-after` fixes them; a lower log choice asks first
-- a limit changed → the page reads its rooms again,
-  so the tiles' signs follow at once
-- a custom role holding `settings` → may open the Maintenance page
-- `-stale-after` given → a `PUT` no longer changes the value in effect;
-  the flag wins, as `fixed_by` says
-- documents → `docs/ui.md`, `docs/api-v1.md`; screenshots retaken
-
-Start after #473 (AP SteadyTests), which changes the UI test kit and files
-both blocks touch.
+- Blocks 1, 2 → merged (#505, #508)
+- a closed menu (the Cube choice, ☰, MORE) → opens at ArrowDown, Alt+ArrowDown
+- Limits rows, Cube intervals → one shared `StepSelect` on `useSetRow`;
+  one label rule; "Saved: {value}." fading after 5 s; Default first everywhere
+- Home shown → its rooms read, the poll restarted
+- `audit.keep_days`, `commands.keep_days` → two rows asking before a shorter
+  value; the commands pruned at the change
+- Firefox on Windows closing a list opened by Alt+ArrowDown → its own;
+  documented, Space opens a list
 
 ### Blocks
 
-1. The window limits: a card of their own on the Maintenance page
-2. The stale thresholds and the log's days, and `-stale-after`'s `fixed_by`
+1. The window limits: a card of their own on the Maintenance page (merged, #505)
+2. The stale thresholds and the log's days,
+   and `-stale-after`'s `fixed_by` (merged, #508)
+3. Menus open at the arrow keys
+4. One list of steps for the Maintenance page
+5. Home reads its rooms when it is shown
+6. The audit's and the finished commands' days
 
 ## Discussion
 
@@ -44,7 +48,8 @@ Every decision below is taken as A.
   - **B.**
     The window limits alone.
   - **C.**
-    A, and `audit.keep_days` and `commands.keep_days` too.
+    A, and `audit.keep_days` and `commands.keep_days` too (taken in v1.1,
+    D10-A).
 - **D2-A.
   Where: a card of its own on the Maintenance page.**
   - **A (taken).**
@@ -105,21 +110,124 @@ Every decision below is taken as A.
   - **B.**
     Left as it is.
 
+### Taken for v1.1
+
+The owner, 2026-11-29, after #505 and #508 merged:
+"PLAN next revision" with five points (D1-C; a saved line that never goes;
+what "the rooms follow at once" means; Alt+ArrowDown; D9 and one component),
+then the answers at two TL;DR gates, and "PLAN++".
+D9, asked at the completion gate of v1.0 (the Limits card's 24 h step read
+"24 hr" where the Cube intervals' read "1 day"), is answered by D13 and D14.
+
+- **D10-A.
+  D1-C: the audit's and the finished commands' days.**
+  - **A (taken).**
+    Both rows; the server prunes the finished commands at a change of
+    `commands.keep_days`, so that the row's question is true;
+    the audit's row shown to holders of `settings` and `audit`.
+  - **B.**
+    The audit's row alone.
+  - **C.**
+    Neither.
+- **D11-C.
+  The saved line fades.**
+  - **A.**
+    It names the value and goes when its list is opened again.
+  - **B.**
+    As A, cleared at any key.
+  - **C (taken).**
+    A success fades after 5 s (`fader`, `RESULT_FADE_MS`);
+    a failure stays until the next try.
+- **D12-B.
+  The text: "Saved: {value}."**
+  - **A.**
+    The effect with the value ("an open window's sign turns amber after 15
+    min").
+  - **B (taken).**
+    "Saved: {value}." alone; "the rooms follow at once" goes.
+- **D13-A.
+  One label rule, the owner's, with the page's short units.**
+  Minutes under an hour; hours up to and including 48 h;
+  days and hours up to 366 days; years beyond.
+  A value not whole in its unit (only one set through the API) takes the next
+  unit down ("1 hr, 30 min", "2 days, 2 hr");
+  a count of days reads in days up to 366, then in years;
+  0 is the row's own word (Off, Forever).
+  The units are the browser's short forms (`Intl.NumberFormat`,
+  `unitDisplay: "short"`), as everywhere on the page:
+  English "hr" is the same in the singular and the plural, as "min" is.
+  - **A (taken).**
+    The short forms ("24 hr", "2 yrs").
+  - **B.**
+    Long forms in the lists ("24 hours", "2 years").
+- **D14-A.
+  One shared list of steps.**
+  - **A (taken).**
+    `StepSelect` in `shared/`, both cards on it, and D10's rows;
+    its allowed steps a callback (`allowed(n)`) read at each drawing,
+    not only when the list opens: a list has no "opened" event,
+    and on Windows the arrow keys move a closed list,
+    which skips only the options disabled already.
+  - **B.**
+    Two rows, their labels aligned only.
+- **D15-A.
+  The Cube intervals take "Default (x)" first, as the Limits rows.**
+  - **A (taken).**
+    "Default (x)" first and sent as `null`, as the Limits rows.
+  - **B.**
+    As before, the default's step sent as `null`.
+- **D16-A.
+  A closed menu opens at the arrow keys.**
+  - **A (taken).**
+    At ArrowDown and Alt+ArrowDown on its summary,
+    a `Picker` also at Alt+ArrowUp and F4, the focus on the chosen item,
+    else the first (the menu button pattern).
+  - **B.**
+    At Alt+ArrowDown and F4 only.
+- **D17-A.
+  Home reads its rooms when it is shown.**
+  - **A (taken).**
+    Home shown reads the rooms and restarts the poll, the owner's proposal;
+    the read at a limit's `change` stays, for a page that stays on Home
+    (its stream is open, so its poll reads no rooms).
+  - **B.**
+    Home's read instead of the read at the `change`.
+- **D18-A.
+  One shared row.**
+  - **A (taken).**
+    `useSetRow(save, ask?)` in `shared/` gives each place of a row that saves
+    at once what it draws: the control's value, change and busy state,
+    the line with its fade, the question's buttons while a choice asks;
+    `StepSelect` is drawn with it, and Announce's choice takes it.
+    Save and Cancel as on the room tile's temperature are not taken for a list:
+    a choice is one act, saved at once (AP UnsavedMarks, D6-A);
+    the buttons are the question's, where a choice asks first.
+  - **B.**
+    `StepSelect` alone.
+
 ### What stays as it is
 
 - The server's rules for these keys: their ranges, the default as `null`,
   the alert not under the warning, the prune at a lower `log.keep_days`.
-- The refusal's English text:
-  AP ErrorCodes' Block 4 gives it a code and the page's language.
-- `audit.keep_days` and `commands.keep_days` (D1-C not taken).
+- The window rule's refusal:
+  its code `setting_alert_under_warning` came with Block 1,
+  where a page first sent these settings.
 - No unsaved marks on these rows (AP UnsavedMarks, D6-A).
+- The native lists' keys: the owner's test of 2026-11-29 found that Firefox on
+  Windows closes a list opened by Alt+ArrowDown itself, a plain list too,
+  while Chrome keeps it open, and a probe on Massimo's page showed nothing of
+  the page acting in between; Space opens a list in every browser.
+- The other set-at-once lines (Users, Roles, Integrations), whose text names
+  the new state.
 - The roadmap: item 6 is pruned at this plan's retirement, by this session.
 - Any retirement, a release.
 
 ## Analysis
 
 Read on `main` at `merge: maint/0.17 into main, with +NOTE ErrorCodes v1.0`,
-2026-11-27.
+2026-11-27; for v1.1 at `merge(ErrorCodes/Block-7): …` (#510), 2026-11-29,
+with a probe in headless Chromium against the fake Cube and the owner's tests
+in Firefox and Chrome on Windows.
 
 ### The server
 
@@ -186,15 +294,82 @@ Read on `main` at `merge: maint/0.17 into main, with +NOTE ErrorCodes v1.0`,
   the question of `shared/question.tsx` (`useAsk`, `Question`) is the shared
   element for asking first.
 
+### For Block 3: the menus
+
+- The header's Cube choice is the shared `Picker`, a `<details class="menu">`
+  (`src/shared/menu.tsx`), not a list.
+  Enter and Space open it; Alt+ArrowDown, ArrowDown, Alt+ArrowUp and F4 do
+  nothing (proved in headless Chromium, and in Chrome on Windows,
+  where ArrowDown scrolls the page),
+  because `menuArrows` (`components.js`) returns while a menu is closed.
+- `menuArrows` serves every menu: ☰, the sections menu, MORE, the `Picker`
+  and the connect page's.
+  `focusCurrent` (`menu.tsx`) puts the focus on a `Picker`'s chosen item.
+
+### For Block 4: the two lists of steps
+
+- **The saved line.**
+  Each row's line is a fixed text (`limits.saved`, `limits.keepSaved`,
+  `maint.intervalSaved`, `maint.announceSaved`), cleared only when Maintenance
+  is shown again or at a sign-out.
+  Proved: a second and a third save change nothing in the DOM,
+  so nothing shows and a screen reader hears nothing.
+  An empty `ResultLine` is `display:none`, so its status element leaves the
+  accessibility tree.
+  `fader` and `actionRunner({fade})` (`src/shared/action.ts`) take a success
+  back after `RESULT_FADE_MS`, 5 s.
+- **The two rows.**
+  The Cube intervals (`Maintenance.tsx`): `intervalLabel`, composite,
+  days from 24 h ("1 day"); no Default choice;
+  their hint a loose `<p>` that the list does not name, an accessibility gap;
+  a failed read not said.
+  The Limits rows (`Limits.tsx`): `limitLabel`, hours up to 2 days ("24 hr");
+  Default first; steps off (D4-A); the hint named by the list;
+  read-only under a flag; the log's question.
+  No other list on the page is a list of steps saved at once.
+- **The page's labels** of how long something lasted (`fmtAge`, the stale
+  entry) read minutes under an hour, hours under 48 h, days beyond;
+  D13-A's rule keeps them and adds days and hours and years.
+
+### For Block 5: Home and the poll
+
+- Showing Home reads nothing today.
+  The page polls every `poll` seconds (`app.js`, `poll`, `startPolling`):
+  the header, the version, the log's sign, and the rooms only while the live
+  updates are not connected; the stream's events read them otherwise,
+  a limit's `change` among them (Block 1).
+  `restartPolling` starts the poll again where it runs.
+
+### For Block 6: the audit's and the commands' days
+
+- `audit.keep_days`:
+  0 to 3650, 0 for ever, default 365; a write prunes at once (`PruneEventsSoon`:
+  the log, then the audit), logged as `audit_pruned`.
+- `commands.keep_days`:
+  0 to 3650, default 0, for ever; a write only stores it:
+  the prune runs inside `AddCommand`, at most once an hour,
+  at the next write request (`internal/store/commands.go`),
+  removing finished commands older than the days with their steps and unlinking
+  their audit rows.
+  `docs/api-v1.md` says it "applies at once": not so.
+- Both need `settings`; no page shows either.
+  A custom role with `settings` but without `audit` could shorten a record it
+  cannot read.
+- The card's store holds one question (`limitAsk`; `settleAsk` finds the one row
+  that asks), so each row's question must become its own first.
+
 ## Implementation Plan
 
-Each block is one pull request against `main`, built on a branch from
-`origin/main` once #473 has merged, Block 2 on Block 1's branch;
+Blocks 1 and 2 are merged, as #505 and #508.
+Each later block is one pull request against `main`:
+Blocks 3, 4 and 5 on branches from `origin/main`, Block 6 on Block 4's branch;
 a second reader reads each block before its pull request;
 the owner merges.
 
 ### Block 1: The window limits
 
+- **Merged:**
+  #505, 2026-11-28.
 - **Goal:**
   the two window limits set on the Maintenance page, in a card of their own,
   and the tiles' window signs following a change at once (D2-A, D3-A, D4-A,
@@ -267,6 +442,8 @@ the owner merges.
 
 ### Block 2: The stale thresholds and the log's days
 
+- **Merged:**
+  #508, 2026-11-28.
 - **Goal:**
   the stale thresholds and `log.keep_days` set in the same card,
   a lower `log.keep_days` asked first,
@@ -329,9 +506,178 @@ the owner merges.
 - **Verification,** each by its exit code: as Block 1's,
   and `MASSIMO_TEST_SCALE=2 go test -race -count=1 ./internal/server`.
 
+### Block 3: Menus open at the arrow keys
+
+- **Goal:**
+  a closed menu opens from its summary at the arrow keys, as the menu button
+  pattern has it, the header's Cube choice among them (D16-A).
+- **Changes:**
+  1. `menuArrows` (`components.js`): on a closed menu,
+     ArrowDown and Alt+ArrowDown on its summary open it and put the focus on its
+     chosen item,
+     else its first (`focusCurrent` of `shared/menu.tsx` for a `Picker`),
+     with `preventDefault`, so that the page does not scroll;
+     a `Picker` opens at Alt+ArrowUp and F4 too.
+     An open menu's keys stay as they are.
+  2. Every menu that `menuArrows` serves takes it: ☰, the sections menu,
+     MORE, the `Picker` (the header's Cube choice) and the connect page's.
+- **Tests:**
+  the Cube choice opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4,
+  the focus on the chosen Cube and the page not scrolled;
+  ☰ and MORE open at ArrowDown, the focus on the first item;
+  Escape and a click outside close them as before;
+  in the files that test the menus, which the builder names.
+  The whole suite once in one case on the committed tree,
+  since every page has menus.
+- **Documents:**
+  `docs/ui.md` (the header's Cube choice;
+  the menus' keys and the `Dropdown` row).
+- **CHANGELOG:**
+  `CHANGELOG.d/Fixed/claude-serverlimits-menu-arrows.md`:
+  "- A closed menu, the header's Cube choice among them,
+  opens at the arrow keys."
+- **Commit:**
+  `fix(ui): A closed menu opens at the arrow keys`
+- **Verification,** each by its exit code: as Block 1's.
+
+### Block 4: One list of steps for the Maintenance page
+
+- **Goal:**
+  the Limits rows and the Cube intervals drawn by one shared list of steps on
+  one shared row, with one label rule and a saved line that names its value
+  and fades (D11-C, D12-B, D13-A, D14-A, D15-A, D18-A).
+- **Changes:**
+  1. `src/shared/duration.ts`:
+     `durationLabel(seconds, zero)` and `daysLabel(days, zero)` by D13-A's rule,
+     with the page's short units (`fmtUnit`);
+     `intervalLabel` and `limitLabel` go, their callers on these.
+  2. `useSetRow(save, ask?)` in `src/shared/`: the control's value,
+     change and busy state (on `useSetAtOnce`); the line, "Saved:
+     {value}." on a success, fading after `RESULT_FADE_MS` (`fader`),
+     a failure staying until the next try; while a choice asks,
+     the question's props (`Question` with `stay` and `off`);
+     the empty line kept in the accessibility tree.
+  3. `StepSelect` in `src/shared/steps.tsx`, drawn with `useSetRow`:
+     the setting, its steps, its label kind, `allowed(n)` read at each drawing,
+     its hint named by the list, read-only where `fixed_by` names a flag,
+     `save(n | null)`, an optional ask;
+     "Default ({label})" first and sent as `null`,
+     a stored value that is no step listed as itself,
+     the steps not allowed off, the default too.
+  4. The five Limits rows and the four Cube intervals on `StepSelect`;
+     the intervals take "Default (x)" first (D15-A),
+     their hint now named by their list.
+  5. Announce's choice on `useSetRow`, its line on the same rule.
+  6. The texts: one "Saved: {value}." in six languages;
+     `limits.saved`, `limits.keepSaved`, `maint.intervalSaved` and
+     `maint.announceSaved` go, with "the rooms follow at once".
+  7. `docs/ui.md`:
+     Space opens a list in every browser;
+     Firefox on Windows closes one opened by Alt+ArrowDown at once,
+     its own behaviour.
+- **Tests:**
+  `test_limits.py`, `test_cube_intervals.py`,
+  `test_maint_updates.py` and the Announce row's tests:
+  the labels by the rule in EN and DE (24 h "24 hr", 50 h "2 days, 2 hr",
+  730 days "2 yrs"); Default first for the intervals, sent as `null`;
+  a save's line naming its value and gone after 5 s (the `clock` marker),
+  a second save's line shown anew; a failure staying;
+  each hint named by its list; `test_parts_guard.py`;
+  the Go `TestSharedPartsKnowNoRegion` and `TestUIFileHeaders`.
+  The whole suite once in one case on the committed tree.
+- **Documents:**
+  `docs/ui.md` (How the page is built: `StepSelect`, `useSetRow`,
+  `duration.ts`; Maintenance and Limits; a list's keys);
+  the Maintenance page's screenshots retaken.
+- **CHANGELOG:**
+  `CHANGELOG.d/Changed/claude-serverlimits-step-lists.md`:
+  "- The Maintenance page's lists say the value they saved, and the line goes
+  after a few seconds; their times read alike, and the Cube intervals offer
+  their default first."
+- **Commit:**
+  `feat(ui): One list of steps for the Maintenance page's settings`
+- **Verification,** each by its exit code: as Block 1's.
+
+### Block 5: Home reads its rooms when it is shown
+
+- **Goal:**
+  Home shown after another page reads its rooms and restarts the poll,
+  so that its tiles are fresh; the read at a limit's change stays (D17-A).
+- **Changes:**
+  1. When Home is shown from another page (its menu entry, its link,
+     the browser's back), not at the page's start, which reads them already:
+     `loadRooms()` and `restartPolling()` (`app.js`),
+     so that the next poll comes a full interval later.
+  2. Nothing else of the poll changes:
+     while the stream is open it reads no rooms.
+- **Tests:**
+  Home shown after Maintenance reads the rooms once,
+  and a room changed on the fake Cube meanwhile follows on its tile;
+  the poll's next run an interval after (the `clock` marker);
+  the page's start reading the rooms once, as before;
+  the read counts of `test_shell_updates.py` still right;
+  in the file the builder finds fits.
+  The whole suite once in one case on the committed tree.
+- **Documents:**
+  `docs/ui.md` (the pages; the poll and the stream).
+- **CHANGELOG:**
+  `CHANGELOG.d/Changed/claude-serverlimits-home-reads-rooms.md`:
+  "- Showing Home reads its rooms again,
+  so that its tiles are fresh after time on another page."
+- **Commit:**
+  `feat(ui): Home reads its rooms when it is shown`
+- **Verification,** each by its exit code: as Block 1's.
+
+### Block 6: The audit's and the finished commands' days
+
+- **Goal:**
+  the days the audit and the finished commands are kept set in the Limits card,
+  each asking before a shorter value,
+  and a shorter `commands.keep_days` pruning at once,
+  as the log's and the audit's do (D10-A).
+- **Changes:**
+  1. Store and server, a commit of its own first:
+     a write of `commands.keep_days` prunes the finished commands at once
+     (a store method called from the `PUT`, as `PruneEventsSoon` is for the log
+     and the audit), not at the next command up to an hour later;
+     `docs/api-v1.md`'s "applies at once" then holds.
+  2. The card's question one per row (`limitAsk`, `settleAsk` by key),
+     so that each row asks on its own.
+  3. Two rows after "Keep the log", on `StepSelect`: "Keep the audit", steps 30,
+     60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, default 365 days,
+     shown to holders of `settings` and `audit`; "Keep finished commands",
+     steps 14, 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever,
+     default Forever; a shorter choice in each asking first,
+     saying that the older entries go at once.
+  4. The texts in six languages.
+- **Tests:**
+  Go, `internal/store`: a shorter `commands.keep_days` removes at once the
+  finished commands older than it, their steps with them,
+  their audit rows unlinked; `internal/server`: the `PUT` does it;
+  each seen failing before.
+  UI, `test_limits.py`: both rows' steps and exact `PUT` bodies;
+  a shorter choice asking in each row, the other row's question untouched;
+  the audit's row hidden from a role holding `settings` without `audit`.
+  The whole suite once in one case on the committed tree.
+- **Documents:**
+  `docs/ui.md` (Limits); `docs/api-v1.md` (`commands.keep_days`).
+- **CHANGELOG:**
+  `CHANGELOG.d/Fixed/claude-serverlimits-commands-pruned.md`:
+  "- A shorter `commands.keep_days` removes the older finished commands at once,
+  where it waited for the next command, up to an hour.";
+  `CHANGELOG.d/Added/claude-serverlimits-audit-commands-days.md`:
+  "- The days the audit and the finished commands are kept are set on the
+  Maintenance page; a shorter time asks first."
+- **Commits:**
+  `fix(store): A shorter commands.keep_days prunes the finished commands at once`,
+  then
+  `feat(ui): The audit's and the finished commands' days set on the Maintenance page`.
+- **Verification,** each by its exit code: as Block 2's.
+
 ## Proposed commit message
 
-The plan: `chore(aps): +ServerLimits v1.0`
+The plan: `chore(aps): +ServerLimits v1.0`; the revision:
+`chore(aps): ServerLimits v1.1`
 
 Block 1:
 
@@ -376,8 +722,86 @@ Key changes:
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
+Block 3:
+
+```
+fix(ui): A closed menu opens at the arrow keys
+
+AP ServerLimits v1.1, Block 3 (D16-A): a closed menu ignored the arrow keys, so the header's Cube choice, the main menu and MORE opened only at Enter or Space, and ArrowDown scrolled the page. A closed menu now opens from its summary at ArrowDown and Alt+ArrowDown, the Cube choice also at Alt+ArrowUp and F4, with the focus on the chosen item or the first.
+
+Key changes:
+- internal/server/ui/components.js: menuArrows opens a closed menu
+- Tests: the Cube choice and the menus at each key
+- Docs: docs/ui.md; a Fixed fragment
+
+Assisted-by: claude-code:claude-opus-5-5
+```
+
+Block 4:
+
+```
+feat(ui): One list of steps for the Maintenance page's settings
+
+AP ServerLimits v1.1, Block 4 (D11-C, D12-B, D13-A, D14-A, D15-A, D18-A): the Limits rows and the Cube intervals are drawn by one shared list of steps on one shared row. Their times read by one rule, the intervals offer their default first, and a save says "Saved:" with its value, a line that goes after five seconds, where the old line never went and a second save showed nothing new.
+
+Key changes:
+- internal/server/ui/src/shared: duration.ts, useSetRow and StepSelect
+- internal/server/ui/src/maintenance: the Limits rows, the Cube intervals and Announce on them; the texts in six languages
+- Tests: the labels, the defaults, the saved line and its fade
+- Docs: docs/ui.md, the Maintenance screenshots; a Changed fragment
+
+Assisted-by: claude-code:claude-opus-5-5
+```
+
+Block 5:
+
+```
+feat(ui): Home reads its rooms when it is shown
+
+AP ServerLimits v1.1, Block 5 (D17-A): Home shown from another page reads its rooms and restarts the poll, so that its tiles are fresh after time spent elsewhere; the read at a limit's change stays for a page that stays on Home.
+
+Key changes:
+- internal/server/ui: Home's showing reads the rooms and restarts the poll
+- Tests: the read at Home, the poll after it, the start's one read
+- Docs: docs/ui.md; a Changed fragment
+
+Assisted-by: claude-code:claude-opus-5-5
+```
+
+Block 6:
+
+```
+fix(store): A shorter commands.keep_days prunes the finished commands at once
+
+AP ServerLimits v1.1, Block 6 (D10-A): a write of commands.keep_days only stored the setting, and the finished commands older than it went at the next command, up to an hour later, while the API's documents said it applied at once. A write now prunes them at once, as the log's and the audit's days do.
+
+Key changes:
+- internal/store, internal/server: the prune at a write of commands.keep_days
+- Tests: the store's prune and the PUT's
+- Docs: docs/api-v1.md; a Fixed fragment
+
+Assisted-by: claude-code:claude-opus-5-5
+```
+
+```
+feat(ui): The audit's and the finished commands' days set on the Maintenance page
+
+AP ServerLimits v1.1, Block 6 (D10-A): the Limits card takes the days the audit and the finished commands are kept, each a list of steps asking before a shorter time, since what it removes cannot come back; the audit's row shows to those who may read the audit.
+
+Key changes:
+- internal/server/ui: two rows on StepSelect, one question per row; the texts in six languages
+- Tests: the rows, their questions, the audit's row and its role
+- Docs: docs/ui.md; an Added fragment
+
+Assisted-by: claude-code:claude-opus-5-5
+```
+
 ## Change History
 
 - v1.0 (2026-11-27): first revision,
   from the owner's "PLAN D2's fix on `main`" and, at its TL;DR gate,
   "PLAN++ all A": D1-A to D8-A taken.
+- v1.1 (2026-11-29): Blocks 3 to 6, from the owner's "PLAN next revision"
+  after #505 and #508 merged, the answers at two TL;DR gates and "PLAN++":
+  D10-A, D11-C, D12-B and D13-A to D18-A taken; D9 answered by D13 and D14;
+  the native lists' Alt+ArrowDown found to be Firefox's own.

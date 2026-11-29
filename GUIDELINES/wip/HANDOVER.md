@@ -35,8 +35,8 @@ then this file.
   and the way out is a local signed `merge:` commit pushed to `main`.
 - Plans live in GUIDELINES/wip/ and retire only on the owner's `EXEC retire`
   (GUIDELINES/shared/COMMIT.md section 6).
-  Open there: AP Tls v1.1 with its analysis and NOTE,
-  AP Packaging v1.0 with its NOTE and two analyses.
+  The plans there are the open ones;
+  what retired plans left open is in the newest revision of its ANALYSIS LeftOpen.
 - A session of its own runs on a worktree under `.claude/worktrees/`;
   its branch and worktree go when the session does.
   The coordinating session keeps this file and docs/roadmap.md.

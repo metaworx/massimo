@@ -39,6 +39,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -127,12 +128,14 @@ func (n *newBoxState) take(now time.Time, uuid string) (string, error) {
 	n.mu.Unlock()
 	switch {
 	case path == "":
-		return "", fail(http.StatusNotFound, "no backup was handed to this server: upload one, or fetch one from a target")
+		return "", refuse(http.StatusNotFound, codeNewBoxNoBackup)
 	case now.Sub(at) > newBoxHeld:
 		n.drop()
-		return "", fail(http.StatusNotFound, "the backup handed waited more than %s: hand it again", newBoxHeld)
+		return "", refuseSaying(http.StatusNotFound, fmt.Sprintf("the backup handed waited more than %s: hand it again", newBoxHeld),
+			codeNewBoxBackupExpired, int(newBoxHeld/time.Minute))
 	case held != uuid:
-		return "", fail(http.StatusConflict, "the backup held is %s now, not %s: another was handed since; open it with the key again", held, uuid)
+		return "", refuseSaying(http.StatusConflict,
+			fmt.Sprintf("the backup held is %s now, not %s: another was handed since; open it with the key again", held, uuid), codeNewBoxBackupReplaced)
 	}
 	return path, nil
 }
@@ -170,7 +173,7 @@ func (s *Server) newBoxOpen(r *http.Request) (*store.Store, error) {
 	}
 	if principalOf(r).mode != modeOpen {
 		s.dropNewBox()
-		return nil, fail(http.StatusConflict, "%s", newBoxClosed)
+		return nil, refuse(http.StatusConflict, codeNewBoxClosed)
 	}
 	h, err := st.NewBoxHolds(r.Context())
 	if err != nil {
@@ -178,7 +181,7 @@ func (s *Server) newBoxOpen(r *http.Request) (*store.Store, error) {
 	}
 	if !h.Empty() {
 		s.dropNewBox()
-		return nil, fail(http.StatusConflict, newBoxHolds, h)
+		return nil, refuseSaying(http.StatusConflict, fmt.Sprintf(newBoxHolds, h), codeNewBoxHolds)
 	}
 	return st, nil
 }
@@ -246,7 +249,7 @@ func readNewBoxBody(w http.ResponseWriter, r *http.Request, v any) error {
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
-		return fail(http.StatusRequestEntityTooLarge, "a body of more than %d bytes", maxNewBoxBody)
+		return refuse(http.StatusRequestEntityTooLarge, codeNewBoxBodyTooLarge, maxNewBoxBody)
 	case err != nil:
 		return fail(http.StatusBadRequest, "bad body: %v", err)
 	}
@@ -305,7 +308,7 @@ func viewNewBoxBackup(m serverbackup.Manifest, size int64, name string, live int
 // directory goes.
 func (s *Server) receiveNewBox(ctx context.Context, st *store.Store, fill func(f *os.File) error) (newBoxBackupView, error) {
 	if !s.newBox.receiving.CompareAndSwap(false, true) {
-		return newBoxBackupView{}, fail(http.StatusConflict, "a backup is being received already: wait for it")
+		return newBoxBackupView{}, refuse(http.StatusConflict, codeNewBoxReceiving)
 	}
 	defer s.newBox.receiving.Store(false)
 	dir, err := os.MkdirTemp(st.Dir(), newBoxDir)
@@ -364,14 +367,14 @@ func (s *Server) uploadNewBox(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if r.ContentLength > maxServerBackupUpload {
-		return fail(http.StatusRequestEntityTooLarge, "a server backup of more than %d bytes", int64(maxServerBackupUpload))
+		return refuse(http.StatusRequestEntityTooLarge, codeServerBackupTooLarge, int64(maxServerBackupUpload))
 	}
 	v, err := s.receiveNewBox(r.Context(), st, func(f *os.File) error {
 		_, err := io.Copy(f, http.MaxBytesReader(w, r.Body, maxServerBackupUpload))
 		var tooLarge *http.MaxBytesError
 		switch {
 		case errors.As(err, &tooLarge):
-			return fail(http.StatusRequestEntityTooLarge, "a server backup of more than %d bytes", int64(maxServerBackupUpload))
+			return refuse(http.StatusRequestEntityTooLarge, codeServerBackupTooLarge, int64(maxServerBackupUpload))
 		case err != nil:
 			return fail(http.StatusBadRequest, "the upload: %v", err)
 		}
@@ -422,7 +425,7 @@ func (t newBoxTarget) open(c *serverbackup.Catalogue) (serverbackup.Target, erro
 	}
 	tgt, err := c.Open(store.ServerBackupTarget{Name: k.Name, Kind: k.Name, Config: t.Config, Secret: t.Secret})
 	if err != nil {
-		return nil, fail(http.StatusBadRequest, "%v", err)
+		return nil, passed(http.StatusBadRequest, err, codeBackupTargetSettingsBad)
 	}
 	return tgt, nil
 }
@@ -447,7 +450,7 @@ func (s *Server) listNewBoxTarget(w http.ResponseWriter, r *http.Request) error 
 	defer cancel()
 	found, skipped, err := serverbackup.Scan(ctx, tgt)
 	if err != nil {
-		return fail(http.StatusBadGateway, "%v", err)
+		return passed(http.StatusBadGateway, err, codeBackupTargetFailed)
 	}
 	live, _ := st.SchemaVersion()
 	out := []newBoxBackupView{}
@@ -483,26 +486,26 @@ func (s *Server) fetchNewBoxTarget(w http.ResponseWriter, r *http.Request) error
 	// Only a file the target lists as a backup: a name is no path.
 	entries, err := tgt.List(ctx)
 	if err != nil {
-		return fail(http.StatusBadGateway, "%v", err)
+		return passed(http.StatusBadGateway, err, codeBackupTargetFailed)
 	}
 	i := slices.IndexFunc(entries, func(e serverbackup.Entry) bool { return e.Name == req.Name })
 	if i < 0 {
-		return fail(http.StatusNotFound, "the target holds no backup %q", req.Name)
+		return refuse(http.StatusNotFound, codeBackupTargetNoBackup, req.Name)
 	}
 	if entries[i].Size > maxServerBackupUpload {
-		return fail(http.StatusRequestEntityTooLarge, "a server backup of more than %d bytes", int64(maxServerBackupUpload))
+		return refuse(http.StatusRequestEntityTooLarge, codeServerBackupTooLarge, int64(maxServerBackupUpload))
 	}
 	v, err := s.receiveNewBox(ctx, st, func(f *os.File) error {
 		src, size, err := tgt.Open(ctx, req.Name)
 		if err != nil {
-			return fail(http.StatusBadGateway, "%v", err)
+			return passed(http.StatusBadGateway, err, codeBackupTargetFailed)
 		}
 		defer src.Close()
 		if size > maxServerBackupUpload {
-			return fail(http.StatusRequestEntityTooLarge, "a server backup of more than %d bytes", int64(maxServerBackupUpload))
+			return refuse(http.StatusRequestEntityTooLarge, codeServerBackupTooLarge, int64(maxServerBackupUpload))
 		}
 		if _, err := io.Copy(f, io.NewSectionReader(src, 0, size)); err != nil {
-			return fail(http.StatusBadGateway, "fetching %s: %v", req.Name, err)
+			return refuse(http.StatusBadGateway, codeBackupTargetFetchFail, req.Name, err.Error())
 		}
 		return nil
 	})
@@ -543,7 +546,7 @@ func (s *Server) newBoxOptions(w http.ResponseWriter, r *http.Request) (serverba
 		return serverbackup.RestoreOptions{}, "", fail(http.StatusBadRequest, "give key_file, the text of the key that opens the backup")
 	}
 	if _, err := serverbackup.ParseIdentities([]byte(req.KeyFile)); err != nil {
-		return serverbackup.RestoreOptions{}, "", fail(http.StatusBadRequest, "%v", err)
+		return serverbackup.RestoreOptions{}, "", refuseSaying(http.StatusBadRequest, err.Error(), codeBackupKeyFileBad)
 	}
 	o := serverbackup.RestoreOptions{Key: []byte(req.KeyFile), Scopes: []string{serverbackup.ScopeAll}, Identity: req.TakeIdentity, Env: req.Env,
 		TLS: req.TLS, NoBackupFirst: true, NoUsers: true, NoData: true}
@@ -566,15 +569,15 @@ func (s *Server) newBoxRestart(r *http.Request) restartView {
 	return v
 }
 
-// newBoxFail maps an error of a new box's plan or restore to a status: a
-// regular user made meanwhile, or data that came meanwhile, is 409, else
-// as restoreFail.
+// newBoxFail maps an error of a new box's plan or restore to the refusal
+// a page meets: a regular user made meanwhile, or data that came
+// meanwhile, is 409, else as restoreFail.
 func newBoxFail(err error) error {
 	switch {
 	case errors.Is(err, store.ErrHasUsers):
-		return fail(http.StatusConflict, "%s", newBoxClosed)
+		return refuse(http.StatusConflict, codeNewBoxClosed)
 	case errors.Is(err, store.ErrRestoreHasData):
-		return fail(http.StatusConflict, "%v", err)
+		return refuseSaying(http.StatusConflict, err.Error(), codeNewBoxHasData)
 	}
 	return restoreFail(err)
 }
@@ -639,16 +642,16 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch {
 	case s.restartGate.asked.Load():
-		return fail(http.StatusConflict, "a restart is under way")
+		return refuse(http.StatusConflict, codeRestartUnderWay)
 	case s.updateRunning():
-		return fail(http.StatusConflict, "an update is running")
+		return refuse(http.StatusConflict, codeUpdateRunning)
 	}
 	v := s.newBoxRestart(r)
 	if why := restartNeeded(o, v); why != "" {
-		return fail(http.StatusConflict, "%s", why)
+		return refuseSaying(http.StatusConflict, why, codeServerRestoreNeedsRestart, v.refusalBody())
 	}
 	if !s.restartGate.asked.CompareAndSwap(false, true) {
-		return fail(http.StatusConflict, "a restart is under way")
+		return refuse(http.StatusConflict, codeRestartUnderWay)
 	}
 	var res serverbackup.Restored
 	err = s.sbJob(r.Context(), func() error {
@@ -665,16 +668,11 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 	})
 	if !res.Committed {
 		s.restartGate.asked.Store(false)
-		var code string
-		switch {
-		case errors.Is(err, store.ErrRestoreMissing):
-			code = "missing"
-		case errors.Is(err, store.ErrRestoreNoOwner):
-			code = "no_owner"
-		default:
+		body := restoreRefused(err, res.Report)
+		if body == nil {
 			return newBoxFail(err)
 		}
-		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": code, "report": res.Report})
+		writeJSON(w, http.StatusConflict, body)
 		return nil
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
