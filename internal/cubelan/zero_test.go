@@ -22,14 +22,19 @@ import (
 // address 000000 (firmware 1.1.3, docs/cube-protocol.md): no flags.
 var zeroEntry = []byte{0x0b, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
 
-// zeroConfig is a C line of the shape the same Cube sent for 000000: 207
-// bytes, its length byte 0xce, its address and type bytes zero, too short
-// for a Cube's configuration. Its other bytes are zero here; the Cube's
-// were not recorded.
-func zeroConfig() cube.Message {
-	b := make([]byte, 207)
-	b[0] = 0xce
-	return cube.Message{Type: 'C', Data: "000000," + base64.StdEncoding.EncodeToString(b)}
+// zeroConfig is the C line the same Cube sent for 000000, byte for byte
+// (internal/protocol/cube's zeroRecord): 207 bytes, all zero but its
+// length byte 0xce and the last three, no configuration.
+func zeroConfig(t *testing.T) cube.Message {
+	t.Helper()
+	lines, err := fakecube.LoadGreeting("../protocol/cube/testdata/cube-fw0113-zero-record.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Type != 'C' {
+		t.Fatalf("the record at 000000: want one C line, got %v", lines)
+	}
+	return lines[0]
 }
 
 // zeroGreeting is the fixture's greeting with the C line and the L entry
@@ -47,7 +52,7 @@ func zeroGreeting(t *testing.T) []cube.Message {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out = append(out, zeroConfig())
+			out = append(out, zeroConfig(t))
 			m = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(append(raw, zeroEntry...))}
 		}
 		out = append(out, m)
@@ -90,7 +95,7 @@ func TestZeroEntryIsKeptAndNoDevice(t *testing.T) {
 			lLine = m.Data
 		}
 	}
-	if want := zeroConfig().String(); cLine != want {
+	if want := zeroConfig(t).String(); cLine != want {
 		t.Fatalf("the C line at 000000 not repeated as received:\n got %q\nwant %q", cLine, want)
 	}
 	raw, _ := base64.StdEncoding.DecodeString(lLine)
@@ -143,6 +148,69 @@ func TestClientWarnsOfZeroEntry(t *testing.T) {
 	for _, rf := range c.Snapshot().Devices() {
 		if rf == cube.ZeroAddress {
 			t.Fatal("000000 among the client's devices")
+		}
+	}
+}
+
+// The two warnings of the lines at 000000 come once while greetings
+// repeat them, and at Debug after, so that a Cube re-read every 30
+// minutes does not warn of the same lines 96 times a day; a greeting
+// without them forgets them, and the next with them warns again.
+func TestClientWarnsOfZeroEntryOnce(t *testing.T) {
+	t.Parallel()
+	plain, err := fakecube.LoadGreeting(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := zeroGreeting(t)
+	srv := &fakecube.Server{Greeting: zero}
+	addr, err := srv.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { srv.Close() })
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Logger: logger})
+	go c.Run(ctx)
+	select {
+	case <-c.Ready():
+	case <-time.After(testkit.Wait):
+		t.Fatal("no first greeting")
+	}
+	// counts gives how many of the two warnings were logged from the
+	// cursor on, at Warn and at Debug: fold logs them before a
+	// greeting's end lets Ready or Reconnect return.
+	counts := func(from testkit.Cursor) (warn, debug int) {
+		for _, msg := range []string{
+			"cube: a line it sent cannot be read; kept as received for the proxy and backups",
+			"cube: its device list has an entry at radio address 000000; it is no device, not shown and sent nothing",
+		} {
+			warn += logs.Count(from, testkit.MsgAt(slog.LevelWarn, msg))
+			debug += logs.Count(from, testkit.MsgAt(slog.LevelDebug, msg))
+		}
+		return warn, debug
+	}
+	if w, d := counts(0); w != 2 || d != 0 {
+		t.Fatalf("first greeting: %d at Warn, %d at Debug; want 2 and 0", w, d)
+	}
+	for _, step := range []struct {
+		name        string
+		greeting    []cube.Message
+		warn, debug int
+	}{
+		{"the same greeting again", zero, 0, 2},
+		{"a greeting without them", plain, 0, 0},
+		{"a greeting with them again", zero, 2, 0},
+	} {
+		srv.SetGreeting(step.greeting)
+		from := logs.Mark()
+		if err := c.Reconnect(ctx); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if w, d := counts(from); w != step.warn || d != step.debug {
+			t.Fatalf("%s: %d at Warn, %d at Debug; want %d and %d", step.name, w, d, step.warn, step.debug)
 		}
 	}
 }

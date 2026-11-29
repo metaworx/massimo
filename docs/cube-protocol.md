@@ -1256,11 +1256,27 @@ kept here because they cost time to learn.
   its L line holds `0b 00 00 00 09 00 …`, 000000 without flags,
   and its greeting a C line `C:000000,…` of 207 bytes, length byte 0xce,
   address and type bytes zero: type 0 is the Cube's own,
-  whose configuration needs 238 bytes, so the line cannot be read.
+  but the line is no device's configuration,
+  and the decoder refuses it as such (`cube.ErrZeroAddress`),
+  not as a Cube's configuration, which needs 238 bytes.
   No C line of a device and no room name it, and no record says how it came.
+  Read again on 2026-11-29 (Cube firmware 1.1.3) through the proxy of a `serve`,
+  which repeats the kept line as received,
+  the C line is all zero but its length byte and its last three bytes,
+  `07 18 30` at 0xcc: where a wall thermostat's record has its offset (0.0 K),
+  its window-open temperature (12.0 °C) and its boost (5 minutes at 80 %),
+  the factory defaults of the three.
+  207 bytes is a wall thermostat's record exactly (0x16 + 182 + 3):
+  that Cube's six wall thermostats send theirs of that length,
+  length byte 0xce, one of them with the same three bytes at its end
+  (its backup of 2026-11-23),
+  so the line reads like a wall thermostat's slot cleared but for its tail.
+  The Cube's own C line, at its own address, is 238 bytes and reads.
   Massimo shows no device there and keeps both lines as received,
   so that its proxy and a backup give what the Cube gave;
-  `serve` warns of them at each greeting.
+  `serve` warns of them at the first greeting that has them,
+  and logs them at debug while later greetings repeat them,
+  a re-read's (`refresh_interval`) among them.
   Nothing is sent to 000000 as a device (`cube.CheckZero`):
   removing a device makes the Cube send a factory reset to its address,
   which to 000000 could reach more than intended.

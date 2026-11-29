@@ -9,7 +9,8 @@ import (
 )
 
 // ErrZeroAddress refuses a command that addresses radio address 000000
-// (ZeroAddress) as a device.
+// (ZeroAddress) as a device, and a C line for that address, which is no
+// device's configuration (DecodeConfig).
 var ErrZeroAddress = errors.New("radio address 000000 is no device")
 
 // CheckZero returns ErrZeroAddress for a command that addresses radio
