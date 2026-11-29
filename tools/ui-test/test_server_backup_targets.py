@@ -413,7 +413,7 @@ def test_backup_without_copy_deleted(page, case):
     key_set()
     where = data_dir(f"sb-gone-{case.width}-{case.lang}")
     # the last 50 kept (KEEP), so that neither the second backup nor the
-    # schedule's run made up meanwhile prunes anything of the first
+    # night's run of the schedule meanwhile prunes anything of the first
     target = api_call("POST", TARGETS, {"name": "Gone", "kind": "local", "config": {"path": where}, "retention": KEEP})["target"]
     gone = api_call("POST", BACKUPS, {"label": "gone"})["backup"]
     kept = api_call("POST", BACKUPS, {"label": "kept"})["backup"]

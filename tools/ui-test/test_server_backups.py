@@ -39,10 +39,10 @@ BODY = "#sys-server-backups-body"
 KEYS = "api/v1/server-backup-keys"
 TARGETS = "api/v1/server-backup-targets"
 BACKUPS = "api/v1/server-backups"
-# The retention of every target a test makes: the last 50. The server
-# makes up the schedule's run it missed five minutes after its start
-# (serverBackupLoop), which may come during a test and add a backup, and
-# a target's default retention, the newest of each day alone, would then
+# The retention of every target a test makes: the last 50. The night's
+# run of the schedule may come during a test and add a backup (run.sh
+# has the server make up none it missed, -backup-catch-up=false), and a
+# target's default retention, the newest of each day alone, would then
 # prune the test's own.
 KEEP = {"last": 50}
 
@@ -404,9 +404,7 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
     there.locator(".sb-copy-delete").click()
     asked = there.locator(".confirm-text").inner_text()
     assert asked == text(page, "serverbackup.deleteLastAsk", target="Here"), asked
-    # No by the keyboard: the schedule's run made up after the server's start
-    # may add a backup above meanwhile, which moves where a click lands
-    there.locator(".confirm-no").press("Enter")
+    there.locator(".confirm-no").click()
     assert wait_until(page, f"document.activeElement === document.querySelector(\".sb-copy[data-target='{here['uuid']}'] .sb-copy-sum\")", 5), \
         "No: the focus back on the copy's button"
     fold.locator(":scope > summary").click()
@@ -425,7 +423,11 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
         fold.locator(":scope > summary").click()
         row = fold.locator(f".sb-copy[data-target='{broken['uuid']}']")
         assert row.get_attribute("data-state") == "failed", "the failure"
-        row.locator(".sb-copy-sum").click()
+        button = row.locator(".sb-copy-sum")
+        assert "tone-bad" in (button.get_attribute("class") or "").split(), "failed: red"
+        assert button.locator(".mark-sign.tone-bad").count() == 1, "failed: the cross"
+        assert button.locator(".sb-copy-word").inner_text() == text(page, "serverbackup.copy.failed"), "failed: its word"
+        button.click()
         assert row.locator(".sb-copy-error").is_visible() and row.locator(".sb-copy-error").inner_text(), "with its error in its menu"
         page.keyboard.press("Escape")
         assert fold.locator(f".sb-copy[data-target='{here['uuid']}']").get_attribute("data-state") == "there"

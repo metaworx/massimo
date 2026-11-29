@@ -49,6 +49,10 @@ so another session running the suite at the same time needs ports further apart
 than twice its workers, and a fake Cube's port 100 away from another's control.
 The programs run in empty temporary directories without the caller's environment,
 so a `.env` or `MASSIMO_*` variables can't point them at real hardware.
+The servers make no server backup for the night's run they missed
+(`serve -backup-catch-up=false`): a fresh store has missed every one,
+and a backup made five minutes after the start would join the server backups'
+list in the middle of a test, moving what its clicks aim at.
 All are stopped at the end.
 
 `UI_TEST_WORKERS=1` runs the suite in one process against one set,

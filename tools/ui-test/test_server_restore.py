@@ -29,10 +29,10 @@ RESTORE = "**/api/v1/server-backups/*/restore"
 def made_backup(case):
     """A classic key made and confirmed, a local target, and a backup of
     the server onto it: the backup's uuid and the key file's text. The
-    target keeps the last 50, so that the schedule's run that the server
-    makes up five minutes after its start (serverBackupLoop), which may
-    come meanwhile, prunes nothing of the test's: the target's default
-    keeps the newest of each day alone."""
+    target keeps the last 50, so that the night's run of the schedule,
+    which may come meanwhile (run.sh has the server make up none it
+    missed), prunes nothing of the test's: the target's default keeps the
+    newest of each day alone."""
     clean()
     made = api_call("POST", KEYS, {"label": "restore", "make": "classic"})
     api_call("POST", f"{KEYS}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})
