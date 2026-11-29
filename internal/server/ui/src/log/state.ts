@@ -7,8 +7,9 @@
  * What the log keeps (AP UiParts, Block 11; log.js logState), as live
  * state: the plain code and the UI tests read and write it as
  * MassimoParts.log.state, the parts follow it. The lines are the API's
- * events as plain objects, oldest first; which of them are drawn, newest
- * first, is view (store.ts).
+ * events as plain objects, oldest first, under Open alerts the open
+ * alerts' lines (alerts.ts); which of them are drawn, newest first, is
+ * view (store.ts).
  */
 
 import type { Device } from "../api";
@@ -57,8 +58,15 @@ export const logState = live({
   stick: true,
   /** Counts the live lines, so that loadLog finds the ones that came while it waited. */
   liveSeq: 0,
-  /** The lowest level shown, one of LOG_LEVELS. */
+  /** The lowest level shown, one of LOG_LEVELS but error; or LOG_OPEN, the open alerts (Open alerts). */
   level: "info",
+  /**
+   * Under Open alerts and this Cube, the open alerts the Cubes choice
+   * leaves out, the other Cubes' and the server's, which the other
+   * choices show: what All Cubes would add (AP OpenAlerts, D4-A, D11-A);
+   * 0 otherwise.
+   */
+  openMore: 0,
   /** The source chosen, one of LOG_SOURCES, "" for all. */
   source: "",
   /** The user chosen by login name, "" for everyone. */

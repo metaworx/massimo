@@ -1,4 +1,4 @@
-# Testing the web UI (v1.47.0)
+# Testing the web UI (v1.48.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -279,6 +279,24 @@ the server's and the test's, in order,
   and only for `state` events.
   A probe that the log never shows is sent until the page hands one on to the log,
   in place of a fixed wait of 1.6 s.
+- **The log's open alerts answered** (`AlertsStub(page, alerts)` of `helpers.py`,
+  AP OpenAlerts, Block 3):
+  `GET /api/v1/log/alerts` and `POST …/{id}/settle` answered from the test's alerts
+  as the server answers them, in place of the server's own:
+  each alert a dict of the answer's fields,
+  with `seen`, `settle` and `line` (its event as `GET /api/v1/log` lists it)
+  as the test gives them;
+  without `seen=true` the seen ones are left out and none says `seen`,
+  without `lines=true` none has its line;
+  a settle takes an alert with `settle` out of the list,
+  and refuses one without (409) and an id not listed (404),
+  each with its code, its params and the server's English error.
+  The test changes the list as it goes, and the page shows it at its next read
+  (`MassimoParts.log.loadAlerts()`, the poll);
+  `asked` keeps the reads' addresses, `settled` the ids settled,
+  and `off()` ends it.
+  A server set has no alert of a kind a person settles to give,
+  and its own alerts change with the run (`test_log_alerts.py`).
 - **One safe route** (`safe_route(page, pattern, handler)`):
   on Playwright's error in a handler the request is aborted:
   where the page closed with it on its way or it was answered already,
@@ -573,7 +591,7 @@ the server's and the test's, in order,
   so that a test starts from the defaults as a fresh browser does,
   and then every warning of the log the server holds is marked seen
   (`PUT /api/v1/me/preferences/log.seen`, `all` the newest alert's id).
-  A warning stays until a later event settles it or a person marks it (`docs/api-v1.md`,
+  A warning stays until a later event or a person settles it (`docs/api-v1.md`,
   `GET /api/v1/log/alerts`): a `login_failed` until a sign-in of the same name,
   which the ten tests that refuse a sign-in on purpose never make (`test_login.py`,
   `test_oidc.py`, `test_opaque.py`; 1100-en, 2026-11-27).
@@ -582,9 +600,14 @@ the server's and the test's, in order,
   and the tests of ☰'s marks and of the header's folding failed on it
   in whichever file came after one of those:
   21 of the 33 failures of the soak's first run (2026-11-26).
+  A seen alert stays open, and keeps ☰'s count and mark until it is settled
+  (AP OpenAlerts, D2-B):
+  so the page fixture also answers its page's reads of the alerts of its server
+  without those up to that id (`alerts_after(page, floor, server)` of `helpers.py`),
+  the server's answer with the rest and their worst level.
   A warning a test makes once its page has loaded is newer, and shows;
-  a test that reads the log's alerts answers them itself (`alerts_route`),
-  with ids above the server's.
+  a test that reads the log's alerts answers them itself (`alerts_route`,
+  `AlertsStub`), with ids above the server's, and its route answers first.
 - **An id of the test's own** (`own_id(what)` of `helpers.py`, AP SteadyTests,
   Block 11): 32 hex digits, new at each call,
   `what` hex-encoded first (at most 8 bytes, for a reader of the server's log),

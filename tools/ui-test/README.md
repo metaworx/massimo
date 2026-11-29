@@ -297,6 +297,10 @@ or the log and System settings from ☰ on a narrow screen,
 My profile and My settings from the 👤 menu.
 It also holds what the fixtures `reads` and `stream` are made of,
 and `isolate_log` (the log holds the test's own lines alone),
+`AlertsStub` (the log's open alerts and their settle answered from the test's list,
+as the server answers them),
+`alerts_after` (the page fixture's reads of the alerts,
+without those an earlier test left),
 `wait_log_live` (the log takes the stream's state events: in place of a
 fixed wait of 1.6 s), `safe_route` (the one route handler that lets go
 a request the page no longer waits for, and reports to the guard any
@@ -792,7 +796,9 @@ hence `failed_checks_forgotten`.
   a scheme deleted in one browser stays deleted when another that had it loads.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
-  and marks every warning of the log seen (`docs/ui-testing.md`, section 1).
+  marks every warning of the log seen,
+  and leaves those out of its page's reads of the alerts (`docs/ui-testing.md`,
+  section 1).
 - `test_log.py`:
   the log opens, and a state event with changes shows what changed;
   `state` chosen as the kind shows only state events,

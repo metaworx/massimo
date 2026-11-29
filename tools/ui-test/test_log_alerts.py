@@ -1,15 +1,21 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
-"""The log's button by the log's unseen problems (AP LogAlerts): plain
-without one, amber with a triangle for a warning, red with a cross for
-an error, also ☰'s log entry; a problem's line is highlighted with its
-mark and Mark seen, Mark all as seen marks every one, and opening the
-log marks nothing. GET /api/v1/log/alerts is stubbed, with lines of the
-real log where the log shows them."""
+"""The log's button by the log's open alerts (AP LogAlerts, AP
+OpenAlerts): plain without one, amber with a triangle for a warning, red
+with a cross for an error, also ☰'s log entry, until every one is
+settled; ☰ and the entry count them, "2/5" unseen of open. An unseen
+alert's line is highlighted with its mark and Mark seen, Mark shown as
+seen marks the lines shown, and opening the log marks nothing. Open
+alerts lists them, the seen ones plain, through the other choices; Show
+all alerts shows them all, under this Cube the Cubes choice points to
+the others, and Settle settles one that nothing else settles. GET
+/api/v1/log/alerts is stubbed, with lines of the real log where the log
+shows them, and its settle with AlertsStub."""
 import json
+from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import show_view, wait_until
+from helpers import AlertsStub, cleanup, named_buttons, scroll_width, show_view, undo, wait_until
 
 
 def alerts_route(page, alerts):
@@ -39,7 +45,7 @@ def sign(page, selector):
 
 
 def test_log_sign_by_level(page):
-    """No problem: the plain log in ☰'s entry, no mark on ☰. A warning:
+    """No alert: the plain log in ☰'s entry, no mark on ☰. A warning:
     amber with the triangle, the count in the entry's name and ☰'s, ☰ with
     the amber mark. An error: red with the cross."""
     alerts = []
@@ -55,8 +61,9 @@ def test_log_sign_by_level(page):
         assert wait_until(page, SIGN_TONE % "warn", 3), "the entry turns amber"
         s = sign(page, "#menu-log")
         assert "tone-warn" in s["cls"] and s["uses"] == ["#icon-log-small", "#mark-corner-warn"], f"a warning: amber, the triangle ({s})"
-        count = page.evaluate("t('nav.logAlerts', {count: 1})")
+        count = page.evaluate("tn('nav.logUnseen', 1, {unseen: 1})")
         assert page.locator("#menu-log").get_attribute("aria-label") == count, "the count named"
+        assert page.locator("#nav-menu > summary .menu-count").text_content() == "1/1", "☰ counts it, unseen of open"
         assert count in (page.locator("#nav-menu > summary").get_attribute("aria-label") or ""), "in ☰'s name too"
         assert "tone-warn" in (page.locator("#nav-menu > summary .mark-sign").get_attribute("class") or ""), "☰ with the amber mark"
         mark = page.locator("#nav-menu > summary .mark-sign")
@@ -74,11 +81,13 @@ def test_log_sign_by_level(page):
 
 
 def test_log_marks(page):
-    """Two lines of the log are problems, a warning and an error: both are
-    highlighted, the error red. Opening the log and asking again marks
-    nothing. Mark seen on the error leaves the warning, the entry amber,
-    and the mark is kept; Mark all as seen leaves none, the entry plain,
-    and the next question asks after the newest."""
+    """Two lines of the log are open alerts, a warning and an error: both
+    are highlighted, the error red. Opening the log and asking again marks
+    nothing. Mark seen on the error leaves the warning highlighted, and
+    the mark is kept; Mark shown as seen marks the warning's line too, one
+    by one, and then reads Show all alerts. The entry stays red while the
+    error is open, seen or not (D2-B); every question asks for the seen
+    ones too, after no id."""
     puts = []
     page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" and "log.seen" in r.url else None)
     show_view(page, "log")
@@ -93,7 +102,8 @@ def test_log_marks(page):
         assert page.locator("#log-lines .log-line.log-alert").count() == 2, "both lines highlighted"
         error_row = page.locator("#log-lines .log-line[data-id='%d']" % older)
         assert "log-alert-bad" in error_row.get_attribute("class") and error_row.locator(".mark-sign").count() == 1, "the error red, its mark"
-        assert page.locator("#log-seen-all").is_visible(), "Mark all as seen"
+        assert page.locator("#log-seen-all").is_visible() and page.locator("#log-seen-all").inner_text().strip() == page.evaluate("t('log.markShownSeen')"), \
+            "Mark shown as seen"
 
         show_view(page, "tiles")
         show_view(page, "log")
@@ -109,18 +119,252 @@ def test_log_marks(page):
             error_row.locator(".log-mark").click()
             assert json.loads(page.evaluate("localStorage.getItem('massimo.log.seen')"))["lines"] == [older], "the browser keeps the mark"
         assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.log-alert').length === 1", 5), "the error's line marked"
-        assert wait_until(page, SIGN_TONE % "warn", 3), "the entry amber"
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '1/2'", 3), "one unseen of two open"
+        assert page.evaluate(SIGN_TONE % "bad"), "the entry red while the error is open, seen or not"
         page.evaluate("MassimoParts.log.loadAlerts()")
         assert page.locator("#log-lines .log-line.log-alert").count() == 1, "marked, it stays marked"
 
         page.locator("#log-seen-all").click()
-        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.log-alert').length === 0", 5), "every line marked"
-        assert wait_until(page, "!document.querySelector('#menu-log svg').getAttribute('class').includes('tone-')", 3), "the entry plain again"
-        s = sign(page, "#menu-log")
-        assert "tone-" not in s["cls"] and page.locator("#log-seen-all").is_hidden(), "the entry plain, Mark all gone"
-        assert page.evaluate("MassimoParts.log.alerts.seen") == {"all": newer, "lines": []}, "all up to the newest, the line it covers gone"
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.log-alert').length === 0", 5), "every line shown marked"
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '2'", 3), "both open, both seen"
+        assert page.evaluate(SIGN_TONE % "bad"), "the entry red until they are settled"
+        assert page.locator("#log-seen-all").inner_text().strip() == page.evaluate("t('log.showAllAlerts')"), "then Show all alerts"
+        assert page.evaluate("MassimoParts.log.alerts.seen") == {"all": 0, "lines": [older, newer]}, "each line marked, not all"
         page.evaluate("MassimoParts.log.loadAlerts()")
-        assert asked[-1].endswith("after=%d" % newer), f"asked after the newest ({asked[-1]})"
+        assert page.locator("#log-lines .log-line.log-alert").count() == 0, "marked, they stay marked"
+        assert "seen=true" in asked[-1] and "after=" not in asked[-1], f"asked for the seen ones too, after no id ({asked[-1]})"
     finally:
         page.unroute("**/api/v1/log/alerts*")
+    show_view(page, "tiles")
+
+
+# --- Open alerts (AP OpenAlerts, Block 3) ---------------------------------
+
+# The test's alerts: ids above the server's, a minute apart, the newest
+# last; each with its line as GET /api/v1/log lists it (AlertsStub).
+OPEN_FIRST = 980000
+SECOND_CUBE = "KEQ0000200"
+REMOTE = "192.0.2.10:52000"  # a LAN client of the proxy, a documentation address
+
+
+def open_alert(n, kind, cube, level="warn", seen=False, settle=False):
+    """The test's alert n of kind, of the Cube cube ("" for the server's
+    own), with its line; seen and settle as the server would say them."""
+    at = (datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=30 - n)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    source = {"proxy_discarded": "proxy", "disconnected": "cube", "open_setup": "system", "restart": "system"}[kind]
+    summary = {"proxy_discarded": {"remote": REMOTE, "duty_pct": 3}, "disconnected": {}, "open_setup": {"user": "anna", "role": "owner"},
+               "restart": {}}[kind]
+    line = {"id": OPEN_FIRST + n, "kind": kind, "source": source, "level": level, "time": at, "summary": summary}
+    a = {"id": OPEN_FIRST + n, "kind": kind, "level": level, "time": at, "seen": seen, "line": line}
+    if cube:
+        line["cube_serial"] = a["cube_serial"] = cube
+    if settle:
+        a["settle"] = True
+    return a
+
+
+def row_of(a):
+    """The selector of an alert's line in the log."""
+    return "#log-lines .log-line[data-id='%d']" % a["id"]
+
+
+def choose_open(page):
+    """The log shown with the level Open alerts chosen, as a user chooses it."""
+    show_view(page, "log")
+    page.locator("#log-level").select_option("open")
+    assert wait_until(page, "MassimoParts.log.state.level === 'open' && !MassimoParts.log.state.loading", 5), "Open alerts chosen"
+
+
+def drawn_ids(page):
+    """The ids of the lines the log draws, newest first."""
+    return page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((e) => Number(e.dataset.id || 0))")
+
+
+def menu_counts(page):
+    """☰'s count, its Log entry's count and the entry's name for a screen
+    reader; "" for a count not there."""
+    return page.evaluate("""() => {
+      const text = (sel) => { const e = document.querySelector(sel); return e ? e.textContent.trim() : ''; };
+      return { menu: text('#nav-menu > summary .menu-count'), entry: text('#menu-log .menu-count'),
+               aria: document.getElementById('menu-log').getAttribute('aria-label') || '' };
+    }""")
+
+
+def test_open_alerts_list_the_seen_plain(page):
+    """Open alerts draws the open alerts' lines alone, newest first: an
+    unseen one highlighted with Mark seen, a seen one plain, the server's
+    own beside this Cube's while there is one Cube; the range choice and
+    Older are hidden, and the address says it. Clear goes back to info
+    and the log's own lines."""
+    cube = page.evaluate("state.serial")
+    unseen = open_alert(3, "proxy_discarded", cube, settle=True)
+    seen = open_alert(2, "disconnected", cube, seen=True)
+    server = open_alert(1, "open_setup", "", settle=True)
+    stub = AlertsStub(page, [unseen, seen, server])
+    try:
+        choose_open(page)
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 3", 5), f"the three alerts' lines: {drawn_ids(page)}"
+        assert drawn_ids(page) == [unseen["id"], seen["id"], server["id"]], f"newest first, nothing else: {drawn_ids(page)}"
+        assert any("lines=true" in u and "seen=true" in u for u in stub.asked), f"asked for every open alert with its line: {stub.asked}"
+        hi = page.locator(row_of(unseen))
+        assert "log-alert" in hi.get_attribute("class") and hi.locator(".log-mark").count() == 1, "the unseen one highlighted, with Mark seen"
+        plain = page.locator(row_of(seen))
+        assert "log-alert" not in plain.get_attribute("class") and plain.locator(".log-mark").count() == 0, "the seen one plain"
+        assert page.locator("#log-range").is_hidden() and page.locator(".log-older").is_hidden(), "no range choice, no Older"
+        assert "level=open" in page.evaluate("location.hash"), "Open alerts in the address"
+        named_buttons(page, "the log's open alerts")
+        page.locator("#log-clear").click()
+        assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "Clear: info again"
+        assert page.locator("#log-range").is_visible(), "the range choice back"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    show_view(page, "tiles")
+
+
+def test_menu_counts_unseen_and_open(page):
+    """☰ and its Log entry read "1/2" for one unseen of two open alerts,
+    said "1 unseen of 2 open alerts"; "2" once Mark seen took the unseen
+    one, said "2 open alerts"; and nothing once both are settled, ☰ then
+    without its mark."""
+    cube = page.evaluate("state.serial")
+    a = open_alert(2, "proxy_discarded", cube, settle=True)
+    b = open_alert(1, "open_setup", "", seen=True, settle=True)
+    stub = AlertsStub(page, [a, b])
+    try:
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        unseen_words = page.evaluate("tn('nav.logUnseen', 2, {unseen: 1})")
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '1/2'", 3), f"☰ reads 1/2: {menu_counts(page)}"
+        assert menu_counts(page) == {"menu": "1/2", "entry": "1/2", "aria": unseen_words}, f"the entry the same: {menu_counts(page)}"
+        assert unseen_words in (page.locator("#nav-menu > summary").get_attribute("aria-label") or ""), "said in ☰'s name"
+        choose_open(page)
+        page.locator(row_of(a) + " .log-mark").click()
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '2'", 3), f"☰ reads 2: {menu_counts(page)}"
+        assert menu_counts(page) == {"menu": "2", "entry": "2", "aria": page.evaluate("tn('nav.logOpen', 2)")}, f"the entry the same: {menu_counts(page)}"
+        assert page.locator(row_of(a)).count() == 1, "a seen alert stays among the open ones"
+        for x in (a, b):
+            page.locator(row_of(x) + " .log-settle").click()
+            assert wait_until(page, "!document.querySelector(%s)" % json.dumps(row_of(x)), 5), f"{x['kind']} settled"
+        assert stub.settled == [a["id"], b["id"]], f"both settled: {stub.settled}"
+        assert wait_until(page, "!document.querySelector('#nav-menu > summary .menu-count')", 3), f"no count on ☰: {menu_counts(page)}"
+        assert menu_counts(page) == {"menu": "", "entry": "", "aria": ""}, f"nor on the entry: {menu_counts(page)}"
+        assert page.locator("#nav-menu > summary .mark-sign").count() == 0, "no mark on ☰"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    page.locator("#log-clear").click()
+    show_view(page, "tiles")
+
+
+def test_mark_shown_then_show_all_alerts(page):
+    """Under Open alerts with a kind chosen, Mark shown as seen marks the
+    alerts shown alone: another kind's stays unseen. With no unseen one
+    shown, the button reads Show all alerts, which sets Open alerts and
+    All Cubes and clears the kind; then the other kind's alert is shown,
+    and the button reads Mark shown as seen again."""
+    cube = page.evaluate("state.serial")
+    a = open_alert(2, "proxy_discarded", cube, settle=True)
+    b = open_alert(1, "open_setup", "", settle=True)
+    stub = AlertsStub(page, [a, b])
+    button = page.locator("#log-seen-all")
+    try:
+        choose_open(page)
+        page.locator("#log-kind").select_option("proxy_discarded")
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 1", 5), f"the kind's alert alone: {drawn_ids(page)}"
+        assert button.inner_text().strip() == page.evaluate("t('log.markShownSeen')"), f"Mark shown as seen: {button.inner_text()!r}"
+        button.click()
+        assert wait_until(page, "!document.querySelector('#log-lines .log-line.log-alert')", 5), "the shown alert marked"
+        seen = page.evaluate("Object.fromEntries(MassimoParts.log.alerts.list.map((x) => [x.id, x.seen]))")
+        assert seen == {str(a["id"]): True, str(b["id"]): False}, f"the other kind's alert unseen: {seen}"
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '1/2'", 3), f"☰: {menu_counts(page)}"
+        assert button.inner_text().strip() == page.evaluate("t('log.showAllAlerts')"), f"then Show all alerts: {button.inner_text()!r}"
+        button.click()
+        assert wait_until(page, "MassimoParts.log.state.level === 'open' && MassimoParts.log.state.cubes === 'all' && MassimoParts.log.state.kind === ''", 5), \
+            "Open alerts, All Cubes, every kind"
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 2", 5), f"both alerts: {drawn_ids(page)}"
+        assert page.locator("#log-kind").input_value() == "", "the kind choice cleared"
+        assert button.inner_text().strip() == page.evaluate("t('log.markShownSeen')"), "the other kind's alert shown, unseen: Mark shown as seen"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    page.locator("#log-clear").click()
+    show_view(page, "tiles")
+
+
+def test_this_cube_points_to_the_others(page, case):
+    """Two Cubes, Open alerts under this Cube, the alerts another Cube's
+    and the server's: this Cube's lines alone are drawn, none; the Cubes
+    choice turns amber, its All Cubes option says "all Cubes (2 more)",
+    and the lines give way to "Check all Cubes for more alerts" with a
+    button, which sets All Cubes: both alerts drawn, the choice plain
+    again. The second Cube never connects."""
+    other = open_alert(2, "disconnected", SECOND_CUBE)
+    server = open_alert(1, "open_setup", "", settle=True)
+    stub = AlertsStub(page, [other, server])
+    api_call("POST", "api/v1/cubes", {"serial": SECOND_CUBE, "address": "127.0.0.1:9", "name": "Second"})
+    try:
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "state.cubes.length === 2", 5), "two Cubes"
+        choose_open(page)
+        choice = page.locator("#log-cubes")
+        assert choice.is_visible() and choice.input_value() == "", "this Cube chosen"
+        assert wait_until(page, "!!document.querySelector('#log-lines .log-check-all')", 5), "the empty view"
+        assert page.locator("#log-lines .log-line").count() == 0, "none of this Cube's"
+        view = page.locator("#log-lines .log-check-all")
+        assert page.evaluate("t('log.checkAllCubes')") in view.inner_text(), f"its text: {view.inner_text()!r}"
+        assert "log-cubes-more" in (choice.get_attribute("class") or ""), "the Cubes choice amber"
+        amber = page.evaluate("""() => { const p = document.createElement('div'); p.style.color = 'var(--warn-mark)';
+          document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; }""")
+        assert choice.evaluate("(e) => getComputedStyle(e).borderTopColor") == amber, "in the warnings' colour"
+        assert choice.locator("option[value='all']").inner_text() == page.evaluate("t('log.allCubesMore', {n: 2})"), "all Cubes (2 more)"
+        view.locator("button").click()
+        assert wait_until(page, "MassimoParts.log.state.cubes === 'all' && document.querySelectorAll('#log-lines .log-line').length === 2", 5), \
+            f"All Cubes: both alerts ({drawn_ids(page)})"
+        assert "log-cubes-more" not in (choice.get_attribute("class") or ""), "the choice plain again"
+        assert choice.locator("option[value='all']").inner_text() == page.evaluate("t('log.allCubes')"), "all Cubes"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        cleanup(stub.off, lambda: undo(f"the Cube {SECOND_CUBE}", lambda: api_call("DELETE", f"api/v1/cubes/{SECOND_CUBE}")),
+                lambda: page.evaluate("loadCubes()"), lambda: page.evaluate("MassimoParts.log.loadAlerts()"))
+    page.locator("#log-clear").click()
+    assert wait_until(page, "state.cubes.length === 1", 5), "one Cube again"
+    show_view(page, "tiles")
+
+
+def test_settle_takes_an_alert_out(page):
+    """Settle on an alert's line, by the keyboard: the alert is settled
+    and leaves Open alerts, the focus on the next line's Settle, after
+    the last to the search; a disconnect's line has no Settle. A settled
+    line names the alert's line and kind, and who settled it."""
+    cube = page.evaluate("state.serial")
+    a = open_alert(3, "proxy_discarded", cube, settle=True)
+    c = open_alert(2, "open_setup", "", seen=True, settle=True)
+    d = open_alert(1, "disconnected", cube)
+    stub = AlertsStub(page, [a, c, d])
+    try:
+        choose_open(page)
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length === 3", 5), f"the three alerts: {drawn_ids(page)}"
+        assert page.locator(row_of(d) + " .log-settle").count() == 0 and page.locator(row_of(d) + " .log-mark").count() == 1, \
+            "a disconnect: Mark seen, no Settle"
+        assert page.locator(row_of(c) + " .log-settle").count() == 1, "a seen alert can be settled too"
+        page.locator(row_of(a) + " .log-settle").focus()
+        page.keyboard.press("Enter")
+        assert wait_until(page, "!document.querySelector(%s)" % json.dumps(row_of(a)), 5), "settled, it leaves Open alerts"
+        assert stub.settled == [a["id"]], f"the settle sent: {stub.settled}"
+        assert wait_until(page, "document.activeElement === document.querySelector(%s)" % json.dumps(row_of(c) + " .log-settle"), 5), \
+            "the focus on the next line's Settle"
+        page.keyboard.press("Enter")
+        assert wait_until(page, "!document.querySelector(%s)" % json.dumps(row_of(c)), 5), "the second settled"
+        assert wait_until(page, "document.activeElement === document.getElementById('log-filter')", 5), "the last one's: the search"
+        assert drawn_ids(page) == [d["id"]], f"the disconnect stays: {drawn_ids(page)}"
+    finally:
+        stub.off()
+        page.evaluate("MassimoParts.log.loadAlerts()")
+    page.locator("#log-clear").click()
+    assert wait_until(page, "MassimoParts.log.state.level === 'info' && !MassimoParts.log.state.loading", 5), "info again"
+    page.evaluate("""(id) => MassimoParts.log.event({ kind: 'settled', source: 'system', level: 'info', time: new Date().toISOString(),
+      summary: { line: id, kind: 'proxy_discarded' }, by: { name: 'anna', display_name: 'Anna' } })""", a["id"])
+    want = page.evaluate("""(id) => t('log.by', { text: t('log.sum.settled', { line: id, kind: t('log.kind.proxy_discarded') }), name: 'Anna' })""", a["id"])
+    first = page.locator("#log-lines .log-line.kind-settled").first
+    assert first.locator(".log-text").inner_text() == want, f"the settled line's text: {first.locator('.log-text').inner_text()!r}"
     show_view(page, "tiles")

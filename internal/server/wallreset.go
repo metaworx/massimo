@@ -20,7 +20,9 @@ import (
 // LegacyLogs v1.0, Block 12, D147-A): a battery change returns a room to
 // its programme without anyone asking. Its line names the thermostat's
 // room, so that the room check's next agreement there settles its alert
-// (wallAgreed).
+// (wallAgreed); a person's settle does too, whichever comes first, since
+// a room put right before the check, or a line without a room, has no
+// agreement that settles it (AP OpenAlerts v1.2, D16-A).
 
 // wallSilence is how long a wall thermostat has to be without a state
 // for its return to count, in nanoseconds; the Cube clears its valid bit
@@ -79,7 +81,7 @@ func (rt *runtime) wallReset(dv view.Device, at time.Time) *event {
 // wallAgreed settles a wall_reset: a later disagree of the thermostat's
 // room whose members agree, which the room check writes once it has
 // found them differing (drift.go). A line without a room, written before
-// it was named, settles by a mark alone.
+// it was named, has none: a person's settle settles it (D16-A).
 func wallAgreed(alert, later *event) bool {
 	room := summaryText(alert, "room")
 	return room != "" && summaryText(later, "outcome") == "agree" && summaryText(later, "room") == room

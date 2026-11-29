@@ -10,7 +10,11 @@
  * at a time with Older at the bottom back through the server's log, the
  * live events of the stream coming in at the top (under All Cubes those a
  * poll brings), with a text filter and the choices of Cubes, kind,
- * device, level, who and how far back (the range).
+ * device, level, who and how far back (the range). Under Open alerts
+ * (the level LOG_OPEN, AP OpenAlerts, Block 3) the lines are the open
+ * alerts' (alerts.ts), every Cube's and the server's, through the other
+ * choices, under this Cube this Cube's alone (D11-A); no range, no
+ * Older, no live line: they follow the alerts' answers.
  *
  * The lines are logState.lines; view is the lines drawn, newest first,
  * followed in place: a new line is put on top and the oldest taken out,
@@ -23,17 +27,17 @@
  * (shared/session.ts).
  */
 
-import { signal } from "@preact/signals";
+import { computed, signal } from "@preact/signals";
 import { can, me } from "../shared/me";
 import { setAddress } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
-import { LOG_COUNT, LOG_COUNT_RANGE, LOG_LEVELS, LOG_MAX_LINES, LOG_PAGE, LOG_POLL_MS, LOG_POLL_PAGES } from "./kinds";
+import { LOG_COUNT, LOG_COUNT_RANGE, LOG_LEVELS, LOG_MAX_LINES, LOG_OPEN, LOG_PAGE, LOG_POLL_MS, LOG_POLL_PAGES } from "./kinds";
 import { errorLine, type LogEvent, type LogLine, logLine } from "./lines";
 import { type CubeRooms, type LogUser, logState } from "./state";
 import { logDeviceName, logDeviceSerial, logKind, logLineCube, logRangeStart, logRoomsOf, logText } from "./text";
 import { logHash } from "./address";
-import { keepLevelsOf, logAlerts, markLogSeen } from "./alerts";
-import { cubesKey, settleChoices } from "./choices";
+import { keepLevelsOf, logAlerts, markLogSeen, onAlertLines, readLogAlerts, settleLogAlert } from "./alerts";
+import { cubesHidden, cubesKey, settleChoices } from "./choices";
 
 /** view is the lines drawn, newest first: those of logState.lines that match the filter and the choices. */
 export const view = signal<LogLine[]>([]);
@@ -93,9 +97,22 @@ export function scrolled(top: number): void {
   logState.stick = top <= 8;
 }
 
-/** logAtLevel reports whether a line is at the level chosen or above; a line of before the levels counts as info. */
+/** logAtLevel reports whether a line is at the level chosen or above, any under Open alerts; a line of before the levels counts as info. */
 function logAtLevel(line: LogLine): boolean {
+  if (logState.level === LOG_OPEN) return true;
   return LOG_LEVELS.indexOf(line.level || "info") >= LOG_LEVELS.indexOf(logState.level);
+}
+
+/**
+ * logOfCube reports whether a line is of the Cubes chosen, under Open
+ * alerts, whose lines are every Cube's and the server's: under this Cube
+ * this Cube's alone (D11-A), but where the Cubes choice is left out, with
+ * one Cube, every one, the server's with the Cube's. Elsewhere the server
+ * answers for the Cubes chosen.
+ */
+function logOfCube(line: LogLine): boolean {
+  if (logState.level !== LOG_OPEN || logState.cubes === "all" || cubesHidden()) return true;
+  return !!line.cubeSerial && line.cubeSerial.toUpperCase() === (state.serial || "").toUpperCase();
 }
 
 /** logOfChoices reports whether a line is of the source and the user chosen. */
@@ -121,9 +138,10 @@ function logInQuery(line: LogLine): boolean {
   return (!logState.kind || line.kind === logState.kind) && logOfDevice(line, logState.device) && logAtLevel(line) && logOfChoices(line);
 }
 
-/** logLineMatches reports whether a line is drawn: of the choices, and with the text filter in its words. */
-export function logLineMatches(line: LogLine): boolean {
+/** logLineMatches reports whether a line is drawn: of the choices, and with the text filter in its words; with anyCube, of every choice but the Cubes. */
+export function logLineMatches(line: LogLine, anyCube = false): boolean {
   if (line.kind === "error") return true; // the page's own line: the log could not load
+  if (!anyCube && !logOfCube(line)) return false;
   if (logState.kind && line.kind !== logState.kind) return false;
   if (!logOfDevice(line, logState.device) || !logAtLevel(line) || !logOfChoices(line)) return false;
   const f = logState.filter.trim().toLowerCase();
@@ -183,14 +201,23 @@ function keyLines(lines: LogLine[], before: LogLine[], kept: LogLine[]): void {
   }
 }
 
-/** draw works view out again from the lines, newest first, and keeps the newest in view where the view sticks to it (renderLog). */
+/**
+ * draw works view out again from the lines, newest first, and keeps the
+ * newest in view where the view sticks to it (renderLog); under Open
+ * alerts it counts the lines the Cubes choice alone leaves out
+ * (logState.openMore).
+ */
 function draw(): void {
   const out: LogLine[] = [];
+  const open = logState.level === LOG_OPEN;
+  let more = 0;
   for (let i = logState.lines.length - 1; i >= 0; i--) {
     const line = logState.lines[i];
     if (logLineMatches(line)) out.push(line);
+    else if (open && logLineMatches(line, true)) more++;
   }
   view.value = out;
+  logState.openMore = more;
   keepLevelsOf(logState.lines);
   const stick = logState.stick;
   afterDraw((b) => {
@@ -238,10 +265,11 @@ function logQuery(before?: string | null, after?: number): string {
 
 /**
  * appendLogEvent adds a live event of the stream; under All Cubes the
- * polls bring every Cube's (D9-A).
+ * polls bring every Cube's (D9-A), and under Open alerts the alerts'
+ * answers bring their lines.
  */
 export function appendLogEvent(ev: LogEvent): void {
-  if (logState.cubes === "all") return;
+  if (logState.cubes === "all" || logState.level === LOG_OPEN) return;
   const line = logLine(ev);
   line.seq = ++logState.liveSeq;
   line.key = "live:" + line.seq;
@@ -297,16 +325,27 @@ function addLogLines(batch: LogLine[]): void {
   view.value = fresh.length ? fresh.concat(kept) : kept;
 }
 
+/** Whether the lines are the open alerts' (openLines), which another level's load does not keep. */
+let alertLinesHeld = false;
+
 /**
  * loadLog replaces the lines with the Cube's newest events of the kind
  * and the device chosen; Older waits for it. An answer that comes after
  * a Clear, another choice, a Cube switch or a sign-out is dropped. The
  * live events that came while it waited follow the page, but for one the
  * page holds already: the server may have stored it before it answered.
+ * Under Open alerts it asks for the open alerts instead (loadOpenAlerts);
+ * their lines go at once where another level's load begins.
  */
 export async function loadLog(): Promise<void> {
   if (!state.serial) return;
   logLoadCubeRooms();
+  if (logState.level === LOG_OPEN) return loadOpenAlerts();
+  if (alertLinesHeld) {
+    alertLinesHeld = false;
+    logState.lines = [];
+    draw();
+  }
   const gen = ++logState.gen;
   const n = session();
   const since = logState.liveSeq;
@@ -350,13 +389,60 @@ export async function loadLog(): Promise<void> {
 }
 
 /**
+ * loadOpenAlerts draws the log's open alerts, under Open alerts: the
+ * alerts asked for with their lines (readLogAlerts), which come in place
+ * of the log's lines (openLines); another level's lines go at once, the
+ * alerts' lines held are drawn through the choices meanwhile. A
+ * question that fails says so in the log; an answer that comes after
+ * another choice, Clear, a Cube switch or a sign-out is dropped.
+ */
+async function loadOpenAlerts(): Promise<void> {
+  const gen = ++logState.gen;
+  const n = session();
+  logState.cursor = null;
+  logState.more = false;
+  if (!alertLinesHeld) logState.lines = [];
+  draw(); // the alerts' lines held through the new choices, until the answer
+  logState.loading = true;
+  const failed = await readLogAlerts(true);
+  if (gen !== logState.gen) return;
+  logState.loading = false;
+  if (!stillSession(n)) return;
+  if (failed) {
+    const line = errorLine(t("log.cannotLoad", { error: failed.message }));
+    line.key = "error:" + gen;
+    logState.lines = [line];
+    alertLinesHeld = false;
+  }
+  logState.room = LOG_MAX_LINES;
+  logState.stick = true;
+  draw();
+}
+
+/**
+ * openLines takes the open alerts' lines, oldest first, from an answer
+ * that has them (alerts.ts, onAlertLines), in place of the log's while
+ * it shows Open alerts: every poll's, and after a settle; each line
+ * keeps its key, and so its element, while it is the same event.
+ */
+function openLines(lines: LogLine[]): void {
+  if (logState.level !== LOG_OPEN) return;
+  keyLines(lines, logState.lines, []);
+  logState.lines = lines;
+  alertLinesHeld = true;
+  if (logState.open) draw();
+}
+
+onAlertLines(openLines);
+
+/**
  * loadOlder puts the page before the oldest line under the lines, the
  * view staying where it was; an answer that comes after a Clear, another
  * choice, a Cube switch or a sign-out is dropped. Where the log the lines
  * came from is gone (logGone), it loads the log again instead.
  */
 export async function loadOlder(): Promise<void> {
-  if (logState.loading || !logState.more || logState.cursor === null || !state.serial) return;
+  if (logState.loading || !logState.more || logState.cursor === null || !state.serial || logState.level === LOG_OPEN) return;
   const gen = logState.gen;
   const n = session();
   logState.loading = true;
@@ -494,16 +580,16 @@ async function readOn(all: boolean): Promise<void> {
 /**
  * pollLog asks, under All Cubes while the log is shown, for the lines
  * after the newest one (readOn); none while a page or a poll is on its
- * way.
+ * way, nor under Open alerts, whose lines the alerts' answers bring.
  */
 export async function pollLog(): Promise<void> {
-  if (!logState.open || logState.cubes !== "all" || logState.loading || logState.polling) return;
+  if (!logState.open || logState.cubes !== "all" || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
   return readOn(true);
 }
 
-/** logPollSet runs pollLog every LOG_POLL_MS while the log is shown under All Cubes, and stops it otherwise. */
+/** logPollSet runs pollLog every LOG_POLL_MS while the log is shown under All Cubes, but for Open alerts, and stops it otherwise. */
 export function logPollSet(): void {
-  const want = logState.open && logState.cubes === "all";
+  const want = logState.open && logState.cubes === "all" && logState.level !== LOG_OPEN;
   if (want && !logState.pollTimer) logState.pollTimer = setInterval(pollLog, LOG_POLL_MS);
   if (!want && logState.pollTimer) {
     clearInterval(logState.pollTimer);
@@ -580,8 +666,10 @@ export function logCubesPolled(): void {
  * pruneLogRange drops the lines a time range no longer holds, now or at
  * the time given; the age timer of app.js calls it every minute. Every
  * event of the range is then in the view, so Older has nothing more.
+ * Open alerts has no range: an open alert stays, however old its line.
  */
 export function pruneLogRange(now = new Date()): void {
+  if (logState.level === LOG_OPEN) return;
   const start = logRangeStart(logState.range, now);
   if (!start) return;
   const keep = logState.lines.findIndex((l) => l.kind === "error" || l.time >= start);
@@ -616,6 +704,52 @@ export function filterTyped(text: string): void {
   draw();
 }
 
+/** chooseCubes takes the Cubes choice, all for All Cubes, and loads the log again: the devices of every Cube's, or the header's alone. */
+export function chooseCubes(v: string): void {
+  logState.cubes = v === "all" ? "all" : "";
+  fillLogSelects();
+  logChoicesChanged();
+}
+
+/**
+ * showAllAlerts shows every open alert, Show all alerts (D6-A): Open
+ * alerts under All Cubes, every kind, source and device, everyone, no
+ * text filter; the log loaded again.
+ */
+export function showAllAlerts(): void {
+  logState.level = LOG_OPEN;
+  logState.cubes = "all";
+  logState.kind = "";
+  logState.source = "";
+  logState.device = "";
+  logState.user = "";
+  logState.filter = "";
+  fillLogSelects();
+  logChoicesChanged();
+}
+
+/** showsAllAlerts says whether the log shows every open alert: Open alerts, under All Cubes or with the Cubes choice left out, and no other choice nor text filter. */
+function showsAllAlerts(): boolean {
+  return logState.level === LOG_OPEN && (logState.cubes === "all" || cubesHidden()) && !logState.kind && !logState.source && !logState.device && !logState.user &&
+    !logState.filter.trim();
+}
+
+/**
+ * headButton is what the log's head's button does: "mark", Mark shown as
+ * seen, while an unseen alert is among the lines drawn (D5-A); else
+ * "all", Show all alerts, while open alerts exist that the log does not
+ * show all of (D6-A); else "", none.
+ */
+export const headButton = computed((): "mark" | "all" | "" => {
+  if (view.value.some((l) => !!l.id && logAlerts.levels.has(l.id))) return "mark";
+  return logAlerts.list.length && !showsAllAlerts() ? "all" : "";
+});
+
+/** markShownLogSeen marks the unseen alerts among the lines drawn seen, one by one (Mark shown as seen, D5-A): never by the mark all, which would take those not shown. */
+export function markShownLogSeen(): void {
+  markLogSeen(view.value.filter((l) => !!l.id && logAlerts.levels.has(l.id)).map((l) => l.id));
+}
+
 /**
  * clearLogFilter sets the text filter, the Cubes, the kind, the source or
  * device, the level and who back to their defaults and loads the log
@@ -648,6 +782,7 @@ export function logCubeChanged(): void {
   logState.gen++;
   logState.device = "";
   logState.lines = [];
+  alertLinesHeld = false;
   logState.cursor = null;
   logState.more = false;
   logState.loading = false;
@@ -683,10 +818,10 @@ export async function toggleLogCommand(id: number): Promise<void> {
 }
 
 /**
- * Where the focus goes once the drawing is done: a line's Mark seen by its id, "search" for the search, "head" for the
- * log's title (focusHead); null for nowhere.
+ * Where the focus goes once the drawing is done: a line's Mark seen by its id, a line's Settle by "settle:" and its id,
+ * "search" for the search, "head" for the log's title (focusHead); null for nowhere.
  */
-export const markFocus = signal<number | "search" | "head" | null>(null);
+export const markFocus = signal<number | `settle:${number}` | "search" | "head" | null>(null);
 
 /** focusHead gives the log's title the focus in the drawing that follows, for a way to the log from another page (MassimoParts.log). */
 export function focusHead(): void {
@@ -712,12 +847,40 @@ export function seen(id: number): void {
     to = lines[j].id;
     break;
   }
+  handFocus(to);
+  markLogSeen([id]);
+}
+
+/** handFocus hands the focus on to where markFocus names it, taken in the drawing's own turn where that is still there; else it goes, so that no later drawing takes it. */
+function handFocus(to: number | `settle:${number}` | "search"): void {
   markFocus.value = to;
-  markLogSeen(id);
-  // taken in the drawing's own turn where its button is still there; else it goes, so that no later line takes it
   setTimeout(() => {
     if (markFocus.peek() === to) markFocus.value = null;
   }, 0);
+}
+
+/**
+ * settle settles a line's alert from its Settle (settleLogAlert) and,
+ * where its line has no Settle any more, hands the focus on as seen
+ * does: to the Settle of the next line below that has one, else of the
+ * one above, else to the search. An alert still open after it, refused,
+ * keeps the focus on its Settle.
+ */
+export async function settle(id: number): Promise<void> {
+  const n = session();
+  const lines = view.value;
+  const i = lines.findIndex((l) => l.id === id);
+  const order = lines
+    .slice(i + 1)
+    .concat(lines.slice(0, Math.max(i, 0)).reverse())
+    .map((l) => l.id)
+    .filter((x) => x && x !== id);
+  await settleLogAlert(id);
+  if (!stillSession(n)) return;
+  const shown = (x: number) => logAlerts.settles.has(x) && view.value.some((l) => l.id === x);
+  if (shown(id)) return; // still open: its Settle keeps the focus
+  const to = order.find(shown);
+  handFocus(to ? `settle:${to}` : "search");
 }
 
 /**
@@ -731,6 +894,8 @@ export function seen(id: number): void {
 export function forgetLog(): void {
   logState.gen++;
   logState.lines = [];
+  alertLinesHeld = false;
+  logState.openMore = 0;
   logState.cursor = null;
   logState.more = false;
   logState.loading = false;
@@ -758,7 +923,7 @@ let resyncFor: { gen: number; n: number } | null = null;
  * after it (flowEnded).
  */
 export function serverEvent(ev: { kind: string }): void {
-  if (ev.kind !== "resync" || !logState.open || logState.cubes === "all") return;
+  if (ev.kind !== "resync" || !logState.open || logState.cubes === "all" || logState.level === LOG_OPEN) return;
   if (logState.loading || logState.polling) {
     resyncFor = { gen: logState.gen, n: session() };
     return;
@@ -777,6 +942,6 @@ function flowEnded(): void {
   const r = resyncFor;
   if (!r) return;
   resyncFor = null;
-  if (r.gen !== logState.gen || !stillSession(r.n) || !logState.open || logState.cubes === "all" || logState.loading || logState.polling) return;
+  if (r.gen !== logState.gen || !stillSession(r.n) || !logState.open || logState.cubes === "all" || logState.level === LOG_OPEN || logState.loading || logState.polling) return;
   resynced();
 }

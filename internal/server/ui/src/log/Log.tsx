@@ -7,7 +7,12 @@
  * The log's page (AP UiParts, Block 11, in place of log.js' initLog and
  * the markup of partials/log-view.html): its head with the title, the text filter, the choices
  * of Cubes, kind, source or device, level, who and how far back, Clear
- * and Mark all as seen; the lines, newest first; and Older events. Drawn
+ * and one button, Mark shown as seen or Show all alerts (AP OpenAlerts,
+ * D5-A, D6-A); the lines, newest first; and Older events. Under Open
+ * alerts the range choice and Older are hidden (D3-A), and under this
+ * Cube, while it leaves open alerts out, the Cubes choice is amber and,
+ * where it has none to show, the lines give way to "Check all Cubes for
+ * more alerts" with its button (D4-A). Drawn
  * once into its section and updated in place: a new line adds its
  * element and builds no other, and draws its block alone (blocks.ts);
  * each line's element is kept while it is the same event, and the
@@ -17,14 +22,16 @@
 import type { VNode } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Select, TextField } from "../shared/field";
-import { logAlerts, markAllLogSeen } from "./alerts";
 import { blocks } from "./blocks";
-import { clearOff, cubeOptions, cubesHidden, deviceOptions, deviceValue, kindOptions, levelOptions, rangeOptions, userOptions, usersHidden } from "./choices";
-import { LOG_COUNT_RANGE, LOG_RANGES } from "./kinds";
+import { clearOff, cubeOptions, cubesHidden, cubesMore, deviceOptions, deviceValue, kindOptions, levelOptions, rangeOptions, userOptions, usersHidden } from "./choices";
+import { LOG_COUNT_RANGE, LOG_LEVEL_CHOICES, LOG_OPEN, LOG_RANGES } from "./kinds";
 import { Line } from "./Line";
 import type { LogLine } from "./lines";
 import { logState } from "./state";
-import { clearLogFilter, drawn, fillLogSelects, filterTyped, loadOlder, logChoicesChanged, markFocus, scrolled, setBox, view } from "./store";
+import {
+  chooseCubes, clearLogFilter, drawn, filterTyped, headButton, loadOlder, logChoicesChanged, markFocus, markShownLogSeen, scrolled, setBox, showAllAlerts,
+  view,
+} from "./store";
 import { useLook } from "../shared/look";
 
 /** The element of each line, made once: the list's drawing hands Preact the same element again, which it leaves as it is. */
@@ -50,10 +57,24 @@ function blockEl(id: number, lines: LogLine[]): VNode {
   return <Block key={"b" + id} lines={lines} />;
 }
 
-/** Lines are the lines drawn, newest first, in blocks, in the box whose scroll the store moves. */
+/** CheckAll stands for the lines under Open alerts where this Cube has none to show and leaves others out: its text, and the button that sets All Cubes (D4-A). */
+function CheckAll() {
+  useLook();
+  return (
+    <div class="log-check-all">
+      <p>{t("log.checkAllCubes")}</p>
+      <button type="button" onClick={() => chooseCubes("all")}>
+        {t("log.showAllCubes")}
+      </button>
+    </div>
+  );
+}
+
+/** Lines are the lines drawn, newest first, in blocks, in the box whose scroll the store moves; under Open alerts with none of this Cube's, CheckAll. */
 function Lines() {
   const ref = useRef<HTMLDivElement>(null);
   const lines = view.value;
+  const checkAll = lines.length === 0 && cubesMore() > 0;
   useLayoutEffect(() => {
     setBox(ref.current);
     return () => setBox(null);
@@ -65,16 +86,17 @@ function Lines() {
   return (
     <div id="log-lines" class="log-lines" ref={ref} onScroll={(ev) => scrolled(ev.currentTarget.scrollTop)}>
       {blocks(lines, logState.lines, blockEl)}
+      {checkAll && <CheckAll />}
     </div>
   );
 }
 
-/** Older shows whether Older can page further back; the newest LOG_COUNT have no Older, a time range pages back within it. */
+/** Older shows whether Older can page further back; the newest LOG_COUNT have no Older, nor has Open alerts, a time range pages back within it. */
 function Older() {
   useLook();
   const can = logState.more && logState.cursor !== null;
   return (
-    <div class={"log-older" + (logState.range === LOG_COUNT_RANGE ? " hidden" : "")}>
+    <div class={"log-older" + (logState.range === LOG_COUNT_RANGE || logState.level === LOG_OPEN ? " hidden" : "")}>
       <button type="button" id="log-older" class="subtle" disabled={!can || logState.loading} onClick={() => loadOlder()}>
         {t(can ? "log.older" : "log.noOlder")}
       </button>
@@ -82,14 +104,16 @@ function Older() {
   );
 }
 
-/** Head is the log's head: the title, the filter, the choices, Clear and Mark all as seen. */
+/** Head is the log's head: the title, the filter, the choices, Clear, and Mark shown as seen or Show all alerts (headButton). */
 function Head() {
   useLook();
+  const open = logState.level === LOG_OPEN;
+  const button = headButton.value;
   const searchRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const toSearch = markFocus.value === "search";
   const toTitle = markFocus.value === "head";
-  // the focus handed on from the last Mark seen, in the drawing's own turn
+  // the focus handed on from the last Mark seen or Settle, in the drawing's own turn
   useLayoutEffect(() => {
     if (!toSearch) return;
     if (searchRef.current) searchRef.current.focus();
@@ -105,12 +129,8 @@ function Head() {
     <header class="tile-head">
       <h2 ref={titleRef} tabIndex={-1}>{t("log.title")}</h2>
       <TextField row={false} id="log-filter" type="search" aria={t("log.filterAria")} placeholder={t("log.filter")} value={logState.filter} set={filterTyped} inputRef={searchRef} />
-      <Select row={false} id="log-cubes" aria={t("log.cubesAria")} selectCls={cubesHidden() ? "hidden" : undefined} options={cubeOptions()} value={logState.cubes}
-        onChange={(v) => {
-          logState.cubes = v === "all" ? "all" : "";
-          fillLogSelects(); // the devices of every Cube, or the header's alone
-          logChoicesChanged();
-        }} />
+      <Select row={false} id="log-cubes" aria={t("log.cubesAria")} selectCls={cubesHidden() ? "hidden" : cubesMore() ? "log-cubes-more" : undefined} options={cubeOptions()}
+        value={logState.cubes} onChange={chooseCubes} />
       <Select row={false} id="log-kind" aria={t("log.kindAria")} options={kindOptions()} value={logState.kind}
         onChange={(v) => {
           logState.kind = v;
@@ -124,7 +144,7 @@ function Head() {
         }} />
       <Select row={false} id="log-level" aria={t("log.levelAria")} options={levelOptions()} value={logState.level}
         onChange={(v) => {
-          logState.level = ["debug", "info", "warn"].includes(v) ? v : "info";
+          logState.level = LOG_LEVEL_CHOICES.includes(v) ? v : "info";
           logChoicesChanged();
         }} />
       <Select row={false} id="log-user" aria={t("log.userAria")} selectCls={usersHidden() ? "hidden" : undefined} options={userOptions()} value={logState.user}
@@ -132,7 +152,7 @@ function Head() {
           logState.user = v;
           logChoicesChanged();
         }} />
-      <Select row={false} id="log-range" aria={t("log.rangeAria")} options={rangeOptions()} value={logState.range}
+      <Select row={false} id="log-range" aria={t("log.rangeAria")} selectCls={open ? "hidden" : undefined} options={rangeOptions()} value={logState.range}
         onChange={(v) => {
           logState.range = LOG_RANGES.includes(v) ? v : LOG_COUNT_RANGE;
           logChoicesChanged();
@@ -140,8 +160,8 @@ function Head() {
       <button type="button" id="log-clear" disabled={clearOff()} onClick={clearLogFilter}>
         {t("log.clear")}
       </button>
-      <button type="button" id="log-seen-all" class={logAlerts.list.length ? undefined : "hidden"} onClick={markAllLogSeen}>
-        {t("log.markAllSeen")}
+      <button type="button" id="log-seen-all" class={button ? undefined : "hidden"} onClick={button === "all" ? showAllAlerts : markShownLogSeen}>
+        {button === "all" ? t("log.showAllAlerts") : t("log.markShownSeen")}
       </button>
     </header>
   );

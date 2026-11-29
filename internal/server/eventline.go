@@ -55,6 +55,7 @@ var (
 		"update":               "update requested",
 		"update_postponed":     "automatic update postponed: held back until the window closed",
 		"open_setup":           openSetupMessage,
+		"settled":              "alert settled by a person",
 	}
 	failedMessages = map[string]string{
 		"backup":       "backup failed",
