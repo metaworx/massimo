@@ -489,6 +489,7 @@ type Server struct {
 	// The runtimes' and the proxies' goroutines, see runtimes.go.
 	wg       sync.WaitGroup
 	cubeMu   sync.Mutex    // serialises adding, changing and removing Cubes (cubes_api.go)
+	settleMu sync.Mutex    // serialises the settles of the log's alerts (logalerts.go)
 	discWake chan struct{} // wakeDiscovery
 	proxyMu  sync.Mutex
 	proxies  []*proxyRun
@@ -717,6 +718,10 @@ type event struct {
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
+	// needs is the capability a stream's caller must hold to get the
+	// event, a notification only its holders get (notifyNeeds); "" for
+	// none.
+	needs string
 	// server marks the server's own event (logServer), no Cube's, which
 	// every Cube's ring keeps without a store.
 	server bool
@@ -1636,6 +1641,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
+	api("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
 	api("POST /api/v1/cubes/{sn}/pairing", "pair", s.startPairing)
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)
@@ -2306,7 +2312,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	}
 	ch := make(chan event, 64)
 	p := principalOf(r)
-	sub := &subscriber{user: p.userID(), audit: p.has("audit"), kind: kind, gone: make(chan struct{})}
+	sub := &subscriber{user: p.userID(), audit: p.has("audit"), bound: p.throughIntegration(), holds: heldNeeds(p), kind: kind, gone: make(chan struct{})}
 	// The last id the client read: the browser's own retry sends the
 	// header, a client that opens a new stream (the web UI, with a fresh
 	// ticket) the parameter; the header is the newer of the two.
@@ -2386,9 +2392,19 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		case <-keep.C:
 			// The caller asked again: a stream outlives neither a key
 			// revoked nor the first user of an open server (auth.go).
-			if !s.stillAdmitted(r.Context(), p) {
+			q, ok := s.admittedNow(r.Context(), p)
+			if !ok {
 				s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 				return nil
+			}
+			if sub.bound {
+				// What the chain holds now: a maximum narrowed while the
+				// stream runs holds back what it no longer reads, as at
+				// the subscriptions (admitPush).
+				holds := heldNeeds(q)
+				rt.subsMu.Lock()
+				sub.holds = holds
+				rt.subsMu.Unlock()
 			}
 			fmt.Fprint(w, ": keep-alive\n\n")
 			fl.Flush()

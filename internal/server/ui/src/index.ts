@@ -116,7 +116,7 @@ export interface MassimoParts {
   header: HeaderPart;
   /** Leaving the page, and signing out, while a settings form has changes not saved: the dialog that lists them (leaving/). */
   leaving: LeavingPart;
-  /** The log: its lines, its choices, its address and its unseen problems (log/; app.js' loads, poll, stream and language call it, and the UI tests read its state, its alerts and its matches). */
+  /** The log: its lines, its choices, its address and its open alerts (log/; app.js' loads, poll, stream and language call it, and the UI tests read its state, its alerts and its matches). */
   log: LogPart;
   /** 👤 → Notifications: the rules, this browser and the devices (notify/). */
   notify: NotifyPart;

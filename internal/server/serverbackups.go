@@ -1453,5 +1453,22 @@ func (s *Server) userHolds(ctx context.Context, userID int64, capability string)
 	return set[capability] || included(set, setOf(off), capability)
 }
 
-// notifyNeeds are the notifications only a holder of a capability gets.
+// notifyNeeds are the notifications only a holder of a capability gets:
+// the user they are for, asked at each delivery (userHolds), and through
+// an integration the chain of the call too, on its subscription and its
+// event stream (admitPush, heldNeeds; AP IntegrationLeftovers, D4-A).
 var notifyNeeds = map[string]string{notify.KindServerBackupFailed: "backup.retry"}
+
+// heldNeeds are the capabilities of notifyNeeds that the caller p holds
+// as every bound left them, for an event stream through an integration
+// (subscriber.bound): what its chain leaves, so none while the role
+// integration's ceiling holds none.
+func heldNeeds(p *principal) map[string]bool {
+	out := map[string]bool{}
+	for _, c := range notifyNeeds {
+		if p.has(c) {
+			out[c] = true
+		}
+	}
+	return out
+}

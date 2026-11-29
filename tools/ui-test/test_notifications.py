@@ -20,7 +20,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import held_timers, own_id, safe_route, show_view, wait_until
+from helpers import commit_field, held_timers, own_id, safe_route, show_view, wait_until
 
 # The fake push of a browser: a service worker container whose register
 # and ready give a registration with a pushManager, whose subscription
@@ -128,12 +128,6 @@ def rule_row(page, kind):
     return page.locator(f"#notify-rules .notify-row[data-kind={kind}]")
 
 
-def set_value(box, value):
-    """A delay or threshold typed and left, as a change."""
-    box.fill(value)
-    box.dispatch_event("change")
-
-
 def assert_refused(page, row, bounds):
     """The row's value is refused on its field (its Limit): the box
     marked invalid, the range in amber before it, which the box names
@@ -179,17 +173,16 @@ def test_rules_kept_on_the_server(page, case):
     assert win.locator(".help-btn").count() == 1, "each kind has its help"
     assert_axe(page, "the rules")
 
-    win.locator("input[type=number]").fill("45")
-    win.locator("input[type=number]").dispatch_event("change")
+    commit_field(win.locator("input[type=number]"), "45")
     stale.locator(".switch").click()
     rules = wait_rules(page, lambda r: r.get("window_open", {}).get("after_min") == 45 and r.get("device_stale", {}).get("on"))
     assert rules["window_open"] == {"on": True, "after_min": 45} and rules["device_stale"]["on"] is True, rules
 
     frost = rule_row(page, "frost")
     below = frost.locator("input[type=number]")
-    set_value(below, "50")
+    commit_field(below, "50")
     assert_refused(page, frost, {"min": -10, "max": 20})
-    set_value(below, "8")
+    commit_field(below, "8")
     assert_taken(frost)
 
     # frost switched off, and within its save's second a delay out of
@@ -200,7 +193,7 @@ def test_rules_kept_on_the_server(page, case):
     with page.expect_request_finished(frost_off_saved, timeout=10000):
         frost.locator(".switch").click()
         assert below.is_disabled(), "the threshold is off with its kind"
-        set_value(minutes, "2000")
+        commit_field(minutes, "2000")
         assert_refused(page, win, {"min": 1, "max": 1440})
     page.wait_for_timeout(300)  # the page takes the save's answer
     assert_refused(page, win, {"min": 1, "max": 1440})
@@ -208,7 +201,7 @@ def test_rules_kept_on_the_server(page, case):
     assert_axe(page, "a delay refused")
     rules = wait_rules(page, lambda r: r.get("frost", {}).get("on") is False)
     assert rules["window_open"]["after_min"] == 45, "a delay out of bounds is not sent"
-    set_value(minutes, "45")
+    commit_field(minutes, "45")
     assert_taken(win)
 
     reload_with(page)

@@ -5,12 +5,13 @@
  * @file internal/server/ui/src/chrome/store.ts
  *
  * What the plain code hands the page's chrome (MassimoParts.chrome): the
- * log's unseen problems, which ☰ and its Log entry show (the log's part,
- * log/alerts.ts renderLogSign); the server's version, ☰'s first row, is
- * shared/server.tsx's (the sign-in's card reads it too).
+ * log's open alerts, the unseen and the open ones, which ☰ and its Log
+ * entry show (the log's part, log/alerts.ts renderLogSign); the server's
+ * version, ☰'s first row, is shared/server.tsx's (the sign-in's card
+ * reads it too).
  */
 
 import { signal } from "@preact/signals";
 
-/** The log's unseen problems: their count and the tone of the worst, "" for none. */
-export const logSign = signal<{ count: number; tone: "" | "warn" | "bad" }>({ count: 0, tone: "" });
+/** The log's open alerts: how many are unseen, how many open, and the tone of the worst open one, "" for none. */
+export const logSign = signal<{ unseen: number; open: number; tone: "" | "warn" | "bad" }>({ unseen: 0, open: 0, tone: "" });

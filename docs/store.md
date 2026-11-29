@@ -923,7 +923,9 @@ Notes on the tables:
   notifications go to by Web Push (docs/api-v1.md, "Notifications"):
   each tied to the session or API key that subscribed,
   so that revoking it, or removing the user, deletes the row;
-  one whose session ended or whose user is disabled is kept and not sent to.
+  one whose session ended or whose user is disabled is kept and not sent to,
+  nor one made with an integration's key while a call of it would be refused
+  (the server's check, AP IntegrationLeftovers, Block 2).
   One made through an integration for one of its users,
   for the Massimo user it is linked to or for its own,
   names the identity it was made through, `identity_id`,
@@ -951,9 +953,10 @@ Notes on the tables:
   which acts for another user than the row's,
   and so does a row naming an identity that such a binary's removal made a tombstone,
   which no next call takes (`IntegrationUser` takes only the live ones):
-  each is sent to until the delivery reads the chain (AP IntegrationLeftovers,
-  Block 2),
-  or until a restore of users and sign-in or of the integrations removes it,
+  each is passed over at a delivery,
+  whose check refuses an identity that acts for another user or is a tombstone
+  (AP IntegrationLeftovers, Block 2),
+  until a restore of users and sign-in or of the integrations removes it,
   as it removes every row whose identity no longer acts for its user.
   `last_ok_at` is the last message its push service took, `failures` the
   failed ones since; one its push service knows no more (`404`, `410`),
@@ -1260,7 +1263,9 @@ no end of a link could take them,
 and the integration's next subscription of its endpoint makes the row again,
 whole, so no reader of the range needs them.
 A binary for 24 to 103 writes its rows without the columns,
-and its update of a known endpoint for another caller leaves the columns of
+so one it makes through an integration for one of its users names no identity,
+and this binary never sends to it (Block 2, D1-A);
+its update of a known endpoint for another caller leaves the columns of
 the row's maker before,
 which this binary takes only where the row's key is a key of the identity's integration;
 it sends to every row by its own rule, which is its code's and not the file's,
@@ -1669,7 +1674,7 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   never owner or integration) and the capabilities turned off;
   a request still waiting is not listed (AP AccessEnds, D15).
   It is the log's `open_setup` line at warn,
-  a log alert until a person marks it seen,
+  a log alert until a person settles it,
   the form's toast and the command's second line (docs/api-v1.md,
   "Authentication").
   The setting `auth.keep_open` (false by default) keeps such a server open on purpose:

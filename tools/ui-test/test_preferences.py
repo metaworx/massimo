@@ -12,7 +12,7 @@ import urllib.request
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import OPERATOR_PASSWORD, pause_clock, show_view, sign_out, wait_until
+from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, show_view, sign_out, wait_until
 
 
 def server_ui():
@@ -55,8 +55,7 @@ def test_settings_follow_the_user(page, new_context, case):
     switches = page.locator("input[data-device-only]")
     assert switches.count() == 9, "a switch under each of the nine settings"
     assert switches.first.get_attribute("aria-label"), "the switch is named for its row"
-    page.locator("#poll-input").fill("30")
-    page.locator("#poll-input").dispatch_event("change")
+    commit_field(page.locator("#poll-input"), "30")
     page.locator("#scheme-select").select_option("contrast")
     page.locator("input[data-device-only=theme]").check(force=True)
     page.locator("#theme-select").select_option("dark")
@@ -99,8 +98,7 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
-    page.locator("#poll-input").fill("45")
-    page.locator("#poll-input").dispatch_event("change")
+    commit_field(page.locator("#poll-input"), "45")
     assert wait_until(page, "localStorage.getItem('massimo.poll') === '45'", 5), "the guest's poll in the browser"
     assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
     assert not writes, f"none was sent: {writes}"
@@ -143,8 +141,7 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
         show_view(page, "prefs")
         page.locator("input[data-device-only=clock]").check(force=True)
-        page.locator("#poll-input").fill("37")
-        page.locator("#poll-input").dispatch_event("change")
+        commit_field(page.locator("#poll-input"), "37")
         page.evaluate("putCustomScheme('Operator only', schemeById('massimo').light, schemeById('massimo').dark)")
         sign_out(page)  # within the second the change waits
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "Sign out brings the dialog back"
@@ -243,14 +240,12 @@ def test_the_poll_field_sets_the_pace(page, case):
     assert page.evaluate("!!state.pollTimer && state.settings.poll === 10"), "the poll runs at 10 s"
     pause_clock(page)
     try:
-        page.locator("#poll-input").fill("4")
-        page.locator("#poll-input").dispatch_event("change")
+        commit_field(page.locator("#poll-input"), "4")
         assert wait_until(page, "state.settings.poll === 4", 5), "4 s taken"
         for _ in range(2):
             with page.expect_request(cubes, timeout=5000):
                 page.clock.run_for(4100)
     finally:
         page.clock.resume()
-        page.locator("#poll-input").fill("10")
-        page.locator("#poll-input").dispatch_event("change")
+        commit_field(page.locator("#poll-input"), "10")
         show_view(page, "tiles")

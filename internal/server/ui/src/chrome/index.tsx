@@ -12,8 +12,8 @@
  * at the top and compacted as the page scrolls, and back to top
  * (scroll.ts, ToTop.tsx). The pages it shows are the store of
  * shared/pages.ts, which it first hands the page's pages (pages.ts). The
- * log tells its count and tone through MassimoParts.chrome.log (the log's
- * part, log/alerts.ts renderLogSign), header.js the server's version and
+ * log tells its unseen and open alerts and their tone through
+ * MassimoParts.chrome.log (the log's part, log/alerts.ts renderLogSign), header.js the server's version and
  * whether the password fields offer their eye. No region may import another: it knows
  * the forms through shared/forms.ts alone.
  */
@@ -46,10 +46,14 @@ if (toTopSlot) render(<ToTop />, toTopSlot);
 
 /** The functions the plain code calls, MassimoParts.chrome. */
 const chrome = register("chrome", {
-  /** log takes the log's unseen problems, their count and the worst one's tone, for ☰'s mark and name and its Log entry (log/alerts.ts renderLogSign). */
-  log(count: number, tone: "" | "warn" | "bad"): void {
+  /**
+   * log takes the log's open alerts: how many are unseen, how many open,
+   * and the worst open one's tone, for ☰'s mark, count and name and its
+   * Log entry (log/alerts.ts renderLogSign; AP OpenAlerts, D9-A).
+   */
+  log(unseen: number, open: number, tone: "" | "warn" | "bad"): void {
     const was = logSign.peek();
-    if (was.count !== count || was.tone !== tone) logSign.value = { count, tone };
+    if (was.unseen !== unseen || was.open !== open || was.tone !== tone) logSign.value = { unseen, open, tone };
   },
   /** version takes the server's whole version, ☰'s first row (header.js checkVersion). */
   version(v: string): void {

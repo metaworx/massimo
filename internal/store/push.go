@@ -202,13 +202,21 @@ func (s *Store) PushSubscriptions(ctx context.Context, userID int64) ([]PushSubs
 // ended says whether an end, zero for none, has passed at now.
 func ended(end, now time.Time) bool { return !end.IsZero() && !now.Before(end) }
 
-// DeletePushSubscription removes one of a user's subscriptions;
-// ErrNoPushSubscription when the user has none of that identifier.
-func (s *Store) DeletePushSubscription(ctx context.Context, userID, id int64) error {
+// DeletePushSubscription removes one of a user's subscriptions, with
+// identityID not 0 only one made through that identity of an integration,
+// where its identity counts (pushIdentityCounts): a call through an
+// integration for one of its users removes only those (AP
+// IntegrationLeftovers, D3-A). ErrNoPushSubscription when the user has
+// none of that identifier so made.
+func (s *Store) DeletePushSubscription(ctx context.Context, userID, identityID, id int64) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?`, id, userID)
+	q, args := `DELETE FROM push_subscriptions AS p WHERE p.id = ? AND p.user_id = ?`, []any{id, userID}
+	if identityID != 0 {
+		q, args = q+` AND p.identity_id = ? AND `+pushIdentityCounts, append(args, identityID)
+	}
+	res, err := s.db.ExecContext(ctx, q, args...)
 	if err != nil {
 		return fmt.Errorf("store: push subscription %d: %w", id, err)
 	}
