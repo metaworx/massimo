@@ -605,6 +605,14 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   virtual wall thermostats are unsaved or a save of them failed),
   each in its worst colour, and under it its serial and address,
   the list as wide as they need; the arrow keys move between them.
+  Closed, it opens at Alt+ArrowDown, Alt+ArrowUp and F4 too,
+  as a browser's list, and at ArrowDown, as every menu,
+  the focus on the chosen Cube,
+  and the page does not scroll (AP ServerLimits, D16-A);
+  open, it keeps a menu's keys:
+  ArrowDown and ArrowUp move between its entries that can be chosen,
+  the Cubes, the Cubes found, the search and, in the app, Select server,
+  Alt+ArrowUp as ArrowUp, and Escape closes it, but F4 and Alt+ArrowUp do not.
   Wherever a Cube is named with its sign, the cube is before its name,
   in the text's colour, and the sign after it;
   a blue cube is the sign of the Cubes found and not served.
@@ -724,6 +732,12 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   and the sheet of its Log entry turns amber or red, both named with the count.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
+  Closed, it opens at ArrowDown and Alt+ArrowDown too,
+  the focus on its first entry, and the page does not scroll;
+  open, the arrow keys move between its entries, round at the ends,
+  and Escape closes it, the focus back on ☰ (AP ServerLimits, D16-A).
+  The version row's copy text and icon are not entries: Tab reaches them,
+  the arrow keys do not.
 - The settings pages, Cube settings, System settings,
   Maintenance and System info, each have a row kept under the header, and in it,
   in the title's place, a button for each of them the role may open,
@@ -1031,7 +1045,9 @@ Every room has a tile:
   and comes at once where one is changed at the device after that.
 - **AUTO** follows the week programme.
   **MANU** keeps the current temperature.
-  **MORE** opens a menu; the arrow keys move in it, Escape closes it:
+  **MORE** opens a menu, at ArrowDown and Alt+ArrowDown too,
+  the focus then on its first item;
+  the arrow keys move in it, Escape closes it:
   - **Eco** and **Comfort** set the room's eco or comfort temperature,
     its presets as SET's mark has them,
     shown under each (OFF for 4.5 °C), and keep the room's mode:
@@ -2134,6 +2150,8 @@ The page's row stays under the header while the page scrolls,
 with **Sections** at its right end (a bulleted list):
 it lists the cards the role sees, marks the one in view and brings the one
 chosen into view, opened.
+It opens at ArrowDown and Alt+ArrowDown too, the focus on its first card,
+and the arrow keys move between them, as in ☰.
 A card folds with the button in its heading,
 which also says what it holds at a glance (**up to date**, **1 served**,
 **2 users**, **all on**, **3 kept**), also while it is folded;
@@ -3747,9 +3765,9 @@ for the first owner's toast and the log's `open_setup` line.
 | `Island` | `island.tsx` | a plain piece inside a part: an element the part draws empty and plain code fills, again where a key or the language changed | `tag` (div, p, span), `cls`, `keys`, `fill(el)` |
 | `Fold`, `FoldHead` | `fold.tsx` | a details that opens and closes, the toggle of its making not passed on; a panel's head | `id` (the plain markup's id, which a region keeps: System info's two folds), `cls`, `open`, `onToggle(open)`, `summary`, `summaryProps`, `data`, the body as children; `before`, `name`, `mono`, `after` (after the monospaced part, a sign of the thing's state), `badges` |
 | `mainMenuButton` | `menu.tsx` | the header's ☰ button, filled by the page's chrome, for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…) | |
-| `Dropdown` | `menu.tsx` | a menu that drops down (`dropdown`), with `arrows` its arrow keys (`menuArrows`) and with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on); a click on any button of its list closes it, as `dropdown()` of `components.js` does for every menu of the page, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`) | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items), `focusCurrent`, `busy` (the summary turning while a request sent from its list runs), `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
+| `Dropdown` | `menu.tsx` | a menu that drops down (`dropdown`), with `arrows` its arrow keys (`menuArrows`): open, ArrowDown and ArrowUp move between its entries alone, those shown (a box, and not hidden by visibility), round at the ends, while a list, a field or a radio button in it keeps its own arrow keys; closed, ArrowDown and Alt+ArrowDown on its summary open it, the focus on its first item, the key's scroll of the page prevented (AP ServerLimits, D16-A); with no item on, it opens all the same, the focus staying on its summary, where the arrow keys then scroll nothing; with `focusCurrent` the focus on its current item when it opens (among `arrows`' items, else its list's buttons that are on), and with `arrows` too it opens as a choice, at Alt+ArrowUp and F4 as well, the focus on that item at every key; a click on any button of its list closes it, as `dropdown()` of `components.js` does for every menu of the page, but on one marked `data-keep-open` (`MenuItem`'s `keepOpen`) | `id`, `cls`, `summaryId`, `summaryCls`, `label` (without it the summary is named by its text), `title` (where the tooltip is not the label), `summary`, `listCls`, `arrows` (a selector of its items; `MENU_BUTTONS`, the list's own buttons that are on, for a menu of `MenuItem`s: ☰, Sections, the `Picker`), `focusCurrent`, `busy` (the summary turning while a request sent from its list runs), `onClick`, `onOpen` (told each time it opens), `onClose` (told each time it closes), the items as children |
 | `MenuItem` | `menu.tsx` | a menu's button, its icon, label, the icons after it and a grey second line | `icon`, `blank`, `label`, `icons`, `sub` (the second line, a text or elements, there whenever given, empty too), `subCls` (its class), `cls`, `value` (its `data-value`), `current`, `disabled`, `busy`, `keepOpen` (a click on it leaves the menu open, for an item whose result shows in the list), `onClick`; `current` "page" for the entry of the page shown (☰'s), `id`, `title`, `aria` (its name for a screen reader), `labelId` and `after` (a mark at its end) where the page names them |
-| `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
+| `Picker` | `menu.tsx` | a menu that chooses one item, its summary the chosen one; closed, it opens at ArrowDown, Alt+ArrowDown, Alt+ArrowUp and F4, the focus on the chosen item (`Dropdown`'s `arrows` and `focusCurrent`) | `id`, `cls`, `summaryId`, `summaryCls`, `entries` (an item `{ value, label, sub, icon, icons, disabled }`, `{ group }` or `{ separator: true }`), `value`, `onPick(value)`, `shown` (`{ icon, label, title, aria }`) |
 | `Tip` | `tip.tsx` | a button with a short label that shows a text in a small box under itself while open, its first letter a capital (the label's full term: a room tile's IS and SET, the House tile's), named by its label and then the text (`aria-labelledby`, the box's text in the name while hidden too: "IS measured temperature"); a popup (`usePopup`): one open at a time, and one with the menus, Escape closing it alone, the focus staying on the button, a click outside and a sign-out closing it; the box kept in the window (`placePopup`); the button says whether it is open (`aria-expanded`) and names the box as what it controls; no menu, it has no items and takes no focus | `text` (the box's text), `label` (the short label, after the children in the button), `labelCls` (its class), `cls` (the button's classes beside `tip-btn`), the button's content before the label as children (an icon) |
 | `usePopup`, `placePopup`, `closePopups` | `popup.ts` | a box that its button opens beside itself (a `Tip`'s text, a room tile's SET list): one popup open at a time, and one with the menus: the click that opens it closes an open menu or popup, as every click outside one does (`dropdown`), and a menu that opens, by a click, the keyboard or the page's code, closes it, as does a click outside it and, with `leave`, the focus moving to an element outside it; Escape closes it and nothing else, seen first and stopped there (`stopPropagation`, marked as the menus' Escape is), `escaped` told whether the focus was in it; placed again at a resize; `placePopup` keeps its box 16 px inside the window's sides, and with the element that scrolls in it inside its height too, 16 px under what is pinned at the window's top (`pinned`, a sticky header's bottom, which the caller reads): upward where the room below is short and the box fits above, else downward, that element's height capped to the room below, 160 px at least where the window has room for that; `closePopups` closes it at a sign-out (`MassimoParts.signedOut`) | `usePopup(prefix, { within, place, escaped, leave })`, giving `{ id, open, toggle, close }`; `placePopup(box, scroll, pinned)`; `closePopups()` |
 | `actionRunner`, `fader` | `action.ts` | a request, a reload, and its outcome (`Outcome`, `{ text, ok }`) in the region's message line (`showResult`) or in a part's state that a `ResultLine` draws, a success fading where a fade is given; `fader` is that fade alone, for a result set by other means | `where()`, `set(res)`, `fade` (ms), `reload()`, `bound` (an answer after a sign-out reloads and says nothing, `session.ts`); gives `run(fn, ok, fail)`, `ok` a text or a function that makes it once `fn` is done, from what it learnt, and `say(text, ok)`; `set`, `ms` |
