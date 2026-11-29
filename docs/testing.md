@@ -25,7 +25,7 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 
 | Suite | Run with | What it runs | In full |
 |-------|----------|--------------|---------|
-| Go | `MASSIMO_ENV_FILE=/dev/null go test ./...` after `make ui`, the contract's gate; `MASSIMO_ENV_FILE=/dev/null make test`, which builds the bundle first | every package's tests against the fake Cube, the guards among them: `tools/identifiers` (placeholders only) and `tools/ui-test/idioms` (the UI suite's old idioms counted) | "How a Go test waits", below |
+| Go | `MASSIMO_ENV_FILE=/dev/null go test ./...` after `make ui`, the contract's gate; `make test`, which builds the bundle first and sets `MASSIMO_ENV_FILE=/dev/null` itself, as `make race` and `make test-armv6` do | every package's tests against the fake Cube, the guards among them: `tools/identifiers` (placeholders only) and `tools/ui-test/idioms` (the UI suite's old idioms counted) | "How a Go test waits", below |
 | Go with the race detector | `make race`; one package or test with `RACEPKGS=` and `TESTFLAGS=` | the packages whose goroutines meet (`RACEPKGS`) under `-race`, every wait twice as long | "The scale", "The race detector" |
 | Go on 32-bit ARM | `make test-armv6`, with `qemu-arm` (Debian's `qemu-user`) | every package's tests with `-short`, run by QEMU as the Raspberry Pi 1's core, every wait four times as long | "The scale" |
 | Fuzz | `make fuzz` (`FUZZTIME`, 10 s a target) | the fuzz targets of the packages that parse untrusted bytes, one after the other; in CI on a push to `main` | the `Makefile`'s `fuzz` |
