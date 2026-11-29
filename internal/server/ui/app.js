@@ -1059,6 +1059,23 @@ function restartPolling() {
   if (state.pollTimer) startPolling();
 }
 
+// homeShown polls where Rooms is shown from another page, left the page it
+// was shown in place of (by its button, back and forward, the address, a
+// room's form opened from another page, rooms/store.ts openRoom, or a page
+// the role may no longer open, applyCaps of login.js): the whole poll, the
+// rooms with it (poll(true)), then the poll started anew, so that its next
+// run comes a full interval later; the tiles are fresh after time spent
+// elsewhere, where the stream's events kept only what they tell (AP
+// ServerLimits, D17-A). Rooms shown again while it is shown reads nothing,
+// nor does the page's start, which reads the rooms itself (init), nor a
+// page whose poll does not run (signed out, held still behind a card) or
+// that asks for a sign-in, whose end reads them (afterLogin, login.js).
+function homeShown(left) {
+  if (!left || !state.pollTimer || loginPromise) return;
+  poll(true); // its failures caught, as every poll's
+  restartPolling();
+}
+
 // --- events -----------------------------------------------------------
 
 // The stream opens with a single-use ticket from POST …/events/ticket,
@@ -1299,6 +1316,7 @@ async function init() {
   await loadMeAndPreferences(); // login.js: who is signed in, or the sign-in dialog, then the user's settings
   initRooms();
   window.addEventListener("popstate", () => MassimoParts.pages.showAddress()); // back and forward, a page named in the address bar
+  MassimoParts.pages.onView("tiles", homeShown); // Rooms shown from another page polls, its rooms with it
   MassimoParts.log.mount(); // the log's page into its section
   initNotify(); // notify.js, before the page the address names is shown
   const hadSerial = !!state.serial;

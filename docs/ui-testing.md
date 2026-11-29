@@ -1,4 +1,4 @@
-# Testing the web UI (v1.47.0)
+# Testing the web UI (v1.48.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -69,8 +69,12 @@ Block 7):
   The hold clears the poll's timer and starts the poll again at its end.
   Whatever calls `startPolling()` meanwhile ends the hold unseen:
   `applySettings()` (a setting changed, expert mode, a sign-in),
-  the poll's field, a sign-out;
+  the poll's field, a sign-out, Rooms shown from another page;
   so the hold fails at its end where the timer is no longer the one it cleared.
+  A block that shows Rooms from another page holds the poll again after it
+  with the hold it is given (`with held_poll(page) as poll:`, `poll.again()`),
+  which says whether the page started it anew (AP ServerLimits, D17-A;
+  `test_shell_updates.py`).
   What a poll itself draws the test counts for one poll of its own (`poll(false)`),
   once every request it started has been answered (`answered`).
 - **A timed state held** (`with held_timers(page, *kinds):`, AP SteadyTests,

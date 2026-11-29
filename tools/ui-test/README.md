@@ -551,7 +551,19 @@ hence `failed_checks_forgotten`.
 - `test_shell_updates.py`, the page's chrome as parts (AP UiParts, Block 14):
   every page with a row and Rooms, shown in turn twice with the poll held,
   read under `/api/v1/` what the page before the pages' store read at each showing,
-  path for path, and nothing more at a change of page;
+  path for path, and nothing more at a change of page,
+  but Rooms,
+  which polls, its rooms with it,
+  and starts the poll anew (AP ServerLimits, D17-A);
+  Rooms shown from Maintenance, by its button and by back,
+  polls once,
+  the Cubes, the log's alerts, the version, the rooms and the devices,
+  starts the poll anew,
+  and names a room as the rooms' read renamed it meanwhile;
+  under the paused clock Rooms shown polls at once, none comes at the old pace,
+  and the next a whole interval after it;
+  Rooms' button while Rooms is shown reads nothing and leaves the poll,
+  and the page's start reads the rooms once;
   Personal settings shown while a sign-out waits for the signed-out language's
   table reads nothing of My profile, and the page ends signed out;
   in that wait the rooms are gone, the stream closed, the poll stopped,
@@ -1185,4 +1197,6 @@ Node is not needed.
 - A test that measures what the page does by itself,
   its drawings or times that stand still,
   holds the page's poll meanwhile (`with held_poll(page):`),
-  which fails where something started it again.
+  which fails where something started it again;
+  a block that shows Rooms from another page, which starts it anew,
+  holds it again after it (`poll.again()` of `with held_poll(page) as poll:`).

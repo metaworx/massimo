@@ -458,6 +458,28 @@ def taken(page, predicate, seconds=5, **kw):
         f"the page read the answer of {answer.request.method} {answer.url} within {scaled(seconds):g} s"
 
 
+# The page's poll timer cleared, the one it runs, and handed back.
+CLEAR_POLL = "(() => { const t = state.pollTimer; clearInterval(t); return t; })()"
+
+
+class PollHold:
+    """The page's poll as held_poll holds it: timer is the poll's timer
+    it cleared last, which the hold's end finds the page's still."""
+
+    def __init__(self, page):
+        self.page = page
+        self.timer = page.evaluate(CLEAR_POLL)
+
+    def again(self):
+        """Holds the poll again where the page has started it anew since
+        the hold last cleared it, as Rooms shown from another page does
+        (homeShown of app.js; AP ServerLimits, D17-A), and reports whether
+        it had: the page's timer another than the one held."""
+        timer = self.page.evaluate(CLEAR_POLL)
+        anew, self.timer = timer != self.timer, timer
+        return anew
+
+
 @contextlib.contextmanager
 def held_poll(page):
     """The page's poll held for the with block: its timer cleared, and
@@ -465,14 +487,16 @@ def held_poll(page):
     what the page does by itself, which a poll would change (docs/ui-
     testing.md, section 1). Whatever calls startPolling() meanwhile ends
     the hold unseen: applySettings() (a setting changed, expert mode, a
-    sign-in), the poll's field, a sign-out. So a block that ends without
-    an error of its own fails where the timer is no longer the one the
-    hold cleared."""
-    timer = page.evaluate("(() => { const t = state.pollTimer; clearInterval(t); return t; })()")
+    sign-in), the poll's field, a sign-out, Rooms shown from another page.
+    So a block that ends without an error of its own fails where the
+    timer is no longer the one the hold cleared; a block that shows Rooms
+    from another page holds the poll again after it with the hold it is
+    given, again(), which says whether the page started it anew."""
+    hold = PollHold(page)
     try:
-        yield
+        yield hold
         now = page.evaluate("state.pollTimer")
-        assert now == timer, f"the page's poll stayed held: something started it again meanwhile (timer {timer}, now {now})"
+        assert now == hold.timer, f"the page's poll stayed held: something started it again meanwhile (timer {hold.timer}, now {now})"
     finally:
         if not page.is_closed():
             page.evaluate("startPolling()")
