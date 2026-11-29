@@ -349,10 +349,13 @@ def test_nextcloud_form_tests_what_is_saved(page, case, watch):
         page.fill("#sb-target-new-secret", "app-password")
         page.fill("#sb-target-new-keep-last", str(KEEP["last"]))
         named_buttons(page, "the new Nextcloud target's form")
-        page.locator("#sb-target-new button[type=submit]").click()
+        with page.expect_response(lambda r: r.url.endswith("/api/v1/server-backup-targets") and r.request.method == "POST") as refused:
+            page.locator("#sb-target-new button[type=submit]").click()
+        answer = refused.value.json()
         line = page.locator("#sb-targets-msg")
         assert wait_until(page, "document.querySelector('#sb-targets-msg').classList.contains('bad')", 10), "a folder's path alone: refused"
-        assert "https://cloud.example.com" in line.inner_text(), f"with an example: {line.inner_text()}"
+        said = page.evaluate("(a) => t('serverbackup.target.failed', {error: refusalText(a, '', '')})", answer)
+        assert refused.value.status == 400 and line.inner_text() == said, f"the server's refusal, its example among it: {line.inner_text()} {answer}"
         assert not [tg for tg in api_call("GET", TARGETS) if tg["name"] == name], "and not added"
 
         page.fill("#sb-target-new-field-server", "https://127.0.0.1:1")
