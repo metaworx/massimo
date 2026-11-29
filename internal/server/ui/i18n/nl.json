@@ -2925,5 +2925,6 @@
   "serverbackup.key.formName": "het label van de sleutel {name}",
   "serverbackup.key.labelFromComment": "Leeg gelaten krijgt een ssh-ed25519-regel de naam uit zijn commentaar.",
   "serverbackup.key.off.classic": "Klassieke sleutels staan uit: de sleutels van dit apparaat zijn post-kwantum, en age zet geen twee soorten sleutels in één bestand.",
-  "serverbackup.key.off.pq": "Post-kwantumsleutels staan uit: de sleutels van dit apparaat zijn klassiek, en age zet geen twee soorten sleutels in één bestand."
+  "serverbackup.key.off.pq": "Post-kwantumsleutels staan uit: de sleutels van dit apparaat zijn klassiek, en age zet geen twee soorten sleutels in één bestand.",
+  "serverbackup.verifyNone": "De kopie op {target} is niet gecontroleerd: hij is er niet meer."
 }

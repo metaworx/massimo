@@ -253,12 +253,15 @@ export function check(b: ServerBackup): Promise<boolean> {
  * size and its hash, without the key (POST …/{id}/check with its target,
  * AP ServerBackup, D28-A); name is the target's, as its button shows it.
  * It says whether the copy is whole, or why not: a copy that differs is
- * failed, one gone missing.
+ * failed, one gone missing. Whole only where the answer has the copy's
+ * step: a target that holds no copy any more is refused
+ * (backup_target_no_copy), and an answer without its step is no check.
  */
 export function verify(b: ServerBackup, c: ServerBackupCopy, name: string): Promise<boolean> {
   return act(sayBackup(b), reloadJob, () => api<ServerBackupResult>("POST", backupPath(b) + "/check", { target: c.target || "" }), (r) => {
-    const bad = (r.steps || []).find((s) => s.ok === false);
-    if (bad) return { text: t("serverbackup.verifyFailed", { target: name, error: bad.error || "" }), ok: false };
+    const step = (r.steps || []).find((s) => s.step === "check" && s.target === name);
+    if (!step) return { text: t("serverbackup.verifyNone", { target: name }), ok: false };
+    if (!step.ok) return { text: t("serverbackup.verifyFailed", { target: name, error: step.error || "" }), ok: false };
     return { text: t("serverbackup.verified", { target: name }), ok: true };
   }, "serverbackup.failedAction");
 }

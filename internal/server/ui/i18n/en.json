@@ -2924,5 +2924,6 @@
   "serverbackup.key.formName": "the label of the key {name}",
   "serverbackup.key.labelFromComment": "Left empty, an ssh-ed25519 line is named by its comment.",
   "serverbackup.key.off.classic": "Classic keys are off: this box's keys are post-quantum, and age puts no two kinds of key into one file.",
-  "serverbackup.key.off.pq": "Post-quantum keys are off: this box's keys are classic, and age puts no two kinds of key into one file."
+  "serverbackup.key.off.pq": "Post-quantum keys are off: this box's keys are classic, and age puts no two kinds of key into one file.",
+  "serverbackup.verifyNone": "The copy on {target} was not checked: it is not there any more."
 }

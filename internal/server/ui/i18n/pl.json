@@ -3011,5 +3011,6 @@
   "serverbackup.key.formName": "etykieta klucza {name}",
   "serverbackup.key.labelFromComment": "Pozostawiona pusta: linia ssh-ed25519 otrzymuje nazwę z komentarza.",
   "serverbackup.key.off.classic": "Klucze klasyczne są wyłączone: klucze tego urządzenia są postkwantowe, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku.",
-  "serverbackup.key.off.pq": "Klucze postkwantowe są wyłączone: klucze tego urządzenia są klasyczne, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku."
+  "serverbackup.key.off.pq": "Klucze postkwantowe są wyłączone: klucze tego urządzenia są klasyczne, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku.",
+  "serverbackup.verifyNone": "Kopia na {target} nie została sprawdzona: już jej tam nie ma."
 }

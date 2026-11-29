@@ -24,8 +24,9 @@
  * copy is there, and the backup goes from the list with its last copy;
  * with backup.retry Retry where something of it failed. A holder of
  * backup.retry alone sees the state and Retry, nothing more. A menu's
- * choice gives the focus back to its button; an action of the head's
- * opens the fold, whose line says how it went.
+ * choice gives the focus back to its button; the head's Check all, Pin
+ * and Delete open the fold, whose line says how they went, Download only
+ * where it failed.
  */
 
 import type { Ref, TargetedMouseEvent } from "preact";

@@ -566,9 +566,49 @@ def test_backup_row_menus(page, case):
         assert button.locator(".mark-sign.tone-bad").count() == 1, "the cross"
         assert button.locator(".sb-copy-word").inner_text() == text(page, "serverbackup.copy.missing"), "its word"
         button.click()
-        assert mine.locator(".sb-copy-error").is_visible() and mine.locator(".sb-copy-error").inner_text(), "the error in its menu"
+        error = mine.locator(".sb-copy-error")
+        assert error.is_visible() and error.inner_text() == "not on the target at its check", f"the error in its menu, no path in it: {error.inner_text()}"
         assert mine.locator(".sb-copy-sum-text").count() == 0, "no SHA-256 of a copy that is not there"
         page.keyboard.press("Escape")
     finally:
+        clean()
+    show_view(page, "tiles")
+
+
+def test_verify_needs_its_step(page, case, watch):
+    """Verify says the copy is whole only where the answer has its step:
+    an answer without one (stubbed) says that it was not checked, and the
+    server's refusal of a target that holds no copy any more (stubbed, a
+    404 on purpose) says why, in the backup's line, red both."""
+    clean()
+    key_set()
+    here = api_call("POST", TARGETS, {"name": "Here", "kind": "local", "config": {"path": data_dir(f"sb-step-{case.width}-{case.lang}")},
+                                      "retention": KEEP})["target"]
+    made = api_call("POST", BACKUPS, {"target": "Here"})["backup"]
+    watch.expected.append((f"{made['uuid']}/check", 404))
+    check = f"**/api/v1/server-backups/{made['uuid']}/check"
+    line = f".sb-backup[data-uuid='{made['uuid']}'] .sb-backup-msg"
+    answers = [(200, {"backup": made, "steps": []}),
+               (404, {"error": "serverbackup: the target holds no copy of this backup", "code": "backup_target_no_copy"})]
+
+    def answer(route):
+        status, body = answers.pop(0)
+        route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+    handler = safe_route(page, check, answer)
+    try:
+        show_view(page, "maint")
+        fold = page.locator(f".sb-backup[data-uuid='{made['uuid']}']")
+        fold.wait_for(timeout=10000)
+        fold.locator(":scope > summary .panel-name").click()
+        button = fold.locator(f".sb-copy[data-target='{here['uuid']}'] .sb-copy-sum")
+        for want in (text(page, "serverbackup.verifyNone", target="Here"),
+                     text(page, "serverbackup.failedAction", error=text(page, "err.backup_target_no_copy"))):
+            button.click()
+            fold.locator(".sb-verify").click()
+            assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {want!r} && "
+                                    f"document.querySelector(\"{line}\").classList.contains('bad')", 10), page.locator(line).inner_text()
+    finally:
+        page.unroute(check, handler)
         clean()
     show_view(page, "tiles")

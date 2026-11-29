@@ -2926,5 +2926,6 @@
   "serverbackup.key.formName": "le libellé de la clé {name}",
   "serverbackup.key.labelFromComment": "Laissé vide, une ligne ssh-ed25519 est nommée par son commentaire.",
   "serverbackup.key.off.classic": "Les clés classiques sont désactivées : les clés de cet appareil sont post-quantiques, et age ne met pas deux types de clés dans un même fichier.",
-  "serverbackup.key.off.pq": "Les clés post-quantiques sont désactivées : les clés de cet appareil sont classiques, et age ne met pas deux types de clés dans un même fichier."
+  "serverbackup.key.off.pq": "Les clés post-quantiques sont désactivées : les clés de cet appareil sont classiques, et age ne met pas deux types de clés dans un même fichier.",
+  "serverbackup.verifyNone": "La copie sur {target} n'a pas été vérifiée : elle n'y est plus."
 }

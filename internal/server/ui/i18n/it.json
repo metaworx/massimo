@@ -2926,5 +2926,6 @@
   "serverbackup.key.formName": "l'etichetta della chiave {name}",
   "serverbackup.key.labelFromComment": "Se lasciata vuota, una riga ssh-ed25519 prende il nome dal suo commento.",
   "serverbackup.key.off.classic": "Le chiavi classiche sono disattivate: le chiavi di questo dispositivo sono post-quantistiche, e age non mette due tipi di chiave in un solo file.",
-  "serverbackup.key.off.pq": "Le chiavi post-quantistiche sono disattivate: le chiavi di questo dispositivo sono classiche, e age non mette due tipi di chiave in un solo file."
+  "serverbackup.key.off.pq": "Le chiavi post-quantistiche sono disattivate: le chiavi di questo dispositivo sono classiche, e age non mette due tipi di chiave in un solo file.",
+  "serverbackup.verifyNone": "La copia su {target} non è stata verificata: non c'è più."
 }

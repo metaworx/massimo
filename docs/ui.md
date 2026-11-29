@@ -3036,8 +3036,10 @@ The server's sign, when it says an update is out, opens it at Software update.
     or its copies are missing), which asks inside the fold,
     and the backup goes from the list, the focus going to the next backup,
     else the one before, else to **Back up now** or **Upload a backup…**.
-    A choice of it opens the fold, whose line says how it went,
-    and gives the focus back to **⋯**.
+    A choice of it gives the focus back to **⋯**;
+    Check all, Pin and Delete open the fold, whose line says how they went,
+    Download only where it failed, and Restore… and Check with the key…,
+    whose dialog says it, leave it as it is.
     Inside, who asked, the version that made it, its label,
     a failed one's error and next try,
     and a menu button per target named after it,
