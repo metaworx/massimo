@@ -11,7 +11,10 @@ allowed (D4-A); a refusal shows on its row in the page's language, by its
 code; a change of a window limit or a stale threshold, from this page or
 another, reads the rooms again, so that the tiles' signs follow at once
 (D5-A); a role holding settings alone opens the page (D6-A); a threshold
--stale-after fixes is read-only; a shorter log asks first (D7-A). The
+-stale-after fixes is read-only; a shorter log asks first (D7-A). Every
+row is the shared list of steps (AP ServerLimits v1.1, Block 4): its
+times read by one rule (D13-A), its line says "Saved:" with the value
+and goes after five seconds, a failure staying (D11-C, D12-B). The
 window contact of the fake Cube's greeting is open from the set's start;
 each test puts the limits back to their defaults."""
 import json
@@ -21,8 +24,8 @@ from datetime import datetime, timedelta
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, safe_route, scroll_width, sent_requests, settled, show_view,
-                     stub_me, taken, undo, wait_held, wait_until)
+from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, safe_route, scroll_width, sent_requests, settled,
+                     show_view, stub_me, taken, undo, wait_held, wait_until)
 from test_maint_updates import settings_change
 from test_rooms import change_room, head_shows
 
@@ -40,18 +43,42 @@ DEFAULTS = {"window_warn_after": None, "window_alert_after": None}
 ALL_DEFAULTS = {**DEFAULTS, "stale_after": None, "stale_after_wall": None, "log.keep_days": None}
 # A row's options as the page has them: value, text and whether it is off.
 OPTIONS = "(s) => [...document.querySelector(s).options].map((o) => [o.value, o.textContent, o.disabled])"
-# The steps' texts as the part writes them (limitLabel of Limits.tsx): a
-# duration in minutes, in hours up to two days, in days from three; the
-# log's days in days, in years from two, Forever for 0.
-LABELS = """([steps, days]) => steps.map((n) => days ? (n === 0 ? t('limits.forever') : n >= 730 && n % 365 === 0 ? fmtUnit(n / 365, 'year')
-  : fmtUnit(n, 'day')) : n >= 3 * 86400 && n % 86400 === 0 ? fmtUnit(n / 86400, 'day') : n % 3600 === 0 ? fmtUnit(n / 3600, 'hour')
-  : fmtUnit(n / 60, 'minute'))"""
+# The steps' texts by the one rule of the lists (AP ServerLimits v1.1,
+# D13-A), in the page's short units: a duration in seconds under a
+# minute, in minutes under an hour, in hours up to and including 48, in
+# days up to 366 days, in years beyond, a value not whole in its unit with
+# the units below it; the log's days in days up to 366, then in years,
+# Forever for 0.
+LABELS = """([steps, days]) => steps.map((n) => {
+  if (n === 0) return days ? t('limits.forever') : '';
+  const units = [['year', 365 * 86400], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]];
+  let rest = days ? n * 86400 : n;
+  const from = days ? (n <= 366 ? 1 : 0) : rest < 60 ? 4 : rest < 3600 ? 3 : rest <= 48 * 3600 ? 2 : rest <= 366 * 86400 ? 1 : 0;
+  const parts = [];
+  for (const [unit, size] of units.slice(from)) {
+    const k = Math.floor(rest / size);
+    if (k) parts.push(fmtUnit(k, unit));
+    rest -= k * size;
+  }
+  return parts.join(', ');
+})"""
+# The rule's texts as the owner's examples have them, in both languages of
+# the suite: 24 and 48 h in hours, 50 h in days and hours, 3 days, 365
+# days in days and 730 in years, a value set through the API in its unit
+# and the next ones down.
+RULE = {
+    "en": {"24h": "24 hr", "48h": "48 hr", "50h": "2 days, 2 hr", "3d": "3 days", "1h30m": "1 hr, 30 min", "365": "365 days", "730": "2 yrs",
+           "400": "1 yr, 35 days"},
+    "de": {"24h": "24 Std.", "48h": "48 Std.", "50h": "2 Tg., 2 Std.", "3d": "3 Tg.", "1h30m": "1 Std., 30 Min.", "365": "365 Tg.", "730": "2 J",
+           "400": "1 J, 35 Tg."},
+}
 # The refusal's params of a PUT of the alert at 15 min under a warning at 30 min: the two durations.
 REFUSED = {"alert": "15m", "warning": "30m"}
 # The settings' route, which the page reads and writes.
 SETTINGS = "**/api/v1/settings"
-# The lines under the card's rows and under the announcement, in that order.
+# The card's rows; with the announcement and the Cube intervals, the rows whose lines a failed read of the settings says it on, in that order.
 ROWS = [WARN, ALERT, STALE, STALE_WALL, KEEP]
+LINED = ROWS + ["#announce", "#interval-poll", "#interval-refresh", "#interval-discover", "#interval-duty"]
 MESSAGES = "(ids) => ids.map((s) => document.querySelector(s + '-msg').textContent)"
 
 
@@ -82,8 +109,33 @@ def labels(page, steps, days=False):
 
 
 def messages(page):
-    """The lines under the card's rows and under the announcement."""
-    return page.evaluate(MESSAGES, ROWS + ["#announce"])
+    """The lines under the card's rows, under the announcement and under the Cube intervals."""
+    return page.evaluate(MESSAGES, LINED)
+
+
+def saved(page, value):
+    """The line of a save, naming value as its list names it (D12-B): one
+    full stop after a unit that ends in one."""
+    return page.evaluate("(v) => t('action.saved', {value: v}).replace(/\\.\\.$/, '.')", value)
+
+
+def default_of(page, value):
+    """A list's first choice, the default, named with its value."""
+    return page.evaluate("(v) => t('steps.default', {value: v})", value)
+
+
+def top(page, sel):
+    """The top of the row of a list, from the page's top, in px."""
+    return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
+
+
+def kept_empty(page, sel):
+    """Whether the line under a row is there, empty, a status shown: in
+    the accessibility tree, so that a screen reader is told of the next
+    one (D11-C)."""
+    return page.evaluate("""(s) => { const p = document.querySelector(s);
+      return !!p && p.textContent === '' && p.getAttribute('role') === 'status' && !p.classList.contains('hidden')
+        && getComputedStyle(p).display !== 'none'; }""", sel)
 
 
 def put_taken(page):
@@ -116,7 +168,7 @@ def test_the_rows_show_the_limits_in_effect(page, case):
         assert values_are(page, "default", "default"), "both at Default"
         names = labels(page, STEPS)
         for sel, title, hint, minutes in ((WARN, "limits.windowWarn", "limits.windowWarnHint", 5), (ALERT, "limits.windowAlert", "limits.windowAlertHint", 10)):
-            first = page.evaluate("(n) => t('limits.default', {value: fmtUnit(n, 'minute')})", minutes)
+            first = default_of(page, page.evaluate("(n) => fmtUnit(n, 'minute')", minutes))
             got = page.evaluate(OPTIONS, sel)
             assert [o[:2] for o in got] == [["default", first]] + [[str(s), lab] for s, lab in zip(STEPS, names)], f"{sel}: {got}"
             assert page.locator(f"label[for='{sel[1:]}']").inner_text() == page.evaluate("(k) => t(k)", title), f"{sel}'s title"
@@ -137,8 +189,8 @@ def test_the_rows_show_the_limits_in_effect(page, case):
 def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
     """3 min chosen for the warning sends exactly that, held at its route,
     the choice on with it and the focus on it while it saves; let go, the
-    row says it was saved and the server holds 3 min, applied at once.
-    Default sends null, and the server holds none."""
+    row says it saved 3 min and the server holds 3 min, applied at once.
+    Default sends null, its line naming it, and the server holds none."""
     api_call("PUT", "api/v1/settings", DEFAULTS)
     held, sent = [], []
     try:
@@ -155,8 +207,8 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         assert page.evaluate("document.activeElement.id") == WARN[1:], "the focus on it"
         with put_taken(page):
             held[0].continue_()
-        said = page.evaluate("t('limits.saved')")
-        assert wait_until(page, "document.querySelector('%s-msg').textContent === %s" % (WARN, json.dumps(said)), 5), "saved"
+        said = saved(page, page.evaluate("fmtUnit(3, 'minute')"))
+        assert wait_until(page, "document.querySelector('%s-msg').textContent === %s" % (WARN, json.dumps(said)), 5), "saved, naming 3 min"
         assert "ok" in (page.locator(WARN + "-msg").get_attribute("class") or ""), "in green"
         frames(page)  # the save ended: the choice takes the next one
         stored = limit("window_warn_after")
@@ -166,8 +218,9 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         assert sent[1] == {"window_warn_after": None}, f"Default as null: {sent}"
         with put_taken(page):
             held[1].continue_()
+        said = saved(page, default_of(page, page.evaluate("fmtUnit(5, 'minute')")))
         assert wait_until(page, "document.querySelector('%s').value === 'default' && document.querySelector('%s-msg').textContent === %s"
-                          % (WARN, WARN, json.dumps(said)), 5), "Default, saved"
+                          % (WARN, WARN, json.dumps(said)), 5), "Default, saved, naming it"
         assert limit("window_warn_after").get("set") is False, "the server holds none"
     finally:
         cleanup(lambda: page.unroute(SETTINGS), reset)
@@ -201,7 +254,9 @@ def test_a_refusal_shows_on_its_row_by_its_code(page, case, watch):
     browser while this page's reads of the settings are held, so that it
     still holds the defaults: 15 min, which it offers for the alert, is
     refused by the server with the code setting_alert_under_warning, and
-    the alert's row says so in the page's language, its choice back at
+    the alert's row says so in the page's language, its two times named
+    as the lists name them, "15 min" and "30 min", not as the API writes
+    them, "15m" (AP ServerLimits v1.1, Block 4), its choice back at
     Default; the read that follows the refusal shows what the server
     holds, the alert's steps under 30 min off."""
     watch.expected.append(("/api/v1/settings", 400))
@@ -218,7 +273,7 @@ def test_a_refusal_shows_on_its_row_by_its_code(page, case, watch):
         body = answer.value.json()
         assert answer.value.status == 400 and body.get("code") == "setting_alert_under_warning" and body.get("params") == REFUSED, \
             f"refused by its code: {answer.value.status} {body}"
-        want = page.evaluate("(p) => t('limits.failed', {error: t('err.setting_alert_under_warning', p)})", REFUSED)
+        want = page.evaluate("t('limits.failed', {error: t('err.setting_alert_under_warning', {alert: fmtUnit(15, 'minute'), warning: fmtUnit(30, 'minute')})})")
         assert wait_until(page, "document.querySelector('%s-msg').textContent === %s" % (ALERT, json.dumps(want)), 5), \
             f"the row says it in the page's language: {page.locator(ALERT + '-msg').inner_text()!r}"
         assert "bad" in (page.locator(ALERT + "-msg").get_attribute("class") or ""), "in red"
@@ -240,10 +295,11 @@ def test_a_failed_read_says_so_on_the_rows(page, case, watch, stream):
     stubbed): 3 min chosen for the warning is not saved, and its row says
     why; the read after it, refused too, says the server could not be
     asked on every other row, the stale thresholds' and the log's among
-    them, and under the announcement, and leaves the warning's own line.
-    Maintenance shown again, its read refused: every row says it. The
-    server answering again, a change from another browser reads the
-    settings, and that read takes back every line."""
+    them, and under the announcement and the four Cube intervals, which
+    said nothing of it before (AP ServerLimits v1.1, Block 4), and leaves
+    the warning's own line. Maintenance shown again, its read refused:
+    every row says it. The server answering again, a change from another
+    browser reads the settings, and that read takes back every line."""
     watch.expected.append(("/api/v1/settings", 503))
     api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
     down = {"error": "the store is closed"}
@@ -254,17 +310,18 @@ def test_a_failed_read_says_so_on_the_rows(page, case, watch, stream):
         page.locator(WARN).select_option("180")
         failed = page.evaluate("(e) => t('limits.failed', e)", down)
         said = page.evaluate("(e) => t('maint.cannotAsk', e)", down)
-        ok, got = settled(page, lambda: messages(page), lambda g: g == [failed] + [said] * 5)
-        assert ok, f"the warning's own line, the read's on the other rows and under the announcement: {got}"
+        rest = len(LINED) - 1
+        ok, got = settled(page, lambda: messages(page), lambda g: g == [failed] + [said] * rest)
+        assert ok, f"the warning's own line, the read's on the other rows, under the announcement and the intervals: {got}"
         show_view(page, "tiles")
         show_view(page, "maint")
-        ok, got = settled(page, lambda: messages(page), lambda g: g == [said] * 6)
+        ok, got = settled(page, lambda: messages(page), lambda g: g == [said] * len(LINED))
         assert ok, f"every row says the read failed, as the announcement's does: {got}"
         page.unroute(SETTINGS)
         mark = stream.mark()
         api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
         stream.wait("the change", "change", match=settings_change(**ALL_DEFAULTS), mark=mark, server=True)
-        ok, got = settled(page, lambda: messages(page), lambda g: g == [""] * 6)
+        ok, got = settled(page, lambda: messages(page), lambda g: g == [""] * len(LINED))
         assert ok, f"a read that succeeds takes the lines back: {got}"
     finally:
         cleanup(lambda: page.unroute(SETTINGS), reset)
@@ -350,16 +407,16 @@ def test_the_new_rows_show_what_is_in_effect(page, case):
         assert wait_until(page, "['%s', '%s', '%s'].every((s) => document.querySelector(s).value === 'default')" % (STALE, STALE_WALL, KEEP), 5), \
             "all three at Default"
         for sel, title, hint, steps, days, first in (
-                (STALE, "limits.stale", "limits.staleHint", STALE_STEPS, False, page.evaluate("fmtUnit(50, 'hour')")),
-                (STALE_WALL, "limits.staleWall", "limits.staleWallHint", STALE_WALL_STEPS, False, page.evaluate("fmtUnit(24, 'hour')")),
-                (KEEP, "limits.keepLog", "limits.keepLogHint", KEEP_STEPS, True, page.evaluate("fmtUnit(30, 'day')"))):
+                (STALE, "limits.stale", "limits.staleHint", STALE_STEPS, False, labels(page, [50 * H])[0]),
+                (STALE_WALL, "limits.staleWall", "limits.staleWallHint", STALE_WALL_STEPS, False, labels(page, [24 * H])[0]),
+                (KEEP, "limits.keepLog", "limits.keepLogHint", KEEP_STEPS, True, labels(page, [30], True)[0])):
             got = page.evaluate(OPTIONS, sel)
-            want = [["default", page.evaluate("(v) => t('limits.default', {value: v})", first)]] + \
-                [[str(n), lab] for n, lab in zip(steps, labels(page, steps, days))]
+            want = [["default", default_of(page, first)]] + [[str(n), lab] for n, lab in zip(steps, labels(page, steps, days))]
             assert [o[:2] for o in got] == want, f"{sel}: {got}"
             assert not any(o[2] for o in got) and page.locator(sel).is_enabled(), f"{sel}: every choice open"
             assert page.locator(f"label[for='{sel[1:]}']").inner_text() == page.evaluate("(k) => t(k)", title), f"{sel}'s title"
             assert page.locator(f"{sel}-text").inner_text() == page.evaluate("(k) => t(k)", hint), f"{sel}'s line"
+            assert page.locator(sel).get_attribute("aria-describedby") == sel[1:] + "-text", f"{sel} described by its line"
         assert page.evaluate(OPTIONS, KEEP)[-1][:2] == ["0", page.evaluate("t('limits.forever')")], "Forever last"
         api_call("PUT", "api/v1/settings", {"stale_after": "40h", "log.keep_days": 45})
         assert wait_until(page, "document.querySelector('%s').value === '%d' && document.querySelector('%s').value === '45'" % (STALE, 40 * H, KEEP), 5), \
@@ -379,20 +436,20 @@ def test_the_new_rows_send_their_steps(page, case):
     """Each choice sends exactly its value, held at its route: 36 h for the
     radiator thermostats, 3 days for the wall thermostats, as durations;
     90 days and Forever for the log, as numbers, at once, being no shorter;
-    Default of a threshold as null. Each row's line says it was saved in
-    its own words: the thresholds' that the rooms follow, the log's that it
-    applies at once. The server holds each, applied at once."""
+    Default of a threshold as null. Each row's line names the value saved
+    as its list names it, Default with its value. The server holds each,
+    applied at once."""
     api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
     held, sent = [], []
     try:
         show_view(page, "maint")
         assert wait_until(page, "document.querySelector('%s').value === 'default'" % KEEP, 5), "read"
         hold(page, SETTINGS, "PUT", held, sent)
-        for n, (sel, choice, body, saved) in enumerate([(STALE, str(36 * H), {"stale_after": "36h"}, "limits.saved"),
-                                                        (STALE_WALL, str(3 * D), {"stale_after_wall": "72h"}, "limits.saved"),
-                                                        (KEEP, "90", {"log.keep_days": 90}, "limits.keepSaved"),
-                                                        (KEEP, "0", {"log.keep_days": 0}, "limits.keepSaved"),
-                                                        (STALE, "default", {"stale_after": None}, "limits.saved")]):
+        for n, (sel, choice, body, value) in enumerate([(STALE, str(36 * H), {"stale_after": "36h"}, labels(page, [36 * H])[0]),
+                                                        (STALE_WALL, str(3 * D), {"stale_after_wall": "72h"}, labels(page, [3 * D])[0]),
+                                                        (KEEP, "90", {"log.keep_days": 90}, labels(page, [90], True)[0]),
+                                                        (KEEP, "0", {"log.keep_days": 0}, page.evaluate("t('limits.forever')")),
+                                                        (STALE, "default", {"stale_after": None}, default_of(page, labels(page, [50 * H])[0]))]):
             page.locator(sel).select_option(choice)
             assert wait_held(page, held, n=n + 1), f"{body} sent"
             assert sent[n] == body, f"exactly {body}: {sent}"
@@ -400,7 +457,7 @@ def test_the_new_rows_send_their_steps(page, case):
             with put_taken(page):
                 held[n].continue_()
             frames(page)  # the save ended: the choice takes the next one
-            want = page.evaluate("(k) => t(k)", saved)
+            want = saved(page, value)
             assert page.locator(sel + "-msg").inner_text() == want, f"{body}: the row's own line, {page.locator(sel + '-msg').inner_text()!r}"
         got = api_call("GET", "api/v1/settings")
         assert got["stale_after"]["set"] is False and got["stale_after"]["in_effect"] == "50h", f"the default again: {got['stale_after']}"
@@ -415,7 +472,7 @@ def test_a_shorter_log_asks_first(page, case):
     """The log at its default, 30 days: 14 days asks in its row, naming 14
     days, the choice shown while it asks and the focus left on it; Cancel
     leaves Default and the focus on the choice. 14 days again and Shorten
-    send 14, the row's line saying it applies at once, the
+    send 14, the row's line saying it saved 14 days, the
     first request of the row: Cancel sent nothing. 60 days then and
     Forever are sent at once; Default from Forever asks too, naming 30
     days, and Shorten sends null (D7-A)."""
@@ -447,7 +504,7 @@ def test_a_shorter_log_asks_first(page, case):
         with put_taken(page):
             held[0].continue_()
         frames(page)
-        assert page.locator(KEEP + "-msg").inner_text() == page.evaluate("t('limits.keepSaved')"), "the log's line: it applies at once"
+        assert page.locator(KEEP + "-msg").inner_text() == saved(page, page.evaluate("fmtUnit(14, 'day')")), "the log's line names 14 days"
         for n, (choice, body) in enumerate([("60", {"log.keep_days": 60}), ("0", {"log.keep_days": 0})], start=1):
             sel.select_option(choice)
             assert wait_held(page, held, n=n + 1), f"{body} sent at once"
@@ -640,4 +697,108 @@ def test_a_stale_threshold_reads_the_rooms_again(page, case, reads, stream):
         assert wait_held(page, rooms, n=2), "and again at the wall thermostats' threshold's"
     finally:
         reset()
+    show_view(page, "tiles")
+
+
+# --- one list of steps (AP ServerLimits v1.1, Block 4) -----------------------
+
+def option_texts(page, sel):
+    """A row's options, value to text."""
+    return {v: text for v, text, _ in page.evaluate(OPTIONS, sel)}
+
+
+def test_the_lists_read_by_one_rule(page, case):
+    """Every list names its steps by one rule (D13-A), in the page's
+    units, the owner's examples word for word in both languages: 24 h and
+    48 h in hours, 50 h in days and hours, its Default too, 3 days and 365
+    days in days, 730 days in years; the refresh's 24 h in hours, where it
+    read "1 day"; a warning of 1 h 30 min and a log of 400 days set
+    through the API in their units and the next ones down."""
+    want = RULE[case.lang]
+    api_call("PUT", "api/v1/settings", {"window_alert_after": "2h", "window_warn_after": "1h30m", "log.keep_days": 400})
+    try:
+        show_view(page, "maint")
+        assert wait_until(page, "document.querySelector(%s).value === '5400' && document.querySelector(%s).value === '400'"
+                          % (json.dumps(WARN), json.dumps(KEEP)), 5), "1 h 30 min and 400 days chosen"
+        wall, stale, keep = option_texts(page, STALE_WALL), option_texts(page, STALE), option_texts(page, KEEP)
+        got = {"24h": wall[str(24 * H)], "48h": wall[str(48 * H)], "50h": stale[str(50 * H)], "3d": stale[str(3 * D)],
+               "1h30m": option_texts(page, WARN)["5400"], "365": keep["365"], "730": keep["730"], "400": keep["400"]}
+        assert got == want, f"the rule's texts: {got}"
+        assert stale["default"] == default_of(page, want["50h"]), f"the default named by the rule: {stale['default']!r}"
+        assert wait_until(page, "document.querySelector('#interval-refresh').options.length > 0", 5), "the refresh's list read"
+        assert option_texts(page, "#interval-refresh")[str(D)] == want["24h"], "the refresh's 24 h in hours"
+        for sel, steps, days in ((WARN, STEPS, False), (STALE, STALE_STEPS, False), (STALE_WALL, STALE_WALL_STEPS, False), (KEEP, KEEP_STEPS, True)):
+            texts = option_texts(page, sel)
+            assert [texts[str(n)] for n in steps] == labels(page, steps, days), f"{sel}: every step by the rule"
+    finally:
+        reset()
+    show_view(page, "tiles")
+
+
+@pytest.mark.clock
+def test_a_saved_line_names_its_value_and_fades(page, case, watch):
+    """The warning's line, empty, is there as a status, in the
+    accessibility tree. 3 min chosen, the clock paused before its answer:
+    the line says "Saved: 3 min." in green, still 4.9 s later, and is
+    empty 5 s after it, there all the same (D11-C, D12-B). 5 min chosen
+    then says so anew. A save the server fails (503) says why and stays,
+    the clock run on past 5 s, until the next try, 2 min, says it saved
+    that. The alert's row below never moves: the line keeps its place
+    while it is empty, before the save, while it runs and after its fade;
+    shown, it stands 4 px below the hint, apart from it.
+    Fails on the page before, whose line said "Saved: the rooms follow at
+    once." for every value and never went."""
+    watch.expected.append(("/api/v1/settings", 503))
+    api_call("PUT", "api/v1/settings", DEFAULTS)
+    held, sent = [], []
+    msg = WARN + "-msg"
+    line = page.locator(msg)
+    has = "document.querySelector(%s).textContent === %%s" % json.dumps(msg)
+    try:
+        show_view(page, "maint")
+        assert values_are(page, "default", "default"), "both at Default"
+        assert kept_empty(page, msg), "the empty line there, a status in the accessibility tree"
+        below = top(page, ALERT)
+        hold(page, SETTINGS, "PUT", held, sent)
+        page.locator(WARN).select_option("180")
+        assert wait_held(page, held), "3 min sent"
+        assert top(page, ALERT) == below, f"the alert's row still while the save runs: {top(page, ALERT)} after {below}"
+        pause_clock(page)
+        with put_taken(page):
+            held[0].continue_()
+        said = saved(page, page.evaluate("fmtUnit(3, 'minute')"))
+        assert wait_until(page, has % json.dumps(said), 5), f"it names 3 min: {line.inner_text()!r}"
+        assert "ok" in (line.get_attribute("class") or ""), "in green"
+        assert top(page, ALERT) == below, f"the alert's row still with the line shown: {top(page, ALERT)} after {below}"
+        gap = page.evaluate("""(s) => { const p = document.querySelector(s + '-msg');
+          return p.getBoundingClientRect().top + parseFloat(getComputedStyle(p).paddingTop) - document.querySelector(s + '-text').getBoundingClientRect().bottom; }""", WARN)
+        assert gap >= 4, f"the line set apart from the hint above it: {gap} px"
+        page.clock.run_for(4900)
+        assert line.inner_text() == said, "still there 4.9 s on"
+        page.clock.run_for(200)
+        assert wait_until(page, has % "''", 5), f"gone 5 s on: {line.inner_text()!r}"
+        assert kept_empty(page, msg), "the empty line still there, a status"
+        assert top(page, ALERT) == below, f"the alert's row still after the fade: {top(page, ALERT)} after {below}"
+        page.locator(WARN).select_option("300")
+        assert wait_held(page, held, n=2), "5 min sent"
+        with put_taken(page):
+            held[1].continue_()
+        said = saved(page, page.evaluate("fmtUnit(5, 'minute')"))
+        assert wait_until(page, has % json.dumps(said), 5), f"a second save's line, anew: {line.inner_text()!r}"
+        page.unroute(SETTINGS)
+        down = {"error": "the store is closed"}
+        safe_route(page, SETTINGS, lambda route: route.fulfill(status=503, content_type="application/json", body=json.dumps(down))
+                   if route.request.method == "PUT" else route.fallback())
+        page.locator(WARN).select_option("600")
+        failed = page.evaluate("(e) => t('limits.failed', e)", down)
+        assert wait_until(page, has % json.dumps(failed), 5), f"the failure said: {line.inner_text()!r}"
+        page.clock.run_for(6000)
+        assert line.inner_text() == failed and "bad" in (line.get_attribute("class") or ""), "the failure stays, in red"
+        page.unroute(SETTINGS)
+        page.locator(WARN).select_option("120")
+        said = saved(page, page.evaluate("fmtUnit(2, 'minute')"))
+        assert wait_until(page, has % json.dumps(said), 5), f"until the next try: {line.inner_text()!r}"
+    finally:
+        page.clock.resume()
+        cleanup(lambda: page.unroute(SETTINGS), reset)
     show_view(page, "tiles")

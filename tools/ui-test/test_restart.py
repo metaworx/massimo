@@ -113,7 +113,7 @@ def test_restart_lists_what_waits(page):
     try:
         show_view(page, "maint")
         assert wait_held(page, held), "Maintenance reads the restart"
-        assert wait_until(page, "document.getElementById('interval-poll-text').textContent.length > 0", 5), "the rest of it drawn"
+        assert wait_until(page, "document.getElementById('interval-poll').options.length > 0", 5), "the rest of it drawn: the settings read"
         let_go.append(1)
         held[0].fulfill(status=200, content_type="application/json", body=answer)
         want = page.evaluate("t('restart.pending', {names: 'MASSIMO_LISTEN, MASSIMO_TLS'})")

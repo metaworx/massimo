@@ -382,17 +382,31 @@ function cubeOfPath(path) {
   }
 }
 
+// REFUSAL_DURATIONS are, by a refusal's code, its params that are
+// durations as the API writes them ("2m"), which its text names as the
+// page's lists name them ("2 min", MassimoParts.apiDuration of
+// shared/duration.ts; AP ServerLimits v1.1, Block 4).
+const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"] };
+
 // refusalText is the page's text of a refusal of the server (AP
 // ErrorCodes): an error answer's {error, code, params}, or one kept with
 // a result that was no thrown error. Where English has a text for its
 // code (err.<code>), that text in the page's language, its params
-// filled (refusalParams) for serial, the Cube it concerns; else the
+// filled (refusalParams) for serial, the Cube it concerns, a duration
+// among them named as the lists name it (REFUSAL_DURATIONS); else the
 // server's English error; else fallback. A text, never markup.
 function refusalText(obj, serial, fallback) {
   const o = obj && typeof obj === "object" ? obj : {};
   if (typeof o.code === "string" && o.code) {
     const key = "err." + o.code;
-    if (t(key) !== key) return t(key, refusalParams(o.params, serial));
+    if (t(key) !== key) {
+      const params = refusalParams(o.params, serial);
+      const durations = Object.prototype.hasOwnProperty.call(REFUSAL_DURATIONS, o.code) ? REFUSAL_DURATIONS[o.code] : [];
+      for (const k of durations) {
+        if (typeof params[k] === "string") params[k] = MassimoParts.apiDuration(params[k]);
+      }
+      return t(key, params);
+    }
   }
   return (typeof o.error === "string" && o.error) || fallback || "";
 }
