@@ -247,6 +247,68 @@ func TestCommandsAtStart(t *testing.T) {
 	}
 }
 
+// A shorter commands.keep_days set through the PUT removes within
+// moments the finished commands older than it, the events' writer
+// pruning them, their steps with them and their audit rows kept, naming
+// no command, where they waited for the next write an hour after the
+// last prune; a newer finished command stays, and the PUT's own (AP
+// ServerLimits v1.1, Block 6). The store's clock starts three days back
+// and catches up with the real time.
+func TestCommandsKeepDaysPrunesAtOnce(t *testing.T) {
+	t.Parallel()
+	day := 24 * time.Hour
+	clock := testkit.NewClock(time.Now().UTC().Add(-3 * day).Truncate(time.Millisecond))
+	r := startServer(t, withOptions(storeOptionsAt(t, t.TempDir(), "secret", clock.Now)))
+	ts, st := r.ts, r.s.opts.Store
+	ctx := t.Context()
+	old, err := st.AddCommand(ctx, store.Command{Action: "setpoint"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, _ := st.AddStep(ctx, old.ID, store.Command{Target: "device:0a010d"})
+	st.SetCommandState(ctx, step.ID, store.StateAcknowledged, 0, nil)
+	st.SetCommandState(ctx, old.ID, store.StateAcknowledged, 200, nil)
+	auditID, _ := st.Audit(ctx, store.AuditEntry{Action: "setpoint", CommandID: old.ID})
+	// Now, a write prunes with nothing to remove, and finishes; the PUT
+	// comes within the hour.
+	clock.Add(3 * day)
+	newer, _ := st.AddCommand(ctx, store.Command{Action: "setpoint"})
+	st.SetCommandState(ctx, newer.ID, store.StateAcknowledged, 200, nil)
+	if code, text := callAPI(t, ts, "PUT", "/api/v1/settings", "secret", `{"commands.keep_days": 2}`); code != 200 {
+		t.Fatalf("keep_days 2: %d %s", code, text)
+	}
+	// By their uuids: SQLite gives the next row the id a removed last one had.
+	testkit.Eventually(t, "the command finished three days ago pruned after the PUT", func() bool {
+		_, ok, _ := st.CommandByUUID(ctx, old.UUID)
+		return !ok
+	})
+	if _, ok, _ := st.CommandByUUID(ctx, step.UUID); ok {
+		t.Fatal("its step kept")
+	}
+	if _, ok, _ := st.CommandByUUID(ctx, newer.UUID); !ok {
+		t.Fatal("the newer command removed")
+	}
+	rows := auditRows(t, ts, "secret", "?limit=100")
+	var mine, put *auditView
+	for i := range rows {
+		switch {
+		case rows[i].ID == auditID:
+			mine = &rows[i]
+		case rows[i].Action == "settings.update" && put == nil:
+			put = &rows[i]
+		}
+	}
+	if mine == nil || mine.CommandID != 0 {
+		t.Fatalf("the removed command's audit row: %+v, want it kept naming none", mine)
+	}
+	if put == nil || put.CommandID == 0 {
+		t.Fatalf("the PUT's audit row: %+v, want its command", put)
+	}
+	if _, ok, _ := st.Command(ctx, put.CommandID); !ok {
+		t.Fatal("the PUT's own command removed")
+	}
+}
+
 // A new API key is shown once: neither the command row of its creation,
 // nor GET /api/v1/commands/{id}, nor a replay of the request with its
 // Idempotency-Key gives the secret out again.

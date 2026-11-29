@@ -93,8 +93,11 @@ type Store struct {
 	secret   []byte
 	legacy   []byte
 
-	// commandsPruned is when a write last pruned the commands, in Unix
-	// nanoseconds of the store's clock; 0 before the first.
+	// commandsPruned is when a write or PruneCommands last pruned the
+	// commands, or PruneCommandsSoon handed the writer a prune, in Unix
+	// nanoseconds of the store's clock; 0 before the first and after a
+	// PruneCommands that failed or was stopped, so that the next write
+	// prunes.
 	commandsPruned atomic.Int64
 
 	// fileHash is the hash of the settings file's MASSIMO_API_TOKEN that

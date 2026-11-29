@@ -57,7 +57,8 @@ type intSetting struct {
 
 var intSettings = []intSetting{
 	// Finished commands are kept this many days; 0 keeps them (NOTE
-	// StoreUsers v1.0: commands history).
+	// StoreUsers v1.0: commands history). A change prunes them within
+	// moments (PruneCommandsSoon).
 	{key: store.CommandsKeepDaysKey, def: 0, min: 0, max: 3650},
 	// The Cubes' events are kept this many days; 0 keeps them (log.go).
 	{key: store.LogKeepDaysKey, def: store.DefaultLogKeepDays, min: 0, max: 3650},
@@ -487,6 +488,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 		if wr.key == store.LogKeepDaysKey || wr.key == store.AuditKeepDaysKey {
 			st.PruneEventsSoon() // the retention applies now
+		}
+		if wr.key == store.CommandsKeepDaysKey {
+			// the retention applies now, within moments, not at the next
+			// write up to an hour later (AP ServerLimits v1.1, Block 6)
+			st.PruneCommandsSoon()
 		}
 		switch wr.key {
 		case store.BackupsKeepDaysAutoKey, store.BackupsKeepDaysManualKey, store.BackupsKeepNewestKey:

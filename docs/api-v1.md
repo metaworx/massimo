@@ -2544,6 +2544,11 @@ and are no commands.
 Finished commands are kept for `commands.keep_days` (`GET`/`PUT /api/v1/settings`),
 0 for ever, the default;
 the key is forgotten after 24 hours whatever the setting.
+A command finished longer ago goes with its steps at the next write,
+at most once an hour,
+and a `PUT` of the setting removes the older ones within moments;
+either removes them a few at a time, so that other requests go on meanwhile;
+its audit row and its events stay, naming no command.
 
 ### GET /api/v1/cubes
 
@@ -2933,7 +2938,8 @@ before it counts as open too long,
 a warning and then an alert (5 and 10 minutes, 1m to 24h,
 the alert not under the warning, at once; a device's `window`, above).
 `commands.keep_days` is how many days finished commands are kept (see Commands),
-a number, 0 for ever, and applies at once;
+a number, 0 for ever, the default, at most 3650, and applies at once:
+a lower value removes the older finished commands within moments;
 `log.keep_days` how many days the Cubes' events are kept (see `GET …/log`),
 30 by default, 0 for ever, at most 3650, and applies at once:
 a lower value removes the older events within moments;
