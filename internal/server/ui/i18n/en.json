@@ -2901,5 +2901,19 @@
   "serverbackup.hint.webdav.url": "The folder's whole URL, such as https://cloud.example.com/remote.php/dav/files/anna/Backups/.",
   "serverbackup.hint.nextcloud.server": "The address Nextcloud opens at, such as https://cloud.example.com.",
   "serverbackup.hint.nextcloud.user": "The user name of the WebDAV address under Files → Settings.",
-  "serverbackup.hint.nextcloud.folder": "A folder in the user's files, such as Backups/Massimo; made where it is missing."
+  "serverbackup.hint.nextcloud.folder": "A folder in the user's files, such as Backups/Massimo; made where it is missing.",
+  "serverbackup.backupMenu": "Actions of the backup of {when}",
+  "serverbackup.checkAll": "Check all",
+  "serverbackup.shaCopy": "Copy the SHA-256 {sum}",
+  "serverbackup.sha256": "SHA-256",
+  "serverbackup.copyMenu": "The copy on {target}: {state}",
+  "serverbackup.copyNone": "No copy of this backup is on this target.",
+  "serverbackup.copyPath": "Path",
+  "serverbackup.copyFile": "File",
+  "serverbackup.copyPushed": "pushed {when}",
+  "serverbackup.copyChecked": "checked {when}",
+  "serverbackup.copyNotChecked": "not checked yet",
+  "serverbackup.verify": "Verify",
+  "serverbackup.verified": "Verified: the copy on {target} is whole.",
+  "serverbackup.verifyFailed": "The check of the copy on {target} failed: {error}"
 }

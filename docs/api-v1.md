@@ -5994,6 +5994,7 @@ each with its copies, and each target's state:
   "node": "SHA256:…", "this_box": true, "manifest": {"format": 1, …}, "pinned_until": null,
   "tries": 0, "next_try": null,
   "copies": [{"target": "0193…", "target_name": "local", "path": "massimo-20261127-023000-0193….zip",
+    "full_path": "/var/lib/massimo/backups/massimo-20261127-023000-0193….zip",
     "state": "there", "pulled": false, "pushed_at": "…", "checked_at": null, "tries": 0, "next_try": null}]}],
  "targets": [{"uuid": "0193…", "name": "local", "kind": "local", "takes": "every", "enabled": true,
    "last_success": "…", "behind": false}],
@@ -6007,6 +6008,9 @@ each with its copies, and each target's state:
 - A copy is `there`, `failed` (a copy that did not go through, or that a check
   found changed) or `missing` (gone from the target at its scan).
   `pulled` is a copy put on the local target by hand, kept until it is deleted.
+  `path` is the file's name on the target; a copy on a local target has its
+  `full_path` on this box too, for a holder of `backup.server`,
+  who sees the targets' fields, here and in a job's answer.
 - A target is `behind` where its newest copy, or without one its creation,
   is older than two of its periods:
   a day where it takes `every` or `daily` backup, a week for `weekly`,

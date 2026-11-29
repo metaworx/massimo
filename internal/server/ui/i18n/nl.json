@@ -2902,5 +2902,19 @@
   "serverbackup.hint.webdav.url": "De volledige URL van de map, bijvoorbeeld https://cloud.example.com/remote.php/dav/files/anna/Backups/.",
   "serverbackup.hint.nextcloud.server": "Het adres waarop Nextcloud opent, bijvoorbeeld https://cloud.example.com.",
   "serverbackup.hint.nextcloud.user": "De gebruikersnaam van het WebDAV-adres onder Bestanden → Instellingen.",
-  "serverbackup.hint.nextcloud.folder": "Een map in de bestanden van de gebruiker, bijvoorbeeld Backups/Massimo; gemaakt waar hij ontbreekt."
+  "serverbackup.hint.nextcloud.folder": "Een map in de bestanden van de gebruiker, bijvoorbeeld Backups/Massimo; gemaakt waar hij ontbreekt.",
+  "serverbackup.backupMenu": "Acties voor de back-up van {when}",
+  "serverbackup.checkAll": "Alles controleren",
+  "serverbackup.shaCopy": "SHA-256 {sum} kopiëren",
+  "serverbackup.sha256": "SHA-256",
+  "serverbackup.copyMenu": "De kopie op {target}: {state}",
+  "serverbackup.copyNone": "Geen kopie van deze back-up op dit doel.",
+  "serverbackup.copyPath": "Pad",
+  "serverbackup.copyFile": "Bestand",
+  "serverbackup.copyPushed": "gekopieerd {when}",
+  "serverbackup.copyChecked": "gecontroleerd {when}",
+  "serverbackup.copyNotChecked": "nog niet gecontroleerd",
+  "serverbackup.verify": "Controleren",
+  "serverbackup.verified": "Gecontroleerd: de kopie op {target} is heel.",
+  "serverbackup.verifyFailed": "De controle van de kopie op {target} is mislukt: {error}"
 }

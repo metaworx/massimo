@@ -7318,6 +7318,7 @@ components:
         target: {type: string, description: The target's uuid}
         target_name: {type: string}
         path: {type: string, description: The file's name on the target}
+        full_path: {type: string, description: "A local target's copy: the file's full path on this box; for a holder of backup.server alone"}
         state: {type: string, enum: [there, failed, missing]}
         pulled: {type: boolean, description: 'Put there by hand, kept until deleted'}
         pushed_at: {type: string, format: date-time, nullable: true}

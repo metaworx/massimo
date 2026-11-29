@@ -886,6 +886,48 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .sb-copy-error, .sb-key-fp, .sb-key-pending { margin: 2px 0 0; overflow-wrap: anywhere; }
 .settings .sb-backup-actions, .settings .sb-key-actions { justify-content: flex-start; gap: 6px; margin: 6px 0 0; flex-wrap: wrap; }
 .sb-backup-actions > .confirm-box { flex-basis: 100%; }
+/* a backup's rows (AP ServerBackup, Block 13): its head wrapping, its
+   SHA-256 after its size, and its menu ⋯ top right whatever wraps, as a
+   Cube's pill; a menu button per target in a row that wraps, its copy's
+   state in its colour, an icon and a word, its list the copy's file and
+   SHA-256, then what can be done with it */
+.panel.sb-backup > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.panel.sb-backup > summary::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.55em; }
+.sb-backup-head { grid-column: 2; grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.sb-backup-head > .sb-size, .sb-backup-head > .sb-sha { white-space: nowrap; }
+.sb-backup > summary > .sb-backup-menu { grid-column: 3; grid-row: 1; align-self: start; }
+.sb-backup-menu > summary.sb-backup-menu-sum { line-height: 1.2; }
+.sb-copies { display: flex; flex-wrap: wrap; gap: 6px; }
+.sb-copies > .sb-copy { border-top: none; padding: 0; max-width: 100%; }
+.sb-copies > .sb-copy:has(> .confirm-box) { flex-basis: 100%; }
+.sb-copy > .confirm-box { margin-top: 6px; }
+.menu.sb-copy-menu { max-width: 100%; }
+.menu.sb-copy-menu > summary.sb-copy-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--card);
+  font-size: 0.9rem;
+  line-height: 1.3;
+}
+.menu.sb-copy-menu > summary.sb-copy-sum:hover, .menu.sb-copy-menu[open] > summary.sb-copy-sum { background: var(--card-head); }
+.sb-copy-sum.tone-ok { color: var(--ok); }
+.sb-copy-sum.tone-warn { color: var(--warn); }
+.sb-copy-sum.tone-bad { color: var(--bad); }
+.sb-copy-sum > svg { width: 1em; height: 1em; flex: none; stroke-width: 2.3; }
+.sb-copy-sum > .caret { width: 14px; height: 14px; color: var(--muted); }
+.sb-copy-name { min-width: 0; color: var(--fg); font-weight: 600; overflow-wrap: anywhere; }
+.sb-copy-word, .sb-copy-pulled { white-space: nowrap; }
+.sb-copy-pulled { color: var(--muted); }
+.sb-copy-menu .menu-items { left: 0; right: auto; width: max-content; min-width: 220px; max-width: min(440px, calc(100vw - 32px)); }
+.sb-copy-facts { display: grid; gap: 4px; padding: 4px 10px; font-size: 0.9rem; }
+.sb-copy-facts > p { margin: 0; overflow-wrap: anywhere; }
+.sb-copy-facts .copy-pair { align-items: flex-start; }
+.sb-copy-path, .sb-copy-sum-text { word-break: break-all; }
 .sb-identity { display: block; overflow-wrap: anywhere; word-break: break-all; }
 .sb-made, .sb-key-confirm { margin-top: 8px; }
 .sb-made .notice { margin-bottom: 8px; }

@@ -380,8 +380,11 @@ def test_backup_without_copy_deleted(page, case):
         other = page.locator(f".sb-backup[data-uuid='{kept['uuid']}']")
         other.locator(":scope > summary").click()
         assert other.locator(".sb-backup-delete").count() == 0, "a backup with a copy there: no Delete"
+        menu = fold.locator(":scope > summary .sb-backup-menu-sum")
         delete = fold.locator(".sb-backup-delete")
-        assert delete.inner_text() == text(page, "action.delete"), "Delete"
+        menu.click()
+        assert fold.get_attribute("open") is not None, "its menu ⋯ opened, the fold stays open"
+        assert delete.inner_text() == text(page, "action.delete"), "Delete, in its menu"
         named_buttons(page, "a backup no target holds")
         delete.click()
         when = fold.locator(":scope > summary .panel-name").inner_text()
@@ -389,7 +392,8 @@ def test_backup_without_copy_deleted(page, case):
         assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
         fold.locator(".confirm-no").click()
         assert gone["uuid"] in backup_ids(), "Cancel keeps it"
-        assert page.evaluate("document.activeElement.classList.contains('sb-backup-delete')"), "the focus back on Delete"
+        assert page.evaluate("document.activeElement.classList.contains('sb-backup-menu-sum')"), "the focus back on the menu ⋯ that asked"
+        menu.click()
         delete.click()
         fold.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".sb-backup[data-uuid='{gone['uuid']}']\")", 10), "gone from the list"
@@ -431,6 +435,7 @@ def test_failed_backup_offers_delete(page, case, watch):
         fold.wait_for(timeout=10000)
         fold.locator(":scope > summary").click()
         assert fold.locator(".sb-retry").count() == 1 and fold.locator(".sb-backup-delete").count() == 1, "Retry and Delete"
+        fold.locator(":scope > summary .sb-backup-menu-sum").click()
         fold.locator(".sb-backup-delete").click()
         fold.locator(".confirm-yes").click()
         line = f".sb-backup[data-uuid='{FAILED['uuid']}'] .sb-backup-msg"

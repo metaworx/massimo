@@ -223,6 +223,25 @@ func (c *Catalogue) Open(t store.ServerBackupTarget) (Target, error) {
 	return tgt, nil
 }
 
+// LocalFile is the full path on this box of the file name on a local
+// target t, its directory made absolute as Open makes it; false for a
+// target of another kind, a name a backup may not have, or a target
+// that does not open.
+func (c *Catalogue) LocalFile(t store.ServerBackupTarget, name string) (string, bool) {
+	if t.Kind != KindLocal || CheckName(name) != nil {
+		return "", false
+	}
+	tgt, err := c.Open(t)
+	if err != nil {
+		return "", false
+	}
+	l, ok := tgt.(*Local)
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(l.Dir(), name), true
+}
+
 // FindTarget returns the target of a uuid or a name, the name without
 // regard to case.
 func (c *Catalogue) FindTarget(ctx context.Context, ref string) (store.ServerBackupTarget, error) {

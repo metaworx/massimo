@@ -477,6 +477,7 @@ type serverBackupCopyAt struct {
 	Target     string     `json:"target"`
 	TargetName string     `json:"target_name"`
 	Path       string     `json:"path,omitempty"`
+	FullPath   string     `json:"full_path,omitempty"`
 	State      string     `json:"state"`
 	Pulled     bool       `json:"pulled"`
 	PushedAt   *time.Time `json:"pushed_at"`
@@ -486,9 +487,9 @@ type serverBackupCopyAt struct {
 	NextTry    *time.Time `json:"next_try"`
 }
 
-// viewServerBackup is a backup as the API shows it; names are the
-// targets' names by uuid.
-func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, names map[string]string) serverBackupView {
+// viewServerBackup is a backup as the API shows it, its copies at their
+// places (placesOf).
+func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at copyPlaces) serverBackupView {
 	v := serverBackupView{UUID: b.UUID, Time: b.Time.UTC(), Trigger: b.Trigger, State: b.State, Size: b.Size, SHA256: b.SHA256,
 		Manifest: b.Manifest, PinnedUntil: timeOrNil(b.PinnedUntil), Error: b.Error, Tries: b.Tries, NextTry: timeOrNil(b.NextTry),
 		Copies: []serverBackupCopyAt{}}
@@ -504,19 +505,42 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, nam
 		}
 	}
 	for _, c := range b.Copies {
-		v.Copies = append(v.Copies, serverBackupCopyAt{Target: c.TargetUUID, TargetName: names[c.TargetUUID], Path: c.Path, State: c.State, Pulled: c.Pulled,
-			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Tries: c.Tries, NextTry: timeOrNil(c.NextTry)})
+		cv := serverBackupCopyAt{Target: c.TargetUUID, TargetName: at.names[c.TargetUUID], Path: c.Path, State: c.State, Pulled: c.Pulled,
+			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Tries: c.Tries, NextTry: timeOrNil(c.NextTry)}
+		if t, ok := at.local[c.TargetUUID]; ok && c.Path != "" {
+			cv.FullPath, _ = at.cat.LocalFile(t, c.Path)
+		}
+		v.Copies = append(v.Copies, cv)
 	}
 	return v
 }
 
-// targetNames are the targets' names by uuid.
-func targetNames(ts []store.ServerBackupTarget) map[string]string {
-	out := map[string]string{}
+// copyPlaces are what a backup's copies are shown with: the targets'
+// names by uuid, and the local targets by uuid with the catalogue that
+// opens them, whose copies show their full paths on this box; no local
+// target for who does not hold backup.server.
+type copyPlaces struct {
+	names map[string]string
+	local map[string]store.ServerBackupTarget
+	cat   *serverbackup.Catalogue
+}
+
+// placesOf are the copies' places for who asks (r): the targets' names,
+// and for a holder of backup.server, who sees the targets' fields, the
+// local targets, so that a copy there shows its full path.
+func (s *Server) placesOf(r *http.Request, ts []store.ServerBackupTarget) copyPlaces {
+	at := copyPlaces{names: map[string]string{}, local: map[string]store.ServerBackupTarget{}}
+	full := principalOf(r).has("backup.server")
 	for _, t := range ts {
-		out[t.UUID] = t.Name
+		at.names[t.UUID] = t.Name
+		if full && t.Kind == serverbackup.KindLocal {
+			at.local[t.UUID] = t
+		}
 	}
-	return out
+	if len(at.local) > 0 {
+		at.cat = s.catalogue()
+	}
+	return at
 }
 
 // targetState is a target as the list of backups shows it: its state,
@@ -549,8 +573,9 @@ func (s *Server) targetStates(ts []store.ServerBackupTarget, bs []store.ServerBa
 }
 
 // listServerBackups handles GET /api/v1/server-backups: the backups with
-// their copies, newest first, each target's state, whether a key is set,
-// the daily time and the next run.
+// their copies, newest first, a local copy's full path for a holder of
+// backup.server, each target's state, whether a key is set, the daily
+// time and the next run.
 func (s *Server) listServerBackups(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -569,10 +594,10 @@ func (s *Server) listServerBackups(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	names := targetNames(ts)
+	at := s.placesOf(r, ts)
 	out := []serverBackupView{}
 	for _, b := range bs {
-		out = append(out, s.viewServerBackup(ctx, b, names))
+		out = append(out, s.viewServerBackup(ctx, b, at))
 	}
 	confirmed := 0
 	for _, k := range keys {
@@ -617,7 +642,7 @@ func (s *Server) answerBackup(w http.ResponseWriter, r *http.Request, status int
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	writeJSON(w, status, map[string]any{"backup": s.viewServerBackup(r.Context(), b, targetNames(ts)), "steps": outcomeViews(outs)})
+	writeJSON(w, status, map[string]any{"backup": s.viewServerBackup(r.Context(), b, s.placesOf(r, ts)), "steps": outcomeViews(outs)})
 	return nil
 }
 

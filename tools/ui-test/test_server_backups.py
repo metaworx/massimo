@@ -18,6 +18,11 @@ share the server, so each test starts from nothing and takes away what
 it made (clean): the backups' copies first, each backup going with its
 last, then the targets and the keys.
 
+A backup's row (Block 13) holds its actions in menus: its head's ⋯, and
+a button per target whose menu shows the copy's file and SHA-256 and
+offers Push, Pull, Verify and Delete; each copy's state is its button's
+colour, icon and word, there, not there, missing or failed.
+
 A target's directory is an absolute path in the set's data directory,
 beside its serve.log: run.sh starts the server in it, so that the store
 knows it as "." and a relative path would be taken as it is."""
@@ -273,6 +278,8 @@ def test_target_added_tested_and_backup_made(page, case):
         copy = fold.locator(f".sb-copy[data-target='{target['uuid']}']")
         assert copy.get_attribute("data-state") == "there", "its copy is there"
         named_buttons(page, "a backup's fold")
+        fold.locator(":scope > summary .sb-backup-menu-sum").click()
+        named_buttons(page, "a backup's menu")
         fold.locator(".sb-check").click()
         checked = text(page, "serverbackup.checked")
         assert wait_until(page, f"document.querySelector(\".sb-backup[data-uuid='{made[0]['uuid']}'] .sb-backup-msg\").textContent === {checked!r}", 30), \
@@ -393,10 +400,15 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
     fold.wait_for(timeout=10000)
     fold.locator(":scope > summary").click()
     there = fold.locator(f".sb-copy[data-target='{here['uuid']}']")
+    there.locator(".sb-copy-sum").click()
     there.locator(".sb-copy-delete").click()
     asked = there.locator(".confirm-text").inner_text()
     assert asked == text(page, "serverbackup.deleteLastAsk", target="Here"), asked
-    there.locator(".confirm-no").click()
+    # No by the keyboard: the schedule's run made up after the server's start
+    # may add a backup above meanwhile, which moves where a click lands
+    there.locator(".confirm-no").press("Enter")
+    assert wait_until(page, f"document.activeElement === document.querySelector(\".sb-copy[data-target='{here['uuid']}'] .sb-copy-sum\")", 5), \
+        "No: the focus back on the copy's button"
     fold.locator(":scope > summary").click()
     show_view(page, "tiles")
     me = dict(VIEWER, capabilities=["read", "preferences", "backup.retry"])
@@ -412,13 +424,18 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
         assert fold.locator(":scope > summary .flag.bad").count() == 1, "marked: a copy failed"
         fold.locator(":scope > summary").click()
         row = fold.locator(f".sb-copy[data-target='{broken['uuid']}']")
-        assert row.get_attribute("data-state") == "failed" and row.locator(".sb-copy-error").inner_text(), "the failure with its error"
+        assert row.get_attribute("data-state") == "failed", "the failure"
+        row.locator(".sb-copy-sum").click()
+        assert row.locator(".sb-copy-error").is_visible() and row.locator(".sb-copy-error").inner_text(), "with its error in its menu"
+        page.keyboard.press("Escape")
         assert fold.locator(f".sb-copy[data-target='{here['uuid']}']").get_attribute("data-state") == "there"
         # a backup the schedule made and failed meanwhile has a Retry of its own (its Delete is backup.server's)
-        buttons = page.evaluate(f"[...document.querySelectorAll('{BODY} button')].filter((b) => b.offsetParent).map((b) => b.textContent)")
+        # a copy's file and SHA-256 copy themselves (.copy-icon): no action
+        buttons = page.evaluate(f"[...document.querySelectorAll('{BODY} button:not(.copy-icon)')].filter((b) => b.offsetParent).map((b) => b.textContent)")
         assert buttons and set(buttons) == {text(page, "serverbackup.retry")}, f"Retry and nothing else: {buttons}"
-        own = fold.evaluate("(d) => [...d.querySelectorAll('button')].map((b) => b.textContent)")
+        own = fold.evaluate("(d) => [...d.querySelectorAll('button:not(.copy-icon)')].map((b) => b.textContent)")
         assert own == [text(page, "serverbackup.retry")], f"its Retry: {own}"
+        assert fold.locator(".sb-backup-menu, .sb-push, .sb-pull, .sb-verify, .sb-copy-delete").count() == 0, "no menu ⋯, no action on a copy"
         assert page.locator(f"{BODY} .sb-keys, {BODY} .sb-target, #sb-now, #sb-upload").count() == 0, "no key, no target's form, no making"
         for tg in (here, broken):
             assert page.locator(f"{BODY} .sb-target-state[data-uuid='{tg['uuid']}']").count() == 1, f"{tg['name']}'s state"
@@ -436,4 +453,122 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
         page.evaluate("loadMe()")
         clean()
     assert wait_until(page, "!document.body.classList.contains('no-backup-server')", 5), "the owner again"
+    show_view(page, "tiles")
+
+
+def focused_on(page, selector):
+    """Whether the element of selector has the focus."""
+    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", selector)
+
+
+def test_backup_row_menus(page, case):
+    """A backup's row (Block 13, D28-A), the backup made onto Here alone,
+    There beside it. Its head: the SHA-256 after the size, shortened, named
+    by the whole, which a click copies without unfolding; ⋯ opens its menu
+    alone, Download, Check all, Pin, Restore… and Check with the key…, and
+    Pin opens the fold, whose line says so, the focus back on ⋯. A button
+    per target, its state's colour, icon and word: Here there (green, ✓),
+    There not there (amber, the triangle). Here's menu: the copy's full
+    path and its SHA-256, not checked yet; no Push and no Pull; Verify says
+    it is whole, the focus back on its button, and it is checked then.
+    There's: no copy, Push, which puts one there. By the keyboard Enter
+    opens a menu, the arrow keys move into its list and Escape closes it,
+    the focus on its button. Here's file removed, Verify finds it missing:
+    red, the cross and its word, the error in its menu. No horizontal
+    scroll with a menu open."""
+    clean()
+    key_set()
+    where = data_dir(f"sb-rows-here-{case.width}-{case.lang}")
+    here = api_call("POST", TARGETS, {"name": "Here", "kind": "local", "config": {"path": where}, "retention": KEEP})["target"]
+    there = api_call("POST", TARGETS, {"name": "There", "kind": "local", "config": {"path": data_dir(f"sb-rows-there-{case.width}-{case.lang}")},
+                                       "retention": KEEP})["target"]
+    made = api_call("POST", BACKUPS, {"target": "Here"})["backup"]
+    copy = next(c for c in made["copies"] if c["target"] == here["uuid"])
+    fold_sel = f".sb-backup[data-uuid='{made['uuid']}']"
+    line = f"{fold_sel} .sb-backup-msg"
+    mine_sel, other_sel = (f"{fold_sel} .sb-copy[data-target='{tg['uuid']}']" for tg in (here, there))
+    try:
+        show_view(page, "maint")
+        fold = page.locator(fold_sel)
+        fold.wait_for(timeout=10000)
+        sha = fold.locator(":scope > summary .sb-sha")
+        assert sha.inner_text() == made["sha256"][:12] + "…", "its SHA-256 after its size, shortened"
+        assert made["sha256"] in (sha.get_attribute("aria-label") or ""), "named by the whole"
+        sha.click()
+        assert fold.get_attribute("open") is None, "a click copies it and unfolds nothing"
+
+        menu = fold.locator(":scope > summary .sb-backup-menu")
+        menu.locator(".sb-backup-menu-sum").click()
+        assert menu.get_attribute("open") is not None and fold.get_attribute("open") is None, "⋯ opens its menu, the fold stays folded"
+        items = [x.strip() for x in menu.locator(".menu-items button").all_inner_texts()]
+        assert items == [text(page, k) for k in ("serverbackup.download", "serverbackup.checkAll", "serverbackup.pin", "serverbackup.restore",
+                                                 "serverbackup.checkKey")], f"the head's menu: {items}"
+        named_buttons(page, "a backup's menu")
+        menu.locator(".sb-pin").click()
+        said = text(page, "serverbackup.pinnedSaid")
+        assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {said!r}", 10), page.locator(line).inner_text()
+        assert fold.get_attribute("open") is not None, "its action opens the fold, whose line says how it went"
+        assert focused_on(page, f"{fold_sel} .sb-backup-menu-sum"), "the focus back on ⋯"
+        menu.locator(".sb-backup-menu-sum").click()
+        assert menu.locator(".sb-pin").inner_text() == text(page, "serverbackup.unpin"), "pinned: Unpin"
+        menu.locator(".sb-pin").click()
+        said = text(page, "serverbackup.unpinnedSaid")
+        assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {said!r}", 10), page.locator(line).inner_text()
+
+        mine, other = page.locator(mine_sel), page.locator(other_sel)
+        for row, state, tone, icon in ((mine, "there", "ok", ".ok-check"), (other, "none", "warn", ".mark-sign.tone-warn")):
+            assert row.get_attribute("data-state") == state, state
+            button = row.locator(".sb-copy-sum")
+            assert f"tone-{tone}" in (button.get_attribute("class") or "").split(), f"{state}: its colour"
+            assert button.locator(icon).count() == 1, f"{state}: its icon"
+            assert button.locator(".sb-copy-word").inner_text() == text(page, f"serverbackup.copy.{state}"), f"{state}: its word"
+
+        mine.locator(".sb-copy-sum").click()
+        assert mine.locator(".sb-copy-path").inner_text() == os.path.join(where, copy["path"]), "its full path"
+        assert mine.locator(".sb-copy-sum-text").inner_text() == made["sha256"], "its SHA-256"
+        not_checked = text(page, "serverbackup.copyNotChecked")
+        assert mine.locator(".sb-copy-when").inner_text().endswith(not_checked), "not checked yet"
+        assert mine.locator(".sb-push, .sb-pull").count() == 0, "there, on a local target: no Push, no Pull"
+        named_buttons(page, "a copy's menu")
+        assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll, its menu open"
+        mine.locator(".sb-verify").click()
+        said = text(page, "serverbackup.verified", target="Here")
+        assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {said!r}", 30), page.locator(line).inner_text()
+        assert focused_on(page, f"{mine_sel} .sb-copy-sum"), "the focus back on its button"
+        assert wait_until(page, f"!document.querySelector(\"{mine_sel} .sb-copy-when\").textContent.includes({not_checked!r})", 10), "checked now"
+
+        other.locator(".sb-copy-sum").click()
+        assert other.locator(".sb-copy-none").inner_text() == text(page, "serverbackup.copyNone"), "no copy there"
+        assert other.locator(".sb-verify, .sb-copy-delete").count() == 0, "nothing to verify or delete"
+        other.locator(".sb-push").click()
+        said = text(page, "serverbackup.pushed", target="There")
+        assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {said!r}", 30), page.locator(line).inner_text()
+        assert wait_until(page, f"document.querySelector(\"{other_sel}\").dataset.state === 'there'", 10), "pushed: there"
+
+        mine.locator(".sb-copy-sum").focus()
+        page.keyboard.press("Enter")
+        assert mine.locator(".sb-copy-menu").get_attribute("open") is not None, "Enter opens its menu"
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate(f"!!document.activeElement.closest(\"{mine_sel} .menu-items\")"), "the arrow keys move into its list"
+        page.keyboard.press("Escape")
+        assert mine.locator(".sb-copy-menu").get_attribute("open") is None, "Escape closes it"
+        assert focused_on(page, f"{mine_sel} .sb-copy-sum"), "the focus on its button"
+
+        os.remove(os.path.join(where, copy["path"]))
+        mine.locator(".sb-copy-sum").click()
+        mine.locator(".sb-verify").click()
+        said = text(page, "serverbackup.verifyFailed", target="Here", error="")
+        assert wait_until(page, f"document.querySelector(\"{line}\").classList.contains('bad') && "
+                                f"document.querySelector(\"{line}\").textContent.startsWith({said!r})", 30), page.locator(line).inner_text()
+        assert wait_until(page, f"document.querySelector(\"{mine_sel}\").dataset.state === 'missing'", 10), "missing"
+        button = mine.locator(".sb-copy-sum")
+        assert "tone-bad" in (button.get_attribute("class") or "").split(), "missing: red"
+        assert button.locator(".mark-sign.tone-bad").count() == 1, "the cross"
+        assert button.locator(".sb-copy-word").inner_text() == text(page, "serverbackup.copy.missing"), "its word"
+        button.click()
+        assert mine.locator(".sb-copy-error").is_visible() and mine.locator(".sb-copy-error").inner_text(), "the error in its menu"
+        assert mine.locator(".sb-copy-sum-text").count() == 0, "no SHA-256 of a copy that is not there"
+        page.keyboard.press("Escape")
+    finally:
+        clean()
     show_view(page, "tiles")

@@ -498,3 +498,78 @@ func TestServerBackupCopyRetained(t *testing.T) {
 		t.Fatalf("the retained copy went: %+v", b.Copies)
 	}
 }
+
+// A copy on a local target shows its full path on this box, its
+// directory relative to the data directory or absolute, to a holder of
+// backup.server, in the list and in a job's answer; a copy on another
+// kind of target shows none, and a holder of backup.retry alone sees
+// none (AP ServerBackup, Block 13).
+func TestServerBackupCopyFullPath(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+	r.st.AddRole(ctx, store.Role{Key: "retrier", Capabilities: []string{"read", "backup.retry"}}, 0)
+	retrier := userToken(t, r.st, "r", "retrier")
+	abs := filepath.Join(t.TempDir(), "abs")
+	for _, body := range []string{`{"name":"abs","kind":"local","config":{"path":` + quotedJSON(abs) + `}}`, `{"name":"here","kind":"local","config":{"path":"here"}}`,
+		`{"name":"locked","kind":"lockedtest","config":{}}`} {
+		if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", body); code != 201 {
+			t.Fatalf("add %s: %d %s", body, code, text)
+		}
+	}
+	type copyAt struct {
+		TargetName string  `json:"target_name"`
+		Path       string  `json:"path"`
+		FullPath   *string `json:"full_path"`
+	}
+	type backup struct {
+		UUID   string   `json:"uuid"`
+		Copies []copyAt `json:"copies"`
+	}
+	var made struct {
+		Backup backup `json:"backup"`
+	}
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", `{"target":"abs"}`)
+	if json.Unmarshal([]byte(text), &made); code != 201 || len(made.Backup.Copies) != 1 {
+		t.Fatalf("a backup to abs: %d %s", code, text)
+	}
+	if c := made.Backup.Copies[0]; c.FullPath == nil || *c.FullPath != filepath.Join(abs, c.Path) {
+		t.Fatalf("the job's answer: %+v", c)
+	}
+	for _, to := range []string{"here", "locked"} {
+		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/server-backups/"+made.Backup.UUID+"/copies/"+to, "secret", ""); code != 200 {
+			t.Fatalf("push to %s: %d %s", to, code, text)
+		}
+	}
+	dir, err := filepath.Abs(r.st.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"abs": abs, "here": filepath.Join(dir, "here"), "locked": ""}
+	for who, tok := range map[string]string{"owner": "secret", "retrier": retrier} {
+		var list struct {
+			Backups []backup `json:"backups"`
+		}
+		if code := getJSON(t, r.ts, tok, "/api/v1/server-backups", &list); code != 200 || len(list.Backups) != 1 || len(list.Backups[0].Copies) != 3 {
+			t.Fatalf("%s: the list %d %+v", who, code, list)
+		}
+		for _, c := range list.Backups[0].Copies {
+			switch {
+			case c.Path == "":
+				t.Errorf("%s: %s without its file's name", who, c.TargetName)
+			case who == "owner" && want[c.TargetName] != "":
+				if c.FullPath == nil || *c.FullPath != filepath.Join(want[c.TargetName], c.Path) {
+					t.Errorf("%s: %s's full path %v, want it in %s", who, c.TargetName, c.FullPath, want[c.TargetName])
+				}
+			case c.FullPath != nil:
+				t.Errorf("%s: %s shows a full path %q", who, c.TargetName, *c.FullPath)
+			}
+		}
+	}
+}
+
+// quotedJSON is s as a JSON string, quoted.
+func quotedJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}

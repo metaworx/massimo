@@ -8,7 +8,7 @@
  * "Server backups"): the list, for a holder of backup.retry; the
  * targets, the keys and the kinds, for a holder of backup.server, the
  * kinds once; a backup now, a file uploaded, a backup downloaded,
- * checked, pinned or unpinned, its copy pushed, pulled or deleted, one
+ * checked, pinned or unpinned, its copy pushed, pulled, verified or deleted, one
  * that no target holds deleted (backup.server); a failed backup or copy
  * retried (backup.retry); a
  * target added, changed, tested or removed, or the host's key its test
@@ -226,14 +226,16 @@ export async function upload(file: File): Promise<boolean> {
   }
 }
 
-/** download saves a backup's file, from a target that holds it (GET …/{id}/file). */
-export async function download(b: ServerBackup): Promise<void> {
+/** download saves a backup's file, from a target that holds it (GET …/{id}/file); it resolves to false where it failed, said in the backup's line. */
+export async function download(b: ServerBackup): Promise<boolean> {
   const n = session();
   try {
     // a file whose answer comes after a sign-out is not saved
     await saveResponse(await apiRaw("GET", backupPath(b) + "/file"), "massimo-server-backup-" + (b.uuid || "") + ".zip", () => stillSession(n));
+    return true;
   } catch (e) {
     if (stillSession(n)) sayBackup(b)({ text: t("serverbackup.failedAction", { error: (e as Error).message }), ok: false });
+    return false;
   }
 }
 
@@ -241,6 +243,21 @@ export async function download(b: ServerBackup): Promise<void> {
 export function check(b: ServerBackup): Promise<boolean> {
   return act(sayBackup(b), reloadJob, () => api<ServerBackupResult>("POST", backupPath(b) + "/check", {}),
     (r) => stepsSaid(r.steps, t("serverbackup.checked")), "serverbackup.failedAction");
+}
+
+/**
+ * verify reads one copy of a backup back, the one on c's target, for its
+ * size and its hash, without the key (POST …/{id}/check with its target,
+ * AP ServerBackup, D28-A); name is the target's, as its button shows it.
+ * It says whether the copy is whole, or why not: a copy that differs is
+ * failed, one gone missing.
+ */
+export function verify(b: ServerBackup, c: ServerBackupCopy, name: string): Promise<boolean> {
+  return act(sayBackup(b), reloadJob, () => api<ServerBackupResult>("POST", backupPath(b) + "/check", { target: c.target || "" }), (r) => {
+    const bad = (r.steps || []).find((s) => s.ok === false);
+    if (bad) return { text: t("serverbackup.verifyFailed", { target: name, error: bad.error || "" }), ok: false };
+    return { text: t("serverbackup.verified", { target: name }), ok: true };
+  }, "serverbackup.failedAction");
 }
 
 /** pin keeps a backup from every retention until it is unpinned, or unpins it (PUT …/{id}/pin). */

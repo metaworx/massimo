@@ -3022,29 +3022,45 @@ The server's sign, when it says an update is out, opens it at Software update.
   counts the backups and the failures, a backup or a copy,
   and says **behind** where a target is.
   - **Backups**:
-    a fold per backup, newest first, its head when it was made, why (scheduled,
-    by hand, before an update, before a restore, uploaded), its size,
+    a fold per backup, newest first, its head when it was made, its size,
+    its SHA-256 shortened, which a click copies whole without unfolding,
+    why (scheduled, by hand, before an update, before a restore, uploaded),
     and its marks: failed, a copy failed, pinned or pinned until a date,
-    made by another box.
-    Inside, who asked, the version that made it, its label,
-    a failed one's error and next try, and a row per target with its copy:
-    there, not there, missing, or failed with the error and the next try,
-    and pulled where it was; with `backup.server`,
-    **Push** on a target without it, **Pull** to this box from another target,
-    and **Delete**, which asks in the row,
-    saying so where no other copy of the backup is there,
-    and the backup goes from the list with its last copy;
-    under them **Download**,
-    **Check** (each copy read back for its size and hash, without the key),
+    made by another box;
+    top right its menu **⋯** (AP ServerBackup, D28-A):
+    with `backup.server` **Download**,
+    **Check all** (each copy read back for its size and hash, without the key),
     **Pin** or **Unpin**,
     for the owner alone **Restore…** and **Check with the key…** (below),
-    with `backup.retry` **Retry** where something of it failed,
     and with `backup.server` **Delete** where no target holds a copy of it (it failed,
-    or its copies are missing), which asks in its place first,
+    or its copies are missing), which asks inside the fold,
     and the backup goes from the list, the focus going to the next backup,
     else the one before, else to **Back up now** or **Upload a backup…**.
+    A choice of it opens the fold, whose line says how it went,
+    and gives the focus back to **⋯**.
+    Inside, who asked, the version that made it, its label,
+    a failed one's error and next try,
+    and a menu button per target named after it,
+    its copy's state in its colour, an icon and a word:
+    there (green, ✓), not there (amber, the triangle: it never went there),
+    missing or failed (red, the cross), and pulled where it was.
+    Its menu shows the copy's file, a local copy's full path on this box,
+    and the SHA-256 where it is there, each copiable,
+    when it was pushed and last checked,
+    and a failed or missing one's error and next try;
+    with `backup.server` then **Push** where it is not there,
+    **Pull** to this box from another target,
+    **Verify**, that copy alone read back as Check all reads each,
+    and **Delete**, which asks under the button,
+    saying so where no other copy of the backup is there,
+    and the backup goes from the list with its last copy.
+    The menus open and close as the page's others do,
+    the arrow keys moving between their items,
+    and a choice gives the focus back to the menu's button.
+    With `backup.retry` **Retry** stands under the copies where something of it failed.
     A holder of `backup.retry` alone sees the backups,
-    their copies and the targets' state, with **Retry**, and nothing more.
+    their copies and the targets' state, each copy's menu without its actions,
+    with **Retry**, and nothing more.
     Each action says how it went under its backup.
   - **Restore…** (the owner's; AP ServerBackup, D6-A,
     D7-A) opens a dialog over the page, named by the backup's time.

@@ -2560,6 +2560,11 @@ export interface ServerBackupCopy {
   target_name?: string;
   /** The file's name on the target */
   path?: string;
+  /**
+   * A local target's copy: the file's full path on this box; for a holder of
+   * backup.server alone
+   */
+  full_path?: string;
   state?: "there" | "failed" | "missing";
   /** Put there by hand, kept until deleted */
   pulled?: boolean;
