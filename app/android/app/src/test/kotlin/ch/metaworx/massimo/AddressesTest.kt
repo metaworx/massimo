@@ -4,8 +4,8 @@
 package ch.metaworx.massimo
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Where the server marked "Open at start" opens (AP MobileApp, D43-A): the LAN address first, as the connect page chooses. */
@@ -18,11 +18,10 @@ class AddressesTest {
 
     private fun refused(u: String) = ProbeResult(u, ok = false, error = "refused")
 
-    // after waits ms, then answers with what.
-    private fun after(ms: Long, what: ProbeResult): ProbeResult {
-        Thread.sleep(ms)
-        return what
-    }
+    // The answers are ordered with HeldAnswer, never with a delay: an
+    // answer held back comes only once pick has taken the other one (its
+    // took), or only once pick has decided, which shows that pick did not
+    // wait for it, on a loaded host too.
 
     @Test
     fun theFirstThatIsTheServer() {
@@ -35,31 +34,41 @@ class AddressesTest {
 
     @Test
     fun theLanAddressWinsWithoutWaitingForTheRemoteOne() {
-        val start = System.nanoTime()
-        val got = Addresses.pick(s, { u -> if (u == lan) ok(u) else after(3000, ok(u)) }, graceMs = 200)
+        val far = HeldAnswer(ok(remote))
+        val got = Addresses.pick(s, { u -> if (u == lan) ok(u) else far.answer() }, graceMs = 200)
         assertEquals(lan, got)
-        assertTrue("waited for the remote address", (System.nanoTime() - start) / 1_000_000 < 2000)
+        assertFalse("waited for the remote address", far.given)
     }
 
     @Test
     fun awayFromHomeTheRemoteOneAfterAShortGrace() {
-        val start = System.nanoTime()
-        // the LAN address times out, the remote one answers at once
-        val got = Addresses.pick(s, { u -> if (u == lan) after(3000, refused(u)) else ok(u) }, graceMs = 200)
-        val ms = (System.nanoTime() - start) / 1_000_000
+        // the LAN address times out only once pick has decided; the remote one answers at once
+        val home = HeldAnswer(refused(lan))
+        val got = Addresses.pick(s, { u -> if (u == lan) home.answer() else ok(u) }, graceMs = 200)
         assertEquals(remote, got)
-        assertTrue("waited $ms ms for the LAN address's timeout", ms < 2000)
+        assertFalse("waited for the LAN address's timeout", home.given)
     }
 
     @Test
     fun theLanAddressStillWinsWithinTheGrace() {
-        assertEquals(lan, Addresses.pick(s, { u -> if (u == lan) after(100, ok(u)) else ok(u) }, graceMs = 1000))
+        // the LAN address answers once pick has taken the remote one's
+        // answer, within a grace that no stall of the host reaches
+        val home = HeldAnswer(ok(lan))
+        val got = Addresses.pick(s, { u -> if (u == lan) home.answer() else ok(u) }, graceMs = HeldAnswer.CEILING_MS, took = { home.letGo() })
+        assertEquals(lan, got)
     }
 
     @Test
     fun aLanAddressThatFailsLeavesTheRemoteOne() {
-        assertEquals(remote, Addresses.pick(s, { u -> if (u == lan) refused(u) else after(100, ok(u)) }))
-        assertEquals("the LAN one answers as another server", remote, Addresses.pick(s, { u -> if (u == lan) ok(u, "node-b") else after(100, ok(u)) }))
+        // the remote address answers once pick has taken the LAN one's answer
+        val far = HeldAnswer(ok(remote))
+        assertEquals(remote, Addresses.pick(s, { u -> if (u == lan) refused(u) else far.answer() }, took = { far.letGo() }))
+        val other = HeldAnswer(ok(remote))
+        assertEquals(
+            "the LAN one answers as another server",
+            remote,
+            Addresses.pick(s, { u -> if (u == lan) ok(u, "node-b") else other.answer() }, took = { other.letGo() }),
+        )
     }
 
     @Test

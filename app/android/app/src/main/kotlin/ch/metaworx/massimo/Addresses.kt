@@ -30,9 +30,12 @@ object Addresses {
      * one where it answers, without waiting for the remote one; the remote
      * one where the LAN one did not, or has not within [graceMs] of the
      * remote one's answer, so that a phone away from home does not wait for
-     * the LAN address's timeout. Null where neither answers.
+     * the LAN address's timeout. Null where neither answers. [took] is told
+     * the first answer pick takes, before it decides on it: its tests let
+     * the other answer come only then, so that the order is theirs and no
+     * thread's (AddressesTest).
      */
-    fun pick(s: Server, probe: (String) -> ProbeResult, graceMs: Long = GRACE_MS): String? {
+    fun pick(s: Server, probe: (String) -> ProbeResult, graceMs: Long = GRACE_MS, took: (ProbeResult) -> Unit = {}): String? {
         val urls = listOf(s.lan, s.remote).filter { it.isNotEmpty() }
         if (urls.isEmpty()) return null
         val pool = Executors.newFixedThreadPool(urls.size)
@@ -44,6 +47,7 @@ object Addresses {
             val lan = asked[s.lan]
             val remote = asked[s.remote]
             val first = done.take().get()
+            took(first)
             if (lan == null || remote == null) return first.url.takeIf { good(s, first) }
             if (first.url == s.lan) {
                 if (good(s, first)) return s.lan
