@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
@@ -78,6 +80,11 @@ type Kind struct {
 	// field.
 	MakeSecret func() (string, error)
 	Public     func(secret string) (string, error)
+	// SecretStays marks a kind whose secret never leaves the box, as
+	// S3's, which signs each request and is never sent: a change to its
+	// fields keeps it. A kind with a secret field says this, or marks the
+	// fields that say where its secret goes (Field.Where).
+	SecretStays bool
 	// Valid, where set, checks a target's fields together, once each is
 	// read by its type: a WebDAV URL that names no server is refused as
 	// the target is added, not as it is read.
@@ -95,7 +102,21 @@ type Field struct {
 	// values the card warns of beside the field, with the text
 	// serverbackup.warn.<kind>.<key>; it refuses nothing.
 	Warn string
+	// Where says how the field tells where the kind's secret goes
+	// (D26-A): WhereURL, WhereValue or WhereDomain; "" for a field that
+	// does not, such as a folder. A change to one of them needs the
+	// secret again (Kind.SecretMovedBy).
+	Where string
 }
+
+// The ways a field tells where its kind's secret goes (Field.Where): a
+// URL by its scheme, host and port, its path aside; the value itself; the
+// domain that a user given as DOMAIN\user names.
+const (
+	WhereURL    = "url"
+	WhereValue  = "value"
+	WhereDomain = "domain"
+)
 
 // The types of a field. A kind has at most one secret field, whose
 // value the store keeps sealed apart from the others; a path is a
@@ -119,9 +140,10 @@ var (
 
 // Register adds a kind; each target file registers its own in init.
 // A kind of a name taken, a field of no known type, two fields of one
-// key, two secret fields, a choice without choices, or MakeSecret
-// without Public or beside a secret field is a mistake of the code, and
-// panics.
+// key, two secret fields, a choice without choices, MakeSecret without
+// Public or beside a secret field, or a secret field without a word of
+// where it goes (SecretStays, or a field's Where) is a mistake of the
+// code, and panics.
 func Register(k Kind) {
 	if err := k.valid(); err != nil {
 		panic(err)
@@ -139,7 +161,7 @@ func (k Kind) valid() error {
 	if !kindName.MatchString(k.Name) || k.New == nil {
 		return fmt.Errorf("serverbackup: kind %q: a name of lower-case letters and digits, and New", k.Name)
 	}
-	seen, secrets := map[string]bool{}, 0
+	seen, secrets, where := map[string]bool{}, 0, false
 	for _, f := range k.Fields {
 		switch {
 		case !fieldKey.MatchString(f.Key) || seen[f.Key]:
@@ -152,6 +174,8 @@ func (k Kind) valid() error {
 			return fmt.Errorf("serverbackup: kind %s: field %s: a secret has no default", k.Name, f.Key)
 		case f.Warn != "" && f.Type == FieldSecret:
 			return fmt.Errorf("serverbackup: kind %s: field %s: a secret, never shown, has no warning", k.Name, f.Key)
+		case !slices.Contains([]string{"", WhereURL, WhereValue, WhereDomain}, f.Where) || (f.Where != "" && f.Type == FieldSecret):
+			return fmt.Errorf("serverbackup: kind %s: field %s: where %q", k.Name, f.Key, f.Where)
 		}
 		if f.Warn != "" {
 			if _, err := regexp.Compile(f.Warn); err != nil {
@@ -167,10 +191,15 @@ func (k Kind) valid() error {
 		if f.Type == FieldSecret {
 			secrets++
 		}
+		where = where || f.Where != ""
 	}
 	switch {
 	case secrets > 1:
 		return fmt.Errorf("serverbackup: kind %s: more than one secret field", k.Name)
+	case secrets == 1 && where == k.SecretStays:
+		return fmt.Errorf("serverbackup: kind %s: its secret stays on the box (SecretStays), or fields say where it goes (Where): one of the two", k.Name)
+	case secrets == 0 && (where || k.SecretStays):
+		return fmt.Errorf("serverbackup: kind %s: says where a secret goes, and has no secret field", k.Name)
 	case (k.MakeSecret == nil) != (k.Public == nil):
 		return fmt.Errorf("serverbackup: kind %s: MakeSecret and Public go together", k.Name)
 	case k.MakeSecret != nil && secrets > 0:
@@ -258,6 +287,58 @@ func (k Kind) Check(cfg map[string]string, hasSecret bool) (map[string]string, e
 		}
 	}
 	return out, nil
+}
+
+// SecretMovedBy says which of a target's fields would send its secret
+// elsewhere (D26-A), its fields before as stored and cfg as Check left
+// them: the keys of the fields of a Where whose value tells another
+// place, in the kind's order; none for a kind whose secret stays on the
+// box or that has none. before is read as Check reads it, its defaults
+// filled in, where it reads; a change to another field, a folder among
+// them, keeps the secret where it goes.
+func (k Kind) SecretMovedBy(before, cfg map[string]string) []string {
+	if _, ok := k.Secret(); !ok || k.SecretStays {
+		return nil
+	}
+	if read, err := k.Check(before, true); err == nil {
+		before = read
+	}
+	var moved []string
+	for _, f := range k.Fields {
+		if f.Where != "" && whereOf(f.Where, before[f.Key]) != whereOf(f.Where, cfg[f.Key]) {
+			moved = append(moved, f.Key)
+		}
+	}
+	return moved
+}
+
+// whereOf is the place a field's value tells by its Where: of a URL its
+// scheme, host and port, https and its port where it names none, the
+// host in lower case, and a value that reads as no URL as it is; of a
+// user the DOMAIN\ part, "" where it has none; else the value itself.
+func whereOf(where, v string) string {
+	switch where {
+	case WhereURL:
+		s := strings.TrimSpace(v)
+		if !strings.Contains(s, "://") {
+			s = "https://" + s
+		}
+		u, err := url.Parse(s)
+		if err != nil || u.Host == "" {
+			return v
+		}
+		port := u.Port()
+		if port == "" {
+			port = map[string]string{"https": "443", "http": "80"}[u.Scheme]
+		}
+		return u.Scheme + "://" + net.JoinHostPort(strings.ToLower(u.Hostname()), port)
+	case WhereDomain:
+		if domain, _, ok := strings.Cut(v, `\`); ok {
+			return domain
+		}
+		return ""
+	}
+	return v
 }
 
 // field returns the kind's field of a key.

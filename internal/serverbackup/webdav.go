@@ -71,7 +71,8 @@ func init() {
 	Register(Kind{
 		Name: KindWebDAV,
 		Fields: []Field{
-			{Key: "url", Type: FieldText, Required: true, Warn: davURLWarn},
+			// the password goes to the URL's server: a new folder keeps it, another server asks for it again (D26-A)
+			{Key: "url", Type: FieldText, Required: true, Warn: davURLWarn, Where: WhereURL},
 			{Key: "user", Type: FieldText, Required: true},
 			{Key: "password", Type: FieldSecret, Required: true},
 		},

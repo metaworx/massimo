@@ -57,14 +57,17 @@ const (
 func init() {
 	Register(Kind{
 		Name: KindSMB,
+		// the password signs in at the host and port, for the domain, given
+		// as domain or as DOMAIN\user: another of them asks for it again,
+		// a new share, folder or user keeps it (D26-A)
 		Fields: []Field{
-			{Key: "host", Type: FieldText, Required: true},
-			{Key: "port", Type: FieldNumber, Default: strconv.Itoa(DefaultSMBPort)},
+			{Key: "host", Type: FieldText, Required: true, Where: WhereValue},
+			{Key: "port", Type: FieldNumber, Default: strconv.Itoa(DefaultSMBPort), Where: WhereValue},
 			{Key: "share", Type: FieldText, Required: true},
 			{Key: "path", Type: FieldText},
-			{Key: "user", Type: FieldText, Required: true},
+			{Key: "user", Type: FieldText, Required: true, Where: WhereDomain},
 			{Key: "password", Type: FieldSecret, Required: true},
-			{Key: "domain", Type: FieldText},
+			{Key: "domain", Type: FieldText, Where: WhereValue},
 		},
 		New: func(cfg map[string]string, secret []byte) (Target, error) {
 			return NewSMB(cfg, secret)

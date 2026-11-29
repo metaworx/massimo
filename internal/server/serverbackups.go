@@ -22,7 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -980,6 +979,9 @@ type kindView struct {
 // fieldView is one field of a kind's form; its text is
 // serverbackup.field.<kind>.<key> in the web UI's languages, and that
 // of its warning, for a value Warn matches, serverbackup.warn.<kind>.<key>.
+// Where says how it tells where the kind's secret goes (url, value or
+// domain, serverbackup.Field.Where), so that the card asks for the
+// secret again where the server would.
 type fieldView struct {
 	Key      string   `json:"key"`
 	Type     string   `json:"type"`
@@ -987,6 +989,7 @@ type fieldView struct {
 	Default  string   `json:"default,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
 	Warn     string   `json:"warn,omitempty"`
+	Where    string   `json:"where,omitempty"`
 }
 
 // serverBackupKinds handles GET /api/v1/server-backup-targets/kinds: the
@@ -1000,7 +1003,7 @@ func (s *Server) serverBackupKinds(w http.ResponseWriter, r *http.Request) error
 			kv.Secret = f.Key
 		}
 		for _, f := range k.Fields {
-			kv.Fields = append(kv.Fields, fieldView{Key: f.Key, Type: f.Type, Required: f.Required, Default: f.Default, Choices: f.Choices, Warn: f.Warn})
+			kv.Fields = append(kv.Fields, fieldView{Key: f.Key, Type: f.Type, Required: f.Required, Default: f.Default, Choices: f.Choices, Warn: f.Warn, Where: f.Where})
 		}
 		out = append(out, kv)
 	}
@@ -1021,11 +1024,14 @@ type targetRequest struct {
 }
 
 // apply checks the request and writes it into t, a target of kind k.
-// Of a kind with a secret field, a change to the config that keeps the
-// secret is refused: the config says where the secret goes (a WebDAV
-// server's URL, an SMB host), so that one who may change a target but
-// never sees its secret could otherwise send it to a server of their
-// own. The secret comes again with the change.
+// Of a kind with a secret field, a change to the config that would send
+// the secret elsewhere and keeps it is refused (D26-A): the fields the
+// kind marks say where it goes (a WebDAV URL's scheme, host and port, a
+// Nextcloud server's; an SMB host, port and domain), so that one who may
+// change a target but never sees its secret could otherwise send it to
+// a server of their own. The secret comes again with such a change; a
+// new folder, name, retention or schedule keeps it, and so does any
+// change of a kind whose secret stays on the box (S3's).
 func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget) error {
 	before := t.Config
 	if req.Name != nil {
@@ -1058,9 +1064,11 @@ func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget)
 	if err != nil {
 		return passed(http.StatusBadRequest, err, codeBackupTargetSettingsBad)
 	}
-	if f, ok := k.Secret(); ok && req.Secret == nil && t.Secret != "" && !sameConfig(k, before, cfg) {
-		return refuseSaying(http.StatusBadRequest, fmt.Sprintf(`the settings of a %s target say where its %s goes: send it again, in "secret", with a change to them`, k.Name, f.Key),
-			codeBackupTargetSecretAgain)
+	if f, ok := k.Secret(); ok && req.Secret == nil && t.Secret != "" {
+		if moved := k.SecretMovedBy(before, cfg); len(moved) > 0 {
+			return refuseSaying(http.StatusBadRequest, fmt.Sprintf(`a change to %s sends a %s target's %s elsewhere: send it again, in "secret", with the change`,
+				strings.Join(moved, ", "), k.Name, f.Key), codeBackupTargetSecretAgain)
+		}
 	}
 	t.Config = cfg
 	if req.Takes != nil {
@@ -1079,15 +1087,6 @@ func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget)
 		t.Enabled = *req.Enabled
 	}
 	return nil
-}
-
-// sameConfig reports whether a target's config before, as stored, is
-// cfg, checked: both as the kind reads them, its defaults filled in.
-func sameConfig(k serverbackup.Kind, before, cfg map[string]string) bool {
-	if read, err := k.Check(before, true); err == nil {
-		before = read
-	}
-	return maps.Equal(before, cfg)
 }
 
 // answerTarget writes a target with its state.

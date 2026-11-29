@@ -2847,7 +2847,7 @@
   "serverbackup.target.hostKeyChanged": "De host toont een andere sleutel dan de vertrouwde, en er wordt niets naartoe gestuurd: hij is opnieuw ingericht, of iemand staat ertussen. Is zijn sleutel bewust gewijzigd, zet de nieuwe dan in Hostsleutel en sla op.",
   "serverbackup.target.hostKeyPinned": "Vertrouwd:",
   "serverbackup.target.hostKeyNow": "Nu getoond:",
-  "serverbackup.target.secretAgain": "Typ het opnieuw: de instellingen hierboven bepalen waarheen het gaat, dus een wijziging ervan gaat alleen samen met het.",
+  "serverbackup.target.secretAgain": "Typ het opnieuw: met de wijziging van {fields} zou het ergens anders heen gaan, dus de server neemt de wijziging alleen samen met het aan.",
   "serverbackup.deleteBackupAsk": "De back-up van {when} verwijderen? Geen doel heeft er een kopie van: hij verdwijnt uit de lijst.",
   "setup.fromBackup": "Starten vanaf een back-up…",
   "newBox.title": "Starten vanaf een back-up",

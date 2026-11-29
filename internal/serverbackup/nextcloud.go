@@ -31,7 +31,8 @@ func init() {
 	Register(Kind{
 		Name: KindNextcloud,
 		Fields: []Field{
-			{Key: "server", Type: FieldText, Required: true, Warn: davURLWarn},
+			// the app password goes to the server: a new user or folder keeps it, another server asks for it again (D26-A)
+			{Key: "server", Type: FieldText, Required: true, Warn: davURLWarn, Where: WhereURL},
 			{Key: "user", Type: FieldText, Required: true},
 			{Key: "folder", Type: FieldText, Default: nextcloudFolder},
 			{Key: "password", Type: FieldSecret, Required: true},

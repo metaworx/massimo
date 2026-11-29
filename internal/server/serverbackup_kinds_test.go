@@ -144,12 +144,15 @@ func TestServerBackupNextcloudKind(t *testing.T) {
 	}
 }
 
-// A change to the settings of a target with a secret field needs the
-// secret again in the same request, since they say where it goes: a
-// WebDAV server's URL or its user, an SMB host or its domain; else one
-// who may change targets but never sees a secret could send it to a
-// server of their own with the target's test. The same settings, or a
-// change to another field, keep the secret.
+// A change to the settings of a target with a secret field that would
+// send the secret elsewhere needs it again in the same request (D26-A):
+// another scheme, host or port of a WebDAV URL or of a Nextcloud server,
+// another SMB host or domain, given as domain or as DOMAIN\user; else
+// one who may change targets but never sees a secret could send it to a
+// server of their own with the target's test. The refusal names the
+// fields, with its code. A new folder, user, share or schedule keeps the
+// secret, and an S3 target's, which signs and is never sent, stays
+// whatever changes.
 func TestServerBackupSecretFollowsConfig(t *testing.T) {
 	t.Parallel()
 	r, _ := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
@@ -164,29 +167,58 @@ func TestServerBackupSecretFollowsConfig(t *testing.T) {
 		return tg.UUID
 	}
 	dav := add("NAS", serverbackup.KindWebDAV, map[string]string{"url": "https://nas.example/dav/", "user": "massimo"})
+	nc := add("Cloud", serverbackup.KindNextcloud, map[string]string{"server": "cloud.example.com", "user": "anna"})
 	smb := add("Share", serverbackup.KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"})
+	s3 := add("Bucket", serverbackup.KindS3, map[string]string{"endpoint": "https://s3.example", "bucket": "b", "access_key": "AKIAEXAMPLE"})
 	for _, c := range []struct {
 		uuid, body string
-		want       int
+		moved      string // the fields the refusal names, "" where it is taken
 	}{
-		{dav, `{"config":{"url":"http://attacker.example/","user":"massimo"}}`, http.StatusBadRequest},
-		{dav, `{"config":{"url":"https://nas.example/dav/","user":"mallory"}}`, http.StatusBadRequest},
-		{smb, `{"config":{"host":"attacker.example","share":"backups","user":"massimo"}}`, http.StatusBadRequest},
-		{smb, `{"config":{"host":"nas.example","share":"backups","user":"massimo","domain":"OTHER"}}`, http.StatusBadRequest},
-		{dav, `{"config":{"url":"https://nas.example/dav/","user":"massimo"},"takes":"daily"}`, http.StatusOK},
-		{smb, `{"retention":{"last":3}}`, http.StatusOK},
-		{smb, `{"config":{"host":"nas2.example","share":"backups","user":"massimo"},"secret":"lime-tree-18"}`, http.StatusOK},
+		{dav, `{"config":{"url":"http://attacker.example/","user":"massimo"}}`, "url"},
+		{dav, `{"config":{"url":"https://nas.example/dav/","user":"mallory"}}`, ""},
+		{dav, `{"config":{"url":"https://nas.example/other/","user":"mallory"},"takes":"daily"}`, ""},
+		{dav, `{"config":{"url":"http://nas.example/other/","user":"mallory"}}`, "url"},
+		{nc, `{"config":{"server":"https://cloud.example.com","user":"anna","folder":"Backups"}}`, ""},
+		{nc, `{"config":{"server":"cloud.attacker.example","user":"anna","folder":"Backups"}}`, "server"},
+		{smb, `{"config":{"host":"attacker.example","share":"backups","user":"massimo"}}`, "host"},
+		{smb, `{"config":{"host":"nas.example","share":"backups","user":"massimo","domain":"OTHER"}}`, "domain"},
+		{smb, `{"config":{"host":"nas.example","share":"backups","user":"OTHER\\massimo"}}`, "user"},
+		{smb, `{"config":{"host":"nas.example","share":"other","path":"massimo","user":"anna"}}`, ""},
+		{smb, `{"retention":{"last":3}}`, ""},
+		{smb, `{"config":{"host":"nas2.example","share":"other","user":"anna"},"secret":"lime-tree-18"}`, ""},
+		{s3, `{"config":{"endpoint":"https://s3.attacker.example","bucket":"c","access_key":"AKIAOTHER"}}`, ""},
 	} {
 		code, text := callAPI(t, r.ts, "PUT", "/api/v1/server-backup-targets/"+c.uuid, "secret", c.body)
-		if code != c.want || (c.want == http.StatusBadRequest && !strings.Contains(text, "send it again")) {
-			t.Errorf("PUT %s: %d %s, want %d", c.body, code, text, c.want)
+		var refused struct {
+			Code string `json:"code"`
+		}
+		json.Unmarshal([]byte(text), &refused)
+		switch {
+		case c.moved == "" && code != http.StatusOK:
+			t.Errorf("PUT %s: %d %s, want 200", c.body, code, text)
+		case c.moved != "" && (code != http.StatusBadRequest || refused.Code != "backup_target_secret_again" ||
+			!strings.Contains(errorOf(text), "a change to "+c.moved+" sends") || !strings.Contains(errorOf(text), "send it again")):
+			t.Errorf("PUT %s: %d %s, want 400 for %s", c.body, code, text, c.moved)
 		}
 	}
-	if tg, _, _ := r.st.ServerBackupTarget(ctx, dav); tg.Config["url"] != "https://nas.example/dav/" || tg.Config["user"] != "massimo" ||
-		tg.Secret != "lemon-tree-17" || tg.Takes != string(serverbackup.TakesDaily) {
-		t.Errorf("the WebDAV target %+v", tg.Config)
-	}
-	if tg, _, _ := r.st.ServerBackupTarget(ctx, smb); tg.Config["host"] != "nas2.example" || tg.Secret != "lime-tree-18" {
-		t.Errorf("the SMB target %+v", tg.Config)
+	for uuid, want := range map[string]map[string]string{
+		dav: {"url": "https://nas.example/other/", "user": "mallory", "secret": "lemon-tree-17", "takes": "daily"},
+		nc:  {"server": "https://cloud.example.com", "folder": "Backups", "secret": "lemon-tree-17"},
+		smb: {"host": "nas2.example", "share": "other", "user": "anna", "secret": "lime-tree-18"},
+		s3:  {"endpoint": "https://s3.attacker.example", "secret": "lemon-tree-17"},
+	} {
+		tg, _, _ := r.st.ServerBackupTarget(ctx, uuid)
+		for k, v := range want {
+			got := tg.Config[k]
+			switch k {
+			case "secret":
+				got = tg.Secret
+			case "takes":
+				got = tg.Takes
+			}
+			if got != v {
+				t.Errorf("the %s target's %s: %q, want %q", tg.Kind, k, got, v)
+			}
+		}
 	}
 }

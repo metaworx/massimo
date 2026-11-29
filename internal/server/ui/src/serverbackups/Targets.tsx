@@ -14,8 +14,9 @@
  * …/server-backup-targets/kinds), so that a
  * kind a later block adds needs no form of its own: a secret is a
  * password field that never shows what is stored, written only, and
- * required again, with why, while the kind's other fields differ from
- * those stored, since they say where it goes (Block 6); while
+ * required again, naming the fields why, while a change to those that
+ * say where it goes (a field's where: a URL's server, an SMB host)
+ * would send it elsewhere (v1.1, D26-A); while
  * the page does not know a target's kind, its fields are shown off, with
  * why, and Save leaves them as they are; the
  * form is a settings form kept by the target's uuid (shared/forms.ts),
@@ -161,6 +162,40 @@ function secretOf(kind?: ServerBackupKind) {
 }
 
 /**
+ * placeOf is the place a field's value tells by its where, as the
+ * server reads it (serverbackup.Field.Where, D26-A): of a URL its scheme,
+ * host and port, https and its port where it names none, the host in
+ * lower case, and a value that reads as no URL as it is; of a user its
+ * DOMAIN\ part, "" where it has none; else the value itself.
+ */
+function placeOf(where: string, v: string): string {
+  if (where === "domain") {
+    const i = v.indexOf("\\");
+    return i < 0 ? "" : v.slice(0, i);
+  }
+  if (where !== "url") return v;
+  try {
+    const u = new URL(v.includes("://") ? v : "https://" + v);
+    const port = u.port || (u.protocol === "https:" ? "443" : u.protocol === "http:" ? "80" : "");
+    return u.hostname ? u.protocol + "//" + u.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1") + ":" + port : v;
+  } catch {
+    return v;
+  }
+}
+
+/**
+ * movedBy are the fields of a kind whose change from stored to now
+ * would send its secret elsewhere (D26-A): those the server marks with
+ * where, each value trimmed and its default where empty, as the server
+ * reads them; none for a kind whose secret stays on the box (S3's) or
+ * that has none.
+ */
+function movedBy(kind: ServerBackupKind | undefined, stored: Record<string, string>, now: Record<string, string>) {
+  const value = (c: Record<string, string>, f: { key?: string; default?: string }) => String(c[f.key || ""] ?? "").trim() || f.default || "";
+  return fieldsOf(kind).filter((f) => f.where && placeOf(f.where, value(stored, f)) !== placeOf(f.where, value(now, f)));
+}
+
+/**
  * bodyOf is what Save sends: the name, what it takes, its retention,
  * whether it is on, and the kind's fields, which the server takes whole:
  * left out while the page does not know the kind (its kinds not read, or
@@ -278,10 +313,10 @@ function Keeps({ id, v }: { id: string; v: Val<Record<KeepKey, string>> }) {
 /**
  * Fields are a target's fields, the ids under id: its name, its kind's
  * fields and secret, what it takes, its retention, whether it is on.
- * again asks for the secret again, required and saying why in a note
- * under it, amber with its mark, that describes it: the kind's fields
- * say where the secret goes, so the server takes a change to them only
- * with the secret (400 without).
+ * again, the names of the fields whose change would send the secret
+ * elsewhere, asks for the secret again, required and saying why in a
+ * note under it, amber with its mark, that describes it: the server
+ * takes such a change only with the secret (400 without, D26-A).
  */
 function Fields({ id, kind, v, secret, setSecret, stored, again }: {
   id: string;
@@ -290,7 +325,7 @@ function Fields({ id, kind, v, secret, setSecret, stored, again }: {
   secret: string;
   setSecret: (s: string) => void;
   stored?: ServerBackupTarget;
-  again?: boolean;
+  again?: string;
 }) {
   useLook();
   const merge = useMerge(v.config);
@@ -307,11 +342,11 @@ function Fields({ id, kind, v, secret, setSecret, stored, again }: {
       )}
       {sec && (
         <TextField label={textOr("serverbackup.field." + kname + "." + sec.key, sec.key || "")} id={f("secret")} name="secret" type="password"
-          autocomplete="new-password" value={secret} set={setSecret} required={again} describedBy={again ? f("secret-again") : undefined}
+          autocomplete="new-password" value={secret} set={setSecret} required={!!again} describedBy={again ? f("secret-again") : undefined}
           hint={again ? undefined : t(stored?.secret_lost ? "serverbackup.target.secretLost" : stored?.has_secret ? "serverbackup.target.secretKept" : "serverbackup.target.secretNone")} />
       )}
       {sec && again && (
-        <p id={f("secret-again")} class="small warn-text sb-field-warn sb-secret-again" role="note"><Mark state="warn" /> {t("serverbackup.target.secretAgain")}</p>
+        <p id={f("secret-again")} class="small warn-text sb-field-warn sb-secret-again" role="note"><Mark state="warn" /> {t("serverbackup.target.secretAgain", { fields: again })}</p>
       )}
       {kname === "local" && <p class="muted small sb-local-note">{t("serverbackup.target.localNote")}</p>}
       <Select label={t("serverbackup.target.takes")} id={f("takes")} name="takes" wide options={TAKES.map((x): [string, string] => [x, t("serverbackup.takes." + x)])}
@@ -341,7 +376,7 @@ function useDrafts(tg: ServerBackupTarget, place: <T>(field: string) => Place<T>
   };
 }
 
-/** TargetForm is a target's settings in its panel: its fields, Test, Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while the kind's fields differ from those stored; the host's key its test stopped at. */
+/** TargetForm is a target's settings in its panel: its fields, Test, Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
 function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   useLook();
   const uuid = tg.uuid || "";
@@ -353,8 +388,10 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   const ask = useAsk<HTMLButtonElement>();
   const drafts = [v.name, v.config, v.takes, v.keep, v.enabled].map((x) => x.draft as Draft<unknown>);
   const changed = drafts.some((x) => x.changed) || secret !== "";
-  // a change to the kind's fields, which say where the secret goes, asks for the secret again, as the server does
-  const again = !!secretOf(kind) && !!v.config.draft?.changed;
+  // a change that would send a secret kept elsewhere asks for it again, naming the fields, as the server does (D26-A)
+  const cfg = v.config.draft;
+  const moved = secretOf(kind) && tg.has_secret && cfg?.changed ? movedBy(kind, cfg.stored, cfg.value) : [];
+  const again = moved.map((fl) => fieldLabel(kind?.name || "", fl.key || "")).join(", ");
   form.track(changed, [...drafts, { take: () => setSecret("") }]);
   const submit = (ev: Event) => {
     ev.preventDefault();

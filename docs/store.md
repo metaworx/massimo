@@ -2452,9 +2452,18 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
   Nextcloud, SFTP, SMB and S3 after), with its fields as JSON
   and its one secret field sealed with its `uuid` as the additional data,
   what it takes and its retention.
-  A change to the fields of a kind with a secret field brings the secret again,
-  since they say where it goes: else a user who may change targets,
+  A change that would send a target's secret elsewhere
+  brings the secret again (v1.1, D26-A):
+  else a user who may change targets,
   but never sees a secret, could send it to a server of their own.
+  Each kind says which of its fields tell where it goes (`Field.Where`):
+  of WebDAV and Nextcloud the scheme, host and port
+  of the `url` or the `server`;
+  of SMB the `host`, the `port` and the domain,
+  given as `domain` or as `DOMAIN\user`.
+  A new folder, user, share, name, retention or schedule keeps the secret;
+  S3's secret key signs each request and is never sent (`Kind.SecretStays`),
+  and SFTP's key is the server's own, so neither is ever asked for again.
   A target added is scanned: the backups it holds are added by their manifests,
   read with ranged reads and without the key,
   so that a new box sees them at once; a copy no longer there is `missing`.

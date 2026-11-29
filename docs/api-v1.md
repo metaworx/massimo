@@ -6092,6 +6092,14 @@ A field's `warn`, where it has one,
 is a pattern in the syntax RE2 and JavaScript share,
 of the values the card warns of beside the field,
 with the text `serverbackup.warn.<kind>.<key>`; it refuses nothing.
+A field's `where`, where it has one,
+says how it tells where the kind's secret goes:
+`url`, a URL by its scheme, host and port
+(`https` and its port where it names none);
+`value`, the value itself;
+`domain`, the `DOMAIN\` part of a user given as `DOMAIN\user`.
+WebDAV's `url` and Nextcloud's `server` have `url`,
+SMB's `host`, `port` and `domain` have `value` and its `user` has `domain`.
 The kind `webdav` takes `url`, `user` and the secret `password`,
 its `url` warned of where it is plain `http:` (`^[Hh][Tt][Tt][Pp]:`),
 since the password then travels in clear (docs/store.md, "WebDAV").
@@ -6110,9 +6118,13 @@ a name unique without regard to case (`409`), and scans it at once:
 added to the catalogue by their manifests, read without the key.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,
 `secret` replaced, `""` removing it, left out kept;
-of a kind with a secret field, a change to `config` keeps no secret:
-the config says where the secret goes, so the secret comes again with it,
-or the change is refused with `400`;
+a change to `config` that gives a field of a `where` another place
+would send the secret elsewhere, so the secret comes again with it,
+or the change is refused with `400`
+(`backup_target_secret_again`, naming the fields);
+another change keeps the secret where it goes,
+and so does any change of an S3 target, whose secret key signs and is never sent
+(docs/store.md, "The catalogue");
 `DELETE` removes the target and its copies from the catalogue,
 the files staying; `POST …/{uuid}/test` reaches and writes to it,
 `{"ok": false, "error": "…"}` where not.

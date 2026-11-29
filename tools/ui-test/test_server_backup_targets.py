@@ -8,7 +8,7 @@ test stops at, trusted with a button where none is and shown beside the
 one trusted, with no button, where it changed (the test's answer
 stubbed: no SSH server runs here), and gone once the target names
 another host, kept in the form after Trust; a WebDAV target's password asked for
-again when its URL changes, and plain http warned of; a backup whose
+again when its URL names another server, and plain http warned of; a backup whose
 copy is missing deleted, after a question, and a failed one's Delete
 refused with the question kept. As test_server_backups.py,
 each test starts from nothing and takes away what it made (clean)."""
@@ -180,13 +180,15 @@ def test_host_key_follows_its_host(page, case):
 
 
 def test_secret_asked_again_and_http_warned(page, case):
-    """A WebDAV target's password (Block 6): kept while only the target's
-    name changes; asked for again as soon as its URL changes, the field
-    required and a note under it saying why, since the server takes a
-    change to where the password goes only with it, so that Save sends
-    nothing without it; with it, both are saved, and the URL back as it
-    was asks no more. Plain http in the URL is warned of (Block 4's warn),
-    in the new target's form as under the target's own field."""
+    """A WebDAV target's password (Block 6, v1.1 D26-A): kept while only
+    the target's name changes; asked for again as soon as its URL names
+    another scheme, host or port, the field required and a note under it
+    naming the URL and saying why, since the server takes a change to
+    where the password goes only with it, so that Save sends nothing
+    without it; with it, both are saved, and the URL back as it was asks
+    no more, nor does another folder on the same server or another user.
+    Plain http in the URL is warned of (Block 4's warn), in the new
+    target's form as under the target's own field."""
     clean()
     name = f"Dav {case.width} {case.lang}"
     target = api_call("POST", TARGETS, {"name": name, "kind": "webdav", "config": {"url": "http://127.0.0.1:1/dav", "user": "backup"},
@@ -225,7 +227,8 @@ def test_secret_asked_again_and_http_warned(page, case):
 
         own.fill("https://127.0.0.1:1/dav")
         again.wait_for(timeout=5000)
-        assert again.inner_text().strip() == text(page, "serverbackup.target.secretAgain"), "asked for again, saying why"
+        assert again.inner_text().strip() == text(page, "serverbackup.target.secretAgain", fields=text(page, "serverbackup.field.webdav.url")), \
+            "asked for again, naming the URL and saying why"
         assert secret.evaluate("(i) => i.required") and secret.input_value() == "", "required, and empty"
         assert f"sb-target-{uuid}-secret-again" in (secret.get_attribute("aria-describedby") or "").split(), "the note describes it"
         named_buttons(page, "a target's form asking for its secret again")
@@ -247,6 +250,15 @@ def test_secret_asked_again_and_http_warned(page, case):
         own.fill("https://127.0.0.1:1/dav")
         assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-secret-again')", 5), "the URL back as stored: not asked for"
         assert not secret.evaluate("(i) => i.required")
+        own.fill("127.0.0.1:1/other/folder")
+        panel.locator(f"#sb-target-{uuid}-field-user").fill("someone")
+        answered(page)
+        assert again.count() == 0 and not secret.evaluate("(i) => i.required"), "another folder on the same server, another user: kept"
+        save.click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved without it"
+        assert "secret" not in puts[-1] and puts[-1]["config"]["url"] == "127.0.0.1:1/other/folder", f"the change alone: {puts[-1]}"
+        now = target_now(uuid)
+        assert now["config"]["user"] == "someone" and now["has_secret"], f"the password kept: {now}"
     finally:
         clean()
     show_view(page, "tiles")

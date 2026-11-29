@@ -3114,10 +3114,14 @@ The server's sign, when it says an update is out, opens it at Software update.
     saying whether one is kept, written only,
     sent where one is typed and only for a kind that has one,
     another kind chosen forgetting it,
-    and required again as soon as the kind's other fields differ from those stored,
+    and required again where one is kept and a change would send it elsewhere
+    (AP ServerBackup v1.1, D26-A: a field's `where`,
+    a WebDAV URL's or a Nextcloud server's scheme, host or port,
+    an SMB host, port or domain),
     with a note under it in place of whether one is kept, amber with its mark,
-    saying why: they say where the secret goes (a WebDAV server's URL,
-    an SMB host), and the server takes a change to them only with it;
+    naming the fields and saying why:
+    the server takes such a change only with it;
+    a new folder, user or schedule asks for nothing;
     a switch and a choice show the field's default where nothing is set;
     while a field's value matches the `warn` the server gives it (plain `http:`
     to a WebDAV target),
