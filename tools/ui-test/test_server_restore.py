@@ -252,9 +252,10 @@ def test_restore_refused_with_its_list(page, case, watch):
     """A backup of another box: its identity offered with the warning, and
     that the other box still answers; the env file off with why this
     server cannot write it, the TLS files offered; a new Cube beside the
-    one it has. A restore of a Cube refused (409, missing) goes back to
-    the choice with the refusal and the rows missing; the restore's body
-    carried the key and the Cube by its serial, nothing else."""
+    one it has. A restore of a Cube refused (409, server_restore_missing)
+    goes back to the choice with the refusal in the page's language and
+    the rows missing; the restore's body carried the key and the Cube by
+    its serial, nothing else."""
     watch.expected.append(("/restore", 409))
     uuid, _ = made_backup(case)
     sent, posts = [], []
@@ -264,7 +265,7 @@ def test_restore_refused_with_its_list(page, case, watch):
     def restore(route):
         posts.append(route.request.post_data_json)
         route.fulfill(status=409, content_type="application/json", body=json.dumps({
-            "error": refusal, "code": "missing",
+            "error": refusal, "code": "server_restore_missing",
             "report": {"missing": [{"table": "users", "uuid": "u-1", "name": "olga", "by": "cube_users"}]}}))
     safe_route(page, RESTORE, restore)
     try:
@@ -303,7 +304,8 @@ def test_restore_refused_with_its_list(page, case, watch):
         refused = page.locator(".sb-restore-refused")
         refused.wait_for(timeout=10000)
         assert page.locator(".sb-restore-choose").count() == 1, "back to the choice"
-        assert refused.locator("p.bad").inner_text() == text(page, "serverbackup.restore.refused", error=refusal), refused.inner_text()
+        said = text(page, "serverbackup.restore.refused", error=text(page, "err.server_restore_missing"))
+        assert refused.locator("p.bad").inner_text() == said, f"the refusal in the page's language: {refused.inner_text()}"
         rows = refused.locator(".sb-restore-missing li").all_inner_texts()
         assert rows == [text(page, "serverbackup.restore.missingRow", name="olga", table="users", by="cube_users")], rows
         assert posts == [{"key_file": "AGE-SECRET-KEY-1PLACEHOLDER", "scopes": ["cube:KEQ0000100"], "take_identity": False, "env": False, "tls": False}], posts

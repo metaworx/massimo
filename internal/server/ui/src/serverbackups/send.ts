@@ -373,12 +373,13 @@ function keyKinds(): string {
  * public key pasted (way "paste"), or one made of the kind way names
  * ("pq" or "classic", D17-C), whose secret part the answer gives once
  * and the card shows until it is confirmed. A key of another kind than
- * the keys set is refused, and the card says why (mixed_kinds).
+ * the keys set is refused, and the card says why, naming the kind of
+ * the keys set (server_backup_key_mixed_kinds).
  */
 export function addKey(label: string, way: string, recipient: string): Promise<boolean> {
   const body = way === "paste" ? { label, recipient } : { label, make: way };
   return act(sayKeys, reloadKeys, () => api<KeyAdded>("POST", KEYS, body).catch((e: Error & { data?: { code?: string } }) => {
-    if (e.data?.code === "mixed_kinds") throw new Error(t("serverbackup.key.mixed", { kinds: keyKinds() }));
+    if (e.data?.code === "server_backup_key_mixed_kinds") throw new Error(t("serverbackup.key.mixed", { kinds: keyKinds() }));
     throw e;
   }), (r) => {
     if (r.identity && r.key?.uuid) {

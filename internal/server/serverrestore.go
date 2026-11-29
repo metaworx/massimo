@@ -48,7 +48,7 @@ func (s *Server) restoreOptions(r *http.Request) (serverbackup.RestoreOptions, e
 		return serverbackup.RestoreOptions{}, fail(http.StatusBadRequest, "give key_file, the text of the key that opens the backup")
 	}
 	if _, err := serverbackup.ParseIdentities([]byte(req.KeyFile)); err != nil {
-		return serverbackup.RestoreOptions{}, fail(http.StatusBadRequest, "%v", err)
+		return serverbackup.RestoreOptions{}, refuseSaying(http.StatusBadRequest, err.Error(), codeBackupKeyFileBad)
 	}
 	if _, err := serverbackup.ParseScopes(req.Scopes); err != nil {
 		return serverbackup.RestoreOptions{}, fail(http.StatusBadRequest, "%v", err)
@@ -61,15 +61,38 @@ func (s *Server) restoreOptions(r *http.Request) (serverbackup.RestoreOptions, e
 	return o, nil
 }
 
-// restoreFail maps an error of a restore to a status: a backup not found
-// 404, a key that does not open it or a newer schema 422, then as
-// sbFail.
+// restoreFail maps an error of a restore to the refusal a page meets,
+// its English text the error's own: a key that does not open the backup
+// or a newer schema 422, then as sbFail, a backup not found 404.
 func restoreFail(err error) error {
 	switch {
-	case errors.Is(err, serverbackup.ErrWrongKey), errors.Is(err, serverbackup.ErrNewerSchema):
-		return fail(http.StatusUnprocessableEntity, "%v", err)
+	case errors.Is(err, serverbackup.ErrWrongKey):
+		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupKeyWrong)
+	case errors.Is(err, serverbackup.ErrNewerSchema):
+		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupNewerSchema)
 	}
 	return sbFail(err)
+}
+
+// restoreRefused is the answer of a restore the store refused, err
+// store.ErrRestoreMissing or store.ErrRestoreNoOwner: its refusal, its
+// English text the error's own, with its code, and the restore's report
+// beside it; nil for any other error.
+func restoreRefused(err error, report store.RestoreReport) map[string]any {
+	var c *errCode
+	switch {
+	case errors.Is(err, store.ErrRestoreMissing):
+		c = codeServerRestoreMissing
+	case errors.Is(err, store.ErrRestoreNoOwner):
+		c = codeServerRestoreNoOwner
+	default:
+		return nil
+	}
+	he := c.refusal(http.StatusConflict)
+	he.msg = err.Error()
+	body := he.body()
+	body["report"] = report
+	return body
 }
 
 // backupIdentityView is what the plan says of the backup's identity: this
@@ -180,7 +203,8 @@ type serverRestoreAnswer struct {
 // restoreServerBackup handles POST /api/v1/server-backups/{id}/restore:
 // the body's scopes and files restored from the backup, a pinned local
 // backup taken first, then the server restarted. A restore the store
-// refuses is 409 with the report: what is missing, or no owner left.
+// refuses is 409 with the report: what is missing, or no owner left
+// (restoreRefused).
 func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.sbStore(); err != nil {
 		return err
@@ -191,20 +215,20 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	}
 	switch {
 	case s.restartGate.asked.Load():
-		return fail(http.StatusConflict, "a restart is under way")
+		return refuse(http.StatusConflict, codeRestartUnderWay)
 	case s.updateRunning():
-		return fail(http.StatusConflict, "an update is running")
+		return refuse(http.StatusConflict, codeUpdateRunning)
 	}
 	// The restart is taken before the restore: a store that took the
 	// backup's opaque.key, or a node.key replaced, must not stay with the
 	// keys this server holds in memory.
 	v, _ := s.restartState(r)
 	if why := restartNeeded(o, v); why != "" {
-		return fail(http.StatusConflict, "%s", why)
+		return refuseSaying(http.StatusConflict, why, codeServerRestoreNeedsRestart, v.refusalBody())
 	}
 	held := v.Available && s.restartGate.asked.CompareAndSwap(false, true)
 	if v.Available && !held {
-		return fail(http.StatusConflict, "a restart is under way")
+		return refuse(http.StatusConflict, codeRestartUnderWay)
 	}
 	var res serverbackup.Restored
 	err = s.sbJob(r.Context(), func() error {
@@ -219,18 +243,12 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 		if held {
 			s.restartGate.asked.Store(false)
 		}
-		var code string
-		switch {
-		case errors.Is(err, store.ErrRestoreMissing):
-			code = "missing"
-		case errors.Is(err, store.ErrRestoreNoOwner):
-			code = "no_owner"
-		case err != nil:
-			return restoreFail(err)
-		}
-		if code != "" {
-			writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": code, "report": res.Report})
+		if body := restoreRefused(err, res.Report); body != nil {
+			writeJSON(w, http.StatusConflict, body)
 			return nil
+		}
+		if err != nil {
+			return restoreFail(err)
 		}
 	}
 	auditChange(r, "scopes", nil, res.Selection.Scopes)
