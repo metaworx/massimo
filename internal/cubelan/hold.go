@@ -122,8 +122,9 @@ func (c *Client) HeldUntil() time.Time {
 }
 
 // beginHold starts holding a lost connection: the loss is reported as
-// Run reports one, the warning first, then Held and Lost, then the
-// event, and the client looks disconnected to its callers.
+// Run reports one, the warning first, then Held, Connected and Lost,
+// each change with Changed's close, then the event, and the client
+// looks disconnected to its callers.
 func (c *Client) beginHold(st *runState, err error) {
 	now := time.Now()
 	until := now.Add(c.opts.holdFor())
@@ -133,18 +134,19 @@ func (c *Client) beginHold(st *runState, err error) {
 	c.heardInHold, c.holdUntil, c.lostAt = time.Time{}, until, now
 	c.heardMu.Unlock()
 	c.held.Store(true)
-	c.online.Store(false)
-	c.lost.Store(true)
+	c.setOnline(false)
+	c.setLost(true)
 	c.emit(Event{Kind: EventDisconnected, Err: err, HeldUntil: until})
 }
 
 // resumeHold ends a hold that resumed: the Cube answered on the held
-// connection. The line comes before the event, as at a greeting.
+// connection. It brings no greeting, so Changed alone tells it to a
+// caller that waits. The line comes before the event, as at a greeting.
 func (c *Client) resumeHold(st *runState) {
 	down := time.Since(st.lost)
 	c.endHold()
-	c.online.Store(true)
-	c.lost.Store(false)
+	c.setOnline(true)
+	c.setLost(false)
 	st.lost = time.Time{}
 	c.evlog.Info("cube connection re-established", "addr", c.Address(), "down_for", down.Round(time.Second), "held", true)
 	c.noteLink()

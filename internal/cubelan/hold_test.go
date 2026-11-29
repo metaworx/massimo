@@ -97,6 +97,30 @@ func TestAHeldConnectionResumes(t *testing.T) {
 	}
 }
 
+// Changed is closed at a hold's beginning and at its resumption, which
+// brings no greeting: the connection that resumes is the held one. While
+// the fake is silent nothing but the hold changes the state, and once it
+// speaks again nothing but the resumption.
+func TestChangedAtAHoldAndItsResumption(t *testing.T) {
+	t.Parallel()
+	c, srv, _, _ := heldClient(t, Options{Hold: time.Minute})
+	ch := c.Changed() // after the greeting's event, and so after its change
+	srv.SetSilent(true)
+	testkit.Eventually(t, "Changed at the hold's beginning", closed(ch))
+	if !c.Held() || c.Connected() {
+		t.Fatalf("at the hold's beginning: held %v, connected %v", c.Held(), c.Connected())
+	}
+	changedUntil(t, c, "Lost at the hold's beginning", c.Lost)
+
+	ch = c.Changed()
+	srv.SetSilent(false)
+	testkit.Eventually(t, "Changed at the resumption", closed(ch))
+	changedUntil(t, c, "the resumption", func() bool { return c.Connected() && !c.Lost() })
+	if c.Held() || srv.Connections() != 1 {
+		t.Errorf("after the resumption: held %v, %d connections, want the held one only", c.Held(), srv.Connections())
+	}
+}
+
 // A hold ends at Options.Hold; the client then dials again, with no
 // second loss warning, and the next greeting says the Cube is back.
 func TestAHoldEndsAtItsTime(t *testing.T) {
