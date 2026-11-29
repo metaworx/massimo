@@ -148,6 +148,7 @@ var actions = map[string]string{
 	"POST /api/v1/server-backup-targets/{uuid}/test":             "serverbackup.target_test",
 	"POST /api/v1/server-backup-keys":                            "serverbackup.key_add",
 	"POST /api/v1/server-backup-keys/{uuid}/confirm":             "serverbackup.key_confirm",
+	"PUT /api/v1/server-backup-keys/{uuid}":                      "serverbackup.key_update",
 	"DELETE /api/v1/server-backup-keys/{uuid}":                   "serverbackup.key_remove",
 	"POST /api/v1/server-backups/{id}/restore/plan":              "serverbackup.restore_plan",
 	"POST /api/v1/server-backups/{id}/restore":                   "serverbackup.restore",
@@ -192,6 +193,7 @@ var changeLines = map[string]string{
 	"serverbackup.push": "system", "serverbackup.pull": "system", "serverbackup.target_test": "",
 	"serverbackup.pin": "change", "serverbackup.copy_delete": "change", "serverbackup.delete": "change", "serverbackup.target_add": "change", "serverbackup.target_update": "change",
 	"serverbackup.target_remove": "change", "serverbackup.key_add": "change", "serverbackup.key_confirm": "change", "serverbackup.key_remove": "change",
+	"serverbackup.key_update": "change",
 	// a restore: the backup it takes first writes its line, and the
 	// server restarts; its plan and a check with the key change nothing
 	"serverbackup.restore": "system", "serverbackup.restore_plan": "", "serverbackup.check_key": "",

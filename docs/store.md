@@ -2441,7 +2441,11 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
 
 - **The keys** a backup is encrypted for, each with its label,
   in plain in every manifest.
-  Only the owner adds and removes one (docs/api-v1.md, "Server backups").
+  Only the owner adds, names and removes one (docs/api-v1.md, "Server backups").
+  A label changed goes into the backups made later;
+  those made before keep the one they were made with.
+  An `ssh-ed25519` line added without a label takes its comment as one,
+  a fingerprint among its words left out (`serverbackup.CommentLabel`).
   A key the server made is pending until the owner types back the last six
   characters of its identity, which it showed once;
   the store keeps the recipient and a hash of those six, never the identity,

@@ -101,6 +101,12 @@ var (
 	codeServerBackupKeyUnknown      = errorCode("server_backup_key_unknown", "no server backup key of that uuid, or its hour is over")
 )
 
+// A key's label (serverbackups.go, AP ServerBackup, Block 14): a key
+// added, or named anew, with a label too long or holding a control
+// character, and a change of it without one.
+var codeServerBackupKeyLabelBad = errorCode("server_backup_key_label_bad",
+	"give a key's label as label, of at most %d characters and without control characters", "max")
+
 // A server's restore and a new box's (serverrestore.go, newbox.go): a
 // key file that does not read, or opens no key of the backup; a backup's
 // store newer than this server's; a restore that needs a restart the

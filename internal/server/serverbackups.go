@@ -400,6 +400,7 @@ func (s *Server) serverBackupRoutes(api func(pattern, capability string, h func(
 	// "owner" is capOwner, as a literal for the route tests' reading
 	api("POST /api/v1/server-backup-keys", "owner", s.addServerBackupKey)
 	api("POST /api/v1/server-backup-keys/{uuid}/confirm", "owner", s.confirmServerBackupKey)
+	api("PUT /api/v1/server-backup-keys/{uuid}", "owner", s.putServerBackupKey)
 	api("DELETE /api/v1/server-backup-keys/{uuid}", "owner", s.deleteServerBackupKey)
 	api("POST /api/v1/server-backups/{id}/restore/plan", "owner", s.planServerRestore)
 	api("POST /api/v1/server-backups/{id}/restore", "owner", s.restoreServerBackup)
@@ -1328,7 +1329,9 @@ func confirmHash(fingerprint, lastSix string) string {
 // owner's own; {"label", "make": "pq"|"classic"} makes a key, answers its
 // identity once, as text and as a key file, and keeps it pending until
 // its last six characters are typed back (…/confirm), an hour at most.
-// A key of another kind than the box's keys is refused, with why.
+// A key of another kind than the box's keys is refused, with why. An
+// ssh-ed25519 line pasted without a label is labelled by its comment, a
+// fingerprint in it left out (serverbackup.CommentLabel).
 func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.sbStore()
 	if err != nil {
@@ -1343,8 +1346,8 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	req.Label = strings.TrimSpace(req.Label)
-	if err := serverbackup.CheckLabel(req.Label); err != nil {
-		return fail(http.StatusBadRequest, "%v", err)
+	if serverbackup.CheckLabel(req.Label) != nil {
+		return refuse(http.StatusBadRequest, codeServerBackupKeyLabelBad, serverbackup.MaxLabel)
 	}
 	var rec serverbackup.Recipient
 	var made *serverbackup.Key
@@ -1369,6 +1372,9 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		return fail(http.StatusBadRequest, `give "recipient", a public key, or "make": "pq" or "classic"`)
 	}
 	rec.Label = req.Label
+	if rec.Label == "" {
+		rec.Label = serverbackup.CommentLabel(rec.Comment)
+	}
 	s.sb.keyMu.Lock()
 	defer s.sb.keyMu.Unlock()
 	keys, err := st.ServerBackupKeys(r.Context())
@@ -1439,6 +1445,34 @@ func (s *Server) confirmServerBackupKey(w http.ResponseWriter, r *http.Request) 
 		return sbFail(err)
 	}
 	s.wakeServerBackups()
+	writeJSON(w, http.StatusOK, map[string]any{"key": viewKey(k)})
+	return nil
+}
+
+// putServerBackupKey handles PUT …/server-backup-keys/{uuid}, the owner's
+// alone (AP ServerBackup, Block 14): {"label"} names a key anew, pending
+// or not, "" for no label; the backups made later carry it in their
+// manifests, those made before the label they were made with. Its change
+// line says the label from and to.
+func (s *Server) putServerBackupKey(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.sbStore()
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Label *string `json:"label"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	if req.Label == nil || serverbackup.CheckLabel(strings.TrimSpace(*req.Label)) != nil {
+		return refuse(http.StatusBadRequest, codeServerBackupKeyLabelBad, serverbackup.MaxLabel)
+	}
+	k, was, err := st.SetServerBackupKeyLabel(r.Context(), r.PathValue("uuid"), strings.TrimSpace(*req.Label))
+	if err != nil {
+		return sbFail(err)
+	}
+	auditChange(r, "label", was, k.Label)
 	writeJSON(w, http.StatusOK, map[string]any{"key": viewKey(k)})
 	return nil
 }

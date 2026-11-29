@@ -82,7 +82,8 @@ func TestServerBackupsMigration(t *testing.T) {
 }
 
 // A key pasted is a key at once and once; a key made waits for its last
-// six characters, compared by hash, and goes after an hour.
+// six characters, compared by hash, and goes after an hour; a key's
+// label changes, to none too.
 func TestServerBackupKeys(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -112,6 +113,19 @@ func TestServerBackupKeys(t *testing.T) {
 	}
 	if _, err := s.ConfirmServerBackupKey(ctx, late.UUID, "hash-c"); !errors.Is(err, ErrNoServerBackupKey) {
 		t.Fatalf("a confirmation after the hour: %v", err)
+	}
+	// named anew, and without a name; a key gone, or whose hour is over, is none
+	if n, was, err := s.SetServerBackupKeyLabel(ctx, k.UUID, "desk"); err != nil || n.Label != "desk" || was != "laptop" || n.Fingerprint != "SHA256:a" {
+		t.Fatalf("named anew: %+v %q %v", n, was, err)
+	}
+	if n, was, err := s.SetServerBackupKeyLabel(ctx, k.UUID, ""); err != nil || n.Label != "" || was != "desk" {
+		t.Fatalf("without a name: %+v %q %v", n, was, err)
+	}
+	if keys, _ := s.ServerBackupKeys(ctx); keys[0].Label != "" || keys[1].Label != "made" {
+		t.Fatalf("the labels kept: %+v", keys)
+	}
+	if _, _, err := s.SetServerBackupKeyLabel(ctx, late.UUID, "late"); !errors.Is(err, ErrNoServerBackupKey) {
+		t.Fatalf("a label after the hour: %v", err)
 	}
 	if err := s.DeleteServerBackupKey(ctx, k.UUID); err != nil {
 		t.Fatal(err)

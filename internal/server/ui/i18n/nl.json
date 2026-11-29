@@ -337,6 +337,7 @@
   "err.server_backup_job_running": "er loopt een andere taak van de serverback-ups: probeer het opnieuw als die klaar is",
   "err.server_backup_key_confirm_wrong": "dat zijn niet de laatste zes tekens van de sleutel",
   "err.server_backup_key_exists": "die sleutel is al ingesteld",
+  "err.server_backup_key_label_bad": "het label van een sleutel heeft hoogstens {max} tekens, zonder stuurtekens",
   "err.server_backup_key_last_six": "typ de laatste zes tekens van de sleutel",
   "err.server_backup_key_mixed_kinds": "post-kwantum- en klassieke sleutels gaan niet in één back-up: houd de sleutels van één soort",
   "err.server_backup_key_not_found": "deze sleutel is er niet meer: hij is intussen waarschijnlijk verwijderd",

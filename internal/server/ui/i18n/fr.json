@@ -338,6 +338,7 @@
   "err.server_backup_job_running": "une autre tâche des sauvegardes du serveur est en cours : réessayez quand elle sera terminée",
   "err.server_backup_key_confirm_wrong": "ce ne sont pas les six derniers caractères de la clé",
   "err.server_backup_key_exists": "cette clé est déjà définie",
+  "err.server_backup_key_label_bad": "le libellé d'une clé a au plus {max} caractères, sans caractères de contrôle",
   "err.server_backup_key_last_six": "saisissez les six derniers caractères de la clé",
   "err.server_backup_key_mixed_kinds": "les clés post-quantiques et classiques ne vont pas dans une même sauvegarde : gardez les clés d'un seul type",
   "err.server_backup_key_not_found": "cette clé n'existe plus : elle a sans doute été retirée entre-temps",

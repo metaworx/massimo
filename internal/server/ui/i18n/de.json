@@ -336,6 +336,7 @@
   "err.server_backup_job_running": "eine andere Aufgabe der Server-Sicherungen läuft: nochmals versuchen, wenn sie fertig ist",
   "err.server_backup_key_confirm_wrong": "das sind nicht die letzten sechs Zeichen des Schlüssels",
   "err.server_backup_key_exists": "dieser Schlüssel ist schon gesetzt",
+  "err.server_backup_key_label_bad": "die Bezeichnung eines Schlüssels hat höchstens {max} Zeichen, ohne Steuerzeichen",
   "err.server_backup_key_last_six": "die letzten sechs Zeichen des Schlüssels eingeben",
   "err.server_backup_key_mixed_kinds": "Post-Quanten- und klassische Schlüssel gehen nicht in eine Sicherung: die Schlüssel einer Art behalten",
   "err.server_backup_key_not_found": "diesen Schlüssel gibt es nicht mehr: er wurde wohl inzwischen entfernt",

@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"filippo.io/age"
@@ -61,13 +62,17 @@ type Recipient struct {
 	// of the key: for ssh-ed25519 of its wire form, which ssh-keygen -l
 	// shows; for age of the line.
 	Fingerprint string
+	// Comment is an ssh-ed25519 line's comment as pasted, "" for none
+	// and for an age line, which has none: the label of a key added
+	// without one (CommentLabel).
+	Comment string
 
 	r age.Recipient
 }
 
 // ParseRecipient reads a recipient line: age1pq1… (post-quantum),
 // age1… (X25519) or ssh-ed25519 … (an OpenSSH line, its comment left
-// out). Any other line is refused, an age secret key with a warning that
+// out of Line and kept as Comment). Any other line is refused, an age secret key with a warning that
 // it is secret, and the error never repeats the line.
 func ParseRecipient(line string) (Recipient, error) {
 	line = strings.TrimSpace(line)
@@ -89,7 +94,7 @@ func ParseRecipient(line string) (Recipient, error) {
 		s := r.String()
 		return Recipient{Line: s, Kind: KindX25519, Fingerprint: fingerprint([]byte(s)), r: r}, nil
 	case strings.HasPrefix(line, "ssh-ed25519 "):
-		pk, _, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
+		pk, comment, _, _, err := ssh.ParseAuthorizedKey([]byte(line))
 		if err != nil || pk.Type() != ssh.KeyAlgoED25519 {
 			return Recipient{}, errors.New("serverbackup: not a valid ssh-ed25519 line")
 		}
@@ -98,11 +103,77 @@ func ParseRecipient(line string) (Recipient, error) {
 			return Recipient{}, fmt.Errorf("serverbackup: the ssh-ed25519 key: %w", err)
 		}
 		s := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pk)))
-		return Recipient{Line: s, Kind: KindSSH, Fingerprint: ssh.FingerprintSHA256(pk), r: r}, nil
+		return Recipient{Line: s, Kind: KindSSH, Fingerprint: ssh.FingerprintSHA256(pk), Comment: comment, r: r}, nil
 	case strings.HasPrefix(line, "ssh-"), strings.HasPrefix(line, "ecdsa-"), strings.HasPrefix(line, "sk-"):
 		return Recipient{}, errors.New("serverbackup: of the SSH keys only ssh-ed25519 is taken")
 	}
 	return Recipient{}, errors.New("serverbackup: not a recipient; give an age1pq1…, age1… or ssh-ed25519 line")
+}
+
+// CommentLabel is the label an ssh-ed25519 line's comment gives a key
+// added without one (AP ServerBackup, Block 14): the comment's words but
+// a fingerprint among them, SHA256:… or MD5:… as ssh-keygen -l writes
+// one, or hex pairs joined by colons (d6:e5:…:2f) as older tools do;
+// joined by one space, a control or format character left out, and cut
+// to MaxLabel characters, so that CheckLabel takes it; "" where nothing
+// is left.
+func CommentLabel(comment string) string {
+	var words []string
+	for _, w := range strings.Fields(comment) {
+		if !isFingerprint(w) {
+			words = append(words, w)
+		}
+	}
+	label := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, strings.Join(words, " "))
+	if utf8.RuneCountInString(label) > MaxLabel {
+		label = string([]rune(label)[:MaxLabel])
+	}
+	return strings.TrimSpace(label)
+}
+
+// minHexPairs is the fewest hex pairs a fingerprint of them has: an MD5
+// one has 16, a SHA-1 one 20; a MAC address's six stay in a label.
+const minHexPairs = 16
+
+// base64Chars are the characters of a SHA256: fingerprint after its
+// prefix, its padding aside.
+const base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// isFingerprint reports whether a word of a comment is a key's
+// fingerprint: SHA256: and base64, MD5: and hex pairs, or the hex pairs
+// alone; the prefix without regard to case.
+func isFingerprint(w string) bool {
+	if rest, ok := cutPrefixFold(w, "SHA256:"); ok {
+		rest = strings.TrimRight(rest, "=")
+		return rest != "" && strings.Trim(rest, base64Chars) == ""
+	}
+	if rest, ok := cutPrefixFold(w, "MD5:"); ok {
+		w = rest
+	}
+	pairs := strings.Split(w, ":")
+	if len(pairs) < minHexPairs {
+		return false
+	}
+	for _, p := range pairs {
+		if len(p) != 2 || strings.Trim(p, "0123456789abcdefABCDEF") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// cutPrefixFold is strings.CutPrefix without regard to the case of the
+// prefix's ASCII letters.
+func cutPrefixFold(s, prefix string) (string, bool) {
+	if len(s) < len(prefix) || !strings.EqualFold(s[:len(prefix)], prefix) {
+		return s, false
+	}
+	return s[len(prefix):], true
 }
 
 // CheckKinds refuses no recipient at all, a recipient not parsed by

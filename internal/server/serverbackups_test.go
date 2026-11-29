@@ -6,16 +6,21 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata" // Europe/Zurich for the change of summer time, on every system
+
+	"golang.org/x/crypto/ssh"
 
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/serverbackup"
@@ -273,8 +278,102 @@ func TestServerBackupRoutesRights(t *testing.T) {
 			}
 		}
 	}
-	if n != 24 {
+	if n != 25 {
 		t.Fatalf("%d routes", n)
+	}
+}
+
+// A key named anew (PUT …/server-backup-keys/{uuid}, AP ServerBackup,
+// Block 14), by the owner alone, its label trimmed, then to none: each an
+// audit row and a change line with the label from and to. An ssh-ed25519
+// line pasted without a label is named by its comment, a fingerprint in
+// it left out; one with a label keeps that; one whose comment is a
+// fingerprint alone, or that has none, has no label.
+func TestServerBackupKeyLabel(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+	keys, err := r.st.ServerBackupKeys(ctx)
+	if err != nil || len(keys) != 1 || keys[0].Label != "laptop" {
+		t.Fatalf("the key %+v %v", keys, err)
+	}
+	uuid := keys[0].UUID
+	path := "/api/v1/server-backup-keys/" + uuid
+	manager := userToken(t, r.st, "m", store.RoleManager)
+	if code, text := callAPI(t, r.ts, "PUT", path, manager, `{"label":"desk"}`); code != 403 {
+		t.Fatalf("a manager names a key: %d %s", code, text)
+	}
+	put := func(body, want string) {
+		t.Helper()
+		var got struct {
+			Key keyView `json:"key"`
+		}
+		code, text := callAPI(t, r.ts, "PUT", path, "secret", body)
+		if json.Unmarshal([]byte(text), &got); code != 200 || got.Key.Label != want || got.Key.UUID != uuid {
+			t.Fatalf("PUT %s: %d %s, want the label %q", body, code, text, want)
+		}
+	}
+	put(`{"label":"  desk  "}`, "desk")
+	put(`{"label":""}`, "")
+	if keys, _ := r.st.ServerBackupKeys(ctx); keys[0].Label != "" {
+		t.Fatalf("stored %+v", keys[0])
+	}
+	rows, _ := r.st.AuditList(ctx, time.Time{}, 100, "")
+	var results []string
+	for _, a := range rows {
+		if a.Action == "serverbackup.key_update" && a.Target == "serverbackup-key:"+uuid {
+			results = append(results, a.Result)
+		}
+	}
+	if slices.Sort(results); fmt.Sprint(results) != "[ok ok refused]" {
+		t.Errorf("the audit rows: %v", results)
+	}
+	var changes []string
+	for _, sum := range changeSummaries(t, r.rig, "serverbackup.key_update", "serverbackup-key:"+uuid) {
+		c, _ := sum["changes"].(map[string]any)
+		l, _ := c["label"].(map[string]any)
+		changes = append(changes, fmt.Sprintf("%v→%v", l["from"], l["to"]))
+	}
+	if fmt.Sprint(changes) != "[laptop→desk desk→]" {
+		t.Errorf("the change lines: %v", changes)
+	}
+	long := `{"label":"` + strings.Repeat("ä", serverbackup.MaxLabel+1) + `"}`
+	for _, c := range []sbRefusal{
+		{"a label too long", "PUT", path, long, 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a label with a control character", "PUT", path, `{"label":"a\u0007b"}`, 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a change without a label", "PUT", path, `{}`, 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a label of a key that is none", "PUT", "/api/v1/server-backup-keys/nope", `{"label":"x"}`, 404, "server_backup_key_not_found", "null"},
+		{"a key added with a label too long", "POST", "/api/v1/server-backup-keys", long, 400, "server_backup_key_label_bad", `{"max":100}`},
+	} {
+		code, text := callAPI(t, r.ts, c.method, c.path, "secret", c.body)
+		c.check(t, code, text)
+	}
+
+	// built here, so that no line of the file holds what reads as a MAC
+	md5 := strings.TrimSuffix(strings.Repeat("d6:", 16), ":")
+	for _, c := range []struct{ what, label, comment, want string }{
+		{"a comment with an MD5 fingerprint", "", md5 + " anna@laptop", "anna@laptop"},
+		{"a comment and a label", "mine", "anna@laptop", "mine"},
+		{"a comment that is a fingerprint", "", "SHA256:", ""},
+		{"no comment", "", "", ""},
+	} {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spk, _ := ssh.NewPublicKey(pub)
+		line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(spk)))
+		if c.comment == "SHA256:" {
+			c.comment = ssh.FingerprintSHA256(spk)
+		}
+		body, _ := json.Marshal(map[string]string{"label": c.label, "recipient": strings.TrimSpace(line + " " + c.comment)})
+		var got struct {
+			Key keyView `json:"key"`
+		}
+		code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-keys", "secret", string(body))
+		if json.Unmarshal([]byte(text), &got); code != 201 || got.Key.Label != c.want || got.Key.Recipient != line {
+			t.Errorf("%s: %d %s, want the label %q", c.what, code, text, c.want)
+		}
 	}
 }
 

@@ -4965,7 +4965,11 @@ paths:
         and encrypts nothing until then. The server keeps the public part
         and a hash of those six characters, never the identity. A box's
         keys are all post-quantum or all classic: a key of the other kind
-        is refused with code server_backup_key_mixed_kinds.
+        is refused with code server_backup_key_mixed_kinds. An ssh-ed25519
+        line without a label is named by its comment, a fingerprint among
+        its words left out (SHA256:…, MD5:… or hex pairs). A label longer
+        than 100 characters or with a control character is refused with
+        code server_backup_key_label_bad.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: true
@@ -5043,6 +5047,45 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/server-backup-keys/{uuid}:
+    put:
+      summary: Name a key anew; the owner's alone
+      x-capability: owner
+      description: |
+        The label, trimmed, "" for none, of a key pending or not: the
+        backups made later carry it in their manifests, those made before
+        the label they were made with. A label longer than 100 characters
+        or with a control character, and a body without label, are refused
+        with code server_backup_key_label_bad.
+      parameters:
+        - {$ref: "#/components/parameters/serverBackupKeyUUID"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: {type: string, maxLength: 100}
+      responses:
+        "200":
+          description: The key with its label
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {$ref: "#/components/schemas/ServerBackupKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
     delete:
       summary: Remove a key; the owner's alone
       x-capability: owner

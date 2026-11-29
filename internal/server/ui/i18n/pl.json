@@ -343,6 +343,7 @@
   "err.server_backup_job_running": "trwa inne zadanie kopii zapasowych serwera: spróbuj ponownie, gdy się zakończy",
   "err.server_backup_key_confirm_wrong": "to nie jest ostatnie sześć znaków klucza",
   "err.server_backup_key_exists": "ten klucz jest już ustawiony",
+  "err.server_backup_key_label_bad": "etykieta klucza ma najwyżej {max} znaków, bez znaków sterujących",
   "err.server_backup_key_last_six": "wpisz ostatnie sześć znaków klucza",
   "err.server_backup_key_mixed_kinds": "klucze postkwantowe i klasyczne nie trafiają do jednej kopii: zostaw klucze jednego rodzaju",
   "err.server_backup_key_not_found": "tego klucza już nie ma: zapewne usunięto go w międzyczasie",

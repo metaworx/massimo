@@ -336,6 +336,7 @@
   "err.server_backup_job_running": "another job of the server's backups is running: try again when it is done",
   "err.server_backup_key_confirm_wrong": "those are not the key's last six characters",
   "err.server_backup_key_exists": "that key is set already",
+  "err.server_backup_key_label_bad": "a key's label has at most {max} characters, without control characters",
   "err.server_backup_key_last_six": "type the key's last six characters",
   "err.server_backup_key_mixed_kinds": "post-quantum and classic keys do not go into one backup: keep the keys of one kind",
   "err.server_backup_key_not_found": "this key is not there any more: it may have been removed meanwhile",
