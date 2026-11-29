@@ -42,7 +42,13 @@ var (
 	assignRE = regexp.MustCompile(`^(?:=(?:[^=>]|$)|\+\+|--|\*\*=|<<=|>>>=|>>=|&&=|\|\|=|\?\?=|[-+*/%&|^]=)`)
 	// assignStateRE is Object.assign into the state or a field of it.
 	assignStateRE = regexp.MustCompile(`\bObject\.assign\(\s*state\b`)
-	listLineRE    = regexp.MustCompile(`^(test_\w+\.py)\s+([0-9]+)$`)
+	// fillRE is a field typed by Playwright's fill.
+	fillRE = regexp.MustCompile(`\.fill\(`)
+	// syntheticChangeRE is a change event a test sends itself: Playwright's
+	// dispatch_event of "change", a locator's or a page's with a selector,
+	// or a page script's new Event("change").
+	syntheticChangeRE = regexp.MustCompile(`dispatch_event\([^\n]*["']change["']|new Event\(\s*["']change["']`)
+	listLineRE        = regexp.MustCompile(`^(test_\w+\.py)\s+([0-9]+)$`)
 )
 
 // mutators are the methods that change an array in place.
@@ -111,6 +117,32 @@ func stateWrites(text string) []string {
 	return append(out, assignStateRE.FindAllString(text, -1)...)
 }
 
+// filledThenChanged is find for a fill followed by a synthetic change: a
+// line with a .fill( that sends a synthetic change after the fill, or
+// whose next line of code does (blank lines and comments skipped); each
+// as the fill's line, "line n".
+func filledThenChanged(text string) []string {
+	var out []string
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		at := fillRE.FindStringIndex(line)
+		if at == nil {
+			continue
+		}
+		next := ""
+		for _, l := range lines[i+1:] {
+			if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
+				next = l
+				break
+			}
+		}
+		if syntheticChangeRE.MatchString(line[at[1]:]) || syntheticChangeRE.MatchString(next) {
+			out = append(out, fmt.Sprintf("line %d", i+1))
+		}
+	}
+	return out
+}
+
 // kitNames are the public names helpers.py defines at its top level,
 // its functions and classes.
 func kitNames(t *testing.T) map[string]bool {
@@ -147,6 +179,10 @@ func idioms(t *testing.T) []idiom {
 			"data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
 				"through Reads of helpers.py (reads.cube, reads.device, reads.room, reads.change), or the fake Cube",
 			stateWrites, true},
+		{"fills followed by a synthetic change", "fill_change.txt",
+			"a change the test sends after a fill is a second one for the same value, since the field's blur sends its own, " +
+				"and the page saves or pushes twice: type and commit it with commit_field of helpers.py",
+			filledThenChanged, true},
 	}
 }
 
@@ -272,6 +308,12 @@ func TestFind(t *testing.T) {
 		{stateWrites, `state.events.dispatchEvent(ev); clearInterval(state.pollTimer); f(state.rooms.find((r) => r.id))`, 0},
 		{stateWrites, `themeState.scheme = "x"; MassimoParts.log.state.lines = []; undelete state.x`, 0},
 		{stateWrites, "state = {\"helper\": \"up-to-date\"}\nstate[\"helper\"] = \"installing\"", 0},
+		{filledThenChanged, "box.fill(\"30\")\nbox.dispatch_event(\"change\")\n", 1},
+		{filledThenChanged, "box.fill(v); box.dispatch_event('change')\npage.fill(\"#a\", v)\n\n    # left\npage.dispatch_event(\"#a\", \"change\")\n", 2},
+		{filledThenChanged, "f.fill(v)\npage.evaluate(\"() => f.dispatchEvent(new Event('change', {bubbles: true}))\")\n", 1},
+		{filledThenChanged, "commit_field(box, \"30\")\nbox.fill(\"1\")\nbox.press(\"Tab\")\nbox.fill(\"2\")\nbox.blur()\n", 0},
+		{filledThenChanged, "page.evaluate(\"() => { f.value = 'bert'; f.dispatchEvent(new Event('change', {bubbles: true})); }\")\n", 0},
+		{filledThenChanged, "box.fill(\"1\")\nbox.dispatch_event(\"input\")\nsend(\"change\", {})\n", 0},
 	} {
 		if got := len(c.find(c.text)); got != c.want {
 			t.Errorf("%q: found %d, want %d", c.text, got, c.want)
