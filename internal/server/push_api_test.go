@@ -142,8 +142,9 @@ func TestPushSubscriptionRoutes(t *testing.T) {
 		if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", tok, subscription(t, "https://push.example.net/send/"+role, "")); code != 403 || errorOf(text) != `capability "preferences" required` {
 			t.Errorf("%s subscribed: %d %s", role, code, text)
 		}
-		if code, _ := callAPI(t, ts, "DELETE", "/api/v1/me/push/"+strconv.FormatInt(v.ID, 10), tok, ""); code != 403 {
-			t.Errorf("%s unsubscribed: %d", role, code)
+		// Not its own: 404, as another user's (AP SubscriptionRemoval, D3-A).
+		if code, text := callAPI(t, ts, "DELETE", "/api/v1/me/push/"+strconv.FormatInt(v.ID, 10), tok, ""); code != 404 || errorOf(text) != "no subscription "+strconv.FormatInt(v.ID, 10)+" of yours" {
+			t.Errorf("%s unsubscribed: %d %s", role, code, text)
 		}
 	}
 	for _, bad := range []string{
@@ -189,7 +190,7 @@ func TestPushSubscriptionRoutes(t *testing.T) {
 			t.Errorf("%s %s: target %q, want %q", r.Action, r.Result, r.Target, want)
 		}
 	}
-	if seen["push.subscribe ok"] != 2 || seen["push.unsubscribe ok"] != 1 || seen["push.unsubscribe refused"] != 1 || seen["push.unsubscribe failed"] != 2 {
+	if seen["push.subscribe ok"] != 2 || seen["push.unsubscribe ok"] != 1 || seen["push.unsubscribe refused"] != 0 || seen["push.unsubscribe failed"] != 3 {
 		t.Errorf("audit rows: %v", seen)
 	}
 }

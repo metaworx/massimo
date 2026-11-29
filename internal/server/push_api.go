@@ -230,7 +230,13 @@ func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deletePush handles DELETE /api/v1/me/push/{id}: one of the caller's
-// subscriptions removed.
+// subscriptions removed. Without preferences it is one of the caller's
+// own, made with its session or key, with the key its session was made
+// from or with the session made from its key, since removing takes away
+// only what the caller is sent (AP SubscriptionRemoval, D1-A): through
+// an integration one made with the integration's key for the user it
+// acts as, never one of the user's own browsers'. Any other is 404, as
+// another user's (D3-A).
 func (s *Server) deletePush(w http.ResponseWriter, r *http.Request) error {
 	st, p, err := s.prefUser(r)
 	if err != nil {
@@ -241,7 +247,11 @@ func (s *Server) deletePush(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "bad subscription id %q", r.PathValue("id"))
 	}
 	auditTarget(r, "push:"+strconv.FormatInt(id, 10))
-	switch err := st.DeletePushSubscription(r.Context(), p.user.ID, id); {
+	remove := func() error { return st.DeletePushSubscription(r.Context(), p.user.ID, id) }
+	if !p.has("preferences") {
+		remove = func() error { return st.DeleteOwnPushSubscription(r.Context(), p.user.ID, p.token.ID, id) }
+	}
+	switch err := remove(); {
 	case errors.Is(err, store.ErrNoPushSubscription):
 		return fail(http.StatusNotFound, "no subscription %d of yours", id)
 	case err != nil:
