@@ -1284,6 +1284,9 @@ and says which box made it.
 `serve` makes such a backup each night at 03:30 (the setting `serverbackup.time`)
 once the owner has given a key, copies it to its targets
 (`backups/` in the data directory at first) and keeps each target's retention.
+A night's backup missed while `serve` was down is made five minutes after its start,
+but with `-backup-catch-up=false`, which leaves it to the next night,
+as the UI tests' servers do, whose fresh store has missed every run.
 `store backup` without a file makes one now,
 `-target <name>` to that target alone and `-label <text>` in plain in its manifest;
 `store backups` lists them with their copies,

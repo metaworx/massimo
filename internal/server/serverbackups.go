@@ -221,7 +221,8 @@ func (s *Server) nextRetry(ctx context.Context) time.Time {
 
 // serverBackupLoop runs the schedule and the retries until ctx ends: a
 // run missed while the server was down five minutes after the start,
-// then the daily time, read again at each wake.
+// but with ServerBackupNoCatchUp, then the daily time, read again at
+// each wake.
 func (s *Server) serverBackupLoop(ctx context.Context) {
 	st := s.opts.Store
 	if st == nil || st.ReadOnly() {
@@ -229,7 +230,7 @@ func (s *Server) serverBackupLoop(ctx context.Context) {
 	}
 	clock := s.sbClock()
 	var late time.Time // a missed run's
-	if start := clock.Now(); s.missedRun(ctx, start) {
+	if start := clock.Now(); !s.opts.ServerBackupNoCatchUp && s.missedRun(ctx, start) {
 		late = start.Add(serverBackupLate)
 	}
 	for {

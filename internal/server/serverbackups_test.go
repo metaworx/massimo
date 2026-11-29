@@ -86,9 +86,18 @@ type sbRig struct {
 // classic key; the key's identity is returned.
 func startSB(t *testing.T, at time.Time) (*sbRig, []byte) {
 	t.Helper()
+	return startSBWith(t, at, nil)
+}
+
+// startSBWith is startSB with its options changed by change, where given.
+func startSBWith(t *testing.T, at time.Time, change func(*Options)) (*sbRig, []byte) {
+	t.Helper()
 	clock := testkit.NewClock(at)
 	o := storeOptions(t, t.TempDir(), "secret")
 	o.serverBackupClock, o.serverBackupZone = kitClock{clock}, time.UTC
+	if change != nil {
+		change(&o)
+	}
 	st := o.Store
 	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
 	if err != nil {
@@ -118,6 +127,27 @@ func (r *sbRig) lines(t *testing.T) []store.Event {
 		t.Fatal(err)
 	}
 	return evs
+}
+
+// Without the catch-up (serve -backup-catch-up=false, the UI tests'
+// servers) a run the schedule missed is not made up: nothing five
+// minutes after the start, the daily time's run as ever.
+func TestServerBackupNoCatchUp(t *testing.T) {
+	t.Parallel()
+	r, _ := startSBWith(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), func(o *Options) { o.ServerBackupNoCatchUp = true })
+	armed := func() int64 { return r.s.sb.armed.Load() }
+	testkit.Eventually(t, "the loop's first timer", func() bool { return armed() > 0 }, jobWait)
+	r.clock.Add(6 * time.Minute)
+	time.Sleep(50 * time.Millisecond)
+	if bs := r.backups(t); len(bs) != 0 {
+		t.Fatalf("a missed run made up: %+v", bs)
+	}
+	n := armed()
+	r.clock.Add(time.Date(2026, 11, 28, 3, 30, 0, 0, time.UTC).Sub(r.clock.Now()))
+	testkit.Eventually(t, "the 03:30 run", func() bool { return armed() > n }, jobWait)
+	if bs := r.backups(t); len(bs) != 1 || bs[0].Trigger != "scheduled" {
+		t.Fatalf("the 03:30 run: %+v", bs)
+	}
 }
 
 // A run the schedule missed is made five minutes after the start; then
