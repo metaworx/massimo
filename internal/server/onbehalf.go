@@ -262,32 +262,36 @@ func (s *Server) actingFor(ctx context.Context, p *principal, caps map[string]bo
 
 // stillActsFor reports whether a call through an integration that p, its
 // principal, was let in with would be let in now, read again without a
-// write: np is the principal of its key now (principalFor). Its
-// integration is still the key's and active, the installation id the
-// call came from still the accepted one, its identity still acts for
-// someone (store.IntegrationIdentityByID), as the same user and of the
-// same own user, and the chain at the call's level still holds read, so
-// that the removal, a disabling or the end of either user, a role
-// disabled, an unlink or a link end the stream (AP LinkedRemoval,
-// Block 1), and so does another installation id accepted (D4-A).
-func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Time) bool {
+// write, and as which principal: np is the principal of its key now
+// (principalFor). Its integration is still the key's and active, the
+// installation id the call came from still the accepted one, its
+// identity still acts for someone (store.IntegrationIdentityByID), as the
+// same user and of the same own user, and the chain at the call's level
+// still holds read, so that the removal, a disabling or the end of either
+// user, a role disabled, an unlink or a link end the stream (AP
+// LinkedRemoval, Block 1), and so does another installation id accepted
+// (D4-A).
+func (s *Server) stillActsFor(ctx context.Context, p, np *principal, now time.Time) (*principal, bool) {
 	st := s.opts.Store
 	integ, ok, err := st.IntegrationOfUser(ctx, np.user.ID)
 	if err != nil || !ok || integ.State != store.IntegrationActive || p.integration == nil || integ.ID != p.integration.ID {
-		return false
+		return nil, false
 	}
 	if p.instance != integ.InstanceID {
 		// As integrationPrincipal refuses a request of that installation,
 		// without recording it pending: a keep-alive writes nothing.
-		return false
+		return nil, false
 	}
 	id, ok, err := st.IntegrationIdentityByID(ctx, p.actsFor.ID)
 	if err != nil || !ok || id.EffectiveUserID != p.user.ID || id.RealUserID != p.actsFor.RealUserID {
-		return false
+		return nil, false
 	}
 	caps := withinIntegration(np.caps, integ)
 	q, refused := s.actingFor(ctx, np, caps, &integ, &id, p.actsFor.LastLevel, now)
-	return refused == nil && q.has("read")
+	if refused != nil || !q.has("read") {
+		return nil, false
+	}
+	return q, true
 }
 
 // union is a set of capabilities with those of more added.

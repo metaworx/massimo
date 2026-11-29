@@ -239,6 +239,13 @@ func (p *principal) has(c string) bool {
 // named reports whether the principal is a user of the store.
 func (p *principal) named() bool { return p != nil && p.mode == modeUsers }
 
+// throughIntegration reports whether the principal comes through an
+// integration: its key, with the header or without, or a key of one of
+// its users (principalFor bounds both by the integration).
+func (p *principal) throughIntegration() bool {
+	return p.named() && (p.integration != nil || p.user.IntegrationID != 0)
+}
+
 // userID is the principal's user's row, 0 for none: an open server, the
 // token of a server without a store.
 func (p *principal) userID() int64 {
@@ -937,29 +944,49 @@ func (s *Server) principalFor(ctx context.Context, tok store.Token, now time.Tim
 // stream asks at each keep-alive (server.go, events), and authorize when
 // it redeems a stream's ticket.
 func (s *Server) stillAdmitted(ctx context.Context, p *principal) bool {
+	_, ok := s.admittedNow(ctx, p)
+	return ok
+}
+
+// admittedNow is stillAdmitted with the principal p would be let in as
+// now: p itself on an open server and with the one token of a server
+// without a store, the principal of its token now (principalFor), and for
+// a call through an integration for one of its users the one the chain
+// leaves now (stillActsFor). Through an integration it is one check for
+// the event stream and the push subscription: the stream asks it at each
+// keep-alive, and takes again from the principal it gives the
+// capabilities of the notifications only their holders get (heldNeeds);
+// a subscription made with a key of an integration's user asks it before
+// each delivery (push_api.go, admitPush), and that principal's
+// capabilities decide the same notifications.
+func (s *Server) admittedNow(ctx context.Context, p *principal) (*principal, bool) {
 	if p == nil {
-		return false
+		return nil, false
 	}
 	mode := s.authMode(ctx)
 	switch p.mode {
-	case modeOpen:
-		return mode == modeOpen
-	case modeLegacy:
-		return mode == modeLegacy && p.legacyToken == s.legacyToken()
+	case modeOpen, modeLegacy:
+		if p.mode != mode || mode == modeLegacy && p.legacyToken != s.legacyToken() {
+			return nil, false
+		}
+		return p, true
 	}
 	if mode != modeUsers {
-		return false
+		return nil, false
 	}
 	tok, ok, err := s.opts.Store.TokenAliveAs(ctx, p.token)
 	if err != nil || !ok {
-		return false
+		return nil, false
 	}
 	now := time.Now()
 	np, err := s.principalFor(ctx, tok, now)
 	if err != nil || !np.has("read") {
-		return false
+		return nil, false
 	}
-	return p.actsFor == nil || s.stillActsFor(ctx, p, np, now)
+	if p.actsFor == nil {
+		return np, true
+	}
+	return s.stillActsFor(ctx, p, np, now)
 }
 
 // touch records a token's use at most once an hour, and moves a

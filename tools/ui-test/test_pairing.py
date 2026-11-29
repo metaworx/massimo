@@ -181,14 +181,17 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     outcome = row.locator(".pair-result").inner_text()
     assert room["name"] in outcome, "the outcome names the room" + reconnected(len(before))
     # The state the copy's 0x40 carried, the room's from before (AP
-    # RoomMajority, Block 2), worded as the form words it, and the days.
+    # RoomMajority, Block 2), worded as the form words it, and what of the
+    # week programme was sent: none where the device's already was the
+    # room's, the days that differed, or all seven (AP CopiedDays).
     said = page.evaluate("""(c) => {
       const s = c.state, temp = s.setpoint === undefined ? "" : fmtNum(s.setpoint, 1) + " °C";
       const state = s.mode === "manual" ? t("put.stateManual", { temp }) : s.mode === "vacation" ? t("put.stateVacation", { temp, until: fmtUntil(s.until) })
         : s.setpoint === undefined ? t("put.stateAuto") : t("put.stateAutoTemp", { temp });
       const head = c.state_from === "default" ? t(c.mode_not_set ? "put.modeNotSetDefault" : "put.stateDefault")
         : t(c.mode_not_set ? (c.room_mode ? "put.roomMode" : "put.modeNotSet") : "put.state", { state });
-      return [head, t("put.copied", { days: c.days })];
+      const days = c.days === 0 ? t("put.copiedNone") : c.days === 7 ? t("put.copiedAll") : tn("put.copiedDays", c.days);
+      return [head, days];
     }""", copied)
     assert "state" in copied and copied.get("state_from") == "room" and not copied.get("config_skipped"), f"the copy's answer: {copied}{reconnected(len(before))}"
     assert said[0] in outcome and said[1] in outcome, f"the outcome names the state and the days: {outcome!r}, want {said}{reconnected(len(before))}"
