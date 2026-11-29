@@ -15,8 +15,11 @@ another, reads the rooms again, so that the tiles' signs follow at once
 row is the shared list of steps (AP ServerLimits v1.1, Block 4): its
 times read by one rule (D13-A), its line says "Saved:" with the value
 and goes after five seconds, a failure staying (D11-C, D12-B). The
-window contact of the fake Cube's greeting is open from the set's start;
-each test puts the limits back to their defaults."""
+days the audit and the finished commands are kept are rows too (Block 6,
+D10-A), the audit's for a holder of audit, each asking before a shorter
+time, each row's question its own. The window contact of the fake Cube's
+greeting is open from the set's start; each test puts the limits back to
+their defaults."""
 import json
 import sys
 from datetime import datetime, timedelta
@@ -31,6 +34,7 @@ from test_rooms import change_room, head_shows
 
 WARN, ALERT = "#limit-window-warn", "#limit-window-alert"
 STALE, STALE_WALL, KEEP = "#limit-stale", "#limit-stale-wall", "#limit-log-keep"
+AUDIT, COMMANDS = "#limit-audit-keep", "#limit-commands-keep"
 # The steps of both window rows in seconds: 1 to 45 min, 1 to 24 h (the plan's list).
 STEPS = [60, 120, 180, 300, 600, 900, 1200, 1800, 2700, 3600, 7200, 14400, 28800, 43200, 86400]
 H, D = 3600, 86400
@@ -38,9 +42,11 @@ H, D = 3600, 86400
 STALE_STEPS = [12 * H, 24 * H, 36 * H, 50 * H, 3 * D, 4 * D, 5 * D, 7 * D, 14 * D, 30 * D]
 STALE_WALL_STEPS = [6 * H, 12 * H, 24 * H, 36 * H, 48 * H, 3 * D, 7 * D]
 KEEP_STEPS = [14, 30, 60, 90, 180, 365, 730, 1825, 3650, 0]
+# The audit's days, Forever (0) last; the finished commands' are the log's (Block 6).
+AUDIT_STEPS = [30, 60, 90, 180, 365, 730, 1825, 3650, 0]
 DEFAULTS = {"window_warn_after": None, "window_alert_after": None}
 # Every limit of the card at its default.
-ALL_DEFAULTS = {**DEFAULTS, "stale_after": None, "stale_after_wall": None, "log.keep_days": None}
+ALL_DEFAULTS = {**DEFAULTS, "stale_after": None, "stale_after_wall": None, "log.keep_days": None, "audit.keep_days": None, "commands.keep_days": None}
 # A row's options as the page has them: value, text and whether it is off.
 OPTIONS = "(s) => [...document.querySelector(s).options].map((o) => [o.value, o.textContent, o.disabled])"
 # The steps' texts by the one rule of the lists (AP ServerLimits v1.1,
@@ -77,7 +83,7 @@ REFUSED = {"alert": "15m", "warning": "30m"}
 # The settings' route, which the page reads and writes.
 SETTINGS = "**/api/v1/settings"
 # The card's rows; with the announcement and the Cube intervals, the rows whose lines a failed read of the settings says it on, in that order.
-ROWS = [WARN, ALERT, STALE, STALE_WALL, KEEP]
+ROWS = [WARN, ALERT, STALE, STALE_WALL, KEEP, AUDIT, COMMANDS]
 LINED = ROWS + ["#announce", "#interval-poll", "#interval-refresh", "#interval-discover", "#interval-duty"]
 MESSAGES = "(ids) => ids.map((s) => document.querySelector(s + '-msg').textContent)"
 
@@ -727,7 +733,8 @@ def test_the_lists_read_by_one_rule(page, case):
         assert stale["default"] == default_of(page, want["50h"]), f"the default named by the rule: {stale['default']!r}"
         assert wait_until(page, "document.querySelector('#interval-refresh').options.length > 0", 5), "the refresh's list read"
         assert option_texts(page, "#interval-refresh")[str(D)] == want["24h"], "the refresh's 24 h in hours"
-        for sel, steps, days in ((WARN, STEPS, False), (STALE, STALE_STEPS, False), (STALE_WALL, STALE_WALL_STEPS, False), (KEEP, KEEP_STEPS, True)):
+        for sel, steps, days in ((WARN, STEPS, False), (STALE, STALE_STEPS, False), (STALE_WALL, STALE_WALL_STEPS, False), (KEEP, KEEP_STEPS, True),
+                                 (AUDIT, AUDIT_STEPS, True), (COMMANDS, KEEP_STEPS, True)):
             texts = option_texts(page, sel)
             assert [texts[str(n)] for n in steps] == labels(page, steps, days), f"{sel}: every step by the rule"
     finally:
@@ -801,4 +808,248 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
     finally:
         page.clock.resume()
         cleanup(lambda: page.unroute(SETTINGS), reset)
+    show_view(page, "tiles")
+
+
+# --- the audit's and the finished commands' days (Block 6) --------------------
+
+# The card's lists in the page's order.
+LISTS = "() => [...document.querySelectorAll('#sys-limits-body .limit-row select')].map((s) => '#' + s.id)"
+
+
+def asks_in(page, sel, text_key, days):
+    """Waits for the question in sel's row and checks that it is the row's
+    own, naming days as the list names them."""
+    row = row_of(page, sel)
+    row.locator(".confirm-box").wait_for()
+    want = page.evaluate("([k, v]) => t(k, {value: v})", [text_key, labels(page, [days], True)[0]])
+    got = row.locator(".confirm-text").inner_text()
+    assert got == want, f"{sel} asks, naming {days} days: {got!r}"
+    return row
+
+
+def test_the_audit_and_commands_rows_show_their_steps(page, case):
+    """After Keep the log, Keep the audit and then Keep finished commands,
+    at their defaults: Default first and chosen, named with its value, 365
+    days and Forever; the plan's steps after it, 30 days to 10 years and
+    Forever for the audit, the log's for the commands; the line under each
+    saying what it does and describing its list, the line under that kept
+    empty, a status (D10-A)."""
+    api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
+    try:
+        show_view(page, "maint")
+        assert wait_until(page, "['%s', '%s'].every((s) => document.querySelector(s).value === 'default')" % (AUDIT, COMMANDS), 5), "both at Default"
+        assert page.evaluate(LISTS) == ROWS, f"after the log, the audit's and then the commands': {page.evaluate(LISTS)}"
+        forever = page.evaluate("t('limits.forever')")
+        for sel, title, hint, steps, first in ((AUDIT, "limits.keepAudit", "limits.keepAuditHint", AUDIT_STEPS, labels(page, [365], True)[0]),
+                                               (COMMANDS, "limits.keepCommands", "limits.keepCommandsHint", KEEP_STEPS, forever)):
+            got = page.evaluate(OPTIONS, sel)
+            want = [["default", default_of(page, first)]] + [[str(n), lab] for n, lab in zip(steps, labels(page, steps, True))]
+            assert [o[:2] for o in got] == want, f"{sel}: {got}"
+            assert not any(o[2] for o in got) and page.locator(sel).is_enabled(), f"{sel}: every choice open"
+            assert page.locator(f"label[for='{sel[1:]}']").inner_text() == page.evaluate("(k) => t(k)", title), f"{sel}'s title"
+            assert page.locator(f"{sel}-text").inner_text() == page.evaluate("(k) => t(k)", hint), f"{sel}'s line"
+            assert page.locator(sel).get_attribute("aria-describedby") == sel[1:] + "-text", f"{sel} described by its line"
+            assert kept_empty(page, sel + "-msg"), f"{sel}'s line of its changes there, empty, a status"
+        named_buttons(page, "Maintenance with the audit's and the commands' days")
+        assert scroll_width(page) <= case.width, "no horizontal scroll with them"
+    finally:
+        reset()
+    show_view(page, "tiles")
+
+
+def test_the_audit_and_commands_rows_send_their_steps(page, case):
+    """A longer time and Forever are sent at once, held at their route,
+    as numbers: the audit's 2 years and Forever, the commands' Forever and
+    Default, which is Forever too, as null. Each row's line names the
+    value saved as its list names it; the server holds each."""
+    api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
+    held, sent = [], []
+    forever = page.evaluate("t('limits.forever')")
+    try:
+        show_view(page, "maint")
+        assert wait_until(page, "document.querySelector('%s').value === 'default'" % COMMANDS, 5), "read"
+        hold(page, SETTINGS, "PUT", held, sent)
+        for n, (sel, choice, body, value) in enumerate([(AUDIT, "730", {"audit.keep_days": 730}, labels(page, [730], True)[0]),
+                                                        (AUDIT, "0", {"audit.keep_days": 0}, forever),
+                                                        (COMMANDS, "0", {"commands.keep_days": 0}, forever),
+                                                        (COMMANDS, "default", {"commands.keep_days": None}, default_of(page, forever))]):
+            page.locator(sel).select_option(choice)
+            assert wait_held(page, held, n=n + 1), f"{body} sent"
+            assert sent[n] == body, f"exactly {body}: {sent}"
+            assert row_of(page, sel).locator(".confirm-box").count() == 0, f"{body}: no question"
+            with put_taken(page):
+                held[n].continue_()
+            frames(page)  # the save ended: the choice takes the next one
+            got = page.locator(sel + "-msg").inner_text()
+            assert got == saved(page, value), f"{body}: the row's own line, {got!r}"
+        got = api_call("GET", "api/v1/settings")
+        assert got["audit.keep_days"]["value"] == "0" and got["audit.keep_days"]["set"] is True, f"the audit's Forever: {got['audit.keep_days']}"
+        assert got["commands.keep_days"]["set"] is False, f"the commands' default: {got['commands.keep_days']}"
+    finally:
+        cleanup(lambda: page.unroute(SETTINGS), reset)
+    show_view(page, "tiles")
+
+
+def test_a_shorter_audit_or_commands_time_asks_first(page, case):
+    """The audit at its 365 days: 90 days asks in its row, naming 90 days
+    and saying that the older entries go at once; Shorten sends 90. The
+    commands kept for ever by default: any number of days asks, 10 years
+    among them, and Shorten sends 3650; 14 days then asks again, and
+    Cancel sends nothing and leaves 10 years (D10-A)."""
+    api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
+    held, sent = [], []
+    try:
+        show_view(page, "maint")
+        assert wait_until(page, "['%s', '%s'].every((s) => document.querySelector(s).value === 'default')" % (AUDIT, COMMANDS), 5), "both at Default"
+        hold(page, SETTINGS, "PUT", held, sent)
+        page.locator(AUDIT).focus()  # as a user's choice leaves it, where select_option does not
+        page.locator(AUDIT).select_option("90")
+        row = asks_in(page, AUDIT, "limits.keepAuditAsk", 90)
+        assert row.locator(".confirm-yes").inner_text() == page.evaluate("t('limits.keepShorten')"), "Shorten"
+        assert page.evaluate("document.activeElement.id") == AUDIT[1:], "the focus left on the list"
+        assert sent == [], f"nothing sent while it asks: {sent}"
+        row.locator(".confirm-yes").click()
+        assert wait_held(page, held), "Shorten sends it"
+        assert sent == [{"audit.keep_days": 90}], f"90 days: {sent}"
+        with put_taken(page):
+            held[0].continue_()
+        frames(page)
+        page.locator(COMMANDS).focus()
+        page.locator(COMMANDS).select_option("3650")
+        row = asks_in(page, COMMANDS, "limits.keepCommandsAsk", 3650)
+        row.locator(".confirm-yes").click()
+        assert wait_held(page, held, n=2), "Shorten sends it"
+        assert sent[1] == {"commands.keep_days": 3650}, f"10 years: {sent}"
+        with put_taken(page):
+            held[1].continue_()
+        frames(page)
+        page.locator(COMMANDS).select_option("14")
+        row = asks_in(page, COMMANDS, "limits.keepCommandsAsk", 14)
+        row.locator(".confirm-no").click()
+        assert wait_until(page, "!document.querySelector('%s').closest('.limit-row').querySelector('.confirm-box') && document.querySelector('%s').value === '3650'"
+                          % (COMMANDS, COMMANDS), 5), "Cancel: the question gone, 10 years again"
+        frames(page)
+        assert len(sent) == 2, f"Cancel sent nothing: {sent}"
+        got = api_call("GET", "api/v1/settings")
+        assert got["audit.keep_days"]["value"] == "90" and got["commands.keep_days"]["value"] == "3650", \
+            f"the server holds 90 and 3650 days: {got['audit.keep_days']}, {got['commands.keep_days']}"
+    finally:
+        cleanup(lambda: page.unroute(SETTINGS), reset)
+    show_view(page, "tiles")
+
+
+def test_each_row_asks_on_its_own(page, case):
+    """The log's 14 days asks, then the audit's 30 days asks too: two
+    questions, each in its row naming its own time. Cancel on the audit's
+    takes it alone, the log's still naming 14 days with 14 days shown. The
+    commands' 90 days asks beside the log's; Shorten on the log's sends
+    the log's 14 days alone, and its answer leaves the commands' question,
+    whose 90 days still shortens Forever. Fails on the page before, whose
+    card held one question for every row."""
+    api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
+    held, sent = [], []
+    try:
+        show_view(page, "maint")
+        assert wait_until(page, "['%s', '%s', '%s'].every((s) => document.querySelector(s).value === 'default')" % (KEEP, AUDIT, COMMANDS), 5), \
+            "all three at Default"
+        hold(page, SETTINGS, "PUT", held, sent)
+        page.locator(KEEP).focus()
+        page.locator(KEEP).select_option("14")
+        log = asks_in(page, KEEP, "limits.keepAsk", 14)
+        page.locator(AUDIT).focus()
+        page.locator(AUDIT).select_option("30")
+        audit = asks_in(page, AUDIT, "limits.keepAuditAsk", 30)
+        asks_in(page, KEEP, "limits.keepAsk", 14)
+        assert page.locator(".limit-row .confirm-box").count() == 2, "two questions, each in its row"
+        assert page.locator(KEEP).input_value() == "14" and page.locator(AUDIT).input_value() == "30", "each list shows its own choice"
+        audit.locator(".confirm-no").click()
+        assert wait_until(page, "document.querySelector('%s').value === 'default'" % AUDIT, 5), "the audit's Cancel: Default again"
+        assert audit.locator(".confirm-box").count() == 0, "the audit's question gone"
+        asks_in(page, KEEP, "limits.keepAsk", 14)
+        assert page.locator(KEEP).input_value() == "14", "the log's choice still shown"
+        page.locator(COMMANDS).focus()
+        page.locator(COMMANDS).select_option("90")
+        commands = asks_in(page, COMMANDS, "limits.keepCommandsAsk", 90)
+        assert sent == [], f"nothing sent while they ask: {sent}"
+        log.locator(".confirm-yes").click()
+        assert wait_held(page, held), "the log's Shorten sends it"
+        assert sent == [{"log.keep_days": 14}], f"the log's 14 days alone: {sent}"
+        with put_taken(page):
+            held[0].continue_()
+        frames(page)
+        assert log.locator(".confirm-box").count() == 0, "the log's question gone"
+        asks_in(page, COMMANDS, "limits.keepCommandsAsk", 90)
+        assert page.locator(COMMANDS).input_value() == "90", "the commands' choice still shown"
+        commands.locator(".confirm-no").click()
+        assert wait_until(page, "document.querySelector('%s').value === 'default'" % COMMANDS, 5), "the commands' Cancel: Default again"
+        frames(page)
+        assert sent == [{"log.keep_days": 14}], f"nothing else sent: {sent}"
+    finally:
+        cleanup(lambda: page.unroute(SETTINGS), reset)
+    show_view(page, "tiles")
+
+
+def test_the_audit_row_is_for_who_reads_the_audit(page, case):
+    """A role holding settings without audit (/me stubbed) finds the card
+    without Keep the audit, which the page offers only to who may read the
+    audit, and with Keep finished commands, open; with audit too, the
+    audit's row is there, open, between the log's and the commands'
+    (D10-A)."""
+    api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
+    try:
+        stub_me(page, ["read", "preferences", "settings"])
+        assert wait_until(page, "document.body.classList.contains('no-audit') && !document.body.classList.contains('no-settings')", 5), \
+            "settings without audit"
+        show_view(page, "maint")
+        assert wait_until(page, "document.querySelector('%s').value === 'default'" % COMMANDS, 5), "the commands' row, read"
+        assert page.locator(AUDIT).count() == 0, "no audit's row without audit"
+        assert page.locator(COMMANDS).is_enabled(), "the commands' row open"
+        assert page.evaluate(LISTS) == [s for s in ROWS if s != AUDIT], f"every other row: {page.evaluate(LISTS)}"
+        page.unroute("**/api/v1/me")
+        show_view(page, "tiles")
+        stub_me(page, ["read", "preferences", "settings", "audit"])
+        assert wait_until(page, "!document.body.classList.contains('no-audit')", 5), "settings and audit"
+        show_view(page, "maint")
+        assert wait_until(page, "!!document.querySelector('%s') && document.querySelector('%s').value === 'default'" % (AUDIT, AUDIT), 5), \
+            "the audit's row, with audit"
+        assert page.locator(AUDIT).is_enabled(), "open"
+        assert page.evaluate(LISTS) == ROWS, f"between the log's and the commands': {page.evaluate(LISTS)}"
+    finally:
+        cleanup(lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
+    show_view(page, "tiles")
+
+
+def test_the_audit_question_goes_with_its_row(page, case):
+    """The audit's 30 days asks, for a role holding settings and audit
+    (/me stubbed); the role loses audit and the row goes; given audit
+    again, the row is back at Default without its question, and nothing
+    was sent. Fails on the page before, where the question kept asking
+    with its old choice."""
+    api_call("PUT", "api/v1/settings", ALL_DEFAULTS)
+    held, sent = [], []
+    reader = ["read", "preferences", "settings", "audit"]
+    try:
+        stub_me(page, reader)
+        assert wait_until(page, "!document.body.classList.contains('no-audit')", 5), "settings and audit"
+        show_view(page, "maint")
+        assert wait_until(page, "!!document.querySelector('%s') && document.querySelector('%s').value === 'default'" % (AUDIT, AUDIT), 5), \
+            "the audit's row, read"
+        hold(page, SETTINGS, "PUT", held, sent)
+        page.locator(AUDIT).focus()
+        page.locator(AUDIT).select_option("30")
+        asks_in(page, AUDIT, "limits.keepAuditAsk", 30)
+        page.unroute("**/api/v1/me")
+        stub_me(page, ["read", "preferences", "settings"])
+        assert wait_until(page, "document.body.classList.contains('no-audit') && !document.querySelector('%s')" % AUDIT, 5), \
+            "without audit, the row gone"
+        page.unroute("**/api/v1/me")
+        stub_me(page, reader)
+        assert wait_until(page, "!!document.querySelector('%s') && document.querySelector('%s').value === 'default'" % (AUDIT, AUDIT), 5), \
+            "the row back, at Default"
+        frames(page)
+        assert row_of(page, AUDIT).locator(".confirm-box").count() == 0, "without its question"
+        assert sent == [], f"nothing sent: {sent}"
+    finally:
+        cleanup(lambda: page.unroute(SETTINGS), lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
     show_view(page, "tiles")

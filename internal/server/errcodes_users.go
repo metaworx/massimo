@@ -149,13 +149,16 @@ var (
 // in its own words; a duration outside its setting's range, with or
 // without 0 for off; the window's alert under its warning, the two
 // durations as the request leaves them in effect, which Maintenance's
-// Limits card sends (AP ServerLimits, Block 1).
+// Limits card sends (AP ServerLimits, Block 1); a setting that needs a
+// capability besides settings, the audit's days audit, which the card
+// offers only to its holders (AP ServerLimits v1.2, Block 7, D19-B).
 var (
 	codeSettingKeepOpenUsers     = errorCode("setting_keep_open_users", "%s counts only on a server without users: this one has users", "setting")
 	codeSettingChoiceBad         = errorCode("setting_choice_bad", "%s: want one of %s", "setting", "choices")
 	codeSettingDurationRange     = errorCode("setting_duration_range", "%s %s: between %s and %s", "setting", "value", "min", "max")
 	codeSettingDurationRangeOff  = errorCode("setting_duration_range_off", "%s %s: between %s and %s, or 0 for off", "setting", "value", "min", "max")
 	codeSettingAlertUnderWarning = errorCode("setting_alert_under_warning", "window_alert_after (%s) must not be under window_warn_after (%s)", "alert", "warning")
+	codeCapabilityRequiredToSet  = errorCode("capability_required_to_set", "capability %q required to set %s", "capability", "setting")
 )
 
 // The signed-in user's own preferences and push subscriptions

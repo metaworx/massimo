@@ -7,8 +7,10 @@
  * What Maintenance → Maintenance is drawn from, read and sent, line for
  * line as maintenance.js did: the announcement on the LAN and the Cube
  * intervals (GET and PUT /api/v1/settings, each saved at once), and the
- * Limits card's window limits, stale thresholds and log's days read with
- * them, a shorter log asked first (AP ServerLimits), each row's line
+ * Limits card's window limits, stale thresholds and the days the log,
+ * the audit and the finished commands are kept read with them, a
+ * shorter time asked first, each row's question its own (AP
+ * ServerLimits, D7-A; v1.1, D10-A), each row's line
  * kept here for its list (useSetRow, AP ServerLimits v1.1, D18-A), the
  * settings file read again (POST /api/v1/reload), the server's restart
  * (GET and POST /api/v1/restart) with what waits for the next start and
@@ -140,7 +142,9 @@ export const INTERVALS: Interval[] = [
  * not be above or under, equal allowed, as the server refuses it
  * (D4-A); rooms says that the server gives the rooms' devices their
  * times or flags by it, so that a change reads the rooms again (D5-A);
- * asksLower, that a choice under the value in effect asks first (D7-A).
+ * asks, that a choice under the value in effect asks first, with its
+ * question's text (D7-A); needs, a capability besides settings that who
+ * is in needs for the row, the audit's own for the audit's days (D10-A).
  */
 export interface LimitSetting {
   /** The setting. */
@@ -161,8 +165,10 @@ export interface LimitSetting {
   notUnder?: string;
   /** The rooms' devices take their times or flags by it. */
   rooms?: boolean;
-  /** A choice under the value in effect asks first. */
-  asksLower?: boolean;
+  /** A choice under the value in effect asks first: the text key of the question, which names the value. */
+  asks?: string;
+  /** A capability besides settings that who is in needs for the row. */
+  needs?: string;
 }
 
 /** WINDOW_STEPS are the window limits' steps in seconds: 1, 2, 3, 5, 10, 15, 20, 30 and 45 min, 1, 2, 4, 8, 12 and 24 h, the API's 1 min to 24 h. */
@@ -178,22 +184,29 @@ const STALE_STEPS = [12 * HOUR, 24 * HOUR, 36 * HOUR, 50 * HOUR, 3 * DAY, 4 * DA
 /** STALE_WALL_STEPS are a wall thermostat's: 6, 12, 24, 36 and 48 h, 3 and 7 days. */
 const STALE_WALL_STEPS = [6 * HOUR, 12 * HOUR, 24 * HOUR, 36 * HOUR, 48 * HOUR, 3 * DAY, 7 * DAY];
 
-/** KEEP_STEPS are the log's days: 14, 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, 0 (the API's 0 to 3650). */
+/** KEEP_STEPS are the log's days, and the finished commands': 14, 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, 0 (the API's 0 to 3650). */
 const KEEP_STEPS = [14, 30, 60, 90, 180, 365, 730, 1825, 3650, 0];
+
+/** AUDIT_KEEP_STEPS are the audit's days: 30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and Forever, 0. */
+const AUDIT_KEEP_STEPS = [30, 60, 90, 180, 365, 730, 1825, 3650, 0];
 
 /**
  * LIMITS are the Limits card's rows, in its order: how long a window may
  * stay open before its sign warns, and before it alerts, never before the
  * warning (D2-A, D4-A); how long a radiator and a wall thermostat may
  * report nothing new before they count as stale; how long the log keeps
- * the Cubes' events, a shorter time asking first (D1-A, D7-A).
+ * the Cubes' events, the audit its rows, for who may read them, and the
+ * server its finished commands, a shorter time asking first in each
+ * (D1-A, D7-A; v1.1, D10-A).
  */
 export const LIMITS: LimitSetting[] = [
   { key: "window_warn_after", id: "limit-window-warn", title: "limits.windowWarn", hint: "limits.windowWarnHint", steps: WINDOW_STEPS, notAbove: "window_alert_after", rooms: true },
   { key: "window_alert_after", id: "limit-window-alert", title: "limits.windowAlert", hint: "limits.windowAlertHint", steps: WINDOW_STEPS, notUnder: "window_warn_after", rooms: true },
   { key: "stale_after", id: "limit-stale", title: "limits.stale", hint: "limits.staleHint", steps: STALE_STEPS, rooms: true },
   { key: "stale_after_wall", id: "limit-stale-wall", title: "limits.staleWall", hint: "limits.staleWallHint", steps: STALE_WALL_STEPS, rooms: true },
-  { key: "log.keep_days", id: "limit-log-keep", title: "limits.keepLog", hint: "limits.keepLogHint", steps: KEEP_STEPS, days: true, asksLower: true },
+  { key: "log.keep_days", id: "limit-log-keep", title: "limits.keepLog", hint: "limits.keepLogHint", steps: KEEP_STEPS, days: true, asks: "limits.keepAsk" },
+  { key: "audit.keep_days", id: "limit-audit-keep", title: "limits.keepAudit", hint: "limits.keepAuditHint", steps: AUDIT_KEEP_STEPS, days: true, asks: "limits.keepAuditAsk", needs: "audit" },
+  { key: "commands.keep_days", id: "limit-commands-keep", title: "limits.keepCommands", hint: "limits.keepCommandsHint", steps: KEEP_STEPS, days: true, asks: "limits.keepCommandsAsk" },
 ];
 
 /** limitValue is a limit's value as the API writes it, in the limit's unit: seconds, or days with 0 for ever; NaN for none. */
@@ -203,8 +216,20 @@ export function limitValue(lim: LimitSetting, text: string | undefined): number 
   return /^\d+$/.test(s) ? Number(s) : NaN;
 }
 
-/** limitAsk is the question of the limit that asks first, the log's: whether it asks, and the choice of its list it names. */
-export const limitAsk = live({ asking: false, choice: "" });
+/** The questions of the limits that ask first, one per row by its setting: whether it asks, and the choice of its list it names. */
+const asks: Record<string, { asking: boolean; choice: string }> = Object.fromEntries(
+  LIMITS.filter((x) => x.asks).map((x) => [x.key, live({ asking: false, choice: "" })]),
+);
+
+/**
+ * limitAsk is the question of a limit that asks first, by its setting,
+ * its row's own, so that each row asks on its own (AP ServerLimits v1.1,
+ * Block 6): whether it asks, and the choice of its list it names;
+ * undefined for a limit that never asks.
+ */
+export function limitAsk(key: string): { asking: boolean; choice: string } | undefined {
+  return asks[key];
+}
 
 /**
  * limitLowers reports whether a choice of a limit that asks first, a
@@ -214,7 +239,7 @@ export const limitAsk = live({ asking: false, choice: "" });
  */
 export function limitLowers(lim: LimitSetting, n: number | null): boolean {
   const v = settings.limits[lim.key];
-  if (!lim.asksLower || !v) return false;
+  if (!lim.asks || !v) return false;
   const now = limitValue(lim, v.in_effect);
   const c = n === null ? limitValue(lim, v.default) : n;
   if (isNaN(now) || isNaN(c) || c === 0) return false;
@@ -222,16 +247,18 @@ export function limitLowers(lim: LimitSetting, n: number | null): boolean {
 }
 
 /**
- * settleAsk takes the log's question back where its choice no longer
+ * settleAsk takes each row's question back where its choice no longer
  * shortens the value in effect, the limits just written: another browser
- * shortened the log further, or this one's save made it longer. Its
- * store takes it back as the restart's and the reboot's take theirs, and
- * useAsk gives the focus back where it was in the question.
+ * shortened the time further, or this one's save made it longer; a row
+ * whose choice still shortens it keeps its own. Its store takes it back
+ * as the restart's and the reboot's take theirs, and useAsk gives the
+ * focus back where it was in the question.
  */
 function settleAsk(): void {
-  if (!limitAsk.asking) return;
-  const lim = LIMITS.find((x) => x.asksLower);
-  if (!lim || !limitLowers(lim, stepOf(limitAsk.choice))) limitAsk.asking = false;
+  for (const lim of LIMITS) {
+    const a = asks[lim.key];
+    if (a?.asking && !limitLowers(lim, stepOf(a.choice))) a.asking = false;
+  }
 }
 
 /**
@@ -865,7 +892,7 @@ export function quiet(): void {
 /**
  * forgetMaintenance forgets what the card kept of the user who was
  * signed in (MassimoParts.signedOut): the following of a restart or a
- * reboot ends with its timers, the questions go, the log's among them, the delay typed is 60
+ * reboot ends with its timers, the questions go, the limits' among them, the delay typed is 60
  * again, the Cubes' reads say nothing, and the restart's, the reboot's
  * and the settings' rows, the limits' among them, are read again for the next user.
  */
@@ -882,7 +909,7 @@ export function forgetMaintenance(): void {
   Object.assign(reboot, { shown: false, cancel: false, off: false, text: null, msg: null, following: false, delay: "60" });
   restartAsk.asking = false;
   rebootAsk.asking = false;
-  Object.assign(limitAsk, { asking: false, choice: "" });
+  for (const a of Object.values(asks)) Object.assign(a, { asking: false, choice: "" });
   Object.assign(refreshNow, { running: false, said: {} });
   Object.assign(settings, { announce: null, intervals: {}, limits: {}, announceSaid: null, intervalSaid: {}, limitSaid: {} });
 }

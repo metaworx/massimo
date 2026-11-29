@@ -14,8 +14,9 @@ package store
 // one write to the SD card rather than hundreds. The same goroutine
 // prunes the events older than log.keep_days, and the audit's rows
 // older than audit.keep_days, at its start, daily and when a setting
-// changes, in chunks, so that the one connection is never held for
-// long. The server never runs VACUUM: the pages freed are reused by the
+// changes, and the finished commands older than commands.keep_days when
+// that changes (PruneCommandsSoon), in chunks, so that the one
+// connection is never held for long. The server never runs VACUUM: the pages freed are reused by the
 // next days' events, and store backup writes a compact copy.
 
 import (
@@ -170,6 +171,9 @@ type eventWriter struct {
 	queue chan Event
 	flush chan chan error
 	prune chan struct{}
+	// pruneCommands asks for a prune of the finished commands
+	// (PruneCommandsSoon).
+	pruneCommands chan struct{}
 
 	mu   sync.Mutex
 	done chan struct{} // closed when the running writer stops; nil without one
@@ -184,6 +188,7 @@ func (w *eventWriter) init() {
 	w.queue = make(chan Event, eventBuffer)
 	w.flush = make(chan chan error)
 	w.prune = make(chan struct{}, 1)
+	w.pruneCommands = make(chan struct{}, 1)
 	w.lastWarn = map[string]time.Time{}
 }
 
@@ -336,6 +341,12 @@ func (s *Store) RunEvents(ctx context.Context) {
 			drain()
 			write()
 			prune()
+		case <-w.pruneCommands:
+			drain()
+			write()
+			if _, err := s.pruneCommandChunks(context.WithoutCancel(ctx), s.now(), between); err != nil && s.warn("prune commands") {
+				s.log.Error("store: finished commands not pruned; the next write prunes them", "error", err)
+			}
 		case <-ticker.C:
 			drain()
 			write()

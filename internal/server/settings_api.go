@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
@@ -57,7 +58,8 @@ type intSetting struct {
 
 var intSettings = []intSetting{
 	// Finished commands are kept this many days; 0 keeps them (NOTE
-	// StoreUsers v1.0: commands history).
+	// StoreUsers v1.0: commands history). A change prunes them within
+	// moments (PruneCommandsSoon).
 	{key: store.CommandsKeepDaysKey, def: 0, min: 0, max: 3650},
 	// The Cubes' events are kept this many days; 0 keeps them (log.go).
 	{key: store.LogKeepDaysKey, def: store.DefaultLogKeepDays, min: 0, max: 3650},
@@ -77,6 +79,15 @@ var intSettings = []intSetting{
 	// the default, keeps every key (AP KeyLife, Block 3, D2-A). The store
 	// reads it at each check (tokens.go).
 	{key: store.KeyIdleDaysKey, def: 0, min: 0, max: 3650},
+}
+
+// settingCaps are the settings whose write, a value or null, needs a
+// capability besides settings, by their keys: the audit's days need
+// audit, so that no one who may not read the audit clears it by a low
+// value (AP ServerLimits v1.2, Block 7, D19-B); the log's and the
+// commands' days need settings alone (D21-A).
+var settingCaps = map[string]string{
+	store.AuditKeepDaysKey: "audit",
 }
 
 // boolSetting describes one switch, which applies at once.
@@ -269,7 +280,8 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) error {
 // values, a duration as a string ("36h", "0" to switch an interval off),
 // a whole number as a number or a string, a switch as true or false, or
 // null to go back to the default. Every value is checked before any is
-// written.
+// written, and a key that needs a capability besides settings
+// (settingCaps) before any value.
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -281,6 +293,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	if len(req) == 0 {
 		return fail(http.StatusBadRequest, "no setting given")
+	}
+	for _, k := range slices.Sorted(maps.Keys(settingCaps)) {
+		if _, given := req[k]; given && !principalOf(r).has(settingCaps[k]) {
+			return refuse(http.StatusForbidden, codeCapabilityRequiredToSet, settingCaps[k], k)
+		}
 	}
 	type write struct {
 		key      string
@@ -487,6 +504,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 		if wr.key == store.LogKeepDaysKey || wr.key == store.AuditKeepDaysKey {
 			st.PruneEventsSoon() // the retention applies now
+		}
+		if wr.key == store.CommandsKeepDaysKey {
+			// the retention applies now, within moments, not at the next
+			// write up to an hour later (AP ServerLimits v1.1, Block 6)
+			st.PruneCommandsSoon()
 		}
 		switch wr.key {
 		case store.BackupsKeepDaysAutoKey, store.BackupsKeepDaysManualKey, store.BackupsKeepNewestKey:
