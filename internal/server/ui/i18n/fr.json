@@ -1754,7 +1754,7 @@
   "integrations.expires": "Attend jusqu'au",
   "integrations.attach": "Enregistrée auparavant comme",
   "integrations.attachNone": "une nouvelle intégration",
-  "integrations.attachHint": "Approuvée comme une intégration enregistrée auparavant, elle garde ses utilisateurs, liens et maximum, comme après une clé perdue.",
+  "integrations.attachHint": "Approuvée comme une intégration enregistrée auparavant, elle garde ses utilisateurs, liens et maximum, comme après une clé perdue ; son ancienne clé cesse de fonctionner.",
   "integrations.approve": "Approuver",
   "integrations.approved": "{name} approuvée : elle récupère maintenant sa clé.",
   "integrations.refuse": "Refuser",

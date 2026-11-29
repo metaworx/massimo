@@ -428,6 +428,81 @@ def test_the_newest_read_of_a_panel_wins(page, case, reads):
         show_view(page, "tiles")
 
 
+SWITCHES_ON = """(sel) => [...document.querySelectorAll(sel + ' .integration-caps label.switch')]
+    .filter((l) => l.querySelector('input').checked).map((l) => l.querySelector('.switch-label').textContent).sort()"""
+
+
+def test_an_attach_keeps_the_maximum(page, case, reads):
+    """A request from the installation of an integration whose maximum is
+    narrower than the role's (both stubbed, test_parts_guard.py's, so
+    that nothing is registered): Registered before as chooses that
+    integration, and the maximum's switches show its maximum; a new
+    integration chosen, every switch on; the integration chosen again,
+    its maximum. Approve with the switches untouched sends the attach
+    without a maximum, so that the approval keeps the integration's as
+    it is stored then; that maximum changed meanwhile (the list read
+    again), the switches follow it and Approve still sends none; one
+    switch changed, Approve sends the switches (AP IntegrationLeftovers,
+    Block 3). Fails on the page before, which showed every switch on
+    whatever was chosen and sent them all with the attach, widening the
+    integration's maximum, and where the switches were a copy sent
+    always, which wrote back a maximum changed meanwhile."""
+    from test_parts_guard import GUARD_IG, GUARD_REQ, IG_STUB, REQ_STUB
+    request = dict(REQ_STUB, instance_id=IG_STUB["instance_id"])
+    stored = {"max": IG_STUB["max_caps"]}
+    reads.change("**/api/v1/integrations", lambda body: [request, dict(IG_STUB, max_caps=stored["max"])])
+    details = safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(dict(IG_STUB, max_caps=stored["max"], users=[]))))
+    approve = f"**/api/v1/integrations/{GUARD_REQ}/approve"
+    approved = safe_route(page, approve, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(IG_STUB)))
+    sel = f".integration-request[data-uuid='{GUARD_REQ}']"
+
+    def labels(caps):
+        """The switches' labels of the capabilities caps, in the order SWITCHES_ON gives."""
+        return sorted(page.evaluate("(cs) => cs.map((c) => t('cap.' + c))", caps))
+
+    def approve_sends():
+        """What Approve sends."""
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
+            page.locator(f"{sel} .approve-integration").click()
+        return asked.value.post_data_json
+
+    try:
+        show_view(page, "tiles")
+        show_view(page, "system")
+        page.locator(sel).wait_for()
+        choice = page.locator(f"#integration-attach-{GUARD_REQ}")
+        its = labels(IG_STUB["max_caps"])
+        assert choice.input_value() == GUARD_IG, "the integration of the same installation chosen"
+        assert page.evaluate(SWITCHES_ON, sel) == its, f"its maximum: {page.evaluate(SWITCHES_ON, sel)}"
+        choice.select_option("")
+        every = page.locator(f"{sel} .integration-caps label.switch").count()
+        assert len(page.evaluate(SWITCHES_ON, sel)) == every, "a new integration: every switch on"
+        choice.select_option(GUARD_IG)
+        assert page.evaluate(SWITCHES_ON, sel) == its, "the integration chosen again: its maximum"
+        body = approve_sends()
+        assert body == {"attach": GUARD_IG}, f"Approve, the switches untouched, sends no maximum: {body}"
+
+        stored["max"] = ["read"]
+        show_view(page, "tiles")
+        show_view(page, "system")
+        want = labels(["read"])
+        assert wait_until(page, f"(() => {{ const want = {json.dumps(want)}; const got = ({SWITCHES_ON})({json.dumps(sel)}); "
+                                f"return got.length === want.length && got.every((l, k) => l === want[k]); }})()", 5), \
+            f"the switches follow the maximum stored now: {page.evaluate(SWITCHES_ON, sel)}"
+        body = approve_sends()
+        assert body == {"attach": GUARD_IG}, f"Approve after the maximum changed meanwhile sends none: {body}"
+
+        page.locator(sel).get_by_role("checkbox", name=page.evaluate("t('cap.lock')"), exact=True).check(force=True)
+        body = approve_sends()
+        assert body.get("attach") == GUARD_IG and sorted(body.get("max_caps") or []) == ["lock", "read"], f"one switch changed, Approve sends them: {body}"
+    finally:
+        page.unroute(approve, approved)
+        page.unroute(f"**/api/v1/integrations/{GUARD_IG}", details)
+        reads.clear("**/api/v1/integrations")
+        show_view(page, "tiles")
+
+
 def _record_opens(page):
     """window.open recorded instead of opening a tab."""
     page.evaluate("() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; }")

@@ -1825,8 +1825,13 @@ An integration is registered by the owner, without a key typed anywhere:
    within the role `integration` and all of it by default;
    `"attach": "<uuid>"` makes the request an integration of the same kind that
    was registered before, with its users, links and maximum,
+   which `max_caps`, where given, replaces,
    as after a key lost or revoked,
-   and gives it the request's installation id as an acceptance does (below).
+   and gives it the request's installation id as an acceptance does (below);
+   the approval revokes the integration's keys as `DELETE` does,
+   with their sessions, the keys they made and their push subscriptions,
+   so that the old key stops working, also where the integration was switched
+   off (AP IntegrationLeftovers, D5-A).
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,
@@ -1839,6 +1844,8 @@ An integration is registered by the owner, without a key typed anywhere:
    Until then the approved integration carries `request_expires`,
    the end of those ten minutes; once they are over, Home Assistant
    registers again and the owner approves the new request.
+   A request attached to an integration collects its key as a new one does,
+   whether the old key was used or not: it went at the approval.
 
 The key belongs to the integration's own user, named `<uuid>:`
 after the integration's `uuid`, with the role `integration`;
@@ -1872,7 +1879,8 @@ the integration's users, each at its next keep-alive,
 as its calls are refused (AP LinkedRemoval, D4-A),
 also where an attach gave the integration another installation id;
 the integration's own stream, without the header,
-carries no installation id and is not held to one.
+carries no installation id and is not held to one,
+but ends at an attach, which revokes the key it was opened with.
 
 **On the LAN.**
 A server that announces itself (README.md, "Server") also looks for

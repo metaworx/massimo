@@ -1753,7 +1753,7 @@
   "integrations.expires": "Wacht tot",
   "integrations.attach": "Eerder geregistreerd als",
   "integrations.attachNone": "een nieuwe integratie",
-  "integrations.attachHint": "Goedgekeurd als een eerder geregistreerde integratie behoudt ze diens gebruikers, koppelingen en maximum, zoals na een verloren sleutel.",
+  "integrations.attachHint": "Goedgekeurd als een eerder geregistreerde integratie behoudt ze diens gebruikers, koppelingen en maximum, zoals na een verloren sleutel; de oude sleutel werkt niet meer.",
   "integrations.approve": "Goedkeuren",
   "integrations.approved": "{name} goedgekeurd: ze haalt nu haar sleutel op.",
   "integrations.refuse": "Weigeren",

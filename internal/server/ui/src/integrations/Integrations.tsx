@@ -111,16 +111,22 @@ function Register({ url, address, name, id }: { url?: string; address: string; n
  * RequestPanel is a request waiting: its code to compare, where it came
  * from, whether the LAN saw its installation, the maximum, what it was
  * registered as before, Refuse and Approve. What is chosen is the
- * panel's own, until it is approved or refused.
+ * panel's own, until it is approved or refused; choosing what it was
+ * registered as sets the maximum to that integration's, and choosing a
+ * new integration to all of the role's. The maximum is a draft of the
+ * chosen integration's, which it follows until it is changed: an attach
+ * sends it only where it was, so that the approval keeps that
+ * integration's maximum as it is stored then.
  */
 function RequestPanel({ r }: { r: Integration }) {
   useLook();
   const ui = requestUI.of(r.uuid);
-  // an integration of the same kind registered before, the same installation first: approved as it, it keeps its users and links
+  // an integration of the same kind registered before, the same installation first: approved as it, it keeps its users, links and maximum
   const earlier = data.list.filter((i) => i.kind === r.kind && i.state !== "pending" && (i.state as string) !== "refused")
     .sort((a, b) => Number(b.instance_id === r.instance_id) - Number(a.instance_id === r.instance_id));
-  const [caps, setCaps] = useState(INTEGRATION_CEILING);
+  const maxOf = (uuid: string) => earlier.find((i) => i.uuid === uuid)?.max_caps ?? INTEGRATION_CEILING;
   const [attach, setAttach] = useState(earlier.length && earlier[0].instance_id === r.instance_id ? earlier[0].uuid : "");
+  const max = useDraft(maxOf(attach), asSet);
   const ask = useAsk<HTMLButtonElement>();
   const expires = Date.parse(r.request_expires || "");
   return (
@@ -136,10 +142,11 @@ function RequestPanel({ r }: { r: Integration }) {
           [t("integrations.version"), r.version || ""],
           [t("integrations.expires"), isNaN(expires) ? "" : fmtShortTime(expires)],
         ].filter(([, v]) => v) as Fact[]} />
-        <Choices legend={t("integrations.max")} label={t("integrations.max")} cls="integration-caps" options={capOptions(caps)} chosen={caps} set={setCaps} />
+        <Choices legend={t("integrations.max")} label={t("integrations.max")} cls="integration-caps" options={capOptions(max.value)} chosen={max.value} set={max.set} />
+        <Meanwhile draft={max} show={(l) => l.map(capLabel).join(", ")} />
         <Select label={t("integrations.attach")} id={"integration-attach-" + r.uuid} wide cls={hid(!earlier.length).trim() || undefined} hint={t("integrations.attachHint")}
           options={[["", t("integrations.attachNone")], ...earlier.map((i): [string, string] => [i.uuid, i.name + " (" + i.uuid.slice(0, 8) + ")"])]}
-          value={attach} onChange={setAttach} />
+          value={attach} onChange={(v) => { setAttach(v); max.set(maxOf(v)); }} />
         {ask.asking ? (
           <Question text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} no={t("action.keep")} onNo={() => ask.done()}
             onYes={async () => {
@@ -150,7 +157,8 @@ function RequestPanel({ r }: { r: Integration }) {
             <span class="actions-left"><button ref={ask.ref} type="button" class="refuse-integration" onClick={ask.ask}>{t("integrations.refuse")}</button></span>
             <span class="actions-right">
               <BusyButton cls="primary approve-integration" label={t("integrations.approve")} run={async () => {
-                const req: Record<string, unknown> = { max_caps: caps };
+                const req: Record<string, unknown> = {};
+                if (!attach || max.changed) req.max_caps = max.value;
                 if (attach) req.attach = attach;
                 if (await run(r.name, () => api("POST", integrationPath(r.uuid, "/approve"), req), t("integrations.approved", { name: r.name }))) {
                   watchApproval(attach || r.uuid);

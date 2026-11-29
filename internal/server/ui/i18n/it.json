@@ -1754,7 +1754,7 @@
   "integrations.expires": "Attende fino al",
   "integrations.attach": "Registrata prima come",
   "integrations.attachNone": "una nuova integrazione",
-  "integrations.attachHint": "Approvata come un'integrazione registrata prima, ne mantiene utenti, collegamenti e massimo, come dopo una chiave persa.",
+  "integrations.attachHint": "Approvata come un'integrazione registrata prima, ne mantiene utenti, collegamenti e massimo, come dopo una chiave persa; la sua vecchia chiave smette di funzionare.",
   "integrations.approve": "Approva",
   "integrations.approved": "{name} approvata: ora ritira la sua chiave.",
   "integrations.refuse": "Rifiuta",
