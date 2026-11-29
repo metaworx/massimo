@@ -123,6 +123,7 @@ The test sets the window, or holds what it checks while it checks it.
 |-------|--------|----------------------|---------|
 | Go | `fc.HoldApply()` of the fake Cube | a write checked while it is on its way: pending, its tag, a 412 for a tag from before it | "A write on its way" |
 | Go | `r.dueNow(room)` of `internal/server`'s rig, the writes' deadline an hour (`confirming`) | what a write's deadline brings: its warning, its re-send | "A write's deadline" |
+| Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
@@ -780,7 +781,7 @@ The options:
 
 | Option | What it does |
 |--------|--------------|
-| `withOptions(o)` | the server's options; the start sets their Cubes, and a gap of 1 ms where `o.Queue` sets none |
+| `withOptions(o)` | the server's options; the start sets their Cubes, a gap of 1 ms where `o.Queue` sets none, and the follow-up's one re-read an hour after a configuration write (`noFollowUp`) where `o.FollowUpDelays` sets none: the product's first, 15 s on, would add a `c:` line to a test that counts the fake's lines on a slow runner; a test that checks a re-read sets its own delays (`fastFollowUps()`, `confirming`) |
 | `editOptions(f)` | changes them, after `withOptions` whatever the order |
 | `stored()`, `onStore(st)` | a store, a copy of the template ("The store's template") or one given, whose row of KEQ0000100 is the Cube, added where it has none; `seedStore(f)` writes to it before the server starts |
 | `withGreeting(g)`, `changeGreeting(f)`, `rooms()` | another greeting, a change to it, the rooms fixture (`fakecube.RoomsFixture`) with the commands applied |
