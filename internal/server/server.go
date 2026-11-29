@@ -489,6 +489,7 @@ type Server struct {
 	// The runtimes' and the proxies' goroutines, see runtimes.go.
 	wg       sync.WaitGroup
 	cubeMu   sync.Mutex    // serialises adding, changing and removing Cubes (cubes_api.go)
+	settleMu sync.Mutex    // serialises the settles of the log's alerts (logalerts.go)
 	discWake chan struct{} // wakeDiscovery
 	proxyMu  sync.Mutex
 	proxies  []*proxyRun
@@ -1640,6 +1641,7 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/log", "read", s.getLog)
 	api("GET /api/v1/log", "read", s.getAllLog)
 	api("GET /api/v1/log/alerts", "read", s.getLogAlerts)
+	api("POST /api/v1/log/alerts/{id}/settle", "read", s.settleLogAlert)
 	api("POST /api/v1/cubes/{sn}/pairing", "pair", s.startPairing)
 	api("GET /api/v1/cubes/{sn}/pairing", "read", s.getPairing)
 	api("DELETE /api/v1/cubes/{sn}/pairing", "pair", s.stopPairing)

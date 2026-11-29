@@ -297,6 +297,10 @@ or the log and System settings from ☰ on a narrow screen,
 My profile and My settings from the 👤 menu.
 It also holds what the fixtures `reads` and `stream` are made of,
 and `isolate_log` (the log holds the test's own lines alone),
+`AlertsStub` (the log's open alerts and their settle answered from the test's list,
+as the server answers them),
+`alerts_after` (the page fixture's reads of the alerts,
+without those an earlier test left),
 `wait_log_live` (the log takes the stream's state events: in place of a
 fixed wait of 1.6 s), `safe_route` (the one route handler that lets go
 a request the page no longer waits for, and reports to the guard any
@@ -311,8 +315,11 @@ What several test files did alike is there too:
 `same_and_open` (a list that `mark` marked, still the same and open),
 `stub_me` (the page signed in with given capabilities),
 `open_cube_panel` (the fake Cube's panel in System settings, open),
-`same_box` (the sign-in card where it was, by `LOGIN_BOX`)
-and `scrolled_to` (the window scrolled at once, and at rest).
+`same_box` (the sign-in card where it was, by `LOGIN_BOX`),
+`scrolled_to` (the window scrolled at once, and at rest)
+and `commit_field` (a value typed into a field and committed with one change,
+as a person's leaving the field sends it, where four files dispatched a
+second one after the fill, `test_notifications.py`'s `set_value` among them).
 
 The four cases share the one server of a worker,
 so a test that changes the server's store puts it back,
@@ -804,7 +811,9 @@ hence `failed_checks_forgotten`.
   a scheme deleted in one browser stays deleted when another that had it loads.
   Since the four cases share the server,
   the page fixture removes the token's user's preferences before every page,
-  and marks every warning of the log seen (`docs/ui-testing.md`, section 1).
+  marks every warning of the log seen,
+  and leaves those out of its page's reads of the alerts (`docs/ui-testing.md`,
+  section 1).
 - `test_log.py`:
   the log opens, and a state event with changes shows what changed;
   `state` chosen as the kind shows only state events,
@@ -1143,12 +1152,21 @@ Node is not needed.
   and finds the event's line by what the event names, not by `.first`.
 - `go test ./...` counts per test file its fixed pauses (`wait_for_timeout`),
   its plain routes (`.route(`, not `safe_route`),
-  its own definitions of a name `helpers.py` defines and its page scripts'
-  writes of the page's `state`, against the lists in `idioms/`,
+  its own definitions of a name `helpers.py` defines, its page scripts'
+  writes of the page's `state` and its fills followed by a change event of
+  its own (not `commit_field`), against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,
   until its line there is lowered in the same commit (`docs/ui-testing.md`,
   section 1, "The old idioms counted" and "The page's state written").
 - A wait that returns whether it was met is asserted where it is called.
+- A value typed into a field the page saves or pushes at its `change`
+  is typed and committed with `commit_field(field, value)` of `helpers.py`,
+  which fills the field and leaves it, and fails unless one change came;
+  `keep_focus=True` commits it by Enter and keeps the focus there.
+  A change dispatched after a fill is a second one for the same value:
+  the field's blur sends the browser's own later,
+  at the next click or where the page moves the focus (`docs/ui-testing.md`,
+  section 1, "A value typed and committed once").
 - What a test's look depends on does not grow with the run:
   a look at the values' ages, their text or their width,
   tells them (`reads.age`),

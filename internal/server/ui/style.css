@@ -2119,14 +2119,21 @@ massimo-week-program { display: contents; }
 .log-device { font-weight: 600; }
 .log-text { color: var(--muted); }
 .log-cmd { padding: 0 8px; font-size: 0.85rem; }
-/* an unsettled problem not marked seen (ui/src/log/Line.tsx): a bar in
-   its tone, its mark first, Mark seen last; the log's entry in ☰ in its
-   tone over the menu's muted icons (renderLogSign) */
+/* an open alert not marked seen (ui/src/log/Line.tsx): a bar in its
+   tone, its mark first, Mark seen and Settle last; the log's entry in ☰
+   in its tone over the menu's muted icons (renderLogSign) */
 .log-line.log-alert { margin-left: -9px; padding-left: 6px; border-left: 3px solid var(--warn-mark); }
 .log-line.log-alert-bad { border-left-color: var(--bad); }
 .log-kind > .mark-sign { width: 1em; height: 1em; margin-right: 0.3em; vertical-align: -0.15em; stroke-width: 2.3; }
 .log-kind > .mark-sign use.mark.x { stroke-width: 2.6; }
-.log-mark { padding: 0 8px; font-size: 0.85rem; }
+.log-mark, .log-settle { padding: 0 8px; font-size: 0.85rem; }
+/* Open alerts under this Cube while it leaves others out (ui/src/log/Log.tsx,
+   AP OpenAlerts, D4-A): the Cubes choice amber, and where this Cube has none
+   to show, a line pointing to All Cubes with its button */
+.log .tile-head select.log-cubes-more { border-color: var(--warn-mark); box-shadow: inset 0 0 0 1px var(--warn-mark); color: var(--warn); }
+.log .tile-head select.log-cubes-more option { color: var(--fg); }
+.log-check-all { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; color: var(--muted); }
+.log-check-all p { margin: 0; }
 .menu-items button > .ni.sign.tone-warn { color: var(--warn-mark); }
 .menu-items button > .ni.sign.tone-bad { color: var(--bad); }
 /* the log's mark on ☰, the worse of it and the unsaved settings'
@@ -2147,6 +2154,25 @@ massimo-week-program { display: contents; }
   background: var(--card);
   stroke-width: 2.6;
 }
+/* the log's open alerts counted (ui/src/chrome/Menu.tsx LogCount, AP
+   OpenAlerts, D9-A): "2/5" unseen of open, "5" once all are seen, in the
+   worst open alert's tone; on ☰ at its top corner, on a pill of the card's
+   colour as the mark below it, in the Log entry at the item's right end */
+.menu-count { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.menu-count.tone-warn { color: var(--warn); }
+.menu-count.tone-bad { color: var(--bad); }
+#nav-menu > summary .menu-mark > .menu-count {
+  position: absolute;
+  right: -5px;
+  top: -6px;
+  min-width: 18px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card);
+  text-align: center;
+}
+.menu-items button > .menu-count { margin-left: auto; padding-left: 8px; }
 /* a menu item's disk where a page it leads to has settings unsaved
    (ui/src/chrome/ ItemMark), at the item's right end */
 .menu-items button .menu-unsaved { margin-left: auto; padding-left: 8px; box-sizing: content-box; }

@@ -87,6 +87,41 @@ func caughtUp(t *testing.T, c *Client, evs *testkit.Watch[Event]) {
 	}
 }
 
+// closed is a condition that holds once ch is closed, as a channel of
+// Changed is at its change: the cond of a wait of the kit.
+func closed(ch <-chan struct{}) func() bool {
+	return func() bool {
+		select {
+		case <-ch:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// changedUntil waits through Changed alone until cond holds of the
+// client's state, as Changed says a caller does: it takes the channel,
+// reads the state, and waits for the channel's close. A change the
+// client does not tell leaves it waiting, and fails the test after the
+// kit's wait, scaled, with the state it found.
+func changedUntil(t *testing.T, c *Client, what string, cond func() bool) {
+	t.Helper()
+	wait := testkit.Scale(testkit.Wait)
+	deadline := time.After(wait)
+	for {
+		ch := c.Changed()
+		if cond() {
+			return
+		}
+		select {
+		case <-ch:
+		case <-deadline:
+			t.Fatalf("timed out after %v waiting through Changed for %s: connected %v, lost %v", wait, what, c.Connected(), c.Lost())
+		}
+	}
+}
+
 func TestClientGreetingAndSnapshot(t *testing.T) {
 	t.Parallel()
 	_, addr := startFake(t)
@@ -889,6 +924,153 @@ func TestLostAfterItsWarning(t *testing.T) {
 		t.Errorf("while the warning is written: lost %v, %d disconnected events", lost, disconnected)
 	}
 	testkit.Eventually(t, "the loss after the warning", c.Lost)
+}
+
+// Changed is closed at the first greeting, at the end of the connection
+// when the Cube goes, at the loss Run reports after it, and at the
+// greeting once the Cube is back; a channel taken after a change stays
+// open while the Cube stays away. The loss's warning is held
+// (holdLost): while it is written, the connection's end has closed the
+// channel and Lost has not, and Lost closes the next one after it.
+func TestChangedAtTheGreetingTheLossAndTheReturn(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	var dials atomic.Int64
+	dial := func(ctx context.Context, a string) (net.Conn, error) {
+		dials.Add(1)
+		return (&net.Dialer{}).DialContext(ctx, "tcp", a)
+	}
+	h := holdLost{once: new(sync.Once), held: make(chan struct{}), release: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(h.release) })
+	t.Cleanup(release) // a test that fails below leaves Run in the warning otherwise
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Dialer: dial, Backoff: 10 * time.Millisecond, Logger: slog.New(h)})
+	ch := c.Changed()
+	go c.Run(ctx)
+	testkit.Eventually(t, "Changed at the first greeting", closed(ch))
+	if !c.Connected() || c.Lost() {
+		t.Fatalf("at the first greeting: connected %v, lost %v", c.Connected(), c.Lost())
+	}
+
+	ch = c.Changed()
+	srv.Pause()
+	select {
+	case <-h.held:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("no cube connection lost warning")
+	}
+	// Run is in the warning: the session's end is behind it, Lost and
+	// everything after it are not, and nothing else changes the state.
+	if ended := closed(ch)(); !ended || c.Connected() || c.Lost() {
+		t.Fatalf("while the warning is written: Changed closed %v, connected %v, lost %v", ended, c.Connected(), c.Lost())
+	}
+	ch = c.Changed()
+	if closed(ch)() {
+		t.Fatal("Changed closed again while the warning is written")
+	}
+	release()
+	testkit.Eventually(t, "Changed at the loss", closed(ch))
+	if !c.Lost() || c.Connected() {
+		t.Fatalf("at the loss: lost %v, connected %v", c.Lost(), c.Connected())
+	}
+
+	// The client dials on, and every attempt fails: refused on Linux,
+	// ended before the greeting elsewhere (fakecube's Pause), where the
+	// session's end finds Connected false already.
+	ch = c.Changed()
+	tried := dials.Load()
+	testkit.Never(t, "Changed while the Cube stays away", closed(ch), func() bool { return dials.Load() >= tried+3 })
+	if err := srv.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "Changed at the greeting after the loss", closed(ch))
+	if !c.Connected() {
+		t.Fatal("not connected at the greeting's change")
+	}
+	changedUntil(t, c, "Lost cleared by the greeting", func() bool { return !c.Lost() })
+	if !c.Connected() {
+		t.Error("not connected after the greeting")
+	}
+}
+
+// A deliberate Reconnect closes Changed twice: at the end of the old
+// connection, Connected false, and at the new greeting, Connected true.
+// Lost stays false throughout, and no loss is warned of. The fake holds
+// the new greeting (SetSilent), so that the state between the two is
+// seen and nothing else changes it.
+func TestChangedTwiceThroughAReconnect(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond, Logger: logger})
+	go c.Run(ctx)
+	// Ready, not Changed: Ready is closed once the channel Reconnect
+	// waits on is the next greeting's; at Connected's change it can
+	// still be this greeting's, which Reconnect would return at.
+	ready(t, c)
+
+	ch := c.Changed()
+	srv.SetSilent(true)
+	done := make(chan error, 1)
+	go func() { done <- c.Reconnect(ctx) }()
+	testkit.Eventually(t, "Changed at the old connection's end", closed(ch))
+	if c.Connected() || c.Lost() {
+		t.Fatalf("between the connections: connected %v, lost %v", c.Connected(), c.Lost())
+	}
+	// The client dials again at once, and the new connection waits for
+	// its greeting: nothing changes meanwhile.
+	ch = c.Changed()
+	testkit.Never(t, "Changed before the new greeting", closed(ch), func() bool { return srv.Connections() >= 2 })
+	if c.Lost() {
+		t.Fatal("lost while the client connects again")
+	}
+	srv.SetSilent(false)
+	testkit.Eventually(t, "Changed at the new greeting", closed(ch))
+	if !c.Connected() || c.Lost() {
+		t.Fatalf("at the new greeting: connected %v, lost %v", c.Connected(), c.Lost())
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Reconnect: %v", err)
+		}
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("Reconnect did not return after the new greeting")
+	}
+	// Run warns of a loss before it dials again, and so before the
+	// greeting Reconnect returned at; Lost follows the warning.
+	logs.HasNot(t, 0, "a loss warned of through the reconnect", connLost)
+	if n := srv.Connections(); n != 2 {
+		t.Errorf("%d connections, want 2", n)
+	}
+}
+
+// A channel of Changed taken after a change stays open while nothing
+// changes: the Cube answers its polls, and the client handles their L
+// lines, as it handled the greeting's, without a change.
+func TestChangedStaysOpenWhileNothingChanges(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, PollInterval: 20 * time.Millisecond})
+	go c.Run(ctx)
+	changedUntil(t, c, "the first greeting", c.Connected)
+	ch := c.Changed()
+	lines := cubewatch.Lines(srv)
+	from := lines.Mark()
+	// A poll is written once the one before it got its reply, which the
+	// client reads only after it handled the line before in full: by the
+	// fourth poll, two answers have been handled in full.
+	testkit.Never(t, "Changed while the Cube answers its polls", closed(ch), func() bool {
+		return lines.Count(from, cubewatch.Type('l')) >= 4
+	})
+	if !c.Connected() || c.Lost() {
+		t.Errorf("while the Cube answers: connected %v, lost %v", c.Connected(), c.Lost())
+	}
 }
 
 // One poll the Cube answers late, or not at all, followed by one it

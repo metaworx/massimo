@@ -81,10 +81,18 @@ type Client struct {
 	// reconnecting marks a connection closed on purpose by Reconnect.
 	reconnecting atomic.Bool
 	// online is set while a connection is up and its greeting complete.
+	// It is stored through setOnline alone, which tells Changed.
 	online atomic.Bool
-	// lost is set from the loss Run reports to the next complete
-	// greeting, see Lost.
+	// lost is set from a loss to the next complete greeting or a held
+	// connection's resumption, see Lost. It is stored through setLost
+	// alone, which tells Changed.
 	lost atomic.Bool
+	// changeMu guards changed, and holds each store of online and lost
+	// together with the close it brings (setState).
+	changeMu sync.Mutex
+	// changed is closed, and replaced, at each change of online or lost
+	// (Changed).
+	changed chan struct{}
 	// inclusion is the pairing state, see inclusion.go.
 	inclusion inclusion
 	// held is set while a lost connection is held open (hold.go).
@@ -208,7 +216,7 @@ func New(opts Options) *Client {
 		evlog = slogx.AtDebug(opts.Logger)
 	}
 	c := &Client{opts: opts, snap: newSnapshot(), log: opts.Logger, evlog: evlog, evs: make(chan Event, 64), ready: make(chan struct{}), greeted: make(chan struct{}),
-		hasAdr: make(chan struct{}), wake: make(chan struct{}, 1), turn: make(chan struct{}, 1),
+		changed: make(chan struct{}), hasAdr: make(chan struct{}), wake: make(chan struct{}, 1), turn: make(chan struct{}, 1),
 		probeSilent: keepaliveSilent, probeEvery: keepAlive.Interval}
 	if opts.Addr != "" {
 		c.SetAddress(opts.Addr)
@@ -284,17 +292,58 @@ func (c *Client) EventCounts() (handling int64, sent uint64) {
 }
 
 // Connected reports whether the client is connected now and has
-// received the connection's complete greeting.
+// received the connection's complete greeting. Changed tells each
+// change of it.
 func (c *Client) Connected() bool { return c.online.Load() }
 
 // Lost reports whether the Cube is lost: from the loss Run reports
 // (EventDisconnected and the warning "cube connection lost") to the next
-// complete greeting. Unlike Connected it stays false while the client
-// connects again on purpose (Reconnect), and while it has not tried yet.
+// complete greeting, or to the resumption of a held connection
+// (hold.go). Unlike Connected it stays false while the client connects
+// again on purpose (Reconnect), and while it has not tried yet. Changed
+// tells each change of it.
 func (c *Client) Lost() bool { return c.lost.Load() }
 
-// Ready is closed after the first complete greeting.
+// Ready is closed after the first complete greeting, and stays closed
+// whatever comes after it: a caller that needs the connection as it is
+// now waits through Changed.
 func (c *Client) Ready() <-chan struct{} { return c.ready }
+
+// Changed returns a channel that is closed at the next change of
+// Connected or Lost, and replaced by a new one then: at a greeting, at
+// the end of a connection, at a loss, and at the beginning of a hold and
+// at its resumption (hold.go). A resumption brings no greeting, so
+// neither Ready nor the return of a Reconnect tells it. A caller takes
+// the channel first, then reads Connected and Lost, then waits on the
+// channel, so that a change between the read and the wait is not
+// missed; the close can then be that of a change the read already saw,
+// and the caller takes the channel and reads again. A channel taken
+// after a read is closed only by a change the read did not see.
+func (c *Client) Changed() <-chan struct{} {
+	c.changeMu.Lock()
+	defer c.changeMu.Unlock()
+	return c.changed
+}
+
+// setOnline stores online, and tells Changed where that changes it.
+func (c *Client) setOnline(on bool) { c.setState(&c.online, on) }
+
+// setLost stores lost, and tells Changed where that changes it.
+func (c *Client) setLost(lost bool) { c.setState(&c.lost, lost) }
+
+// setState stores v in b, online or lost, and where b was not v closes
+// the channel Changed returns and puts a new one in its place. The
+// store and the close are made under changeMu, which Changed takes too,
+// so that a caller that has read the new value takes the new channel,
+// never the one its change is about to close.
+func (c *Client) setState(b *atomic.Bool, v bool) {
+	c.changeMu.Lock()
+	defer c.changeMu.Unlock()
+	if b.Swap(v) != v {
+		close(c.changed)
+		c.changed = make(chan struct{})
+	}
+}
 
 // Run connects and keeps the connection alive until ctx is cancelled.
 // It reconnects with exponential backoff after failures; the backoff
@@ -338,11 +387,12 @@ func (c *Client) Run(ctx context.Context) error {
 			// The Cube restarts on purpose (Rebooting): no loss.
 			c.log.Debug("cube connection attempt failed", "addr", c.Address(), "error", err, "retry_in", backoff, "rebooting", true)
 		case st.lost.IsZero():
-			// The warning first, then Lost, then the event: whoever sees
-			// Lost sees the warning, and whoever reads the event sees Lost.
+			// The warning first, then Lost with Changed's close, then the
+			// event: whoever sees Lost, or wakes at Changed, sees the
+			// warning, and whoever reads the event sees Lost.
 			st.lost, st.warned = now, now
 			c.evlog.Warn("cube connection lost", "addr", c.Address(), "error", err, "retry_in", backoff)
-			c.lost.Store(true)
+			c.setLost(true)
 			c.emit(Event{Kind: EventDisconnected, Err: err})
 		case end.reported:
 			// The hold reported the loss; its end without a resumption,
@@ -384,7 +434,7 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 	c.conn, c.connAddr = conn, addr
 	c.mu.Unlock()
 	defer func() {
-		c.online.Store(false)
+		c.setOnline(false)
 		c.endHold()
 		c.mu.Lock()
 		c.conn, c.connAddr = nil, ""
@@ -422,8 +472,8 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 			if m.Type == 'L' && !greeted.Load() {
 				greeted.Store(true)
 				c.endReboot() // before online: Link says rebooting first
-				c.online.Store(true)
-				c.lost.Store(false)
+				c.setOnline(true)
+				c.setLost(false)
 				// Swap the greeted channel before anyone can see the
 				// client as ready, so that a Reconnect right after Ready
 				// waits for the next greeting, not this one.

@@ -132,6 +132,7 @@ var actions = map[string]string{
 	"DELETE /api/v1/me/preferences/{key}":                        "preference.delete",
 	"POST /api/v1/me/push":                                       "push.subscribe",
 	"DELETE /api/v1/me/push/{id}":                                "push.unsubscribe",
+	"POST /api/v1/log/alerts/{id}/settle":                        "log.settle",
 	"POST /api/v1/server-backups":                                "serverbackup.make",
 	"POST /api/v1/server-backups/upload":                         "serverbackup.upload",
 	"PUT /api/v1/server-backups/{id}/pin":                        "serverbackup.pin",
@@ -173,7 +174,7 @@ var changeLines = map[string]string{
 	"login": "", "login.start": "", "login.key": "", "logout": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
-	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system",
+	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
 	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "settings.update": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
@@ -347,6 +348,8 @@ func pathTarget(r *http.Request, pattern string) string {
 		return "token:" + r.PathValue("id")
 	case r.PathValue("id") != "" && strings.Contains(pattern, "/me/push/"):
 		return "push:" + r.PathValue("id")
+	case r.PathValue("id") != "" && strings.Contains(pattern, "/log/alerts/"):
+		return "line:" + r.PathValue("id")
 	case r.PathValue("id") != "":
 		return "room:" + r.PathValue("id")
 	case r.PathValue("name") != "":

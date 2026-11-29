@@ -123,3 +123,12 @@ var (
 	codeLogAfterBeyond = errorCode("log_after_beyond", "after %d is beyond the log's newest line: reload the log", "after")
 	codeConfigNotShown = errorCode("config_not_shown", "this server does not show its settings")
 )
+
+// A settle of the log's alerts (logalerts.go, settleLogAlert): an id
+// that is no open alert of the signed-in person's, and an alert whose
+// kind something else settles, a later event, its end or a device's
+// flag clear again (AP OpenAlerts, D12-A).
+var (
+	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
+	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
+)

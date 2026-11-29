@@ -101,9 +101,19 @@ type startConfig struct {
 // A startOpt is an option of startServer.
 type startOpt func(*startConfig)
 
+// noFollowUp is the follow-up's one re-read an hour after a
+// configuration write, past the end of every test: the start's where the
+// options set no FollowUpDelays. The product's own, DefaultFollowUpDelays,
+// re-read the written devices' C lines 15 s after the write, which a slow
+// runner reaches inside a test that counts the lines the fake Cube
+// received (AP SteadyTests, Block 22). A test that checks a re-read sets
+// its own delays (fastFollowUps, confirming).
+var noFollowUp = []time.Duration{time.Hour}
+
 // withOptions gives the server's options, which the other options then
-// change. The start sets their Cubes (withCubes gives others), and the
-// queue's gap to 1 ms where they set none. Given once at most.
+// change. The start sets their Cubes (withCubes gives others), the
+// queue's gap to 1 ms where they set none, and the follow-up's delays to
+// noFollowUp where they set none. Given once at most.
 func withOptions(o Options) startOpt {
 	return func(c *startConfig) {
 		if c.optsSet {
@@ -242,6 +252,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 	}
 	for _, f := range c.edits {
 		f(&o)
+	}
+	if len(o.FollowUpDelays) == 0 { // the product's default (newFollowUp)
+		o.FollowUpDelays = noFollowUp
 	}
 	if (o.Update.Channel != "" || o.Update.Flavour != "") && o.Update.Finder == nil {
 		// the server's own check (updateLoop) would ask GitHub

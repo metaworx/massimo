@@ -8,7 +8,7 @@
  * section (#logview) at app.js' init and updated in place; its address
  * of its own handed to the pages' store (ownAddress), which reads it at a
  * reload, a link, back and forward and tells the log when it is shown;
- * the log's unseen problems handed to ☰ (alerts.ts). The plain code calls
+ * the log's open alerts handed to ☰ (alerts.ts). The plain code calls
  * MassimoParts.log (app.js' stream, poll, loads and language), and the
  * UI tests read its state and its alerts there.
  */
@@ -69,7 +69,7 @@ ownAddress("log", {
 const log = register("log", {
   /** state is what the log keeps (log/state.ts). */
   state: logState,
-  /** alerts are the log's unseen problems (log/alerts.ts; the UI tests). */
+  /** alerts are the log's open alerts, each with whether it is seen (log/alerts.ts; the UI tests). */
   alerts: logAlerts,
   /** kinds are the kinds of event the server sends (app.js connectEvents). */
   kinds: LOG_KINDS,

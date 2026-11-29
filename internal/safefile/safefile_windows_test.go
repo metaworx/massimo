@@ -84,24 +84,28 @@ func TestRenameAndRemoveWaitForAHeldFile(t *testing.T) {
 	if err := os.WriteFile(from, []byte("new"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	hold := func(p string) {
+	// The hold lasts until the test lets it go, after the check that
+	// needs it, not for a time from its start (AP SteadyTests, Block 27).
+	hold := func(p string) (letGo func()) {
 		f, err := os.Open(p) // without FILE_SHARE_DELETE, as Go opens files
 		if err != nil {
 			t.Fatal(err)
 		}
-		time.AfterFunc(300*time.Millisecond, func() { f.Close() })
+		t.Cleanup(func() { f.Close() })
+		return func() { f.Close() }
 	}
-	hold(from)
+	letGo := hold(from)
 	if err := os.Rename(from, to); err == nil {
 		t.Fatal("os.Rename renamed a held file: the test holds nothing")
 	}
+	time.AfterFunc(300*time.Millisecond, letGo)
 	if err := Rename(from, to, 0); err != nil {
 		t.Fatalf("Rename of a held file: %v", err)
 	}
 	if got := readString(t, to); got != "new" {
 		t.Fatalf("content %q", got)
 	}
-	hold(to)
+	time.AfterFunc(300*time.Millisecond, hold(to))
 	if err := Remove(to, 0); err != nil {
 		t.Fatalf("Remove of a held file: %v", err)
 	}
