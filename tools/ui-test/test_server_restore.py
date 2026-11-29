@@ -29,10 +29,10 @@ RESTORE = "**/api/v1/server-backups/*/restore"
 def made_backup(case):
     """A classic key made and confirmed, a local target, and a backup of
     the server onto it: the backup's uuid and the key file's text. The
-    target keeps the last 50, so that the schedule's run that the server
-    makes up five minutes after its start (serverBackupLoop), which may
-    come meanwhile, prunes nothing of the test's: the target's default
-    keeps the newest of each day alone."""
+    target keeps the last 50, so that the night's run of the schedule,
+    which may come meanwhile (run.sh has the server make up none it
+    missed), prunes nothing of the test's: the target's default keeps the
+    newest of each day alone."""
     clean()
     made = api_call("POST", KEYS, {"label": "restore", "make": "classic"})
     api_call("POST", f"{KEYS}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})
@@ -49,14 +49,15 @@ def other_key():
 
 
 def open_dialog(page, uuid, button=".sb-restore"):
-    """Maintenance shown, the backup's fold opened and its Restore… (or
-    another of its buttons) pressed: the dialog."""
+    """Maintenance shown, the backup's fold opened and Restore… (or
+    another item of its menu ⋯, Block 13) chosen: the dialog."""
     show_view(page, "maint")
     page.locator(CARD).scroll_into_view_if_needed()
     fold = page.locator(f".sb-backup[data-uuid='{uuid}']")
     fold.wait_for(timeout=10000)
     if fold.get_attribute("open") is None:
         fold.locator(":scope > summary").click()
+    fold.locator(":scope > summary .sb-backup-menu-sum").click()
     fold.locator(button).click()
     dialog = page.locator(DIALOG)
     dialog.wait_for(state="visible", timeout=5000)
@@ -200,7 +201,7 @@ def test_check_with_the_key(page, case, watch):
         named_buttons(page, "the check's verdict")
         verdict.locator("button.primary").click()
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5), "Close closes it"
-        assert "sb-check-key" in focused(page), "the focus back on the button that opened it"
+        assert "sb-backup-menu-sum" in focused(page), "the focus back on the menu ⋯ it was chosen from"
     finally:
         clean()
     show_view(page, "tiles")

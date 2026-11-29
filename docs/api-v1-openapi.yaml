@@ -4496,7 +4496,7 @@ paths:
         Each copy read whole, without the key: its size, the file's hash,
         and the payload's against the signed manifest. A copy that differs
         is failed, one that is not there missing. With target, the copy
-        on that target alone.
+        on that target alone; 404 backup_target_no_copy where it holds none.
       parameters: [{$ref: "#/components/parameters/serverBackupID"}]
       requestBody:
         required: false
@@ -4972,7 +4972,12 @@ paths:
         and encrypts nothing until then. The server keeps the public part
         and a hash of those six characters, never the identity. A box's
         keys are all post-quantum or all classic: a key of the other kind
-        is refused with code server_backup_key_mixed_kinds.
+        is refused with code server_backup_key_mixed_kinds. An ssh-ed25519
+        line without a label is named by its comment, a fingerprint among
+        its words left out (SHA256:…, MD5:… or hex pairs). A label longer
+        than 100 characters, or with a control or an invisible formatting
+        character (the zero-width joiner of emoji aside), is refused with
+        code server_backup_key_label_bad.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: true
@@ -5050,6 +5055,46 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/server-backup-keys/{uuid}:
+    put:
+      summary: Name a key anew; the owner's alone
+      x-capability: owner
+      description: |
+        The label, trimmed, "" for none, of a key pending or not: the
+        backups made later carry it in their manifests, those made before
+        the label they were made with. A label longer than 100 characters
+        or with a control or an invisible formatting character (the
+        zero-width joiner of emoji aside), and a body without label, are
+        refused with code server_backup_key_label_bad.
+      parameters:
+        - {$ref: "#/components/parameters/serverBackupKeyUUID"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: {type: string, maxLength: 100}
+      responses:
+        "200":
+          description: The key with its label
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  key: {$ref: "#/components/schemas/ServerBackupKey"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403":
+          description: The caller is not the owner
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
     delete:
       summary: Remove a key; the owner's alone
       x-capability: owner
@@ -7325,6 +7370,7 @@ components:
         target: {type: string, description: The target's uuid}
         target_name: {type: string}
         path: {type: string, description: The file's name on the target}
+        full_path: {type: string, description: "A local target's copy: the file's full path on this box; for a holder of backup.server alone"}
         state: {type: string, enum: [there, failed, missing]}
         pulled: {type: boolean, description: 'Put there by hand, kept until deleted'}
         pushed_at: {type: string, format: date-time, nullable: true}
@@ -7390,6 +7436,7 @@ components:
               default: {type: string}
               choices: {type: array, items: {type: string}}
               warn: {type: string, description: 'A pattern, in the syntax RE2 and JavaScript share, of the values the card warns of beside the field, with the text serverbackup.warn.<kind>.<key>; it refuses nothing'}
+              where: {type: string, enum: [url, value, domain], description: 'How the field tells where the kind''s secret goes: url, a URL by its scheme, host and port (https and its port where it names none); value, the value itself; domain, the DOMAIN\ part of a user given as DOMAIN\user, else the part after its last @ in lower case (user@domain). A change that gives another place needs the secret again; left out for a field that tells none'}
     ServerRestoreRequest:
       type: object
       required: [key_file]

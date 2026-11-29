@@ -54,6 +54,9 @@ var (
 	ErrNoKey = errors.New("serverbackup: no key is set; backups are made once the owner has given one")
 	// ErrNoCopy is a backup of which no target holds a copy to read.
 	ErrNoCopy = errors.New("serverbackup: no target holds a copy of this backup")
+	// ErrNoCopyThere is a check of the copy on a target that holds none
+	// of the backup, one deleted meanwhile.
+	ErrNoCopyThere = errors.New("serverbackup: the target holds no copy of this backup")
 	// ErrNoTarget is a target the catalogue does not hold, or one
 	// switched off.
 	ErrNoTarget = errors.New("serverbackup: no such target")
@@ -221,6 +224,25 @@ func (c *Catalogue) Open(t store.ServerBackupTarget) (Target, error) {
 		return nil, fmt.Errorf("serverbackup: target %s: %w", t.Name, err)
 	}
 	return tgt, nil
+}
+
+// LocalFile is the full path on this box of the file name on a local
+// target t, its directory made absolute as Open makes it; false for a
+// target of another kind, a name a backup may not have, or a target
+// that does not open.
+func (c *Catalogue) LocalFile(t store.ServerBackupTarget, name string) (string, bool) {
+	if t.Kind != KindLocal || CheckName(name) != nil {
+		return "", false
+	}
+	tgt, err := c.Open(t)
+	if err != nil {
+		return "", false
+	}
+	l, ok := tgt.(*Local)
+	if !ok {
+		return "", false
+	}
+	return filepath.Join(l.Dir(), name), true
 }
 
 // FindTarget returns the target of a uuid or a name, the name without
@@ -957,9 +979,10 @@ func (c *Catalogue) ScanTarget(ctx context.Context, t store.ServerBackupTarget) 
 // Check reads a backup's copies back, each whole, on the target named or
 // on every one: its size, the file's hash and the payload's against the
 // signed manifest (Verify), without the key. A copy that differs is
-// failed, one that is not there missing; a copy that checks is there
-// again. A backup found by a scan gets its file's hash from its first
-// check.
+// failed, one that is not there missing, its error the scan's words,
+// which name no directory; a copy that checks is there again. A target
+// named that holds no copy of the backup is ErrNoCopyThere. A backup
+// found by a scan gets its file's hash from its first check.
 func (c *Catalogue) Check(ctx context.Context, uuid, target string) (store.ServerBackup, []Outcome, error) {
 	b, ok, err := c.Store.ServerBackup(ctx, uuid)
 	if err != nil {
@@ -973,6 +996,9 @@ func (c *Catalogue) Check(ctx context.Context, uuid, target string) (store.Serve
 		t, err := c.FindTarget(ctx, target)
 		if err != nil {
 			return b, nil, err
+		}
+		if cp, has := b.Copy(t.UUID); !has || cp.Path == "" {
+			return b, nil, fmt.Errorf("%w: %s on %s", ErrNoCopyThere, uuid, t.Name)
 		}
 		only = t.UUID
 	}
@@ -999,7 +1025,8 @@ func (c *Catalogue) Check(ctx context.Context, uuid, target string) (store.Serve
 				}
 			}
 		case errors.Is(err, os.ErrNotExist):
-			cp.State, cp.Error = store.CopyMissing, err.Error()
+			// in words of its own, as the scan's: the target's name the file's whole path on a local target
+			cp.State, cp.Error = store.CopyMissing, "not on the target at its check"
 		default:
 			cp.State, cp.Error = store.CopyFailed, err.Error()
 		}

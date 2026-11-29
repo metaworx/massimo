@@ -775,6 +775,23 @@ def server_backups(page):
     answered(page)
 
 
+def server_backup_menu(page):
+    """Server backups as server_backups stubs them, the backup's fold open
+    and its copy's menu (AP ServerBackup, Block 13): the guard holds the
+    focus on the menu's Delete."""
+    constant(page, "**/api/v1/server-backups", SB_LIST_STUB)
+    constant(page, "**/api/v1/server-backup-targets", [SB_TARGET_STUB])
+    constant(page, "**/api/v1/server-backup-keys", SB_KEYS_STUB)
+    show_view(page, "maint")
+    fold = page.locator(f".sb-backup[data-uuid='{SB_BACKUP}']")
+    fold.wait_for(timeout=10000)
+    if fold.get_attribute("open") is None:  # the view before may have left it open
+        fold.locator(":scope > summary .panel-name").click()
+    fold.locator(f".sb-copy[data-target='{SB_TARGET}'] .sb-copy-sum").click()
+    fold.locator(f".sb-copy[data-target='{SB_TARGET}'] .sb-copy-delete").wait_for(state="visible")
+    answered(page)
+
+
 def info(page):
     show_view(page, "info")
     page.locator("#store-info-sum").click()
@@ -1065,6 +1082,7 @@ REGIONS = (
     # typed and the new key's form stay through its reads.
     Region("server-backups", ("#sys-server-backups-body",), (
         View("a backup's fold, a target's panel and the new key's form open", server_backups),
+        View("a backup's copy's menu open, its Delete in focus", server_backup_menu, ".sb-copy-menu .sb-copy-delete"),
     ), sources=("the page shown again: maint", "the stream's events: resync server_backup")),
     Region("system-info", ("#sys-info-body",), (View("System info, its folds open, a licence among them", info),), sources=("the page shown again: info", "the stream's events: resync settings_read change.cube")),
     # the settings applied again, as when the user's arrive from the server at a sign-in, are one of SOURCES

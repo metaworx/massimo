@@ -605,8 +605,11 @@ func TestParseRecipient(t *testing.T) {
 	spk, _ := ssh.NewPublicKey(pub)
 	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(spk)))
 	sr, err := ParseRecipient(line + " anna@laptop")
-	if err != nil || sr.Line != line || sr.Fingerprint != ssh.FingerprintSHA256(spk) || sr.Kind.PostQuantum() {
+	if err != nil || sr.Line != line || sr.Fingerprint != ssh.FingerprintSHA256(spk) || sr.Kind.PostQuantum() || sr.Comment != "anna@laptop" {
 		t.Fatalf("ssh %+v %v", sr, err)
+	}
+	if again.Comment != "" {
+		t.Fatalf("an age line's comment %q", again.Comment)
 	}
 	for _, bad := range []string{
 		x.Identity, pq.Identity, "-----BEGIN OPENSSH PRIVATE KEY-----",
@@ -631,6 +634,73 @@ func TestParseRecipient(t *testing.T) {
 	blk, _ := ssh.MarshalPrivateKeyWithPassphrase(priv, "", []byte("a passphrase"))
 	if _, err := ParseIdentities(pem.EncodeToMemory(blk)); err == nil || !strings.Contains(err.Error(), "passphrase") {
 		t.Fatalf("a protected SSH key: %v", err)
+	}
+}
+
+// An ssh-ed25519 line's comment as a key's label: its words, a
+// fingerprint among them stripped, SHA256:…, MD5:… or hex pairs alone;
+// nothing left is no label; a long one cut; a control character (an
+// escape, BEL, NUL, U+009B) and an invisible formatting one (a zero-width
+// space, a bidirectional override) left out, emoji joined by the
+// zero-width joiner kept; six hex pairs, a MAC address's, kept. The
+// label CheckLabel takes, as Write and the manifest's reading do.
+func TestCommentLabel(t *testing.T) {
+	t.Parallel()
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	spk, _ := ssh.NewPublicKey(pub)
+	sha := ssh.FingerprintSHA256(spk)
+	// built here, so that no line of the file holds what reads as a MAC
+	hexPairs := func(n int) string { return strings.TrimSuffix(strings.Repeat("d6:", n), ":") }
+	md5 := hexPairs(16)
+	// built from their numbers, so that no line of the file holds an invisible character
+	ch := func(r rune) string { return string(r) }
+	coder := ch(0x1f469) + ch(0x200d) + ch(0x1f4bb) // a woman and a laptop, joined
+	for _, bad := range []rune{0x1b, 0x07, 0x00, 0x9b, 0x200b, 0x202e} {
+		if err := CheckLabel("a" + ch(bad) + "b"); err == nil {
+			t.Errorf("CheckLabel took %U", bad)
+		}
+	}
+	for _, good := range []string{coder + " Laptop", ch(0x2764) + ch(0xfe0f) + " safe"} {
+		if err := CheckLabel(good); err != nil {
+			t.Errorf("CheckLabel(%q): %v", good, err)
+		}
+	}
+	for comment, want := range map[string]string{
+		"anna" + ch(0x1b) + "[2J@laptop":                  "anna[2J@laptop",
+		"anna" + ch(0x07) + "@laptop":                     "anna@laptop",
+		"anna" + ch(0x00) + "@laptop":                     "anna@laptop",
+		"anna" + ch(0x9b) + "2J@laptop":                   "anna2J@laptop",
+		"anna" + ch(0x200b) + "@laptop":                   "anna@laptop",
+		"anna" + ch(0x202e) + "@laptop":                   "anna@laptop",
+		coder + " laptop":                                 coder + " laptop",
+		"anna@laptop":                                     "anna@laptop",
+		"  anna@laptop  ":                                 "anna@laptop",
+		md5 + " anna@laptop":                              "anna@laptop",
+		"anna@laptop " + strings.ToUpper(md5):             "anna@laptop",
+		"MD5:" + md5 + " anna@laptop":                     "anna@laptop",
+		"work key " + sha:                                 "work key",
+		"work\tkey " + strings.ToLower(sha[:7]) + sha[7:]: "work key",
+		sha:                             "",
+		md5:                             "",
+		"":                              "",
+		"SHA256: anna":                  "SHA256: anna",
+		"SHA256:not-base64 anna":        "SHA256:not-base64 anna",
+		hexPairs(6) + " anna":           hexPairs(6) + " anna",
+		hexPairs(15):                    hexPairs(15),
+		"d6:e5:zz anna":                 "d6:e5:zz anna",
+		strings.Repeat("ä", MaxLabel+5): strings.Repeat("ä", MaxLabel),
+	} {
+		got := CommentLabel(comment)
+		if got != want {
+			t.Errorf("CommentLabel(%q) = %q, want %q", comment, got, want)
+		}
+		if err := CheckLabel(got); err != nil {
+			t.Errorf("CommentLabel(%q) = %q, refused: %v", comment, got, err)
+		}
+	}
+	r, err := ParseRecipient(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(spk))) + " " + md5 + " anna@laptop")
+	if err != nil || CommentLabel(r.Comment) != "anna@laptop" {
+		t.Fatalf("the line's comment %q: %v", r.Comment, err)
 	}
 }
 

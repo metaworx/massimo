@@ -97,6 +97,9 @@ def test_log_marks(page):
     alerts = [{"id": newer, "kind": "state", "level": "warn", "time": "2026-11-14T20:01:00Z"},
               {"id": older, "kind": "restart", "level": "error", "time": "2026-11-14T20:00:00Z"}]
     asked = alerts_route(page, alerts)
+    # the mark of all the page started with: the page fixture marks seen
+    # every warning an earlier test left on the server (clear_preferences)
+    floor = page.evaluate("MassimoParts.log.alerts.seen.all")
     try:
         page.evaluate("MassimoParts.log.loadAlerts()")
         assert page.locator("#log-lines .log-line.log-alert").count() == 2, "both lines highlighted"
@@ -129,7 +132,8 @@ def test_log_marks(page):
         assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '2'", 3), "both open, both seen"
         assert page.evaluate(SIGN_TONE % "bad"), "the entry red until they are settled"
         assert page.locator("#log-seen-all").inner_text().strip() == page.evaluate("t('log.showAllAlerts')"), "then Show all alerts"
-        assert page.evaluate("MassimoParts.log.alerts.seen") == {"all": 0, "lines": [older, newer]}, "each line marked, not all"
+        assert page.evaluate("MassimoParts.log.alerts.seen") == {"all": floor, "lines": [older, newer]}, \
+            "each line marked, not all: the mark of all where the page found it"
         page.evaluate("MassimoParts.log.loadAlerts()")
         assert page.locator("#log-lines .log-line.log-alert").count() == 0, "marked, they stay marked"
         assert "seen=true" in asked[-1] and "after=" not in asked[-1], f"asked for the seen ones too, after no id ({asked[-1]})"

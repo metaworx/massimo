@@ -22,10 +22,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -221,7 +221,8 @@ func (s *Server) nextRetry(ctx context.Context) time.Time {
 
 // serverBackupLoop runs the schedule and the retries until ctx ends: a
 // run missed while the server was down five minutes after the start,
-// then the daily time, read again at each wake.
+// but with ServerBackupNoCatchUp, then the daily time, read again at
+// each wake.
 func (s *Server) serverBackupLoop(ctx context.Context) {
 	st := s.opts.Store
 	if st == nil || st.ReadOnly() {
@@ -229,7 +230,7 @@ func (s *Server) serverBackupLoop(ctx context.Context) {
 	}
 	clock := s.sbClock()
 	var late time.Time // a missed run's
-	if start := clock.Now(); s.missedRun(ctx, start) {
+	if start := clock.Now(); !s.opts.ServerBackupNoCatchUp && s.missedRun(ctx, start) {
 		late = start.Add(serverBackupLate)
 	}
 	for {
@@ -401,6 +402,7 @@ func (s *Server) serverBackupRoutes(api func(pattern, capability string, h func(
 	// "owner" is capOwner, as a literal for the route tests' reading
 	api("POST /api/v1/server-backup-keys", "owner", s.addServerBackupKey)
 	api("POST /api/v1/server-backup-keys/{uuid}/confirm", "owner", s.confirmServerBackupKey)
+	api("PUT /api/v1/server-backup-keys/{uuid}", "owner", s.putServerBackupKey)
 	api("DELETE /api/v1/server-backup-keys/{uuid}", "owner", s.deleteServerBackupKey)
 	api("POST /api/v1/server-backups/{id}/restore/plan", "owner", s.planServerRestore)
 	api("POST /api/v1/server-backups/{id}/restore", "owner", s.restoreServerBackup)
@@ -478,6 +480,7 @@ type serverBackupCopyAt struct {
 	Target     string     `json:"target"`
 	TargetName string     `json:"target_name"`
 	Path       string     `json:"path,omitempty"`
+	FullPath   string     `json:"full_path,omitempty"`
 	State      string     `json:"state"`
 	Pulled     bool       `json:"pulled"`
 	PushedAt   *time.Time `json:"pushed_at"`
@@ -487,9 +490,9 @@ type serverBackupCopyAt struct {
 	NextTry    *time.Time `json:"next_try"`
 }
 
-// viewServerBackup is a backup as the API shows it; names are the
-// targets' names by uuid.
-func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, names map[string]string) serverBackupView {
+// viewServerBackup is a backup as the API shows it, its copies at their
+// places (placesOf).
+func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at copyPlaces) serverBackupView {
 	v := serverBackupView{UUID: b.UUID, Time: b.Time.UTC(), Trigger: b.Trigger, State: b.State, Size: b.Size, SHA256: b.SHA256,
 		Manifest: b.Manifest, PinnedUntil: timeOrNil(b.PinnedUntil), Error: b.Error, Tries: b.Tries, NextTry: timeOrNil(b.NextTry),
 		Copies: []serverBackupCopyAt{}}
@@ -504,20 +507,64 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, nam
 			v.ThisBox = sig.Verdict(s.opts.Store.NodePublicKey()) == serverbackup.ThisBox
 		}
 	}
+	if !at.full {
+		v.Error = withoutDirs(v.Error)
+	}
 	for _, c := range b.Copies {
-		v.Copies = append(v.Copies, serverBackupCopyAt{Target: c.TargetUUID, TargetName: names[c.TargetUUID], Path: c.Path, State: c.State, Pulled: c.Pulled,
-			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Tries: c.Tries, NextTry: timeOrNil(c.NextTry)})
+		cv := serverBackupCopyAt{Target: c.TargetUUID, TargetName: at.names[c.TargetUUID], Path: c.Path, State: c.State, Pulled: c.Pulled,
+			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Tries: c.Tries, NextTry: timeOrNil(c.NextTry)}
+		if t, ok := at.local[c.TargetUUID]; ok {
+			if !at.full {
+				cv.Error = withoutDirs(cv.Error)
+			} else if c.Path != "" {
+				cv.FullPath, _ = at.cat.LocalFile(t, c.Path)
+			}
+		}
+		v.Copies = append(v.Copies, cv)
 	}
 	return v
 }
 
-// targetNames are the targets' names by uuid.
-func targetNames(ts []store.ServerBackupTarget) map[string]string {
-	out := map[string]string{}
+// copyPlaces are what a backup's copies are shown with: the targets'
+// names by uuid; the local targets by uuid; whether the reader holds
+// backup.server, who sees the targets' fields (full), and then the
+// catalogue that opens the local targets, whose copies show their full
+// paths on this box. To any other reader neither a local copy's error
+// nor the backup's or a job step's names a directory (withoutDirs).
+type copyPlaces struct {
+	names map[string]string
+	local map[string]store.ServerBackupTarget
+	full  bool
+	cat   *serverbackup.Catalogue
+}
+
+// placesOf are the copies' places for who asks (r).
+func (s *Server) placesOf(r *http.Request, ts []store.ServerBackupTarget) copyPlaces {
+	at := copyPlaces{names: map[string]string{}, local: map[string]store.ServerBackupTarget{}, full: principalOf(r).has("backup.server")}
 	for _, t := range ts {
-		out[t.UUID] = t.Name
+		at.names[t.UUID] = t.Name
+		if t.Kind == serverbackup.KindLocal {
+			at.local[t.UUID] = t
+		}
 	}
-	return out
+	if at.full && len(at.local) > 0 {
+		at.cat = s.catalogue()
+	}
+	return at
+}
+
+// dirsInText are the directories of the absolute paths in an error's
+// text: after its start, a space, a quote, a parenthesis or "=", a
+// slash or a backslash, on Windows after a drive letter, then what runs
+// to the path's last separator; a URL's path, after its host, is none.
+var dirsInText = regexp.MustCompile(`(^|[\s"'(=])((?:[A-Za-z]:)?[/\\][^\s:"']*[/\\])`)
+
+// withoutDirs is an error's text with each absolute path cut to its last
+// element, "…/massimo-….zip", for a reader who does not see the targets'
+// fields: a local target's error names the box's directories, the data
+// directory among them.
+func withoutDirs(msg string) string {
+	return dirsInText.ReplaceAllString(msg, "${1}…/")
 }
 
 // targetState is a target as the list of backups shows it: its state,
@@ -550,8 +597,9 @@ func (s *Server) targetStates(ts []store.ServerBackupTarget, bs []store.ServerBa
 }
 
 // listServerBackups handles GET /api/v1/server-backups: the backups with
-// their copies, newest first, each target's state, whether a key is set,
-// the daily time and the next run.
+// their copies, newest first, a local copy's full path for a holder of
+// backup.server, each target's state, whether a key is set, the daily
+// time and the next run.
 func (s *Server) listServerBackups(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -570,10 +618,10 @@ func (s *Server) listServerBackups(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	names := targetNames(ts)
+	at := s.placesOf(r, ts)
 	out := []serverBackupView{}
 	for _, b := range bs {
-		out = append(out, s.viewServerBackup(ctx, b, names))
+		out = append(out, s.viewServerBackup(ctx, b, at))
 	}
 	confirmed := 0
 	for _, k := range keys {
@@ -600,12 +648,19 @@ type outcomeView struct {
 	Added   int    `json:"added,omitempty"`
 }
 
-func outcomeViews(outs []serverbackup.Outcome) []outcomeView {
+// outcomeViews are a job's steps as an answer names them, at the
+// copies' places (placesOf): the backup's own step's error, and a local
+// target's, without their directories for a reader who does not hold
+// backup.server.
+func outcomeViews(outs []serverbackup.Outcome, at copyPlaces) []outcomeView {
 	v := []outcomeView{}
 	for _, o := range outs {
 		ov := outcomeView{Step: o.Step, Target: o.Target, OK: o.Err == nil, Removed: o.Removed, Added: o.Added}
 		if o.Err != nil {
 			ov.Error = o.Err.Error()
+			if _, local := at.local[o.TargetUUID]; !at.full && (local || o.TargetUUID == "") {
+				ov.Error = withoutDirs(ov.Error)
+			}
 		}
 		v = append(v, ov)
 	}
@@ -618,7 +673,8 @@ func (s *Server) answerBackup(w http.ResponseWriter, r *http.Request, status int
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	writeJSON(w, status, map[string]any{"backup": s.viewServerBackup(r.Context(), b, targetNames(ts)), "steps": outcomeViews(outs)})
+	at := s.placesOf(r, ts)
+	writeJSON(w, status, map[string]any{"backup": s.viewServerBackup(r.Context(), b, at), "steps": outcomeViews(outs, at)})
 	return nil
 }
 
@@ -980,6 +1036,9 @@ type kindView struct {
 // fieldView is one field of a kind's form; its text is
 // serverbackup.field.<kind>.<key> in the web UI's languages, and that
 // of its warning, for a value Warn matches, serverbackup.warn.<kind>.<key>.
+// Where says how it tells where the kind's secret goes (url, value or
+// domain, serverbackup.Field.Where), so that the card asks for the
+// secret again where the server would.
 type fieldView struct {
 	Key      string   `json:"key"`
 	Type     string   `json:"type"`
@@ -987,6 +1046,7 @@ type fieldView struct {
 	Default  string   `json:"default,omitempty"`
 	Choices  []string `json:"choices,omitempty"`
 	Warn     string   `json:"warn,omitempty"`
+	Where    string   `json:"where,omitempty"`
 }
 
 // serverBackupKinds handles GET /api/v1/server-backup-targets/kinds: the
@@ -1000,7 +1060,7 @@ func (s *Server) serverBackupKinds(w http.ResponseWriter, r *http.Request) error
 			kv.Secret = f.Key
 		}
 		for _, f := range k.Fields {
-			kv.Fields = append(kv.Fields, fieldView{Key: f.Key, Type: f.Type, Required: f.Required, Default: f.Default, Choices: f.Choices, Warn: f.Warn})
+			kv.Fields = append(kv.Fields, fieldView{Key: f.Key, Type: f.Type, Required: f.Required, Default: f.Default, Choices: f.Choices, Warn: f.Warn, Where: f.Where})
 		}
 		out = append(out, kv)
 	}
@@ -1021,11 +1081,14 @@ type targetRequest struct {
 }
 
 // apply checks the request and writes it into t, a target of kind k.
-// Of a kind with a secret field, a change to the config that keeps the
-// secret is refused: the config says where the secret goes (a WebDAV
-// server's URL, an SMB host), so that one who may change a target but
-// never sees its secret could otherwise send it to a server of their
-// own. The secret comes again with the change.
+// Of a kind with a secret field, a change to the config that would send
+// the secret elsewhere and keeps it is refused (D26-A): the fields the
+// kind marks say where it goes (a WebDAV URL's scheme, host and port, a
+// Nextcloud server's; an SMB host, port and domain), so that one who may
+// change a target but never sees its secret could otherwise send it to
+// a server of their own. The secret comes again with such a change; a
+// new folder, name, retention or schedule keeps it, and so does any
+// change of a kind whose secret stays on the box (S3's).
 func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget) error {
 	before := t.Config
 	if req.Name != nil {
@@ -1058,9 +1121,11 @@ func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget)
 	if err != nil {
 		return passed(http.StatusBadRequest, err, codeBackupTargetSettingsBad)
 	}
-	if f, ok := k.Secret(); ok && req.Secret == nil && t.Secret != "" && !sameConfig(k, before, cfg) {
-		return refuseSaying(http.StatusBadRequest, fmt.Sprintf(`the settings of a %s target say where its %s goes: send it again, in "secret", with a change to them`, k.Name, f.Key),
-			codeBackupTargetSecretAgain)
+	if f, ok := k.Secret(); ok && req.Secret == nil && t.Secret != "" {
+		if moved := k.SecretMovedBy(before, cfg); len(moved) > 0 {
+			return refuseSaying(http.StatusBadRequest, fmt.Sprintf(`a change to %s sends a %s target's %s elsewhere: send it again, in "secret", with the change`,
+				strings.Join(moved, ", "), k.Name, f.Key), codeBackupTargetSecretAgain)
+		}
 	}
 	t.Config = cfg
 	if req.Takes != nil {
@@ -1079,15 +1144,6 @@ func (req targetRequest) apply(k serverbackup.Kind, t *store.ServerBackupTarget)
 		t.Enabled = *req.Enabled
 	}
 	return nil
-}
-
-// sameConfig reports whether a target's config before, as stored, is
-// cfg, checked: both as the kind reads them, its defaults filled in.
-func sameConfig(k serverbackup.Kind, before, cfg map[string]string) bool {
-	if read, err := k.Check(before, true); err == nil {
-		before = read
-	}
-	return maps.Equal(before, cfg)
 }
 
 // answerTarget writes a target with its state.
@@ -1304,7 +1360,9 @@ func confirmHash(fingerprint, lastSix string) string {
 // owner's own; {"label", "make": "pq"|"classic"} makes a key, answers its
 // identity once, as text and as a key file, and keeps it pending until
 // its last six characters are typed back (…/confirm), an hour at most.
-// A key of another kind than the box's keys is refused, with why.
+// A key of another kind than the box's keys is refused, with why. An
+// ssh-ed25519 line pasted without a label is labelled by its comment, a
+// fingerprint in it left out (serverbackup.CommentLabel).
 func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.sbStore()
 	if err != nil {
@@ -1319,8 +1377,8 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	req.Label = strings.TrimSpace(req.Label)
-	if err := serverbackup.CheckLabel(req.Label); err != nil {
-		return fail(http.StatusBadRequest, "%v", err)
+	if serverbackup.CheckLabel(req.Label) != nil {
+		return refuse(http.StatusBadRequest, codeServerBackupKeyLabelBad, serverbackup.MaxLabel)
 	}
 	var rec serverbackup.Recipient
 	var made *serverbackup.Key
@@ -1345,6 +1403,13 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		return fail(http.StatusBadRequest, `give "recipient", a public key, or "make": "pq" or "classic"`)
 	}
 	rec.Label = req.Label
+	if rec.Label == "" {
+		// the comment's label is checked as a typed one is, since Write refuses every backup for a label it would not take;
+		// one the owner did not type goes rather than refuse the key
+		if rec.Label = serverbackup.CommentLabel(rec.Comment); serverbackup.CheckLabel(rec.Label) != nil {
+			rec.Label = ""
+		}
+	}
 	s.sb.keyMu.Lock()
 	defer s.sb.keyMu.Unlock()
 	keys, err := st.ServerBackupKeys(r.Context())
@@ -1415,6 +1480,34 @@ func (s *Server) confirmServerBackupKey(w http.ResponseWriter, r *http.Request) 
 		return sbFail(err)
 	}
 	s.wakeServerBackups()
+	writeJSON(w, http.StatusOK, map[string]any{"key": viewKey(k)})
+	return nil
+}
+
+// putServerBackupKey handles PUT …/server-backup-keys/{uuid}, the owner's
+// alone (AP ServerBackup, Block 14): {"label"} names a key anew, pending
+// or not, "" for no label; the backups made later carry it in their
+// manifests, those made before the label they were made with. Its change
+// line says the label from and to.
+func (s *Server) putServerBackupKey(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.sbStore()
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Label *string `json:"label"`
+	}
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	if req.Label == nil || serverbackup.CheckLabel(strings.TrimSpace(*req.Label)) != nil {
+		return refuse(http.StatusBadRequest, codeServerBackupKeyLabelBad, serverbackup.MaxLabel)
+	}
+	k, was, err := st.SetServerBackupKeyLabel(r.Context(), r.PathValue("uuid"), strings.TrimSpace(*req.Label))
+	if err != nil {
+		return sbFail(err)
+	}
+	auditChange(r, "label", was, k.Label)
 	writeJSON(w, http.StatusOK, map[string]any{"key": viewKey(k)})
 	return nil
 }

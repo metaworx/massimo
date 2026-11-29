@@ -930,8 +930,9 @@ and before a Cube is added:
 the sign-in card that asks for the first owner offers **Start from a backup…**
 while the new box holds no Cube, room or integration,
 since it takes no backup of itself first.
-Choose the backup's file, or the target that holds it (WebDAV, SMB, S3
-or a directory of the new box; for SFTP download the file first),
+Choose the backup's file, or the target that holds it (WebDAV,
+Nextcloud, SMB, S3 or a directory of the new box;
+for SFTP download the file first),
 paste its key or read it from its file, and **Open with the key**:
 the card says what the backup holds and what it replaces.
 A backup without an enabled owner is refused.
@@ -1283,6 +1284,9 @@ and says which box made it.
 `serve` makes such a backup each night at 03:30 (the setting `serverbackup.time`)
 once the owner has given a key, copies it to its targets
 (`backups/` in the data directory at first) and keeps each target's retention.
+A night's backup missed while `serve` was down is made five minutes after its start,
+but with `-backup-catch-up=false`, which leaves it to the next night,
+as the UI tests' servers do, whose fresh store has missed every run.
 `store backup` without a file makes one now,
 `-target <name>` to that target alone and `-label <text>` in plain in its manifest;
 `store backups` lists them with their copies,

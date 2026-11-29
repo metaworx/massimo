@@ -37,7 +37,7 @@ func (stubTarget) Check(context.Context) error                        { return n
 func init() {
 	// a kind with a secret field of a key secretFields does not name
 	serverbackup.Register(serverbackup.Kind{Name: "vaulttest", Fields: []serverbackup.Field{
-		{Key: "url", Type: serverbackup.FieldText, Required: true},
+		{Key: "url", Type: serverbackup.FieldText, Required: true, Where: serverbackup.WhereURL},
 		{Key: "passphrase", Type: serverbackup.FieldSecret},
 	}, New: func(map[string]string, []byte) (serverbackup.Target, error) { return stubTarget{}, nil }})
 }

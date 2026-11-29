@@ -7,19 +7,23 @@
  * Server backups' targets (AP ServerBackup, Block 4, D11-A, D12-A; NOTE
  * of the gate decisions, step 1). For a holder of backup.server a panel
  * per target, built once per target and updated in place: its name, its
- * kind, its marks (off, two of its periods behind, its secret to be
- * entered again), what it takes, what it keeps and its last copy; its
+ * kind, its marks (active where backups are pushed to it by themselves,
+ * else off; two of its periods behind; its secret to be entered again),
+ * what it takes, what it keeps and its last copy; its
  * form, drawn from what the server says of its kind (its fields, their
  * types, which is secret, what a value is warned of: GET
  * …/server-backup-targets/kinds), so that a
  * kind a later block adds needs no form of its own: a secret is a
  * password field that never shows what is stored, written only, and
- * required again, with why, while the kind's other fields differ from
- * those stored, since they say where it goes (Block 6); while
+ * required again, naming the fields why, while a change to those that
+ * say where it goes (a field's where: a URL's server, an SMB host)
+ * would send it elsewhere (v1.1, D26-A); while
  * the page does not know a target's kind, its fields are shown off, with
  * why, and Save leaves them as they are; the
  * form is a settings form kept by the target's uuid (shared/forms.ts),
- * with Test, Remove, which asks, Reset and Save. A key the server made
+ * with Test, which reaches the target as saved and is off while the
+ * form holds changes, "Save first" beside it (v1.1, D27-A), Remove,
+ * which asks, Reset and Save. A key the server made
  * for a target (an SFTP target's, D8-A) shows its public line with its
  * copy and where it goes; the host's key that a test or the add's scan
  * stopped at shows with Trust this host key where none is trusted, and
@@ -71,10 +75,12 @@ export function lastText(s: ServerBackupTargetState): string {
   return s.last_success ? t("serverbackup.target.last", { when: fmtWhen(s.last_success) }) : t("serverbackup.target.never");
 }
 
-/** stateBadges are a target's marks: off, behind (two of its periods without a copy), its secret no longer opening. */
+/** stateBadges are a target's marks: active, where backups are pushed to it by themselves, or off; behind (two of its periods without a copy); its secret no longer opening. */
 function stateBadges(s: ServerBackupTargetState & { secret_lost?: boolean }) {
   return [
-    !s.enabled && <Badge key="off" kind="mode" text={t("serverbackup.target.off")} />,
+    s.enabled
+      ? <Badge key="active" kind="ok sb-target-active" text={t("serverbackup.target.active")} title={t("serverbackup.target.enabled")} />
+      : <Badge key="off" kind="mode" text={t("serverbackup.target.off")} />,
     s.enabled && s.behind && <Badge key="behind" kind="warn" text={t("serverbackup.target.behind")} title={t("serverbackup.target.behindTitle")} />,
     s.secret_lost && <Badge key="lost" kind="bad" text={t("serverbackup.target.lostBadge")} />,
   ];
@@ -161,6 +167,45 @@ function secretOf(kind?: ServerBackupKind) {
 }
 
 /**
+ * placeOf is the place a field's value tells by its where, as the
+ * server reads it (serverbackup.Field.Where, D26-A): of a URL its scheme,
+ * host and port, https and its port where it names none, the host in
+ * lower case, and a value that reads as no URL as it is; of a user its
+ * DOMAIN\ part, else the part after its last @ in lower case
+ * (user@domain), "" where it has neither; else the value itself. Where
+ * this browser reads a host otherwise than the server (an IDN), the
+ * server's refusal asks for the secret all the same (refusedFor).
+ */
+function placeOf(where: string, v: string): string {
+  if (where === "domain") {
+    const i = v.indexOf("\\");
+    if (i >= 0) return v.slice(0, i);
+    const at = v.lastIndexOf("@");
+    return at < 0 ? "" : v.slice(at + 1).toLowerCase();
+  }
+  if (where !== "url") return v;
+  try {
+    const u = new URL(v.includes("://") ? v : "https://" + v);
+    const port = u.port || (u.protocol === "https:" ? "443" : u.protocol === "http:" ? "80" : "");
+    return u.hostname ? u.protocol + "//" + u.hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1") + ":" + port : v;
+  } catch {
+    return v;
+  }
+}
+
+/**
+ * movedBy are the fields of a kind whose change from stored to now
+ * would send its secret elsewhere (D26-A): those the server marks with
+ * where, each value trimmed and its default where empty, as the server
+ * reads them; none for a kind whose secret stays on the box (S3's) or
+ * that has none.
+ */
+function movedBy(kind: ServerBackupKind | undefined, stored: Record<string, string>, now: Record<string, string>) {
+  const value = (c: Record<string, string>, f: { key?: string; default?: string }) => String(c[f.key || ""] ?? "").trim() || f.default || "";
+  return fieldsOf(kind).filter((f) => f.where && placeOf(f.where, value(stored, f)) !== placeOf(f.where, value(now, f)));
+}
+
+/**
  * bodyOf is what Save sends: the name, what it takes, its retention,
  * whether it is on, and the kind's fields, which the server takes whole:
  * left out while the page does not know the kind (its kinds not read, or
@@ -202,7 +247,9 @@ function warns(warn: string | undefined, value: string): boolean {
  * KindField is one field of a kind's form, drawn from its type: a text
  * or a path (a directory of this box, relative to the data directory),
  * a number, a switch, or a choice; its default the placeholder, a
- * choice's and a switch's value where none is set. While its value
+ * choice's and a switch's value where none is set; a text's hint under
+ * it, serverbackup.hint.<kind>.<key> where the kind has one (WebDAV's
+ * whole URL with an example), a path's where it has none. While its value
  * matches the field's warn, the note serverbackup.warn.<kind>.<key>, or
  * a general one where a later kind brings none, stands under it, amber
  * with its mark, and describes the control: a note, which keeps nothing
@@ -237,7 +284,7 @@ function KindField({ id, kind, f, value, merge }: { id: string; kind: string; f:
     default:
       field = (
         <TextField label={label} id={fid} name={key} placeholder={f.default} required={f.required} value={value} set={set} describedBy={describedBy}
-          hint={f.type === "path" ? t("serverbackup.target.pathHint") : undefined} />
+          hint={textOr("serverbackup.hint." + kind + "." + key, "") || (f.type === "path" ? t("serverbackup.target.pathHint") : undefined)} />
       );
   }
   return <>{field}{note}</>;
@@ -278,10 +325,10 @@ function Keeps({ id, v }: { id: string; v: Val<Record<KeepKey, string>> }) {
 /**
  * Fields are a target's fields, the ids under id: its name, its kind's
  * fields and secret, what it takes, its retention, whether it is on.
- * again asks for the secret again, required and saying why in a note
- * under it, amber with its mark, that describes it: the kind's fields
- * say where the secret goes, so the server takes a change to them only
- * with the secret (400 without).
+ * again, the names of the fields whose change would send the secret
+ * elsewhere, asks for the secret again, required and saying why in a
+ * note under it, amber with its mark, that describes it: the server
+ * takes such a change only with the secret (400 without, D26-A).
  */
 function Fields({ id, kind, v, secret, setSecret, stored, again }: {
   id: string;
@@ -290,7 +337,7 @@ function Fields({ id, kind, v, secret, setSecret, stored, again }: {
   secret: string;
   setSecret: (s: string) => void;
   stored?: ServerBackupTarget;
-  again?: boolean;
+  again?: string;
 }) {
   useLook();
   const merge = useMerge(v.config);
@@ -307,11 +354,11 @@ function Fields({ id, kind, v, secret, setSecret, stored, again }: {
       )}
       {sec && (
         <TextField label={textOr("serverbackup.field." + kname + "." + sec.key, sec.key || "")} id={f("secret")} name="secret" type="password"
-          autocomplete="new-password" value={secret} set={setSecret} required={again} describedBy={again ? f("secret-again") : undefined}
+          autocomplete="new-password" value={secret} set={setSecret} required={!!again} describedBy={again ? f("secret-again") : undefined}
           hint={again ? undefined : t(stored?.secret_lost ? "serverbackup.target.secretLost" : stored?.has_secret ? "serverbackup.target.secretKept" : "serverbackup.target.secretNone")} />
       )}
       {sec && again && (
-        <p id={f("secret-again")} class="small warn-text sb-field-warn sb-secret-again" role="note"><Mark state="warn" /> {t("serverbackup.target.secretAgain")}</p>
+        <p id={f("secret-again")} class="small warn-text sb-field-warn sb-secret-again" role="note"><Mark state="warn" /> {t("serverbackup.target.secretAgain", { fields: again })}</p>
       )}
       {kname === "local" && <p class="muted small sb-local-note">{t("serverbackup.target.localNote")}</p>}
       <Select label={t("serverbackup.target.takes")} id={f("takes")} name="takes" wide options={TAKES.map((x): [string, string] => [x, t("serverbackup.takes." + x)])}
@@ -341,7 +388,7 @@ function useDrafts(tg: ServerBackupTarget, place: <T>(field: string) => Place<T>
   };
 }
 
-/** TargetForm is a target's settings in its panel: its fields, Test, Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while the kind's fields differ from those stored; the host's key its test stopped at. */
+/** TargetForm is a target's settings in its panel: its fields, Test, off with "Save first" beside it while the form holds changes, since it reaches the target as saved (D27-A), Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
 function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   useLook();
   const uuid = tg.uuid || "";
@@ -353,20 +400,29 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   const ask = useAsk<HTMLButtonElement>();
   const drafts = [v.name, v.config, v.takes, v.keep, v.enabled].map((x) => x.draft as Draft<unknown>);
   const changed = drafts.some((x) => x.changed) || secret !== "";
-  // a change to the kind's fields, which say where the secret goes, asks for the secret again, as the server does
-  const again = !!secretOf(kind) && !!v.config.draft?.changed;
+  // a change that would send a secret kept elsewhere asks for it again, naming the fields, as the server does (D26-A)
+  const cfg = v.config.draft;
+  const moved = secretOf(kind) && tg.has_secret && cfg?.changed ? movedBy(kind, cfg.stored, cfg.value) : [];
+  // where the server refused these very fields without it, though this page read their place as the same (an IDN): asked for all the same
+  const refused = targetUI.of(uuid).refused;
+  const refusedFor = !moved.length && secretOf(kind) && refused && cfg && configNorm(refused) === configNorm(cfg.value) ? fieldsOf(kind).filter((fl) => fl.where) : [];
+  const again = [...moved, ...refusedFor].map((fl) => fieldLabel(kind?.name || "", fl.key || "")).join(", ");
   form.track(changed, [...drafts, { take: () => setSecret("") }]);
   const submit = (ev: Event) => {
     ev.preventDefault();
     form.save(() => saveTarget(tg, bodyOf(v, kind, secret)));
   };
   // a host's key trusted: kept in a draft of other changes to the kind's fields, whose Save would otherwise send the host_key they hold;
-  // the focus on Test, where the host's key stood, which goes
+  // the focus on Test, where the host's key stood, which goes, or on Save where changes wait for it, which keep Test off
   const trusted = (key: string, before: Record<string, string>) => {
     const cur = form.place<Record<string, string>>("config").slot(before).value;
     if (configNorm(cur) !== configNorm(before)) v.config.set({ ...cur, host_key: key });
-    form.props.ref.current?.querySelector<HTMLElement>(".sb-target-test")?.focus();
+    const el = form.props.ref.current;
+    (el?.querySelector<HTMLElement>(".sb-target-test:not(:disabled)") || el?.querySelector<HTMLElement>("button[type=submit]"))?.focus();
   };
+  // Test reaches the target as saved: off while the form holds changes, saying so (D27-A)
+  const test = useBusy();
+  const firstId = "sb-target-" + uuid + "-save-first";
   return (
     <form {...form.props} class="sb-target-form" onSubmit={submit}>
       <Fields id={uuid} kind={kind} v={v} secret={secret} stored={tg} again={again} setSecret={(x) => {
@@ -382,7 +438,9 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}
           extra={(
             <>
-              <BusyButton cls="sb-target-test" label={t("serverbackup.target.test")} run={() => testTarget(tg)} />
+              <button type="button" {...busyProps("sb-target-test", test.busy, changed)} aria-describedby={changed ? firstId : undefined}
+                onClick={() => void test.run(() => testTarget(tg))}>{t("serverbackup.target.test")}</button>
+              {changed && <span id={firstId} class="muted small sb-target-save-first">{t("serverbackup.target.saveFirst")}</span>}
               <button ref={ask.ref} type="button" class="sb-target-remove" onClick={ask.ask}>{t("serverbackup.target.remove")}</button>
             </>
           )} />

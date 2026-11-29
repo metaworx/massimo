@@ -726,6 +726,7 @@ first why this box starts none from the API, then why not now:
 | `server_backup_failed` | 502 | `reason` | the job failed, for `reason`: a target, the store or a file |
 | `backup_target_unknown` | 404 | `target` | no target of the path's uuid |
 | `backup_target_not_found` | 404 | – | the target a job names is none, or switched off |
+| `backup_target_no_copy` | 404 | – | `POST …/server-backups/{id}/check` of the copy on a target that holds none of the backup, one deleted meanwhile |
 | `backup_target_exists` | 409 | – | a target of that name exists |
 | `backup_target_keeps_file` | 409 | – | the target keeps the file, as an S3 bucket's object lock does |
 | `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know |
@@ -739,6 +740,7 @@ first why this box starts none from the API, then why not now:
 | `server_backup_key_confirm_wrong` | 422 | – | `…/confirm` with six that are not the key's last |
 | `server_backup_key_unknown` | 404 | – | `…/confirm` of a key that is none, or whose hour is over |
 | `server_backup_key_not_found` | 404 | – | the key a route names is none, or gone meanwhile |
+| `server_backup_key_label_bad` | 400 | `max` | a key's label longer than `max` characters or with a control or an invisible formatting character, or `PUT …/server-backup-keys/{uuid}` without `label` |
 
 **A server's restore and a new box from a backup**
 (see "Server backups" and "A new box from a backup"):
@@ -6020,6 +6022,7 @@ each with its copies, and each target's state:
   "node": "SHA256:…", "this_box": true, "manifest": {"format": 1, …}, "pinned_until": null,
   "tries": 0, "next_try": null,
   "copies": [{"target": "0193…", "target_name": "local", "path": "massimo-20261127-023000-0193….zip",
+    "full_path": "/var/lib/massimo/backups/massimo-20261127-023000-0193….zip",
     "state": "there", "pulled": false, "pushed_at": "…", "checked_at": null, "tries": 0, "next_try": null}]}],
  "targets": [{"uuid": "0193…", "name": "local", "kind": "local", "takes": "every", "enabled": true,
    "last_success": "…", "behind": false}],
@@ -6033,6 +6036,12 @@ each with its copies, and each target's state:
 - A copy is `there`, `failed` (a copy that did not go through, or that a check
   found changed) or `missing` (gone from the target at its scan).
   `pulled` is a copy put on the local target by hand, kept until it is deleted.
+  `path` is the file's name on the target; a copy on a local target has its
+  `full_path` on this box too, for a holder of `backup.server`,
+  who sees the targets' fields, here and in a job's answer.
+  To any other reader the `error` of the backup, of a local copy and of a
+  job's step names no directory of the box: each absolute path in it is cut
+  to its last element, `…/massimo-….zip`.
 - A target is `behind` where its newest copy, or without one its creation,
   is older than two of its periods:
   a day where it takes `every` or `daily` backup, a week for `weekly`,
@@ -6085,7 +6094,9 @@ The other routes of a backup, `backup.server`'s:
 - `POST …/server-backups/{id}/check` reads each copy back whole,
   without the key: its size,
   the file's hash and the payload's against the signed manifest;
-  `{"target": "…"}` checks one.
+  `{"target": "…"}` checks one, `404` `backup_target_no_copy` where that
+  target holds none.
+  A copy not there is `missing`, its `error` "not on the target at its check".
 - `GET …/server-backups/{id}/file` downloads it from a target that holds it,
   the local ones first, a `Range` answered.
 - `POST /api/v1/server-backups/upload`, the file as the body (at most 8 GiB),
@@ -6118,9 +6129,24 @@ A field's `warn`, where it has one,
 is a pattern in the syntax RE2 and JavaScript share,
 of the values the card warns of beside the field,
 with the text `serverbackup.warn.<kind>.<key>`; it refuses nothing.
+A field's `where`, where it has one,
+says how it tells where the kind's secret goes:
+`url`, a URL by its scheme, host and port
+(`https` and its port where it names none);
+`value`, the value itself;
+`domain`, the `DOMAIN\` part of a user given as `DOMAIN\user`,
+else the part after its last `@`, in lower case (`user@domain`).
+WebDAV's `url` and Nextcloud's `server` have `url`,
+SMB's `host`, `port` and `domain` have `value` and its `user` has `domain`.
 The kind `webdav` takes `url`, `user` and the secret `password`,
 its `url` warned of where it is plain `http:` (`^[Hh][Tt][Tt][Pp]:`),
 since the password then travels in clear (docs/store.md, "WebDAV").
+The kind `nextcloud` takes `server` (`https://cloud.example.com`), `user`,
+`folder` (`Massimo` where left out) and the secret `password`, an app password,
+its URL `<server>/remote.php/dav/files/<user>/<folder>/`,
+its `server` warned of as WebDAV's `url` is (docs/store.md, "Nextcloud").
+A WebDAV `url` or a Nextcloud `server` that makes no URL is refused as the target
+is added or changed (`backup_target_settings_bad`, its reason with an example).
 `POST /api/v1/server-backup-targets` adds one,
 `{"name": "NAS", "kind": "local", "config": {"path": "/mnt/nas/massimo"},
 "secret": "…", "takes": "daily", "retention": {"daily": 7, "weekly": 4},
@@ -6130,9 +6156,13 @@ a name unique without regard to case (`409`), and scans it at once:
 added to the catalogue by their manifests, read without the key.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,
 `secret` replaced, `""` removing it, left out kept;
-of a kind with a secret field, a change to `config` keeps no secret:
-the config says where the secret goes, so the secret comes again with it,
-or the change is refused with `400`;
+a change to `config` that gives a field of a `where` another place
+would send the secret elsewhere, so the secret comes again with it,
+or the change is refused with `400`
+(`backup_target_secret_again`, naming the fields);
+another change keeps the secret where it goes,
+and so does any change of an S3 target, whose secret key signs and is never sent
+(docs/store.md, "The catalogue");
 `DELETE` removes the target and its copies from the catalogue,
 the files staying; `POST …/{uuid}/test` reaches and writes to it,
 `{"ok": false, "error": "…"}` where not.
@@ -6165,6 +6195,14 @@ a classic `age1…` or an `ssh-ed25519` line,
 or `{"label": "safe", "make": "pq"}` (or `"classic"`), which makes a key and
 answers it once, `{"key": {…, "pending": true, "expires_at": "…"},
 "identity": "AGE-SECRET-KEY-…", "key_file": "# created: …"}`.
+A label has at most 100 characters and no control character,
+nor an invisible formatting one but the zero-width joiner of emoji (`400`,
+`"code": "server_backup_key_label_bad"`).
+An `ssh-ed25519` line pasted without a label is named by its comment,
+a fingerprint among its words and the characters a label may not hold left out
+(`SHA256:…`, `MD5:…`, or hex pairs such as `d6:e5:…:2f`),
+which then stands in plain in every backup's manifest;
+a comment of nothing else names nothing.
 A key made encrypts nothing until `POST …/server-backup-keys/{uuid}/confirm`,
 `{"last_six": "…"}`, gets the identity's last six characters,
 without regard to case (`422` for others), within an hour, after which it goes.
@@ -6172,6 +6210,11 @@ The server keeps the public part and a hash of those six, never the identity,
 and no audit row or command keeps either.
 A box's keys are all post-quantum or all classic, as age requires:
 another kind is `409` with `"code": "server_backup_key_mixed_kinds"`.
+`PUT …/server-backup-keys/{uuid}` (the owner's alone), `{"label": "desk"}`,
+names a key anew, pending or not, `""` for no label, and answers `{"key": {…}}`;
+the backups made later carry the label in their manifests,
+those made before the one they were made with,
+and its change line says the label from and to.
 `DELETE …/server-backup-keys/{uuid}` removes one;
 backups made before stay encrypted for it.
 

@@ -91,6 +91,12 @@
 # port (-discover-listen 127.0.0.1:0), so that no set needs UDP 23272,
 # which another program may hold.
 #
+# The servers make no server backup for the night's run they missed
+# (-backup-catch-up=false): a fresh store has missed every one, and the
+# backup made five minutes after the start would come into the server
+# backups' list in the middle of a test, moving what its clicks aim at
+# (AP ServerBackup, Block 13).
+#
 # The second server, for the page of a Cube that is not connected, serves
 # a Cube at a closed loopback port (127.0.0.1:9), Cellar Cube
 # (KEQ0000200), from a directory of its own, with the same token; the
@@ -210,14 +216,14 @@ start_set() {
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" serve -proxy off -poll 0 \
 		-listen "127.0.0.1:$((api_port + 2 * $1))" -update-status "$d/no-update-status.json" \
-		-discover-target "$disc" -discover-listen 127.0.0.1:0 -discover-interval 0 > serve.log 2>&1 &
+		-discover-target "$disc" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > serve.log 2>&1 &
 	pids="$pids $!"
 	cd "$d/down"
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000200_ADDRESS="127.0.0.1:9" MASSIMO_CUBE_KEQ0000200_NAME="Cellar Cube" \
 		"$work/massimo" serve -proxy off -poll 0 \
 		-listen "127.0.0.1:$((down_port + 2 * $1))" -update-status "$d/no-update-status.json" \
-		-discover-target "127.0.0.1:9" -discover-listen 127.0.0.1:0 -discover-interval 0 > ../serve-down.log 2>&1 &
+		-discover-target "127.0.0.1:9" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > ../serve-down.log 2>&1 &
 	pids="$pids $!"
 }
 

@@ -21,13 +21,14 @@ import (
 )
 
 // The catalogue's and the store's errors of the server's backups, as
-// sbCodes maps them: a backup, a target or a key that is none; what a
-// job cannot do now; a file that is no backup, or one of a newer format
+// sbCodes maps them: a backup, a target or a key that is none, and a
+// target without the copy a check names; what a job cannot do now; a file that is no backup, or one of a newer format
 // or changed; a key's last six characters that are not its; a job
 // whose time ran out; and any other error of a job, its reason.
 var (
 	codeServerBackupNotFound        = errorCode("server_backup_not_found", "no such server backup")
 	codeBackupTargetNotFound        = errorCode("backup_target_not_found", "no such target, or it is switched off")
+	codeBackupTargetNoCopy          = errorCode("backup_target_no_copy", "the target holds no copy of this backup")
 	codeServerBackupKeyNotFound     = errorCode("server_backup_key_not_found", "no such server backup key")
 	codeServerBackupNoKey           = errorCode("server_backup_no_key", "no key is set; backups are made once the owner has given one")
 	codeServerBackupNoCopy          = errorCode("server_backup_no_copy", "no target holds a copy of this backup")
@@ -60,6 +61,7 @@ var sbCodes = []struct {
 	{store.ErrNoServerBackup, http.StatusNotFound, codeServerBackupNotFound},
 	{serverbackup.ErrNoTarget, http.StatusNotFound, codeBackupTargetNotFound},
 	{store.ErrNoServerBackupTarget, http.StatusNotFound, codeBackupTargetNotFound},
+	{serverbackup.ErrNoCopyThere, http.StatusNotFound, codeBackupTargetNoCopy},
 	{store.ErrNoServerBackupKey, http.StatusNotFound, codeServerBackupKeyNotFound},
 	{serverbackup.ErrNoKey, http.StatusConflict, codeServerBackupNoKey},
 	{serverbackup.ErrNoCopy, http.StatusConflict, codeServerBackupNoCopy},
@@ -100,6 +102,13 @@ var (
 	codeServerBackupKeyLastSix      = errorCode("server_backup_key_last_six", "give the key's last six characters as last_six")
 	codeServerBackupKeyUnknown      = errorCode("server_backup_key_unknown", "no server backup key of that uuid, or its hour is over")
 )
+
+// A key's label (serverbackups.go, AP ServerBackup, Block 14): a key
+// added, or named anew, with a label too long or holding a control or an
+// invisible formatting character (serverbackup.CheckLabel), and a change
+// of it without one.
+var codeServerBackupKeyLabelBad = errorCode("server_backup_key_label_bad",
+	"give a key's label as label, of at most %d characters and without control or invisible formatting characters", "max")
 
 // A server's restore and a new box's (serverrestore.go, newbox.go): a
 // key file that does not read, or opens no key of the backup; a backup's

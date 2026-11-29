@@ -8,16 +8,18 @@
  * "Server backups"): the list, for a holder of backup.retry; the
  * targets, the keys and the kinds, for a holder of backup.server, the
  * kinds once; a backup now, a file uploaded, a backup downloaded,
- * checked, pinned or unpinned, its copy pushed, pulled or deleted, one
+ * checked, pinned or unpinned, its copy pushed, pulled, verified or deleted, one
  * that no target holds deleted (backup.server); a failed backup or copy
  * retried (backup.retry); a
  * target added, changed, tested or removed, or the host's key its test
  * stopped at trusted (backup.server); a key
- * pasted or made, confirmed by its last six characters, or removed (the
- * owner's). Each action is this page's own request: it reads again what
- * it changed, and says how it went in the line of its place, a job's
- * steps that failed among it; an event of the stream that a job of the
- * server sent reads the list again while Maintenance is shown, but not
+ * pasted or made, confirmed by its last six characters, named anew, or
+ * removed (the owner's). Each action is this page's own request: it
+ * reads again what it changed, and says how it went in the line of its
+ * place, a job's steps that failed among it, a target saved, tested or
+ * trusted well clearing the line under the targets; an event of the
+ * stream that a job of the server sent reads the list again while
+ * Maintenance is shown, but not
  * while one of this page's own runs, whose reading follows anyway. An
  * answer after a sign-out is dropped (shared/session.ts).
  */
@@ -32,7 +34,7 @@ import { isShown } from "../shared/pages";
 import { saveResponse } from "../shared/save";
 import { session, stillSession } from "../shared/session";
 import { fmtWhen } from "../shared/time";
-import { backupUI, card, dropMade, holdMade, type HostKey, hostAt, sb, targetFormKey, targetUI } from "./store";
+import { backupUI, card, dropMade, holdMade, type HostKey, hostAt, keyFormKey, sb, targetFormKey, targetUI } from "./store";
 
 /** The answer of a key added: the key, and for one made its secret part and the key file, once. */
 interface KeyAdded {
@@ -118,7 +120,7 @@ export async function loadTargets(): Promise<void> {
   }
 }
 
-/** loadKeys reads the keys, for a holder of backup.server; the key made is forgotten once it is no longer pending. */
+/** loadKeys reads the keys, for a holder of backup.server; the key made is forgotten once it is no longer pending, and a key gone forgets its label's form. */
 export async function loadKeys(): Promise<void> {
   if (!can("backup.server")) return;
   const n = session();
@@ -127,6 +129,8 @@ export async function loadKeys(): Promise<void> {
     if (!stillSession(n)) return;
     const made = card.made;
     if (made && !list.some((k) => k.uuid === made.uuid && k.pending)) dropMade(); // confirmed, removed or its hour over: its secret part goes
+    const now = new Set(list.map((k) => k.uuid));
+    for (const k of sb.keys) if (!now.has(k.uuid)) forgetForms(keyFormKey(k.uuid || ""));
     sb.keys = list;
     sb.keysLoaded = true;
   } catch (e) {
@@ -225,14 +229,16 @@ export async function upload(file: File): Promise<boolean> {
   }
 }
 
-/** download saves a backup's file, from a target that holds it (GET …/{id}/file). */
-export async function download(b: ServerBackup): Promise<void> {
+/** download saves a backup's file, from a target that holds it (GET …/{id}/file); it resolves to false where it failed, said in the backup's line. */
+export async function download(b: ServerBackup): Promise<boolean> {
   const n = session();
   try {
     // a file whose answer comes after a sign-out is not saved
     await saveResponse(await apiRaw("GET", backupPath(b) + "/file"), "massimo-server-backup-" + (b.uuid || "") + ".zip", () => stillSession(n));
+    return true;
   } catch (e) {
     if (stillSession(n)) sayBackup(b)({ text: t("serverbackup.failedAction", { error: (e as Error).message }), ok: false });
+    return false;
   }
 }
 
@@ -240,6 +246,24 @@ export async function download(b: ServerBackup): Promise<void> {
 export function check(b: ServerBackup): Promise<boolean> {
   return act(sayBackup(b), reloadJob, () => api<ServerBackupResult>("POST", backupPath(b) + "/check", {}),
     (r) => stepsSaid(r.steps, t("serverbackup.checked")), "serverbackup.failedAction");
+}
+
+/**
+ * verify reads one copy of a backup back, the one on c's target, for its
+ * size and its hash, without the key (POST …/{id}/check with its target,
+ * AP ServerBackup, D28-A); name is the target's, as its button shows it.
+ * It says whether the copy is whole, or why not: a copy that differs is
+ * failed, one gone missing. Whole only where the answer has the copy's
+ * step: a target that holds no copy any more is refused
+ * (backup_target_no_copy), and an answer without its step is no check.
+ */
+export function verify(b: ServerBackup, c: ServerBackupCopy, name: string): Promise<boolean> {
+  return act(sayBackup(b), reloadJob, () => api<ServerBackupResult>("POST", backupPath(b) + "/check", { target: c.target || "" }), (r) => {
+    const step = (r.steps || []).find((s) => s.step === "check" && s.target === name);
+    if (!step) return { text: t("serverbackup.verifyNone", { target: name }), ok: false };
+    if (!step.ok) return { text: t("serverbackup.verifyFailed", { target: name, error: step.error || "" }), ok: false };
+    return { text: t("serverbackup.verified", { target: name }), ok: true };
+  }, "serverbackup.failedAction");
 }
 
 /** pin keeps a backup from every retention until it is unpinned, or unpins it (PUT …/{id}/pin). */
@@ -310,13 +334,35 @@ export function addTarget(body: Record<string, unknown>): Promise<boolean> {
   }, "serverbackup.target.failed");
 }
 
-/** saveTarget sends a target's fields (PUT …/{uuid}), the secret only where one is typed; saved, the host's key a test met goes, to be met again by the next test. */
+/**
+ * sayTarget says an outcome in the line of a target's form; one that
+ * went well also clears the line under the targets, which says how an
+ * earlier action went, so that an add whose read failed is not still
+ * said once the target is saved or tested well.
+ */
+function sayTarget(uuid: string): (res: Outcome | null) => void {
+  return (res) => {
+    targetUI.of(uuid).said = res;
+    if (res?.ok) card.targets = null;
+  };
+}
+
+/**
+ * saveTarget sends a target's fields (PUT …/{uuid}), the secret only
+ * where one is typed; saved, the host's key a test met goes, to be met
+ * again by the next test. Refused for want of the secret
+ * (backup_target_secret_again), the fields sent are kept, so that the
+ * form asks for it while it holds them (targetUI's refused).
+ */
 export function saveTarget(tg: ServerBackupTarget, body: Record<string, unknown>): Promise<boolean> {
   const name = String(body.name || tg.name || "");
-  return act((res) => {
-    targetUI.of(tg.uuid || "").said = res;
-  }, reloadJob, () => api("PUT", targetPath(tg), body), () => {
-    targetUI.of(tg.uuid || "").host = null;
+  const ui = targetUI.of(tg.uuid || "");
+  return act(sayTarget(tg.uuid || ""), reloadJob, () => api("PUT", targetPath(tg), body).catch((e: Error & { code?: string }) => {
+    if (e.code === "backup_target_secret_again") ui.refused = (body.config as Record<string, string> | undefined) || null;
+    throw e;
+  }), () => {
+    ui.refused = null;
+    ui.host = null;
     return { text: t("serverbackup.target.saved", { name }), ok: true };
   }, "serverbackup.target.failed");
 }
@@ -326,9 +372,7 @@ export function testTarget(tg: ServerBackupTarget): Promise<boolean> {
   const name = tg.name || "";
   const uuid = tg.uuid || "";
   targetUI.of(uuid).host = null;
-  return act((res) => {
-    targetUI.of(uuid).said = res;
-  }, async () => undefined, () => api<TargetTested>("POST", targetPath(tg) + "/test"), (r) => {
+  return act(sayTarget(uuid), async () => undefined, () => api<TargetTested>("POST", targetPath(tg) + "/test"), (r) => {
     targetUI.of(uuid).host = hostOf(r, tg.config);
     return r.ok ? { text: t("serverbackup.target.works", { name }), ok: true } : { text: t("serverbackup.target.fails", { name, error: r.error || "" }), ok: false };
   }, "serverbackup.target.failed");
@@ -343,9 +387,7 @@ export function testTarget(tg: ServerBackupTarget): Promise<boolean> {
 export function trustHostKey(tg: ServerBackupTarget, key: string): Promise<boolean> {
   const name = tg.name || "";
   const uuid = tg.uuid || "";
-  return act((res) => {
-    targetUI.of(uuid).said = res;
-  }, reloadJob, () => api("PUT", targetPath(tg), { config: { ...(tg.config || {}), host_key: key } }), () => {
+  return act(sayTarget(uuid), reloadJob, () => api("PUT", targetPath(tg), { config: { ...(tg.config || {}), host_key: key } }), () => {
     targetUI.of(uuid).host = null;
     return { text: t("serverbackup.target.hostKeyTrusted", { name }), ok: true };
   }, "serverbackup.target.failed");
@@ -374,7 +416,9 @@ function keyKinds(): string {
  * ("pq" or "classic", D17-C), whose secret part the answer gives once
  * and the card shows until it is confirmed. A key of another kind than
  * the keys set is refused, and the card says why, naming the kind of
- * the keys set (server_backup_key_mixed_kinds).
+ * the keys set (server_backup_key_mixed_kinds). The line names the key
+ * by the label the server gave it: an ssh-ed25519 line's comment where
+ * none was typed (Block 14).
  */
 export function addKey(label: string, way: string, recipient: string): Promise<boolean> {
   const body = way === "paste" ? { label, recipient } : { label, make: way };
@@ -382,13 +426,20 @@ export function addKey(label: string, way: string, recipient: string): Promise<b
     if (e.data?.code === "server_backup_key_mixed_kinds") throw new Error(t("serverbackup.key.mixed", { kinds: keyKinds() }));
     throw e;
   }), (r) => {
+    const named = r.key?.label || label || r.key?.fingerprint || "";
     if (r.identity && r.key?.uuid) {
       // shown until its end, when the keys are read again and the server has let it go
       holdMade({ uuid: r.key.uuid, identity: r.identity, file: r.key_file || r.identity + "\n" }, r.key.expires_at, () => void loadKeys());
-      return { text: t("serverbackup.key.madeSaid", { label: label || r.key.fingerprint || "" }), ok: true };
+      return { text: t("serverbackup.key.madeSaid", { label: named }), ok: true };
     }
-    return { text: t("serverbackup.key.added", { label: label || r.key?.fingerprint || "" }), ok: true };
+    return { text: t("serverbackup.key.added", { label: named }), ok: true };
   }, "serverbackup.key.refused");
+}
+
+/** saveKeyLabel names a key anew (PUT …/{uuid}, the owner's, Block 14), "" for no label, and says it by the label saved, else its fingerprint; the backups made later carry it. */
+export function saveKeyLabel(k: ServerBackupKey, label: string): Promise<boolean> {
+  return act(sayKeys, reloadKeys, () => api<{ key?: ServerBackupKey }>("PUT", KEYS + "/" + encodeURIComponent(k.uuid || ""), { label }),
+    (r) => ({ text: t("serverbackup.key.labelSaved", { name: r?.key?.label || r?.key?.fingerprint || k.fingerprint || "" }), ok: true }), "serverbackup.key.refused");
 }
 
 /**

@@ -190,6 +190,35 @@ func (s *Store) ConfirmServerBackupKey(ctx context.Context, uuid, hash string) (
 	return k, nil
 }
 
+// SetServerBackupKeyLabel names a key, pending or not, anew, "" for no
+// label, and returns it with the label it had: the backups made later
+// carry the label in their manifests, those made before the one they
+// were made with. A key that is not there, or whose hour is over, is
+// ErrNoServerBackupKey. The caller checks the label
+// (serverbackup.CheckLabel).
+func (s *Store) SetServerBackupKeyLabel(ctx context.Context, uuid, label string) (ServerBackupKey, string, error) {
+	if err := s.writable(); err != nil {
+		return ServerBackupKey{}, "", err
+	}
+	if err := s.dropPendingKeys(ctx); err != nil {
+		return ServerBackupKey{}, "", err
+	}
+	k, _, err := s.serverBackupKey(ctx, uuid)
+	if err != nil {
+		return ServerBackupKey{}, "", err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE server_backup_keys SET label = ? WHERE id = ?`, label, k.ID)
+	if err != nil {
+		return ServerBackupKey{}, "", fmt.Errorf("store: server backup key %s: %w", uuid, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ServerBackupKey{}, "", fmt.Errorf("%w: %s", ErrNoServerBackupKey, uuid)
+	}
+	was := k.Label
+	k.Label = label
+	return k, was, nil
+}
+
 // DeleteServerBackupKey removes a key, pending or not: the backups made
 // later are not encrypted for it, those made before still are.
 func (s *Store) DeleteServerBackupKey(ctx context.Context, uuid string) error {

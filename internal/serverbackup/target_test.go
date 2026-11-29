@@ -31,14 +31,21 @@ func TestKinds(t *testing.T) {
 	}
 	newT := func(map[string]string, []byte) (Target, error) { return nil, nil }
 	for name, bad := range map[string]Kind{
-		"a name taken":    {Name: KindLocal, New: newT},
-		"no New":          {Name: "nonew"},
-		"a bad name":      {Name: "Bad-Name", New: newT},
-		"two secrets":     {Name: "twosecrets", New: newT, Fields: []Field{{Key: "a", Type: FieldSecret}, {Key: "b", Type: FieldSecret}}},
-		"a key twice":     {Name: "twice", New: newT, Fields: []Field{{Key: "a", Type: FieldText}, {Key: "a", Type: FieldText}}},
-		"an unknown type": {Name: "untyped", New: newT, Fields: []Field{{Key: "a", Type: "date"}}},
-		"a bare choice":   {Name: "bare", New: newT, Fields: []Field{{Key: "a", Type: FieldChoice}}},
-		"a bad default":   {Name: "baddefault", New: newT, Fields: []Field{{Key: "a", Type: FieldNumber, Default: "x"}}},
+		"a name taken":                {Name: KindLocal, New: newT},
+		"no New":                      {Name: "nonew"},
+		"a bad name":                  {Name: "Bad-Name", New: newT},
+		"two secrets":                 {Name: "twosecrets", New: newT, Fields: []Field{{Key: "a", Type: FieldSecret}, {Key: "b", Type: FieldSecret}}},
+		"a key twice":                 {Name: "twice", New: newT, Fields: []Field{{Key: "a", Type: FieldText}, {Key: "a", Type: FieldText}}},
+		"an unknown type":             {Name: "untyped", New: newT, Fields: []Field{{Key: "a", Type: "date"}}},
+		"a bare choice":               {Name: "bare", New: newT, Fields: []Field{{Key: "a", Type: FieldChoice}}},
+		"a bad default":               {Name: "baddefault", New: newT, Fields: []Field{{Key: "a", Type: FieldNumber, Default: "x"}}},
+		"a secret going nowhere said": {Name: "nowhere", New: newT, Fields: []Field{{Key: "a", Type: FieldText}, {Key: "b", Type: FieldSecret}}},
+		"a secret said twice": {Name: "saidtwice", New: newT, SecretStays: true,
+			Fields: []Field{{Key: "a", Type: FieldText, Where: WhereURL}, {Key: "b", Type: FieldSecret}}},
+		"a secret's own where":     {Name: "ownwhere", New: newT, Fields: []Field{{Key: "a", Type: FieldText, Where: WhereURL}, {Key: "b", Type: FieldSecret, Where: WhereValue}}},
+		"an unknown where":         {Name: "unknownwhere", New: newT, Fields: []Field{{Key: "a", Type: FieldText, Where: "host"}, {Key: "b", Type: FieldSecret}}},
+		"a where without a secret": {Name: "nosecret", New: newT, Fields: []Field{{Key: "a", Type: FieldText, Where: WhereValue}}},
+		"staying without a secret": {Name: "stayswithout", New: newT, SecretStays: true, Fields: []Field{{Key: "a", Type: FieldText}}},
 	} {
 		func() {
 			defer func() {
@@ -81,6 +88,51 @@ func TestKindCheck(t *testing.T) {
 	} {
 		if _, err := k.Check(c.cfg, c.secret); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
+		}
+	}
+}
+
+// A target's secret is asked for again only where a change sends it
+// elsewhere (D26-A): of WebDAV and Nextcloud another scheme, host or
+// port of the URL or the server, its folder, its user or its case aside;
+// of SMB another host, port or domain, given as domain, as DOMAIN\user
+// or as user@domain (its case aside), a share, a folder or a user aside;
+// of S3, whose secret
+// signs and is never sent, and of SFTP, which has none, nothing. The
+// stored fields are read with their defaults.
+func TestSecretMovedBy(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		kind        string
+		before, cfg map[string]string
+		want        string
+	}{
+		{KindWebDAV, map[string]string{"url": "https://nas.example/dav/", "user": "massimo"}, map[string]string{"url": "nas.example:443/other/", "user": "anna"}, ""},
+		{KindWebDAV, map[string]string{"url": "https://nas.example/dav/", "user": "massimo"}, map[string]string{"url": "https://NAS.Example/dav/", "user": "massimo"}, ""},
+		{KindWebDAV, map[string]string{"url": "https://nas.example/dav/", "user": "massimo"}, map[string]string{"url": "http://nas.example/dav/", "user": "massimo"}, "url"},
+		{KindWebDAV, map[string]string{"url": "https://nas.example/dav/", "user": "massimo"}, map[string]string{"url": "https://nas.example:8443/dav/", "user": "massimo"}, "url"},
+		{KindWebDAV, map[string]string{"url": "https://nas.example/dav/", "user": "massimo"}, map[string]string{"url": "https://attacker.example/dav/", "user": "massimo"}, "url"},
+		{KindNextcloud, map[string]string{"server": "cloud.example.com", "user": "anna"}, map[string]string{"server": "https://cloud.example.com/", "user": "bert", "folder": "Other"}, ""},
+		{KindNextcloud, map[string]string{"server": "cloud.example.com", "user": "anna"}, map[string]string{"server": "cloud.example.org", "user": "anna"}, "server"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"},
+			map[string]string{"host": "nas.example", "port": "445", "share": "other", "path": "a/b", "user": "anna"}, ""},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas2.example", "share": "backups", "user": "massimo"}, "host"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "port": "4450", "share": "backups", "user": "massimo"}, "port"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "share": "backups", "user": `OTHER\massimo`}, "user"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo", "domain": "OTHER"}, "domain"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo"}, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@other.example"}, "user"},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@corp.example"}, map[string]string{"host": "nas.example", "share": "backups", "user": "anna@CORP.example"}, ""},
+		{KindSMB, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@corp.example"}, map[string]string{"host": "nas.example", "share": "backups", "user": "massimo@a@other.example"}, "user"},
+		{KindS3, map[string]string{"endpoint": "https://s3.example", "bucket": "b", "access_key": "AKIA"}, map[string]string{"endpoint": "https://attacker.example", "bucket": "c", "access_key": "AKIB"}, ""},
+		{KindSFTP, map[string]string{"host": "nas.example", "user": "massimo"}, map[string]string{"host": "attacker.example", "user": "massimo"}, ""},
+	} {
+		k, _ := KindOf(c.kind)
+		cfg, err := k.Check(c.cfg, true)
+		if err != nil {
+			t.Fatalf("%s %v: %v", c.kind, c.cfg, err)
+		}
+		if got := strings.Join(k.SecretMovedBy(c.before, cfg), ","); got != c.want {
+			t.Errorf("%s %v → %v: moved by %q, want %q", c.kind, c.before, c.cfg, got, c.want)
 		}
 	}
 }

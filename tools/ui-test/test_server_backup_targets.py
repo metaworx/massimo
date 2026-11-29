@@ -8,7 +8,7 @@ test stops at, trusted with a button where none is and shown beside the
 one trusted, with no button, where it changed (the test's answer
 stubbed: no SSH server runs here), and gone once the target names
 another host, kept in the form after Trust; a WebDAV target's password asked for
-again when its URL changes, and plain http warned of; a backup whose
+again when its URL names another server, and plain http warned of; a backup whose
 copy is missing deleted, after a question, and a failed one's Delete
 refused with the question kept. As test_server_backups.py,
 each test starts from nothing and takes away what it made (clean)."""
@@ -122,7 +122,8 @@ def test_sftp_key_and_host_key(page, case):
 def test_host_key_follows_its_host(page, case):
     """The host's key a test met belongs to the host and port tested: a
     change to another field, not saved, keeps the key trusted in the form,
-    so that its Save keeps the pin; a save of another host takes the key
+    so that its Save keeps the pin, and keeps Test off, the focus going to
+    Save (v1.1, D27-A); a save of another host takes the key
     away, as does a target read again that names another host (changed
     through the API, read at the stream's resync), so that no Trust pins
     one host's key to another."""
@@ -153,7 +154,8 @@ def test_host_key_follows_its_host(page, case):
         assert msg_is(page, uuid, text(page, "serverbackup.target.hostKeyTrusted", name=name)), "trusted"
         assert target_now(uuid)["config"]["host_key"] == HOST_KEY, "pinned"
         assert field("host_key").input_value() == HOST_KEY and field("path").input_value() == "elsewhere", "the form keeps the pin beside its change"
-        assert page.evaluate("document.activeElement.classList.contains('sb-target-test')"), "the focus on Test"
+        assert panel.locator(".sb-target-test").is_disabled(), "Test off: it reaches the target as saved"
+        assert page.evaluate("document.activeElement.type === 'submit'"), "the focus on Save, which the change waits for"
         panel.locator("button[type=submit]").click()
         assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved"
         assert puts[-1]["config"]["host_key"] == HOST_KEY and puts[-1]["config"]["path"] == "elsewhere", f"the pin sent with the change: {puts[-1]}"
@@ -180,13 +182,15 @@ def test_host_key_follows_its_host(page, case):
 
 
 def test_secret_asked_again_and_http_warned(page, case):
-    """A WebDAV target's password (Block 6): kept while only the target's
-    name changes; asked for again as soon as its URL changes, the field
-    required and a note under it saying why, since the server takes a
-    change to where the password goes only with it, so that Save sends
-    nothing without it; with it, both are saved, and the URL back as it
-    was asks no more. Plain http in the URL is warned of (Block 4's warn),
-    in the new target's form as under the target's own field."""
+    """A WebDAV target's password (Block 6, v1.1 D26-A): kept while only
+    the target's name changes; asked for again as soon as its URL names
+    another scheme, host or port, the field required and a note under it
+    naming the URL and saying why, since the server takes a change to
+    where the password goes only with it, so that Save sends nothing
+    without it; with it, both are saved, and the URL back as it was asks
+    no more, nor does another folder on the same server or another user.
+    Plain http in the URL is warned of (Block 4's warn), in the new
+    target's form as under the target's own field."""
     clean()
     name = f"Dav {case.width} {case.lang}"
     target = api_call("POST", TARGETS, {"name": name, "kind": "webdav", "config": {"url": "http://127.0.0.1:1/dav", "user": "backup"},
@@ -225,7 +229,8 @@ def test_secret_asked_again_and_http_warned(page, case):
 
         own.fill("https://127.0.0.1:1/dav")
         again.wait_for(timeout=5000)
-        assert again.inner_text().strip() == text(page, "serverbackup.target.secretAgain"), "asked for again, saying why"
+        assert again.inner_text().strip() == text(page, "serverbackup.target.secretAgain", fields=text(page, "serverbackup.field.webdav.url")), \
+            "asked for again, naming the URL and saying why"
         assert secret.evaluate("(i) => i.required") and secret.input_value() == "", "required, and empty"
         assert f"sb-target-{uuid}-secret-again" in (secret.get_attribute("aria-describedby") or "").split(), "the note describes it"
         named_buttons(page, "a target's form asking for its secret again")
@@ -247,7 +252,156 @@ def test_secret_asked_again_and_http_warned(page, case):
         own.fill("https://127.0.0.1:1/dav")
         assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-secret-again')", 5), "the URL back as stored: not asked for"
         assert not secret.evaluate("(i) => i.required")
+        own.fill("127.0.0.1:1/other/folder")
+        panel.locator(f"#sb-target-{uuid}-field-user").fill("someone")
+        answered(page)
+        assert again.count() == 0 and not secret.evaluate("(i) => i.required"), "another folder on the same server, another user: kept"
+        save.click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved without it"
+        assert "secret" not in puts[-1] and puts[-1]["config"]["url"] == "127.0.0.1:1/other/folder", f"the change alone: {puts[-1]}"
+        now = target_now(uuid)
+        assert now["config"]["user"] == "someone" and now["has_secret"], f"the password kept: {now}"
     finally:
+        clean()
+    show_view(page, "tiles")
+
+
+def test_secret_asked_where_the_server_reads_another_place(page, case, watch):
+    """Where this browser reads a host as the stored one but the server
+    does not (127.1 is 127.0.0.1 to the browser, another host to the
+    server, as an IDN and its punycode are), Save is refused for want of
+    the password (backup_target_secret_again) and the form asks for it
+    all the same, naming the URL, until a save with it goes through. An
+    SMB user given as user@domain names another domain: the password is
+    asked for, naming the user."""
+    clean()
+    name = f"Odd {case.width} {case.lang}"
+    target = api_call("POST", TARGETS, {"name": name, "kind": "webdav", "config": {"url": "https://127.0.0.1:1/dav", "user": "backup"},
+                                        "secret": "first", "retention": KEEP})["target"]
+    share = api_call("POST", TARGETS, {"name": "Share " + name, "kind": "smb", "config": {"host": "127.0.0.1", "port": "1", "share": "backups",
+                                       "user": "massimo"}, "secret": "first", "retention": KEEP})["target"]
+    uuid = target["uuid"]
+    watch.expected.append(("/api/v1/server-backup-targets/" + uuid, 400))
+    try:
+        show_view(page, "maint")
+        panel = page.locator(f".sb-target[data-uuid='{uuid}']")
+        panel.wait_for(timeout=10000)
+        panel.locator(":scope > summary").click()
+        secret = panel.locator(f"#sb-target-{uuid}-secret")
+        again = panel.locator(f"#sb-target-{uuid}-secret-again")
+        panel.locator(f"#sb-target-{uuid}-field-url").fill("https://127.1:1/dav")
+        answered(page)
+        assert again.count() == 0, "the same host to this browser: not asked for"
+        panel.locator("button[type=submit]").click()
+        again.wait_for(timeout=10000)
+        assert again.inner_text().strip() == text(page, "serverbackup.target.secretAgain", fields=text(page, "serverbackup.field.webdav.url")), \
+            "refused by the server: asked for, naming the URL"
+        assert secret.evaluate("(i) => i.required"), "required"
+        assert target_now(uuid)["config"]["url"] == "https://127.0.0.1:1/dav", "nothing saved"
+        secret.fill("second")
+        panel.locator("button[type=submit]").click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved with it"
+        assert target_now(uuid)["config"]["url"] == "https://127.1:1/dav"
+        assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-secret-again')", 5), "asked for no more"
+
+        smb = page.locator(f".sb-target[data-uuid='{share['uuid']}']")
+        smb.locator(":scope > summary").click()
+        smb.locator(f"#sb-target-{share['uuid']}-field-user").fill("massimo@other.example")
+        note = smb.locator(f"#sb-target-{share['uuid']}-secret-again")
+        note.wait_for(timeout=5000)
+        assert note.inner_text().strip() == text(page, "serverbackup.target.secretAgain", fields=text(page, "serverbackup.field.smb.user")), \
+            "user@domain names another domain"
+    finally:
+        clean()
+    show_view(page, "tiles")
+
+
+def test_nextcloud_form_tests_what_is_saved(page, case, watch):
+    """A Nextcloud target added through the form (v1.1, Block 12): the
+    kind's note, its fields with their hints, the folder's default; a
+    server's address that is a folder's path alone refused with an
+    example, as the owner met it; one where nothing answers added, its
+    read failing, which the line under the targets says until a test of
+    it goes well (stubbed: no Nextcloud runs here). Its head shows active,
+    named by the switch's new words. A change keeps Test off, Save first
+    beside it and describing it, another folder asking for no password;
+    saved, Test is on again. The switch off and saved shows off in place
+    of active."""
+    watch.expected.append(("/api/v1/server-backup-targets", 400))
+    clean()
+    name = f"Cloud {case.width} {case.lang}"
+    route = safe_route(page, "**/api/v1/server-backup-targets/*/test",
+                       lambda r: r.fulfill(status=200, content_type="application/json", body=json.dumps({"ok": True})))
+    try:
+        show_view(page, "maint")
+        page.locator(CARD).scroll_into_view_if_needed()
+        page.locator("#sb-target-add").click()
+        assert wait_until(page, "[...document.querySelectorAll('#sb-target-new-kind option')].some((o) => o.value === 'nextcloud')", 5), "the server offers nextcloud"
+        page.select_option("#sb-target-new-kind", "nextcloud")
+        assert page.locator("#sb-target-new-kind-note").inner_text() == text(page, "serverbackup.kindNote.nextcloud"), "the kind's note"
+        for key in ("server", "user", "folder"):
+            assert page.locator(f".field:has(#sb-target-new-field-{key}) .field-hint").inner_text() == text(page, f"serverbackup.hint.nextcloud.{key}"), key
+        assert page.locator("#sb-target-new-field-folder").get_attribute("placeholder") == "Massimo", "the folder's default"
+        assert page.locator("label[for=sb-target-new-secret]").inner_text() == text(page, "serverbackup.field.nextcloud.password"), "an app password"
+        page.fill("#sb-target-new-name", name)
+        page.fill("#sb-target-new-field-server", "/remote.php/dav/files/anna/Backups")
+        page.fill("#sb-target-new-field-user", "anna")
+        page.fill("#sb-target-new-secret", "app-password")
+        page.fill("#sb-target-new-keep-last", str(KEEP["last"]))
+        named_buttons(page, "the new Nextcloud target's form")
+        with page.expect_response(lambda r: r.url.endswith("/api/v1/server-backup-targets") and r.request.method == "POST") as refused:
+            page.locator("#sb-target-new button[type=submit]").click()
+        answer = refused.value.json()
+        line = page.locator("#sb-targets-msg")
+        assert wait_until(page, "document.querySelector('#sb-targets-msg').classList.contains('bad')", 10), "a folder's path alone: refused"
+        said = page.evaluate("(a) => t('serverbackup.target.failed', {error: refusalText(a, '', '')})", answer)
+        assert refused.value.status == 400 and line.inner_text() == said, f"the server's refusal, its example among it: {line.inner_text()} {answer}"
+        assert not [tg for tg in api_call("GET", TARGETS) if tg["name"] == name], "and not added"
+
+        page.fill("#sb-target-new-field-server", "https://127.0.0.1:1")
+        page.locator("#sb-target-new button[type=submit]").click()
+        assert wait_until(page, "!document.querySelector('#sb-target-new form')", 10), "added"
+        target = next(tg for tg in api_call("GET", TARGETS) if tg["name"] == name)
+        uuid = target["uuid"]
+        assert target["kind"] == "nextcloud" and target["config"] == {"server": "https://127.0.0.1:1", "user": "anna", "folder": "Massimo"}, target
+        assert wait_until(page, "document.querySelector('#sb-targets-msg').classList.contains('bad')", 10), "its read failed"
+        assert line.inner_text().startswith(text(page, "serverbackup.target.scanFailed", name=name, error="")), line.inner_text()
+
+        panel = page.locator(f".sb-target[data-uuid='{uuid}']")
+        assert panel.get_attribute("open") is not None, "its panel open"
+        badge = panel.locator(":scope > summary .sb-target-active")
+        assert badge.inner_text() == text(page, "serverbackup.target.active"), "active"
+        assert badge.get_attribute("title") == text(page, "serverbackup.target.enabled"), "named by the switch's words"
+        switch = panel.locator("label.switch:has(input[name=enabled])")
+        assert switch.locator(".switch-label").inner_text() == text(page, "serverbackup.target.enabled")
+        test = panel.locator(".sb-target-test")
+        first = panel.locator(f"#sb-target-{uuid}-save-first")
+        assert test.is_enabled() and first.count() == 0, "nothing changed: Test on"
+        test.click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.works", name=name)), "it works"
+        assert wait_until(page, "document.querySelector('#sb-targets-msg').classList.contains('hidden')", 5), "the old failure gone"
+
+        panel.locator(f"#sb-target-{uuid}-field-folder").fill("Backups")
+        first.wait_for(timeout=5000)
+        assert test.is_disabled() and first.inner_text() == text(page, "serverbackup.target.saveFirst"), "changed: Test off, Save first"
+        assert test.get_attribute("aria-describedby") == f"sb-target-{uuid}-save-first", "which describes it"
+        assert panel.locator(f"#sb-target-{uuid}-secret-again").count() == 0, "another folder: the password kept"
+        named_buttons(page, "a target's form with changes")
+        assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
+        panel.locator("button[type=submit]").click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved"
+        now = target_now(uuid)
+        assert now["config"]["folder"] == "Backups" and now["has_secret"], now
+        assert wait_until(page, f"!document.querySelector('#sb-target-{uuid}-save-first')", 5) and test.is_enabled(), "saved: Test on"
+
+        switch.click()
+        assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{uuid}'] .sb-target-test\").disabled", 5), "the switch changed: Test off"
+        panel.locator("button[type=submit]").click()
+        assert msg_is(page, uuid, text(page, "serverbackup.target.saved", name=name)), "saved off"
+        assert wait_until(page, f"!document.querySelector(\".sb-target[data-uuid='{uuid}'] > summary .sb-target-active\")", 5), "active no more"
+        assert panel.locator(":scope > summary .flag.mode").inner_text() == text(page, "serverbackup.target.off"), "off"
+    finally:
+        page.unroute("**/api/v1/server-backup-targets/*/test", route)
         clean()
     show_view(page, "tiles")
 
@@ -262,7 +416,7 @@ def test_backup_without_copy_deleted(page, case):
     key_set()
     where = data_dir(f"sb-gone-{case.width}-{case.lang}")
     # the last 50 kept (KEEP), so that neither the second backup nor the
-    # schedule's run made up meanwhile prunes anything of the first
+    # night's run of the schedule meanwhile prunes anything of the first
     target = api_call("POST", TARGETS, {"name": "Gone", "kind": "local", "config": {"path": where}, "retention": KEEP})["target"]
     gone = api_call("POST", BACKUPS, {"label": "gone"})["backup"]
     kept = api_call("POST", BACKUPS, {"label": "kept"})["backup"]
@@ -279,8 +433,11 @@ def test_backup_without_copy_deleted(page, case):
         other = page.locator(f".sb-backup[data-uuid='{kept['uuid']}']")
         other.locator(":scope > summary").click()
         assert other.locator(".sb-backup-delete").count() == 0, "a backup with a copy there: no Delete"
+        menu = fold.locator(":scope > summary .sb-backup-menu-sum")
         delete = fold.locator(".sb-backup-delete")
-        assert delete.inner_text() == text(page, "action.delete"), "Delete"
+        menu.click()
+        assert fold.get_attribute("open") is not None, "its menu ⋯ opened, the fold stays open"
+        assert delete.inner_text() == text(page, "action.delete"), "Delete, in its menu"
         named_buttons(page, "a backup no target holds")
         delete.click()
         when = fold.locator(":scope > summary .panel-name").inner_text()
@@ -288,7 +445,8 @@ def test_backup_without_copy_deleted(page, case):
         assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
         fold.locator(".confirm-no").click()
         assert gone["uuid"] in backup_ids(), "Cancel keeps it"
-        assert page.evaluate("document.activeElement.classList.contains('sb-backup-delete')"), "the focus back on Delete"
+        assert page.evaluate("document.activeElement.classList.contains('sb-backup-menu-sum')"), "the focus back on the menu ⋯ that asked"
+        menu.click()
         delete.click()
         fold.locator(".confirm-yes").click()
         assert wait_until(page, f"!document.querySelector(\".sb-backup[data-uuid='{gone['uuid']}']\")", 10), "gone from the list"
@@ -330,6 +488,7 @@ def test_failed_backup_offers_delete(page, case, watch):
         fold.wait_for(timeout=10000)
         fold.locator(":scope > summary").click()
         assert fold.locator(".sb-retry").count() == 1 and fold.locator(".sb-backup-delete").count() == 1, "Retry and Delete"
+        fold.locator(":scope > summary .sb-backup-menu-sum").click()
         fold.locator(".sb-backup-delete").click()
         fold.locator(".confirm-yes").click()
         line = f".sb-backup[data-uuid='{FAILED['uuid']}'] .sb-backup-msg"

@@ -99,6 +99,8 @@ func init() {
 		New: func(cfg map[string]string, secret []byte) (Target, error) {
 			return NewS3(cfg, secret)
 		},
+		// the secret key signs each request and is never sent: a new endpoint keeps it (D26-A)
+		SecretStays: true,
 	})
 }
 

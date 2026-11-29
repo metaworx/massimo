@@ -663,7 +663,7 @@ CREATE TABLE server_backup_targets (            -- migration 0103
     id         INTEGER PRIMARY KEY,
     uuid       TEXT    NOT NULL UNIQUE,
     name       TEXT    NOT NULL,                -- unique without regard to case
-    kind       TEXT    NOT NULL,                -- local, webdav, sftp, smb, s3
+    kind       TEXT    NOT NULL,                -- local, webdav, nextcloud, sftp, smb, s3
     config     TEXT    NOT NULL DEFAULT '{}',   -- the kind's fields as JSON, its secret aside
     secret     TEXT    NOT NULL DEFAULT '',     -- sealed, the uuid the additional data
     takes      TEXT    NOT NULL DEFAULT 'every',-- every, daily, weekly or monthly
@@ -2342,7 +2342,7 @@ The manifest's fields, format 1:
 | `uuid` | the backup's, a UUIDv7, the same wherever a copy of it is |
 | `created` | when it was made, UTC |
 | `trigger` | `scheduled`, `manual`, `before-update` or `before-restore`; `uploaded` is a file that came in by upload, which keeps the trigger it was made with |
-| `label` | the owner's text, at most 100 characters, without control characters; left out where empty |
+| `label` | the owner's text, at most 100 characters, without control characters or invisible formatting ones (a bidirectional override, a zero-width space), the zero-width joiner of emoji aside; left out where empty |
 | `version` | Massimo's version of the server that made it |
 | `schema` | the snapshot's `version` and `min_reader` |
 | `node` | the box that made it: `public_key`, `node.key`'s public part in base64, and its `fingerprint` |
@@ -2353,7 +2353,7 @@ The manifest's fields, format 1:
 
 A manifest whose text is not one Massimo writes is refused as no backup,
 signed or not:
-a label or a recipient's label with a control character,
+a label or a recipient's label with a control or an invisible formatting character,
 another trigger, a uuid that is not one, a version that is not printable,
 a fingerprint or a hash that is not one.
 
@@ -2441,19 +2441,34 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
 
 - **The keys** a backup is encrypted for, each with its label,
   in plain in every manifest.
-  Only the owner adds and removes one (docs/api-v1.md, "Server backups").
+  Only the owner adds, names and removes one (docs/api-v1.md, "Server backups").
+  A label changed goes into the backups made later;
+  those made before keep the one they were made with.
+  An `ssh-ed25519` line added without a label takes its comment as one,
+  a fingerprint among its words left out (`serverbackup.CommentLabel`).
   A key the server made is pending until the owner types back the last six
   characters of its identity, which it showed once;
   the store keeps the recipient and a hash of those six, never the identity,
   and drops a pending key after an hour.
   Pending keys encrypt nothing.
 - **The targets** the copies go to, each of a kind (`serverbackup.Kind`:
-  its fields, the card's form, and how to make one; `local` first, WebDAV, SFTP,
-  SMB and S3 after), with its fields as JSON and its one secret field sealed
-  with its `uuid` as the additional data, what it takes and its retention.
-  A change to the fields of a kind with a secret field brings the secret again,
-  since they say where it goes: else a user who may change targets,
+  its fields, the card's form, and how to make one; `local` first, WebDAV,
+  Nextcloud, SFTP, SMB and S3 after), with its fields as JSON
+  and its one secret field sealed with its `uuid` as the additional data,
+  what it takes and its retention.
+  A change that would send a target's secret elsewhere
+  brings the secret again (v1.1, D26-A):
+  else a user who may change targets,
   but never sees a secret, could send it to a server of their own.
+  Each kind says which of its fields tell where it goes (`Field.Where`):
+  of WebDAV and Nextcloud the scheme, host and port
+  of the `url` or the `server`;
+  of SMB the `host`, the `port` and the domain,
+  given as `domain`, as `DOMAIN\user` or as `user@domain`,
+  whose suffix a domain-joined host resolves and passes the sign-in on to.
+  A new folder, user, share, name, retention or schedule keeps the secret;
+  S3's secret key signs each request and is never sent (`Kind.SecretStays`),
+  and SFTP's key is the server's own, so neither is ever asked for again.
   A target added is scanned: the backups it holds are added by their manifests,
   read with ranged reads and without the key,
   so that a new box sees them at once; a copy no longer there is `missing`.
@@ -2531,12 +2546,13 @@ the file being encrypted (D13-A).
 #### WebDAV
 
 A target of the kind `webdav` is a folder on a WebDAV server,
-such as Nextcloud with an app password, a Synology box or a storage box,
-reached with the standard library alone (`internal/serverbackup/webdav.go`):
+such as a Synology box or a storage box,
+reached with the standard library alone (`internal/serverbackup/webdav.go`);
+Nextcloud has a kind of its own on the same client (below):
 
 | Field | What it holds |
 |-------|---------------|
-| `url` | the folder: `https://` where the URL names no scheme, `http://` only where it says so, which the card warns of, since the password then travels in clear; without a user, a password, a query or a fragment in it |
+| `url` | the folder's whole URL, such as `https://cloud.example.com/remote.php/dav/files/anna/Backups/`: `https://` where the URL names no scheme, `http://` only where it says so, which the card warns of, since the password then travels in clear; without a user, a password, a query or a fragment in it; one that names no server or does not parse is refused as the target is added, with that example (`Kind.Valid`) |
 | `user` | the user it signs in as, by basic authentication, without a colon |
 | `password` | the secret, sealed; an app password where the server has them |
 
@@ -2565,6 +2581,29 @@ reached with the standard library alone (`internal/serverbackup/webdav.go`):
   and gives a transfer up once no byte moved for 2 minutes.
 - An error names the server, the request, the file and the HTTP status
   with what it means (`401`, `403`, `413`, `423`, `507`), never the password.
+
+#### Nextcloud
+
+A target of the kind `nextcloud` (AP ServerBackup v1.1, D25-A)
+is a folder in a Nextcloud user's files,
+reached by the WebDAV target's client,
+as above (`internal/serverbackup/nextcloud.go`);
+ownCloud serves its files at the same path, and is reached the same way:
+
+| Field | What it holds |
+|-------|---------------|
+| `server` | the address Nextcloud opens at, such as `https://cloud.example.com`, with the path it is served under where it has one (`https://example.com/nextcloud`): `https://` where it names no scheme, `http://` only where it says so, warned of as WebDAV's `url` is; without a user, a query, a fragment or `remote.php` in it, its path without a `.`, a `..` or an empty part (`//`) |
+| `user` | the user, as in the WebDAV address of the user's Files settings, not `.` or `..`, without `/`, `\` or `:` |
+| `folder` | a folder in the user's files, `Massimo` by default, its parts separated by `/`, without `.` or `..`; made where it is missing |
+| `password` | the secret, sealed: an app password, made in Nextcloud under Settings → Security |
+
+- The folder's URL is `<server>/remote.php/dav/files/<user>/<folder>/`,
+  the user and each part of the folder escaped as one part of the path
+  (`serverbackup.NextcloudURL`).
+- A server, a user or a folder that makes no URL is refused as the target is added,
+  with what is wanted (`Kind.Valid`).
+- Everything else is WebDAV's:
+  the copies, the listing, the reads, Test, the timeouts and the errors.
 
 #### The SFTP target
 

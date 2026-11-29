@@ -6,16 +6,21 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 	_ "time/tzdata" // Europe/Zurich for the change of summer time, on every system
+
+	"golang.org/x/crypto/ssh"
 
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/serverbackup"
@@ -81,9 +86,18 @@ type sbRig struct {
 // classic key; the key's identity is returned.
 func startSB(t *testing.T, at time.Time) (*sbRig, []byte) {
 	t.Helper()
+	return startSBWith(t, at, nil)
+}
+
+// startSBWith is startSB with its options changed by change, where given.
+func startSBWith(t *testing.T, at time.Time, change func(*Options)) (*sbRig, []byte) {
+	t.Helper()
 	clock := testkit.NewClock(at)
 	o := storeOptions(t, t.TempDir(), "secret")
 	o.serverBackupClock, o.serverBackupZone = kitClock{clock}, time.UTC
+	if change != nil {
+		change(&o)
+	}
 	st := o.Store
 	k, err := serverbackup.GenerateKey(serverbackup.KindX25519)
 	if err != nil {
@@ -113,6 +127,27 @@ func (r *sbRig) lines(t *testing.T) []store.Event {
 		t.Fatal(err)
 	}
 	return evs
+}
+
+// Without the catch-up (serve -backup-catch-up=false, the UI tests'
+// servers) a run the schedule missed is not made up: nothing five
+// minutes after the start, the daily time's run as ever.
+func TestServerBackupNoCatchUp(t *testing.T) {
+	t.Parallel()
+	r, _ := startSBWith(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), func(o *Options) { o.ServerBackupNoCatchUp = true })
+	armed := func() int64 { return r.s.sb.armed.Load() }
+	testkit.Eventually(t, "the loop's first timer", func() bool { return armed() > 0 }, jobWait)
+	r.clock.Add(6 * time.Minute)
+	time.Sleep(50 * time.Millisecond)
+	if bs := r.backups(t); len(bs) != 0 {
+		t.Fatalf("a missed run made up: %+v", bs)
+	}
+	n := armed()
+	r.clock.Add(time.Date(2026, 11, 28, 3, 30, 0, 0, time.UTC).Sub(r.clock.Now()))
+	testkit.Eventually(t, "the 03:30 run", func() bool { return armed() > n }, jobWait)
+	if bs := r.backups(t); len(bs) != 1 || bs[0].Trigger != "scheduled" {
+		t.Fatalf("the 03:30 run: %+v", bs)
+	}
 }
 
 // A run the schedule missed is made five minutes after the start; then
@@ -273,8 +308,117 @@ func TestServerBackupRoutesRights(t *testing.T) {
 			}
 		}
 	}
-	if n != 24 {
+	if n != 25 {
 		t.Fatalf("%d routes", n)
+	}
+}
+
+// A key named anew (PUT …/server-backup-keys/{uuid}, AP ServerBackup,
+// Block 14), by the owner alone, its label trimmed, then to none: each an
+// audit row and a change line with the label from and to. An ssh-ed25519
+// line pasted without a label is named by its comment, a fingerprint and
+// an escape in it left out; one with a label keeps that; one whose
+// comment is a fingerprint alone, or that has none, has no label. Emoji
+// joined by the zero-width joiner are a label, a bidirectional override
+// is refused, and a backup made afterwards takes every label kept.
+func TestServerBackupKeyLabel(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+	keys, err := r.st.ServerBackupKeys(ctx)
+	if err != nil || len(keys) != 1 || keys[0].Label != "laptop" {
+		t.Fatalf("the key %+v %v", keys, err)
+	}
+	uuid := keys[0].UUID
+	path := "/api/v1/server-backup-keys/" + uuid
+	manager := userToken(t, r.st, "m", store.RoleManager)
+	if code, text := callAPI(t, r.ts, "PUT", path, manager, `{"label":"desk"}`); code != 403 {
+		t.Fatalf("a manager names a key: %d %s", code, text)
+	}
+	put := func(body, want string) {
+		t.Helper()
+		var got struct {
+			Key keyView `json:"key"`
+		}
+		code, text := callAPI(t, r.ts, "PUT", path, "secret", body)
+		if json.Unmarshal([]byte(text), &got); code != 200 || got.Key.Label != want || got.Key.UUID != uuid {
+			t.Fatalf("PUT %s: %d %s, want the label %q", body, code, text, want)
+		}
+	}
+	put(`{"label":"  desk  "}`, "desk")
+	put(`{"label":""}`, "")
+	if keys, _ := r.st.ServerBackupKeys(ctx); keys[0].Label != "" {
+		t.Fatalf("stored %+v", keys[0])
+	}
+	rows, _ := r.st.AuditList(ctx, time.Time{}, 100, "")
+	var results []string
+	for _, a := range rows {
+		if a.Action == "serverbackup.key_update" && a.Target == "serverbackup-key:"+uuid {
+			results = append(results, a.Result)
+		}
+	}
+	if slices.Sort(results); fmt.Sprint(results) != "[ok ok refused]" {
+		t.Errorf("the audit rows: %v", results)
+	}
+	var changes []string
+	for _, sum := range changeSummaries(t, r.rig, "serverbackup.key_update", "serverbackup-key:"+uuid) {
+		c, _ := sum["changes"].(map[string]any)
+		l, _ := c["label"].(map[string]any)
+		changes = append(changes, fmt.Sprintf("%v→%v", l["from"], l["to"]))
+	}
+	if fmt.Sprint(changes) != "[laptop→desk desk→]" {
+		t.Errorf("the change lines: %v", changes)
+	}
+	// built from their numbers, so that no line of the file holds an invisible character
+	label := func(s string) string {
+		b, _ := json.Marshal(map[string]string{"label": s})
+		return string(b)
+	}
+	coder := string(rune(0x1f469)) + string(rune(0x200d)) + string(rune(0x1f4bb)) // a woman and a laptop, joined
+	put(label(coder+" Laptop"), coder+" Laptop")
+	long := `{"label":"` + strings.Repeat("ä", serverbackup.MaxLabel+1) + `"}`
+	for _, c := range []sbRefusal{
+		{"a label with a bidirectional override", "PUT", path, label("a" + string(rune(0x202e)) + "b"), 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a label too long", "PUT", path, long, 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a label with a control character", "PUT", path, `{"label":"a\u0007b"}`, 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a change without a label", "PUT", path, `{}`, 400, "server_backup_key_label_bad", `{"max":100}`},
+		{"a label of a key that is none", "PUT", "/api/v1/server-backup-keys/nope", `{"label":"x"}`, 404, "server_backup_key_not_found", "null"},
+		{"a key added with a label too long", "POST", "/api/v1/server-backup-keys", long, 400, "server_backup_key_label_bad", `{"max":100}`},
+	} {
+		code, text := callAPI(t, r.ts, c.method, c.path, "secret", c.body)
+		c.check(t, code, text)
+	}
+
+	// built here, so that no line of the file holds what reads as a MAC
+	md5 := strings.TrimSuffix(strings.Repeat("d6:", 16), ":")
+	for _, c := range []struct{ what, label, comment, want string }{
+		{"a comment with an MD5 fingerprint", "", md5 + " anna@laptop", "anna@laptop"},
+		{"a comment with an escape", "", "anna" + string(rune(0x1b)) + "[2J", "anna[2J"},
+		{"a comment and a label", "mine", "anna@laptop", "mine"},
+		{"a comment that is a fingerprint", "", "SHA256:", ""},
+		{"no comment", "", "", ""},
+	} {
+		pub, _, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spk, _ := ssh.NewPublicKey(pub)
+		line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(spk)))
+		if c.comment == "SHA256:" {
+			c.comment = ssh.FingerprintSHA256(spk)
+		}
+		body, _ := json.Marshal(map[string]string{"label": c.label, "recipient": strings.TrimSpace(line + " " + c.comment)})
+		var got struct {
+			Key keyView `json:"key"`
+		}
+		code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-keys", "secret", string(body))
+		if json.Unmarshal([]byte(text), &got); code != 201 || got.Key.Label != c.want || got.Key.Recipient != line {
+			t.Errorf("%s: %d %s, want the label %q", c.what, code, text, c.want)
+		}
+	}
+	// every label kept goes into a backup's manifest: Write takes them all
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", ""); code != 201 {
+		t.Fatalf("a backup for the keys so named: %d %s", code, text)
 	}
 }
 
@@ -497,4 +641,141 @@ func TestServerBackupCopyRetained(t *testing.T) {
 	} else if cp, has := b.Copy(added.Target.UUID); !has || cp.State != store.CopyThere {
 		t.Fatalf("the retained copy went: %+v", b.Copies)
 	}
+}
+
+// A copy on a local target shows its full path on this box, its
+// directory relative to the data directory or absolute, to a holder of
+// backup.server, in the list and in a job's answer; a copy on another
+// kind of target shows none, and a holder of backup.retry alone sees
+// none (AP ServerBackup, Block 13).
+func TestServerBackupCopyFullPath(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
+	ctx := t.Context()
+	r.st.AddRole(ctx, store.Role{Key: "retrier", Capabilities: []string{"read", "backup.retry"}}, 0)
+	retrier := userToken(t, r.st, "r", "retrier")
+	abs := filepath.Join(t.TempDir(), "abs")
+	for _, body := range []string{`{"name":"abs","kind":"local","config":{"path":` + quotedJSON(abs) + `}}`, `{"name":"here","kind":"local","config":{"path":"here"}}`,
+		`{"name":"locked","kind":"lockedtest","config":{}}`} {
+		if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", body); code != 201 {
+			t.Fatalf("add %s: %d %s", body, code, text)
+		}
+	}
+	type copyAt struct {
+		TargetName string  `json:"target_name"`
+		Path       string  `json:"path"`
+		FullPath   *string `json:"full_path"`
+	}
+	type backup struct {
+		UUID   string   `json:"uuid"`
+		Copies []copyAt `json:"copies"`
+	}
+	var made struct {
+		Backup backup `json:"backup"`
+	}
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", `{"target":"abs"}`)
+	if json.Unmarshal([]byte(text), &made); code != 201 || len(made.Backup.Copies) != 1 {
+		t.Fatalf("a backup to abs: %d %s", code, text)
+	}
+	if c := made.Backup.Copies[0]; c.FullPath == nil || *c.FullPath != filepath.Join(abs, c.Path) {
+		t.Fatalf("the job's answer: %+v", c)
+	}
+	for _, to := range []string{"here", "locked"} {
+		if code, text := callAPI(t, r.ts, "PUT", "/api/v1/server-backups/"+made.Backup.UUID+"/copies/"+to, "secret", ""); code != 200 {
+			t.Fatalf("push to %s: %d %s", to, code, text)
+		}
+	}
+	dir, err := filepath.Abs(r.st.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"abs": abs, "here": filepath.Join(dir, "here"), "locked": ""}
+	for who, tok := range map[string]string{"owner": "secret", "retrier": retrier} {
+		var list struct {
+			Backups []backup `json:"backups"`
+		}
+		if code := getJSON(t, r.ts, tok, "/api/v1/server-backups", &list); code != 200 || len(list.Backups) != 1 || len(list.Backups[0].Copies) != 3 {
+			t.Fatalf("%s: the list %d %+v", who, code, list)
+		}
+		for _, c := range list.Backups[0].Copies {
+			switch {
+			case c.Path == "":
+				t.Errorf("%s: %s without its file's name", who, c.TargetName)
+			case who == "owner" && want[c.TargetName] != "":
+				if c.FullPath == nil || *c.FullPath != filepath.Join(want[c.TargetName], c.Path) {
+					t.Errorf("%s: %s's full path %v, want it in %s", who, c.TargetName, c.FullPath, want[c.TargetName])
+				}
+			case c.FullPath != nil:
+				t.Errorf("%s: %s shows a full path %q", who, c.TargetName, *c.FullPath)
+			}
+		}
+	}
+
+	// The copy on abs gone, a check of it finds it missing, in words that
+	// name no path; a target that holds no copy is refused with its code.
+	id := made.Backup.UUID
+	os.Remove(filepath.Join(abs, made.Backup.Copies[0].Path))
+	code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+id+"/check", "secret", `{"target":"abs"}`)
+	if code != 200 || !strings.Contains(text, `"state": "missing"`) || !strings.Contains(text, `"error": "not on the target at its check"`) {
+		t.Fatalf("abs's copy checked: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", `{"name":"empty","kind":"local","config":{"path":"empty"}}`); code != 201 {
+		t.Fatalf("add empty: %d %s", code, text)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups/"+id+"/check", "secret", `{"target":"empty"}`); code != 404 || !strings.Contains(text, `"code": "backup_target_no_copy"`) {
+		t.Fatalf("a check on a target without a copy: %d %s", code, text)
+	}
+
+	// A local copy that failed, its directory under a file: its error names
+	// the directories to the owner alone; to a holder of backup.retry
+	// neither the list nor a retry's steps name any of the box's.
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", `{"name":"broken","kind":"local","config":{"path":`+quotedJSON(filepath.Join(blocker, "sb"))+`}}`); code != 201 {
+		t.Fatalf("add broken: %d %s", code, text)
+	}
+	callAPI(t, r.ts, "PUT", "/api/v1/server-backups/"+id+"/copies/broken", "secret", "")
+	if code, text := callAPI(t, r.ts, "GET", "/api/v1/server-backups", "secret", ""); code != 200 || !strings.Contains(text, quotedJSON(blocker)[1:len(quotedJSON(blocker))-1]) {
+		t.Fatalf("the owner reads the failed copy's words whole: %d %s", code, text)
+	}
+	dirs := []string{dir, abs, filepath.Dir(blocker)}
+	for _, call := range []struct{ method, path string }{{"GET", "/api/v1/server-backups"}, {"POST", "/api/v1/server-backups/" + id + "/retry"}} {
+		code, text := callAPI(t, r.ts, call.method, call.path, retrier, "")
+		if code != 200 || !strings.Contains(text, "not a directory") && !strings.Contains(text, "…/file") {
+			t.Fatalf("the retrier's %s %s: %d %s", call.method, call.path, code, text)
+		}
+		for _, d := range dirs {
+			if strings.Contains(text, quotedJSON(d)[1:len(quotedJSON(d))-1]) {
+				t.Errorf("the retrier's %s %s names %s: %s", call.method, call.path, d, text)
+			}
+		}
+	}
+}
+
+// withoutDirs cuts each absolute path in a text to its last element, on
+// Unix and on Windows, and leaves a URL, a relative path and a root's
+// name as they are.
+func TestWithoutDirs(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"serverbackup: local target: mkdir /var/lib/massimo/backups: not a directory": "serverbackup: local target: mkdir …/backups: not a directory",
+		"open /data/sb/massimo-x.zip: no such file or directory":                      "open …/massimo-x.zip: no such file or directory",
+		`serverbackup: local target: mkdir C:\ProgramData\Massimo\backups: denied`:    `serverbackup: local target: mkdir …/backups: denied`,
+		`the directory "/srv/a/b" is not absolute`:                                    `the directory "…/b" is not absolute`,
+		"PUT https://cloud.example.com/remote.php/dav/files/u/x.zip: 507":             "PUT https://cloud.example.com/remote.php/dav/files/u/x.zip: 507",
+		"rel/dir/x.zip and /x": "rel/dir/x.zip and /x",
+		"":                     "",
+	} {
+		if got := withoutDirs(in); got != want {
+			t.Errorf("withoutDirs(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// quotedJSON is s as a JSON string, quoted.
+func quotedJSON(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
 }

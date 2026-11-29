@@ -367,6 +367,12 @@ type Options struct {
 	// files on this box (internal/serve, RestoreTLSPlace); nil restores
 	// none (serverrestore.go).
 	RestoreTLSPlace func() serverbackup.TLSPlace
+	// ServerBackupNoCatchUp leaves a scheduled server backup missed while
+	// the server was down to the next daily time, instead of making it
+	// five minutes after the start (serve -backup-catch-up=false): for a
+	// test server, whose fresh store has missed every run, and whose
+	// tests a backup made meanwhile would disturb.
+	ServerBackupNoCatchUp bool
 	// serverBackupClock and serverBackupZone are the schedule's clock
 	// and the box's time zone, for the tests; nil for the real time and
 	// time.Local.

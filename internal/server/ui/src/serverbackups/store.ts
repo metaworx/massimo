@@ -62,7 +62,7 @@ export const card = live({
   uploading: false,
   /** How Back up now or an upload went. */
   backups: null as Outcome | null,
-  /** How a target added or removed went, or why the targets could not be read. */
+  /** How a target added or removed went, or why the targets could not be read, until a target's next action goes well. */
   targets: null as Outcome | null,
   /** How a key added, confirmed or removed went, or why the keys could not be read. */
   keys: null as Outcome | null,
@@ -88,8 +88,15 @@ export function hostAt(config?: Record<string, string>): string {
   return (config?.host || "") + "\n" + (config?.port || "");
 }
 
-/** Per target, by its uuid: its panel open, how its last test went, and the host's key it stopped at. */
-export const targetUI = liveMap(() => ({ open: false, said: null as Outcome | null, host: null as HostKey | null }));
+/**
+ * Per target, by its uuid: its panel open, how its last test went, the
+ * host's key it stopped at, and the fields whose save the server refused
+ * without the secret (backup_target_secret_again) until a save goes
+ * through: where the page read their place as the same (a host this
+ * browser writes otherwise, an IDN), the form asks for the secret for
+ * them all the same.
+ */
+export const targetUI = liveMap(() => ({ open: false, said: null as Outcome | null, host: null as HostKey | null, refused: null as Record<string, string> | null }));
 
 /** The counts of a target's retention, in the form's order (serverbackup.Policy). */
 export const KEEPS = ["last", "daily", "weekly", "monthly", "yearly"] as const;
@@ -133,6 +140,11 @@ export function dropMade(): void {
   card.made = null;
 }
 
+/** keyFormKey is the key of a key's label form (shared/forms.ts, Block 14), under the card's "serverbackups", beside the targets' uuids. */
+export function keyFormKey(uuid: string): string {
+  return "serverbackups:key:" + uuid;
+}
+
 /** targetFormKey is the key of a target's settings form (shared/forms.ts), under the card's "serverbackups". */
 export function targetFormKey(uuid: string): string {
   return "serverbackups:" + uuid;
@@ -160,6 +172,7 @@ export function quiet(): void {
 export function forgetServerBackups(): void {
   dropMade();
   for (const tg of sb.targets) forgetForms(targetFormKey(tg.uuid || ""));
+  for (const k of sb.keys) forgetForms(keyFormKey(k.uuid || ""));
   sb.list = null;
   sb.failed = "";
   sb.targets = [];

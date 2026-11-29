@@ -3109,29 +3109,47 @@ The server's sign, when it says an update is out, opens it at Software update.
   counts the backups and the failures, a backup or a copy,
   and says **behind** where a target is.
   - **Backups**:
-    a fold per backup, newest first, its head when it was made, why (scheduled,
-    by hand, before an update, before a restore, uploaded), its size,
+    a fold per backup, newest first, its head when it was made, its size,
+    its SHA-256 shortened, which a click copies whole without unfolding,
+    why (scheduled, by hand, before an update, before a restore, uploaded),
     and its marks: failed, a copy failed, pinned or pinned until a date,
-    made by another box.
-    Inside, who asked, the version that made it, its label,
-    a failed one's error and next try, and a row per target with its copy:
-    there, not there, missing, or failed with the error and the next try,
-    and pulled where it was; with `backup.server`,
-    **Push** on a target without it, **Pull** to this box from another target,
-    and **Delete**, which asks in the row,
-    saying so where no other copy of the backup is there,
-    and the backup goes from the list with its last copy;
-    under them **Download**,
-    **Check** (each copy read back for its size and hash, without the key),
+    made by another box;
+    top right its menu **⋯** (AP ServerBackup, D28-A):
+    with `backup.server` **Download**,
+    **Check all** (each copy read back for its size and hash, without the key),
     **Pin** or **Unpin**,
     for the owner alone **Restore…** and **Check with the key…** (below),
-    with `backup.retry` **Retry** where something of it failed,
     and with `backup.server` **Delete** where no target holds a copy of it (it failed,
-    or its copies are missing), which asks in its place first,
+    or its copies are missing), which asks inside the fold,
     and the backup goes from the list, the focus going to the next backup,
     else the one before, else to **Back up now** or **Upload a backup…**.
+    A choice of it gives the focus back to **⋯**;
+    Check all, Pin and Delete open the fold, whose line says how they went,
+    Download only where it failed, and Restore… and Check with the key…,
+    whose dialog says it, leave it as it is.
+    Inside, who asked, the version that made it, its label,
+    a failed one's error and next try,
+    and a menu button per target named after it,
+    its copy's state in its colour, an icon and a word:
+    there (green, ✓), not there (amber, the triangle: it never went there),
+    missing or failed (red, the cross), and pulled where it was.
+    Its menu shows the copy's file, a local copy's full path on this box,
+    and the SHA-256 where it is there, each copiable,
+    when it was pushed and last checked,
+    and a failed or missing one's error and next try;
+    with `backup.server` then **Push** where it is not there,
+    **Pull** to this box from another target,
+    **Verify**, that copy alone read back as Check all reads each,
+    and **Delete**, which asks under the button,
+    saying so where no other copy of the backup is there,
+    and the backup goes from the list with its last copy.
+    The menus open and close as the page's others do,
+    the arrow keys moving between their items,
+    and a choice gives the focus back to the menu's button.
+    With `backup.retry` **Retry** stands under the copies where something of it failed.
     A holder of `backup.retry` alone sees the backups,
-    their copies and the targets' state, with **Retry**, and nothing more.
+    their copies and the targets' state, each copy's menu without its actions,
+    with **Retry**, and nothing more.
     Each action says how it went under its backup.
   - **Restore…** (the owner's; AP ServerBackup, D6-A,
     D7-A) opens a dialog over the page, named by the backup's time.
@@ -3191,8 +3209,10 @@ The server's sign, when it says an update is out, opens it at Software update.
     which box made it, and the files it holds.
   - **Targets**:
     with `backup.server` a panel per target, its name,
-    its kind and its marks (off, behind: no copy for two of its periods,
-    its secret lost), then what it takes, what it keeps and its last copy;
+    its kind and its marks (**active** where backups are pushed to it by themselves,
+    named by the switch's words, else off;
+    behind: no copy for two of its periods; its secret lost),
+    then what it takes, what it keeps and its last copy;
     its form is drawn from what the server says of the target's kind
     (`GET /api/v1/server-backup-targets/kinds`): a text,
     a path of this box (under the data directory where relative), a number,
@@ -3201,11 +3221,22 @@ The server's sign, when it says an update is out, opens it at Software update.
     saying whether one is kept, written only,
     sent where one is typed and only for a kind that has one,
     another kind chosen forgetting it,
-    and required again as soon as the kind's other fields differ from those stored,
+    and required again where one is kept and a change would send it elsewhere
+    (AP ServerBackup v1.1, D26-A: a field's `where`,
+    a WebDAV URL's or a Nextcloud server's scheme, host or port,
+    an SMB host, port or domain, a `user@domain`'s among them),
     with a note under it in place of whether one is kept, amber with its mark,
-    saying why: they say where the secret goes (a WebDAV server's URL,
-    an SMB host), and the server takes a change to them only with it;
+    naming the fields and saying why:
+    the server takes such a change only with it;
+    where the server refuses a save for want of it (`backup_target_secret_again`)
+    though the page read the place as the same (a host the browser writes otherwise,
+    an IDN or `127.1`), the note names the fields of a `where`,
+    until a save goes through;
+    a new folder, user or schedule asks for nothing;
     a switch and a choice show the field's default where nothing is set;
+    a text has its hint `serverbackup.hint.<kind>.<key>` under it,
+    where the kind has one (WebDAV's whole folder URL with an example,
+    Nextcloud's server, user and folder);
     while a field's value matches the `warn` the server gives it (plain `http:`
     to a WebDAV target),
     its note `serverbackup.warn.<kind>.<key>` stands under it,
@@ -3216,15 +3247,21 @@ The server's sign, when it says an update is out, opens it at Software update.
     with why, and Save leaves them as they are; then **Takes** (every backup,
     or the first of each day, week or month), **Keeps** (the last so many,
     and so many daily, weekly, monthly and yearly, 7 days,
-    4 weeks and 6 months for a new one), and whether copies go to it.
+    4 weeks and 6 months for a new one),
+    and **Backups are pushed here automatically**, whether copies go to it.
     A local target says that a backup on the same disk does not survive the disk.
     The form keeps its changes as a settings form does,
     with its disk in the card's pill and ☰'s, **Test**,
-    which has the server reach the target and write to it, **Remove**,
+    which has the server reach the target as saved and write to it,
+    and so is off while the form holds changes,
+    **Save first** beside it and describing it (v1.1, D27-A), **Remove**,
     which asks, the files staying, Reset and Save.
+    A target saved, tested or trusted well clears the line under the targets,
+    which said how an earlier action went (an add whose read failed).
     **Add a target** chooses the kind first,
     with the kind's note under it where it has one (`serverbackup.kindNote.<kind>`:
-    SFTP's, that the server makes its key);
+    SFTP's, that the server makes its key;
+    Nextcloud's, where its app password is made);
     added, the target is read for the backups it holds,
     and the line says how many it found.
     An SFTP target shows the public line of the key the server made for it,
@@ -3250,13 +3287,21 @@ The server's sign, when it says an update is out, opens it at Software update.
     the owner alone changes them): a row per key, its label,
     its kind (post-quantum, classic or SSH),
     its fingerprint and a copy of its public key, long for a post-quantum one,
-    and the owner's **Remove**, which asks.
+    and for the owner its **Label** in place (AP ServerBackup, Block 14),
+    a settings form of its own with its draft,
+    its disk in the card's pill and ☰'s,
+    Reset and **Save the label**, off while the label is as stored,
+    an empty one naming the key by its fingerprint,
+    beside **Remove**, which asks in their place.
     The owner's **Add a key** takes a label and asks how:
     **Make a post-quantum key**, which lasts against a quantum computer,
     its public key about 2000 characters, or **Make a classic key**, short,
     beside an `ssh-ed25519` key (AP ServerBackup, D17-C),
-    the kind of the keys set offered first;
-    or **Paste a public key of my own**, `age1pq1…`, `age1…` or `ssh-ed25519`.
+    the kind the keys set take offered first and the other one off,
+    the choice's line saying why;
+    or **Paste a public key of my own**, `age1pq1…`, `age1…` or `ssh-ed25519`,
+    an `ssh-ed25519` line without a label named by its comment,
+    a fingerprint in it left out, which the label's line says.
     A key made is shown once, as text with its copy and with **Save as a file**,
     until it is confirmed, its hour is over, another page is shown,
     the card is folded or the user signs out; its row says until when it waits,
