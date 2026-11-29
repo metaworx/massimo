@@ -1,4 +1,4 @@
-# AP OpenAlerts v1.1: Open alerts in the log
+# AP OpenAlerts v1.2: Open alerts in the log
 
 ## TL;DR
 
@@ -14,7 +14,7 @@ a person settles an alert that nothing else settles, for everyone.
 - "this Cube" → amber, "all Cubes (3 more)", an empty view's button (D4-A, D11-A)
 - **Settle** → a `settled` event at info, for everyone,
   only where nothing else settles (D10-B, D12-A);
-  also a failed `command`, an `unconfirmed` write (D15-A)
+  also a failed `command`, an `unconfirmed` write (D15-A), a `wall_reset` (D16-A)
 - API → `GET /api/v1/log/alerts?seen=true&lines=true`,
   `POST /api/v1/log/alerts/{id}/settle` (`read`, D14-A)
 - a Cube removed → its alerts go with it, as today; a test holds it (D13)
@@ -26,6 +26,7 @@ a person settles an alert that nothing else settles, for everyone.
 3. Open: the log's Open alerts, ☰'s two numbers, Mark shown as seen,
    Show all alerts, Settle
 4. Hand: Settle for a failed command and an unconfirmed write too
+5. Wall: Settle for a wall thermostat's mode reset too
 
 ## Discussion
 
@@ -119,6 +120,22 @@ their rows in `docs/api-v1.md` "Error codes" under the log's;
 a malformed id's 400 stays without a code, as a bad `after`'s does.
 Main also settles a `wall_reset` by its room's agreement (`wallAgreed`),
 so it is no longer a kind a person settles.
+
+### At the completion gate of v1.1
+
+On 2026-11-29 the owner asked whether the run must coordinate with the tests
+of the session "Let the log filter battery and wall-reset events",
+and sent `PLAN++ D16-A push`:
+
+- **D16-A.**
+  A `wall_reset` is settled by a person's Settle too, beside its room's agreement:
+  one whose room was put right within ten minutes, or that has no room,
+  has no later line that settles it.
+- **That session's work** is #500, merged into `maint/0.17` on 2026-11-28
+  and upward into `main`; it is in the branch since main's first merge,
+  and its tests (`wallreset_test.go`, `logalerts_test.go`) pass on the branch.
+  No pull request of it is open, so the coordination is Block 5's:
+  its rule `wallAgreed` stays, and its tests pass with Settle beside it.
 
 ### What stays as it is
 
@@ -217,12 +234,15 @@ A rule's `hand` lets a person settle it as well:
 and its counterpart as before, whichever comes first.
 The alert carries `settle`, which the page's Settle already follows,
 so the page needs no change of its own.
+A `wall_reset` is the same since main's `wallAgreed` (D16-A):
+its counterpart is its room's agreement after the reset,
+which a room put right early, or no room, never gives.
 
 ## Implementation Plan
 
-The four blocks go onto one branch, `claude/open-alerts` from `origin/main`,
+The five blocks go onto one branch, `claude/open-alerts` from `origin/main`,
 and one pull request onto `main`, which the owner merges;
-its title and body in commit form (`merge(OpenAlerts/Blocks-1-4): …`).
+its title and body in commit form (`merge(OpenAlerts/Blocks-1-5): …`).
 Main is merged into the branch before Block 4 (the owner, 2026-11-28),
 and again before the pull request where it has moved.
 The plan's own commit goes onto `main` first, no branch, no pull request
@@ -404,6 +424,36 @@ for the files touched; the full suites are CI's.
   `test_log_alerts.py` in the four cases;
   `GUIDELINES/shared/tools/check`.
 
+### Block 5: Wall
+
+- **Goal:**
+  a `wall_reset` is settled by a person's Settle, for everyone,
+  beside its room's agreement (D16-A).
+- **Changes:**
+  1. `internal/server/logalerts.go`: `wall_reset` gains `hand`;
+     its rule's comment, and `wallreset.go`'s, say so.
+- **Tests** (`internal/server`), each seen failing before the change:
+  - `TestLogAlertSettle`: a `wall_reset` carries `settle`,
+    the route settles it and it leaves the alerts.
+  - `TestSettledSettles`: a `wall_reset` settled by a `settled` line naming it.
+  - #500's tests of the rule pass as they are:
+    a `wall_reset` still settled by its room's agreement.
+- **Documents:**
+  `docs/api-v1.md` (the settling table's `wall_reset` row, the settle route's kinds),
+  the OpenAPI file's settle description; `docs/ui.md` "Log"
+  (Settle on a wall thermostat's mode reset).
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-open-alerts-settle.md` names it.
+- **Commit:**
+  `feat(api/log-alerts): A wall thermostat's mode reset is settled by hand too`
+- **Verification,** each by its exit code: `make ui`;
+  `MASSIMO_ENV_FILE=/dev/null go test ./internal/server/...`;
+  `gofmt -l .` prints nothing;
+  `go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...`;
+  `make cross-check`; `go run ./tools/apitypes -check`;
+  `test_log_alerts.py` in the four cases;
+  `GUIDELINES/shared/tools/check`.
+
 ## Proposed commit message
 
 The plan's own, onto `main`:
@@ -426,13 +476,18 @@ Key changes:
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
-Blocks 1, 3 and 4: as their **Commit** lines,
+Blocks 1, 3, 4 and 5: as their **Commit** lines,
 each with its Key changes and the same trailer.
 
 This revision's own, on the branch before Block 4:
 `chore(aps): +OpenAlerts v1.1`,
 its trailer
 `File-revision-v1: GUIDELINES/wip/2026-11-27_22-01_AP_OpenAlerts_open_alerts_in_the_log.md::v1.1::2026-11-28::All::D14-A kept, D15-A and Block 4`.
+
+v1.2's own, on the branch before Block 5:
+`chore(aps): +OpenAlerts v1.2`,
+its trailer
+`File-revision-v1: GUIDELINES/wip/2026-11-27_22-01_AP_OpenAlerts_open_alerts_in_the_log.md::v1.2::2026-11-29::All::D16-A and Block 5`.
 
 ## Change History
 
@@ -446,3 +501,7 @@ its trailer
   Block 4, a failed command and an unconfirmed write settled by hand too;
   main merged into the branch first, with AP ErrorCodes' codes by area
   and a `wall_reset` settled by its room's agreement.
+- v1.2 (2026-11-29): at v1.1's completion gate the owner took D16-A
+  with `PLAN++ D16-A push`:
+  Block 5, a `wall_reset` settled by hand too, beside #500's rule;
+  then the push and the pull request.
