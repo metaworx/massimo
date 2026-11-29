@@ -1,4 +1,4 @@
-# AP OpenAlerts v1.0: Open alerts in the log
+# AP OpenAlerts v1.1: Open alerts in the log
 
 ## TL;DR
 
@@ -13,7 +13,8 @@ a person settles an alert that nothing else settles, for everyone.
   none shown → **Show all alerts** (D6-A)
 - "this Cube" → amber, "all Cubes (3 more)", an empty view's button (D4-A, D11-A)
 - **Settle** → a `settled` event at info, for everyone,
-  only where nothing else settles (D10-B, D12-A)
+  only where nothing else settles (D10-B, D12-A);
+  also a failed `command`, an `unconfirmed` write (D15-A)
 - API → `GET /api/v1/log/alerts?seen=true&lines=true`,
   `POST /api/v1/log/alerts/{id}/settle` (`read`, D14-A)
 - a Cube removed → its alerts go with it, as today; a test holds it (D13)
@@ -24,6 +25,7 @@ a person settles an alert that nothing else settles, for everyone.
 2. Settle: the alerts' `seen` and `lines`, the settle route, the `settled` kind
 3. Open: the log's Open alerts, ☰'s two numbers, Mark shown as seen,
    Show all alerts, Settle
+4. Hand: Settle for a failed command and an unconfirmed write too
 
 ## Discussion
 
@@ -91,17 +93,32 @@ The EVAL of 2026-11-27 (D2–D7) and its follow-ups settled:
   so every alert of a removed Cube leaves the list.
   Block 2 adds the test that holds it and says so in the API's documents.
 
-### The plan's own choice
+### At the completion gate of v1.0
 
-- **D14-A** (made in writing this plan, under `PLAN++`):
+The run of Blocks 1–3 found alerts whose counterpart may never come.
+On 2026-11-28 the owner answered:
+"merge main into the branch, note the update on error messages on API refusals",
+then `PLAN++ as recommended`:
+
+- **D14-A.**
   `POST /api/v1/log/alerts/{id}/settle` needs `read`,
   the capability that shows the alert;
   the `settled` line names who settled it.
-  The kinds it can settle say what was refused once
-  or what an open server left to its first user,
-  and the log keeps who settled each.
-  B, a capability of its own, would need a seeded role's change and a migration;
-  the completion gate names this choice, for the owner to turn.
+  It was the plan's own choice in v1.0, and the owner keeps it.
+- **D15-A.**
+  A failed `command` and an `unconfirmed` warning are settled by a person's Settle too,
+  beside the later event that settles them today:
+  a command never acknowledged again
+  and a write other than a room's setpoint would stay open for good,
+  and ☰'s mark with them (D2-B).
+  A disconnect still has no Settle (D12-A).
+
+Main, merged into the branch before Block 4, brought AP ErrorCodes' codes by area:
+the settle's two codes sit in `errcodes_cubes.go` beside the log's,
+their rows in `docs/api-v1.md` "Error codes" under the log's;
+a malformed id's 400 stays without a code, as a bad `after`'s does.
+Main also settles a `wall_reset` by its room's agreement (`wallAgreed`),
+so it is no longer a kind a person settles.
 
 ### What stays as it is
 
@@ -186,11 +203,28 @@ not the mark `all`, which would take the ones not shown.
 and open alerts exist that the log does not show,
 that is, unless it shows Open alerts under All Cubes with no other choice.
 
+### Alerts whose counterpart may never come (D15-A)
+
+`settleRules` gives `command` a counterpart, the same command key
+acknowledged for the same device (`sameCommand`),
+and `unconfirmed` one, a later re-send to the same room that every member shows
+(`resendSettles`).
+A command that is never sent again, a device's write other than a room's setpoint,
+and a re-send that never comes leave the alert open for good.
+A rule's `hand` lets a person settle it as well:
+`bySettle` becomes the kinds with `hand`, or with neither `by` nor `ends`;
+`unsettled` takes a `settled` line naming the alert for them too,
+and its counterpart as before, whichever comes first.
+The alert carries `settle`, which the page's Settle already follows,
+so the page needs no change of its own.
+
 ## Implementation Plan
 
-The three blocks go onto one branch, `claude/open-alerts` from `origin/main`,
+The four blocks go onto one branch, `claude/open-alerts` from `origin/main`,
 and one pull request onto `main`, which the owner merges;
-its title and body in commit form (`merge(OpenAlerts/Blocks-1-2-3): …`).
+its title and body in commit form (`merge(OpenAlerts/Blocks-1-4): …`).
+Main is merged into the branch before Block 4 (the owner, 2026-11-28),
+and again before the pull request where it has moved.
 The plan's own commit goes onto `main` first, no branch, no pull request
 (0.18; `maint/0.17` takes none of it).
 Deviations from the plan go into one NOTE for the run (AGENTS.md §5.4).
@@ -337,6 +371,39 @@ for the files touched; the full suites are CI's.
   `test_log_alerts.py`, `test_log.py` and `test_chrome*.py` in the four cases;
   `GUIDELINES/shared/tools/check`.
 
+### Block 4: Hand
+
+- **Goal:**
+  a failed `command` and an `unconfirmed` warning are settled by a person's Settle,
+  for everyone, beside their counterpart (D15-A).
+- **Changes:**
+  1. `internal/server/logalerts.go`:
+     `settleRule` gains `hand`; `command` and `unconfirmed` have it;
+     `bySettle` takes it; the header comment, `settleRules`' and the two rules' say so.
+- **Tests** (`internal/server`), each seen failing before the change:
+  - `TestLogAlertSettle`: a failed `command` and an `unconfirmed` warning
+    carry `settle`, are settled by the route and leave the alerts;
+    a `disconnected` still answers 409.
+  - `TestSettledSettles`: a `command` alert settled by a `settled` line naming it,
+    and one settled by its counterpart as before.
+- **Documents:**
+  `docs/api-v1.md` (the settling table's `command` and `unconfirmed` rows,
+  the settle route's kinds), the OpenAPI file's settle description;
+  `docs/ui.md` "Log" (Settle on a failed command and an unconfirmed write;
+  no longer "stays open").
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-open-alerts-settle.md` names them
+  (the same release's bullet, not a second one).
+- **Commit:**
+  `feat(api/log-alerts): A failed command and an unconfirmed write are settled by hand too`
+- **Verification,** each by its exit code: `make ui`;
+  `MASSIMO_ENV_FILE=/dev/null go test ./internal/server/...`;
+  `gofmt -l .` prints nothing;
+  `go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...`;
+  `make ui-check`; `make cross-check`;
+  `test_log_alerts.py` in the four cases;
+  `GUIDELINES/shared/tools/check`.
+
 ## Proposed commit message
 
 The plan's own, onto `main`:
@@ -359,8 +426,13 @@ Key changes:
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
-Blocks 1 and 3: as their **Commit** lines,
+Blocks 1, 3 and 4: as their **Commit** lines,
 each with its Key changes and the same trailer.
+
+This revision's own, on the branch before Block 4:
+`chore(aps): +OpenAlerts v1.1`,
+its trailer
+`File-revision-v1: GUIDELINES/wip/2026-11-27_22-01_AP_OpenAlerts_open_alerts_in_the_log.md::v1.1::2026-11-28::All::D14-A kept, D15-A and Block 4`.
 
 ## Change History
 
@@ -369,3 +441,8 @@ each with its Key changes and the same trailer.
   (D2-B, D3-A, D4-A, D5-A, D7-A) and its follow-ups (D6-A, D9-A, D10-B,
   D11-A, D12-A), and `PLAN++ as recommended` with the Cube's removal (D13);
   D14-A the plan's own choice.
+- v1.1 (2026-11-28): at v1.0's completion gate the owner kept D14-A
+  and took D15-A with `PLAN++ as recommended`:
+  Block 4, a failed command and an unconfirmed write settled by hand too;
+  main merged into the branch first, with AP ErrorCodes' codes by area
+  and a `wall_reset` settled by its room's agreement.
