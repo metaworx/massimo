@@ -10,11 +10,14 @@ Each opens its page, puts it into the address, highlights ☰, marks its
 entry current and closes the menu; back returns to the page before.
 Sign out is the personal page's button: Forget key for a key, gone
 where that button is. The version row's tap copies the whole version,
-says so at the window's foot and closes ☰ (D115-D)."""
+says so at the window's foot and closes ☰ (D115-D). Closed, ☰ opens at
+ArrowDown and Alt+ArrowDown too, and the arrow keys move between its
+entries (AP ServerLimits, D16-A)."""
 import json
 
 from conftest import URL
-from helpers import OPERATOR_PASSWORD, VIEWER, boxes, css_hidden, held_timers, open_main_menu, show_view, wait_bubble_foot, wait_until
+from helpers import (OPERATOR_PASSWORD, VIEWER, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, show_view, wait_bubble_foot,
+                     wait_until)
 from test_login import sign_in
 
 ORDER = ["#menu-log", "hr", "#menu-cube", "#menu-system", "#menu-maint", "#menu-info", "hr", "#menu-me", "#menu-app-sep", "#menu-app-settings",
@@ -106,6 +109,35 @@ def test_main_menu_opens_each_page(page, case):
         page.locator("#rooms").wait_for(state="visible")
         assert wait_until(page, "location.hash === ''", 3), "back to Rooms"
         assert not summary.evaluate("(e) => e.classList.contains('active')"), "and ☰ no longer highlighted"
+
+
+def test_main_menu_by_keyboard(page, case):
+    """☰ closed opens at ArrowDown and at Alt+ArrowDown on it, the page
+    not scrolling, the focus on its first entry, the log's, and on no
+    other before or after it (AP ServerLimits, D16-A); Escape closes it,
+    the focus back on ☰. Open, the arrow keys move between the entries
+    shown, round at the ends, past the app's three a browser hides, and
+    not to the version row's copy text and icon; a click outside closes
+    it."""
+    shown = [sel[1:] for sel in ORDER if sel not in RULES and sel not in APP_ONLY]
+    focused = "document.activeElement ? document.activeElement.id : ''"
+    on_menu = "document.activeElement === document.querySelector('#nav-menu > summary')"
+    m = page.locator("#nav-menu")
+    for key in ("ArrowDown", "Alt+ArrowDown"):
+        open_by_key(page, "#nav-menu", key, "#" + shown[0])
+        page.keyboard.press("Escape")
+        assert m.get_attribute("open") is None, f"{key}: Escape closes ☰"
+        assert page.evaluate(on_menu), f"{key}: the focus back on ☰"
+    open_by_key(page, "#nav-menu", "ArrowDown", "#" + shown[0])
+    order = []
+    for _ in range(len(shown)):
+        page.keyboard.press("ArrowDown")
+        order.append(page.evaluate(focused))
+    assert order == shown[1:] + shown[:1], f"down through the entries shown, round at the end: {order}"
+    page.keyboard.press("ArrowUp")
+    assert page.evaluate(focused) == shown[-1], f"up from the first to the last: {page.evaluate(focused)!r}"
+    click_aside(page)
+    assert m.get_attribute("open") is None, "a click outside closes ☰"
 
 
 def test_an_address_opens_its_settings_page(page, case):

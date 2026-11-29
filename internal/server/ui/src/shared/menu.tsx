@@ -17,6 +17,12 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { Icon } from "./icon";
 import { busyProps } from "./question";
 
+/**
+ * MENU_BUTTONS are the items of a menu whose items are its list's own buttons (MenuItem), for Dropdown's arrows: those
+ * that are on, and not a button inside a row of the list, such as the copy icon of ☰'s version row.
+ */
+export const MENU_BUTTONS = ".menu-items > button:not(:disabled)";
+
 /** mainMenuButton is the header's ☰ button, filled by the page's chrome (its Dropdown's summaryRef), for a part that gives the focus back there (the open server's Hide, ☰'s Create the owner…). */
 export const mainMenuButton = createRef<HTMLElement>();
 
@@ -30,9 +36,13 @@ export const mainMenuButton = createRef<HTMLElement>();
  * closes (a list that keeps a timer while open). busy makes the summary turn
  * while a request sent from its list runs, as busyProps marks a button. With
  * arrows, a selector of its items, the arrow keys move between them
- * (menuArrows of components.js); with focusCurrent opening the menu puts
- * the focus on the item marked aria-current, else on the first, among
- * arrows' items, or its list's buttons that are on without arrows. A click
+ * alone, a list, a field or a radio button in it keeping its own, and
+ * closed ArrowDown and Alt+ArrowDown on its summary open it, the focus on
+ * its first item (menuArrows of components.js); with focusCurrent opening
+ * the menu puts the focus on the item marked aria-current, else on the
+ * first, among arrows' items, or its list's buttons that are on without
+ * arrows, and with arrows too it opens as a choice does, also at
+ * Alt+ArrowUp and F4, the focus on that item at every key. A click
  * on any button of its list closes it (dropdown), as every menu of the
  * page, but on one marked keepOpen (MenuItem). summaryRef holds its
  * summary, for an item whose result gives the focus back there (☰'s
@@ -79,7 +89,7 @@ export function Dropdown({ id, cls, summaryId, summaryCls, summaryRef, label, ti
         if (b) b.focus();
       });
     }
-    if (arrows) menuArrows(details, arrows);
+    if (arrows) menuArrows(details, arrows, !!focusCurrent);
   }, []);
   const sum = summaryCls || "";
   return (
@@ -165,7 +175,8 @@ export type PickEntry =
  * label, its tooltip shown.title and its name for a screen reader
  * shown.aria; its list the entries, the item of value marked current. A
  * click on an item calls onPick with its value; the arrow keys move
- * between the items that can be chosen, and opening puts the focus on the
+ * between the items that can be chosen, ArrowDown, Alt+ArrowDown,
+ * Alt+ArrowUp and F4 open it closed, and opening puts the focus on the
  * chosen one. id, cls, summaryId and summaryCls are the Dropdown's.
  */
 export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick, shown }: {
@@ -181,7 +192,7 @@ export function Picker({ id, cls, summaryId, summaryCls, entries, value, onPick,
   const blank = entries.some((e) => "value" in e && !!e.icon);
   return (
     <Dropdown id={id} cls={cls} summaryId={summaryId} summaryCls={summaryCls} label={shown.aria || shown.label} title={shown.title || shown.label}
-      arrows=".menu-items button:not(:disabled)" focusCurrent summary={
+      arrows={MENU_BUTTONS} focusCurrent summary={
         <>
           <span class="picker-icon">{shown.icon}</span>
           <span class="picker-label">{shown.label}</span>

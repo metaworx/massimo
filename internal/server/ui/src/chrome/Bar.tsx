@@ -28,7 +28,7 @@ import { showCard } from "../shared/card";
 import { Icon } from "../shared/icon";
 import { useLang } from "../shared/lang";
 import { me, whoOf } from "../shared/me";
-import { Dropdown, MenuItem } from "../shared/menu";
+import { Dropdown, MENU_BUTTONS, MenuItem } from "../shared/menu";
 import { isShown, mayShow, page, showView } from "../shared/pages";
 import { CardBadges } from "./Cards";
 import { SETTINGS_PAGES } from "./pages";
@@ -116,7 +116,9 @@ function Switch({ view, single, shown }: { view: string; single: boolean; shown:
 /**
  * Sections is a page's sections menu, in the row bar: an item per card
  * shown, the one in view marked as the page scrolls and as the menu
- * opens; hidden are the ids of cards not shown.
+ * opens, the arrow keys moving between them, ArrowDown and Alt+ArrowDown
+ * opening it closed, the focus on the first (AP ServerLimits, D16-A);
+ * hidden are the ids of cards not shown.
  */
 function Sections({ view, bar, cards, hidden }: { view: string; bar: RefObject<HTMLDivElement | null>; cards: Card[]; hidden: string[] }) {
   useLang();
@@ -147,7 +149,7 @@ function Sections({ view, bar, cards, hidden }: { view: string; bar: RefObject<H
   }, []);
   return (
     <Dropdown cls="sec-menu" label={t("page.sections")} title={t("page.sectionsTitle")} summary={<Icon symbol="icon-list" cls="ni" />}
-      onOpen={() => mark.current()} onClose={() => mark.current()}>
+      arrows={MENU_BUTTONS} onOpen={() => mark.current()} onClose={() => mark.current()}>
       {cards.filter((c) => !hidden.includes(c.id)).map((c) => (
         <MenuItem key={c.id} cls={"toc-link" + (c.needs ? " " + c.needs : "")} data={{ target: c.id }} current={inView === c.id}
           icon={c.icon ? <Icon symbol={c.icon} cls="ni" /> : undefined} label={t(c.key)} onClick={() => showCard(c.id)} />
