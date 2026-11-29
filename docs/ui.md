@@ -3053,8 +3053,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and **Forever**,
   365 days by default;
   the page offers it only to who holds `audit` as well,
-  who may read the audit;
-  the API takes `audit.keep_days` from any holder of `settings`.
+  who may read the audit,
+  and the server refuses the setting to anyone else (`docs/api-v1.md`,
+  `capability_required_to_set`; AP ServerLimits v1.2, Block 7).
   **Keep finished commands** chooses `commands.keep_days`,
   how long a command a line of the log opens is kept with its steps:
   the log's steps, **Forever** by default,

@@ -134,6 +134,7 @@
   "err.capability_required": "this needs the capability {capability}, which you lack",
   "err.capability_required_to_create": "creating a user with the role {role} needs the capability {capability}, which you lack",
   "err.capability_required_to_give": "giving the role {role} needs the capability {capability}, which you lack",
+  "err.capability_required_to_set": "setting {setting} needs the capability {capability}, which you lack",
   "err.capability_unknown": "there is no capability {capability}",
   "err.client_gone": "the request ended before the server could answer: try again",
   "err.command_discarded": "discarded by the Cube",

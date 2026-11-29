@@ -134,6 +134,7 @@
   "err.capability_required": "dafür braucht es die Fähigkeit {capability}, die dir fehlt",
   "err.capability_required_to_create": "um einen Benutzer mit der Rolle {role} anzulegen, braucht es die Fähigkeit {capability}, die dir fehlt",
   "err.capability_required_to_give": "um die Rolle {role} zu vergeben, braucht es die Fähigkeit {capability}, die dir fehlt",
+  "err.capability_required_to_set": "um {setting} zu setzen, braucht es die Fähigkeit {capability}, die dir fehlt",
   "err.capability_unknown": "es gibt keine Fähigkeit {capability}",
   "err.client_gone": "die Anfrage endete, bevor der Server antworten konnte: nochmals versuchen",
   "err.command_discarded": "vom Cube verworfen",

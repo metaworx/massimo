@@ -135,6 +135,7 @@
   "err.capability_required": "hiervoor is de bevoegdheid {capability} nodig, die je niet hebt",
   "err.capability_required_to_create": "een gebruiker met de rol {role} aanmaken vraagt de bevoegdheid {capability}, die je niet hebt",
   "err.capability_required_to_give": "de rol {role} geven vraagt de bevoegdheid {capability}, die je niet hebt",
+  "err.capability_required_to_set": "{setting} instellen vraagt de bevoegdheid {capability}, die je niet hebt",
   "err.capability_unknown": "er is geen bevoegdheid {capability}",
   "err.client_gone": "het verzoek eindigde voordat de server kon antwoorden: probeer het opnieuw",
   "err.command_discarded": "verworpen door de Cube",

@@ -3885,7 +3885,10 @@ paths:
         default); serverbackup.time, HH:MM in the server's time, the daily
         time of the server's own backups (03:30 by default); null goes back
         to the default. Every value is checked before any is written. The
-        answer is that of GET.
+        answer is that of GET. audit.keep_days, a value or null, needs the
+        capability audit as well as settings: without it the request is
+        refused, 403 capability_required_to_set, before any of its keys is
+        written.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: true

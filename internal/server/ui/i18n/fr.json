@@ -136,6 +136,7 @@
   "err.capability_required": "il faut pour cela la capacité {capability}, qui vous manque",
   "err.capability_required_to_create": "créer un utilisateur avec le rôle {role} demande la capacité {capability}, qui vous manque",
   "err.capability_required_to_give": "donner le rôle {role} demande la capacité {capability}, qui vous manque",
+  "err.capability_required_to_set": "régler {setting} demande la capacité {capability}, qui vous manque",
   "err.capability_unknown": "il n'y a pas de capacité {capability}",
   "err.client_gone": "la requête a pris fin avant la réponse du serveur : réessayez",
   "err.command_discarded": "rejeté par le Cube",

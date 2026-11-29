@@ -141,6 +141,7 @@
   "err.capability_required": "do tego potrzebne jest uprawnienie {capability}, którego nie masz",
   "err.capability_required_to_create": "utworzenie użytkownika z rolą {role} wymaga uprawnienia {capability}, którego nie masz",
   "err.capability_required_to_give": "nadanie roli {role} wymaga uprawnienia {capability}, którego nie masz",
+  "err.capability_required_to_set": "ustawienie {setting} wymaga uprawnienia {capability}, którego nie masz",
   "err.capability_unknown": "nie ma uprawnienia {capability}",
   "err.client_gone": "żądanie zakończyło się, zanim serwer zdążył odpowiedzieć: spróbuj ponownie",
   "err.command_discarded": "odrzucone przez Cube",
