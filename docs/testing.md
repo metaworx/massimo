@@ -32,6 +32,7 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 | Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES` | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
 | UI soak | [ui-soak.yml](../.github/workflows/ui-soak.yml): daily at 00:20 UTC, by hand `gh workflow run ui-soak.yml --ref main` (`-f repeat=<n>`, `-f seed=<n>`); on a machine `UI_TEST_REPEAT=3 UI_TEST_SHUFFLE=<seed> make ui-test` | the UI suite, each test three times, in the order of a seed, the four cases a job each; red where a test failed once, and gating nothing: a report of the tests to fix | `GUIDELINES/project/CI.md`, section 2; [tools/ui-test/README.md](../tools/ui-test/README.md) |
 | LAN | `make lan-test`, with Docker and Compose v2 | discovery, `serve`'s mDNS announcement and `massimo discover` on a LAN of hosts in Docker, against avahi | [tools/lan-test/README.md](../tools/lan-test/README.md) |
+| Android app | `./gradlew :app:testFossDebugUnitTest` in `app/android`, with JDK 17 | the app's unit tests on the JVM (`app/android/app/src/test/`): its stores, its probe and its requests against a local HTTP server, its rules | [app/README.md](../app/README.md), "Building and testing" |
 | Android emulator | `make app-emulator-test`, with KVM, the pinned Android SDK and JDK 17 | the app's instrumented tests on an emulator, against two servers built from the tree with the fake Cube, the fingerprint simulated | [tools/app-emulator/README.md](../tools/app-emulator/README.md) |
 | Packages | `make deb-test`, `make deb-systemd-test`, `make apt-test`, after `make packages`, with Docker | the Debian package installed and purged in a container, under systemd, and from an apt repository built with a throwaway key | [packaging/README.md](../packaging/README.md), "Debian package", "The apt repository" |
 | On hardware | by hand, at the owner's word | the configuration writes on a real Cube; the Windows service on a real PC; each plan's report in `docs/reports/` | [docs/testing-writes.md](testing-writes.md), [docs/testing-windows.md](testing-windows.md) |
@@ -133,6 +134,7 @@ The test sets the window, or holds what it checks while it checks it.
 | UI | `pause_clock(page)`, with the marker `clock` | a timer of the page's that the test runs itself | `tools/ui-test/README.md`, "The fixtures" |
 | UI | `scaled(seconds)`, `UI_TEST_SCALE` | a wait or a loop of the test's own | "The scale" |
 | UI | `reads.age(rid, seconds, already=False)` | a look that depends on a value's age, which grows with the run | "How old the values are" |
+| App | `HeldAnswer` of the JVM tests; `Addresses.pick`'s `took` | an answer the code waits for, a probe's or a server's, that is to come after another or not before the code decides: let go by the test, never timed by it | [app/README.md](../app/README.md), "Building and testing" |
 
 ### A wait on the wrong moment
 
@@ -221,6 +223,7 @@ a port another program takes, the tests running beside it.
 | UI | `UI_TEST_SCALE`; `run.sh`'s retry, at four times the scale, with the trace | a slow or loaded runner; the retry's trace slows the page too | "The scale" |
 | UI | the run's ports (`UI_TEST_API_PORT`, `UI_TEST_CUBE_PORT`, `UI_TEST_DISCOVERY_PORT`, `UI_TEST_CONTROL_PORT`) | a run beside another, each on ports of its own | `tools/ui-test/README.md` |
 | UI | `HOST_NOISE` of `conftest.py` | a console line of the host's, not the page's: Chromium's `net::ERR_NETWORK_CHANGED` when the host's network changes | "The host's console lines" |
+| App | `run.sh`'s deadline for the emulator's first boot, 420 s times the host's load per core where `APP_EMU_BOOT_TIMEOUT` gives none | the boot and the first setup on a loaded host, where the emulator waits for the host's CPUs and the system kills and starts SystemUI again until one starts in time | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "The first boot's time" |
 | App | `Page(sc)`'s `waitFor` and `run`; `Wait.until`, `Wait.within` | an answer the app's main thread gives late, held up as at the WebView's first start: each try asked again within 30 s, never a loop or a latch of the test's own | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "How a test waits" |
 
 ### The guards and the soak

@@ -177,12 +177,23 @@ class ProberTest {
 
     @Test
     fun aServerThatDoesNotAnswerTimesOut() {
-        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { silent ->
-            val start = System.nanoTime()
-            val got = prober.probe(listOf("http://127.0.0.1:${silent.localPort}/"), null)
-            val ms = (System.nanoTime() - start) / 1_000_000
+        // the server's answer held back until the probe has ended, so that
+        // the probe's end is its own timeout's, however slow the host
+        val answer = HeldAnswer("""{"ok": true, "node_id": "node-a"}""".toByteArray())
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/healthz") { ex ->
+            val body = answer.answer()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val got = prober.probe(listOf("http://127.0.0.1:${server.address.port}/"), null)
             assertEquals(texts.get(R.string.probe_timeout), got.single().error)
-            assertTrue("took $ms ms", ms < Prober.TIMEOUT_MS + 1000)
+            assertFalse("the probe waited for the server's answer", answer.given)
+        } finally {
+            answer.letGo()
+            server.stop(0)
         }
     }
 }
