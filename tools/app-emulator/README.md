@@ -467,6 +467,31 @@ which leaves the clear no task to wait for.
 Where a passing run's log still shows the app's "Destroy timeout of remove-task",
 `run.sh` says so in a warning, with the lines, and the run passes.
 
+A kill whose reason is "depends on provider … in dying proc …"
+ended the app with another app's process whose content provider it held.
+CI saw it on 2026-11-27 and 2026-11-28, in `ConnectPageTest` and `CodesTest`:
+"depends on provider com.google.android.gms/.fonts.provider.FontsProvider
+in dying proc com.google.android.gms.persistent",
+Google Play services' font provider.
+Two parts of the app took fonts from it as it started:
+androidx.emoji2, which appcompat brings, the emoji font,
+and the WebView, Google Sans in three weights and the emoji font
+(`name=Google Sans&weight=400&besteffort=false` in that process's `FontLog` lines).
+The manifest removes emoji2's initializer (AP MobileApp, D120-A),
+and `ManifestTest`, a JVM test, checks the merged manifest;
+no setting of the app's turns the WebView's off.
+On 2026-11-28, with the initializer removed,
+the app held a stable connection to the provider for some 10 s from its WebView's start,
+and none after,
+and lived through a crash of the process then.
+On a busy host that process died every 30 to 60 s,
+for "bg anr" or "timeout publishing content providers",
+and a whole run still lost one test so, 2 s after its WebView's fonts;
+it passed when run again.
+Another provider in such a line is found in the merged manifest
+(`app/build/outputs/logs/manifest-merger-*-report.txt` names each entry's library)
+or in the providing process's log.
+
 The suite logs no key, token or password:
 the owner's key reaches the tests as a file on the emulator,
 not as an argument,

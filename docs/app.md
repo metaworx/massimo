@@ -816,4 +816,6 @@ the keys and the sessions left and their revoke at the next session,
 a session replaced ended, Remove's sign-out, a key's own revoke,
 the certificate's details, the address a server opens at at the start,
 the app's settings,
+the merged manifest (AP MobileApp, D120-A),
+which takes no emoji font from Google Play services,
 and where and in what order a search calls the system (`DiscoveryTest`).
