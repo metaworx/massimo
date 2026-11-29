@@ -840,7 +840,8 @@ within two polls and ten seconds (30 seconds by default),
 and on Linux already when three keepalive probes go unanswered,
 about 30 seconds after the last traffic:
 `serve` logs `cube connection lost`,
-and its proxy stops answering discovery for it and refuses new clients
+and its proxy stops answering discovery for it, refuses new clients
+and closes its clients once the Cube has been lost for two minutes
 ([docs/proxy.md](docs/proxy.md)).
 `serve` holds the lost connection open for 45 minutes (`-cube-hold`,
 0 not at all), since a Cube keeps a session whose end it never saw

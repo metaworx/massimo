@@ -80,6 +80,46 @@ func ofKind(k string) func(Event) bool {
 	return func(e Event) bool { return e.Kind == k }
 }
 
+// greetedClient dials the proxy listening on ln, reads its greeting
+// through L, and waits until p holds the client among its connected
+// ones, which it adds once the greeting is written: a client closed
+// with them (watchLost) is one of them by then.
+func greetedClient(t *testing.T, p *Proxy, ln net.Listener) (net.Conn, *cube.Reader) {
+	t.Helper()
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	r := cube.NewReader(conn)
+	for readLine(t, r).Type != 'L' {
+	}
+	testkit.Eventually(t, "the client among the proxy's", func() bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for s := range p.conns {
+			if s.conn.RemoteAddr().String() == conn.LocalAddr().String() {
+				return true
+			}
+		}
+		return false
+	})
+	return conn, r
+}
+
+// closedByProxy reads from a client whose connection the proxy is to
+// close, and fails the test where a line comes or the read times out:
+// the read ends with the close, and one that times out found the
+// connection open. The connection's deadline is the caller's.
+func closedByProxy(t *testing.T, r *cube.Reader, what string) {
+	t.Helper()
+	var ne net.Error
+	if m, err := r.Read(); err == nil || errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("%s read %v %v, want its connection closed", what, m, err)
+	}
+}
+
 // strs is the lines as the Cube received them.
 func strs(lines []cube.Message) []string {
 	var out []string
@@ -365,12 +405,7 @@ func TestProxyRefusesAClientWhileTheCubeIsLost(t *testing.T) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
-	// The read ends with the close; one that times out found the
-	// connection open.
-	var ne net.Error
-	if m, err := cube.NewReader(conn).Read(); err == nil || errors.As(err, &ne) && ne.Timeout() {
-		t.Fatalf("a client while the cube is lost read %v %v, want its connection closed", m, err)
-	}
+	closedByProxy(t, cube.NewReader(conn), "a client while the cube is lost")
 	if took := time.Since(start); took < p.opts.ConnectWait {
 		t.Errorf("refused after %v, before the wait of %v", took, p.opts.ConnectWait)
 	}
@@ -449,6 +484,114 @@ func TestProxyGreetsAClientOnceTheCubeIsConnected(t *testing.T) {
 	}
 	evs.Has(t, 0, "the client connected", ofKind(EventConnected))
 	evs.HasNot(t, 0, "a refusal", ofKind(EventRefused))
+}
+
+// A client connected when the Cube is lost is closed once the Cube has
+// been lost for LostGrace, not before, and its proxy_disconnected says
+// why, cube_lost; the proxy's line says how many it closed (AP
+// ProxyOffline v1.0, Block 3, D2-A).
+func TestProxyClosesClientsOnceTheCubeIsLostForTheGrace(t *testing.T) {
+	fc, p, c, ctx := setup(t)
+	evs := proxyEvents(p)
+	logger, logs := testkit.LogWatch(nil)
+	p.log = logger
+	// A window waited out in full, the Cube staying lost: not scaled.
+	p.opts.LostGrace = 300 * time.Millisecond
+	ln := testkit.Listen(t)
+	go p.ServeTCP(ctx, ln)
+	conn, r := greetedClient(t, p, ln)
+
+	start := time.Now() // Lost comes after the Pause, and the close a grace after Lost
+	fc.Pause()
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	closedByProxy(t, r, "a client of a lost cube")
+	if took := time.Since(start); took < p.opts.LostGrace {
+		t.Errorf("closed %v after the pause, within the grace of %v", took, p.opts.LostGrace)
+	}
+	if !c.Lost() {
+		t.Error("closed, and the cube not lost")
+	}
+	// serve notes the disconnect once its read has seen the close.
+	if e, _ := evs.Await(t, 0, "the client's disconnect", ofKind(EventDisconnected)); e.Summary["why"] != "cube_lost" {
+		t.Errorf("the disconnect's summary %v, want why cube_lost", e.Summary)
+	}
+	logs.Await(t, 0, "the proxy's line of the close", testkit.Msg("proxy: cube lost, closing clients", "clients", "1"))
+}
+
+// A client stays connected through a reconnect of the server's own,
+// which is no loss: Lost stays false, nothing arms the grace, and the
+// client's l: is answered after it.
+func TestProxyKeepsClientsThroughAReconnect(t *testing.T) {
+	_, p, c, ctx := setup(t)
+	evs := proxyEvents(p)
+	p.opts.LostGrace = 100 * time.Millisecond
+	ln := testkit.Listen(t)
+	go p.ServeTCP(ctx, ln)
+	conn, r := greetedClient(t, p, ln)
+
+	rctx, cancel := context.WithTimeout(ctx, testkit.Scale(testkit.Wait))
+	defer cancel()
+	if err := c.Reconnect(rctx); err != nil {
+		t.Fatal(err)
+	}
+	// The end is a fixed time here, where Never's end is otherwise an
+	// event: nothing is to come at all. A grace the reconnect armed would
+	// have run out and closed the client well before it; a slow runner
+	// can only leave such a close unseen, never fail the test.
+	after := time.Now().Add(3 * p.opts.LostGrace)
+	testkit.Never(t, "a client gone through a reconnect", evs.Seen(0, ofKind(EventDisconnected)), func() bool { return time.Now().After(after) })
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	if l := sendLine(t, conn, r, cube.CmdList); l.Type != 'L' {
+		t.Fatalf("l: after the reconnect answered %s", l)
+	}
+}
+
+// A client stays connected through a hold that resumes within the
+// grace: the Cube is lost while the fake is silent, and back on the held
+// connection once it speaks again, before the grace has run out.
+func TestProxyKeepsClientsThroughAResumedHold(t *testing.T) {
+	greeting, err := fakecube.LoadGreeting(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakecube.Server{Greeting: greeting}
+	addr, err := fc.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fc.Close() })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	// Short polls, so that two missed ones begin a hold quickly, as the
+	// Cube client's heldClient has them.
+	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: 100 * time.Millisecond, ReplyTimeout: 50 * time.Millisecond,
+		Hold: time.Minute, Backoff: 10 * time.Millisecond})
+	go c.Run(ctx)
+	ready(t, c)
+	// A deadline for the resumption, which comes: scaled.
+	p := New(Options{Client: c, LostGrace: testkit.Scale(time.Second)})
+	evs := proxyEvents(p)
+	ln := testkit.Listen(t)
+	go p.ServeTCP(ctx, ln)
+	conn, r := greetedClient(t, p, ln)
+
+	fc.SetSilent(true)
+	testkit.Eventually(t, "the loss", c.Lost)
+	lostAt := time.Now()
+	fc.SetSilent(false)
+	testkit.Eventually(t, "the resumption", func() bool { return c.Connected() && !c.Lost() })
+	// The end is a fixed time here: a grace that the resumption did not
+	// stop would have run out by then and closed the client; a slow
+	// runner can only leave that unseen.
+	after := lostAt.Add(p.opts.LostGrace + p.opts.LostGrace/2)
+	testkit.Never(t, "a client gone through a resumed hold", evs.Seen(0, ofKind(EventDisconnected)), func() bool { return time.Now().After(after) })
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	if l := sendLine(t, conn, r, cube.CmdList); l.Type != 'L' {
+		t.Fatalf("l: after the resumption answered %s", l)
+	}
+	if n := fc.Connections(); n != 1 {
+		t.Errorf("%d connections to the fake, want the held one only", n)
+	}
 }
 
 func TestProxyHidesHiddenDevices(t *testing.T) {
