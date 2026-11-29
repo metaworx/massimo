@@ -2862,7 +2862,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   the announcement by mDNS for `massimo discover`, the apps and Home Assistant,
   Automatic on unless the server listens on the loopback,
   as behind a reverse proxy.
-  The line under it says whether the server announces itself now,
+  The line under it, which the list names as its description,
+  says whether the server announces itself now,
   or that a change waits for the next restart;
   where `-announce` or `MASSIMO_ANNOUNCE` decides,
   the choice is read-only and names it (`docs/api-v1.md`,
@@ -2874,10 +2875,14 @@ The server's sign, when it says an update is out, opens it at Software update.
   6 h by default) and `discover_interval` (Off, 1 min to 1 day,
   30 min by default) from a list of steps,
   and **Re-read the radio budget after a hold every** the duty cycle's hold
-  `duty_wait` (1 min to 1 h, 10 min by default);
-  a value set through the API that is none of them is listed as well,
-  and the default is stored as none.
-  The line under each says what it does: the device list asked for,
+  `duty_wait` (1 min to 1 h, 10 min by default).
+  Each is the list of steps the Limits card's rows are (below):
+  first **Default** with the server's value, "Default (6 hr)",
+  which is sent as none, so that the store keeps no copy of it,
+  then the steps, the default's own among them, which the store then holds;
+  a value set through the API that is none of them is listed as well.
+  The line under each, which the list names as its description,
+  says what it does: the device list asked for,
   which costs the Cube no radio time;
   a new connection that reads everything the Cube holds;
   the search for Cubes on the LAN;
@@ -2923,6 +2928,17 @@ The server's sign, when it says an update is out, opens it at Software update.
   each staying on with the choice in it while its request, the PUT alone, runs,
   so that the focus stays on it,
   and showing what is stored once it has answered.
+  The line under each then says "Saved:" with the choice as its list names it,
+  "Saved: 1 hr.", "Saved: On.", in green, and goes after five seconds;
+  a change that failed says why, in red, and stays until the next choice,
+  which starts with the line empty, so that a screen reader is told of each.
+  The line keeps its place while it is empty,
+  so that no row below it moves at a save, while it runs, or at its fade,
+  and stands a little below the line that says what the row does,
+  apart from it, not only by its colour.
+  A read of the settings that fails says so on each of these rows,
+  but on one whose line says already that its own change failed;
+  the next read that succeeds takes that back.
   The restart's question goes where the restart is no longer offered,
   the reboot's where the reboot is not, or a reboot waits, asked for elsewhere.
   A sign-out ends the following of a restart or a reboot,
@@ -2974,16 +2990,19 @@ The server's sign, when it says an update is out, opens it at Software update.
   in the warning's list each step above the alert in effect,
   in the alert's each step under the warning in effect,
   Default too where its value would be refused.
-  The line under the row says the change was saved, and it applies at once,
+  The line under the row says "Saved:" with the value as its list names it,
+  "Saved: 3 min.", "Saved: Default (5 min).", and goes after five seconds,
   or why it was not, the server's refusal in the page's language
-  (`setting_alert_under_warning`, `docs/api-v1.md`, "Error codes");
+  (`setting_alert_under_warning`, `docs/api-v1.md`, "Error codes"),
+  its two times named as the lists name them, "15 min", not "15m",
+  which stays until the next choice;
   a change that failed reads the settings again,
   so that the steps that are off follow what the server holds.
   A read that fails says so on each row,
   but on one whose line says already that its own change failed,
-  as it does under **Announce on the LAN**;
+  as it does under **Announce on the LAN** and the Cube intervals;
   the next read that succeeds takes that back from every row it was said on,
-  Announce on the LAN's too, and leaves a change's own line.
+  theirs too, and leaves a change's own line.
   **Radiator thermostat unreachable after** and **Wall thermostat unreachable after**
   choose `stale_after` and `stale_after_wall`:
   how long a thermostat may report nothing new before its values count as out of date,
@@ -3011,8 +3030,21 @@ The server's sign, when it says an update is out, opens it at Software update.
   and **Cancel** or Escape leaves the value as it was, the focus on the list.
   A read or a save after which the choice shortens nothing takes the question back,
   another browser's shorter time among them.
-  Forever and a longer time are saved at once,
-  the row's line saying that the change applies at once.
+  Forever and a longer time are saved at once.
+  Every list of the card and of the Cube intervals names its times by one rule,
+  in the page's short units, as the browser writes them (`shared/duration.ts`):
+  seconds under a minute, minutes under an hour,
+  hours up to and including 48 hours, days up to 366 days, years beyond,
+  "10 sec", "30 min", "24 hr", "48 hr", "3 days";
+  a value not whole in its unit, which only the API sets,
+  adds the units below it ("1 hr, 30 min", "2 days, 2 hr");
+  the log's days read in days up to 366, then in years ("2 yrs"),
+  and 0 is the row's own word, Off or Forever.
+  A closed list opens at Space in every browser.
+  Firefox on Windows closes a list opened by Alt+ArrowDown at once,
+  a plain list on another page too, while Chrome keeps it open:
+  the browser's own behaviour, which the page does not change
+  (the owner's test of 2026-11-29).
   At a change of a window limit or a stale threshold,
   made on this page or another, the page reads its rooms again,
   whatever page is shown:
@@ -3709,6 +3741,9 @@ with its `params` filled in,
 a room and a device by the names the page has for them
 where the request was for the chosen Cube
 (a room so for a parameter whose name ends in `_room` too),
+a duration as the page's lists name it, "15 min" for the API's "15m",
+where the code's params are durations (`REFUSAL_DURATIONS`:
+the window rule's `alert` and `warning`; `MassimoParts.apiDuration`),
 and a refusal that stopped this one, its `reason`, by its own text;
 the server's English `error` where English has no text for the code,
 or the answer no code;
@@ -3827,7 +3862,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Notice` | `badge.tsx` | a lasting warning with since when | `text`, `since`, `next`, `cls`, `id`, `role`, `hidden` (the class `hidden`, the line kept in its place), children after |
 | `Age` | `badge.tsx` | how old a value is, by the page's minute (`minuteNow` of `shared/data.ts`), its exact time in expert mode and as its tooltip | `at`, `stale`, `plain` |
 | `Since` | `badge.tsx` | from when a badge's state holds, after its text (a problem list's item) | `at` |
-| `ResultLine` | `badge.tsx` | the line that says how an action went, green or red, hidden while there is none (`showResult`), as an `actionRunner`'s `set` gives it | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes) |
+| `ResultLine` | `badge.tsx` | the line that says how an action went, green or red, hidden while there is none (`showResult`), as an `actionRunner`'s `set` gives it; with `kept`, there while there is none, empty, so that its status stays in the accessibility tree and a screen reader is told of the next (a row that saves at once, `useSetRow`) | `res` (an `Outcome` or null), `cls`, `role` (`status`, a screen reader told of each; `alert`, at once: the sign-in's lines), `id` (a section's message line the page names, a field's message it describes), `kept` |
 | `Problems` | `problems.tsx` | the problem list, entries under entries, an item with an action a button | `entries`, `label`, `ok` (the green check's label where nothing is wrong), `always` (the list there where nothing is wrong too; where `ok` is given, its summary the green check and `ok` a line of its list), `lead` (drawn first in the summary, a sign of the place's own state), `head` (drawn first in the list, items that act on the place or a row of its own state), `onClick`, `onOpen`, `onClose` (as `Dropdown`'s); an entry's `tail` is drawn after its name (a sign of its state where its icon says what it is) |
 | `KindIcons`, `problemKinds`, `kindsLabel`, `entryItems` | `problems.tsx` | the kinds' icons of entries without the list; an entry's items, those of the entries under it too; the kinds themselves, to know whether there are any; the label naming the kinds among items in an order of kinds, "" for none | `entries`, `skip`; `entries`, `skip`; `items`, `kinds` |
 | `OkPill` | `problems.tsx` | the green check in a list's place | `label` |
@@ -3837,9 +3872,11 @@ for the first owner's toast and the log's `open_setup` line.
 | `TextField` | `field.tsx` | a row with a text input that shows a stored text, from its draft, or a free text (a name offered) by `value` and `set`, or, with neither, a field not controlled that its caller reads through `inputRef` (the sign-in card's, UiParts D210); with `row={false}` the input alone, standing in a tile's head (the log's search), as plain as written: `aria` its name for a screen reader, no name, `autocomplete` or `spellcheck` of its own | `label`, `id`, `name`, `draft` and `show`, or `value` and `set`, or `inputRef` alone; `wide` (on by default), `unit`, `hint`, `help`, `cls`, `limit`, `placeholder`, `type` (`password` too, by `value` and `set` or not controlled, never a draft; `search`), `autocomplete`, `inputCls` (the input's class, `mono` for a key), `maxLength`, `pattern`, `required`, `disabled`, `inputRef`, `row`, `aria`, `describedBy` (the ids of a note the caller draws under the row that describes the input: a target's field warned of) |
 | `NumberField`, `numberNorm` | `field.tsx` | a number input that shows a stored number (`numberInput`), its draft the input's text, "" for none, or a free number (a time) by `value` and `set`; with `row={false}` the input alone, in a row of the caller's, which draws its notice (`Meanwhile`); how such a draft compares, as a number | `label`, `id`, `name`, `min`, `max`, `step`, `draft` and `show`, or `value` and `set`; `aria` (its name where no label names it), `disabled`, `inputMode` (the keyboard a phone offers: `numeric` for the reboot's delay), `inputRef`, `onChange` (told of the value as the field is left changed: My settings' poll, saved then), `row`, and a row's `wide`, `unit`, `hint`, `help`, `cls`, `limit`, `describedBy` (as `TextField`'s); `v` |
 | `Select` | `field.tsx` | a row with a select, its options (`SelectOption`) each kept while it is the same; with `row={false}` the select alone, in a row of the caller's, which draws its notice, or standing in a tile's head (the log's choices) | `label`, `id`, `name`, `options` (`[value, label, disabled]` or `{ group, options }`), `value` and `onChange`, or `draft` and `show`; `row`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which the select names as its description: the update channel's note, which changes with the choice), `help`, `cls`, `disabled`, `before` (between the label with its help and the select: a drawing's preview), `after` (after the select in its row: the language's note of a machine translation); without a row `aria` (its name for a screen reader) and `selectCls` (its own class, `hidden` for a choice left out); `describedBy` (as `TextField`'s, beside the hint) |
+| `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
 | `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications) | `iso` |
+| `durationLabel`, `daysLabel`, `parseGoDuration`, `apiDurationLabel` | `duration.ts` | how long a setting lasts, as a list of steps names it, by one rule in the page's short units (`fmtUnit`; AP ServerLimits v1.1, D13-A): seconds under a minute, minutes under an hour, hours up to and including 48 hours, days up to 366 days, years beyond, a value not whole in its unit with the units below it ("1 hr, 30 min", "2 days, 2 hr"); a count of days in days up to 366, then in years; 0 the row's word; a duration as the API writes it ("1h30m") in seconds, NaN for none, and named by the same rule, a text that is none as it is (`MassimoParts.apiDuration`, a refusal's durations in `refusalText` of `app.js`) | `sec`, `zero`; `days`, `zero`; `text`; `text` |
 | `Switch` | `field.tsx` | a checkbox drawn as a switch (`switchEl`), in its own row with its help where asked (`fieldRow` without a label) | `name`, `label`, `checked` and `onChange`, or `draft` and `show`; `row`, `help`, `rowCls` (classes its own row adds, a capability's `needs-…`), `cls` (the switch's classes), `id`, `disabled`, `title`, `aria` (its name where `label` is empty, which draws no text: My settings' "only on this device"), `data` (the checkbox's `data-` attributes), `badge` (inside the switch after its label, a capability's state), children after the switch |
 | `Choices` | `choices.tsx` | a choice of several among a list: a group of switches under its heading, All and None as buttons where asked (the configuration's Copy tab), under a legend (an integration's maximum) or without a heading (a role's capabilities, Capabilities for every role), or of checkboxes, All a checkbox first (`look` `check`, the House panel); an option locked shows whether it is chosen and is off (the owner's set, a capability while its request runs), an option held shows chosen and is off whatever is chosen, its why in a badge, and All chooses it not (a capability another chosen one includes) | `title`, `legend` (a fieldset under it), `label` (the group's name for a screen reader), `id`, `cls` (a class the group adds, `cap-grid`, `integration-caps`), `options` (`[value, label, disabled, { title, badge, lock, held }]`, the last for switches alone, `held` the why), `chosen`, `set(chosen)`, `all` (`{ all, none }`, their labels, `none` left out for All alone), `empty` (said where there is no option), `look` (`switch`, the default, or `check`) |
 | `ChoiceGroup` | `choices.tsx` | the frame of a choice of several drawn as switches, which `Choices` is drawn with and a region uses where each switch is a part of its own (Capabilities for every role, each switch saved at once) | `id`, `cls`, `label` (the group's name for a screen reader), `legend` (a fieldset under it), `head`, the switches as children |
@@ -3858,6 +3895,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `useAsk` | `question.tsx` | a row that asks in its own place, the focus back on its button in the drawing's own turn, as `confirmInPlace` gave it at once (a layout effect); with `held`, whether it asks is a store's live state, which the store takes back where what it asked about changed and at a sign-out (a part drawn once for the page's life: Software update, Maintenance); a question the store takes back while the focus is in its box (`box`, handed to the `Question`'s `boxRef`, judged as the drawing that takes it away begins) gives it back to the button, or to the row where the button cannot take it, in the same turn; `done(false)` gives it to nothing, as before | `held` (`{ asking }`); gives `asking`, `ask`, `done`, `ref`, `row` (the row of the caller's, which holds the focus with `tabindex` -1 until it leaves, where the button cannot), `box` |
 | `useBusy`, `busyProps` | `question.tsx` | a button's request under way: busy, off, `aria-busy` (`whileBusy`, `setBusy`); with an epoch, a request belongs to the epoch it ran in, the button ready again in a later one (the sign-in card's opening) | `useBusy(epoch)`, `run(fn)`; `busyProps(cls, busy, off)` |
 | `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (the password sign-in, a capability for every role, whether integrations may ask, an integration's Enabled) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetRow`, `RowLine`, `RowAsk` | `question.tsx` | a row whose control saves its choice at once (`useSetAtOnce`; AP ServerLimits v1.1, D18-A), giving each place of the row what it draws: the control its value, change and ref; the line, "Saved: {value}." with the choice as `named` names it, taken back after `RESULT_FADE_MS` (`fader`), or `failed`'s text of the error, which stays until the next try, each try starting with the line empty; with `ask`, the question's properties while a choice asks first in the row, the focus left on the control, Escape on the row being Cancel; the line kept by the row's store (`RowLine`), which says there too that a read failed and takes it back as its page is shown again and at a sign-out (a `StepSelect`, the announcement on the LAN) | `stored`, `save(v)` (fails with the error), `{ line, named, failed, ask }`; gives `value`, `change`, `ref`, `row`, `keys`, `line`, `question`; `get()`, `set(res)`; `held`, `when(v)`, `text(v)`, `yes` |
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown`, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |

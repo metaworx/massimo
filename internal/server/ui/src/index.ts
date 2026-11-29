@@ -44,6 +44,7 @@ import { serverEvent as sysinfoEvent, signedOut as sysinfoSignedOut } from "./sy
 import type { ServerEvent } from "./model/event";
 import type { SoftwarePart } from "./software";
 import { forgetForms } from "./shared/forms";
+import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
 import { pagesPart } from "./shared/pages";
 import { iconsChanged } from "./shared/look";
@@ -104,6 +105,8 @@ export interface MassimoParts {
   hostWord: typeof hostWord;
   /** A suggested password (shared/suggest.ts): five words of EFF's list or twenty characters, drawn again where the rule given refuses it; the UI test draws a thousand. */
   suggestPassword: typeof suggestPassword;
+  /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
+  apiDuration: typeof apiDurationLabel;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
   pages: typeof pagesPart;
   /** The Cubes' backups: Cube settings' box and Maintenance's fold per Cube in Cube backups (backups/). */
@@ -144,6 +147,7 @@ register("pages", pagesPart);
 register("passwordProblem", passwordProblem);
 register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
+register("apiDuration", apiDurationLabel);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);

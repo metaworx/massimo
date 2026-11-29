@@ -631,7 +631,7 @@ def test_an_interval_keeps_the_focus_while_it_saves(page, case):
     try:
         show_view(page, "maint")
         sel = page.locator("#interval-refresh")
-        assert wait_until(page, "document.querySelector('#interval-refresh-text').textContent.length > 0", 5), "the line is filled"
+        assert wait_until(page, "document.querySelector('#interval-refresh').options.length > 0", 5), "the list is read"
         hold(page, "**/api/v1/settings", "PUT", held, [])
         sel.focus()
         sel.select_option("3600")
@@ -641,7 +641,7 @@ def test_an_interval_keeps_the_focus_while_it_saves(page, case):
         assert page.evaluate("document.activeElement.id") == "interval-refresh", "the focus on it"
         for r in held:
             r.fallback()
-        assert wait_until(page, "!document.querySelector('#interval-refresh-msg').classList.contains('hidden')", 5), "saved"
+        assert wait_until(page, "document.querySelector('#interval-refresh-msg').classList.contains('ok')", 5), "saved"
         assert sel.input_value() == "3600" and page.evaluate("document.activeElement.id") == "interval-refresh", \
             "1 h, the focus still on it"
     finally:
@@ -804,7 +804,7 @@ def test_maintenance_follows_a_setting_set_elsewhere_while_shown_only(page, case
         assert reads == [], f"no read for a page not shown ({reads})"
         api_call("PUT", "api/v1/settings", {"refresh_interval": None})
         show_view(page, "maint")
-        assert wait_until(page, "document.getElementById('interval-refresh').value === '21600'", 5), "6 h"
+        assert wait_until(page, "document.getElementById('interval-refresh').value === 'default'", 5), "Default, 6 h"
         api_call("PUT", "api/v1/settings", {"refresh_interval": "1h"})
         assert wait_until(page, "document.getElementById('interval-refresh').value === '3600'", 5), "1 h shown, no reload"
         assert wait_until(page, "document.querySelector('#sys-maint .section-badges').textContent.length > 0", 5), "counted as waiting"
@@ -1044,7 +1044,8 @@ def test_a_resync_while_this_page_follows_its_restart_reads_no_row(page, case):
 def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case, stream):
     """The refresh's interval chosen, its PUT held; the change event of a
     PUT comes meanwhile: it reads the settings not at all while the
-    page's own request is under way, and 1 h stays chosen throughout.
+    page's own request is under way, and 1 h stays chosen throughout,
+    never Default, 6 h, again.
     The server's own change event of the reset is waited for before the
     reads are counted, so that it adds none. (The poll's is read-only:
     the test server runs with -poll 0.)"""
@@ -1055,7 +1056,7 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
     try:
         show_view(page, "maint")
         sel = page.locator("#interval-refresh")
-        assert wait_until(page, "document.querySelector('#interval-refresh-text').textContent.length > 0", 5), "the line is filled"
+        assert wait_until(page, "document.querySelector('#interval-refresh').value === 'default'", 5), "the list is read: Default"
         reads = counted(page, "**/api/v1/settings")
         page.route("**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.evaluate("""() => { window.__seen = []; const sel = document.getElementById('interval-refresh');
@@ -1067,11 +1068,11 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
         assert reads == [], f"the event reads nothing while the PUT runs ({reads})"
         for r in held:
             r.fallback()
-        assert wait_until(page, "!document.querySelector('#interval-refresh-msg').classList.contains('hidden')", 5), "saved"
+        assert wait_until(page, "document.querySelector('#interval-refresh-msg').classList.contains('ok')", 5), "saved"
         frames(page)
         seen = page.evaluate("() => { clearInterval(window.__watch); return window.__seen; }")
         after = seen[seen.index("3600"):] if "3600" in seen else []
-        assert after and "21600" not in after, f"6 h never shown after 1 h was chosen ({seen[-20:]})"
+        assert after and "default" not in after, f"Default, 6 h, never shown after 1 h was chosen ({seen[-20:]})"
     finally:
         page.unroute("**/api/v1/settings")
         api_call("PUT", "api/v1/settings", {"refresh_interval": None})
@@ -1093,7 +1094,7 @@ def test_another_setting_changed_during_the_own_put_is_read_after_it(page, case,
     held = []
     try:
         show_view(page, "maint")
-        assert wait_until(page, "document.querySelector('#announce-text').textContent.length > 0", 5), "the settings read"
+        assert wait_until(page, "document.querySelector('#announce-text').textContent.endsWith(t('maint.announceNowOff'))", 5), "the settings read"
         assert page.locator("#announce-mode").input_value() == "auto"
         reads = counted(page, "**/api/v1/settings")
         page.route("**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())

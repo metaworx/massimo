@@ -9,11 +9,16 @@
  * busy and No off from Yes's click until its request has answered, so
  * that a double click sends one; Escape for No. A part shows it in place
  * of the row of actions that asked, and gives the focus back to the
- * button that asked once it goes.
+ * button that asked once it goes. A setting saved at once, and the row
+ * it stands in (useSetRow, AP ServerLimits v1.1, D18-A): the control,
+ * the line saying how its last change went, which names the value saved
+ * and fades, and the question a choice asks first.
  */
 
 import type { Ref } from "preact";
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { fader, type Outcome } from "./action";
+import { session, stillSession } from "./session";
 
 /**
  * useBusy is a request under way, for the button that sends it: busy
@@ -220,5 +225,127 @@ export function useAsk<E extends HTMLElement>(held?: { asking: boolean }) {
       quiet.current = !focus;
       setAsking(false);
     },
+  };
+}
+
+/**
+ * A row's line, how its last change went (useSetRow), kept by the row's
+ * store beyond the part: get reads it in the drawing, as a signal, set
+ * writes it, null for none. The store says there too that a read of
+ * what the row shows failed, and takes the line back as its page is
+ * shown again and at a sign-out.
+ */
+export interface RowLine {
+  get(): Outcome | null;
+  set(res: Outcome | null): void;
+}
+
+/**
+ * A row's question before a choice is saved (useSetRow): held is whether
+ * it asks and the choice it names, a store's live state, so that the
+ * store takes it back where the choice needs asking no more; when says
+ * whether a choice asks first, text is the question naming it, yes Yes's
+ * label, No being Cancel.
+ */
+export interface RowAsk<T> {
+  held: { asking: boolean; choice: T };
+  when(v: T): boolean;
+  text(v: T): string;
+  yes: string;
+}
+
+/** The properties of a Question, as useSetRow gives them while its row asks. */
+type QuestionProps = Parameters<typeof Question>[0];
+
+/**
+ * useSetRow is a row whose control saves its choice at once (D18-A), and
+ * gives each of the row's places what it draws: the control its value,
+ * change and ref (useSetAtOnce: on while it saves, so that the focus
+ * stays on it); the row its ref and its keys; the line, line's
+ * value, "Saved: {value}." with the choice as named names it, taken back
+ * after RESULT_FADE_MS (fader), or failed's text of the error, which
+ * stays until the next try; each try starts with the line empty, so that
+ * a screen reader is told of its outcome even where its text is the
+ * last one's. A request that answers after a sign-out says nothing.
+ * With ask, a choice it names asks first, in the row: the control shows
+ * the choice and keeps the focus, so that the arrow keys move on through
+ * the choices, the question following them; a choice that needs no
+ * asking takes the question back and is saved; question is the
+ * Question's properties meanwhile, null otherwise: Cancel, or Escape on
+ * the row, leaves the value as it was, the focus on the control, and Yes
+ * saves the choice, off while the row's save of an earlier one runs.
+ */
+export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: T, save: (v: T) => Promise<unknown>, { line, named, failed, ask }: {
+  line: RowLine;
+  named: (v: T) => string;
+  failed: (error: string) => string;
+  ask?: RowAsk<T>;
+}) {
+  const choice = useSetAtOnce(stored);
+  const asking = useAsk<E>(ask?.held);
+  const at = useRef(line);
+  at.current = line;
+  // a success taken back where the line still holds it: the store may have said something else there meanwhile, or taken it back
+  const [say] = useState(() => {
+    let mine: Outcome | null = null;
+    return fader((res) => {
+      if (res) at.current.set((mine = res));
+      else if (mine && at.current.get() === mine) {
+        mine = null;
+        at.current.set(null);
+      }
+    }, RESULT_FADE_MS);
+  });
+  const send = (v: T) => {
+    const said = named(v); // the choice as the control names it as it is chosen
+    choice.set(v, async (x) => {
+      const n = session();
+      at.current.set(null);
+      try {
+        await save(x);
+        // a unit that ends in a full stop ("2 Std.") ends the sentence too
+        if (stillSession(n)) say({ text: t("action.saved", { value: said }).replace(/\.\.$/, "."), ok: true });
+      } catch (e) {
+        if (stillSession(n)) say({ text: failed((e as Error).message), ok: false });
+      }
+    });
+  };
+  const change = (v: T) => {
+    if (ask && ask.when(v)) {
+      ask.held.choice = v;
+      asking.ask();
+      return;
+    }
+    if (asking.asking) asking.done(false); // a choice that needs no asking takes the question back
+    send(v);
+  };
+  const question: QuestionProps | null = !ask || !asking.asking ? null : {
+    text: ask.text(ask.held.choice),
+    yes: ask.yes,
+    no: t("action.cancel"),
+    boxRef: asking.box,
+    stay: true,
+    off: choice.busy,
+    onNo: () => asking.done(),
+    onYes: () => {
+      const c = ask.held.choice;
+      asking.done();
+      send(c);
+      return Promise.resolve();
+    },
+  };
+  return {
+    value: ask && asking.asking ? ask.held.choice : choice.value,
+    change,
+    ref: asking.ref,
+    row: asking.row,
+    /** Escape on the control while the row asks is Cancel, as in the question's box, which handles its own. */
+    keys: (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || !asking.asking) return;
+      ev.preventDefault();
+      asking.done();
+    },
+    line: line.get(),
+    question,
   };
 }
