@@ -898,6 +898,10 @@ body.scrolled .nav .top-btn { display: inline-flex; }
    and the line over a target's fields kept while its kind is unknown */
 .sb-field-warn, .sb-kind-unknown { margin: 0 0 6px; overflow-wrap: anywhere; }
 .sb-field-warn > .mark-sign, .sb-kind-unknown > .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
+/* "Save first" beside a target's Test, off while its form holds changes;
+   a field's hint with an example URL, wrapped anywhere on a phone */
+.sb-target-save-first { align-self: center; }
+.sb-target-form .field-hint { overflow-wrap: anywhere; }
 /* a server backup's restore and its check with the key (Restore.tsx), a
    modal dialog as wide as a phone allows: the key's box, a switch per
    scope and Cube with its line under it, the files with why one is off,

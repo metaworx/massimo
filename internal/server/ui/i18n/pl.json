@@ -2501,7 +2501,7 @@
   "serverbackup.target.name": "Nazwa",
   "serverbackup.target.kind": "Rodzaj",
   "serverbackup.target.takes": "Przyjmuje",
-  "serverbackup.target.enabled": "Kopie trafiają tutaj",
+  "serverbackup.target.enabled": "Kopie zapasowe są tu wysyłane automatycznie",
   "serverbackup.target.pathHint": "Katalog tego urządzenia; względny leży w katalogu danych.",
   "serverbackup.target.localNote": "Kopia na tym samym dysku nie przetrwa awarii dysku: dodaj też miejsce docelowe gdzie indziej.",
   "serverbackup.target.secretKept": "Ustawione; wpisz nowe, aby je zastąpić.",
@@ -2982,5 +2982,11 @@
   "serverbackup.field.nextcloud.folder": "Folder w plikach użytkownika",
   "serverbackup.field.nextcloud.password": "Hasło aplikacji",
   "serverbackup.warn.nextcloud.server": "Nieszyfrowane http: hasło aplikacji jest przesyłane jawnym tekstem, choć kopie zapasowe pozostają zaszyfrowane. Użyj https, jeśli serwer to umożliwia.",
-  "serverbackup.kindNote.nextcloud": "Nadaj mu osobne hasło aplikacji, utworzone w Nextcloud w Ustawienia → Bezpieczeństwo; folder jest tworzony, jeśli go brakuje. ownCloud działa tak samo."
+  "serverbackup.kindNote.nextcloud": "Nadaj mu osobne hasło aplikacji, utworzone w Nextcloud w Ustawienia → Bezpieczeństwo; folder jest tworzony, jeśli go brakuje. ownCloud działa tak samo.",
+  "serverbackup.target.active": "aktywne",
+  "serverbackup.target.saveFirst": "Najpierw zapisz",
+  "serverbackup.hint.webdav.url": "Pełny adres URL folderu, np. https://cloud.example.com/remote.php/dav/files/anna/Backups/.",
+  "serverbackup.hint.nextcloud.server": "Adres, pod którym otwiera się Nextcloud, np. https://cloud.example.com.",
+  "serverbackup.hint.nextcloud.user": "Nazwa użytkownika z adresu WebDAV w Pliki → Ustawienia.",
+  "serverbackup.hint.nextcloud.folder": "Folder w plikach użytkownika, np. Backups/Massimo; tworzony, jeśli go brakuje."
 }

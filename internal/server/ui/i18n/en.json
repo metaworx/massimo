@@ -2428,7 +2428,7 @@
   "serverbackup.target.name": "Name",
   "serverbackup.target.kind": "Kind",
   "serverbackup.target.takes": "Takes",
-  "serverbackup.target.enabled": "Copies go to it",
+  "serverbackup.target.enabled": "Backups are pushed here automatically",
   "serverbackup.target.pathHint": "A directory of this box; a relative one is under the data directory.",
   "serverbackup.target.localNote": "A backup on the same disk does not survive the disk: add a target elsewhere too.",
   "serverbackup.target.secretKept": "Kept; type a new one to replace it.",
@@ -2895,5 +2895,11 @@
   "serverbackup.field.nextcloud.folder": "Folder in the user's files",
   "serverbackup.field.nextcloud.password": "App password",
   "serverbackup.warn.nextcloud.server": "Plain http: the app password travels in clear, though the backups stay encrypted. Use https where the server offers it.",
-  "serverbackup.kindNote.nextcloud": "Give it an app password of its own, made in Nextcloud under Settings → Security; the folder is made where it is missing. ownCloud takes the same."
+  "serverbackup.kindNote.nextcloud": "Give it an app password of its own, made in Nextcloud under Settings → Security; the folder is made where it is missing. ownCloud takes the same.",
+  "serverbackup.target.active": "active",
+  "serverbackup.target.saveFirst": "Save first",
+  "serverbackup.hint.webdav.url": "The folder's whole URL, such as https://cloud.example.com/remote.php/dav/files/anna/Backups/.",
+  "serverbackup.hint.nextcloud.server": "The address Nextcloud opens at, such as https://cloud.example.com.",
+  "serverbackup.hint.nextcloud.user": "The user name of the WebDAV address under Files → Settings.",
+  "serverbackup.hint.nextcloud.folder": "A folder in the user's files, such as Backups/Massimo; made where it is missing."
 }

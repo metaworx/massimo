@@ -3104,8 +3104,10 @@ The server's sign, when it says an update is out, opens it at Software update.
     which box made it, and the files it holds.
   - **Targets**:
     with `backup.server` a panel per target, its name,
-    its kind and its marks (off, behind: no copy for two of its periods,
-    its secret lost), then what it takes, what it keeps and its last copy;
+    its kind and its marks (**active** where backups are pushed to it by themselves,
+    named by the switch's words, else off;
+    behind: no copy for two of its periods; its secret lost),
+    then what it takes, what it keeps and its last copy;
     its form is drawn from what the server says of the target's kind
     (`GET /api/v1/server-backup-targets/kinds`): a text,
     a path of this box (under the data directory where relative), a number,
@@ -3123,6 +3125,9 @@ The server's sign, when it says an update is out, opens it at Software update.
     the server takes such a change only with it;
     a new folder, user or schedule asks for nothing;
     a switch and a choice show the field's default where nothing is set;
+    a text has its hint `serverbackup.hint.<kind>.<key>` under it,
+    where the kind has one (WebDAV's whole folder URL with an example,
+    Nextcloud's server, user and folder);
     while a field's value matches the `warn` the server gives it (plain `http:`
     to a WebDAV target),
     its note `serverbackup.warn.<kind>.<key>` stands under it,
@@ -3133,12 +3138,17 @@ The server's sign, when it says an update is out, opens it at Software update.
     with why, and Save leaves them as they are; then **Takes** (every backup,
     or the first of each day, week or month), **Keeps** (the last so many,
     and so many daily, weekly, monthly and yearly, 7 days,
-    4 weeks and 6 months for a new one), and whether copies go to it.
+    4 weeks and 6 months for a new one),
+    and **Backups are pushed here automatically**, whether copies go to it.
     A local target says that a backup on the same disk does not survive the disk.
     The form keeps its changes as a settings form does,
     with its disk in the card's pill and ☰'s, **Test**,
-    which has the server reach the target and write to it, **Remove**,
+    which has the server reach the target as saved and write to it,
+    and so is off while the form holds changes,
+    **Save first** beside it and describing it (v1.1, D27-A), **Remove**,
     which asks, the files staying, Reset and Save.
+    A target saved, tested or trusted well clears the line under the targets,
+    which said how an earlier action went (an add whose read failed).
     **Add a target** chooses the kind first,
     with the kind's note under it where it has one (`serverbackup.kindNote.<kind>`:
     SFTP's, that the server makes its key;

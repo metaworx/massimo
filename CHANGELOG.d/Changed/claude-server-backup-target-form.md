@@ -1,3 +1,3 @@
-- A server backup target's password is asked for again only where a
-  change would send it to another server, not for a new folder, user or
-  schedule.
+- A server backup target asks for its password again only where it
+  would go to another server, and its Test, off until a change is
+  saved, clears an old error, its head saying active where it is on.

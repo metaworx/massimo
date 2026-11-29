@@ -62,7 +62,7 @@ export const card = live({
   uploading: false,
   /** How Back up now or an upload went. */
   backups: null as Outcome | null,
-  /** How a target added or removed went, or why the targets could not be read. */
+  /** How a target added or removed went, or why the targets could not be read, until a target's next action goes well. */
   targets: null as Outcome | null,
   /** How a key added, confirmed or removed went, or why the keys could not be read. */
   keys: null as Outcome | null,

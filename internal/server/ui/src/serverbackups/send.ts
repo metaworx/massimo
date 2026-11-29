@@ -16,7 +16,8 @@
  * pasted or made, confirmed by its last six characters, or removed (the
  * owner's). Each action is this page's own request: it reads again what
  * it changed, and says how it went in the line of its place, a job's
- * steps that failed among it; an event of the stream that a job of the
+ * steps that failed among it, a target saved, tested or trusted well
+ * clearing the line under the targets; an event of the stream that a job of the
  * server sent reads the list again while Maintenance is shown, but not
  * while one of this page's own runs, whose reading follows anyway. An
  * answer after a sign-out is dropped (shared/session.ts).
@@ -310,12 +311,23 @@ export function addTarget(body: Record<string, unknown>): Promise<boolean> {
   }, "serverbackup.target.failed");
 }
 
+/**
+ * sayTarget says an outcome in the line of a target's form; one that
+ * went well also clears the line under the targets, which says how an
+ * earlier action went, so that an add whose read failed is not still
+ * said once the target is saved or tested well.
+ */
+function sayTarget(uuid: string): (res: Outcome | null) => void {
+  return (res) => {
+    targetUI.of(uuid).said = res;
+    if (res?.ok) card.targets = null;
+  };
+}
+
 /** saveTarget sends a target's fields (PUT …/{uuid}), the secret only where one is typed; saved, the host's key a test met goes, to be met again by the next test. */
 export function saveTarget(tg: ServerBackupTarget, body: Record<string, unknown>): Promise<boolean> {
   const name = String(body.name || tg.name || "");
-  return act((res) => {
-    targetUI.of(tg.uuid || "").said = res;
-  }, reloadJob, () => api("PUT", targetPath(tg), body), () => {
+  return act(sayTarget(tg.uuid || ""), reloadJob, () => api("PUT", targetPath(tg), body), () => {
     targetUI.of(tg.uuid || "").host = null;
     return { text: t("serverbackup.target.saved", { name }), ok: true };
   }, "serverbackup.target.failed");
@@ -326,9 +338,7 @@ export function testTarget(tg: ServerBackupTarget): Promise<boolean> {
   const name = tg.name || "";
   const uuid = tg.uuid || "";
   targetUI.of(uuid).host = null;
-  return act((res) => {
-    targetUI.of(uuid).said = res;
-  }, async () => undefined, () => api<TargetTested>("POST", targetPath(tg) + "/test"), (r) => {
+  return act(sayTarget(uuid), async () => undefined, () => api<TargetTested>("POST", targetPath(tg) + "/test"), (r) => {
     targetUI.of(uuid).host = hostOf(r, tg.config);
     return r.ok ? { text: t("serverbackup.target.works", { name }), ok: true } : { text: t("serverbackup.target.fails", { name, error: r.error || "" }), ok: false };
   }, "serverbackup.target.failed");
@@ -343,9 +353,7 @@ export function testTarget(tg: ServerBackupTarget): Promise<boolean> {
 export function trustHostKey(tg: ServerBackupTarget, key: string): Promise<boolean> {
   const name = tg.name || "";
   const uuid = tg.uuid || "";
-  return act((res) => {
-    targetUI.of(uuid).said = res;
-  }, reloadJob, () => api("PUT", targetPath(tg), { config: { ...(tg.config || {}), host_key: key } }), () => {
+  return act(sayTarget(uuid), reloadJob, () => api("PUT", targetPath(tg), { config: { ...(tg.config || {}), host_key: key } }), () => {
     targetUI.of(uuid).host = null;
     return { text: t("serverbackup.target.hostKeyTrusted", { name }), ok: true };
   }, "serverbackup.target.failed");

@@ -7,8 +7,9 @@
  * Server backups' targets (AP ServerBackup, Block 4, D11-A, D12-A; NOTE
  * of the gate decisions, step 1). For a holder of backup.server a panel
  * per target, built once per target and updated in place: its name, its
- * kind, its marks (off, two of its periods behind, its secret to be
- * entered again), what it takes, what it keeps and its last copy; its
+ * kind, its marks (active where backups are pushed to it by themselves,
+ * else off; two of its periods behind; its secret to be entered again),
+ * what it takes, what it keeps and its last copy; its
  * form, drawn from what the server says of its kind (its fields, their
  * types, which is secret, what a value is warned of: GET
  * …/server-backup-targets/kinds), so that a
@@ -20,7 +21,9 @@
  * the page does not know a target's kind, its fields are shown off, with
  * why, and Save leaves them as they are; the
  * form is a settings form kept by the target's uuid (shared/forms.ts),
- * with Test, Remove, which asks, Reset and Save. A key the server made
+ * with Test, which reaches the target as saved and is off while the
+ * form holds changes, "Save first" beside it (v1.1, D27-A), Remove,
+ * which asks, Reset and Save. A key the server made
  * for a target (an SFTP target's, D8-A) shows its public line with its
  * copy and where it goes; the host's key that a test or the add's scan
  * stopped at shows with Trust this host key where none is trusted, and
@@ -72,10 +75,12 @@ export function lastText(s: ServerBackupTargetState): string {
   return s.last_success ? t("serverbackup.target.last", { when: fmtWhen(s.last_success) }) : t("serverbackup.target.never");
 }
 
-/** stateBadges are a target's marks: off, behind (two of its periods without a copy), its secret no longer opening. */
+/** stateBadges are a target's marks: active, where backups are pushed to it by themselves, or off; behind (two of its periods without a copy); its secret no longer opening. */
 function stateBadges(s: ServerBackupTargetState & { secret_lost?: boolean }) {
   return [
-    !s.enabled && <Badge key="off" kind="mode" text={t("serverbackup.target.off")} />,
+    s.enabled
+      ? <Badge key="active" kind="ok sb-target-active" text={t("serverbackup.target.active")} title={t("serverbackup.target.enabled")} />
+      : <Badge key="off" kind="mode" text={t("serverbackup.target.off")} />,
     s.enabled && s.behind && <Badge key="behind" kind="warn" text={t("serverbackup.target.behind")} title={t("serverbackup.target.behindTitle")} />,
     s.secret_lost && <Badge key="lost" kind="bad" text={t("serverbackup.target.lostBadge")} />,
   ];
@@ -237,7 +242,9 @@ function warns(warn: string | undefined, value: string): boolean {
  * KindField is one field of a kind's form, drawn from its type: a text
  * or a path (a directory of this box, relative to the data directory),
  * a number, a switch, or a choice; its default the placeholder, a
- * choice's and a switch's value where none is set. While its value
+ * choice's and a switch's value where none is set; a text's hint under
+ * it, serverbackup.hint.<kind>.<key> where the kind has one (WebDAV's
+ * whole URL with an example), a path's where it has none. While its value
  * matches the field's warn, the note serverbackup.warn.<kind>.<key>, or
  * a general one where a later kind brings none, stands under it, amber
  * with its mark, and describes the control: a note, which keeps nothing
@@ -272,7 +279,7 @@ function KindField({ id, kind, f, value, merge }: { id: string; kind: string; f:
     default:
       field = (
         <TextField label={label} id={fid} name={key} placeholder={f.default} required={f.required} value={value} set={set} describedBy={describedBy}
-          hint={f.type === "path" ? t("serverbackup.target.pathHint") : undefined} />
+          hint={textOr("serverbackup.hint." + kind + "." + key, "") || (f.type === "path" ? t("serverbackup.target.pathHint") : undefined)} />
       );
   }
   return <>{field}{note}</>;
@@ -376,7 +383,7 @@ function useDrafts(tg: ServerBackupTarget, place: <T>(field: string) => Place<T>
   };
 }
 
-/** TargetForm is a target's settings in its panel: its fields, Test, Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
+/** TargetForm is a target's settings in its panel: its fields, Test, off with "Save first" beside it while the form holds changes, since it reaches the target as saved (D27-A), Remove, which asks in place of the actions, Reset and Save; the secret written only, and asked for again while a change to the kind's fields would send it elsewhere (D26-A); the host's key its test stopped at. */
 function TargetForm({ tg }: { tg: ServerBackupTarget }) {
   useLook();
   const uuid = tg.uuid || "";
@@ -398,12 +405,16 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
     form.save(() => saveTarget(tg, bodyOf(v, kind, secret)));
   };
   // a host's key trusted: kept in a draft of other changes to the kind's fields, whose Save would otherwise send the host_key they hold;
-  // the focus on Test, where the host's key stood, which goes
+  // the focus on Test, where the host's key stood, which goes, or on Save where changes wait for it, which keep Test off
   const trusted = (key: string, before: Record<string, string>) => {
     const cur = form.place<Record<string, string>>("config").slot(before).value;
     if (configNorm(cur) !== configNorm(before)) v.config.set({ ...cur, host_key: key });
-    form.props.ref.current?.querySelector<HTMLElement>(".sb-target-test")?.focus();
+    const el = form.props.ref.current;
+    (el?.querySelector<HTMLElement>(".sb-target-test:not(:disabled)") || el?.querySelector<HTMLElement>("button[type=submit]"))?.focus();
   };
+  // Test reaches the target as saved: off while the form holds changes, saying so (D27-A)
+  const test = useBusy();
+  const firstId = "sb-target-" + uuid + "-save-first";
   return (
     <form {...form.props} class="sb-target-form" onSubmit={submit}>
       <Fields id={uuid} kind={kind} v={v} secret={secret} stored={tg} again={again} setSecret={(x) => {
@@ -419,7 +430,9 @@ function TargetForm({ tg }: { tg: ServerBackupTarget }) {
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} off={!changed}
           extra={(
             <>
-              <BusyButton cls="sb-target-test" label={t("serverbackup.target.test")} run={() => testTarget(tg)} />
+              <button type="button" {...busyProps("sb-target-test", test.busy, changed)} aria-describedby={changed ? firstId : undefined}
+                onClick={() => void test.run(() => testTarget(tg))}>{t("serverbackup.target.test")}</button>
+              {changed && <span id={firstId} class="muted small sb-target-save-first">{t("serverbackup.target.saveFirst")}</span>}
               <button ref={ask.ref} type="button" class="sb-target-remove" onClick={ask.ask}>{t("serverbackup.target.remove")}</button>
             </>
           )} />

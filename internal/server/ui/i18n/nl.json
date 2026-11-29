@@ -2429,7 +2429,7 @@
   "serverbackup.target.name": "Naam",
   "serverbackup.target.kind": "Soort",
   "serverbackup.target.takes": "Neemt",
-  "serverbackup.target.enabled": "Kopieën gaan erheen",
+  "serverbackup.target.enabled": "Back-ups worden automatisch hierheen gestuurd",
   "serverbackup.target.pathHint": "Een map van dit apparaat; een relatieve ligt onder de gegevensmap.",
   "serverbackup.target.localNote": "Een back-up op dezelfde schijf overleeft de schijf niet: voeg ook een doel elders toe.",
   "serverbackup.target.secretKept": "Ingesteld; typ een nieuw om het te vervangen.",
@@ -2896,5 +2896,11 @@
   "serverbackup.field.nextcloud.folder": "Map in de bestanden van de gebruiker",
   "serverbackup.field.nextcloud.password": "App-wachtwoord",
   "serverbackup.warn.nextcloud.server": "Onversleuteld http: het app-wachtwoord gaat leesbaar over het netwerk, al blijven de back-ups versleuteld. Gebruik https als de server het aanbiedt.",
-  "serverbackup.kindNote.nextcloud": "Geef het een eigen app-wachtwoord, gemaakt in Nextcloud onder Instellingen → Beveiliging; de map wordt gemaakt waar hij ontbreekt. ownCloud werkt hetzelfde."
+  "serverbackup.kindNote.nextcloud": "Geef het een eigen app-wachtwoord, gemaakt in Nextcloud onder Instellingen → Beveiliging; de map wordt gemaakt waar hij ontbreekt. ownCloud werkt hetzelfde.",
+  "serverbackup.target.active": "actief",
+  "serverbackup.target.saveFirst": "Eerst opslaan",
+  "serverbackup.hint.webdav.url": "De volledige URL van de map, bijvoorbeeld https://cloud.example.com/remote.php/dav/files/anna/Backups/.",
+  "serverbackup.hint.nextcloud.server": "Het adres waarop Nextcloud opent, bijvoorbeeld https://cloud.example.com.",
+  "serverbackup.hint.nextcloud.user": "De gebruikersnaam van het WebDAV-adres onder Bestanden → Instellingen.",
+  "serverbackup.hint.nextcloud.folder": "Een map in de bestanden van de gebruiker, bijvoorbeeld Backups/Massimo; gemaakt waar hij ontbreekt."
 }

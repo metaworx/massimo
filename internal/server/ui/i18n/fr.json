@@ -2430,7 +2430,7 @@
   "serverbackup.target.name": "Nom",
   "serverbackup.target.kind": "Type",
   "serverbackup.target.takes": "Prend",
-  "serverbackup.target.enabled": "Les copies y vont",
+  "serverbackup.target.enabled": "Les sauvegardes y sont envoyées automatiquement",
   "serverbackup.target.pathHint": "Un répertoire de cet appareil ; un chemin relatif est sous le répertoire des données.",
   "serverbackup.target.localNote": "Une sauvegarde sur le même disque ne survit pas au disque : ajoutez aussi une cible ailleurs.",
   "serverbackup.target.secretKept": "Conservé ; saisissez-en un nouveau pour le remplacer.",
@@ -2897,5 +2897,11 @@
   "serverbackup.field.nextcloud.folder": "Dossier dans les fichiers de l'utilisateur",
   "serverbackup.field.nextcloud.password": "Mot de passe d'application",
   "serverbackup.warn.nextcloud.server": "http non chiffré : le mot de passe d'application circule en clair, même si les sauvegardes restent chiffrées. Utilisez https si le serveur le propose.",
-  "serverbackup.kindNote.nextcloud": "Donnez-lui un mot de passe d'application à lui, créé dans Nextcloud sous Paramètres → Sécurité ; le dossier est créé s'il manque. ownCloud accepte la même chose."
+  "serverbackup.kindNote.nextcloud": "Donnez-lui un mot de passe d'application à lui, créé dans Nextcloud sous Paramètres → Sécurité ; le dossier est créé s'il manque. ownCloud accepte la même chose.",
+  "serverbackup.target.active": "active",
+  "serverbackup.target.saveFirst": "Enregistrez d'abord",
+  "serverbackup.hint.webdav.url": "L'URL complète du dossier, par exemple https://cloud.example.com/remote.php/dav/files/anna/Backups/.",
+  "serverbackup.hint.nextcloud.server": "L'adresse à laquelle Nextcloud s'ouvre, par exemple https://cloud.example.com.",
+  "serverbackup.hint.nextcloud.user": "Le nom d'utilisateur de l'adresse WebDAV sous Fichiers → Paramètres.",
+  "serverbackup.hint.nextcloud.folder": "Un dossier dans les fichiers de l'utilisateur, par exemple Backups/Massimo ; créé s'il manque."
 }
