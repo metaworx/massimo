@@ -2260,7 +2260,7 @@ paths:
                         description: The thermostats that got the room's temperatures (0x11); empty where none did.
                         items: {type: string, pattern: "^[0-9a-f]{6}$"}
                       valve: {type: boolean, description: The device got the room's valve settings (0x12).}
-                      days: {type: integer, minimum: 0, maximum: 7, description: The days of the week programme sent (0x10).}
+                      days: {type: integer, minimum: 0, maximum: 7, description: "The days of the room's week programme that differed from the device's own and were sent (0x10); 0 where none did."}
                       mode_not_set: {type: boolean, description: "The Cube discarded the 0x40 that sets the device's mode, the room's state; the device keeps its own."}
                       room_mode: {type: boolean, description: "After the discarded 0x40, the room's state went to the room as a room command, which the Cube took (RoomMajority.D16-A)."}
                   budget: {$ref: "#/components/schemas/Budget"}
