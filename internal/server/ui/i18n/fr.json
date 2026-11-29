@@ -2890,5 +2890,12 @@
   "newBox.fileFailed": "Mais un fichier n'a pas été mis en place : {error}.",
   "newBox.blocked": "Restauré, mais le serveur n'a pas redémarré ({why}) : redémarrez-le, puis connectez-vous.",
   "newBox.notBack": "Le serveur n'est pas revenu en deux minutes : rechargez la page dès qu'il tourne.",
-  "newBox.signIn": "Le serveur a démarré depuis la sauvegarde : connectez-vous avec l'un de ses utilisateurs."
+  "newBox.signIn": "Le serveur a démarré depuis la sauvegarde : connectez-vous avec l'un de ses utilisateurs.",
+  "serverbackup.kind.nextcloud": "Nextcloud",
+  "serverbackup.field.nextcloud.server": "Adresse du serveur",
+  "serverbackup.field.nextcloud.user": "Utilisateur",
+  "serverbackup.field.nextcloud.folder": "Dossier dans les fichiers de l'utilisateur",
+  "serverbackup.field.nextcloud.password": "Mot de passe d'application",
+  "serverbackup.warn.nextcloud.server": "http non chiffré : le mot de passe d'application circule en clair, même si les sauvegardes restent chiffrées. Utilisez https si le serveur le propose.",
+  "serverbackup.kindNote.nextcloud": "Donnez-lui un mot de passe d'application à lui, créé dans Nextcloud sous Paramètres → Sécurité ; le dossier est créé s'il manque. ownCloud accepte la même chose."
 }

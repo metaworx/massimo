@@ -83,6 +83,67 @@ func TestServerBackupWebDAVKind(t *testing.T) {
 	}
 }
 
+// The kinds' answer offers Nextcloud, its server warned of in plain
+// http; a Nextcloud target whose server is a folder's path alone is
+// refused as it is added, with the code of settings not taken and an
+// example, and one of a server's address is added, read and tested
+// under remote.php/dav/files.
+func TestServerBackupNextcloudKind(t *testing.T) {
+	t.Parallel()
+	r, _ := startSB(t, time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
+	var kinds []kindView
+	getJSON(t, r.ts, "secret", "/api/v1/server-backup-targets/kinds", &kinds)
+	var nc kindView
+	for _, k := range kinds {
+		if k.Name == serverbackup.KindNextcloud {
+			nc = k
+		}
+	}
+	if f := nc.Fields; nc.Secret != "password" || len(f) != 4 || f[0].Key != "server" || f[0].Warn == "" || f[2].Key != "folder" || f[2].Default != "Massimo" {
+		t.Fatalf("nextcloud %+v", nc)
+	}
+
+	const pass = "lemon-tree-17"
+	fsys := webdav.NewMemFS()
+	h := &webdav.Handler{Prefix: "/cloud", FileSystem: fsys, LockSystem: webdav.NewMemLS()}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if u, p, ok := req.BasicAuth(); !ok || u != "anna" || p != pass {
+			http.Error(w, "who are you", http.StatusUnauthorized)
+			return
+		}
+		h.ServeHTTP(w, req)
+	}))
+	t.Cleanup(srv.Close)
+	add := func(server string) (int, string) {
+		body, _ := json.Marshal(map[string]any{"name": "Cloud", "kind": "nextcloud", "config": map[string]string{"server": server, "user": "anna", "folder": "Backups"}, "secret": pass})
+		return callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets", "secret", string(body))
+	}
+	code, text := add("/remote.php/dav/files/anna/Backups")
+	var refused struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal([]byte(text), &refused); code != http.StatusBadRequest || refused.Code != "backup_target_settings_bad" ||
+		!strings.Contains(errorOf(text), "such as https://cloud.example.com") {
+		t.Fatalf("a folder's path alone: %d %s", code, text)
+	}
+	code, text = add(srv.URL + "/cloud")
+	var added struct {
+		Target struct {
+			UUID string `json:"uuid"`
+		} `json:"target"`
+	}
+	if json.Unmarshal([]byte(text), &added); code != http.StatusCreated || strings.Contains(text, "scan_error") || strings.Contains(text, pass) {
+		t.Fatalf("added: %d %s", code, text)
+	}
+	code, text = callAPI(t, r.ts, "POST", "/api/v1/server-backup-targets/"+added.Target.UUID+"/test", "secret", "")
+	if code != http.StatusOK || !strings.Contains(text, `"ok": true`) {
+		t.Fatalf("test: %d %s", code, text)
+	}
+	if fi, err := fsys.Stat(t.Context(), "/remote.php/dav/files/anna/Backups"); err != nil || !fi.IsDir() {
+		t.Fatalf("the folder in the user's files: %v %v", fi, err)
+	}
+}
+
 // A change to the settings of a target with a secret field needs the
 // secret again in the same request, since they say where it goes: a
 // WebDAV server's URL or its user, an SMB host or its domain; else one

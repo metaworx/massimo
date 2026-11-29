@@ -11,7 +11,10 @@ package serverbackup
 // with DELETE; a folder missing is made with MKCOL. The user signs in by
 // basic authentication, the password being the target's sealed secret,
 // over https unless the URL says http, which the card warns of (the url
-// field's Warn): the password then travels in clear.
+// field's Warn): the password then travels in clear. A URL that does not
+// read is refused as the target is added (the kind's Valid). The
+// Nextcloud kind is this client too, its URL made of a server, a user
+// and a folder (nextcloud.go).
 
 import (
 	"bytes"
@@ -75,8 +78,16 @@ func init() {
 		New: func(cfg map[string]string, secret []byte) (Target, error) {
 			return NewWebDAV(cfg["url"], cfg["user"], secret)
 		},
+		Valid: func(cfg map[string]string) error {
+			_, err := NewWebDAV(cfg["url"], cfg["user"], nil)
+			return err
+		},
 	})
 }
+
+// davURLExample is a WebDAV folder's whole URL, which an error about the
+// url field shows: a Nextcloud user's folder.
+const davURLExample = "https://cloud.example.com/remote.php/dav/files/anna/Backups/"
 
 // davTransport is the WebDAV targets' transport, shared so that a target
 // opened for each job reuses the connections of the last.
@@ -122,7 +133,8 @@ func NewWebDAV(rawURL, user string, password []byte) (*WebDAV, error) {
 	}}, nil
 }
 
-// davURL reads a WebDAV folder's URL.
+// davURL reads a WebDAV folder's URL; an error that it names no server
+// or does not parse asks for the whole URL, with an example.
 func davURL(raw string) (*url.URL, error) {
 	s := strings.TrimSpace(raw)
 	if !strings.Contains(s, "://") {
@@ -131,11 +143,11 @@ func davURL(raw string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	switch {
 	case err != nil:
-		return nil, fmt.Errorf("serverbackup: webdav: the URL does not parse: %w", err)
+		return nil, fmt.Errorf("serverbackup: webdav: the URL does not parse (%w): give the folder's whole URL, such as %s", err, davURLExample)
 	case u.Scheme != "https" && u.Scheme != "http":
 		return nil, fmt.Errorf("serverbackup: webdav: %s:// is no URL of WebDAV, want https:// or http://", u.Scheme)
 	case u.Host == "":
-		return nil, errors.New("serverbackup: webdav: the URL names no server")
+		return nil, fmt.Errorf("serverbackup: webdav: the URL names no server: give the folder's whole URL, such as %s", davURLExample)
 	case u.User != nil:
 		return nil, errors.New("serverbackup: webdav: the user and the password go in their own fields, not in the URL")
 	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "":

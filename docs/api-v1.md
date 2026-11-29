@@ -6095,6 +6095,12 @@ with the text `serverbackup.warn.<kind>.<key>`; it refuses nothing.
 The kind `webdav` takes `url`, `user` and the secret `password`,
 its `url` warned of where it is plain `http:` (`^[Hh][Tt][Tt][Pp]:`),
 since the password then travels in clear (docs/store.md, "WebDAV").
+The kind `nextcloud` takes `server` (`https://cloud.example.com`), `user`,
+`folder` (`Massimo` where left out) and the secret `password`, an app password,
+its URL `<server>/remote.php/dav/files/<user>/<folder>/`,
+its `server` warned of as WebDAV's `url` is (docs/store.md, "Nextcloud").
+A WebDAV `url` or a Nextcloud `server` that makes no URL is refused as the target
+is added or changed (`backup_target_settings_bad`, its reason with an example).
 `POST /api/v1/server-backup-targets` adds one,
 `{"name": "NAS", "kind": "local", "config": {"path": "/mnt/nas/massimo"},
 "secret": "…", "takes": "daily", "retention": {"daily": 7, "weekly": 4},

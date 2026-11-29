@@ -8,7 +8,8 @@ package serverbackup
 // interface. Each kind of target registers itself in its file's init
 // (Register): its fields, which the card's form is drawn from (GET
 // /api/v1/server-backup-targets/kinds), and how a target of it is made.
-// The local kind is local.go's; WebDAV, SFTP, SMB and S3 follow.
+// The local kind is local.go's; WebDAV, Nextcloud, SFTP, SMB and S3
+// follow.
 
 import (
 	"context"
@@ -77,6 +78,10 @@ type Kind struct {
 	// field.
 	MakeSecret func() (string, error)
 	Public     func(secret string) (string, error)
+	// Valid, where set, checks a target's fields together, once each is
+	// read by its type: a WebDAV URL that names no server is refused as
+	// the target is added, not as it is read.
+	Valid func(cfg map[string]string) error
 }
 
 // Field is one field of a kind's form.
@@ -211,7 +216,8 @@ const maxFieldValue = 4096
 // field's type and trimmed, a field not given or empty taking its
 // default, a required one without either refused, and a key the kind
 // does not have refused, its secret field's among them, which is given
-// apart (hasSecret says whether it is set). The error names the field.
+// apart (hasSecret says whether it is set); then the kind's Valid, where
+// it has one, checks them together. The error names the field.
 func (k Kind) Check(cfg map[string]string, hasSecret bool) (map[string]string, error) {
 	out := map[string]string{}
 	for key := range cfg {
@@ -245,6 +251,11 @@ func (k Kind) Check(cfg map[string]string, hasSecret bool) (map[string]string, e
 			return nil, fmt.Errorf("serverbackup: %s: %w", f.Key, err)
 		}
 		out[f.Key] = v
+	}
+	if k.Valid != nil {
+		if err := k.Valid(out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }

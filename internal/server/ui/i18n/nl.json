@@ -2889,5 +2889,12 @@
   "newBox.fileFailed": "Maar een bestand is niet op zijn plaats gezet: {error}.",
   "newBox.blocked": "Hersteld, maar de server is niet herstart ({why}): herstart hem en meld je dan aan.",
   "newBox.notBack": "De server is binnen twee minuten niet terug: herlaad de pagina zodra hij draait.",
-  "newBox.signIn": "De server is gestart vanaf de back-up: meld je aan met een van zijn gebruikers."
+  "newBox.signIn": "De server is gestart vanaf de back-up: meld je aan met een van zijn gebruikers.",
+  "serverbackup.kind.nextcloud": "Nextcloud",
+  "serverbackup.field.nextcloud.server": "Adres van de server",
+  "serverbackup.field.nextcloud.user": "Gebruiker",
+  "serverbackup.field.nextcloud.folder": "Map in de bestanden van de gebruiker",
+  "serverbackup.field.nextcloud.password": "App-wachtwoord",
+  "serverbackup.warn.nextcloud.server": "Onversleuteld http: het app-wachtwoord gaat leesbaar over het netwerk, al blijven de back-ups versleuteld. Gebruik https als de server het aanbiedt.",
+  "serverbackup.kindNote.nextcloud": "Geef het een eigen app-wachtwoord, gemaakt in Nextcloud onder Instellingen → Beveiliging; de map wordt gemaakt waar hij ontbreekt. ownCloud werkt hetzelfde."
 }

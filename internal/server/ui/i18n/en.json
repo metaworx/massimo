@@ -2888,5 +2888,12 @@
   "newBox.fileFailed": "But a file was not put in place: {error}.",
   "newBox.blocked": "Restored, but the server did not restart ({why}): restart it, then sign in.",
   "newBox.notBack": "The server has not come back within two minutes: reload the page once it runs.",
-  "newBox.signIn": "The server started from the backup: sign in with one of its users."
+  "newBox.signIn": "The server started from the backup: sign in with one of its users.",
+  "serverbackup.kind.nextcloud": "Nextcloud",
+  "serverbackup.field.nextcloud.server": "Server address",
+  "serverbackup.field.nextcloud.user": "User",
+  "serverbackup.field.nextcloud.folder": "Folder in the user's files",
+  "serverbackup.field.nextcloud.password": "App password",
+  "serverbackup.warn.nextcloud.server": "Plain http: the app password travels in clear, though the backups stay encrypted. Use https where the server offers it.",
+  "serverbackup.kindNote.nextcloud": "Give it an app password of its own, made in Nextcloud under Settings → Security; the folder is made where it is missing. ownCloud takes the same."
 }

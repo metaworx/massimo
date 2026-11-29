@@ -3137,7 +3137,8 @@ The server's sign, when it says an update is out, opens it at Software update.
     which asks, the files staying, Reset and Save.
     **Add a target** chooses the kind first,
     with the kind's note under it where it has one (`serverbackup.kindNote.<kind>`:
-    SFTP's, that the server makes its key);
+    SFTP's, that the server makes its key;
+    Nextcloud's, where its app password is made);
     added, the target is read for the backups it holds,
     and the line says how many it found.
     An SFTP target shows the public line of the key the server made for it,

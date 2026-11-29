@@ -930,8 +930,9 @@ and before a Cube is added:
 the sign-in card that asks for the first owner offers **Start from a backup…**
 while the new box holds no Cube, room or integration,
 since it takes no backup of itself first.
-Choose the backup's file, or the target that holds it (WebDAV, SMB, S3
-or a directory of the new box; for SFTP download the file first),
+Choose the backup's file, or the target that holds it (WebDAV,
+Nextcloud, SMB, S3 or a directory of the new box;
+for SFTP download the file first),
 paste its key or read it from its file, and **Open with the key**:
 the card says what the backup holds and what it replaces.
 A backup without an enabled owner is refused.

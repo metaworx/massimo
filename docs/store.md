@@ -663,7 +663,7 @@ CREATE TABLE server_backup_targets (            -- migration 0103
     id         INTEGER PRIMARY KEY,
     uuid       TEXT    NOT NULL UNIQUE,
     name       TEXT    NOT NULL,                -- unique without regard to case
-    kind       TEXT    NOT NULL,                -- local, webdav, sftp, smb, s3
+    kind       TEXT    NOT NULL,                -- local, webdav, nextcloud, sftp, smb, s3
     config     TEXT    NOT NULL DEFAULT '{}',   -- the kind's fields as JSON, its secret aside
     secret     TEXT    NOT NULL DEFAULT '',     -- sealed, the uuid the additional data
     takes      TEXT    NOT NULL DEFAULT 'every',-- every, daily, weekly or monthly
@@ -2448,9 +2448,10 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
   and drops a pending key after an hour.
   Pending keys encrypt nothing.
 - **The targets** the copies go to, each of a kind (`serverbackup.Kind`:
-  its fields, the card's form, and how to make one; `local` first, WebDAV, SFTP,
-  SMB and S3 after), with its fields as JSON and its one secret field sealed
-  with its `uuid` as the additional data, what it takes and its retention.
+  its fields, the card's form, and how to make one; `local` first, WebDAV,
+  Nextcloud, SFTP, SMB and S3 after), with its fields as JSON
+  and its one secret field sealed with its `uuid` as the additional data,
+  what it takes and its retention.
   A change to the fields of a kind with a secret field brings the secret again,
   since they say where it goes: else a user who may change targets,
   but never sees a secret, could send it to a server of their own.
@@ -2531,12 +2532,13 @@ the file being encrypted (D13-A).
 #### WebDAV
 
 A target of the kind `webdav` is a folder on a WebDAV server,
-such as Nextcloud with an app password, a Synology box or a storage box,
-reached with the standard library alone (`internal/serverbackup/webdav.go`):
+such as a Synology box or a storage box,
+reached with the standard library alone (`internal/serverbackup/webdav.go`);
+Nextcloud has a kind of its own on the same client (below):
 
 | Field | What it holds |
 |-------|---------------|
-| `url` | the folder: `https://` where the URL names no scheme, `http://` only where it says so, which the card warns of, since the password then travels in clear; without a user, a password, a query or a fragment in it |
+| `url` | the folder's whole URL, such as `https://cloud.example.com/remote.php/dav/files/anna/Backups/`: `https://` where the URL names no scheme, `http://` only where it says so, which the card warns of, since the password then travels in clear; without a user, a password, a query or a fragment in it; one that names no server or does not parse is refused as the target is added, with that example (`Kind.Valid`) |
 | `user` | the user it signs in as, by basic authentication, without a colon |
 | `password` | the secret, sealed; an app password where the server has them |
 
@@ -2565,6 +2567,29 @@ reached with the standard library alone (`internal/serverbackup/webdav.go`):
   and gives a transfer up once no byte moved for 2 minutes.
 - An error names the server, the request, the file and the HTTP status
   with what it means (`401`, `403`, `413`, `423`, `507`), never the password.
+
+#### Nextcloud
+
+A target of the kind `nextcloud` (AP ServerBackup v1.1, D25-A)
+is a folder in a Nextcloud user's files,
+reached by the WebDAV target's client,
+as above (`internal/serverbackup/nextcloud.go`);
+ownCloud serves its files at the same path, and is reached the same way:
+
+| Field | What it holds |
+|-------|---------------|
+| `server` | the address Nextcloud opens at, such as `https://cloud.example.com`, with the path it is served under where it has one (`https://example.com/nextcloud`): `https://` where it names no scheme, `http://` only where it says so, warned of as WebDAV's `url` is; without a user, a query, a fragment or `remote.php` in it |
+| `user` | the user, as in the WebDAV address of the user's Files settings, without `/`, `\` or `:` |
+| `folder` | a folder in the user's files, `Massimo` by default, its parts separated by `/`, without `.` or `..`; made where it is missing |
+| `password` | the secret, sealed: an app password, made in Nextcloud under Settings → Security |
+
+- The folder's URL is `<server>/remote.php/dav/files/<user>/<folder>/`,
+  the user and each part of the folder escaped as one part of the path
+  (`serverbackup.NextcloudURL`).
+- A server, a user or a folder that makes no URL is refused as the target is added,
+  with what is wanted (`Kind.Valid`).
+- Everything else is WebDAV's:
+  the copies, the listing, the reads, Test, the timeouts and the errors.
 
 #### The SFTP target
 

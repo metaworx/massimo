@@ -2975,5 +2975,12 @@
   "newBox.fileFailed": "Ale jeden plik nie został umieszczony: {error}.",
   "newBox.blocked": "Przywrócono, ale serwer nie uruchomił się ponownie ({why}): uruchom go ponownie, a potem się zaloguj.",
   "newBox.notBack": "Serwer nie wrócił w ciągu dwóch minut: przeładuj stronę, gdy będzie działał.",
-  "newBox.signIn": "Serwer uruchomił się z kopii: zaloguj się jednym z jej użytkowników."
+  "newBox.signIn": "Serwer uruchomił się z kopii: zaloguj się jednym z jej użytkowników.",
+  "serverbackup.kind.nextcloud": "Nextcloud",
+  "serverbackup.field.nextcloud.server": "Adres serwera",
+  "serverbackup.field.nextcloud.user": "Użytkownik",
+  "serverbackup.field.nextcloud.folder": "Folder w plikach użytkownika",
+  "serverbackup.field.nextcloud.password": "Hasło aplikacji",
+  "serverbackup.warn.nextcloud.server": "Nieszyfrowane http: hasło aplikacji jest przesyłane jawnym tekstem, choć kopie zapasowe pozostają zaszyfrowane. Użyj https, jeśli serwer to umożliwia.",
+  "serverbackup.kindNote.nextcloud": "Nadaj mu osobne hasło aplikacji, utworzone w Nextcloud w Ustawienia → Bezpieczeństwo; folder jest tworzony, jeśli go brakuje. ownCloud działa tak samo."
 }

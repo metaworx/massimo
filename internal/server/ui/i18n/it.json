@@ -2890,5 +2890,12 @@
   "newBox.fileFailed": "Ma un file non è stato messo al suo posto: {error}.",
   "newBox.blocked": "Ripristinato, ma il server non si è riavviato ({why}): riavvialo, poi accedi.",
   "newBox.notBack": "Il server non è tornato entro due minuti: ricarica la pagina quando è attivo.",
-  "newBox.signIn": "Il server si è avviato dal backup: accedi con uno dei suoi utenti."
+  "newBox.signIn": "Il server si è avviato dal backup: accedi con uno dei suoi utenti.",
+  "serverbackup.kind.nextcloud": "Nextcloud",
+  "serverbackup.field.nextcloud.server": "Indirizzo del server",
+  "serverbackup.field.nextcloud.user": "Utente",
+  "serverbackup.field.nextcloud.folder": "Cartella nei file dell'utente",
+  "serverbackup.field.nextcloud.password": "Password per app",
+  "serverbackup.warn.nextcloud.server": "http non cifrato: la password per app viaggia in chiaro, anche se i backup restano cifrati. Usa https se il server lo offre.",
+  "serverbackup.kindNote.nextcloud": "Dagli una password per app tutta sua, creata in Nextcloud in Impostazioni → Sicurezza; la cartella viene creata se manca. ownCloud accetta lo stesso."
 }
