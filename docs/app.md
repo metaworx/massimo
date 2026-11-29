@@ -815,4 +815,6 @@ a key taken back and a failure that is none, two keeps at once),
 the keys and the sessions left and their revoke at the next session,
 a session replaced ended, Remove's sign-out, a key's own revoke,
 the certificate's details, the address a server opens at at the start,
-and the app's settings.
+the app's settings,
+and the merged manifest, which takes no emoji font from Google Play services
+(AP MobileApp, D120-A).

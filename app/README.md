@@ -72,6 +72,14 @@ private ranges) and trusts the system's certificate authorities alone.
 Nothing of the app is backed up or moved to a new phone:
 the tokens could not be opened there anyway.
 The WebView's metrics and Safe Browsing are off.
+No emoji font is loaded from Google Play services:
+the manifest removes the start-up initializer of androidx.emoji2,
+which appcompat brings (AP MobileApp, D120-A):
+Android ends an app with Google Play services' persistent process
+while it holds that process's font provider;
+the page's emoji are the WebView's own.
+The WebView itself still fetches Google Sans and the emoji font from that provider
+as it starts, and holds it some 10 s, which no setting of the app's turns off.
 The User-Agent begins with `Massimo/<version> (Android <release>; <model>)`,
 so that the session the server labels with it names the phone.
 
@@ -202,7 +210,8 @@ Turn off and Forget all on every path and the keys they leave,
 revoked at the next session (`FakeServer`),
 the certificate's details (`src/test/resources/san.pem`, made for the test,
 its key thrown away), the address the server opened at start is taken at,
-and the app's settings.
+the app's settings,
+and the merged manifest without the emoji font's initializer (`ManifestTest`).
 The WebView, the bridge,
 the prompt and the Keystore's keys bound to it are checked on an emulator:
 `make app-emulator-test`, at the repository's root,
