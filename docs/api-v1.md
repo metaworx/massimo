@@ -3220,7 +3220,9 @@ a device that is no thermostat, a rename): `state`, the state its 0x40 carried,
 as `PUT …/rooms/{id}/setpoint` takes it), and `state_from`,
 `room` for the room's or Massimo's setpoint to it,
 `default` where the room had none and the 0x40 carried auto on the programme;
-`temperatures`, `valve` and `days`, what of the room's settings was sent;
+`temperatures`, `valve` and `days`, what of the room's settings was sent,
+`days` the days of the room's week programme that differed from the device's own
+and were sent, 0 where none did;
 `config_skipped` where none was and why: `no_other_thermostat`,
 the room has no other thermostat, or `no_valid_state`,
 the Cube holds no valid state for any other thermostat of it,

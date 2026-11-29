@@ -2189,7 +2189,11 @@ settings forms and have none of it.
   where one came while the device was linked,
   or auto on the week programme where the room had none;
   or that the Cube did not take it and whether it went to the whole room instead;
-  the days of the programme copied, or why no settings were,
+  what of the week programme was sent:
+  none of it where the device's already was the room's,
+  the days that differed with the rest already matching,
+  or the whole of it (AP CopiedDays);
+  or why no settings were copied,
   the room having no other thermostat or none the Cube has a state for;
   and the end of pairing is said too.
   A role with the capability `pair` but not `cubes`, the manager's by default,
