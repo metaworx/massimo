@@ -22,14 +22,19 @@ import (
 // address 000000 (firmware 1.1.3, docs/cube-protocol.md): no flags.
 var zeroEntry = []byte{0x0b, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}
 
-// zeroConfig is a C line of the shape the same Cube sent for 000000: 207
-// bytes, its length byte 0xce, its address and type bytes zero, too short
-// for a Cube's configuration. Its other bytes are zero here; the Cube's
-// were not recorded.
-func zeroConfig() cube.Message {
-	b := make([]byte, 207)
-	b[0] = 0xce
-	return cube.Message{Type: 'C', Data: "000000," + base64.StdEncoding.EncodeToString(b)}
+// zeroConfig is the C line the same Cube sent for 000000, byte for byte
+// (internal/protocol/cube's zeroRecord): 207 bytes, all zero but its
+// length byte 0xce and the last three, no configuration.
+func zeroConfig(t *testing.T) cube.Message {
+	t.Helper()
+	lines, err := fakecube.LoadGreeting("../protocol/cube/testdata/cube-fw0113-zero-record.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || lines[0].Type != 'C' {
+		t.Fatalf("the record at 000000: want one C line, got %v", lines)
+	}
+	return lines[0]
 }
 
 // zeroGreeting is the fixture's greeting with the C line and the L entry
@@ -47,7 +52,7 @@ func zeroGreeting(t *testing.T) []cube.Message {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out = append(out, zeroConfig())
+			out = append(out, zeroConfig(t))
 			m = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToString(append(raw, zeroEntry...))}
 		}
 		out = append(out, m)
@@ -90,7 +95,7 @@ func TestZeroEntryIsKeptAndNoDevice(t *testing.T) {
 			lLine = m.Data
 		}
 	}
-	if want := zeroConfig().String(); cLine != want {
+	if want := zeroConfig(t).String(); cLine != want {
 		t.Fatalf("the C line at 000000 not repeated as received:\n got %q\nwant %q", cLine, want)
 	}
 	raw, _ := base64.StdEncoding.DecodeString(lLine)
