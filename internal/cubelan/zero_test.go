@@ -152,6 +152,69 @@ func TestClientWarnsOfZeroEntry(t *testing.T) {
 	}
 }
 
+// The two warnings of the lines at 000000 come once while greetings
+// repeat them, and at Debug after, so that a Cube re-read every 30
+// minutes does not warn of the same lines 96 times a day; a greeting
+// without them forgets them, and the next with them warns again.
+func TestClientWarnsOfZeroEntryOnce(t *testing.T) {
+	t.Parallel()
+	plain, err := fakecube.LoadGreeting(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zero := zeroGreeting(t)
+	srv := &fakecube.Server{Greeting: zero}
+	addr, err := srv.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { srv.Close() })
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Logger: logger})
+	go c.Run(ctx)
+	select {
+	case <-c.Ready():
+	case <-time.After(testkit.Wait):
+		t.Fatal("no first greeting")
+	}
+	// counts gives how many of the two warnings were logged from the
+	// cursor on, at Warn and at Debug: fold logs them before a
+	// greeting's end lets Ready or Reconnect return.
+	counts := func(from testkit.Cursor) (warn, debug int) {
+		for _, msg := range []string{
+			"cube: a line it sent cannot be read; kept as received for the proxy and backups",
+			"cube: its device list has an entry at radio address 000000; it is no device, not shown and sent nothing",
+		} {
+			warn += logs.Count(from, testkit.MsgAt(slog.LevelWarn, msg))
+			debug += logs.Count(from, testkit.MsgAt(slog.LevelDebug, msg))
+		}
+		return warn, debug
+	}
+	if w, d := counts(0); w != 2 || d != 0 {
+		t.Fatalf("first greeting: %d at Warn, %d at Debug; want 2 and 0", w, d)
+	}
+	for _, step := range []struct {
+		name        string
+		greeting    []cube.Message
+		warn, debug int
+	}{
+		{"the same greeting again", zero, 0, 2},
+		{"a greeting without them", plain, 0, 0},
+		{"a greeting with them again", zero, 2, 0},
+	} {
+		srv.SetGreeting(step.greeting)
+		from := logs.Mark()
+		if err := c.Reconnect(ctx); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if w, d := counts(from); w != step.warn || d != step.debug {
+			t.Fatalf("%s: %d at Warn, %d at Debug; want %d and %d", step.name, w, d, step.warn, step.debug)
+		}
+	}
+}
+
 // The client sends nothing to 000000 as a device, whoever asks: the
 // deletion that would make the Cube send a factory reset there is
 // refused before it is written.

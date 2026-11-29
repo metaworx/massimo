@@ -1204,7 +1204,9 @@ kept here because they cost time to learn.
   No C line of a device and no room name it, and no record says how it came.
   Massimo shows no device there and keeps both lines as received,
   so that its proxy and a backup give what the Cube gave;
-  `serve` warns of them at each greeting.
+  `serve` warns of them at the first greeting that has them,
+  and logs them at debug while later greetings repeat them,
+  as a re-read every 30 minutes does.
   Nothing is sent to 000000 as a device (`cube.CheckZero`):
   removing a device makes the Cube send a factory reset to its address,
   which to 000000 could reach more than intended.
