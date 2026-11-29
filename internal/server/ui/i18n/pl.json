@@ -756,7 +756,7 @@
   "maint.badge.refused": "następne uruchomienie się nie powiedzie",
 
   "limits.title": "Limity",
-  "help.limits": "Jak długo coś może trwać, zanim strona ostrzeże, i jak długo dziennik przechowuje swoje wpisy. Okno otwarte dłużej niż jego czas ostrzeżenia jest oznaczane trójkątem przy jego pomieszczeniu i w problemach Cube, okno otwarte dłużej niż jego czas alarmu krzyżykiem; alarm nigdy nie przychodzi przed ostrzeżeniem. Termostat, który dłużej niż jego czas nie zgłasza niczego nowego, pokazuje zegar. Zmiana obowiązuje od razu, na każdej stronie; Domyślnie zachowuje własną wartość serwera; krótszy dziennik najpierw pyta.",
+  "help.limits": "Jak długo coś może trwać, zanim strona ostrzeże, i jak długo przechowywane są dziennik, audyt i zakończone polecenia. Okno otwarte dłużej niż jego czas ostrzeżenia jest oznaczane trójkątem przy jego pomieszczeniu i w problemach Cube, okno otwarte dłużej niż jego czas alarmu krzyżykiem; alarm nigdy nie przychodzi przed ostrzeżeniem. Termostat, który dłużej niż jego czas nie zgłasza niczego nowego, pokazuje zegar. Zmiana obowiązuje od razu, na każdej stronie; Domyślnie zachowuje własną wartość serwera; krótszy czas przechowywania najpierw pyta.",
   "limits.windowWarn": "Okno otwarte: ostrzeżenie po",
   "limits.windowWarnHint": "Jak długo okno może pozostać otwarte, zanim jego pomieszczenie ostrzeże trójkątem. Czasu po czasie alarmu nie można wybrać.",
   "limits.windowAlert": "Okno otwarte: alarm po",
@@ -770,6 +770,12 @@
   "limits.forever": "Zawsze",
   "limits.keepAsk": "Przechowywać dziennik tylko przez {value}? Starsze wpisy znikną od razu i nie da się ich przywrócić.",
   "limits.keepShorten": "Skróć",
+  "limits.keepAudit": "Przechowuj audyt",
+  "limits.keepAuditHint": "Jak długo audyt przechowuje swoje wpisy: kto co zrobił, kiedy i z jakim skutkiem, także odrzucone żądania. Krótszy czas od razu usuwa starsze, dlatego najpierw pyta; Zawsze zachowuje wszystkie.",
+  "limits.keepAuditAsk": "Przechowywać audyt tylko przez {value}? Starsze wpisy znikną od razu i nie da się ich przywrócić.",
+  "limits.keepCommands": "Przechowuj zakończone polecenia",
+  "limits.keepCommandsHint": "Jak długo zakończone polecenie jest przechowywane wraz ze swoimi krokami, które otwiera wiersz dziennika. Krótszy czas od razu usuwa starsze, dlatego najpierw pyta; Zawsze zachowuje wszystkie.",
+  "limits.keepCommandsAsk": "Przechowywać zakończone polecenia tylko przez {value}? Starsze znikną od razu i nie da się ich przywrócić.",
   "limits.failed": "Nie zapisano: {error}",
 
   "help.button": "pomoc: {label}",

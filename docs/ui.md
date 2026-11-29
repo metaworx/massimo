@@ -2950,7 +2950,8 @@ The server's sign, when it says an update is out, opens it at Software update.
   and its answer shows nothing where one was made meanwhile.
 - **Limits** (with `settings`, AP ServerLimits), after Maintenance:
   how long a thing may last before the page warns of it,
-  and how long the log keeps its entries, with its help in the card's head.
+  and how long the log, the audit and the finished commands are kept,
+  with its help in the card's head.
   **Window open: warning after** and **Window open: alert after**
   choose the settings `window_warn_after` and `window_alert_after` (`docs/api-v1.md`,
   "GET and PUT /api/v1/settings"):
@@ -3013,6 +3014,24 @@ The server's sign, when it says an update is out, opens it at Software update.
   A read or a save after which the choice shortens nothing takes the question back,
   another browser's shorter time among them.
   Forever and a longer time are saved at once.
+  **Keep the audit** chooses `audit.keep_days`:
+  30, 60, 90, 180 and 365 days, 2, 5 and 10 years, and **Forever**,
+  365 days by default;
+  the page offers it only to who holds `audit` as well,
+  who may read the audit;
+  the API takes `audit.keep_days` from any holder of `settings`.
+  **Keep finished commands** chooses `commands.keep_days`,
+  how long a command a line of the log opens is kept with its steps:
+  the log's steps, **Forever** by default,
+  so that any number of days asks first.
+  A shorter time in either asks first as the log's does,
+  since the older entries go at once (`docs/api-v1.md`,
+  "GET and PUT /api/v1/settings").
+  Each row's question is its own (AP ServerLimits v1.1, Block 6):
+  two rows may ask at once,
+  and an answer in one, or a read that takes one back, leaves the other's;
+  a row the page stops showing, its role having lost `audit`,
+  takes its question with it.
   Every list of the card and of the Cube intervals names its times by one rule,
   in the page's short units, as the browser writes them (`shared/duration.ts`):
   seconds under a minute, minutes under an hour,

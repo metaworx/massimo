@@ -743,7 +743,7 @@
   "maint.badge.refused": "nächster Start schlägt fehl",
 
   "limits.title": "Grenzen",
-  "help.limits": "Wie lange etwas dauern darf, bevor die Seite davor warnt, und wie lange das Protokoll seine Einträge behält. Ein Fenster, das länger als seine Warnzeit offen ist, wird an seinem Raum und in den Problemen des Cube mit einem Dreieck markiert, eines, das länger als seine Alarmzeit offen ist, mit einem Kreuz; der Alarm kommt nie vor der Warnung. Ein Thermostat, das länger als seine Zeit nichts Neues meldet, zeigt die Uhr. Eine Änderung gilt sofort, auf jeder Seite; Standard behält den eigenen Wert des Servers; ein kürzeres Protokoll fragt zuerst.",
+  "help.limits": "Wie lange etwas dauern darf, bevor die Seite davor warnt, und wie lange das Protokoll, das Audit und die erledigten Befehle aufbewahrt werden. Ein Fenster, das länger als seine Warnzeit offen ist, wird an seinem Raum und in den Problemen des Cube mit einem Dreieck markiert, eines, das länger als seine Alarmzeit offen ist, mit einem Kreuz; der Alarm kommt nie vor der Warnung. Ein Thermostat, das länger als seine Zeit nichts Neues meldet, zeigt die Uhr. Eine Änderung gilt sofort, auf jeder Seite; Standard behält den eigenen Wert des Servers; eine kürzere Aufbewahrung fragt zuerst.",
   "limits.windowWarn": "Fenster offen: Warnung nach",
   "limits.windowWarnHint": "Wie lange ein Fenster offen bleiben darf, bevor sein Raum mit einem Dreieck davor warnt. Eine Zeit nach der des Alarms ist nicht wählbar.",
   "limits.windowAlert": "Fenster offen: Alarm nach",
@@ -757,6 +757,12 @@
   "limits.forever": "Für immer",
   "limits.keepAsk": "Das Protokoll nur noch {value} aufbewahren? Die älteren Einträge gehen sofort verloren und lassen sich nicht zurückholen.",
   "limits.keepShorten": "Kürzen",
+  "limits.keepAudit": "Audit aufbewahren",
+  "limits.keepAuditHint": "Wie lange das Audit seine Einträge behält: wer was wann getan hat und wie es ausging, auch die abgelehnten Anfragen. Eine kürzere Zeit entfernt die älteren sofort, darum fragt sie zuerst; Für immer behält alle.",
+  "limits.keepAuditAsk": "Das Audit nur noch {value} aufbewahren? Die älteren Einträge gehen sofort verloren und lassen sich nicht zurückholen.",
+  "limits.keepCommands": "Erledigte Befehle aufbewahren",
+  "limits.keepCommandsHint": "Wie lange ein erledigter Befehl mit seinen Schritten aufbewahrt wird, die eine Zeile des Protokolls öffnet. Eine kürzere Zeit entfernt die älteren sofort, darum fragt sie zuerst; Für immer behält alle.",
+  "limits.keepCommandsAsk": "Erledigte Befehle nur noch {value} aufbewahren? Die älteren gehen sofort verloren und lassen sich nicht zurückholen.",
   "limits.failed": "Nicht gespeichert: {error}",
 
   "help.button": "Hilfe: {label}",

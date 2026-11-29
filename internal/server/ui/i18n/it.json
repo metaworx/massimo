@@ -745,7 +745,7 @@
   "maint.badge.refused": "il prossimo avvio fallisce",
 
   "limits.title": "Limiti",
-  "help.limits": "Quanto può durare qualcosa prima che la pagina avvisi, e per quanto il registro conserva le sue voci. Una finestra aperta più a lungo del suo tempo di avviso viene segnata con un triangolo sulla sua stanza e nei problemi del Cube, una aperta più a lungo del suo tempo di allarme con una croce; l'allarme non viene mai prima dell'avviso. Un termostato che non segnala nulla di nuovo più a lungo del suo tempo mostra l'orologio. Una modifica vale subito, su ogni pagina; Predefinito mantiene il valore proprio del server; un registro più breve chiede prima.",
+  "help.limits": "Quanto può durare qualcosa prima che la pagina avvisi, e per quanto vengono conservati il registro, l'audit e i comandi conclusi. Una finestra aperta più a lungo del suo tempo di avviso viene segnata con un triangolo sulla sua stanza e nei problemi del Cube, una aperta più a lungo del suo tempo di allarme con una croce; l'allarme non viene mai prima dell'avviso. Un termostato che non segnala nulla di nuovo più a lungo del suo tempo mostra l'orologio. Una modifica vale subito, su ogni pagina; Predefinito mantiene il valore proprio del server; una conservazione più breve chiede prima.",
   "limits.windowWarn": "Finestra aperta: avviso dopo",
   "limits.windowWarnHint": "Quanto può restare aperta una finestra prima che la sua stanza avvisi con un triangolo. Un tempo dopo quello dell'allarme non si può scegliere.",
   "limits.windowAlert": "Finestra aperta: allarme dopo",
@@ -759,6 +759,12 @@
   "limits.forever": "Per sempre",
   "limits.keepAsk": "Conservare il registro solo per {value}? Le voci più vecchie spariscono subito e non si possono recuperare.",
   "limits.keepShorten": "Accorcia",
+  "limits.keepAudit": "Conserva l'audit",
+  "limits.keepAuditHint": "Per quanto l'audit conserva le sue voci: chi ha fatto cosa, quando e com'è andata, anche le richieste rifiutate. Un tempo più breve rimuove subito le più vecchie, quindi chiede prima; Per sempre le conserva tutte.",
+  "limits.keepAuditAsk": "Conservare l'audit solo per {value}? Le voci più vecchie spariscono subito e non si possono recuperare.",
+  "limits.keepCommands": "Conserva i comandi conclusi",
+  "limits.keepCommandsHint": "Per quanto un comando concluso viene conservato con i suoi passi, che una riga del registro apre. Un tempo più breve rimuove subito i più vecchi, quindi chiede prima; Per sempre li conserva tutti.",
+  "limits.keepCommandsAsk": "Conservare i comandi conclusi solo per {value}? I più vecchi spariscono subito e non si possono recuperare.",
   "limits.failed": "Non salvato: {error}",
 
   "help.button": "aiuto: {label}",

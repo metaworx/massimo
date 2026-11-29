@@ -744,7 +744,7 @@
   "maint.badge.refused": "volgende start mislukt",
 
   "limits.title": "Grenzen",
-  "help.limits": "Hoe lang iets mag duren voordat de pagina ervoor waarschuwt, en hoe lang het logboek zijn regels bewaart. Een raam dat langer open is dan zijn waarschuwingstijd wordt bij zijn ruimte en in de problemen van de Cube met een driehoek gemarkeerd, een dat langer open is dan zijn alarmtijd met een kruis; het alarm komt nooit vóór de waarschuwing. Een thermostaat die langer dan zijn tijd niets nieuws meldt, toont de klok. Een wijziging geldt meteen, op elke pagina; Standaard houdt de eigen waarde van de server; een korter logboek vraagt eerst.",
+  "help.limits": "Hoe lang iets mag duren voordat de pagina ervoor waarschuwt, en hoe lang het logboek, de audit en de afgeronde opdrachten worden bewaard. Een raam dat langer open is dan zijn waarschuwingstijd wordt bij zijn ruimte en in de problemen van de Cube met een driehoek gemarkeerd, een dat langer open is dan zijn alarmtijd met een kruis; het alarm komt nooit vóór de waarschuwing. Een thermostaat die langer dan zijn tijd niets nieuws meldt, toont de klok. Een wijziging geldt meteen, op elke pagina; Standaard houdt de eigen waarde van de server; een kortere bewaartijd vraagt eerst.",
   "limits.windowWarn": "Raam open: waarschuwing na",
   "limits.windowWarnHint": "Hoe lang een raam open mag blijven voordat zijn ruimte er met een driehoek voor waarschuwt. Een tijd na die van het alarm kan niet worden gekozen.",
   "limits.windowAlert": "Raam open: alarm na",
@@ -758,6 +758,12 @@
   "limits.forever": "Altijd",
   "limits.keepAsk": "Het logboek alleen nog {value} bewaren? De oudere regels verdwijnen meteen en kunnen niet worden teruggehaald.",
   "limits.keepShorten": "Inkorten",
+  "limits.keepAudit": "Audit bewaren",
+  "limits.keepAuditHint": "Hoe lang de audit zijn regels bewaart: wie wat deed, wanneer en hoe het afliep, ook de geweigerde verzoeken. Een kortere tijd verwijdert de oudere meteen, dus vraagt het eerst; Altijd bewaart ze allemaal.",
+  "limits.keepAuditAsk": "De audit alleen nog {value} bewaren? De oudere regels verdwijnen meteen en kunnen niet worden teruggehaald.",
+  "limits.keepCommands": "Afgeronde opdrachten bewaren",
+  "limits.keepCommandsHint": "Hoe lang een afgeronde opdracht met haar stappen wordt bewaard, die een regel van het logboek opent. Een kortere tijd verwijdert de oudere meteen, dus vraagt het eerst; Altijd bewaart ze allemaal.",
+  "limits.keepCommandsAsk": "Afgeronde opdrachten alleen nog {value} bewaren? De oudere verdwijnen meteen en kunnen niet worden teruggehaald.",
   "limits.failed": "Niet opgeslagen: {error}",
 
   "help.button": "help: {label}",
