@@ -25,6 +25,8 @@ held_timers holds the page's timed states, "Copied", the toast and the
 settings' push, while a test checks them; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
+commit_field types a value into a field and commits it with one change
+event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
 owner_page's, and says on a timeout which read it waited for; answered
 waits until the page has read all it reads now, a read it starts only
@@ -1555,6 +1557,51 @@ def focus_in_turn(page, click, focused):
 def frames(page):
     """Two frames and a task: a part drawn again after a change has been drawn."""
     page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0))))")
+
+
+# --- a value typed and committed ------------------------------------------
+
+# FIELD_CHANGES counts in the page, from its first run in a document on,
+# the change events each element receives, the browser's and a script's,
+# by a listener of the window's in the capture phase, which comes before
+# the page's own; it returns the element's count so far.
+FIELD_CHANGES = """(el) => {
+  if (!window.__uiChanges) {
+    const n = (window.__uiChanges = new WeakMap());
+    window.addEventListener("change", (e) => n.set(e.target, (n.get(e.target) || 0) + 1), true);
+  }
+  return window.__uiChanges.get(el) || 0;
+}"""
+
+
+def commit_field(field, value, keep_focus=False):
+    """Types value into field, a Locator of an input or a textarea, and
+    commits it with one change event, as a person's typing and leaving the
+    field does: Playwright's fill, which sends input events and no change,
+    then the field left (blur), whose change is the browser's own. A
+    change the test dispatches after a fill is a second one for the same
+    value: the browser still sends its own as the field loses the focus,
+    at the test's next click or where the page moves the focus (the
+    sign-in card), and the page saves or pushes the value twice (AP
+    SteadyTests, Block 23). With keep_focus the field keeps the focus and
+    is committed by Enter, as a person who commits a field without
+    leaving it does: the browser's own change, after which leaving the
+    field sends none; a field in a form is committed by leaving it, since
+    its Enter submits the form. It fails unless the field received exactly
+    one change event: none where it held the value already, two where
+    another came with it (docs/ui-testing.md, section 1, "A value typed and
+    committed once")."""
+    if keep_focus and field.evaluate("(el) => !!el.form"):
+        raise ValueError("commit_field: the field is in a form, which its Enter submits: commit it by leaving it")
+    before = field.evaluate(FIELD_CHANGES)
+    field.fill(value)
+    if keep_focus:
+        field.press("Enter")
+    else:
+        field.blur()
+    got = field.evaluate(FIELD_CHANGES) - before
+    assert got == 1, (f"commit_field: {got} change events for {value!r} typed, want one: "
+                      + ("the field held it already" if got == 0 else "another change came with the browser's"))
 
 
 # --- the bubble -------------------------------------------------------------

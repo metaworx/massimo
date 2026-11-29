@@ -23,7 +23,8 @@ const confirmBase = "/api/v1/cubes/KEQ0000100"
 // rooms fixture (rooms), which applies the commands it takes after
 // applyAfter, polled often, a write's devices given within to show it
 // (AP RoomConfirm v1.0, Block 1), and a written C line re-read after
-// follow, nil for the defaults, without reconnects.
+// follow, nil for the start's noFollowUp (none within the test), without
+// reconnects.
 func confirming(within, applyAfter time.Duration, follow ...time.Duration) startOpt {
 	return func(c *startConfig) {
 		rooms()(c)

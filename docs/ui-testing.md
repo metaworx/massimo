@@ -243,6 +243,33 @@ Block 7):
   and the part's drawing after it, before the test acts inside the fold;
   a click that toggles nothing fails within seconds (`FOLD_TOGGLE`),
   not at the test's end.
+- **A value typed and committed once** (`commit_field(field, value, keep_focus=False)`
+  of `helpers.py`, AP SteadyTests v1.4, Block 23):
+  a field the page saves or pushes at its `change`, as a person leaves it,
+  is typed with Playwright's `fill`, which sends input events and no change,
+  and committed with one change, the browser's own:
+  the field left (`blur`),
+  or with `keep_focus` Enter, which commits it without leaving it,
+  after which leaving it sends none.
+  A change the test dispatches after a fill (`dispatch_event("change")`)
+  is a second one for the same value:
+  the browser still sends its own once the field loses the focus,
+  at the test's next click or where the page moves the focus,
+  and the page saves or pushes the value again.
+  So in `test_sign_in_resend.py` the sign-in card took the focus from My settings' poll,
+  whose push had met the 401,
+  and the field's blur set 37 again and scheduled a second push of the settings,
+  which `test_dismissed_then_a_later_sign_in` had come to need without saying so:
+  its later sign-in held that push and sent it on (1100-en, 2026-11-29).
+  The test schedules the push it needs itself now.
+  The helper counts the field's change events from before the fill to the commit,
+  by a listener of the window's in the capture phase,
+  and fails on any count but one:
+  none where the field held the value already, two where another came with it.
+  A field in a form takes no `keep_focus`, since its Enter submits the form.
+  A fill and a `press("Tab")`, or a fill and a `blur()`, commit once as well;
+  a change event without an input, as a password manager's fill sends it,
+  is a test of its own (`test_password_names.py`, `test_password_rule.py`).
 - **A copy checked** (`grant_clipboard`, `copies`,
   `icon_after_last_line` of `helpers.py`, AP KeyLife, Block 1):
   `grant_clipboard` lets the page's origin read and write the clipboard,
@@ -455,15 +482,21 @@ the server's and the test's, in order,
   the four cases' among them (`test_log.py`).
 - **The old idioms counted** (`tools/ui-test/idioms/`, AP SteadyTests, Block 4):
   a Go test, as `tools/identifiers` is, so that `go test ./...` fails a new use,
-  counts per test file three ways of doing what the kit does once:
+  counts per test file four ways of doing what the kit does once:
   a fixed pause (`.wait_for_timeout(`), which outlasts nothing on a slow runner
   and waits for nothing in particular;
   a plain route (`.route(` of a page or a context, not `safe_route`),
   which races the page that closes with a request on its way;
-  and a file's own definition of a name `helpers.py` defines at its top level,
-  a function or a class, a copy that drifts from the kit's.
+  a file's own definition of a name `helpers.py` defines at its top level,
+  a function or a class, a copy that drifts from the kit's;
+  and a fill followed by a change event of the test's own,
+  `dispatch_event` of `"change"` or a page script's `new Event("change")`
+  on the fill's line or its next line of code,
+  a second change for one value, the field's blur sending the browser's own
+  (`commit_field`, above).
   Each has its list beside the test, a test file and its count a line:
-  `wait_for_timeout.txt`, `page_route.txt` and `kit_names.txt`.
+  `wait_for_timeout.txt`, `page_route.txt`,
+  `kit_names.txt` and `fill_change.txt`.
   A count may fall and may not rise.
   Above its listed one, none listed being 0, the test fails,
   naming what to use instead and this section; below it, the test fails too,
@@ -473,6 +506,9 @@ the server's and the test's, in order,
   So a list holds what the files had when the guard came,
   120 fixed pauses in 34 files, 177 plain routes in 45 and no copy (2026-11-26),
   and falls as files move onto the kit.
+  The fills followed by a change came with AP SteadyTests v1.4, Block 23:
+  11 in 4 files, which went onto `commit_field` in the same commit,
+  so their list is empty (2026-11-29).
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

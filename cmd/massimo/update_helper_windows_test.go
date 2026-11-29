@@ -54,29 +54,43 @@ func TestJobDecision(t *testing.T) {
 }
 
 // The starter runs a process and refuses a second start until it exits.
+// The process lives until the test lets it go, not for a time of its
+// own, so that the second start comes while it surely runs (AP
+// SteadyTests, Block 27): a cmd.exe, which the starter gives no stdin,
+// that looks for the file let-go in its directory about once a second,
+// and ends after a minute or so where none comes.
 func TestHelperStarterGuard(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	h := &helperStarter{
 		log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 		exe:     filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"),
-		args:    []string{"/c", "ping -n 3 127.0.0.1 >NUL"},
+		args:    []string{"/c", "for /l %i in (1,1,60) do (if exist let-go (exit) else (ping -n 2 127.0.0.1 >NUL))"},
 		dir:     dir,
 		logPath: filepath.Join(dir, "update.log"),
 		flags:   windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP,
 	}
-	if err := h.start(); err != nil {
-		t.Fatal(err)
-	}
-	if err := h.start(); err != update.ErrHelperRunning {
-		t.Fatalf("second start: %v", err)
-	}
-	// Once it has exited (and let go of update.log), the guard is released.
-	testkit.Eventually(t, "the helper's exit", func() bool {
+	letGo := func() error { return os.WriteFile(filepath.Join(dir, "let-go"), nil, 0o600) }
+	exited := func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return !h.running
-	}, testkit.For(10*time.Second), testkit.Every(100*time.Millisecond))
+	}
+	if err := h.start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { // before t.TempDir removes the directory it runs in
+		letGo()
+		testkit.Within(10*time.Second, exited)
+	})
+	if err := h.start(); err != update.ErrHelperRunning {
+		t.Fatalf("second start: %v", err)
+	}
+	if err := letGo(); err != nil {
+		t.Fatal(err)
+	}
+	// Once it has exited (and let go of update.log), the guard is released.
+	testkit.Eventually(t, "the helper's exit", exited, testkit.For(10*time.Second), testkit.Every(100*time.Millisecond))
 }
 
 // With -update-request, a listen address the update helper cannot ask
