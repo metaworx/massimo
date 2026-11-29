@@ -9,7 +9,10 @@ package server
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -113,8 +116,8 @@ func TestBatterySettles(t *testing.T) {
 
 // A wall thermostat's mode reset is settled by a later agreement of its
 // room, also as the store reads the room back, not by another room's,
-// nor by a room check's other outcome; a line without a room only by a
-// mark.
+// nor by a room check's other outcome; a line without a room by no
+// agreement (a person's settle: TestSettledSettles).
 func TestWallResetSettles(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -489,5 +492,378 @@ func TestLogAlertsSeenMarks(t *testing.T) {
 		if code := put(bad); code != 400 {
 			t.Errorf("PUT %s: %d", bad, code)
 		}
+	}
+}
+
+// alertView is an alert as GET /api/v1/log/alerts answers it, each
+// field as its JSON has it, or nil where it has none.
+type alertView struct {
+	ID         int64          `json:"id"`
+	Kind       string         `json:"kind"`
+	Level      string         `json:"level"`
+	CubeSerial string         `json:"cube_serial"`
+	Seen       *bool          `json:"seen"`
+	Settle     *bool          `json:"settle"`
+	Line       map[string]any `json:"line"`
+}
+
+// alertsOf asks GET /api/v1/log/alerts with the query q as token's
+// user, and answers the alerts and the worst level.
+func alertsOf(t *testing.T, ts *httptest.Server, token, q string) ([]alertView, string) {
+	t.Helper()
+	var out struct {
+		Level  string      `json:"level"`
+		Alerts []alertView `json:"alerts"`
+	}
+	if code := getJSON(t, ts, token, "/api/v1/log/alerts"+q, &out); code != 200 {
+		t.Fatalf("GET the alerts%s: %d", q, code)
+	}
+	return out.Alerts, out.Level
+}
+
+// alertIDs are the ids of alerts, newest first, as they come.
+func alertIDs(alerts []alertView) []int64 {
+	var out []int64
+	for _, a := range alerts {
+		out = append(out, a.ID)
+	}
+	return out
+}
+
+// insertLine writes ev into the store's log, the Cube's of cubeID or,
+// with 0, the server's, settled as the server settles an event.
+func insertLine(t *testing.T, st *store.Store, cubeID int64, ev event) {
+	t.Helper()
+	if ev.Time.IsZero() {
+		ev.Time = time.Now()
+	}
+	ev.settle()
+	if err := st.InsertEvent(t.Context(), storedEvent(cubeID, ev)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// byKind are the ids of the alerts by their kind, of one alert each.
+func byKind(t *testing.T, alerts []alertView) map[string]int64 {
+	t.Helper()
+	out := map[string]int64{}
+	for _, a := range alerts {
+		if _, twice := out[a.Kind]; twice {
+			t.Fatalf("two alerts of the kind %s: %v", a.Kind, alerts)
+		}
+		out[a.Kind] = a.ID
+	}
+	return out
+}
+
+// GET /api/v1/log/alerts with seen=true lists the alerts the person
+// marked seen beside the others, each with seen, and the level the
+// worst of them; without it the marked ones are left out, and no alert
+// has seen. With lines=true each alert carries its line as GET
+// /api/v1/log lists it. A kind that nothing but a person settles has
+// settle (AP OpenAlerts, Block 2: D2-B, D4-A).
+func TestLogAlertsSeenAndLines(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	row, _, _ := st.Cube(t.Context(), "KEQ0000100")
+	anna := userToken(t, st, "anna", store.RoleOwner)
+	insertLine(t, st, 0, event{Kind: "restart", Source: "system", Level: "error", Error: "no helper"})
+	insertLine(t, st, row.ID, event{Kind: "disconnected"})
+	insertLine(t, st, row.ID, event{Kind: "proxy_discarded", Source: "proxy", Level: "warn", Summary: map[string]any{"remote": "192.0.2.10", "duty_pct": 100}})
+	all, _ := alertsOf(t, ts, anna, "")
+	ids := byKind(t, all)
+	if len(all) != 3 || ids["restart"] == 0 || ids["disconnected"] == 0 || ids["proxy_discarded"] == 0 {
+		t.Fatalf("the alerts: %+v, want the restart's, the disconnect's and the discard's", all)
+	}
+	restart := ids["restart"]
+	if code, _ := callAPI(t, ts, "PUT", "/api/v1/me/preferences/log.seen", anna, `{"all": 0, "lines": [`+strconv.FormatInt(restart, 10)+`]}`); code != 200 {
+		t.Fatalf("PUT the marks: %d", code)
+	}
+
+	unseen, level := alertsOf(t, ts, anna, "")
+	if got := alertIDs(unseen); slices.Contains(got, restart) || len(got) != 2 || level != "warn" {
+		t.Fatalf("without seen: %v at %q, want the two unmarked at warn", got, level)
+	}
+	for _, a := range unseen {
+		if a.Seen != nil || a.Line != nil {
+			t.Errorf("without seen and lines: %+v has seen or line", a)
+		}
+	}
+
+	both, level := alertsOf(t, ts, anna, "?seen=true")
+	if len(both) != 3 || level != "error" {
+		t.Fatalf("with seen: %+v at %q, want the three at error", both, level)
+	}
+	for _, a := range both {
+		if a.Seen == nil || *a.Seen != (a.ID == restart) {
+			t.Errorf("with seen: %s %d has seen %v, want %v", a.Kind, a.ID, a.Seen, a.ID == restart)
+		}
+		if settle := a.Settle != nil && *a.Settle; settle != (a.Kind == "proxy_discarded") {
+			t.Errorf("%s: settle %v", a.Kind, a.Settle)
+		}
+	}
+
+	var log []map[string]any
+	if code := getJSON(t, ts, anna, "/api/v1/log?level=warn&limit=1000", &log); code != 200 {
+		t.Fatalf("GET the log: %d", code)
+	}
+	lines := map[int64]map[string]any{}
+	for _, l := range log {
+		id, _ := l["id"].(float64)
+		lines[int64(id)] = l
+	}
+	withLines, _ := alertsOf(t, ts, anna, "?lines=true")
+	if len(withLines) != 2 {
+		t.Fatalf("with lines: %+v, want the two unmarked", withLines)
+	}
+	for _, a := range withLines {
+		if a.Seen != nil {
+			t.Errorf("with lines alone: %s has seen", a.Kind)
+		}
+		if want := lines[a.ID]; want == nil || !reflect.DeepEqual(a.Line, want) {
+			t.Errorf("%s's line: %v, want %v as GET /api/v1/log lists it", a.Kind, a.Line, want)
+		}
+	}
+	if got, _ := alertsOf(t, ts, anna, "?seen=true&lines=true"); len(got) != 3 || got[0].Line == nil || got[0].Seen == nil {
+		t.Errorf("with seen and lines: %+v", got)
+	}
+	for _, q := range []string{"?seen=x", "?lines=maybe"} {
+		if code, _ := callAPI(t, ts, "GET", "/api/v1/log/alerts"+q, anna, ""); code != 400 {
+			t.Errorf("GET the alerts%s: %d, want 400", q, code)
+		}
+	}
+}
+
+// POST /api/v1/log/alerts/{id}/settle (AP OpenAlerts, Block 2: D10-B,
+// D12-A, D14-A): a proxy_discarded settled by one person and an
+// open_setup by another leave the alerts of both, each by a settled
+// line at info in the alert's log, the Cube's or the server's, with the
+// line, the kind and the person; a second settle finds it settled. A
+// failed command and an unconfirmed write, which their counterpart
+// settles too, carry settle and are settled so as well (Block 4,
+// D15-A), and so is a wall thermostat's mode reset, which its room's
+// agreement settles too (Block 5, D16-A). A disconnect, which the next
+// connect settles, is 409; an unknown id 404, and so is an audit line
+// for a person without audit.
+func TestLogAlertSettle(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	row, _, _ := st.Cube(t.Context(), "KEQ0000100")
+	anna := userToken(t, st, "anna", store.RoleOwner)
+	ben := userToken(t, st, "ben", store.RoleViewer)
+	insertLine(t, st, row.ID, event{Kind: "proxy_discarded", Source: "proxy", Level: "warn", Summary: map[string]any{"remote": "192.0.2.10", "duty_pct": 100}})
+	insertLine(t, st, 0, event{Kind: "open_setup", Source: "system", Level: "warn", Summary: map[string]any{"user": "anna", "role": "owner"}})
+	insertLine(t, st, row.ID, event{Kind: "disconnected"})
+	insertLine(t, st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", Summary: map[string]any{"user": "nobody", "remote": "192.0.2.10"}, audit: true})
+	insertLine(t, st, row.ID, event{Kind: "command", Source: "queue", Level: "warn", Device: "0a0101", Error: "no answer",
+		Summary: map[string]any{"state": "failed", "step": 1, "key": "temp:0a0101"}})
+	insertLine(t, st, row.ID, event{Kind: "unconfirmed", Source: "device", Level: "warn", Device: "0a0101",
+		Summary: map[string]any{"write": "lock", "target": "device:0a0101", "source": "api", "outcome": "not_confirmed", "minutes": 5, "confirmed": 0}})
+	insertLine(t, st, row.ID, event{Kind: "wall_reset", Source: "device", Level: "warn", Device: "0a0201",
+		Summary: map[string]any{"mode": "auto", "was_mode": "manual", "silent_min": 12, "room": 1}})
+	open, _ := alertsOf(t, ts, anna, "")
+	ids := byKind(t, open)
+	discarded, setup, lost, failed := ids["proxy_discarded"], ids["open_setup"], ids["disconnected"], ids["login_failed"]
+	command, unconfirmed, wall := ids["command"], ids["unconfirmed"], ids["wall_reset"]
+	if discarded == 0 || setup == 0 || lost == 0 || failed == 0 || command == 0 || unconfirmed == 0 || wall == 0 {
+		t.Fatalf("the alerts: %v", ids)
+	}
+	for _, a := range open {
+		want := a.Kind != "disconnected" && a.Kind != "login_failed"
+		if settle := a.Settle != nil && *a.Settle; settle != want {
+			t.Errorf("%s: settle %v, want %v", a.Kind, a.Settle, want)
+		}
+	}
+	settle := func(token string, id string) (int, string) {
+		t.Helper()
+		return callAPI(t, ts, "POST", "/api/v1/log/alerts/"+id+"/settle", token, "")
+	}
+	settleID := func(token string, id int64) (int, string) {
+		t.Helper()
+		return settle(token, strconv.FormatInt(id, 10))
+	}
+	codeOf := func(body string) string {
+		var e struct {
+			Code string `json:"code"`
+		}
+		json.Unmarshal([]byte(body), &e)
+		return e.Code
+	}
+
+	code, body := settleID(anna, discarded)
+	var ok map[string]any
+	if json.Unmarshal([]byte(body), &ok); code != 200 || !reflect.DeepEqual(ok, map[string]any{"ok": true}) {
+		t.Fatalf("anna settles the discard: %d %s, want 200 {\"ok\": true}", code, body)
+	}
+	if code, body := settleID(ben, setup); code != 200 {
+		t.Fatalf("ben settles the open setup: %d %s", code, body)
+	}
+	if code, body := settleID(anna, command); code != 200 {
+		t.Fatalf("anna settles the failed command: %d %s", code, body)
+	}
+	if code, body := settleID(ben, unconfirmed); code != 200 {
+		t.Fatalf("ben settles the unconfirmed write: %d %s", code, body)
+	}
+	if code, body := settleID(anna, wall); code != 200 {
+		t.Fatalf("anna settles the wall thermostat's mode reset: %d %s", code, body)
+	}
+	for _, who := range []string{anna, ben} {
+		got, _ := alertsOf(t, ts, who, "?seen=true")
+		gotIDs := alertIDs(got)
+		for _, id := range []int64{discarded, setup, command, unconfirmed, wall} {
+			if slices.Contains(gotIDs, id) {
+				t.Errorf("the alerts after the settles: %v, want no %d", gotIDs, id)
+			}
+		}
+		if !slices.Contains(gotIDs, lost) {
+			t.Errorf("the alerts after the settles: %v, want the disconnect %d", gotIDs, lost)
+		}
+	}
+
+	var settled []event
+	if code := getJSON(t, ts, anna, "/api/v1/log?kind=settled", &settled); code != 200 || len(settled) != 5 {
+		t.Fatalf("the settled lines: %d %+v", code, settled)
+	}
+	for i, want := range []struct {
+		line       int64
+		kind, cube string
+		by         string
+	}{
+		{discarded, "proxy_discarded", "KEQ0000100", "anna"}, {setup, "open_setup", "", "ben"},
+		{command, "command", "KEQ0000100", "anna"}, {unconfirmed, "unconfirmed", "KEQ0000100", "ben"},
+		{wall, "wall_reset", "KEQ0000100", "anna"},
+	} {
+		l := settled[i]
+		if l.Level != "info" || l.Source != "system" || l.CubeSerial != want.cube || summaryText(&l, "line") != strconv.FormatInt(want.line, 10) || summaryText(&l, "kind") != want.kind ||
+			l.By == nil || l.By.Name != want.by {
+			t.Errorf("settled line %d: %+v, want line %d, kind %s, Cube %q, by %s, source system at info", i, l, want.line, want.kind, want.cube, want.by)
+		}
+	}
+
+	if code, body := settleID(anna, discarded); code != 404 || codeOf(body) != "alert_unknown" {
+		t.Errorf("the discard settled again: %d %s, want 404 alert_unknown", code, body)
+	}
+	if code, body := settleID(anna, lost); code != 409 || codeOf(body) != "alert_settled_otherwise" {
+		t.Errorf("the disconnect: %d %s, want 409 alert_settled_otherwise", code, body)
+	}
+	if code, body := settleID(anna, 999999999); code != 404 || codeOf(body) != "alert_unknown" {
+		t.Errorf("an unknown id: %d %s, want 404 alert_unknown", code, body)
+	}
+	if code, body := settleID(ben, failed); code != 404 || codeOf(body) != "alert_unknown" {
+		t.Errorf("the audit's line for ben, without audit: %d %s, want 404 alert_unknown", code, body)
+	}
+	if code, body := settleID(anna, failed); code != 409 {
+		t.Errorf("the audit's line for anna, with audit: %d %s, want 409: a sign-in settles it", code, body)
+	}
+	if code, _ := settle(anna, "x"); code != 400 {
+		t.Errorf("a bad id: %d, want 400", code)
+	}
+}
+
+// unsettled with settled lines: a kind that nothing but a person
+// settles is settled by a later settled of the same Cube (or the
+// server's) whose line is its id, also one past what float64 prints
+// whole; not by one naming another id, one before it or another
+// Cube's; and a kind something else settles alone not at all. A failed
+// command, which a person settles too (Block 4, D15-A), is settled by a
+// settled line naming it or by its counterpart, the same key
+// acknowledged, whichever comes; not by one naming another id. A wall
+// thermostat's mode reset, which a person settles too (Block 5, D16-A),
+// is settled by a settled line naming it, also one without a room, which
+// no agreement settles; not by one naming another id.
+func TestSettledSettles(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	ev := func(id int64, kind, cube string) event {
+		return event{ID: id, Kind: kind, Level: "warn", CubeSerial: cube, Time: now.Add(time.Duration(id%1000-100) * time.Second)}
+	}
+	settled := func(id int64, cube string, line any) event {
+		return event{ID: id, Kind: "settled", Level: "info", CubeSerial: cube, Summary: map[string]any{"line": line, "kind": "proxy_discarded"},
+			Time: now.Add(time.Duration(id%1000-100) * time.Second)}
+	}
+	command := func(id int64, state, key string) event {
+		e := ev(id, "command", "KEQ0000100")
+		e.Device, e.Summary = "0a0101", map[string]any{"state": state, "key": key}
+		if state == "acknowledged" {
+			e.Level = "info"
+		}
+		return e
+	}
+	settledOf := func(id int64, kind string, line any) event {
+		e := settled(id, "KEQ0000100", line)
+		e.Summary["kind"] = kind
+		return e
+	}
+	wallReset := func(id int64, room any) event {
+		e := ev(id, "wall_reset", "KEQ0000100")
+		e.Device, e.Summary = "0a0201", map[string]any{"mode": "auto", "was_mode": "manual"}
+		if room != nil {
+			e.Summary["room"] = room
+		}
+		return e
+	}
+	lines := []event{
+		ev(1, "proxy_discarded", "KEQ0000100"),
+		ev(3, "proxy_discarded", "KEQ0000100"),
+		ev(5, "open_setup", ""),
+		ev(8, "proxy_delete_refused", "KEQ0000100"),
+		ev(10, "disconnected", "KEQ0000100"),
+		ev(12, "proxy_discarded", "KEQ0000100"),
+		command(20, "failed", "mode:0a0101"),
+		command(22, "failed", "temp:0a0101"),
+		command(24, "failed", "lock:0a0101"),
+		wallReset(30, uint8(1)),
+		wallReset(32, nil),
+		wallReset(34, uint8(1)),
+		ev(2000001, "structure", "KEQ0000100"),
+	}
+	settling := []event{
+		settled(2, "KEQ0000100", int64(1)),        // settles 1
+		settled(4, "KEQ0000100", float64(99)),     // another id
+		settled(6, "", float64(5)),                // the server's settles the server's
+		settled(7, "KEQ0000100", float64(8)),      // before the alert
+		settled(11, "KEQ0000100", float64(10)),    // a disconnect is the next connect's
+		settled(13, "KEQ0000200", float64(12)),    // another Cube's
+		settled(2000002, "KEQ0000100", 2000001.0), // as the store gives it back
+
+		// the failed commands
+		settledOf(21, "command", float64(20)),      // a person settles 20
+		command(23, "acknowledged", "temp:0a0101"), // its counterpart settles 22
+		settledOf(25, "command", float64(99)),      // another id: 24 stays open
+
+		// the wall thermostat's mode resets
+		settledOf(31, "wall_reset", float64(30)), // a person settles 30
+		settledOf(33, "wall_reset", float64(32)), // and 32, without a room
+		settledOf(35, "wall_reset", float64(99)), // another id: 34 stays open
+	}
+	var got []int64
+	for _, a := range unsettled(lines, settling, now) {
+		got = append(got, a.ID)
+	}
+	if want := []int64{3, 8, 10, 12, 24, 34}; !slices.Equal(got, want) {
+		t.Fatalf("unsettled %v, want %v", got, want)
+	}
+}
+
+// A removed Cube's alerts go with its row (D13): its disconnect, which
+// only its next connect would settle, leaves the alerts once DELETE
+// /api/v1/cubes/{sn} removed it.
+func TestLogAlertsCubeRemoved(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	row, _, _ := st.Cube(t.Context(), "KEQ0000100")
+	anna := userToken(t, st, "anna", store.RoleOwner)
+	insertLine(t, st, row.ID, event{Kind: "disconnected"})
+	if got, _ := alertsOf(t, ts, anna, ""); len(got) != 1 || got[0].Kind != "disconnected" || got[0].CubeSerial != "KEQ0000100" {
+		t.Fatalf("the alerts: %+v, want the disconnect", got)
+	}
+	if code, body := callAPI(t, ts, "DELETE", "/api/v1/cubes/KEQ0000100", anna, ""); code != 200 {
+		t.Fatalf("DELETE the Cube: %d %s", code, body)
+	}
+	if got, level := alertsOf(t, ts, anna, "?seen=true"); len(got) != 0 || level != "" {
+		t.Fatalf("the alerts after the removal: %+v at %q, want none", got, level)
 	}
 }

@@ -213,6 +213,20 @@ the certificate's details (`src/test/resources/san.pem`, made for the test,
 its key thrown away), the address the server opened at start is taken at,
 the app's settings,
 and the merged manifest without the emoji font's initializer (`ManifestTest`).
+No JVM test bounds the time a thing takes, nor waits a fixed time for one,
+which a loaded host overruns (AP SteadyTests, Block 25):
+an answer the code waits for, a probe's or a server's,
+is a `HeldAnswer` (`app/src/test/`), which answers once the test lets it go.
+The test lets it go after another answer
+(`Addresses.pick`'s `took` is told the first answer it takes),
+or never, and `given` says whether it came,
+so that the test checks the code decided without it.
+One never let go answers after 30 s all the same,
+so that code that waits for it fails its test rather than hangs it.
+A window the code times, such as `pick`'s grace,
+is the test's to set:
+as short as the check needs where nothing is to come in it,
+as long as the ceiling where something is.
 The WebView, the bridge,
 the prompt and the Keystore's keys bound to it are checked on an emulator:
 `make app-emulator-test`, at the repository's root,

@@ -6,6 +6,8 @@ package identifiers
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -165,6 +167,20 @@ func scanFixture(t *testing.T, path, text string) []finding {
 			out = append(out, finding{where, "RF address", a.String()})
 		}
 	}
+	// zeroRecord checks a C line the decoder refuses as no device's (the
+	// record at 000000, cube.ErrZeroAddress) by its header's bytes: the
+	// address, and the serial where the bytes hold one.
+	zeroRecord := func(where, data string) {
+		_, enc, _ := strings.Cut(data, ",")
+		b, err := base64.StdEncoding.DecodeString(enc)
+		if err != nil || len(b) < 18 {
+			t.Fatalf("%s: the record at 000000 (%d bytes): %v", where, len(b), err)
+		}
+		rf(where, cube.RFAddressFromBytes(b[1:4]))
+		if s := b[8:18]; !bytes.Equal(s, make([]byte, len(s))) {
+			serial(where, string(s))
+		}
+	}
 	var parts []cube.MetadataPart
 	for i, m := range msgs {
 		where := fmt.Sprintf("%s:%d (%c, decoded)", path, i+1, m.Type)
@@ -178,6 +194,12 @@ func scanFixture(t *testing.T, path, text string) []finding {
 			rf(where, h.RFAddress)
 		case 'C':
 			c, err := cube.ParseConfig(m.Data)
+			if errors.Is(err, cube.ErrZeroAddress) {
+				// The record a Cube may send for 000000 is no device's
+				// configuration, so it is checked as its bytes hold it.
+				zeroRecord(where, m.Data)
+				continue
+			}
 			if err != nil {
 				t.Fatalf("%s: %v", where, err)
 			}

@@ -22,8 +22,9 @@ internal/credits/credits.json text eol=lf
 *.yaml                        text eol=lf
 *.yml                         text eol=lf
 
-# The Cube ends its lines with CRLF; the recorded greeting keeps them.
+# The Cube ends its lines with CRLF; the recorded lines keep them.
 internal/protocol/cube/testdata/cube-fw0113-greeting.txt -text
+internal/protocol/cube/testdata/cube-fw0113-zero-record.txt -text
 
 # Images: the screenshot set under docs/screenshots/ and its slideshow,
 # and the web UI's favicon (internal/server/ui/brand/), which the line for

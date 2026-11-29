@@ -31,7 +31,8 @@ localStorage before the page loads, and `page` is the page loaded with
 its room tiles and its event stream open. The four cases share the one server of a worker,
 so a test that changes the server's store puts it back; the settings the page
 keeps on the server for the token's user are removed before every page,
-and every warning of the log there is marked seen (clear_preferences).
+and every warning of the log there is marked seen (clear_preferences)
+and left out of the page's reads of the alerts (helpers.alerts_after).
 The page fixture's default timeout and its waits, as every wait of
 helpers.py, last their seconds times UI_TEST_SCALE (helpers.scaled),
 which run.sh passes on and raises for its retry.
@@ -122,8 +123,8 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (PAGE_KIT, USED, ApiReads, Stream, cleanup, reads_of, report_to, scaled, scroll_width, undo,  # noqa: E402
-                     used_ticket_first, wait_started, wait_until)
+from helpers import (PAGE_KIT, USED, ApiReads, Stream, alerts_after, cleanup, reads_of, report_to, scaled, scroll_width,  # noqa: E402
+                     undo, used_ticket_first, wait_started, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -487,9 +488,10 @@ def reset_cube():
 # before every page. server_as_found reads none of it.
 LEFT_FOR_GOOD = {
     "the log's lines": "the server keeps every line it logs; no API removes one",
-    "the log's warnings": "a warning stays until a later event settles it or a person marks it seen, a login_failed until a "
+    "the log's warnings": "a warning stays until a later event or a person settles it, a login_failed until a "
                           "sign-in of the same name (docs/api-v1.md, GET /api/v1/log/alerts); clear_preferences marks every "
-                          "one present seen before every page",
+                          "one present seen before every page, and the page fixture leaves them out of its page's "
+                          "alerts (helpers.alerts_after)",
     "an integration registered, disabled, with its users and its role's count of them": "DELETE …/integrations/{uuid} "
                           "revokes its key and disables it, its users, links and maximum kept for a request from the same "
                           "installation, and no route removes them: a test registers it with an installation of its own "
@@ -662,18 +664,24 @@ def clear_preferences():
     them, so that a test starts from the defaults as a fresh browser
     does. Then every warning of the log the server holds is marked seen,
     log.seen up to the newest alert's id (AP SteadyTests, Block 11): a
-    warning stays until a later event settles it or a person marks it,
+    warning stays until a later event or a person settles it,
     a refused sign-in's login_failed until a sign-in of the same name,
     and one an earlier test left put the amber mark on ☰ for every later
     page of the worker. A warning made once the page has loaded is
-    newer, and shows."""
+    newer, and shows. Since a seen alert stays open and keeps ☰'s count
+    and mark (AP OpenAlerts, D2-B), it returns the newest alert's id, 0
+    for none, below which the page fixture leaves the alerts out of its
+    page's reads (helpers.alerts_after)."""
     if not TOKEN:
-        return
+        return 0
     for key in ("ui", "schemes", "notify", "log.seen"):
         api_call("DELETE", "api/v1/me/preferences/" + key)
     alerts = (api_call("GET", "api/v1/log/alerts") or {}).get("alerts") or []
-    if alerts:
-        api_call("PUT", "api/v1/me/preferences/log.seen", {"all": max(a["id"] for a in alerts), "lines": []})
+    if not alerts:
+        return 0
+    newest = max(a["id"] for a in alerts)
+    api_call("PUT", "api/v1/me/preferences/log.seen", {"all": newest, "lines": []})
+    return newest
 
 
 # SETTINGS_DEFAULTS are the page's settings in a browser that keeps none
@@ -712,13 +720,14 @@ def page(context, case, watch, request):
     read, a timeout naming the reads still open) and, unless the test is
     marked used_ticket, the event stream open; the token's
     user without preferences on the server and every warning of the
-    log seen (clear_preferences); marked
+    log seen (clear_preferences), and left out of the page's reads of
+    the alerts (helpers.alerts_after); marked
     clock, under Playwright's clock. helpers.PAGE_KIT is in it before
     its own scripts, for the fixture stream, isolate_log and
     wait_log_live; what a route of safe_route's raises goes to the
     guard. Its default timeout and its waits take UI_TEST_SCALE
     (helpers.scaled)."""
-    clear_preferences()
+    floor = clear_preferences()
     if TOKEN:
         context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     context.add_init_script(PAGE_KIT)
@@ -745,6 +754,8 @@ def page(context, case, watch, request):
     page.on("request", lambda r: watch.streams.append(r.url) if "/events?" in r.url else None)
     page.on("console", on_console)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    if floor:
+        alerts_after(page, floor, URL)
     api = ApiReads(page)
     page.goto(URL)
     wait_started(page, api)

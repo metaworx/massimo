@@ -11,20 +11,22 @@
  * mode, and the text. The Cube's own configuration is the Cube's, by its
  * S/N; a removed device is named by the text alone. Under All Cubes a
  * Cube's line names its Cube first, "Upstairs › Kitchen › Window", and
- * the Cube's own lines by it alone. An unsettled problem not marked seen
- * is highlighted, with its mark and Mark seen; a command's line has its
- * button, which opens the command's detail under it. A line is drawn
- * once and updated in place: its alert (levelOf) and its detail are read
- * by the line itself, so that a change of either draws that line alone.
+ * the Cube's own lines by it alone. An open alert not marked seen is
+ * highlighted, with its mark and Mark seen; an open alert that a person
+ * settles, seen or not, has Settle beside it (AP OpenAlerts, D10-B,
+ * D15-A); a command's line has its button, which opens the command's
+ * detail under it. A line is drawn once and updated in place: its alert
+ * (levelOf, settleOf) and its detail are read by the line itself, so that
+ * a change of either draws that line alone.
  */
 
 import { useComputed } from "@preact/signals";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { Mark } from "../shared/icon";
-import { levelOf } from "./alerts";
+import { levelOf, settleOf } from "./alerts";
 import type { LogLine, Loose } from "./lines";
 import { logState } from "./state";
-import { markFocus, seen, toggleLogCommand } from "./store";
+import { markFocus, seen, settle, toggleLogCommand } from "./store";
 import { logDeviceName, logDeviceSerial, logKind, logLineCube, logNamePath, logText, logWord } from "./text";
 import { useLook } from "../shared/look";
 
@@ -76,14 +78,14 @@ function CommandDetail({ id }: { id: number }) {
 }
 
 /**
- * MarkSeen is a problem's Mark seen, which takes the focus where the
- * Mark seen clicked before it hands it on (markFocus), in the drawing's
- * own turn; drawn for a problem's line alone, so that only those follow
- * where the focus goes.
+ * Handed is an alert's button, Mark seen or Settle, which takes the
+ * focus where the same button clicked on another line hands it on
+ * (markFocus names it as to), in the drawing's own turn; drawn for an
+ * alert's line alone, so that only those follow where the focus goes.
  */
-function MarkSeen({ id }: { id: number }) {
+function Handed({ to, cls, label, onClick }: { to: number | `settle:${number}`; cls: string; label: string; onClick: () => void }) {
   useLook();
-  const wanted = useComputed(() => markFocus.value === id).value;
+  const wanted = useComputed(() => markFocus.value === to).value;
   const ref = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!wanted) return;
@@ -91,8 +93,8 @@ function MarkSeen({ id }: { id: number }) {
     markFocus.value = null; // taken, button or not
   }, [wanted]);
   return (
-    <button ref={ref} type="button" class="subtle log-mark" onClick={() => seen(id)}>
-      {t("log.markSeen")}
+    <button ref={ref} type="button" class={"subtle " + cls} onClick={onClick}>
+      {label}
     </button>
   );
 }
@@ -102,6 +104,7 @@ export function Line({ line }: { line: LogLine }) {
   useLook();
   const open = useComputed(() => !!line.command && logState.openCommands.has(line.command));
   const alert = levelOf(line.id).value;
+  const settles = settleOf(line.id).value;
   const tone = alert === "error" ? "bad" : alert ? "warn" : "";
   const cube = logLineCube(line);
   let name = "";
@@ -126,7 +129,8 @@ export function Line({ line }: { line: LogLine }) {
       {sn && <span class="mono expert-only log-sn">{sn}</span>}
       {line.device && <span class="mono expert-only log-rf">{line.device}</span>}
       <span class="log-text">{logText(line)}</span>
-      {tone && <MarkSeen id={line.id} />}
+      {tone && <Handed to={line.id} cls="log-mark" label={t("log.markSeen")} onClick={() => seen(line.id)} />}
+      {settles && <Handed to={`settle:${line.id}`} cls="log-settle" label={t("log.settle")} onClick={() => settle(line.id)} />}
       {line.command > 0 && (
         <button type="button" class="subtle log-cmd" title={t("log.cmd.title")} aria-expanded={open.value ? "true" : "false"} onClick={() => toggleLogCommand(line.command)}>
           {t("log.cmd.open", { id: line.command })}

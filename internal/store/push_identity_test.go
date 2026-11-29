@@ -427,6 +427,47 @@ func TestPushSubscriptionKeepsItsIdentity(t *testing.T) {
 	read("through the integration for its other user", l.anna.ID, identityOf(t, s, haOther), instanceA)
 }
 
+// A removal through an integration for one of its users takes only a
+// subscription made through that user: neither the linked user's own,
+// nor one made through another of the integration's users, nor one that
+// a binary before 0104 gave the linked user's own key, which kept its
+// maker's identity, no longer counting; each is ErrNoPushSubscription
+// and stays. Its own goes, and the linked user removes any of hers (AP
+// IntegrationLeftovers, D3-A).
+func TestDeletePushSubscriptionThroughItsIdentity(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	l := newPushLink(t, s)
+	linked := identityOf(t, s, haLinked)
+	own := l.own(t, "own")
+	other := l.through(t, "other", haOther)
+	given := l.through(t, "given", haLinked)
+	if _, err := s.db.Exec(`UPDATE push_subscriptions SET token_id = ? WHERE id = ?`, l.annaKey.ID, given.ID); err != nil {
+		t.Fatal(err)
+	}
+	mine := l.through(t, "linked", haLinked)
+	for _, p := range []PushSubscription{own, other, given} {
+		if err := s.DeletePushSubscription(ctx, l.anna.ID, linked, p.ID); !errors.Is(err, ErrNoPushSubscription) {
+			t.Errorf("%s removed through %s: %v", p.Endpoint, haLinked, err)
+		}
+	}
+	if got := l.left(t); !slices.Equal(got, []string{"given", "linked", "other", "own"}) {
+		t.Fatalf("after the refused removals: %v", got)
+	}
+	if err := s.DeletePushSubscription(ctx, l.anna.ID, linked, mine.ID); err != nil {
+		t.Fatalf("its own removed through %s: %v", haLinked, err)
+	}
+	for _, p := range []PushSubscription{other, given} {
+		if err := s.DeletePushSubscription(ctx, l.anna.ID, 0, p.ID); err != nil {
+			t.Errorf("%s removed by anna: %v", p.Endpoint, err)
+		}
+	}
+	if got := l.left(t); !slices.Equal(got, []string{"own"}) {
+		t.Fatalf("after the removals: %v", got)
+	}
+}
+
 // A subscription made through an integration for one of its users goes
 // with the end of that link, in the transaction that ends it: an
 // unlink, a link to another user, the integration user's removal, and

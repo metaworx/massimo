@@ -316,8 +316,13 @@ credits: ui
 build: ui
 	go build -ldflags "$(LDFLAGS)" -o massimo $(PKG)
 
+# Every package's tests, as the contract's gate runs them: with
+# MASSIMO_ENV_FILE=/dev/null, as race and test-armv6 have it, so that a
+# test that reads the settings file reads neither a .env where it runs,
+# its package's directory, nor the file the caller's environment names,
+# the checkout's real hardware (AP SteadyTests, Block 24).
 test: ui
-	go test ./...
+	MASSIMO_ENV_FILE=/dev/null go test ./...
 
 vet: ui
 	go vet ./...

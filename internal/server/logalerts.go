@@ -10,8 +10,18 @@ package server
 // settled by its counterpart, a later event that says the condition is
 // over, of the same Cube, or of the server for the server's own lines: a
 // disconnect by the next connect, also one the link held. settleRules
-// lists them; a kind without a counterpart is settled by a mark alone,
-// and a hold and a lockout settle by themselves once they end. A device's
+// lists them, and a hold and a lockout settle by themselves once they
+// end. A kind without a counterpart or an end is settled by a person
+// (AP OpenAlerts, D10-B): POST /api/v1/log/alerts/{id}/settle writes a
+// settled line into the alert's log, naming the line and the person,
+// which settles it for everyone; so are a failed command and an
+// unconfirmed write (D15-A) and a wall thermostat's mode reset
+// (D16-A), whose counterpart may never come, by whichever comes first;
+// any other kind something else settles is not settled by hand
+// (D12-A). A person's mark of an alert seen hides it
+// from that person alone, unless the alerts are asked for with the
+// marked ones (seen=true), every open alert and whether it is seen
+// (D2-B), each with its line on request (lines=true, D4-A). A device's
 // communication error and link error are in the log at info, in its
 // state's changes: each is an alert at warn while the device has the
 // flag, at the line that set it, a communication error with the type of
@@ -26,6 +36,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -57,18 +68,24 @@ type settleRule struct {
 	// any lets a later event of by settle it whatever its level, so that
 	// the newest of them is the alert.
 	any bool
+	// hand lets a person settle it as well (bySettle), where its
+	// counterpart may never come: whichever comes first settles it.
+	hand bool
 }
 
 // settleRules are the kinds the server writes at warn or error, with
-// what settles each; one missing settles by a mark alone, as do
-// proxy_discarded and proxy_delete_refused, which say what was refused
-// once. TestSettleRulesKnowTheirKinds holds them to eventKinds.
+// what settles each; one with neither by nor ends, or missing, is
+// settled by a person (bySettle), as proxy_discarded and
+// proxy_delete_refused are, which say what was refused once, and one
+// with hand by a person too, beside its counterpart.
+// TestSettleRulesKnowTheirKinds holds them to eventKinds.
 var settleRules = map[string]settleRule{
 	// the Cube's connection lost, or held while the link was down
 	"disconnected": {by: []string{"connected"}},
 	// a command retried, failed or dropped: the same command key
-	// acknowledged for the same device later
-	"command": {by: []string{"command"}, match: sameCommand},
+	// acknowledged for the same device later, or a person, since a
+	// command may never be sent again (D15-A)
+	"command": {by: []string{"command"}, match: sameCommand, hand: true},
 	// the radio held for the duty cycle or the memory slots, till then
 	"hold": {ends: holdEnds},
 	// the Cube's memory slots short or full for an hour: the next slots
@@ -93,7 +110,7 @@ var settleRules = map[string]settleRule{
 	"proxy_discarded":      {},
 	"proxy_delete_refused": {},
 	// what an open server left to its first regular user, said once
-	// (opensetup.go): until a person has seen it
+	// (opensetup.go): until a person settles it
 	"open_setup": {},
 	// a room's members that disagree, or a re-send of its state that
 	// failed: its members agreeing again; a member that does not follow
@@ -124,16 +141,19 @@ var settleRules = map[string]settleRule{
 	"error_watch": {by: []string{"error_watch"}, match: sameFlagCleared},
 	// a room setpoint its members did not show in time, its re-send not
 	// shown either or failed: a later re-send to the same room that every
-	// member shows (resend.go); any other write's only by a mark
-	"unconfirmed": {by: []string{"unconfirmed"}, match: resendSettles},
+	// member shows (resend.go); every write's warning by a person too,
+	// since only a room setpoint is sent again and its re-send may never
+	// come (D15-A)
+	"unconfirmed": {by: []string{"unconfirmed"}, match: resendSettles, hand: true},
 	// a device's battery level low (battery.go): the same device's level
 	// ok again, by new batteries marked or by the server's rules
 	"battery": {by: []string{"battery"}, match: batteryOK},
 	// a wall thermostat back on another mode after a silence, as after
 	// new batteries (wallreset.go): its room's members agreeing again,
-	// as the room check finds once it found them differ (drift.go); a
-	// room put right before that check, or without one, by a mark
-	"wall_reset": {by: []string{"disagree"}, match: wallAgreed},
+	// as the room check finds once it found them differ (drift.go), or a
+	// person, since a room put right before that check, or a line
+	// without a room, has no agreement that settles it (D16-A)
+	"wall_reset": {by: []string{"disagree"}, match: wallAgreed, hand: true},
 }
 
 // batteryOK: a later battery event of the same device whose level is ok.
@@ -159,6 +179,42 @@ func summaryText(ev *event, key string) string {
 		return ""
 	}
 	return fmt.Sprint(v)
+}
+
+// summaryID is a summary's value as an event's id, 0 for none: a
+// number, as the event was written or as the store gives it back, which
+// summaryText would print in exponent form from a million up.
+func summaryID(ev *event, key string) int64 {
+	switch v := ev.Summary[key].(type) {
+	case int64:
+		return v
+	case int:
+		return int64(v)
+	case float64:
+		if v == math.Trunc(v) && v > 0 && v < 1<<53 {
+			return int64(v)
+		}
+	case json.Number:
+		if n, err := v.Int64(); err == nil {
+			return n
+		}
+	}
+	return 0
+}
+
+// bySettle reports whether a person settles a kind (D10-B, D12-A,
+// D15-A, D16-A): its rule has hand, or neither by nor ends, or it has
+// none.
+func bySettle(kind string) bool {
+	rule := settleRules[kind]
+	return rule.hand || len(rule.by) == 0 && rule.ends == nil
+}
+
+// settledBy reports whether a later settled line settles an alert: one
+// of the same Cube, or the server's for the server's own, whose line is
+// the alert's id.
+func settledBy(alert, later *event) bool {
+	return later.Kind == "settled" && later.ID > alert.ID && later.CubeSerial == alert.CubeSerial && summaryID(later, "line") == alert.ID
 }
 
 // sameCommand: a later command acknowledged for the same device and key.
@@ -223,6 +279,17 @@ type logAlert struct {
 	Flag            string              `json:"flag,omitempty"`
 	FailedRadiogram *cube.RadiogramType `json:"failed_radiogram,omitempty"`
 	Time            time.Time           `json:"time"`
+	// Seen, with seen=true, says whether the signed-in person marked it
+	// seen; absent without.
+	Seen *bool `json:"seen,omitempty"`
+	// Settle says that a person settles it (settleLogAlert), true or
+	// absent.
+	Settle bool `json:"settle,omitempty"`
+	// Line, with lines=true, is its line as GET /api/v1/log lists it;
+	// absent without.
+	Line *event `json:"line,omitempty"`
+	// line is its line, which Line shows on request.
+	line *event
 }
 
 // logAlertsView is GET /api/v1/log/alerts' answer.
@@ -232,9 +299,12 @@ type logAlertsView struct {
 	Alerts []logAlert `json:"alerts"` // newest first
 }
 
-// alertOf is the alert of a line.
+// alertOf is the alert of a line; a line's own, not a device's flag,
+// says whether a person settles it.
 func alertOf(ev *event, level, flag string) logAlert {
-	return logAlert{ID: ev.ID, Kind: ev.Kind, Level: level, CubeSerial: ev.CubeSerial, Device: ev.Device, Serial: ev.Serial, Flag: flag, Time: ev.Time}
+	line := *ev
+	return logAlert{ID: ev.ID, Kind: ev.Kind, Level: level, CubeSerial: ev.CubeSerial, Device: ev.Device, Serial: ev.Serial, Flag: flag, Time: ev.Time,
+		Settle: flag == "" && bySettle(ev.Kind), line: &line}
 }
 
 // belowWarn reports whether an event is below warn, as a counterpart is.
@@ -244,7 +314,9 @@ func belowWarn(ev *event) bool {
 }
 
 // unsettled are the warnings and errors of lines (oldest first) that no
-// later event of settling settles, or that have not ended by now.
+// later event of settling settles, or that have not ended by now; of a
+// kind a person settles, no later settled line names (settledBy), nor,
+// where it has one, its counterpart.
 func unsettled(lines, settling []event, now time.Time) []logAlert {
 	var out []logAlert
 	for i := range lines {
@@ -253,10 +325,12 @@ func unsettled(lines, settling []event, now time.Time) []logAlert {
 		if rule.ends != nil && !rule.ends(a).After(now) {
 			continue
 		}
+		byPerson := bySettle(a.Kind)
 		settled := false
 		for j := range settling {
 			l := &settling[j]
-			if l.ID > a.ID && l.CubeSerial == a.CubeSerial && (belowWarn(l) || rule.any) && slices.Contains(rule.by, l.Kind) && (rule.match == nil || rule.match(a, l)) {
+			if byPerson && settledBy(a, l) ||
+				l.ID > a.ID && l.CubeSerial == a.CubeSerial && (belowWarn(l) || rule.any) && slices.Contains(rule.by, l.Kind) && (rule.match == nil || rule.match(a, l)) {
 				settled = true
 				break
 			}
@@ -272,7 +346,9 @@ func unsettled(lines, settling []event, now time.Time) []logAlert {
 // with a row in the store and of the server, audit's lines for an
 // auditor only, and the devices' flags set now, newest first. A Cube
 // without a row keeps its lines in its ring, which the alerts leave out:
-// a mark is kept in the store, by the store's ids.
+// a mark is kept in the store, by the store's ids; a Cube removed takes
+// its row and so its alerts (D13). The settled lines are read where a
+// line is of a kind a person settles.
 func (s *Server) logAlerts(ctx context.Context, st *store.Store, audit bool) ([]logAlert, error) {
 	cubes := map[int64]string{}
 	rts := map[int64]*runtime{}
@@ -291,6 +367,9 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, audit bool) ([]
 		for _, ev := range lines {
 			for _, k := range settleRules[ev.Kind].by {
 				kinds[k] = true
+			}
+			if bySettle(ev.Kind) {
+				kinds["settled"] = true
 			}
 		}
 		for _, k := range slices.Sorted(maps.Keys(kinds)) {
@@ -406,15 +485,26 @@ func lineRadiogram(ev *event) *cube.RadiogramType {
 // getLogAlerts handles GET /api/v1/log/alerts: the log's unsettled
 // warnings and errors after an event's id (after) that the signed-in
 // person has not marked seen (logseen.go), newest first, and the worst
-// level; none without a store.
+// level of those listed; none without a store. With seen=true the
+// marked ones too, each saying whether it is; with lines=true each with
+// its line (AP OpenAlerts, D2-B, D4-A).
 func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
 	var after int64
-	if v := r.URL.Query().Get("after"); v != "" {
+	if v := q.Get("after"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
 			return fail(http.StatusBadRequest, "bad after %q: an event's id", v)
 		}
 		after = n
+	}
+	withSeen, err := queryFlag(q, "seen")
+	if err != nil {
+		return err
+	}
+	withLines, err := queryFlag(q, "lines")
+	if err != nil {
+		return err
 	}
 	out := logAlertsView{Alerts: []logAlert{}}
 	if st := s.opts.Store; st != nil {
@@ -422,11 +512,19 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 		if err != nil {
 			return err
 		}
-		seen := s.seenOf(r)
+		marks := s.seenOf(r)
 		for _, a := range list {
-			if a.ID > after && !seen.seen(a.ID) {
-				out.Alerts = append(out.Alerts, a)
+			seen := marks.seen(a.ID)
+			if a.ID <= after || seen && !withSeen {
+				continue
 			}
+			if withSeen {
+				a.Seen = &seen
+			}
+			if withLines {
+				a.Line = a.line
+			}
+			out.Alerts = append(out.Alerts, a)
 		}
 	}
 	for _, a := range out.Alerts {
@@ -435,5 +533,60 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+// settleLogAlert handles POST /api/v1/log/alerts/{id}/settle (AP
+// OpenAlerts, D10-B, D12-A, D14-A): the open alert of that id among the
+// signed-in person's alerts, of a kind a person settles, is settled for
+// everyone by a settled line at info in its log, the Cube's or the
+// server's, with the line and its kind, the person named. An id that
+// is no open alert of the person's is 404, also one already settled and
+// an audit line for a person without audit; one of a kind that only
+// something else settles, a device's flag among them, 409. One settle
+// at a time, so that a second finds the first's line.
+func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id < 1 {
+		return fail(http.StatusBadRequest, "bad id %q: an event's id", r.PathValue("id"))
+	}
+	st := s.opts.Store
+	if st == nil {
+		return refuse(http.StatusNotFound, codeAlertUnknown, id)
+	}
+	s.settleMu.Lock()
+	defer s.settleMu.Unlock()
+	p := principalOf(r)
+	list, err := s.logAlerts(r.Context(), st, p.has("audit"))
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(list, func(a logAlert) bool { return a.ID == id })
+	if i < 0 {
+		return refuse(http.StatusNotFound, codeAlertUnknown, id)
+	}
+	a := list[i]
+	if !a.Settle {
+		return refuse(http.StatusConflict, codeAlertSettledOtherwise, id, a.Kind)
+	}
+	ev := systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind})
+	if p.named() {
+		ev.userID, ev.realUserID = p.user.ID, p.realUserID()
+	}
+	if au := auditOf(r); au != nil {
+		ev.Command = au.commandID
+	}
+	if a.CubeSerial == "" {
+		s.logServer(ev)
+	} else {
+		rts := s.runtimes()
+		i := slices.IndexFunc(rts, func(rt *runtime) bool { return rt.storeID.Load() != 0 && rt.cubeSerial() == a.CubeSerial })
+		if i < 0 {
+			// removed since: its alerts went with it
+			return refuse(http.StatusNotFound, codeAlertUnknown, id)
+		}
+		s.emitBy(rts[i], ev)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
 }

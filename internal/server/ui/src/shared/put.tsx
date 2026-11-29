@@ -81,10 +81,17 @@ function copiedText(c: Copied): string {
   let mode = t("put.state", { state });
   if (c.state_from === "default") mode = c.mode_not_set ? t("put.modeNotSetDefault") : t("put.stateDefault");
   else if (c.mode_not_set) mode = c.room_mode ? t("put.roomMode", { state }) : t("put.modeNotSet", { state });
-  let config = t("put.copied", { days: c.days ?? 0 });
+  let config = programmeText(c.days ?? 0);
   if (c.config_skipped === "no_valid_state") config = t("put.configSkipped.no_valid_state");
   else if (c.config_skipped) config = t("put.configSkipped.no_other_thermostat");
   return mode + " " + config;
+}
+
+/** programmeText says what a copy sent of the room's week programme, days being the days that differed from the device's own and were sent (CopyCommands): none where the device's already was the room's, so many with the rest already matching, or the whole of it. */
+function programmeText(days: number): string {
+  if (days <= 0) return t("put.copiedNone");
+  if (days >= 7) return t("put.copiedAll");
+  return tn("put.copiedDays", days);
 }
 
 /** offered is the name the form offers in room: the room's name, the device type's word in the page's language and the lowest free number (defaultDeviceName). */

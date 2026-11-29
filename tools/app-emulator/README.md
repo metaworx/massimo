@@ -79,8 +79,10 @@ the first one on a machine also fetches the test libraries.
    and the device's log kept from the moment `adb` sees it,
    so that a boot that stalls leaves both.
 3. While it boots, the two servers and the app's debug and test APKs built.
-4. Once it has booted (within `APP_EMU_BOOT_TIMEOUT`, 420 s, as CI sets it,
-   counted from the builds' end, so that a slow first build takes none of it):
+4. Once it has booted (within `APP_EMU_BOOT_TIMEOUT`,
+   counted from the builds' end, so that a slow first build takes none of it;
+   420 s as CI sets it, and where it is not given,
+   420 s grown with the host's load, below, "The first boot's time"):
    the error dialogs off first (`hide_error_dialogs`, below, "The ports"),
    its animations and autofill off, the screen kept on;
    then, within the same time, the end of its first setup awaited,
@@ -90,7 +92,15 @@ the first one on a machine also fetches the test libraries.
    SystemUI's own dump has the device provisioned and the setup complete,
    and its keyguard has the SIM ready;
    where that does not come, the run stops,
-   saying the step it waited for and what `adb` last said of it;
+   saying the step it waited for, what `adb` last said of it,
+   how often SystemUI was started and why the system killed it,
+   and the host's load;
+   only a SIM that the system itself does not have by then
+   (`gsm.sim.state` neither `READY` nor `LOADED`),
+   as a modem that never answered leaves it,
+   is not waited for: SystemUI then has no SIM events to come,
+   which would bring the lock screen back,
+   so the run goes on with a warning and keeps the radio's log, `radio.txt`;
    then the PIN `1111` set (`adb shell locksettings set-pin`),
    which a fingerprint needs,
    the lock screen taken away before it and, with the PIN, after it;
@@ -257,9 +267,62 @@ so Settings', SystemUI's and the other apps' ANRs are in `logcat.txt` only.
 `Rig.quiet` presses the dialog's Wait at a test's start alone,
 so it never offered Wait to an ANR in the middle of a test,
 and it now matters only where the setting was refused.
-`APP_EMU_BOOT_TIMEOUT`, 420 s from the builds' end,
-counts the wait for the setup too and can be tight on a busy host;
+`APP_EMU_BOOT_TIMEOUT` counts the wait for the setup too,
+which "The first boot's time" measures (below);
 two runs at once want a host with cores to spare.
+
+## The first boot's time
+
+`APP_EMU_BOOT_TIMEOUT` counts from the builds' end
+until the boot and the first setup have ended, as step 4 waits for them.
+Where its time goes was measured for AP SteadyTests (D25-A, 2026-11-29):
+in CI from `run.sh`'s lines in the 196 runs of the job since 2026-11-25
+and from the device's log of 13 passing runs and the failed one;
+on a 16-core workstation at a load of 25 to 54,
+from 24 runs of `make app-emulator-test` and the device's log of seven.
+The times are in seconds after the emulator's start, the setup's after the boot.
+
+| Where | Builds' end | Boot (`sys.boot_completed`) | SystemUI's SIM | Setup's end seen |
+|---|---|---|---|---|
+| CI, passing | 102 to 251 | 47 to 72 | 46 to 81 | within 4 s of the first look, in all 106 runs that waited for it |
+| CI, run 46098407458 | 150 | 54 | never | missed 420 s |
+| Workstation, passing | 23 to 164 | 71 to 320 (`run.sh`'s "booted") | up to 548 after the boot | 25 to 595 after the boot |
+| Workstation, failing | 72 to 130 | 274 to 391 | - | missed 420 s (three) and 900 s (two) |
+
+- **In CI the deadline is a margin:**
+  the emulator has booted, and its first setup has ended with the SIM,
+  before the builds end, in every run.
+  The one setup that did not end waited for a SIM the emulator's modem never gave:
+  the radio's daemon answered once, 44 s after the start, and then nothing,
+  and the system broadcast no SIM state in nine minutes.
+  No longer deadline would have helped;
+  a SIM the system does not have is no longer waited for at the deadline (step 4),
+  and `radio.txt` keeps the radio's log for the cause.
+- **On a loaded host the emulator waits for the host's CPUs:**
+  at a load of 37 its two CPUs spent three quarters of their time waiting
+  (`top`'s host share on the emulator),
+  and the system kills a SystemUI that misses its own fixed limits:
+  for an ANR at its keyguard's start (the error dialogs are off, "The ports"),
+  and, started again, for not publishing its content providers within 10 s.
+  In one run SystemUI was started nine times (killed three times for its ANR,
+  five for its providers) before one started in time, 548 s after the boot,
+  while the system had had its SIM since 67 s;
+  SystemUI's dumps meanwhile timed out (the system's 5 s),
+  "Failure while dumping the service: java.io.IOException: Timeout",
+  which the run's message now says.
+  That setup ended 773 s after the builds' end,
+  and in the suite that followed, at a load of 36 to 54,
+  SystemUI was started again five more times,
+  each time with its lock screen, and 20 of the 31 tests failed under it.
+- **So the deadline grows with the load where it is not given:**
+  420 s times the host's load per core where that is above 1,
+  from the highest one-minute load average since the builds' end,
+  1050 s at a load of 40 on 16 cores;
+  `APP_EMU_BOOT_TIMEOUT` given, as CI gives 420, is the deadline as it is.
+  Where SystemUI's restarts do not end, no deadline helps:
+  the run's message says how often SystemUI was started,
+  why the system killed it and the host's load,
+  and such a host wants cores to spare before the suite can run.
 
 ## The fingerprint
 
@@ -403,8 +466,9 @@ D1-A, D3-B).
 `emulator.log` with the kernel's messages,
 the device's `logcat.txt` from the boot on (the suite's steps under `MassimoEmu`,
 and for a failed test the window's hierarchy and the page's text),
-its crash buffer `crash.txt` (each crash's stack whole), `fingers.log`,
-`keyguard.log`, each server's and fake Cube's log,
+its crash buffer `crash.txt` (each crash's stack whole),
+its radio's log `radio.txt` where the run went on without a SIM (above, step 4),
+`fingers.log`, `keyguard.log`, each server's and fake Cube's log,
 `shots/` with the screen of each failed test,
 Gradle's `report/` and `test-results/` (its JUnit results, `TEST-*.xml`),
 and `enroll/`, the enrollment's report and results where it passed.

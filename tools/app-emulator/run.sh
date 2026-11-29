@@ -80,7 +80,19 @@
 # its first SIM events, and an enrollment or a prompt going on ends with
 # it, which the guard's PIN does not bring back; in the runs SystemUI's
 # ANRs came within 75 s of its start alone, mostly before the setup's end.
-# APP_EMU_BOOT_TIMEOUT, which counts that wait too, can be tight there.
+#
+# Where the boot's time goes (AP SteadyTests, D25-A; README.md, "The
+# first boot's time"): in CI the emulator has booted and its first setup
+# has ended, the SIM with it, before the builds do, and the one setup
+# that never ended there waited for a SIM that the emulator's modem never
+# gave; at the deadline, a SIM the system itself does not have is no
+# longer waited for, since SystemUI then has no SIM events to bring the
+# lock screen back with, and the radio's log is kept. On a loaded host
+# the emulator waits for the host's CPUs, and the system kills a SystemUI
+# that misses its own fixed limits, for its keyguard's start (an ANR) or
+# its content providers' (10 s), and starts it again; so the deadline,
+# where APP_EMU_BOOT_TIMEOUT gives none, grows with the host's load, and
+# a run that misses it says how often SystemUI was started and the load.
 #
 # The AVD, the servers' stores and the binaries are in the run's work
 # directory, massimo-app-emulator.XXXXXX under TMPDIR (default /tmp),
@@ -99,7 +111,9 @@
 # other refused before anything starts; default the slot's, 5584 - 2k;
 # AP EmulatorRuns, D6-B); APP_EMU_BOOT_TIMEOUT (seconds
 # the boot and the first setup's end may take once the builds are done,
-# default 420, as CI sets it);
+# 420 in CI; where it is not given, 420 times the host's load per core
+# where that is above 1, the highest one-minute load average since the
+# builds' end);
 # APP_EMU_STRICT (1: a test skipped or not run fails the run, as under
 # CI=true; 0 or empty: it is said only); APP_EMU_CLASS (a test class, or
 # a class#method, as the instrumentation's -e class takes it);
@@ -138,7 +152,12 @@ fi
 
 out="$here/results"
 # The ports, serial among them, come from the slot (slot_take, below).
+# the seconds the boot and the first setup may take after the builds'
+# end: the ones given, or 420 grown with the host's load (budget)
+boot_given=${APP_EMU_BOOT_TIMEOUT:+1}
 boot_s=${APP_EMU_BOOT_TIMEOUT:-420}
+cores=$(nproc 2>/dev/null || echo 1)
+peak=0
 avd=massimo-test
 user=tester
 # not the user's name in it, which a new password may not hold
@@ -275,6 +294,50 @@ booted() {
 	timeout 10 "$adb" -s "$serial" shell getprop sys.boot_completed </dev/null 2>/dev/null | tr -d '\r' || true
 }
 
+# budget sets boot_s, where APP_EMU_BOOT_TIMEOUT gives none, to 420 s
+# times the host's load per core where that is above 1, from the highest
+# one-minute load average seen since the builds' end (peak, in
+# hundredths): the emulator's CPUs get the share of the host's that the
+# load leaves them, and at a load of 37 on 16 cores they spent three
+# quarters of their time waiting for it (README.md, "The first boot's
+# time"). The deadline only grows.
+budget() {
+	local l
+	[ -z "$boot_given" ] || return 0
+	l=$(cut -d ' ' -f 1 /proc/loadavg 2>/dev/null | tr -d .)
+	l=$((10#${l:-0}))
+	[ "$l" -le "$peak" ] || peak=$l
+	boot_s=$((420 * peak / (cores * 100)))
+	[ "$boot_s" -ge 420 ] || boot_s=420
+}
+
+# budget_said prints where boot_s comes from.
+budget_said() {
+	if [ -n "$boot_given" ]; then
+		echo "APP_EMU_BOOT_TIMEOUT"
+	else
+		printf '420 s, or more on a loaded host: the load at most %d.%02d on %d cores' $((peak / 100)) $((peak % 100)) "$cores"
+	fi
+}
+
+# sim_had says whether the emulator's system has its SIM, ready or loaded
+# (gsm.sim.state), as the radio gives it; an adb that hangs is given 10 s.
+sim_had() {
+	case "$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r')" in
+	*READY* | *LOADED*) return 0 ;;
+	esac
+	return 1
+}
+
+# systemui_said prints how often the device's log has SystemUI started
+# and why the system killed it, for a setup that did not end.
+systemui_said() {
+	local starts kills
+	starts=$(grep -c -E 'ActivityManager: Start proc [0-9]+:com\.android\.systemui/' "$out/logcat.txt" 2>/dev/null || true)
+	kills=$(grep -o -E 'ActivityManager: Killing [0-9]+:com\.android\.systemui/[^:]*: .*' "$out/logcat.txt" 2>/dev/null | sed 's/.*): //' | sort | uniq -c | sed 's/^ *\([0-9]*\) \(.*\)/\2 (\1)/' | paste -s -d ';' - | sed 's/;/; /g' || true)
+	echo "SystemUI started ${starts:-0} times${kills:+, killed for: $kills}"
+}
+
 # setup_ended says whether the emulator's first setup has ended, as the
 # system and SystemUI see it, and sets setup_wait to the step it waits
 # for and setup_said to what adb last said of it: user_setup_complete
@@ -286,7 +349,8 @@ booted() {
 # after the settings, and a PIN set before then brings the lock screen
 # back as it does (AP EmulatorRuns, D5-A). The three texts are Android
 # 14 SystemUI's dump wording (README.md, "Pins"). Each adb that hangs is
-# given 15 s.
+# given 15 s. A dump that SystemUI's main thread did not write within the
+# system's 5 s says so ("Failure while dumping the service: ...").
 setup_ended() {
 	local s
 	setup_wait="user_setup_complete and device_provisioned"
@@ -296,10 +360,12 @@ setup_ended() {
 	setup_wait="SystemUI's view of the setup"
 	s=$(timeout 15 "$adb" -s "$serial" shell dumpsys activity service com.android.systemui/.SystemUIService DeviceProvisionedControllerImpl </dev/null 2>/dev/null | tr -d '\r' || true)
 	setup_said=$(grep -E 'Device provisioned|User setup complete' <<<"$s" | sed 's/^ *//' | paste -s -d ';' - | sed 's/;/; /g' || true)
+	[ -n "$setup_said" ] || setup_said=$(grep -o -m 1 'Failure while dumping the service: .*' <<<"$s" || true)
 	grep -q -F 'Device provisioned: true' <<<"$s" && grep -q -F 'User setup complete: {0=true}' <<<"$s" || return 1
 	setup_wait="SystemUI's view of the SIM"
-	s=$(timeout 15 "$adb" -s "$serial" shell dumpsys activity service com.android.systemui/.SystemUIService KeyguardUpdateMonitor </dev/null 2>/dev/null || true)
+	s=$(timeout 15 "$adb" -s "$serial" shell dumpsys activity service com.android.systemui/.SystemUIService KeyguardUpdateMonitor </dev/null 2>/dev/null | tr -d '\r' || true)
 	setup_said=$(grep -o -E 'SimData\{[^}]*\}' <<<"$s" | paste -s -d ';' - | sed 's/;/; /g' || true)
+	[ -n "$setup_said" ] || setup_said=$(grep -o -m 1 'Failure while dumping the service: .*' <<<"$s" || true)
 	grep -q -F 'SimData{state=5,' <<<"$s"
 }
 
@@ -482,14 +548,17 @@ step env -C "$root/app/android" ./gradlew --no-daemon --console=plain -q :app:as
 # the boot's time counted from here, so that a slow first build, which
 # fetches Gradle's libraries, takes none of it
 built=$SECONDS
-echo "app-emulator: built $((built - started)) s after the emulator's start; its boot and its first setup may take $boot_s s more"
+budget
+echo "app-emulator: built $((built - started)) s after the emulator's start; its boot and its first setup may take $boot_s s more ($(budget_said))"
 until [ "$(booted)" = 1 ]; do
 	kill -0 "$emu_pid" 2>/dev/null || die "the emulator stopped as it booted; its log: $out/emulator.log, the device's: $out/logcat.txt"
-	[ $((SECONDS - built)) -lt "$boot_s" ] || die "the emulator did not boot within $boot_s s of the builds' end, $((SECONDS - started)) s after its start; its log: $out/emulator.log, the device's: $out/logcat.txt"
+	budget
+	[ $((SECONDS - built)) -lt "$boot_s" ] || die "the emulator did not boot within $boot_s s of the builds' end ($(budget_said)), $((SECONDS - started)) s after its start; its log: $out/emulator.log, the device's: $out/logcat.txt"
 	sleep 3
 done
 until [ -n "$(timeout 10 "$adb" -s "$serial" shell pm path android </dev/null 2>/dev/null | tr -d '\r' || true)" ]; do
-	[ $((SECONDS - built)) -lt "$boot_s" ] || die "the emulator's package manager did not start within $boot_s s of the builds' end; the device's log: $out/logcat.txt"
+	budget
+	[ $((SECONDS - built)) -lt "$boot_s" ] || die "the emulator's package manager did not start within $boot_s s of the builds' end ($(budget_said)); the device's log: $out/logcat.txt"
 	sleep 2
 done
 echo "app-emulator: booted $((SECONDS - started)) s after its start"
@@ -519,8 +588,11 @@ adbs shell wm dismiss-keyguard || true
 # a busy host is under the enrollment. It has ended where two looks in a
 # row, 3 s apart, say so: SystemUI posts the lock screen's return a moment
 # after it has the SIM, and one killed just after it answered starts
-# again without it.
-setup_wait="" setup_said="" ended=0 ended_at=""
+# again without it. At the deadline, where SystemUI waits for a SIM that
+# the system itself does not have, as a modem that never answered leaves
+# it (once in CI), there are no SIM events to bring the lock screen back,
+# and the run goes on without them, the radio's log kept.
+setup_wait="" setup_said="" ended=0 ended_at="" no_sim=""
 while :; do
 	if setup_ended; then
 		ended=$((ended + 1))
@@ -530,11 +602,23 @@ while :; do
 	fi
 	[ "$ended" -lt 2 ] || break
 	kill -0 "$emu_pid" 2>/dev/null || die "the emulator stopped before its first setup ended; its log: $out/emulator.log, the device's: $out/logcat.txt"
+	budget
 	# a first look that passed has its second one
-	[ "$ended" -eq 1 ] || [ $((SECONDS - built)) -lt "$boot_s" ] || die "the emulator's first setup did not end within APP_EMU_BOOT_TIMEOUT, $boot_s s of the builds' end, $((SECONDS - booted_at)) s after its boot: it waited for $setup_wait (adb said '$setup_said'); the device's log: $out/logcat.txt"
+	if [ "$ended" -ne 1 ] && [ $((SECONDS - built)) -ge "$boot_s" ]; then
+		if [ "$setup_wait" = "SystemUI's view of the SIM" ] && ! sim_had; then
+			no_sim=1
+			break
+		fi
+		die "the emulator's first setup did not end within $boot_s s of the builds' end ($(budget_said)), $((SECONDS - booted_at)) s after its boot: it waited for $setup_wait (adb said '$setup_said'); $(systemui_said); the device's log: $out/logcat.txt"
+	fi
 	sleep 3
 done
-echo "app-emulator: its first setup ended $((ended_at - booted_at)) s after its boot, as the system and SystemUI see it, and the second look agreed $((SECONDS - ended_at)) s later"
+if [ -n "$no_sim" ]; then
+	timeout 15 "$adb" -s "$serial" logcat -d -b radio </dev/null >"$out/radio.txt" 2>/dev/null || true
+	echo "app-emulator: warning: the emulator's system has no SIM $((SECONDS - booted_at)) s after its boot (gsm.sim.state is '$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r' || true)'), so its modem gave none, and SystemUI has no SIM events to come; the run goes on without them, the radio's log in $out/radio.txt" >&2
+else
+	echo "app-emulator: its first setup ended $((ended_at - booted_at)) s after its boot, as the system and SystemUI see it, and the second look agreed $((SECONDS - ended_at)) s later"
+fi
 # the lock screen away before the PIN, and again after it
 unlocked || die "the emulator's lock screen stays 120 s, before its PIN is set; the device's log: $out/logcat.txt"
 adbs shell locksettings set-pin "$pin" >/dev/null || die "the emulator's PIN was not set"

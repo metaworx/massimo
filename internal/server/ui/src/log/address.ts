@@ -11,7 +11,7 @@
  * (index.tsx hands it over, ownAddress).
  */
 
-import { LOG_COUNT_RANGE, LOG_KINDS, LOG_RANGES, LOG_SOURCES } from "./kinds";
+import { LOG_COUNT_RANGE, LOG_KINDS, LOG_LEVEL_CHOICES, LOG_RANGES, LOG_SOURCES } from "./kinds";
 import { logState } from "./state";
 
 /**
@@ -34,9 +34,9 @@ export function logHash(): string {
 }
 
 /**
- * readLogHash takes the log's Cubes, range, kind and device from an
- * address of the log, each at its default where it is missing or not one
- * of its values; the device by its S/N, or an old link's radio address,
+ * readLogHash takes the log's Cubes, range, kind, source, device, level
+ * (level=open for Open alerts) and who from an address of the log, each
+ * at its default where it is missing or not one of its values; the device by its S/N, or an old link's radio address,
  * which takes the S/N, and a device the Cube does not have goes, once its
  * devices are loaded (settleChoices). The text filter is not in the
  * address.
@@ -55,7 +55,7 @@ export function readLogHash(hash: string): void {
   const source = q.get("source") || "";
   logState.source = LOG_SOURCES.includes(source) && !logState.device ? source : "";
   const level = q.get("level") || "";
-  logState.level = ["debug", "info", "warn"].includes(level) ? level : "info";
+  logState.level = LOG_LEVEL_CHOICES.includes(level) ? level : "info";
   const user = (q.get("user") || "").trim().toLowerCase();
   logState.user = /^[a-z0-9._-]{1,64}$/.test(user) ? user : "";
 }

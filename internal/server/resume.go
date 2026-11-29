@@ -38,13 +38,21 @@ type subscriber struct {
 	// audit says the subscriber may see the events only a user with
 	// audit sees (sign-ins, lockouts).
 	audit bool
+	// bound marks a stream through an integration: of the notifications
+	// only the holders of a capability get, it gets those whose
+	// capability its chain holds, holds, taken when it opens and again at
+	// each keep-alive (heldNeeds), under the runtime's subsMu. Any other
+	// stream gets what its user holds, which each delivery asks
+	// (userHolds).
+	bound bool
+	holds map[string]bool
 	gone  chan struct{}
 }
 
 // sees reports whether the subscriber gets an event published for user
 // (0 for every subscriber).
 func (sub *subscriber) sees(ev event, user int64) bool {
-	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && sub.shows(ev)
+	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (ev.needs == "" || !sub.bound || sub.holds[ev.needs]) && sub.shows(ev)
 }
 
 // shows reports whether the stream's view shows the device an event is
