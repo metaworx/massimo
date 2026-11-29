@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The log: it opens, newest first, a state event with changes shows what
-changed, the kind and the device chosen narrow it, Clear sets them back,
+changed, the kind and the device chosen narrow it (a battery level and a
+wall thermostat's mode reset among the kinds, live too), Clear sets them back,
 the range limits it by count or by time, the address holds the range,
 the kind and the device, Older pages back, under All Cubes a poll reads
 on after the newest line's id, a log the server no longer has loads
@@ -14,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import CHANGES, isolate_log, named_buttons, scroll_width, show_view, wait_held, wait_log_live, wait_until
+from helpers import CHANGES, isolate_log, named_buttons, safe_route, scroll_width, show_view, wait_held, wait_log_live, wait_until
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
 NO_OLDER = {"en": "No older events", "de": "Keine älteren Ereignisse"}
@@ -992,6 +993,85 @@ def test_log_filters(page, case):
     else:
         assert older.is_enabled() and older.inner_text() == OLDER[case.lang], f"a page of {n}: Older offered"
     named_buttons(page, "the log with its choices")
+    show_view(page, "tiles")
+
+
+# The words of the kinds battery and wall_reset in the kind choice and on
+# a line, and of the group of the devices' kinds they are in.
+DEVICE_KINDS = {
+    "en": {"group": "Devices", "battery": "battery", "wall_reset": "wall thermostat mode reset"},
+    "de": {"group": "Geräte", "battery": "Batterie", "wall_reset": "Wandthermostat: Modus zurückgesetzt"},
+}
+
+# A device's battery level changed, and a wall thermostat back from a
+# silence on another mode, sent on the stream as the server sends them.
+SEND_BATTERY_AND_WALL_RESET = """(d) => {
+  const send = (kind, ev) => state.events.dispatchEvent(new MessageEvent(kind, { data: JSON.stringify(Object.assign({
+    kind, source: "device", level: "warn", device: d.rf_address, serial: d.serial, time: new Date().toISOString() }, ev)) }));
+  send("battery", { summary: { level: "weak", from: "ok" } });
+  send("wall_reset", { summary: { mode: "auto", was_mode: "manual", silent_min: 7, room: d.room_id } });
+}"""
+
+
+def test_log_battery_and_wall_reset(page, case, stream):
+    """A device's battery level and a wall thermostat back on another
+    mode (battery, wall_reset) are kinds of the log like the others: the
+    kind choice offers each among the devices' kinds, in its words;
+    choosing one asks the server for its lines alone and shows them; and
+    a live event of each, from the stream, is handed to the log once and
+    draws one line (the battery's level on the device is
+    test_new_batteries.py's). The log's reads are answered from the
+    test's lines, since the fake Cube makes neither kind, and the
+    server's own lines are kept out (isolate_log)."""
+    show_view(page, "log")
+    words = DEVICE_KINDS[case.lang]
+    d = page.evaluate("state.rooms[0].devices.find((x) => !x.virtual)")
+    now = time.time()
+    lines = [
+        {"id": 950001, "kind": "hello", "source": "cube", "level": "info", "time": iso(now - 30)},
+        {"id": 950002, "kind": "battery", "source": "device", "level": "warn", "device": d["rf_address"], "serial": d["serial"],
+         "summary": {"level": "low", "from": "weak"}, "time": iso(now - 20)},
+        {"id": 950003, "kind": "wall_reset", "source": "device", "level": "warn", "device": d["rf_address"], "serial": d["serial"],
+         "summary": {"mode": "auto", "was_mode": "manual", "silent_min": 12}, "time": iso(now - 10)},
+    ]
+
+    def answer(route):
+        kind = parse_qs(urlparse(route.request.url).query).get("kind", [""])[0]
+        status, body = log_page([ln for ln in lines if not kind or ln["kind"] == kind], route.request.url)
+        route.fulfill(status=status, content_type="application/json", body=json.dumps(body))
+
+    routed = safe_route(page, LOG_ROUTE, answer)
+    try:
+        isolate_log(page)
+        page.evaluate("MassimoParts.log.load()")
+        assert wait_until(page, "!MassimoParts.log.state.loading && MassimoParts.log.state.lines.some((l) => l.id === 950003)", 5), \
+            "the test's lines"
+        groups = page.evaluate("""() => Object.fromEntries([...document.querySelectorAll('#log-kind optgroup')]
+          .map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => [o.value, o.textContent])]))""")
+        for kind in ("battery", "wall_reset"):
+            assert [kind, words[kind]] in groups.get(words["group"], []), f"{kind} among the devices' kinds: {groups}"
+        for kind in ("battery", "wall_reset"):
+            with page.expect_request(lambda r: LOG_ROUTE.search(r.url) is not None) as asked:
+                page.locator("#log-kind").select_option(kind)
+            assert parse_qs(urlparse(asked.value.url).query).get("kind") == [kind], f"the server asked for {kind}: {asked.value.url}"
+            assert wait_until(page, "MassimoParts.log.state.kind === %r && !MassimoParts.log.state.loading && "
+                                    "[...document.querySelectorAll('#log-lines .log-line')].map((l) => l.className.split(' ')[1])"
+                                    ".join() === %r" % (kind, "kind-" + kind), 5), f"the {kind} line alone"
+            assert f"kind={kind}" in page.evaluate("location.hash"), f"{kind} in the address"
+            shown = page.locator("#log-lines .log-line .log-kind").inner_text().strip()
+            assert shown == words[kind], f"the {kind} line's kind: {shown!r}"
+        page.locator("#log-kind").select_option("")
+        assert wait_until(page, "!MassimoParts.log.state.loading && document.querySelectorAll('#log-lines .log-line').length === 3", 5), \
+            "every kind again"
+        mark = stream.mark()
+        page.evaluate(SEND_BATTERY_AND_WALL_RESET, d)
+        for kind in ("battery", "wall_reset"):
+            assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-%s').length === 2" % kind, 5), \
+                f"the live {kind} event's line"
+            sent = [e for e in stream.since(mark) if e["kind"] == kind and not e["server"]]
+            assert [e["logged"] for e in sent] == [1], f"the {kind} event handed to the log once: {sent}"
+    finally:
+        page.unroute(LOG_ROUTE, routed)
     show_view(page, "tiles")
 
 
