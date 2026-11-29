@@ -15,7 +15,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"filippo.io/age"
@@ -114,9 +113,9 @@ func ParseRecipient(line string) (Recipient, error) {
 // added without one (AP ServerBackup, Block 14): the comment's words but
 // a fingerprint among them, SHA256:… or MD5:… as ssh-keygen -l writes
 // one, or hex pairs joined by colons (d6:e5:…:2f) as older tools do;
-// joined by one space, a control or format character left out, and cut
-// to MaxLabel characters, so that CheckLabel takes it; "" where nothing
-// is left.
+// joined by one space, a character CheckLabel refuses left out (an
+// escape, a bidirectional override: labelRefuses), and cut to MaxLabel
+// characters, so that CheckLabel takes it; "" where nothing is left.
 func CommentLabel(comment string) string {
 	var words []string
 	for _, w := range strings.Fields(comment) {
@@ -125,7 +124,7 @@ func CommentLabel(comment string) string {
 		}
 	}
 	label := strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+		if labelRefuses(r) {
 			return -1
 		}
 		return r

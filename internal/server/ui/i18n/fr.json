@@ -339,7 +339,7 @@
   "err.server_backup_job_running": "une autre tâche des sauvegardes du serveur est en cours : réessayez quand elle sera terminée",
   "err.server_backup_key_confirm_wrong": "ce ne sont pas les six derniers caractères de la clé",
   "err.server_backup_key_exists": "cette clé est déjà définie",
-  "err.server_backup_key_label_bad": "le libellé d'une clé a au plus {max} caractères, sans caractères de contrôle",
+  "err.server_backup_key_label_bad": "le libellé d'une clé a au plus {max} caractères, sans caractères de contrôle ni caractères de mise en forme invisibles",
   "err.server_backup_key_last_six": "saisissez les six derniers caractères de la clé",
   "err.server_backup_key_mixed_kinds": "les clés post-quantiques et classiques ne vont pas dans une même sauvegarde : gardez les clés d'un seul type",
   "err.server_backup_key_not_found": "cette clé n'existe plus : elle a sans doute été retirée entre-temps",
@@ -2924,7 +2924,7 @@
   "serverbackup.key.saveLabel": "Enregistrer le libellé",
   "serverbackup.key.labelSaved": "La clé {name} est enregistrée.",
   "serverbackup.key.formName": "le libellé de la clé {name}",
-  "serverbackup.key.labelFromComment": "Laissé vide, une ligne ssh-ed25519 est nommée par son commentaire.",
+  "serverbackup.key.labelFromComment": "Laissé vide, une ligne ssh-ed25519 est nommée par son commentaire, qui figure alors en clair dans le manifeste de chaque sauvegarde.",
   "serverbackup.key.off.classic": "Les clés classiques sont désactivées : les clés de cet appareil sont post-quantiques, et age ne met pas deux types de clés dans un même fichier.",
   "serverbackup.key.off.pq": "Les clés post-quantiques sont désactivées : les clés de cet appareil sont classiques, et age ne met pas deux types de clés dans un même fichier.",
   "serverbackup.verifyNone": "La copie sur {target} n'a pas été vérifiée : elle n'y est plus."

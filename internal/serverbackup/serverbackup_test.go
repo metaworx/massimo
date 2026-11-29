@@ -639,8 +639,11 @@ func TestParseRecipient(t *testing.T) {
 
 // An ssh-ed25519 line's comment as a key's label: its words, a
 // fingerprint among them stripped, SHA256:…, MD5:… or hex pairs alone;
-// nothing left is no label; a long one cut, a control character left
-// out; six hex pairs, a MAC address's, kept.
+// nothing left is no label; a long one cut; a control character (an
+// escape, BEL, NUL, U+009B) and an invisible formatting one (a zero-width
+// space, a bidirectional override) left out, emoji joined by the
+// zero-width joiner kept; six hex pairs, a MAC address's, kept. The
+// label CheckLabel takes, as Write and the manifest's reading do.
 func TestCommentLabel(t *testing.T) {
 	t.Parallel()
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
@@ -649,7 +652,27 @@ func TestCommentLabel(t *testing.T) {
 	// built here, so that no line of the file holds what reads as a MAC
 	hexPairs := func(n int) string { return strings.TrimSuffix(strings.Repeat("d6:", n), ":") }
 	md5 := hexPairs(16)
+	// built from their numbers, so that no line of the file holds an invisible character
+	ch := func(r rune) string { return string(r) }
+	coder := ch(0x1f469) + ch(0x200d) + ch(0x1f4bb) // a woman and a laptop, joined
+	for _, bad := range []rune{0x1b, 0x07, 0x00, 0x9b, 0x200b, 0x202e} {
+		if err := CheckLabel("a" + ch(bad) + "b"); err == nil {
+			t.Errorf("CheckLabel took %U", bad)
+		}
+	}
+	for _, good := range []string{coder + " Laptop", ch(0x2764) + ch(0xfe0f) + " safe"} {
+		if err := CheckLabel(good); err != nil {
+			t.Errorf("CheckLabel(%q): %v", good, err)
+		}
+	}
 	for comment, want := range map[string]string{
+		"anna" + ch(0x1b) + "[2J@laptop":                  "anna[2J@laptop",
+		"anna" + ch(0x07) + "@laptop":                     "anna@laptop",
+		"anna" + ch(0x00) + "@laptop":                     "anna@laptop",
+		"anna" + ch(0x9b) + "2J@laptop":                   "anna2J@laptop",
+		"anna" + ch(0x200b) + "@laptop":                   "anna@laptop",
+		"anna" + ch(0x202e) + "@laptop":                   "anna@laptop",
+		coder + " laptop":                                 coder + " laptop",
 		"anna@laptop":                                     "anna@laptop",
 		"  anna@laptop  ":                                 "anna@laptop",
 		md5 + " anna@laptop":                              "anna@laptop",
@@ -665,7 +688,6 @@ func TestCommentLabel(t *testing.T) {
 		hexPairs(6) + " anna":           hexPairs(6) + " anna",
 		hexPairs(15):                    hexPairs(15),
 		"d6:e5:zz anna":                 "d6:e5:zz anna",
-		"anna​@laptop":                  "anna@laptop",
 		strings.Repeat("ä", MaxLabel+5): strings.Repeat("ä", MaxLabel),
 	} {
 		got := CommentLabel(comment)

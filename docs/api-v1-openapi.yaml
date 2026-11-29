@@ -4968,7 +4968,8 @@ paths:
         is refused with code server_backup_key_mixed_kinds. An ssh-ed25519
         line without a label is named by its comment, a fingerprint among
         its words left out (SHA256:…, MD5:… or hex pairs). A label longer
-        than 100 characters or with a control character is refused with
+        than 100 characters, or with a control or an invisible formatting
+        character (the zero-width joiner of emoji aside), is refused with
         code server_backup_key_label_bad.
       parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
@@ -5054,8 +5055,9 @@ paths:
         The label, trimmed, "" for none, of a key pending or not: the
         backups made later carry it in their manifests, those made before
         the label they were made with. A label longer than 100 characters
-        or with a control character, and a body without label, are refused
-        with code server_backup_key_label_bad.
+        or with a control or an invisible formatting character (the
+        zero-width joiner of emoji aside), and a body without label, are
+        refused with code server_backup_key_label_bad.
       parameters:
         - {$ref: "#/components/parameters/serverBackupKeyUUID"}
         - {$ref: "#/components/parameters/idempotencyKey"}

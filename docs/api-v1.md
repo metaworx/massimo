@@ -740,7 +740,7 @@ first why this box starts none from the API, then why not now:
 | `server_backup_key_confirm_wrong` | 422 | – | `…/confirm` with six that are not the key's last |
 | `server_backup_key_unknown` | 404 | – | `…/confirm` of a key that is none, or whose hour is over |
 | `server_backup_key_not_found` | 404 | – | the key a route names is none, or gone meanwhile |
-| `server_backup_key_label_bad` | 400 | `max` | a key's label longer than `max` characters or with a control character, or `PUT …/server-backup-keys/{uuid}` without `label` |
+| `server_backup_key_label_bad` | 400 | `max` | a key's label longer than `max` characters or with a control or an invisible formatting character, or `PUT …/server-backup-keys/{uuid}` without `label` |
 
 **A server's restore and a new box from a backup**
 (see "Server backups" and "A new box from a backup"):
@@ -6169,11 +6169,14 @@ a classic `age1…` or an `ssh-ed25519` line,
 or `{"label": "safe", "make": "pq"}` (or `"classic"`), which makes a key and
 answers it once, `{"key": {…, "pending": true, "expires_at": "…"},
 "identity": "AGE-SECRET-KEY-…", "key_file": "# created: …"}`.
-A label has at most 100 characters and no control character (`400`,
+A label has at most 100 characters and no control character,
+nor an invisible formatting one but the zero-width joiner of emoji (`400`,
 `"code": "server_backup_key_label_bad"`).
 An `ssh-ed25519` line pasted without a label is named by its comment,
-a fingerprint among its words left out (`SHA256:…`, `MD5:…`,
-or hex pairs such as `d6:e5:…:2f`); a comment of nothing else names nothing.
+a fingerprint among its words and the characters a label may not hold left out
+(`SHA256:…`, `MD5:…`, or hex pairs such as `d6:e5:…:2f`),
+which then stands in plain in every backup's manifest;
+a comment of nothing else names nothing.
 A key made encrypts nothing until `POST …/server-backup-keys/{uuid}/confirm`,
 `{"last_six": "…"}`, gets the identity's last six characters,
 without regard to case (`422` for others), within an hour, after which it goes.

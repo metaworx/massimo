@@ -334,18 +334,32 @@ func removeStale(dir string, now time.Time) {
 }
 
 // CheckLabel refuses a label of more than MaxLabel characters, or one
-// that is not UTF-8 or holds a control or format character, which the
-// manifest would carry in plain to every target.
+// that is not UTF-8 or holds a control or an invisible formatting
+// character (labelRefuses), which the manifest would carry in plain to
+// every target; Write and the manifest's reading check alike.
 func CheckLabel(label string) error {
 	switch {
 	case !utf8.ValidString(label):
 		return errors.New("serverbackup: the label is not UTF-8")
 	case utf8.RuneCountInString(label) > MaxLabel:
 		return fmt.Errorf("serverbackup: the label is longer than %d characters", MaxLabel)
-	case strings.IndexFunc(label, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0:
-		return errors.New("serverbackup: the label holds a control character")
+	case strings.IndexFunc(label, labelRefuses) >= 0:
+		return errors.New("serverbackup: the label holds a control or an invisible formatting character")
 	}
 	return nil
+}
+
+// zeroWidthJoiner, U+200D, joins emoji into one (a woman and a laptop):
+// the one format character a label keeps. A variation selector (U+FE0F)
+// is a mark, not a format character, and passes as well.
+const zeroWidthJoiner rune = 0x200d
+
+// labelRefuses reports whether a label may not hold r: a control
+// character (an escape, NUL, U+009B), or a format character but the
+// zero-width joiner (a bidirectional override, a zero-width space),
+// which would show the owner another text than the label is.
+func labelRefuses(r rune) bool {
+	return r != zeroWidthJoiner && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r))
 }
 
 // checkSpace refuses a backup when the data directory has less than

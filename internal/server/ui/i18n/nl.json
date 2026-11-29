@@ -338,7 +338,7 @@
   "err.server_backup_job_running": "er loopt een andere taak van de serverback-ups: probeer het opnieuw als die klaar is",
   "err.server_backup_key_confirm_wrong": "dat zijn niet de laatste zes tekens van de sleutel",
   "err.server_backup_key_exists": "die sleutel is al ingesteld",
-  "err.server_backup_key_label_bad": "het label van een sleutel heeft hoogstens {max} tekens, zonder stuurtekens",
+  "err.server_backup_key_label_bad": "het label van een sleutel heeft hoogstens {max} tekens, zonder stuurtekens of onzichtbare opmaaktekens",
   "err.server_backup_key_last_six": "typ de laatste zes tekens van de sleutel",
   "err.server_backup_key_mixed_kinds": "post-kwantum- en klassieke sleutels gaan niet in één back-up: houd de sleutels van één soort",
   "err.server_backup_key_not_found": "deze sleutel is er niet meer: hij is intussen waarschijnlijk verwijderd",
@@ -2923,7 +2923,7 @@
   "serverbackup.key.saveLabel": "Label opslaan",
   "serverbackup.key.labelSaved": "De sleutel {name} is opgeslagen.",
   "serverbackup.key.formName": "het label van de sleutel {name}",
-  "serverbackup.key.labelFromComment": "Leeg gelaten krijgt een ssh-ed25519-regel de naam uit zijn commentaar.",
+  "serverbackup.key.labelFromComment": "Leeg gelaten krijgt een ssh-ed25519-regel de naam uit zijn commentaar, dat dan leesbaar in het manifest van elke back-up staat.",
   "serverbackup.key.off.classic": "Klassieke sleutels staan uit: de sleutels van dit apparaat zijn post-kwantum, en age zet geen twee soorten sleutels in één bestand.",
   "serverbackup.key.off.pq": "Post-kwantumsleutels staan uit: de sleutels van dit apparaat zijn klassiek, en age zet geen twee soorten sleutels in één bestand.",
   "serverbackup.verifyNone": "De kopie op {target} is niet gecontroleerd: hij is er niet meer."

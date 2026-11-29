@@ -28,16 +28,20 @@ def keys_msg_is(page, want):
     return wait_until(page, f"document.querySelector('#sb-keys-msg')?.textContent === {want!r}", 10)
 
 
-def test_key_label_changed_in_place(page, case):
+def test_key_label_changed_in_place(page, case, watch):
     """A key's label in its row: the stored one, Save off until the field
     differs; saved, the row is named anew and Save is off again; emptied
     and saved, the key has no label and the row names it by its
-    fingerprint."""
+    fingerprint. Its length is counted in characters, as the server
+    counts it: 100 emoji, 200 of the browser's units, are taken, emoji
+    joined by the zero-width joiner too, and 101 characters are refused
+    with the limit, on purpose (a 400)."""
     clean()
     key_set()
     try:
         key = api_call("GET", KEYS)[0]
         uuid = key["uuid"]
+        watch.expected.append((f"/server-backup-keys/{uuid}", 400))
         show_view(page, "maint")
         row = page.locator(f".sb-key[data-uuid='{uuid}']")
         row.wait_for(timeout=10000)
@@ -64,6 +68,19 @@ def test_key_label_changed_in_place(page, case):
         assert wait_until(page, f"document.querySelector(\".sb-key[data-uuid='{uuid}'] .panel-name\")?.textContent === {fingerprint!r}", 5), \
             "named by its fingerprint"
         assert field.get_attribute("placeholder") == fingerprint, "the field names it so too"
+
+        # built from their numbers, so that no line of the file holds an invisible character
+        for label in (chr(0x1F600) * 100, chr(0x1F469) + chr(0x200D) + chr(0x1F4BB) + " Laptop"):
+            field.fill(label)
+            save.click()
+            assert wait_until(page, f"document.querySelector(\".sb-key[data-uuid='{uuid}'] .panel-name\")?.textContent === {label!r}", 10), \
+                page.locator("#sb-keys-msg").inner_text()
+            assert api_call("GET", KEYS)[0]["label"] == label, "taken as the server counts it"
+        field.fill("x" * 101)
+        save.click()
+        refused = text(page, "serverbackup.key.refused", error=text(page, "err.server_backup_key_label_bad", max=100))
+        assert keys_msg_is(page, refused), page.locator("#sb-keys-msg").inner_text()
+        assert field.input_value() == "x" * 101, "the draft kept"
     finally:
         clean()
     show_view(page, "tiles")

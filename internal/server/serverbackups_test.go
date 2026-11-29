@@ -316,9 +316,11 @@ func TestServerBackupRoutesRights(t *testing.T) {
 // A key named anew (PUT …/server-backup-keys/{uuid}, AP ServerBackup,
 // Block 14), by the owner alone, its label trimmed, then to none: each an
 // audit row and a change line with the label from and to. An ssh-ed25519
-// line pasted without a label is named by its comment, a fingerprint in
-// it left out; one with a label keeps that; one whose comment is a
-// fingerprint alone, or that has none, has no label.
+// line pasted without a label is named by its comment, a fingerprint and
+// an escape in it left out; one with a label keeps that; one whose
+// comment is a fingerprint alone, or that has none, has no label. Emoji
+// joined by the zero-width joiner are a label, a bidirectional override
+// is refused, and a backup made afterwards takes every label kept.
 func TestServerBackupKeyLabel(t *testing.T) {
 	t.Parallel()
 	r, _ := startSB(t, time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC))
@@ -367,8 +369,16 @@ func TestServerBackupKeyLabel(t *testing.T) {
 	if fmt.Sprint(changes) != "[laptop→desk desk→]" {
 		t.Errorf("the change lines: %v", changes)
 	}
+	// built from their numbers, so that no line of the file holds an invisible character
+	label := func(s string) string {
+		b, _ := json.Marshal(map[string]string{"label": s})
+		return string(b)
+	}
+	coder := string(rune(0x1f469)) + string(rune(0x200d)) + string(rune(0x1f4bb)) // a woman and a laptop, joined
+	put(label(coder+" Laptop"), coder+" Laptop")
 	long := `{"label":"` + strings.Repeat("ä", serverbackup.MaxLabel+1) + `"}`
 	for _, c := range []sbRefusal{
+		{"a label with a bidirectional override", "PUT", path, label("a" + string(rune(0x202e)) + "b"), 400, "server_backup_key_label_bad", `{"max":100}`},
 		{"a label too long", "PUT", path, long, 400, "server_backup_key_label_bad", `{"max":100}`},
 		{"a label with a control character", "PUT", path, `{"label":"a\u0007b"}`, 400, "server_backup_key_label_bad", `{"max":100}`},
 		{"a change without a label", "PUT", path, `{}`, 400, "server_backup_key_label_bad", `{"max":100}`},
@@ -383,6 +393,7 @@ func TestServerBackupKeyLabel(t *testing.T) {
 	md5 := strings.TrimSuffix(strings.Repeat("d6:", 16), ":")
 	for _, c := range []struct{ what, label, comment, want string }{
 		{"a comment with an MD5 fingerprint", "", md5 + " anna@laptop", "anna@laptop"},
+		{"a comment with an escape", "", "anna" + string(rune(0x1b)) + "[2J", "anna[2J"},
 		{"a comment and a label", "mine", "anna@laptop", "mine"},
 		{"a comment that is a fingerprint", "", "SHA256:", ""},
 		{"no comment", "", "", ""},
@@ -404,6 +415,10 @@ func TestServerBackupKeyLabel(t *testing.T) {
 		if json.Unmarshal([]byte(text), &got); code != 201 || got.Key.Label != c.want || got.Key.Recipient != line {
 			t.Errorf("%s: %d %s, want the label %q", c.what, code, text, c.want)
 		}
+	}
+	// every label kept goes into a backup's manifest: Write takes them all
+	if code, text := callAPI(t, r.ts, "POST", "/api/v1/server-backups", "secret", ""); code != 201 {
+		t.Fatalf("a backup for the keys so named: %d %s", code, text)
 	}
 }
 

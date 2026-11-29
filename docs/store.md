@@ -2342,7 +2342,7 @@ The manifest's fields, format 1:
 | `uuid` | the backup's, a UUIDv7, the same wherever a copy of it is |
 | `created` | when it was made, UTC |
 | `trigger` | `scheduled`, `manual`, `before-update` or `before-restore`; `uploaded` is a file that came in by upload, which keeps the trigger it was made with |
-| `label` | the owner's text, at most 100 characters, without control characters; left out where empty |
+| `label` | the owner's text, at most 100 characters, without control characters or invisible formatting ones (a bidirectional override, a zero-width space), the zero-width joiner of emoji aside; left out where empty |
 | `version` | Massimo's version of the server that made it |
 | `schema` | the snapshot's `version` and `min_reader` |
 | `node` | the box that made it: `public_key`, `node.key`'s public part in base64, and its `fingerprint` |
@@ -2353,7 +2353,7 @@ The manifest's fields, format 1:
 
 A manifest whose text is not one Massimo writes is refused as no backup,
 signed or not:
-a label or a recipient's label with a control character,
+a label or a recipient's label with a control or an invisible formatting character,
 another trigger, a uuid that is not one, a version that is not printable,
 a fingerprint or a hash that is not one.
 

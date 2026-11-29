@@ -339,7 +339,7 @@
   "err.server_backup_job_running": "è in corso un altro lavoro dei backup del server: riprova quando è finito",
   "err.server_backup_key_confirm_wrong": "questi non sono gli ultimi sei caratteri della chiave",
   "err.server_backup_key_exists": "questa chiave è già impostata",
-  "err.server_backup_key_label_bad": "l'etichetta di una chiave ha al massimo {max} caratteri, senza caratteri di controllo",
+  "err.server_backup_key_label_bad": "l'etichetta di una chiave ha al massimo {max} caratteri, senza caratteri di controllo né caratteri di formattazione invisibili",
   "err.server_backup_key_last_six": "digita gli ultimi sei caratteri della chiave",
   "err.server_backup_key_mixed_kinds": "le chiavi post-quantistiche e classiche non vanno in un solo backup: tieni le chiavi di un solo tipo",
   "err.server_backup_key_not_found": "questa chiave non c'è più: forse è stata rimossa nel frattempo",
@@ -2924,7 +2924,7 @@
   "serverbackup.key.saveLabel": "Salva l'etichetta",
   "serverbackup.key.labelSaved": "La chiave {name} è salvata.",
   "serverbackup.key.formName": "l'etichetta della chiave {name}",
-  "serverbackup.key.labelFromComment": "Se lasciata vuota, una riga ssh-ed25519 prende il nome dal suo commento.",
+  "serverbackup.key.labelFromComment": "Se lasciata vuota, una riga ssh-ed25519 prende il nome dal suo commento, che compare poi in chiaro nel manifesto di ogni backup.",
   "serverbackup.key.off.classic": "Le chiavi classiche sono disattivate: le chiavi di questo dispositivo sono post-quantistiche, e age non mette due tipi di chiave in un solo file.",
   "serverbackup.key.off.pq": "Le chiavi post-quantistiche sono disattivate: le chiavi di questo dispositivo sono classiche, e age non mette due tipi di chiave in un solo file.",
   "serverbackup.verifyNone": "La copia su {target} non è stata verificata: non c'è più."

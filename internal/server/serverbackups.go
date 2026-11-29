@@ -1404,7 +1404,11 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 	}
 	rec.Label = req.Label
 	if rec.Label == "" {
-		rec.Label = serverbackup.CommentLabel(rec.Comment)
+		// the comment's label is checked as a typed one is, since Write refuses every backup for a label it would not take;
+		// one the owner did not type goes rather than refuse the key
+		if rec.Label = serverbackup.CommentLabel(rec.Comment); serverbackup.CheckLabel(rec.Label) != nil {
+			rec.Label = ""
+		}
 	}
 	s.sb.keyMu.Lock()
 	defer s.sb.keyMu.Unlock()

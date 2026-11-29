@@ -344,7 +344,7 @@
   "err.server_backup_job_running": "trwa inne zadanie kopii zapasowych serwera: spróbuj ponownie, gdy się zakończy",
   "err.server_backup_key_confirm_wrong": "to nie jest ostatnie sześć znaków klucza",
   "err.server_backup_key_exists": "ten klucz jest już ustawiony",
-  "err.server_backup_key_label_bad": "etykieta klucza ma najwyżej {max} znaków, bez znaków sterujących",
+  "err.server_backup_key_label_bad": "etykieta klucza ma najwyżej {max} znaków, bez znaków sterujących i niewidocznych znaków formatowania",
   "err.server_backup_key_last_six": "wpisz ostatnie sześć znaków klucza",
   "err.server_backup_key_mixed_kinds": "klucze postkwantowe i klasyczne nie trafiają do jednej kopii: zostaw klucze jednego rodzaju",
   "err.server_backup_key_not_found": "tego klucza już nie ma: zapewne usunięto go w międzyczasie",
@@ -3009,7 +3009,7 @@
   "serverbackup.key.saveLabel": "Zapisz etykietę",
   "serverbackup.key.labelSaved": "Zapisano klucz {name}.",
   "serverbackup.key.formName": "etykieta klucza {name}",
-  "serverbackup.key.labelFromComment": "Pozostawiona pusta: linia ssh-ed25519 otrzymuje nazwę z komentarza.",
+  "serverbackup.key.labelFromComment": "Pozostawiona pusta: linia ssh-ed25519 otrzymuje nazwę z komentarza, który potem widnieje jawnym tekstem w manifeście każdej kopii.",
   "serverbackup.key.off.classic": "Klucze klasyczne są wyłączone: klucze tego urządzenia są postkwantowe, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku.",
   "serverbackup.key.off.pq": "Klucze postkwantowe są wyłączone: klucze tego urządzenia są klasyczne, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku.",
   "serverbackup.verifyNone": "Kopia na {target} nie została sprawdzona: już jej tam nie ma."

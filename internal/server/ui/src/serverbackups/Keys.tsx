@@ -104,7 +104,9 @@ function openKey(uuid: string): void {
  * 14): a settings form of its own, the field's draft against the label
  * stored, Reset and Save the label, off while it is as stored; an empty
  * label names the key by its fingerprint. Remove stands beside them, and
- * its question in their place.
+ * its question in their place. The field has no maxLength: the browser
+ * counts UTF-16 units, the server characters, and its refusal says the
+ * limit (server_backup_key_label_bad); so does Add a key's.
  */
 function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
   useLook();
@@ -120,7 +122,7 @@ function LabelForm({ k, ask }: { k: ServerBackupKey; ask: Ask }) {
   };
   return (
     <form {...form.props} class="sb-key-label-form" onSubmit={submit}>
-      <TextField label={t("serverbackup.key.label")} id={"sb-key-" + uuid + "-label"} name="label" maxLength={100} placeholder={k.fingerprint}
+      <TextField label={t("serverbackup.key.label")} id={"sb-key-" + uuid + "-label"} name="label" placeholder={k.fingerprint}
         hint={t("serverbackup.key.labelHint")} draft={label} />
       {ask.asking ? (
         <Question text={t("serverbackup.key.removeAsk", { name: keyName(k) })} yes={t("serverbackup.key.remove")} no={t("action.keep")} boxRef={ask.box}
@@ -188,7 +190,7 @@ function NewKey() {
   };
   return (
     <form class="panel sb-key-form" onSubmit={submit}>
-      <TextField label={t("serverbackup.key.label")} id="sb-key-label" name="label" maxLength={100} placeholder={t("serverbackup.key.labelPlaceholder")}
+      <TextField label={t("serverbackup.key.label")} id="sb-key-label" name="label" placeholder={t("serverbackup.key.labelPlaceholder")}
         hint={way === "paste" ? t("serverbackup.key.labelFromComment") : undefined} value={label} set={setLabel} />
       <Select label={t("serverbackup.key.way")} id="sb-key-way" name="way" wide value={way} onChange={setWay}
         hint={t("serverbackup.key.line." + way) + (off ? " " + t("serverbackup.key.off." + off) : "")} hintId="sb-key-way-line"
