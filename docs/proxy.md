@@ -88,7 +88,13 @@ so the proxy cannot announce one inside the Cube protocol, and need not.
 On connect, the greeting a real Cube sends: `H` with a fresh connection id,
 the current duty cycle, free memory slots and clock, then `M`,
 the `C` line of every device and `L`.
-After that a client gets only the replies to its own lines, in order:
+A client is greeted while the server is connected to the Cube.
+Otherwise it waits up to 15 s for the connection,
+which covers the server's start and its own reconnects:
+the refresh, a follow-up after a write, a new address.
+Without the connection the client is refused, as at a start without the Cube:
+its connection is closed without a greeting, and the log says `proxy_refused`.
+After the greeting a client gets only the replies to its own lines, in order:
 the original software takes the next line it reads for the reply to the command it sent,
 so a line it did not ask for makes every later reply one line late ("S:
 expected", "ACK expected").
@@ -303,7 +309,8 @@ as they would without the proxy.
 A reconnect of the server's own (the refresh, a follow-up after a write,
 a new address) is no loss, and the answers go on.
 A client already connected keeps its connection,
-and one given the address still connects and reads the last state.
+and one that connects meanwhile waits up to 15 s for the Cube
+and is refused without it ("What a client gets").
 The server itself is found whatever its Cube does:
 it announces itself by mDNS as `_massimo._tcp`, which the apps,
 `massimo discover` and Home Assistant browse (README.md, "Server");

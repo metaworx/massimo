@@ -46,7 +46,9 @@ func setupWith(t *testing.T, mod func(*fakecube.Server)) (*fakecube.Server, *Pro
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	c := cubelan.New(cubelan.Options{Addr: addr})
+	// A short backoff: a client that lost the fake (Pause) connects
+	// again soon after its Resume.
+	c := cubelan.New(cubelan.Options{Addr: addr, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
 	ready(t, c)
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
@@ -64,6 +66,18 @@ func ready(t *testing.T, c *cubelan.Client) {
 	case <-time.After(testkit.Scale(testkit.Wait)):
 		t.Fatalf("client not ready within %v", testkit.Scale(testkit.Wait))
 	}
+}
+
+// proxyEvents is the watch of what p tells OnEvent, which it sets.
+func proxyEvents(p *Proxy) *testkit.Watch[Event] {
+	evs := testkit.NewWatch(func(e Event) string { return e.Kind + " " + e.Remote })
+	p.opts.OnEvent = func(e Event) { evs.Add(e) }
+	return evs
+}
+
+// ofKind returns a match for an event of kind k.
+func ofKind(k string) func(Event) bool {
+	return func(e Event) bool { return e.Kind == k }
 }
 
 // strs is the lines as the Cube received them.
@@ -327,6 +341,114 @@ func TestProxyDiscoverySilentWhileCubeLost(t *testing.T) {
 	if !answered(testkit.Scale(5 * time.Second)) {
 		t.Fatal("not answered once the cube is back")
 	}
+}
+
+// While the server has lost the Cube, a new client is refused: its
+// connection ends without a line once the wait for the Cube's
+// connection is over, and the refusal is noted; once the Cube is back,
+// a new client gets a greeting of its own again (AP ProxyOffline v1.0,
+// Block 2, D1-A).
+func TestProxyRefusesAClientWhileTheCubeIsLost(t *testing.T) {
+	fc, p, c, ctx := setup(t)
+	evs := proxyEvents(p)
+	// A window waited out in full, the Cube staying lost: not scaled.
+	p.opts.ConnectWait = 300 * time.Millisecond
+	ln := testkit.Listen(t)
+	go p.ServeTCP(ctx, ln)
+
+	fc.Pause()
+	testkit.Eventually(t, "the loss", c.Lost)
+	start := time.Now()
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	// The read ends with the close; one that times out found the
+	// connection open.
+	var ne net.Error
+	if m, err := cube.NewReader(conn).Read(); err == nil || errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("a client while the cube is lost read %v %v, want its connection closed", m, err)
+	}
+	if took := time.Since(start); took < p.opts.ConnectWait {
+		t.Errorf("refused after %v, before the wait of %v", took, p.opts.ConnectWait)
+	}
+	// The proxy notes the refusal before it closes the connection, and a
+	// client's connection before its greeting.
+	if e, _ := evs.Has(t, 0, "the refusal", ofKind(EventRefused)); e.Summary["why"] != "cube not connected" {
+		t.Errorf("the refusal's summary %v", e.Summary)
+	}
+	evs.HasNot(t, 0, "a client connected while the cube is lost", ofKind(EventConnected))
+
+	if err := fc.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "the greeting after the loss", c.Connected)
+	conn2, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn2.Close()
+	conn2.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	r := cube.NewReader(conn2)
+	h := readLine(t, r)
+	if h.Type != 'H' {
+		t.Fatalf("first line once the cube is back %s", h)
+	}
+	hello, err := cube.ParseHello(h.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if real := c.Snapshot().Hello(); hello.Serial != real.Serial || hello.ConnectionID == real.ConnectionID {
+		t.Fatalf("hello %+v, want serial %s and a fresh connection id", hello, real.Serial)
+	}
+	for m := h; m.Type != 'L'; m = readLine(t, r) {
+	}
+	evs.Has(t, 0, "the client connected once the cube is back", ofKind(EventConnected))
+}
+
+// A client that comes before the server's first greeting from the Cube
+// waits for it, and is greeted once it comes within the wait. The Cube
+// client has no address until the client is connected to the proxy, so
+// that the Cube's greeting comes after the client.
+func TestProxyGreetsAClientOnceTheCubeIsConnected(t *testing.T) {
+	greeting, err := fakecube.LoadGreeting(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc := &fakecube.Server{Greeting: greeting}
+	addr, err := fc.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { fc.Close() })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c := cubelan.New(cubelan.Options{})
+	go c.Run(ctx)
+	// A deadline for a greeting that comes: scaled.
+	p := New(Options{Client: c, ConnectWait: testkit.Scale(testkit.Wait)})
+	evs := proxyEvents(p)
+	ln := testkit.Listen(t)
+	go p.ServeTCP(ctx, ln)
+
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	c.SetAddress(addr)
+	conn.SetDeadline(time.Now().Add(testkit.Scale(2 * testkit.Wait)))
+	r := cube.NewReader(conn)
+	h := readLine(t, r)
+	if h.Type != 'H' || !strings.HasPrefix(h.Data, "KEQ0000100,") {
+		t.Fatalf("first line %s", h)
+	}
+	for m := h; m.Type != 'L'; m = readLine(t, r) {
+	}
+	evs.Has(t, 0, "the client connected", ofKind(EventConnected))
+	evs.HasNot(t, 0, "a refusal", ofKind(EventRefused))
 }
 
 func TestProxyHidesHiddenDevices(t *testing.T) {

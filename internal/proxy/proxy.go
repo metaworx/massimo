@@ -6,9 +6,14 @@
 // original software, FHEM, openHAB, the massimo commands) connects to
 // the proxy instead: reads are answered from the server's snapshot of
 // the Cube, writes go through the command queue to the real Cube and the
-// Cube's own answers are relayed. The proxy also answers the UDP
-// discovery request while the server has the Cube, so clients find it
-// like a Cube, and see it go with the Cube.
+// Cube's own answers are relayed. The greeting is the connected Cube's:
+// a client is greeted only while the server is connected to the Cube,
+// and otherwise waits up to Options.ConnectWait, which covers the
+// server's start and its own reconnects, and is refused without the
+// connection, so that no client takes a Cube the server has lost for a
+// live one. The proxy also answers the UDP discovery request while the
+// server has the Cube, so clients find it like a Cube, and see it go
+// with the Cube.
 package proxy
 
 import (
@@ -49,6 +54,10 @@ type Options struct {
 	// ReplyTimeout bounds how long a client waits for the Cube's answer
 	// to a passed-through command (default one minute).
 	ReplyTimeout time.Duration
+	// ConnectWait bounds how long a new client waits for the server's
+	// connection to the Cube before it is refused: 0 is 15 s, which
+	// covers the server's own reconnects, and the tests set less.
+	ConnectWait time.Duration
 	// Hidden lists devices hidden from clients, in addition to those of
 	// cube.HiddenRoom: they are left out of the greeting, the L line and
 	// the C lines, and put back, with their rooms, into every metadata
@@ -167,6 +176,9 @@ func New(opts Options) *Proxy {
 	if opts.ReplyTimeout == 0 {
 		opts.ReplyTimeout = time.Minute
 	}
+	if opts.ConnectWait == 0 {
+		opts.ConnectWait = 15 * time.Second
+	}
 	return &Proxy{opts: opts, log: opts.Logger, quiet: slogx.AtDebug(opts.Logger), conns: map[*session]struct{}{}}
 }
 
@@ -213,8 +225,13 @@ func (s *session) write(m cube.Message) error {
 	return err
 }
 
-// serve handles one client connection: greeting, then one command per
-// line until q: or the connection ends.
+// serve handles one client connection: the greeting, then one command
+// per line until q: or the connection ends. The greeting is the
+// connected Cube's: a client that comes while the server is not
+// connected to the Cube waits for the connection, ConnectWait at most,
+// which covers the server's start and its own reconnects (the refresh,
+// a follow-up after a write, a new address), and is refused without it:
+// its connection is closed without a greeting.
 func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 	s := &session{conn: conn}
 	remote := conn.RemoteAddr().String()
@@ -226,12 +243,10 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 		p.mu.Unlock()
 		p.note(Event{Kind: EventDisconnected, Level: slog.LevelInfo, Remote: remote}, "proxy: client disconnected", "remote", remote)
 	}()
-	// The greeting needs the Cube's data; wait a little for the first one.
-	select {
-	case <-p.opts.Client.Ready():
-	case <-ctx.Done():
-		return
-	case <-time.After(15 * time.Second):
+	if !p.waitConnected(ctx) {
+		if ctx.Err() != nil {
+			return
+		}
 		p.note(Event{Kind: EventRefused, Level: slog.LevelWarn, Remote: remote, Summary: map[string]any{"why": "cube not connected"}},
 			"proxy: cube not connected, refusing client", "remote", remote)
 		return
@@ -282,6 +297,32 @@ func (p *Proxy) serve(ctx context.Context, conn net.Conn) {
 			if err := s.write(reply); err != nil {
 				return
 			}
+		}
+	}
+}
+
+// waitConnected waits until the server is connected to the Cube,
+// ConnectWait at most, and reports whether it is: false where the wait
+// ran out or ctx ended first. It waits through the Cube client's
+// Changed, as its comment says: the channel first, then Connected, then
+// the wait on the channel, so that no change in between is missed. A
+// held connection that resumes brings no greeting, and Changed tells it
+// all the same.
+func (p *Proxy) waitConnected(ctx context.Context) bool {
+	c := p.opts.Client
+	timer := time.NewTimer(p.opts.ConnectWait)
+	defer timer.Stop()
+	for {
+		changed := c.Changed()
+		if c.Connected() {
+			return true
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return false
 		}
 	}
 }
@@ -657,7 +698,8 @@ func (p *Proxy) hiddenRooms(md *cube.Metadata) map[uint8]bool {
 // not for this proxy's Cube, or while the server has lost the Cube
 // (cubelan.Client.Lost): a discovery answer says that a Cube is there,
 // and other servers and the original software are to see it go. The
-// TCP side still serves the last snapshot meanwhile.
+// TCP side greets no new client meanwhile (serve); a client connected
+// already reads the last snapshot.
 func (p *Proxy) discoveryReply(serial string, op byte) ([]byte, bool) {
 	h := p.opts.Client.Snapshot().Hello()
 	if h == nil {
