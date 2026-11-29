@@ -15,9 +15,10 @@ package server
 // (AP OpenAlerts, D10-B): POST /api/v1/log/alerts/{id}/settle writes a
 // settled line into the alert's log, naming the line and the person,
 // which settles it for everyone; so are a failed command and an
-// unconfirmed write, whose counterpart may never come, by whichever
-// comes first (D15-A); any other kind something else settles is not
-// settled by hand (D12-A). A person's mark of an alert seen hides it
+// unconfirmed write (D15-A) and a wall thermostat's mode reset
+// (D16-A), whose counterpart may never come, by whichever comes first;
+// any other kind something else settles is not settled by hand
+// (D12-A). A person's mark of an alert seen hides it
 // from that person alone, unless the alerts are asked for with the
 // marked ones (seen=true), every open alert and whether it is seen
 // (D2-B), each with its line on request (lines=true, D4-A). A device's
@@ -149,11 +150,10 @@ var settleRules = map[string]settleRule{
 	"battery": {by: []string{"battery"}, match: batteryOK},
 	// a wall thermostat back on another mode after a silence, as after
 	// new batteries (wallreset.go): its room's members agreeing again,
-	// as the room check finds once it found them differ (drift.go); a
-	// room put right before that check, or without one, by nothing, and
-	// no person settles it either, since the kind has by: only a mark
-	// hides it
-	"wall_reset": {by: []string{"disagree"}, match: wallAgreed},
+	// as the room check finds once it found them differ (drift.go), or a
+	// person, since a room put right before that check, or a line
+	// without a room, has no agreement that settles it (D16-A)
+	"wall_reset": {by: []string{"disagree"}, match: wallAgreed, hand: true},
 }
 
 // batteryOK: a later battery event of the same device whose level is ok.
@@ -203,7 +203,8 @@ func summaryID(ev *event, key string) int64 {
 }
 
 // bySettle reports whether a person settles a kind (D10-B, D12-A,
-// D15-A): its rule has hand, or neither by nor ends, or it has none.
+// D15-A, D16-A): its rule has hand, or neither by nor ends, or it has
+// none.
 func bySettle(kind string) bool {
 	rule := settleRules[kind]
 	return rule.hand || len(rule.by) == 0 && rule.ends == nil

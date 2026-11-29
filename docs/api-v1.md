@@ -4837,18 +4837,20 @@ of the same Cube, or of the server for the server's own:
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
-| `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning: a room put right within 10 minutes, or a line without a `room`, by nothing, and no person settles it either: a mark hides it |
+| `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
 and `structure`, is settled by a person's settle, for everyone:
 its alert carries `"settle": true`,
 and `POST /api/v1/log/alerts/{id}/settle` (below) writes the `settled` line
 that settles it.
-So are a `command` and an `unconfirmed`, beside their counterpart,
-whichever comes first,
+So are a `command`, an `unconfirmed` and a `wall_reset`,
+beside their counterpart, whichever comes first,
 since a command may never be sent again,
 a write other than a room's setpoint is not sent again,
-and a re-send may never come.
+a re-send may never come,
+and a room put right within 10 minutes, or a line without a `room`,
+has no agreement that settles it.
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
@@ -4899,7 +4901,7 @@ without a store, there are none.
 Settles the open alert of that line, for everyone (`read`),
 where nothing else would or its counterpart may never come:
 its kind is one that no later event and no end settles,
-or a `command` or an `unconfirmed` (the table above;
+or a `command`, an `unconfirmed` or a `wall_reset` (the table above;
 `"settle": true` in `GET /api/v1/log/alerts`).
 No body; it answers `{"ok": true}`.
 The server writes a `settled` line at `info`, source `system`,

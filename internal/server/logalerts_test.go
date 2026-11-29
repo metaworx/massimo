@@ -116,8 +116,8 @@ func TestBatterySettles(t *testing.T) {
 
 // A wall thermostat's mode reset is settled by a later agreement of its
 // room, also as the store reads the room back, not by another room's,
-// nor by a room check's other outcome; a line without a room only by a
-// mark.
+// nor by a room check's other outcome; a line without a room by no
+// agreement (a person's settle: TestSettledSettles).
 func TestWallResetSettles(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -642,8 +642,10 @@ func TestLogAlertsSeenAndLines(t *testing.T) {
 // line, the kind and the person; a second settle finds it settled. A
 // failed command and an unconfirmed write, which their counterpart
 // settles too, carry settle and are settled so as well (Block 4,
-// D15-A). A disconnect, which the next connect settles, is 409; an
-// unknown id 404, and so is an audit line for a person without audit.
+// D15-A), and so is a wall thermostat's mode reset, which its room's
+// agreement settles too (Block 5, D16-A). A disconnect, which the next
+// connect settles, is 409; an unknown id 404, and so is an audit line
+// for a person without audit.
 func TestLogAlertSettle(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored())
@@ -659,11 +661,13 @@ func TestLogAlertSettle(t *testing.T) {
 		Summary: map[string]any{"state": "failed", "step": 1, "key": "temp:0a0101"}})
 	insertLine(t, st, row.ID, event{Kind: "unconfirmed", Source: "device", Level: "warn", Device: "0a0101",
 		Summary: map[string]any{"write": "lock", "target": "device:0a0101", "source": "api", "outcome": "not_confirmed", "minutes": 5, "confirmed": 0}})
+	insertLine(t, st, row.ID, event{Kind: "wall_reset", Source: "device", Level: "warn", Device: "0a0201",
+		Summary: map[string]any{"mode": "auto", "was_mode": "manual", "silent_min": 12, "room": 1}})
 	open, _ := alertsOf(t, ts, anna, "")
 	ids := byKind(t, open)
 	discarded, setup, lost, failed := ids["proxy_discarded"], ids["open_setup"], ids["disconnected"], ids["login_failed"]
-	command, unconfirmed := ids["command"], ids["unconfirmed"]
-	if discarded == 0 || setup == 0 || lost == 0 || failed == 0 || command == 0 || unconfirmed == 0 {
+	command, unconfirmed, wall := ids["command"], ids["unconfirmed"], ids["wall_reset"]
+	if discarded == 0 || setup == 0 || lost == 0 || failed == 0 || command == 0 || unconfirmed == 0 || wall == 0 {
 		t.Fatalf("the alerts: %v", ids)
 	}
 	for _, a := range open {
@@ -702,10 +706,13 @@ func TestLogAlertSettle(t *testing.T) {
 	if code, body := settleID(ben, unconfirmed); code != 200 {
 		t.Fatalf("ben settles the unconfirmed write: %d %s", code, body)
 	}
+	if code, body := settleID(anna, wall); code != 200 {
+		t.Fatalf("anna settles the wall thermostat's mode reset: %d %s", code, body)
+	}
 	for _, who := range []string{anna, ben} {
 		got, _ := alertsOf(t, ts, who, "?seen=true")
 		gotIDs := alertIDs(got)
-		for _, id := range []int64{discarded, setup, command, unconfirmed} {
+		for _, id := range []int64{discarded, setup, command, unconfirmed, wall} {
 			if slices.Contains(gotIDs, id) {
 				t.Errorf("the alerts after the settles: %v, want no %d", gotIDs, id)
 			}
@@ -716,7 +723,7 @@ func TestLogAlertSettle(t *testing.T) {
 	}
 
 	var settled []event
-	if code := getJSON(t, ts, anna, "/api/v1/log?kind=settled", &settled); code != 200 || len(settled) != 4 {
+	if code := getJSON(t, ts, anna, "/api/v1/log?kind=settled", &settled); code != 200 || len(settled) != 5 {
 		t.Fatalf("the settled lines: %d %+v", code, settled)
 	}
 	for i, want := range []struct {
@@ -726,6 +733,7 @@ func TestLogAlertSettle(t *testing.T) {
 	}{
 		{discarded, "proxy_discarded", "KEQ0000100", "anna"}, {setup, "open_setup", "", "ben"},
 		{command, "command", "KEQ0000100", "anna"}, {unconfirmed, "unconfirmed", "KEQ0000100", "ben"},
+		{wall, "wall_reset", "KEQ0000100", "anna"},
 	} {
 		l := settled[i]
 		if l.Level != "info" || l.Source != "system" || l.CubeSerial != want.cube || summaryText(&l, "line") != strconv.FormatInt(want.line, 10) || summaryText(&l, "kind") != want.kind ||
@@ -761,7 +769,10 @@ func TestLogAlertSettle(t *testing.T) {
 // Cube's; and a kind something else settles alone not at all. A failed
 // command, which a person settles too (Block 4, D15-A), is settled by a
 // settled line naming it or by its counterpart, the same key
-// acknowledged, whichever comes; not by one naming another id.
+// acknowledged, whichever comes; not by one naming another id. A wall
+// thermostat's mode reset, which a person settles too (Block 5, D16-A),
+// is settled by a settled line naming it, also one without a room, which
+// no agreement settles; not by one naming another id.
 func TestSettledSettles(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -780,9 +791,17 @@ func TestSettledSettles(t *testing.T) {
 		}
 		return e
 	}
-	settledCommand := func(id int64, line any) event {
+	settledOf := func(id int64, kind string, line any) event {
 		e := settled(id, "KEQ0000100", line)
-		e.Summary["kind"] = "command"
+		e.Summary["kind"] = kind
+		return e
+	}
+	wallReset := func(id int64, room any) event {
+		e := ev(id, "wall_reset", "KEQ0000100")
+		e.Device, e.Summary = "0a0201", map[string]any{"mode": "auto", "was_mode": "manual"}
+		if room != nil {
+			e.Summary["room"] = room
+		}
 		return e
 	}
 	lines := []event{
@@ -795,6 +814,9 @@ func TestSettledSettles(t *testing.T) {
 		command(20, "failed", "mode:0a0101"),
 		command(22, "failed", "temp:0a0101"),
 		command(24, "failed", "lock:0a0101"),
+		wallReset(30, uint8(1)),
+		wallReset(32, nil),
+		wallReset(34, uint8(1)),
 		ev(2000001, "structure", "KEQ0000100"),
 	}
 	settling := []event{
@@ -807,15 +829,20 @@ func TestSettledSettles(t *testing.T) {
 		settled(2000002, "KEQ0000100", 2000001.0), // as the store gives it back
 
 		// the failed commands
-		settledCommand(21, float64(20)),            // a person settles 20
+		settledOf(21, "command", float64(20)),      // a person settles 20
 		command(23, "acknowledged", "temp:0a0101"), // its counterpart settles 22
-		settledCommand(25, float64(99)),            // another id: 24 stays open
+		settledOf(25, "command", float64(99)),      // another id: 24 stays open
+
+		// the wall thermostat's mode resets
+		settledOf(31, "wall_reset", float64(30)), // a person settles 30
+		settledOf(33, "wall_reset", float64(32)), // and 32, without a room
+		settledOf(35, "wall_reset", float64(99)), // another id: 34 stays open
 	}
 	var got []int64
 	for _, a := range unsettled(lines, settling, now) {
 		got = append(got, a.ID)
 	}
-	if want := []int64{3, 8, 10, 12, 24}; !slices.Equal(got, want) {
+	if want := []int64{3, 8, 10, 12, 24, 34}; !slices.Equal(got, want) {
 		t.Fatalf("unsettled %v, want %v", got, want)
 	}
 }

@@ -3585,13 +3585,14 @@ paths:
         a hold and a lockout once they end; a kind without a counterpart
         or an end by a person's settle (POST
         /api/v1/log/alerts/{id}/settle), for everyone, and such an alert
-        carries settle; so do a command and an unconfirmed write, settled
-        by their counterpart or a person's settle, whichever comes first.
+        carries settle; so do a command, an unconfirmed write and a
+        wall_reset, settled by their counterpart or a person's settle,
+        whichever comes first.
         A device's communication error and link error are
         alerts at warn while the device has them, at the state line that
         set them; its battery is one by its level, the battery event at
         low, settled by the next at ok, not by the Cube's flag. A
-        wall_reset is settled by its room's members agreeing again (a
+        wall_reset's counterpart is its room's members agreeing again (a
         disagree of its room, outcome agree). The audit's lines for a
         holder of audit only. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
@@ -3617,13 +3618,14 @@ paths:
       x-capability: read
       description: |
         The open alert of that line among the signed-in user's alerts, of
-        a kind that no later event and no end settles, or a command or an
-        unconfirmed write, whose counterpart may never come (settle in GET
-        /api/v1/log/alerts), is settled for every user: the server writes
-        a settled line at info, source system, into the log the alert is
-        in, the Cube's or the server's, with who settled it in by and the
-        alert's line and kind in its summary. No body. Sends nothing to a
-        Cube; audited as log.settle, target line:<id>.
+        a kind that no later event and no end settles, or a command, an
+        unconfirmed write or a wall_reset, whose counterpart may never
+        come (settle in GET /api/v1/log/alerts), is settled for every
+        user: the server writes a settled line at info, source system,
+        into the log the alert is in, the Cube's or the server's, with who
+        settled it in by and the alert's line and kind in its summary. No
+        body. Sends nothing to a Cube; audited as log.settle, target
+        line:<id>.
       parameters:
         - {name: id, in: path, required: true, description: "The alert's line, its id in the log", schema: {type: integer, minimum: 1, example: 4717}}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -6963,7 +6965,7 @@ components:
           allOf: [{$ref: "#/components/schemas/FailedRadiogram"}]
         time: {type: string, format: date-time}
         seen: {type: boolean, description: "With seen=true: whether the signed-in user marked it seen; absent without"}
-        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command or an unconfirmed write, beside its counterpart; absent otherwise"}
+        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; absent otherwise"}
         line:
           type: object
           additionalProperties: true
