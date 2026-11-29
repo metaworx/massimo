@@ -19,8 +19,9 @@ import (
 // 24 and opens with a binary for prev and for each version in older,
 // the older binaries a rollback may serve (26, the 0.17 line's, among
 // them), and the migration's down part, name.down.sql, takes it back to
-// the schema of prev with every row of tokens kept. It returns a copy of the filled file at v, taken before
-// the down part, for the test's checks with this binary, which Open
+// the schema of prev with every row of every table kept. It returns a
+// copy of the filled file at v, taken before the down part, for the
+// test's checks with this binary, which Open
 // migrates on to the newest version: this binary's reads need every
 // later migration's columns, so a test that read a file at v with them
 // broke at the next migration (AP KeyLife, Block 3).
@@ -64,15 +65,7 @@ func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx con
 		t.Fatal(err)
 	}
 	defer db.Close()
-	count := func(db *sql.DB) int {
-		t.Helper()
-		var n int
-		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM tokens`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	before := count(db)
+	before := tableRows(t, db)
 	if _, err := db.ExecContext(ctx, string(down)); err != nil {
 		t.Fatal(err)
 	}
@@ -80,8 +73,8 @@ func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx con
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("after %s.down.sql:\n%v\nwant the schema of %d:\n%v", name, got, prev, want)
 	}
-	if after := count(db); after != before {
-		t.Fatalf("the tokens after %s.down.sql: %d of %d", name, after, before)
+	if after := tableRows(t, db); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Fatalf("the rows after %s.down.sql: %v, before %v", name, after, before)
 	}
 	return filled
 }

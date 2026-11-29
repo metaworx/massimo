@@ -42,7 +42,7 @@ func TestServerBackupsMigration(t *testing.T) {
 	at102 := t.TempDir()
 	migrateOnly(t, at102, migrationsUpTo(t, 102), clock)
 	dir := copyStore(t, at102)
-	migrateOnly(t, dir, nil, clock)
+	migrateOnly(t, dir, migrationsUpTo(t, 103), clock)
 
 	old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, 26), readerVersion: 26})
 	if err != nil {

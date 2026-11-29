@@ -159,11 +159,13 @@ var (
 )
 
 // The signed-in user's own preferences and push subscriptions
-// (me_api.go, push_api.go); the commands and Idempotency-Key
-// (commands.go).
+// (me_api.go, push_api.go), a subscription through an integration whose
+// link ended while it was made among them; the commands and
+// Idempotency-Key (commands.go).
 var (
 	codePreferenceNoUser        = errorCode("preference_no_user", "no user signed in: the preferences stay in the browser")
 	codePreferenceUnknown       = errorCode("preference_unknown", "no preference %q", "preference")
+	codePushLinkEnded           = errorCode("push_link_ended", "the link of the integration's user ended while the subscription was made; subscribe again")
 	codePushSubscriptionUnknown = errorCode("push_subscription_unknown", "no subscription %d of yours", "subscription")
 	codeIdempotencyRunning      = errorCode("idempotency_running", "a request with this Idempotency-Key is still running")
 	codeIdempotencyReused       = errorCode("idempotency_reused", "Idempotency-Key reused for another request")

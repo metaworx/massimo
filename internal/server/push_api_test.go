@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -57,6 +58,22 @@ func subscription(t *testing.T, endpoint, label string) string {
 	rand.Read(auth)
 	return fmt.Sprintf(`{"endpoint": %q, "expirationTime": null, "keys": {"p256dh": %q, "auth": %q}, "label": %q}`,
 		endpoint, base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(auth), label)
+}
+
+// pushService is a push service on the loopback that takes the messages
+// the server's VAPID key signs, the key read from GET /api/v1/push/vapid
+// with the owner's key of storeOptions, secret.
+func pushService(t *testing.T, ts *httptest.Server) *pushtest.Service {
+	t.Helper()
+	_, text := callAPI(t, ts, "GET", "/api/v1/push/vapid", "secret", "")
+	var vapid struct{ Key string }
+	json.Unmarshal([]byte(text), &vapid)
+	kb, _ := base64.RawURLEncoding.DecodeString(vapid.Key)
+	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), kb)
+	if err != nil {
+		t.Fatalf("the VAPID key %q: %v", vapid.Key, err)
+	}
+	return pushtest.New(t, pub)
 }
 
 // The VAPID key is made at its first use and kept sealed in the store:
@@ -295,15 +312,7 @@ func TestNotificationDelivered(t *testing.T) {
 	fc, ts, s := rg.fc, rg.ts, rg.s
 	st := s.opts.Store
 	op := userToken(t, st, "op", store.RoleOperator)
-	_, text := callAPI(t, ts, "GET", "/api/v1/push/vapid", "secret", "")
-	var vapid struct{ Key string }
-	json.Unmarshal([]byte(text), &vapid)
-	kb, _ := base64.RawURLEncoding.DecodeString(vapid.Key)
-	pub, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), kb)
-	if err != nil {
-		t.Fatalf("the VAPID key %q: %v", vapid.Key, err)
-	}
-	svc := pushtest.New(t, pub)
+	svc := pushService(t, ts)
 	if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", "secret", svc.Subscription("/send/owner", "phone")); code != 201 {
 		t.Fatalf("subscribe: %d %s", code, text)
 	}

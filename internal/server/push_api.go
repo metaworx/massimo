@@ -181,8 +181,9 @@ func onP256(b []byte) bool {
 }
 
 // addPush handles POST /api/v1/me/push: a subscription for the caller,
-// made with the caller's session or key; the same endpoint again
-// updates its row.
+// made with the caller's session or key, and through an integration for
+// one of its users with that identity and the installation id; the same
+// endpoint again updates its row.
 func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 	st, p, err := s.prefUser(r)
 	if err != nil {
@@ -215,8 +216,20 @@ func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 		_, size := utf8.DecodeLastRuneInString(label)
 		label = label[:len(label)-size]
 	}
-	sub, created, err := st.AddPushSubscription(r.Context(), store.PushSubscription{UserID: p.user.ID, TokenID: p.token.ID, Endpoint: req.Endpoint, P256dh: p256dh, Auth: auth, Label: label})
-	if err != nil {
+	add := store.PushSubscription{UserID: p.user.ID, TokenID: p.token.ID, Endpoint: req.Endpoint, P256dh: p256dh, Auth: auth, Label: label}
+	if p.actsFor != nil {
+		// A call through an integration for one of its users: the row
+		// names the identity and the installation, so that the end of the
+		// link removes it (AP IntegrationLeftovers, Block 1).
+		add.IdentityID, add.InstanceID = p.actsFor.ID, p.instance
+	}
+	sub, created, err := st.AddPushSubscription(r.Context(), add)
+	switch {
+	case errors.Is(err, store.ErrPushLinkEnded):
+		// The link ended after the call was let in: the call would no
+		// longer be let in as the user it acted as.
+		return refuse(http.StatusForbidden, codePushLinkEnded)
+	case err != nil:
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
 	auditTarget(r, "push:"+strconv.FormatInt(sub.ID, 10))

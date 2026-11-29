@@ -26,6 +26,11 @@ const VAPIDKey = "push.vapid"
 // exist, or is another user's.
 var ErrNoPushSubscription = errors.New("store: no such push subscription")
 
+// ErrPushLinkEnded is the error of a subscription made through an
+// integration whose identity no longer acts for the subscription's user
+// when it is written: the link ended after the call was let in.
+var ErrPushLinkEnded = errors.New("store: the integration's user no longer acts for the subscription's user")
+
 // PushSubscription is one row of push_subscriptions.
 type PushSubscription struct {
 	ID       int64
@@ -39,14 +44,46 @@ type PushSubscription struct {
 	CreatedAt    time.Time
 	LastOKAt     time.Time // zero: none yet
 	Failures     int
+	// IdentityID is the integration's identity a row made through an
+	// integration for one of its users was made through, and InstanceID
+	// the installation id that call came with (migration 0104; AP
+	// IntegrationLeftovers, D2-A): the end of that link removes the row.
+	// They are 0 and "" for a row any other caller made, and where the
+	// row's key is no key of the identity's integration
+	// (pushIdentityCounts).
+	IdentityID int64
+	InstanceID string
 }
 
-const pushColumns = `p.id, p.uuid, p.user_id, p.token_id, p.endpoint, p.p256dh, p.auth, p.label, p.created_at, p.last_ok_at, p.failures`
+// pushIdentityCounts is the condition, in a query of push_subscriptions
+// p, of a row whose identity counts: its key is a key of the identity's
+// integration, and the row's user is not the key's own, as for every row
+// made through an integration for one of its users (an integration's
+// users hold no keys). A binary before 0104 that gave a known endpoint to
+// another caller left the identity and the installation id of the row's
+// maker before: they name nothing of a caller through no integration,
+// nor of the integration's own key without a user. Another user of the
+// same integration keeps them, its maker's identity acting for another
+// user than the row's.
+const pushIdentityCounts = `EXISTS (SELECT 1 FROM user_identities i JOIN users ku ON ku.integration_id = i.integration_id JOIN tokens kt ON kt.user_id = ku.id
+	WHERE i.id = p.identity_id AND kt.id = p.token_id AND kt.user_id <> p.user_id)`
+
+// pushIdentityActs is the condition, in a query of push_subscriptions p,
+// of a row whose identity still acts for its user: live, and acting as
+// the row's user (liveIntegrationIdentity).
+const pushIdentityActs = `EXISTS (SELECT 1 FROM user_identities WHERE id = p.identity_id AND effective_user_id = p.user_id AND integration_id IS NOT NULL
+	AND ` + liveIntegrationIdentity + `)`
+
+// pushColumns are a row's columns, its identity and its installation id
+// only where the identity counts.
+const pushColumns = `p.id, p.uuid, p.user_id, p.token_id, p.endpoint, p.p256dh, p.auth, p.label, p.created_at, p.last_ok_at, p.failures,
+	CASE WHEN ` + pushIdentityCounts + ` THEN p.identity_id ELSE 0 END, CASE WHEN ` + pushIdentityCounts + ` THEN p.instance_id ELSE '' END`
 
 func scanPush(row scanner) (PushSubscription, error) {
 	var p PushSubscription
 	var created, ok sql.NullString
-	if err := row.Scan(&p.ID, &p.UUID, &p.UserID, &p.TokenID, &p.Endpoint, &p.P256dh, &p.Auth, &p.Label, &created, &ok, &p.Failures); err != nil {
+	if err := row.Scan(&p.ID, &p.UUID, &p.UserID, &p.TokenID, &p.Endpoint, &p.P256dh, &p.Auth, &p.Label, &created, &ok, &p.Failures,
+		&p.IdentityID, &p.InstanceID); err != nil {
 		return PushSubscription{}, err
 	}
 	p.CreatedAt, p.LastOKAt = parseTime(created), parseTime(ok)
@@ -56,32 +93,57 @@ func scanPush(row scanner) (PushSubscription, error) {
 // AddPushSubscription keeps a subscription, and reports whether it is
 // new: a new row, or the row of its endpoint, which then belongs to the
 // user and token given, with the keys and label given, its delivery
-// record cleared.
+// record cleared. Its identity and installation id are p's in both:
+// those of a call through an integration for one of its users, none for
+// any other caller. An identity that no longer acts for p's user, the
+// link ended since the call was let in, is ErrPushLinkEnded, read in the
+// transaction that writes the row, so that the end of a link does not
+// fall between.
 func (s *Store) AddPushSubscription(ctx context.Context, p PushSubscription) (PushSubscription, bool, error) {
 	if err := s.writable(); err != nil {
 		return PushSubscription{}, false, err
 	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
+	}
+	defer tx.Rollback()
+	if p.IdentityID != 0 {
+		var acts bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+pushIdentityActs+` FROM (SELECT ? AS identity_id, ? AS user_id) p`, p.IdentityID, p.UserID).Scan(&acts); err != nil {
+			return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
+		}
+		if !acts {
+			return PushSubscription{}, false, fmt.Errorf("%w: identity %d, user %d", ErrPushLinkEnded, p.IdentityID, p.UserID)
+		}
+	}
 	var id int64
-	err := s.db.QueryRowContext(ctx, `SELECT id FROM push_subscriptions WHERE endpoint = ?`, p.Endpoint).Scan(&id)
+	created := false
+	err = tx.QueryRowContext(ctx, `SELECT id FROM push_subscriptions WHERE endpoint = ?`, p.Endpoint).Scan(&id)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		res, err := s.db.ExecContext(ctx, `INSERT INTO push_subscriptions (uuid, user_id, token_id, endpoint, p256dh, auth, label, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			newUUID(), p.UserID, p.TokenID, p.Endpoint, p.P256dh, p.Auth, p.Label, s.nowText())
+		res, err := tx.ExecContext(ctx, `INSERT INTO push_subscriptions (uuid, user_id, token_id, endpoint, p256dh, auth, label, created_at, identity_id, instance_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			newUUID(), p.UserID, p.TokenID, p.Endpoint, p.P256dh, p.Auth, p.Label, s.nowText(), nullID(p.IdentityID), p.InstanceID)
 		if err != nil {
 			return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
 		}
 		id, _ = res.LastInsertId()
-		got, _, err := s.PushSubscription(ctx, id)
-		return got, true, err
+		created = true
 	case err != nil:
 		return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
+	default:
+		if _, err := tx.ExecContext(ctx, `UPDATE push_subscriptions SET user_id = ?, token_id = ?, p256dh = ?, auth = ?, label = ?, last_ok_at = NULL, failures = 0,
+			identity_id = ?, instance_id = ? WHERE id = ?`,
+			p.UserID, p.TokenID, p.P256dh, p.Auth, p.Label, nullID(p.IdentityID), p.InstanceID, id); err != nil {
+			return PushSubscription{}, false, fmt.Errorf("store: push subscription %d: %w", id, err)
+		}
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE push_subscriptions SET user_id = ?, token_id = ?, p256dh = ?, auth = ?, label = ?, last_ok_at = NULL, failures = 0 WHERE id = ?`,
-		p.UserID, p.TokenID, p.P256dh, p.Auth, p.Label, id); err != nil {
-		return PushSubscription{}, false, fmt.Errorf("store: push subscription %d: %w", id, err)
+	if err := tx.Commit(); err != nil {
+		return PushSubscription{}, false, fmt.Errorf("store: add push subscription: %w", err)
 	}
 	got, _, err := s.PushSubscription(ctx, id)
-	return got, false, err
+	return got, created, err
 }
 
 // PushSubscription returns a subscription by identifier.
@@ -125,7 +187,7 @@ func (s *Store) PushSubscriptions(ctx context.Context, userID int64) ([]PushSubs
 		var created, ok, userEnd sql.NullString
 		var tokenAlive, disabled bool
 		if err := rows.Scan(&p.ID, &p.UUID, &p.UserID, &p.TokenID, &p.Endpoint, &p.P256dh, &p.Auth, &p.Label, &created, &ok, &p.Failures,
-			&tokenAlive, &disabled, &userEnd); err != nil {
+			&p.IdentityID, &p.InstanceID, &tokenAlive, &disabled, &userEnd); err != nil {
 			return nil, fmt.Errorf("store: push subscriptions: %w", err)
 		}
 		p.CreatedAt, p.LastOKAt = parseTime(created), parseTime(ok)
@@ -193,6 +255,31 @@ func removePushSubscriptions(ctx context.Context, tx execer, userID, tokenID int
 	}
 	_, err := tx.ExecContext(ctx, q, args...)
 	return err
+}
+
+// removeLinkPush is called in the transaction that ends a link, and
+// removes the subscriptions made through the integration for the user of
+// that link (AP IntegrationLeftovers, Block 1). where says which rows,
+// as a condition on the row p with its arguments args; of those, only a
+// row whose identity counts goes (pushIdentityCounts).
+func removeLinkPush(ctx context.Context, tx execer, where string, args ...any) error {
+	_, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions AS p WHERE `+where+` AND `+pushIdentityCounts, args...)
+	return err
+}
+
+// removeEndedLinkPush removes, within tx, every subscription made through
+// an integration whose identity no longer acts for its user: removed,
+// either of its users removed, or acting as another user now
+// (pushIdentityActs). It reports how many went. A restore by scope calls
+// it, since it can bring back such a row from a backup taken before the
+// link ended, or end the link itself (restore.go, repair).
+func removeEndedLinkPush(ctx context.Context, tx execer) (int, error) {
+	res, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions AS p WHERE p.identity_id IS NOT NULL AND `+pushIdentityCounts+` AND NOT `+pushIdentityActs)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	return int(n), err
 }
 
 // execer is what runs a statement: the database or a transaction.
