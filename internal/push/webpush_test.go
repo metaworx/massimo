@@ -13,8 +13,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,7 @@ import (
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/push/pushtest"
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 func b64(t *testing.T, s string) []byte {
@@ -260,6 +263,40 @@ func TestDeliverRemovesFailingSubscription(t *testing.T) {
 			t.Fatalf("%s: results %v, removed %v", c.name, st.results, st.removed)
 		}
 	}
+}
+
+// A subscription Admit refuses is passed over, a line of the log at
+// Debug naming it and its push service's host: it gets nothing, counts no
+// failure and stays, also where it has failed for seven days. The user's
+// other subscription is sent to, and Admit is asked with the
+// notification, for the user's subscriptions alone.
+func TestDeliverPassesOverASubscriptionNotAdmitted(t *testing.T) {
+	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	refused, admitted, other := pushtest.New(t, &key.PublicKey), pushtest.New(t, &key.PublicKey), pushtest.New(t, &key.PublicKey)
+	failing := row(refused, "/refused", 1, 7)
+	failing.CreatedAt = time.Now().Add(-8 * 24 * time.Hour)
+	st := &subs{rows: []store.PushSubscription{failing, row(admitted, "/admitted", 2, 7), row(other, "/other", 3, 8)}}
+	w, removed := webPush(st, key)
+	var logs *testkit.Watch[testkit.Record]
+	w.Logger, logs = testkit.LogWatch(slog.LevelDebug)
+	var asked []string
+	w.Admit = func(_ context.Context, s store.PushSubscription, n notify.Notification) bool {
+		asked = append(asked, fmt.Sprintf("%d %s", s.ID, n.Kind))
+		return s.ID != 1
+	}
+	w.Deliver(t.Context(), 7, windowOpen)
+	if len(refused.Received()) != 0 || len(admitted.Received()) != 1 || len(other.Received()) != 0 {
+		t.Fatalf("sent: refused %d, admitted %d, another user's %d", len(refused.Received()), len(admitted.Received()), len(other.Received()))
+	}
+	if fmt.Sprint(asked) != "[1 window_open 2 window_open]" {
+		t.Errorf("asked: %v", asked)
+	}
+	if fmt.Sprint(st.results) != "map[2:[true]]" || len(st.removed) != 0 || *removed != 0 {
+		t.Errorf("results %v, removed %v", st.results, st.removed)
+	}
+	u, _ := url.Parse(refused.URL)
+	logs.Has(t, 0, "the line of the subscription passed over", testkit.MsgAt(slog.LevelDebug, "push passed over: its subscription may not be sent to now",
+		"user", "7", "subscription", "1", "kind", notify.KindWindowOpen, "host", u.Host))
 }
 
 // A delivery the server's stop cuts off counts nothing.

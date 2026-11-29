@@ -57,10 +57,10 @@ func TestPushSubscriptions(t *testing.T) {
 	if list, _ := s.PushSubscriptions(ctx, anna.ID); len(list) != 0 {
 		t.Fatalf("Anna's after Bob's: %+v", list)
 	}
-	if err := s.DeletePushSubscription(ctx, anna.ID, p.ID); !errors.Is(err, ErrNoPushSubscription) {
+	if err := s.DeletePushSubscription(ctx, anna.ID, 0, p.ID); !errors.Is(err, ErrNoPushSubscription) {
 		t.Fatalf("Anna removed Bob's: %v", err)
 	}
-	if err := s.DeletePushSubscription(ctx, bob.ID, p.ID); err != nil {
+	if err := s.DeletePushSubscription(ctx, bob.ID, 0, p.ID); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := s.PushSubscriptions(ctx, 0); len(list) != 0 {

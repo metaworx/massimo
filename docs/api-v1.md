@@ -1990,7 +1990,11 @@ on an open server the header is not read ("Integrations", above).
   or another installation id than the one the stream came from is accepted
   or attached ("GET /api/v1/cubes/{sn}/events").
   A push subscription made through the integration for one goes at once,
-  at its removal, an unlink or a link anew (below, "Notifications").
+  at its removal, an unlink or a link anew;
+  it is passed over while a call of it would be refused,
+  as its stream would end, and gets nothing its chain may not read;
+  and the integration lists and removes only those made through it ("Notifications",
+  below).
   Its own user and its system user are not removed ("Users", above).
 - **Without the header** the key acts as the integration itself:
   its role and its maximum (an integration's own polls and stream),
@@ -2191,7 +2195,7 @@ keep the default:
 | `paired` | a device joined by pairing | off |
 | `cube_found` | discovery found a Cube that is not configured | off |
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
-| `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` | on |
+| `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry`, and never through an integration (Delivery, below) | on |
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -2254,6 +2258,28 @@ A removal is a line in the server's log, which names the push service's host,
 never the endpoint's path.
 The server follows no redirect:
 an endpoint is not a way to send its requests elsewhere.
+A subscription made with an integration's key
+("Acting for an integration's users") is sent to only while a call of it
+would be let in now,
+by the check that ends its event stream at a keep-alive:
+the key alive, the integration active and its maximum holding `read`,
+the key's own user enabled, not past its end and of a role not disabled,
+and for one made for one of its users,
+the installation id of its call still the accepted one,
+that user of the integration still acting as the subscription's user,
+it and the Massimo user it is linked to enabled,
+not past their end and of a role not disabled,
+and the chain at the level of that user's last call holding `read`
+(AP IntegrationLeftovers, Block 2).
+Meanwhile it is passed over, a line of the server's log at Debug,
+neither a failure nor removed,
+and once such a call would be let in again it is sent to again.
+It gets no notification its chain may not read,
+nor does an event stream through an integration,
+which takes what its chain holds when it opens and again at each keep-alive:
+`server_backup_failed` never goes through an integration (D4-A).
+One an earlier version made through an integration for one of its users,
+which names nobody, is never sent to (D1-A).
 The user's own event streams get the same notification at once,
 as a `notification` event (see GET /api/v1/cubes/{sn}/events),
 so that an open page shows it without a push;
@@ -2304,8 +2330,15 @@ the integration's next subscription of its endpoint makes it again.
 `GET /api/v1/me/push` lists the caller's, without their keys,
 `current` marking the one made with the caller's session or key;
 `DELETE …/{id}` removes one of them, `404` for another's.
+A call through an integration for one of its users lists and removes
+only those made through that user (AP IntegrationLeftovers, D3-A),
+and answers `404` for the others of the user it acts as,
+those of her own browsers among them,
+whose endpoints are not the integration's to know;
+she lists and removes every one of hers.
 The three need `preferences`, which manager, operator and viewer have:
-a guest and an integration have no notifications.
+a guest has no notifications,
+and an integration has them where its maximum holds `preferences`.
 Without a signed-in user they answer `409`, without a store `503`.
 `POST` and `DELETE` are audit rows (`push.subscribe`, `push.unsubscribe`,
 the target `push:<id>`), no command.
