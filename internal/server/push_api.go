@@ -135,7 +135,20 @@ func viewPush(p store.PushSubscription, token int64) pushView {
 	return v
 }
 
-// listPush handles GET /api/v1/me/push: the caller's subscriptions.
+// pushIdentity is the integration's user the subscriptions of a call are
+// made through: the one a call through an integration acts for, 0 for
+// every other caller. Such a call lists and removes only the
+// subscriptions made through it, the user's own browsers' endpoints
+// being none of the integration's (AP IntegrationLeftovers, D3-A).
+func pushIdentity(p *principal) int64 {
+	if p.actsFor != nil {
+		return p.actsFor.ID
+	}
+	return 0
+}
+
+// listPush handles GET /api/v1/me/push: the caller's subscriptions, and
+// through an integration for one of its users those made through it.
 func (s *Server) listPush(w http.ResponseWriter, r *http.Request) error {
 	st, p, err := s.prefUser(r)
 	if err != nil {
@@ -147,6 +160,11 @@ func (s *Server) listPush(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := []pushView{}
 	for _, sub := range list {
+		if id := pushIdentity(p); id != 0 && sub.IdentityID != id {
+			continue
+		}
+		// Through an integration every row left is its identity's, so
+		// current, a row of the caller's key, is one of its identity too.
 		out = append(out, viewPush(sub, p.token.ID))
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -220,7 +238,9 @@ func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 	if p.actsFor != nil {
 		// A call through an integration for one of its users: the row
 		// names the identity and the installation, so that the end of the
-		// link removes it (AP IntegrationLeftovers, Block 1).
+		// link removes it (AP IntegrationLeftovers, Block 1), and so that
+		// it is sent to only while a call of them would be let in (Block
+		// 2, admitPush).
 		add.IdentityID, add.InstanceID = p.actsFor.ID, p.instance
 	}
 	sub, created, err := st.AddPushSubscription(r.Context(), add)
@@ -243,7 +263,8 @@ func (s *Server) addPush(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deletePush handles DELETE /api/v1/me/push/{id}: one of the caller's
-// subscriptions removed.
+// subscriptions removed, through an integration for one of its users one
+// made through it.
 func (s *Server) deletePush(w http.ResponseWriter, r *http.Request) error {
 	st, p, err := s.prefUser(r)
 	if err != nil {
@@ -254,7 +275,7 @@ func (s *Server) deletePush(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "bad subscription id %q", r.PathValue("id"))
 	}
 	auditTarget(r, "push:"+strconv.FormatInt(id, 10))
-	switch err := st.DeletePushSubscription(r.Context(), p.user.ID, id); {
+	switch err := st.DeletePushSubscription(r.Context(), p.user.ID, pushIdentity(p), id); {
 	case errors.Is(err, store.ErrNoPushSubscription):
 		return refuse(http.StatusNotFound, codePushSubscriptionUnknown, id)
 	case err != nil:
@@ -373,7 +394,81 @@ func (s *Server) notifyDevices() []notify.Device {
 
 // newWebPush makes the Web Push deliverer of a server with a store.
 func (s *Server) newWebPush() *push.WebPush {
-	return &push.WebPush{Store: s.opts.Store, VAPID: s.vapid, Client: s.opts.pushClient, Retry: s.opts.pushRetry, Removed: s.refreshNotify, Logger: s.partLog("push", nil)}
+	return &push.WebPush{Store: s.opts.Store, Admit: s.admitPush, VAPID: s.vapid, Client: s.opts.pushClient, Retry: s.opts.pushRetry, Removed: s.refreshNotify,
+		Logger: s.partLog("push", nil)}
+}
+
+// admitPush reports whether the subscription sub may be sent the
+// notification n now (push.WebPush.Admit). One made with a session or key
+// of a user who is no integration's is sent to as the store's rule has it
+// (store.PushSubscriptions). One made with a key of an integration's user
+// is sent to only while a call of its principal would be let in now, as
+// its event stream at a keep-alive (admittedNow, the one check of both),
+// and with only the notifications that principal may read (notifyNeeds;
+// AP IntegrationLeftovers, D4-A). The principal is the row's: its key as
+// it is now, and for a row made through the integration for one of its
+// users, the row's user, the identity it names, at the level of that
+// identity's last call, which the row does not keep, and the installation
+// id of its call (D2-A). A row whose user is not its key's user and that
+// names no identity, as a version before migration 0104 made one through
+// an integration, is never sent to (D1-A). A store that cannot be read
+// sends nothing, as it ends the stream.
+func (s *Server) admitPush(ctx context.Context, sub store.PushSubscription, n notify.Notification) bool {
+	st := s.opts.Store
+	unread := func(err error) bool {
+		if ctx.Err() == nil { // the server stopping is no error
+			s.partLog("push", nil).Error("push: the caller of a subscription not read; it is passed over", "subscription", sub.ID, "error", err)
+		}
+		return false
+	}
+	tok, ok, err := st.TokenAlive(ctx, sub.TokenID)
+	if err != nil {
+		return unread(err)
+	}
+	if !ok || sub.UserID != tok.UserID && sub.IdentityID == 0 {
+		return false
+	}
+	holder, ok, err := st.UserByID(ctx, tok.UserID)
+	if err != nil {
+		return unread(err)
+	}
+	if !ok {
+		return false
+	}
+	if holder.IntegrationID == 0 {
+		return true
+	}
+	p := &principal{mode: modeUsers, user: holder, token: tok}
+	if sub.IdentityID != 0 {
+		id, ok, err := st.IntegrationIdentityByID(ctx, sub.IdentityID)
+		if err != nil {
+			return unread(err)
+		}
+		if !ok {
+			return false
+		}
+		integ, ok, err := st.IntegrationByID(ctx, id.IntegrationID)
+		if err != nil {
+			return unread(err)
+		}
+		if !ok {
+			return false
+		}
+		user, ok, err := st.UserByID(ctx, sub.UserID)
+		if err != nil {
+			return unread(err)
+		}
+		if !ok {
+			return false
+		}
+		p.user, p.integration, p.actsFor, p.instance = user, &integ, &id, sub.InstanceID
+	}
+	q, ok := s.admittedNow(ctx, p)
+	if !ok {
+		return false
+	}
+	c, needs := notifyNeeds[n.Kind]
+	return !needs || q.has(c)
 }
 
 // vapid is how the server identifies itself to a push service: its
@@ -427,9 +522,12 @@ func (s *Server) deliverNotification(userID int64, n notify.Notification) {
 // streamNotification sends a notification on the user's own event
 // streams: the Cube's it concerns, or every Cube's for one of no Cube
 // the server serves (cube_found, update). Nothing else gets it, and the
-// log keeps its line, not the event.
+// log keeps its line, not the event. One only the holders of a
+// capability get, which deliverNotification hands on only for a user who
+// holds it, reaches a stream through an integration only where its chain
+// holds it too (subscriber.bound; AP IntegrationLeftovers, D4-A).
 func (s *Server) streamNotification(userID int64, n notify.Notification) {
-	ev := event{Kind: "notification", Source: "system", Level: "info", Notification: &n, Time: n.Time}
+	ev := event{Kind: "notification", Source: "system", Level: "info", Notification: &n, Time: n.Time, needs: notifyNeeds[n.Kind]}
 	if n.Cube != "" {
 		s.mu.RLock()
 		rt := s.cubes[strings.ToLower(n.Cube)]

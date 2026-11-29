@@ -9,6 +9,12 @@
 // A message is the notification as JSON, encrypted for each subscriber
 // (RFC 8291) and signed with the server's VAPID key (RFC 8292): the
 // push service reads none of it.
+//
+// WebPush sends to the subscriptions the store's rule gives and its
+// Admit lets through: the server's lets a subscription made with an
+// integration's key through only while a call of it would be let in
+// now, and only with what that call may read (AP IntegrationLeftovers,
+// Block 2).
 package push
 
 import (
@@ -56,6 +62,10 @@ const FailingFor = 7 * 24 * time.Hour
 // knows no more (404, 410) is removed, as is one failing for seven days.
 type WebPush struct {
 	Store Subscriptions
+	// Admit, where set, is asked for each subscription of the user, with
+	// the notification, before it is sent to: one it refuses is passed
+	// over, neither counted a failure nor removed. It ends when ctx does.
+	Admit func(ctx context.Context, sub store.PushSubscription, n notify.Notification) bool
 	// VAPID is the server's key and subject, read at each delivery.
 	VAPID func(ctx context.Context) (VAPID, error)
 	// Client and Retry are the Sender's; nil for its defaults.
@@ -83,9 +93,14 @@ func (w *WebPush) Deliver(ctx context.Context, userID int64, n notify.Notificati
 	}
 	var subs []store.PushSubscription
 	for _, s := range all {
-		if s.UserID == userID {
-			subs = append(subs, s)
+		if s.UserID != userID {
+			continue
 		}
+		if w.Admit != nil && !w.Admit(ctx, s, n) {
+			log.Debug("push passed over: its subscription may not be sent to now", "user", userID, "subscription", s.ID, "kind", n.Kind, "host", host(s.Endpoint))
+			continue
+		}
+		subs = append(subs, s)
 	}
 	if len(subs) == 0 {
 		return
