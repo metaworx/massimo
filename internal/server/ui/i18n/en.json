@@ -2916,5 +2916,12 @@
   "serverbackup.copyNotChecked": "not checked yet",
   "serverbackup.verify": "Verify",
   "serverbackup.verified": "Verified: the copy on {target} is whole.",
-  "serverbackup.verifyFailed": "The check of the copy on {target} failed: {error}"
+  "serverbackup.verifyFailed": "The check of the copy on {target} failed: {error}",
+  "serverbackup.key.labelHint": "In plain in every backup made from now on; those made before keep the label they were made with.",
+  "serverbackup.key.saveLabel": "Save the label",
+  "serverbackup.key.labelSaved": "The key {name} is saved.",
+  "serverbackup.key.formName": "the label of the key {name}",
+  "serverbackup.key.labelFromComment": "Left empty, an ssh-ed25519 line is named by its comment.",
+  "serverbackup.key.off.classic": "Classic keys are off: this box's keys are post-quantum, and age puts no two kinds of key into one file.",
+  "serverbackup.key.off.pq": "Post-quantum keys are off: this box's keys are classic, and age puts no two kinds of key into one file."
 }

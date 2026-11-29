@@ -2918,5 +2918,12 @@
   "serverbackup.copyNotChecked": "pas encore vérifiée",
   "serverbackup.verify": "Vérifier",
   "serverbackup.verified": "Vérifiée : la copie sur {target} est intacte.",
-  "serverbackup.verifyFailed": "La vérification de la copie sur {target} a échoué : {error}"
+  "serverbackup.verifyFailed": "La vérification de la copie sur {target} a échoué : {error}",
+  "serverbackup.key.labelHint": "En clair dans chaque sauvegarde faite désormais ; les précédentes gardent le libellé avec lequel elles ont été faites.",
+  "serverbackup.key.saveLabel": "Enregistrer le libellé",
+  "serverbackup.key.labelSaved": "La clé {name} est enregistrée.",
+  "serverbackup.key.formName": "le libellé de la clé {name}",
+  "serverbackup.key.labelFromComment": "Laissé vide, une ligne ssh-ed25519 est nommée par son commentaire.",
+  "serverbackup.key.off.classic": "Les clés classiques sont désactivées : les clés de cet appareil sont post-quantiques, et age ne met pas deux types de clés dans un même fichier.",
+  "serverbackup.key.off.pq": "Les clés post-quantiques sont désactivées : les clés de cet appareil sont classiques, et age ne met pas deux types de clés dans un même fichier."
 }

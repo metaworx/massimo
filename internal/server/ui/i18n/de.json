@@ -2916,5 +2916,12 @@
   "serverbackup.copyNotChecked": "noch nicht geprüft",
   "serverbackup.verify": "Prüfen",
   "serverbackup.verified": "Geprüft: Die Kopie auf {target} ist unversehrt.",
-  "serverbackup.verifyFailed": "Die Prüfung der Kopie auf {target} ist fehlgeschlagen: {error}"
+  "serverbackup.verifyFailed": "Die Prüfung der Kopie auf {target} ist fehlgeschlagen: {error}",
+  "serverbackup.key.labelHint": "Steht im Klartext in jeder Sicherung, die von jetzt an entsteht; frühere behalten die Bezeichnung, mit der sie entstanden.",
+  "serverbackup.key.saveLabel": "Bezeichnung speichern",
+  "serverbackup.key.labelSaved": "Der Schlüssel {name} ist gespeichert.",
+  "serverbackup.key.formName": "die Bezeichnung des Schlüssels {name}",
+  "serverbackup.key.labelFromComment": "Bleibt sie leer, benennt eine ssh-ed25519-Zeile ihr Kommentar.",
+  "serverbackup.key.off.classic": "Klassische Schlüssel sind aus: Die Schlüssel dieses Geräts sind post-quanten, und age legt keine zwei Arten von Schlüsseln in eine Datei.",
+  "serverbackup.key.off.pq": "Post-quanten Schlüssel sind aus: Die Schlüssel dieses Geräts sind klassisch, und age legt keine zwei Arten von Schlüsseln in eine Datei."
 }

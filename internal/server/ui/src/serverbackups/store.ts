@@ -133,6 +133,11 @@ export function dropMade(): void {
   card.made = null;
 }
 
+/** keyFormKey is the key of a key's label form (shared/forms.ts, Block 14), under the card's "serverbackups", beside the targets' uuids. */
+export function keyFormKey(uuid: string): string {
+  return "serverbackups:key:" + uuid;
+}
+
 /** targetFormKey is the key of a target's settings form (shared/forms.ts), under the card's "serverbackups". */
 export function targetFormKey(uuid: string): string {
   return "serverbackups:" + uuid;
@@ -160,6 +165,7 @@ export function quiet(): void {
 export function forgetServerBackups(): void {
   dropMade();
   for (const tg of sb.targets) forgetForms(targetFormKey(tg.uuid || ""));
+  for (const k of sb.keys) forgetForms(keyFormKey(k.uuid || ""));
   sb.list = null;
   sb.failed = "";
   sb.targets = [];

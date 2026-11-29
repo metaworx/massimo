@@ -2918,5 +2918,12 @@
   "serverbackup.copyNotChecked": "non ancora verificata",
   "serverbackup.verify": "Verifica",
   "serverbackup.verified": "Verificato: la copia su {target} è integra.",
-  "serverbackup.verifyFailed": "La verifica della copia su {target} non è riuscita: {error}"
+  "serverbackup.verifyFailed": "La verifica della copia su {target} non è riuscita: {error}",
+  "serverbackup.key.labelHint": "In chiaro in ogni backup fatto d'ora in poi; quelli fatti prima mantengono l'etichetta con cui sono stati fatti.",
+  "serverbackup.key.saveLabel": "Salva l'etichetta",
+  "serverbackup.key.labelSaved": "La chiave {name} è salvata.",
+  "serverbackup.key.formName": "l'etichetta della chiave {name}",
+  "serverbackup.key.labelFromComment": "Se lasciata vuota, una riga ssh-ed25519 prende il nome dal suo commento.",
+  "serverbackup.key.off.classic": "Le chiavi classiche sono disattivate: le chiavi di questo dispositivo sono post-quantistiche, e age non mette due tipi di chiave in un solo file.",
+  "serverbackup.key.off.pq": "Le chiavi post-quantistiche sono disattivate: le chiavi di questo dispositivo sono classiche, e age non mette due tipi di chiave in un solo file."
 }

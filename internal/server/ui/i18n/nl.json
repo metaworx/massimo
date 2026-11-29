@@ -2917,5 +2917,12 @@
   "serverbackup.copyNotChecked": "nog niet gecontroleerd",
   "serverbackup.verify": "Controleren",
   "serverbackup.verified": "Gecontroleerd: de kopie op {target} is heel.",
-  "serverbackup.verifyFailed": "De controle van de kopie op {target} is mislukt: {error}"
+  "serverbackup.verifyFailed": "De controle van de kopie op {target} is mislukt: {error}",
+  "serverbackup.key.labelHint": "Leesbaar in elke back-up die vanaf nu wordt gemaakt; eerdere houden het label waarmee ze zijn gemaakt.",
+  "serverbackup.key.saveLabel": "Label opslaan",
+  "serverbackup.key.labelSaved": "De sleutel {name} is opgeslagen.",
+  "serverbackup.key.formName": "het label van de sleutel {name}",
+  "serverbackup.key.labelFromComment": "Leeg gelaten krijgt een ssh-ed25519-regel de naam uit zijn commentaar.",
+  "serverbackup.key.off.classic": "Klassieke sleutels staan uit: de sleutels van dit apparaat zijn post-kwantum, en age zet geen twee soorten sleutels in één bestand.",
+  "serverbackup.key.off.pq": "Post-kwantumsleutels staan uit: de sleutels van dit apparaat zijn klassiek, en age zet geen twee soorten sleutels in één bestand."
 }

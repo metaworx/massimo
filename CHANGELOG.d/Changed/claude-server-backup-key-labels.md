@@ -1,3 +1,3 @@
-- The owner renames a server backup key through the API, and an SSH
-  line pasted without a label is named by its comment, a fingerprint in
-  it left out (docs/api-v1.md, "Server backups").
+- The owner renames a server backup key in its row, a pasted SSH line
+  named by its comment where no label is typed, and Make a key offers
+  only the kind the box's keys take (docs/ui.md, "Maintenance").

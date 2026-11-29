@@ -929,7 +929,7 @@ body.scrolled .nav .top-btn { display: inline-flex; }
 .sb-copy-facts .copy-pair { align-items: flex-start; }
 .sb-copy-path, .sb-copy-sum-text { word-break: break-all; }
 .sb-identity { display: block; overflow-wrap: anywhere; word-break: break-all; }
-.sb-made, .sb-key-confirm { margin-top: 8px; }
+.sb-made, .sb-key-confirm, .sb-key-label-form { margin-top: 8px; }
 .sb-made .notice { margin-bottom: 8px; }
 .sb-keeps { border: none; padding: 0; margin: 0 0 6px; min-width: 0; }
 .sb-keeps legend { padding: 0; margin-bottom: 4px; }

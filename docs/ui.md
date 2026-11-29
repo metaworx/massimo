@@ -3194,13 +3194,21 @@ The server's sign, when it says an update is out, opens it at Software update.
     the owner alone changes them): a row per key, its label,
     its kind (post-quantum, classic or SSH),
     its fingerprint and a copy of its public key, long for a post-quantum one,
-    and the owner's **Remove**, which asks.
+    and for the owner its **Label** in place (AP ServerBackup, Block 14),
+    a settings form of its own with its draft,
+    its disk in the card's pill and ☰'s,
+    Reset and **Save the label**, off while the label is as stored,
+    an empty one naming the key by its fingerprint,
+    beside **Remove**, which asks in their place.
     The owner's **Add a key** takes a label and asks how:
     **Make a post-quantum key**, which lasts against a quantum computer,
     its public key about 2000 characters, or **Make a classic key**, short,
     beside an `ssh-ed25519` key (AP ServerBackup, D17-C),
-    the kind of the keys set offered first;
-    or **Paste a public key of my own**, `age1pq1…`, `age1…` or `ssh-ed25519`.
+    the kind the keys set take offered first and the other one off,
+    the choice's line saying why;
+    or **Paste a public key of my own**, `age1pq1…`, `age1…` or `ssh-ed25519`,
+    an `ssh-ed25519` line without a label named by its comment,
+    a fingerprint in it left out, which the label's line says.
     A key made is shown once, as text with its copy and with **Save as a file**,
     until it is confirmed, its hour is over, another page is shown,
     the card is folded or the user signs out; its row says until when it waits,

@@ -13,12 +13,13 @@
  * retried (backup.retry); a
  * target added, changed, tested or removed, or the host's key its test
  * stopped at trusted (backup.server); a key
- * pasted or made, confirmed by its last six characters, or removed (the
- * owner's). Each action is this page's own request: it reads again what
- * it changed, and says how it went in the line of its place, a job's
- * steps that failed among it, a target saved, tested or trusted well
- * clearing the line under the targets; an event of the stream that a job of the
- * server sent reads the list again while Maintenance is shown, but not
+ * pasted or made, confirmed by its last six characters, named anew, or
+ * removed (the owner's). Each action is this page's own request: it
+ * reads again what it changed, and says how it went in the line of its
+ * place, a job's steps that failed among it, a target saved, tested or
+ * trusted well clearing the line under the targets; an event of the
+ * stream that a job of the server sent reads the list again while
+ * Maintenance is shown, but not
  * while one of this page's own runs, whose reading follows anyway. An
  * answer after a sign-out is dropped (shared/session.ts).
  */
@@ -33,7 +34,7 @@ import { isShown } from "../shared/pages";
 import { saveResponse } from "../shared/save";
 import { session, stillSession } from "../shared/session";
 import { fmtWhen } from "../shared/time";
-import { backupUI, card, dropMade, holdMade, type HostKey, hostAt, sb, targetFormKey, targetUI } from "./store";
+import { backupUI, card, dropMade, holdMade, type HostKey, hostAt, keyFormKey, sb, targetFormKey, targetUI } from "./store";
 
 /** The answer of a key added: the key, and for one made its secret part and the key file, once. */
 interface KeyAdded {
@@ -119,7 +120,7 @@ export async function loadTargets(): Promise<void> {
   }
 }
 
-/** loadKeys reads the keys, for a holder of backup.server; the key made is forgotten once it is no longer pending. */
+/** loadKeys reads the keys, for a holder of backup.server; the key made is forgotten once it is no longer pending, and a key gone forgets its label's form. */
 export async function loadKeys(): Promise<void> {
   if (!can("backup.server")) return;
   const n = session();
@@ -128,6 +129,8 @@ export async function loadKeys(): Promise<void> {
     if (!stillSession(n)) return;
     const made = card.made;
     if (made && !list.some((k) => k.uuid === made.uuid && k.pending)) dropMade(); // confirmed, removed or its hour over: its secret part goes
+    const now = new Set(list.map((k) => k.uuid));
+    for (const k of sb.keys) if (!now.has(k.uuid)) forgetForms(keyFormKey(k.uuid || ""));
     sb.keys = list;
     sb.keysLoaded = true;
   } catch (e) {
@@ -399,7 +402,9 @@ function keyKinds(): string {
  * ("pq" or "classic", D17-C), whose secret part the answer gives once
  * and the card shows until it is confirmed. A key of another kind than
  * the keys set is refused, and the card says why, naming the kind of
- * the keys set (server_backup_key_mixed_kinds).
+ * the keys set (server_backup_key_mixed_kinds). The line names the key
+ * by the label the server gave it: an ssh-ed25519 line's comment where
+ * none was typed (Block 14).
  */
 export function addKey(label: string, way: string, recipient: string): Promise<boolean> {
   const body = way === "paste" ? { label, recipient } : { label, make: way };
@@ -407,13 +412,20 @@ export function addKey(label: string, way: string, recipient: string): Promise<b
     if (e.data?.code === "server_backup_key_mixed_kinds") throw new Error(t("serverbackup.key.mixed", { kinds: keyKinds() }));
     throw e;
   }), (r) => {
+    const named = r.key?.label || label || r.key?.fingerprint || "";
     if (r.identity && r.key?.uuid) {
       // shown until its end, when the keys are read again and the server has let it go
       holdMade({ uuid: r.key.uuid, identity: r.identity, file: r.key_file || r.identity + "\n" }, r.key.expires_at, () => void loadKeys());
-      return { text: t("serverbackup.key.madeSaid", { label: label || r.key.fingerprint || "" }), ok: true };
+      return { text: t("serverbackup.key.madeSaid", { label: named }), ok: true };
     }
-    return { text: t("serverbackup.key.added", { label: label || r.key?.fingerprint || "" }), ok: true };
+    return { text: t("serverbackup.key.added", { label: named }), ok: true };
   }, "serverbackup.key.refused");
+}
+
+/** saveKeyLabel names a key anew (PUT …/{uuid}, the owner's, Block 14), "" for no label, and says it by the label saved, else its fingerprint; the backups made later carry it. */
+export function saveKeyLabel(k: ServerBackupKey, label: string): Promise<boolean> {
+  return act(sayKeys, reloadKeys, () => api<{ key?: ServerBackupKey }>("PUT", KEYS + "/" + encodeURIComponent(k.uuid || ""), { label }),
+    (r) => ({ text: t("serverbackup.key.labelSaved", { name: r?.key?.label || r?.key?.fingerprint || k.fingerprint || "" }), ok: true }), "serverbackup.key.refused");
 }
 
 /**

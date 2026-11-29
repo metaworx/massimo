@@ -3003,5 +3003,12 @@
   "serverbackup.copyNotChecked": "jeszcze nie sprawdzona",
   "serverbackup.verify": "Sprawdź",
   "serverbackup.verified": "Sprawdzono: kopia na {target} jest cała.",
-  "serverbackup.verifyFailed": "Sprawdzenie kopii na {target} nie powiodło się: {error}"
+  "serverbackup.verifyFailed": "Sprawdzenie kopii na {target} nie powiodło się: {error}",
+  "serverbackup.key.labelHint": "Jawnym tekstem w każdej kopii tworzonej od teraz; wcześniejsze zachowują etykietę, z którą powstały.",
+  "serverbackup.key.saveLabel": "Zapisz etykietę",
+  "serverbackup.key.labelSaved": "Zapisano klucz {name}.",
+  "serverbackup.key.formName": "etykieta klucza {name}",
+  "serverbackup.key.labelFromComment": "Pozostawiona pusta: linia ssh-ed25519 otrzymuje nazwę z komentarza.",
+  "serverbackup.key.off.classic": "Klucze klasyczne są wyłączone: klucze tego urządzenia są postkwantowe, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku.",
+  "serverbackup.key.off.pq": "Klucze postkwantowe są wyłączone: klucze tego urządzenia są klasyczne, a age nie umieszcza dwóch rodzajów kluczy w jednym pliku."
 }
