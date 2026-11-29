@@ -476,8 +476,11 @@ CREATE TABLE push_subscriptions (            -- migration 0010
     label      TEXT    NOT NULL DEFAULT '',
     created_at TEXT    NOT NULL,
     last_ok_at TEXT,                         -- the last message the push service took
-    failures   INTEGER NOT NULL DEFAULT 0    -- failed deliveries since then
+    failures   INTEGER NOT NULL DEFAULT 0,   -- failed deliveries since then
+    identity_id INTEGER REFERENCES user_identities (id) ON DELETE CASCADE,  -- migration 0104: made through an integration for one of its users, the identity; NULL for every other
+    instance_id TEXT    NOT NULL DEFAULT ''  -- migration 0104: the installation id of that call
 );
+CREATE INDEX push_subscriptions_identity ON push_subscriptions (identity_id);  -- migration 0104
 
 CREATE TABLE rooms (                         -- migration 0017
     id          INTEGER PRIMARY KEY,
@@ -921,6 +924,37 @@ Notes on the tables:
   each tied to the session or API key that subscribed,
   so that revoking it, or removing the user, deletes the row;
   one whose session ended or whose user is disabled is kept and not sent to.
+  One made through an integration for one of its users,
+  for the Massimo user it is linked to or for its own,
+  names the identity it was made through, `identity_id`,
+  and the installation id of that call, `instance_id` (migration 0104;
+  AP IntegrationLeftovers, D2-A),
+  and goes with the end of that link, in the transaction that ends it:
+  the integration user's removal (`DeleteUser`),
+  an unlink or a link to another user (`LinkIntegrationUser`,
+  the same link keeping it),
+  and the removal of an identity left acting for nobody at its user's next call
+  (`IntegrationUser`).
+  `AddPushSubscription` reads the identity in the transaction that writes the row,
+  and refuses one that no longer acts as the row's user (`ErrPushLinkEnded`),
+  so that a link ending after the call was let in leaves no row.
+  A restore by scope removes every such row whose identity no longer acts for
+  its user once the scopes are replaced ("Restore by scope", section 7).
+  The two columns count only while the row's key is a key of the identity's
+  integration and the row's user is not the key's own (`pushIdentityCounts`):
+  a binary before 0104 that gives a known endpoint to another caller leaves
+  them as the row's maker wrote them.
+  A row so given to a caller through no integration,
+  or to the integration's own key without a user,
+  is the new caller's, naming no identity;
+  one given to another user of the same integration keeps its maker's identity,
+  which acts for another user than the row's,
+  and so does a row naming an identity that such a binary's removal made a tombstone,
+  which no next call takes (`IntegrationUser` takes only the live ones):
+  each is sent to until the delivery reads the chain (AP IntegrationLeftovers,
+  Block 2),
+  or until a restore of users and sign-in or of the integrations removes it,
+  as it removes every row whose identity no longer acts for its user.
   `last_ok_at` is the last message its push service took, `failures` the
   failed ones since; one its push service knows no more (`404`, `410`),
   or failing for seven days, is deleted.
@@ -1211,6 +1245,32 @@ and removes `backup.server` and `backup.retry` from every role,
 taking the file back to 102;
 it loses the catalogue, and only that: the files stay on their targets,
 and a target added again is scanned for them.
+`0104_push_identity.sql`, the fifth of `main`'s block,
+after 0103 (AP IntegrationLeftovers v1.0, Block 1, D1-A, D2-A),
+adds `push_subscriptions.identity_id`, with its foreign key to
+`user_identities` and its index,
+and `push_subscriptions.instance_id`, defaulted to `''`,
+additively, keeping `min_reader` 24:
+the identity a subscription made through an integration for one of its users
+was made through, and the installation id of that call,
+so that the end of the link removes it (section 5, `push_subscriptions`).
+It removes the rows of before that were made so,
+those whose user is not their key's user, which name no identity (D1-A):
+no end of a link could take them,
+and the integration's next subscription of its endpoint makes the row again,
+whole, so no reader of the range needs them.
+A binary for 24 to 103 writes its rows without the columns,
+and its update of a known endpoint for another caller leaves the columns of
+the row's maker before,
+which this binary takes only where the row's key is a key of the identity's integration;
+it sends to every row by its own rule, which is its code's and not the file's,
+so a raise of `min_reader` would keep out nothing a rollback lets in.
+The foreign key is the column's own, so that a restore by scope follows it as
+it follows `token_id` ("Restore by scope", section 7),
+and SQLite drops it with the column:
+the down part, `0104_push_identity.down.sql`, drops the index and both columns,
+taking the file back to 103;
+it loses which identity and which installation made a row, and only that.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
@@ -1221,6 +1281,8 @@ Rules:
 
 - A migration is additive when it only adds tables,
   nullable or defaulted columns, or indexes; it keeps `min_reader`.
+  It may also remove rows that no reader in its range needs,
+  and its paragraph above says why (0104).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -1308,7 +1370,9 @@ Rules:
   only placeholders reach it.
   `TestMigratesReleasedStores` loads each as its release left it and opens it,
   which migrates it:
-  the file stays sound, no table loses a row, `events` keeps exactly its own,
+  the file stays sound, no table loses a row (0104's removal included,
+  since no release's dump holds a subscription made through an integration),
+  `events` keeps exactly its own,
   every event has its source, and the log, the users and the backups read;
   its schema is a fresh store's, compared by SQLite's pragmas
   (each table's columns with type, `NOT NULL`, default and key,
@@ -2735,6 +2799,12 @@ A restore, in this order:
      the sessions of a user removed among them.
      A target that holds a copy of a pinned backup stays whatever the backup says,
      so that the backup taken first keeps its copy and undoes the restore by its id.
+   - With users and sign-in or the integrations,
+     a push subscription made through an integration whose identity no longer acts
+     for its user once the scopes are replaced goes,
+     counted with the rows removed (section 5, `push_subscriptions`):
+     the backup may hold one whose link has ended since,
+     and the identities it brings back may end a link.
    - The audit's and the log's rows take ids above those this store gave,
      as new rows would, so that the newest line a user saw (`log.seen`)
      hides nothing that comes after.

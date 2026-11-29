@@ -959,6 +959,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `preference_no_user` | 409 | – | no user is signed in: an open server, or its one token |
 | `preference_unknown` | 404, 400 | `preference` | the user has no preference of that key; a key the store refuses `400` |
+| `push_link_ended` | 403 | – | `POST …/me/push` through an integration for one of its users whose link ended while the subscription was made |
 | `push_subscription_unknown` | 404 | `subscription` | the user has no subscription of that id |
 | `idempotency_running` | 409 | – | the request of the same `Idempotency-Key` still runs |
 | `idempotency_reused` | 422 | – | the `Idempotency-Key` was used for another request |
@@ -1980,6 +1981,8 @@ on an open server the header is not read ("Integrations", above).
   its own or its linked user is removed, disabled or past its end,
   or another installation id than the one the stream came from is accepted
   or attached ("GET /api/v1/cubes/{sn}/events").
+  A push subscription made through the integration for one goes at once,
+  at its removal, an unlink or a link anew (below, "Notifications").
   Its own user and its system user are not removed ("Users", above).
 - **Without the header** the key acts as the integration itself:
   its role and its maximum (an integration's own polls and stream),
@@ -2280,6 +2283,16 @@ a label left out is the request's `User-Agent`, at most 100 characters.
 A subscription belongs to the user and to the session or API key that made it:
 revoking that, or removing the user, removes the subscription,
 and one whose session ended or whose user is disabled is not sent to.
+One made through an integration for one of its users
+("Acting for an integration's users") belongs to the user the call acted as,
+and names the integration's user it was made for and the installation id of the call:
+it goes with that link, at the integration user's removal,
+an unlink or a link to another user (AP IntegrationLeftovers, Block 1).
+A link that ends while the call makes it refuses the subscription,
+`403` with `push_link_ended`;
+the next call acts as the link stands then.
+One an earlier version made so names nobody and is removed at the update:
+the integration's next subscription of its endpoint makes it again.
 `GET /api/v1/me/push` lists the caller's, without their keys,
 `current` marking the one made with the caller's session or key;
 `DELETE …/{id}` removes one of them, `404` for another's.

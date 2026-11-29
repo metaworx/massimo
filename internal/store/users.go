@@ -676,9 +676,12 @@ func (s *Store) NoteLogin(ctx context.Context, id int64) error {
 // user (revokeHeirs, AP KeyLife, D5-A), every preference and every
 // identity a tombstone too, those that act as the user and an
 // integration's user's own, linked or not, so that its integration's
-// next call makes it anew, unlinked. The name is free again, and a user
-// added under it later is a row of its own, with none of the removed
-// one's history. The last owner without an end date is ErrLastOwner.
+// next call makes it anew, unlinked. Its push subscriptions go, and so
+// do those made through those identities, for the Massimo user one was
+// linked to (AP IntegrationLeftovers, Block 1). The name is free again,
+// and a user added under it later is a row of its own, with none of the
+// removed one's history. The last owner without an end date is
+// ErrLastOwner.
 func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	if err := s.writable(); err != nil {
 		return err
@@ -723,9 +726,15 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 	}
 	// Its identities: no sign-in finds it any more, and no call through
 	// an integration acts as it, nor as the Massimo user that an
-	// integration's user it was is linked to (AP AccessEnds, D54-A).
+	// integration's user it was is linked to (AP AccessEnds, D54-A); the
+	// push subscriptions made through them go with the link (AP
+	// IntegrationLeftovers, Block 1).
+	const identities = `SELECT id FROM user_identities WHERE (effective_user_id = ? OR real_user_id = ?) AND deleted_at IS NULL`
+	if err := removeLinkPush(ctx, tx, `p.identity_id IN (`+identities+`)`, u.ID, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
-		WHERE (effective_user_id = ? OR real_user_id = ?) AND deleted_at IS NULL`, now, now, s.nodeID, u.ID, u.ID); err != nil {
+		WHERE id IN (`+identities+`)`, now, now, s.nodeID, u.ID, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	if err := tx.Commit(); err != nil {

@@ -261,6 +261,7 @@
   "err.provider_not_found": "diesen Anmeldeanbieter gibt es nicht",
   "err.provider_unknown": "es gibt keinen Anmeldedienst {provider}",
   "err.provider_unreached": "der Anbieter {provider} war nicht erreichbar: {reason}",
+  "err.push_link_ended": "die Verknüpfung des Benutzers der Integration endete, während das Abonnement angelegt wurde; abonniere erneut",
   "err.push_subscription_unknown": "du hast kein Benachrichtigungs-Abonnement {subscription}",
   "err.reboot_begun": "der Neustart des Computers hat begonnen",
   "err.reboot_delay_bad": "die Verzögerung beträgt 0 bis {max} Sekunden",

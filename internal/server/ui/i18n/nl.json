@@ -262,6 +262,7 @@
   "err.provider_not_found": "deze aanmeldprovider bestaat niet",
   "err.provider_unknown": "er is geen provider {provider}",
   "err.provider_unreached": "de provider {provider} was niet bereikbaar: {reason}",
+  "err.push_link_ended": "de koppeling van de gebruiker van de integratie eindigde terwijl het abonnement werd gemaakt; abonneer je opnieuw",
   "err.push_subscription_unknown": "je hebt geen meldingsabonnement {subscription}",
   "err.reboot_begun": "de herstart van de computer is begonnen",
   "err.reboot_delay_bad": "de vertraging is 0 tot {max} seconden",

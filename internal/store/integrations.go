@@ -635,13 +635,14 @@ type IntegrationSeen struct {
 // started.
 //
 // An identity whose own user was removed before the store removed the
-// identity with it, as an older store holds one, is removed here, and the
-// call made as a first call (AP LinkedRemoval, D1-A); so is one whose
-// linked user was removed, which only a link racing that removal could
-// leave, as a guard. A first call takes the integration's user of its
-// name again where that user is left without an identity, as after the
-// removal of the Massimo user it was linked to, with its role and state
-// (D2-A).
+// identity with it, as an older store holds one, is removed here, with
+// the push subscriptions made through it (AP IntegrationLeftovers,
+// Block 1), and the call made as a first call (AP LinkedRemoval, D1-A);
+// so is one whose linked user was removed, which only a link racing that
+// removal could leave, as a guard. A first call takes the integration's
+// user of its name again where that user is left without an identity, as
+// after the removal of the Massimo user it was linked to, with its role
+// and state (D2-A).
 func (s *Store) IntegrationUser(ctx context.Context, i Integration, seen IntegrationSeen) (IntegrationIdentity, error) {
 	if err := s.writable(); err != nil {
 		return IntegrationIdentity{}, err
@@ -656,8 +657,14 @@ func (s *Store) IntegrationUser(ctx context.Context, i Integration, seen Integra
 	}
 	defer tx.Rollback()
 	now := s.nowText()
+	// The push subscriptions made through the identity it removes go
+	// with it (AP IntegrationLeftovers, Block 1).
+	const orphans = `SELECT id FROM user_identities WHERE integration_id = ? AND subject = ? AND deleted_at IS NULL AND ` + identityUserRemoved
+	if err := removeLinkPush(ctx, tx, `p.identity_id IN (`+orphans+`)`, i.ID, seen.Subject); err != nil {
+		return IntegrationIdentity{}, fmt.Errorf("store: integration user: %w", err)
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE user_identities SET deleted_at = ?, updated_at = ?, origin = ?, version = version + 1
-		WHERE integration_id = ? AND subject = ? AND deleted_at IS NULL AND `+identityUserRemoved, now, now, s.nodeID, i.ID, seen.Subject)
+		WHERE id IN (`+orphans+`)`, now, now, s.nodeID, i.ID, seen.Subject)
 	if err != nil {
 		return IntegrationIdentity{}, fmt.Errorf("store: integration user: %w", err)
 	}
@@ -794,8 +801,9 @@ func (s *Store) integrationIdentities(ctx context.Context, where string, args ..
 
 // LinkIntegrationUser links an integration's user to a Massimo user, its
 // calls then acting as that user; userID 0 unlinks it, its calls acting
-// as the user made at its first call again. The system user stays its
-// own, and a user of an integration is no Massimo user to link to
+// as the user made at its first call again; the push subscriptions made
+// through it for the user it acted as before go. The system user stays
+// its own, and a user of an integration is no Massimo user to link to
 // (ErrBadLink). One whose own or linked user was removed is no user to
 // link (liveIntegrationIdentity): ErrNoIntegration, as one never seen; a
 // removed user, or none, is no user to link to: ErrNoUser. Both are read
@@ -837,6 +845,12 @@ func (s *Store) LinkIntegrationUser(ctx context.Context, integrationID int64, su
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE user_identities SET effective_user_id = ?, created_by = coalesce(created_by, ?), updated_at = ?, origin = ?,
 		version = version + 1 WHERE id = ?`, target, nullID(by), s.nowText(), s.nodeID, id.ID); err != nil {
+		return IntegrationIdentity{}, fmt.Errorf("store: integration user: %w", err)
+	}
+	// The push subscriptions made through it for a user it no longer acts
+	// as go: an unlink's and a new link's, the same link keeping them (AP
+	// IntegrationLeftovers, Block 1).
+	if err := removeLinkPush(ctx, tx, `p.identity_id = ? AND p.user_id <> ?`, id.ID, target); err != nil {
 		return IntegrationIdentity{}, fmt.Errorf("store: integration user: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

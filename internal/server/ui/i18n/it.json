@@ -263,6 +263,7 @@
   "err.provider_not_found": "questo provider di accesso non esiste",
   "err.provider_unknown": "non esiste il provider {provider}",
   "err.provider_unreached": "il provider {provider} non è stato raggiunto: {reason}",
+  "err.push_link_ended": "il collegamento dell'utente dell'integrazione è terminato mentre veniva creato l'abbonamento; abbonati di nuovo",
   "err.push_subscription_unknown": "non hai l'abbonamento alle notifiche {subscription}",
   "err.reboot_begun": "il riavvio del computer è iniziato",
   "err.reboot_delay_bad": "il ritardo è da 0 a {max} secondi",
