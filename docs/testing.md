@@ -228,6 +228,8 @@ r.dueNow(2) // room 2's write is due: the follow-up judges it at once
   It waits for a write to the room whose deadline is still to come:
   called again after a warning, it makes the re-send's own write due,
   once the re-send has gone.
+  Where none comes, it fails naming the room's unconfirmed lines,
+  such as a `not_resent` and its why.
 - **Before the call** the test waits for what the deadline is to find,
   such as the members that hear showing the write,
   since the deadline judges what the Cube's snapshot shows at that moment.
