@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-var allCaps = []string{"read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "settings", "update", "restart", "audit", "backup.server", "backup.retry"}
+var allCaps = []string{"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "settings", "update", "restart", "audit", "backup.server", "backup.retry"}
 
 // Roles are listed with their sets, created, renamed, given another
 // set, disabled and removed under the rules of docs/store.md section 6.
@@ -23,7 +23,7 @@ func TestRoles(t *testing.T) {
 	if err != nil || len(roles) != 6 || roles[0].Key != RoleOwner || roles[5].Key != RoleIntegration || !roles[1].Builtin {
 		t.Fatalf("roles %+v %v", roles, err)
 	}
-	if strings.Join(roles[2].Capabilities, ",") != "backup,configure,discover,lock,preferences,read,setpoint" {
+	if strings.Join(roles[2].Capabilities, ",") != "backup,configure,discover,lock,notifications,preferences,read,setpoint" {
 		t.Fatalf("operator %v", roles[2].Capabilities)
 	}
 	night, err := s.AddRole(ctx, Role{Key: "Night", Name: "Night shift", Capabilities: []string{"setpoint", "read", "setpoint", " "}}, 0)
@@ -97,7 +97,7 @@ func TestEffective(t *testing.T) {
 	if err != nil || off || len(caps) != len(allCaps) || disabled != nil {
 		t.Fatalf("owner %v %v %v %v", caps, disabled, off, err)
 	}
-	if caps, disabled, _, _ := s.Effective(ctx, RoleViewer, allCaps); strings.Join(caps, ",") != "preferences,read" || len(disabled) != 0 {
+	if caps, disabled, _, _ := s.Effective(ctx, RoleViewer, allCaps); strings.Join(caps, ",") != "notifications,preferences,read" || len(disabled) != 0 {
 		t.Fatalf("viewer %v %v", caps, disabled)
 	}
 	if err := s.SetCapabilityDisabled(ctx, "pair", true, 0); err != nil {
@@ -107,14 +107,14 @@ func TestEffective(t *testing.T) {
 	if d, _ := s.DisabledCapabilities(ctx); strings.Join(d, ",") != "pair" {
 		t.Fatalf("disabled %v", d)
 	}
-	if caps, disabled, _, _ := s.Effective(ctx, RoleManager, allCaps); slices.Contains(caps, "pair") || len(caps) != 16 || strings.Join(disabled, ",") != "pair" {
+	if caps, disabled, _, _ := s.Effective(ctx, RoleManager, allCaps); slices.Contains(caps, "pair") || len(caps) != 17 || strings.Join(disabled, ",") != "pair" {
 		t.Fatalf("manager without pair %v, disabled %v", caps, disabled)
 	}
 	if caps, disabled, _, _ := s.Effective(ctx, RoleOwner, allCaps); len(caps) != len(allCaps) || disabled != nil {
 		t.Fatal("a disabled capability touched owner")
 	}
 	s.SetCapabilityDisabled(ctx, "pair", false, 0)
-	if caps, _, _, _ := s.Effective(ctx, RoleManager, allCaps); len(caps) != 17 {
+	if caps, _, _, _ := s.Effective(ctx, RoleManager, allCaps); len(caps) != 18 {
 		t.Fatalf("manager %v", caps)
 	}
 	s.SetRoleDisabled(ctx, RoleManager, true, 0)

@@ -7,7 +7,9 @@ pushManager, which conftest.py's page takes from an init script and a
 reload, since a headless browser has no push service; the toast of a
 notification from the stream and from the service worker, shown once,
 and a device error's, which names its flag;
-a guest's page, which says why it has none, and a browser without push.
+a guest's page, which says why it has none, as does a role with
+preferences and without notifications, while one with notifications
+and without preferences has the card; and a browser without push.
 axe-core finds no violation on the page in each of its states.
 
 The subscriptions go to an endpoint on the loopback's discard port, so
@@ -63,7 +65,7 @@ FAKE_PUSH = """(() => {
 })();"""
 
 # A guest signed in, for a test that stubs /me: no capability
-# preferences, so no notifications.
+# notifications, so no notifications.
 GUEST = {"mode": "users", "user": {"name": "guest1", "role": "guest", "has_password": True},
          "role": {"key": "guest"}, "capabilities": ["read"], "token": {"kind": "session"}}
 
@@ -338,23 +340,71 @@ def test_device_error_names_the_flag(page, case):
 
 
 def test_guest_has_none(page, case):
-    """A guest has no notifications: the page says why and shows no
-    rules."""
+    """A guest has no notifications: the page says why, naming the
+    capability notifications (AP IntegrationLeftovers, D7-C), and shows
+    no rules."""
     page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
     reload_with(page)
     show_view(page, "notify")
     none = page.locator("#notify-none")
     none.wait_for(state="visible")
     assert none.inner_text() == t(page, "notify.noCapability")
+    assert "notifications" in none.inner_text() and "preferences" not in none.inner_text(), \
+        f"the line names the capability notifications: {none.inner_text()}"
     assert page.locator("#notify-body").is_hidden()
     assert_axe(page, "a guest's page")
+
+
+def test_preferences_without_notifications(page, case):
+    """A role with preferences and without notifications has no
+    notifications: the card says why and shows no rules, while the
+    settings still follow the user (AP IntegrationLeftovers, D7-C)."""
+    me = dict(GUEST, capabilities=["read", "preferences"])
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    try:
+        page.evaluate("loadMe()")
+        show_view(page, "notify")
+        none = page.locator("#notify-none")
+        none.wait_for(state="visible")
+        assert none.inner_text() == t(page, "notify.noCapability")
+        assert page.locator("#notify-body").is_hidden()
+        assert page.evaluate("!document.body.classList.contains('no-sync')"), "the settings follow the user"
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
+
+
+def test_notifications_without_preferences(page, case):
+    """A role with notifications and without preferences has the card:
+    every rule but the server backup's, a rule changed sent to the route
+    the page uses for the rules, PUT …/me/preferences/notify, while the
+    settings stay in the browser (AP IntegrationLeftovers, D7-C, D14-A).
+    Only /me is stubbed, so the owner's session makes the write: the
+    capability the route asks is the Go tests' (TestNotificationsRoutes)."""
+    me = dict(GUEST, capabilities=["read", "notifications"])
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    try:
+        page.evaluate("loadMe()")
+        show_view(page, "notify")
+        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
+        assert page.locator("#notify-none").is_hidden() and page.locator("#notify-body").is_visible()
+        assert page.evaluate("document.body.classList.contains('no-sync')"), "the settings stay in the browser"
+        stale = rule_row(page, "device_stale")
+        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify"), timeout=10000):
+            stale.locator(".switch").click()
+        rules = wait_rules(page, lambda r: r.get("device_stale", {}).get("on"))
+        assert rules is not None and rules["device_stale"]["on"] is True, rules
+    finally:
+        page.unroute("**/api/v1/me")
+        page.evaluate("loadMe()")
+        api_call("DELETE", "api/v1/me/preferences/notify")
 
 
 def test_server_backup_failed_for_backup_retry_alone(page, case):
     """A server backup that failed is told only to a holder of
     backup.retry (AP ServerBackup, Block 2), and offered to them alone: a
-    user with preferences and no backup.retry has every other row."""
-    me = dict(GUEST, capabilities=["read", "preferences"])
+    user with notifications and no backup.retry has every other row."""
+    me = dict(GUEST, capabilities=["read", "notifications"])
     safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
         page.evaluate("loadMe()")

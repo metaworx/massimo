@@ -67,7 +67,7 @@ func TestPushSubscriptionEndsWithTheLink(t *testing.T) {
 			ts, s := r.ts, r.s
 			st := s.opts.Store
 			ctx := t.Context()
-			i, key := registerHA(t, st, []string{"read", "preferences"})
+			i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
 			anna := linkedToAnna(t, s, key, i)
 			bob, err := st.AddUser(ctx, store.User{Name: "bob", Role: store.RoleOperator}, "", 0)
 			if err != nil {
@@ -155,7 +155,7 @@ func TestPushLinkEndedRefusal(t *testing.T) {
 	s := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).s
 	st := s.opts.Store
 	ctx := t.Context()
-	i, key := registerHA(t, st, []string{"read", "preferences"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	anna := linkedToAnna(t, s, key, i)
 	tok, ok, err := st.TokenByHash(ctx, store.HashToken(key))
 	if err != nil || !ok {
@@ -166,7 +166,7 @@ func TestPushLinkEndedRefusal(t *testing.T) {
 	if err != nil || at < 0 {
 		t.Fatalf("the identities %+v %v", ids, err)
 	}
-	p := &principal{mode: modeUsers, user: anna, token: tok, caps: map[string]bool{"read": true, "preferences": true},
+	p := &principal{mode: modeUsers, user: anna, token: tok, caps: map[string]bool{"read": true, "preferences": true, "notifications": true},
 		integration: &i, actsFor: &ids[at], instance: haInstance}
 	if _, err := st.LinkIntegrationUser(ctx, i.ID, haAnna, 0, 0); err != nil {
 		t.Fatal(err)
@@ -192,7 +192,8 @@ func TestPushLinkEndedRefusal(t *testing.T) {
 // made for an unlinked user of the integration follows the same chain
 // without the link; the integration's own, made with its key without the
 // header, follows its key; the linked user's own subscription the store's
-// rule, which reads no role (docs/api-v1.md, "The subscription"); and one
+// rule and her role's notifications, none while her role is disabled (AP
+// IntegrationLeftovers, D9-A; docs/api-v1.md, "The subscription"); and one
 // an earlier version made through the integration, which names no
 // identity, is never sent to (AP IntegrationLeftovers, Block 2; D1-A,
 // D2-A).
@@ -202,7 +203,7 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 	ts, s := r.ts, r.s
 	st := s.opts.Store
 	ctx := t.Context()
-	i, key := registerHA(t, st, []string{"read", "preferences"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	anna := linkedToAnna(t, s, key, i)
 	actsAs(t, s, key, haBruno, LevelControl)
 	bruno, ok, err := st.User(ctx, i.UUID+":"+haBruno)
@@ -283,11 +284,11 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 		{"its role disabled", func() { put("/api/v1/users/"+name, `{"role":"viewer"}`); role(store.RoleViewer, true) }, func() { role(store.RoleViewer, false) },
 			own, unlinked, integration},
 		{"the linked user's role disabled", func() { role(store.RoleManager, true) }, func() { role(store.RoleManager, false) },
-			own, unlinked, integration},
+			none, unlinked, integration},
 		{"the integration disabled", func() { put("/api/v1/integrations/"+i.UUID, `{"state":"disabled"}`) }, func() { put("/api/v1/integrations/"+i.UUID, `{"state":"active"}`) },
 			own, none, none},
-		{"its maximum without read", func() { put("/api/v1/integrations/"+i.UUID, `{"max_caps":["preferences"]}`) },
-			func() { put("/api/v1/integrations/"+i.UUID, `{"max_caps":["read","preferences"]}`) }, own, none, none},
+		{"its maximum without read", func() { put("/api/v1/integrations/"+i.UUID, `{"max_caps":["preferences","notifications"]}`) },
+			func() { put("/api/v1/integrations/"+i.UUID, `{"max_caps":["read","preferences","notifications"]}`) }, own, none, none},
 		{"the linked user disabled", func() { put("/api/v1/users/anna", `{"disabled":true}`) }, func() { put("/api/v1/users/anna", `{"disabled":false}`) },
 			none, unlinked, integration},
 		{"its own user disabled", func() { holder(true) }, func() { holder(false) },
@@ -319,7 +320,7 @@ func TestPushThroughIntegrationOfAnEndedIdentity(t *testing.T) {
 	ts, s := r.ts, r.s
 	st := s.opts.Store
 	ctx := t.Context()
-	i, key := registerHA(t, st, []string{"read", "preferences"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	anna := linkedToAnna(t, s, key, i)
 	bob, err := st.AddUser(ctx, store.User{Name: "bob", Role: store.RoleOperator}, "", 0)
 	if err != nil {
@@ -383,7 +384,7 @@ func TestCapabilityNotificationNotThroughIntegration(t *testing.T) {
 	ts, s := r.ts, r.s
 	st := s.opts.Store
 	ctx := t.Context()
-	i, key := registerHA(t, st, []string{"read", "preferences"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	anna := linkedToAnna(t, s, key, i)
 	_, annaKey, err := st.AddToken(ctx, anna.ID, store.TokenAPI, "anna's phone", time.Time{})
 	if err != nil {
@@ -521,7 +522,7 @@ func TestPushThroughIntegrationSeesItsOwn(t *testing.T) {
 	ts, s := r.ts, r.s
 	st := s.opts.Store
 	ctx := t.Context()
-	i, key := registerHA(t, st, []string{"read", "preferences"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	anna := linkedToAnna(t, s, key, i)
 	actsAs(t, s, key, haBruno, LevelControl)
 	if rec := sendFrom(s, "PUT", "/api/v1/integrations/"+i.UUID+"/users/"+haBruno, lan, "secret", `{"user":"anna"}`); rec.Code != 200 {

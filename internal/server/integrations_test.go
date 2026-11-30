@@ -151,7 +151,7 @@ func TestAttachCollectsWhereTheOldKeyWasUsed(t *testing.T) {
 			t.Parallel()
 			r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 			ts, st := r.ts, r.s.opts.Store
-			i, old := registerHA(t, st, []string{"read", "preferences"})
+			i, old := registerHA(t, st, []string{"read", "preferences", "notifications"})
 			var used map[string]string
 			if before == "for one of its users" {
 				used = as(haAnna, LevelView)

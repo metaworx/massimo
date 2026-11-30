@@ -46,7 +46,7 @@ func TestLoginKey(t *testing.T) {
 		}
 		var sess session
 		json.Unmarshal([]byte(text), &sess)
-		if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.Role.Key != store.RoleOperator || len(sess.Capabilities) != 7 ||
+		if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.Role.Key != store.RoleOperator || len(sess.Capabilities) != 8 ||
 			sess.ExpiresAt.Before(time.Now().Add(SessionLifetime-time.Minute)) {
 			t.Fatalf("session %+v", sess)
 		}

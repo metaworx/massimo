@@ -36,8 +36,10 @@ def raw_call(method, path, body=None, headers=None):
 
 
 def test_register_and_link(page, case):
-    """The request shows its code; Approve with cubes.reboot off gives the
-    integration that maximum; its user named like the operator is
+    """The request shows its code, a switch for notifications on among
+    those of its maximum (AP IntegrationLeftovers, Block 4); Approve with
+    cubes.reboot off gives the integration that maximum; its user named
+    like the operator is
     proposed for the link, Link links it, and the operator's panel then
     names it. After Approve the panel waits for the key and follows its
     collection; an approval expired shows Register (v1.1, Block 8); the
@@ -56,6 +58,8 @@ def test_register_and_link(page, case):
         panel.wait_for()
         assert req["code"] in panel.inner_text(), "the request shows its code"
         assert panel.locator("summary .mono").inner_text() == req["code"], "the code in the panel's head"
+        told = panel.get_by_role("checkbox", name=page.evaluate("t('cap.notifications')"), exact=True)
+        assert told.is_checked(), "the maximum's switch for notifications, on"
         panel.get_by_role("checkbox", name=page.evaluate("t('cap.cubes.reboot')"), exact=True).uncheck(force=True)
         named_buttons(page, "System settings → Integrations, a request")
         counted = "(n) => document.querySelector('#sys-users .section-badges').textContent === tn('roles.users', n)"
@@ -69,8 +73,8 @@ def test_register_and_link(page, case):
         sel = f".integration-panel[data-uuid='{uuid}']"
         page.locator(f"{sel} .integration-key-waiting").wait_for(state="attached")
         got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
-        assert got["state"] == "active" and "cubes.reboot" not in got["max_caps"] and "setpoint" in got["max_caps"], \
-            f"approved with the maximum chosen: {got}"
+        assert got["state"] == "active" and "cubes.reboot" not in got["max_caps"] and "setpoint" in got["max_caps"] \
+            and "notifications" in got["max_caps"], f"approved with the maximum chosen: {got}"
 
         status, key = raw_call("GET", f"api/v1/integrations/requests/{uuid}?code={req['code']}")
         assert status == 200 and key["key"], "the key collected"

@@ -683,7 +683,8 @@ hence `failed_checks_forgotten`.
 - `test_users.py`, System settings → Users and Roles as the owner:
   the owner and the operator the runner creates (`massimo user add operator`,
   password `op-password`) are listed with the operator's tokens,
-  and the six default roles with the operator's seven capabilities;
+  and the six default roles with the operator's eight capabilities,
+  `notifications` among them;
   in the operator's open panel, Create key shows the new key,
   loads the tokens once and lists each once, and sends one POST per click,
   and the test revokes its keys again;
@@ -1004,7 +1005,14 @@ hence `failed_checks_forgotten`.
   another device removed by its Remove;
   the toast of a notification from the stream and from the service worker,
   shown once;
-  a guest's page, which says why it has none, and a browser without push;
+  a guest's page, which says why it has none,
+  naming the capability `notifications`,
+  as does a role with `preferences` and without it (`/me` stubbed);
+  a role with `notifications` and without `preferences` has every rule but the
+  server backup's, its change sent to `…/me/preferences/notify`,
+  and the settings kept in the browser;
+  the server backup's rule offered only with `backup.retry`;
+  and a browser without push;
   and the page's own `sw.js` taking a push that Chromium's DevTools deliver:
   the page's toast while the page is in front, and, made to see no window,
   the system's notification in the language the page told it.

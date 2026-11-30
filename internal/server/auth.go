@@ -65,25 +65,28 @@ const (
 
 // capabilities lists every capability of the table in docs/api-v1.md
 // ("Authentication") in its order; TestCapabilityTableCoversRoutes
-// holds the table to it. A route is registered with one of them; the
-// roles' sets are rows of the store, and what a capability includes is
-// includes'.
+// holds the table to it, and TestPageCapabilitiesAreTheServers the
+// page's copy. A route is registered with one of them; the roles' sets
+// are rows of the store, and what a capability includes is includes'.
+// preferences keeps one's settings, notifications is being told (AP
+// IntegrationLeftovers, D7-C): neither includes the other.
 var capabilities = []string{
-	"read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
+	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
 	"auth", "integrations", "backup.server", "backup.retry",
 }
 
 // integrationCeiling is the fixed role integration's set (migration 0021,
-// repair by 0022): every capability but those that manage people,
-// sign-in and the integrations themselves, and the server's backups,
-// which hold all that (AP ServerBackup, D15-A), so that an integration
-// can never widen its own users. It bounds every call through an
-// integration (docs/api-v1.md, "Integrations"); guests is an
+// repair by 0022, notifications by 0105): every capability but those that
+// manage people, sign-in and the integrations themselves, and the
+// server's backups, which hold all that (AP ServerBackup, D15-A), so that
+// an integration can never widen its own users. It bounds every call
+// through an integration (docs/api-v1.md, "Integrations"); guests is an
 // integration's for its own users stored as guest (users_api.go,
-// guestOf).
+// guestOf). The page's copy is INTEGRATION_CEILING
+// (TestPageCapabilitiesAreTheServers).
 var integrationCeiling = []string{
-	"read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
+	"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
 	"guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
 }
 

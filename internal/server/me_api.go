@@ -8,9 +8,11 @@ package server
 // that they follow the user across browsers. The page uses ui, schemes,
 // notify and log.seen (logseen.go). Reading one's own needs a signed-in
 // user only; writing needs the capability preferences, which a guest has
-// not, so that its settings stay in the browser. Without a signed-in
-// user (an open server, the API token without a store) there is no one
-// to keep them for, and the page keeps them in the browser.
+// not, so that its settings stay in the browser, and for notify, the
+// rules of what notifies, notifications (AP IntegrationLeftovers, D14-A).
+// Without a signed-in user (an open server, the API token without a
+// store) there is no one to keep them for, and the page keeps them in the
+// browser.
 
 import (
 	"encoding/json"
@@ -43,6 +45,16 @@ func (s *Server) prefUser(r *http.Request) (*store.Store, *principal, error) {
 		return nil, nil, refuse(http.StatusConflict, codePreferenceNoUser)
 	}
 	return st, p, nil
+}
+
+// notifyPreference is h, a handler of …/me/preferences/{key}, for the
+// routes of the key notify, whose path names it where {key} would (AP
+// IntegrationLeftovers, D14-A).
+func notifyPreference(h func(http.ResponseWriter, *http.Request) error) func(http.ResponseWriter, *http.Request) error {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		r.SetPathValue("key", notify.PrefKey)
+		return h(w, r)
+	}
 }
 
 // prefKey reads and checks the path's key.

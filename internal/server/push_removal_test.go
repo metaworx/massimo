@@ -16,16 +16,17 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 )
 
-// A caller without the capability preferences removes a push
+// A caller without the capability notifications removes a push
 // subscription of its own, made with its session or key, with the key
 // its session was made from or with the session made from its key, and
 // is answered 404 for any other: a user whose role lost the capability,
-// an integration whose maximum lacks it, through it for the user it acts
-// as and without the header. The subscription it may not remove is still
-// sent to; listing and subscribing still need the capability, and a user
-// with it removes any of hers. Each removal is an audit row (AP
-// SubscriptionRemoval, D1-A to D3-A).
-func TestOwnPushSubscriptionRemovedWithoutPreferences(t *testing.T) {
+// an integration whose maximum lacks it, preferences kept, through it
+// for the user it acts as and without the header. The subscription it
+// may not remove is still sent to; listing and subscribing still need
+// the capability, and a user with it removes any of hers. Each removal
+// is an audit row (AP SubscriptionRemoval, D1-A to D3-A; notifications
+// where preferences was, AP IntegrationLeftovers, D7-C).
+func TestOwnPushSubscriptionRemovedWithoutNotifications(t *testing.T) {
 	t.Parallel()
 	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, s := rg.ts, rg.s
@@ -115,10 +116,10 @@ func TestOwnPushSubscriptionRemovedWithoutPreferences(t *testing.T) {
 	}
 
 	// An integration whose user is linked to anna, whose chain then
-	// lacks preferences, at anna made a guest and at its maximum: its
+	// lacks notifications, at anna made a guest and at its maximum: its
 	// subscription for anna and its own without the header, not anna's
 	// own browser's.
-	i, key := registerHA(t, st, []string{"read", "preferences", "setpoint", "lock"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 	anna := linkedToAnna(t, s, key, i)
 	_, annaKey, err := st.AddToken(ctx, anna.ID, store.TokenAPI, "phone", time.Time{})
 	if err != nil {
@@ -134,7 +135,7 @@ func TestOwnPushSubscriptionRemovedWithoutPreferences(t *testing.T) {
 	remove("through the integration, anna a guest, its own for her", key, forAnna, h, 200)
 	roleOf("anna", store.RoleManager)
 	forAnna = subscribe(key, "/send/ha-anna", h)
-	if rec := sendFrom(s, "PUT", "/api/v1/integrations/"+i.UUID, lan, "secret", `{"max_caps": ["read", "setpoint", "lock"]}`); rec.Code != 200 {
+	if rec := sendFrom(s, "PUT", "/api/v1/integrations/"+i.UUID, lan, "secret", `{"max_caps": ["read", "preferences", "setpoint", "lock"]}`); rec.Code != 200 {
 		t.Fatalf("the maximum: %d %s", rec.Code, rec.Body.String())
 	}
 	stillRefused("through the integration", key, h)

@@ -1935,10 +1935,11 @@ without the switches.
 ### Notifications
 
 **Notifications** chooses which events notify you and where,
-for a user whose role has the capability `preferences` (manager,
-operator and viewer by default);
-a guest, a server without users and the server's API key see a line saying why
-they have none.
+for a user whose role has the capability `notifications` (manager,
+operator and viewer by default), whatever it holds of `preferences`,
+which My settings follows;
+a guest, a role without it, a server without users and the server's API key
+see a line saying why they have none.
 The server decides what to tell you, from the Cubes' events,
 and sends it to your devices by Web Push (docs/api-v1.md, "Notifications"),
 also while no page is open.
@@ -1991,6 +1992,8 @@ a notification shows at its foot for ten seconds instead,
 in the toast the Cube search's outcome uses (`showToast`),
 in the page's language, with × to close it;
 the same one from the stream and from the push shows once.
+The page shows what the server sends it and asks no capability itself:
+the server sends nothing to a user without `notifications`.
 A device's error names its flag, here as in the push:
 the communication error, with the radiogram that failed where the device
 gives it ("The radiogram that failed: ControlMode (0x40)."),

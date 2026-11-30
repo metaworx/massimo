@@ -558,7 +558,9 @@ paths:
       description: |
         The body is the value, any JSON document of at most 64 KiB; it
         replaces the key's. Needs preferences, which a guest has not: a
-        guest's settings stay in the browser. An audit row, no command.
+        guest's settings stay in the browser. The key notify, the rules of
+        what notifies the user, has routes of its own, which need
+        notifications. An audit row, no command.
       parameters: [{$ref: "#/components/parameters/prefKey"}]
       requestBody:
         required: true
@@ -581,7 +583,8 @@ paths:
     delete:
       summary: Remove one of the signed-in user's preferences
       x-capability: preferences
-      description: Answers ok also when the key was not set.
+      description: >-
+        Answers ok also when the key was not set. The key notify has routes of its own, which need notifications.
       parameters: [{$ref: "#/components/parameters/prefKey"}]
       responses:
         "200":
@@ -594,6 +597,75 @@ paths:
                   ok: {type: boolean}
                   key: {type: string}
         "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/me/preferences/notify:
+    get:
+      summary: The signed-in user's rules of what notifies them
+      x-capability: any
+      description: >-
+        The preference notify as it was put, as for any key; 404 while it is not set, and the defaults apply.
+      responses:
+        "200":
+          description: The rules
+          content:
+            application/json:
+              schema: {description: "The rules, a JSON object of a rule per kind"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: The rules are not set
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    put:
+      summary: Keep the signed-in user's rules of what notifies them
+      x-capability: notifications
+      description: |
+        The preference notify, a rule per kind (docs/api-v1.md,
+        "Notifications"); a document the rules cannot read is 400. Needs
+        notifications, as being told does, where every other key needs
+        preferences. An audit row (preference.set), no command.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {description: "The rules, a JSON object of a rule per kind"}
+      responses:
+        "200":
+          description: How it was stored
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Preference"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409": {$ref: "#/components/responses/NoSignedInUser"}
+        "413": {$ref: "#/components/responses/TooLarge"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Remove the signed-in user's rules of what notifies them
+      x-capability: notifications
+      description: >-
+        The defaults apply again. Answers ok also when the rules were not set. An audit row (preference.delete), no
+        command.
+      responses:
+        "200":
+          description: Removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  key: {type: string}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409": {$ref: "#/components/responses/NoSignedInUser"}
@@ -624,7 +696,7 @@ paths:
   /api/v1/me/push:
     get:
       summary: The signed-in user's push subscriptions
-      x-capability: preferences
+      x-capability: notifications
       description: >-
         Oldest first, without their keys; current marks the one made with the caller's session or key. A call through an
         integration for one of its users lists only those made through that user.
@@ -643,7 +715,7 @@ paths:
         "503": {$ref: "#/components/responses/NoStore"}
     post:
       summary: Subscribe a browser or an app to the signed-in user's notifications
-      x-capability: preferences
+      x-capability: notifications
       description: |
         The body is the browser's PushSubscription.toJSON() and a label;
         the subscription belongs to the user and to the caller's session
@@ -689,10 +761,10 @@ paths:
       summary: Remove one of the signed-in user's push subscriptions
       x-capability: any
       description: >-
-        With preferences any of the user's. Without it only one of the caller's own: made with its session or key, with
-        the key its session was made from or with the session made from its key. A call through an integration for one
-        of its users removes only one made through that user, with preferences or without, never one of the user's own
-        browsers'. An audit row (push.unsubscribe), no command.
+        With notifications any of the user's. Without it only one of the caller's own: made with its session or key,
+        with the key its session was made from or with the session made from its key. A call through an integration for
+        one of its users removes only one made through that user, with notifications or without, never one of the user's
+        own browsers'. An audit row (push.unsubscribe), no command.
       parameters:
         - {name: id, in: path, required: true, schema: {type: integer}}
       responses:
@@ -710,7 +782,7 @@ paths:
         "404":
           description: >-
             The user has no subscription of that id, through an integration none made through its user, or otherwise
-            without preferences none of the caller's own
+            without notifications none of the caller's own
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}

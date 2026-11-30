@@ -1526,38 +1526,57 @@ func (s *Server) deleteServerBackupKey(w http.ResponseWriter, r *http.Request) e
 	return nil
 }
 
-// userHolds reports whether a user holds a capability, or one that
-// includes it, as a check of the API would: for a notification only its
-// holders get (notifyNeeds).
-func (s *Server) userHolds(ctx context.Context, userID int64, capability string) bool {
-	st := s.opts.Store
-	if st == nil {
-		return false
+// holds reports whether u holds every capability of caps, or one that
+// includes it, as a check of the API would, for a notification
+// (notifiable, admitPush): a regular user, enabled and of a role not
+// disabled, by the role's set less the capabilities disabled for every
+// role. An integration's user never does: what it is told follows the
+// chain of its calls (admitPush, subscriber.bound).
+func (s *Server) holds(ctx context.Context, u store.User, caps ...string) (bool, error) {
+	if u.Disabled || u.IntegrationID != 0 {
+		return false, nil
 	}
-	u, ok, err := st.UserByID(ctx, userID)
-	if err != nil || !ok || u.Disabled || u.IntegrationID != 0 {
-		return false
-	}
-	caps, off, roleOff, err := st.Effective(ctx, u.Role, capabilities)
+	list, off, roleOff, err := s.opts.Store.Effective(ctx, u.Role, capabilities)
 	if err != nil || roleOff {
-		return false
+		return false, err
 	}
-	set := setOf(caps)
-	return set[capability] || included(set, setOf(off), capability)
+	set, offSet := setOf(list), setOf(off)
+	for _, c := range caps {
+		if !set[c] && !included(set, offSet, c) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
-// notifyNeeds are the notifications only a holder of a capability gets:
-// the user they are for, asked at each delivery (userHolds), and through
-// an integration the chain of the call too, on its subscription and its
-// event stream (admitPush, heldNeeds; AP IntegrationLeftovers, D4-A).
+// notifyNeeds are the notifications only a holder of a capability gets,
+// beside notifications, which every notification needs (notifyCaps): the
+// user they are for, asked at each delivery (notifiable, holds), and
+// through an integration the chain of the call too, on its subscription
+// and its event stream (admitPush, heldNeeds; AP IntegrationLeftovers,
+// D4-A).
 var notifyNeeds = map[string]string{notify.KindServerBackupFailed: "backup.retry"}
 
-// heldNeeds are the capabilities of notifyNeeds that the caller p holds
-// as every bound left them, for an event stream through an integration
-// (subscriber.bound): what its chain leaves, so none while the role
-// integration's ceiling holds none.
+// notifyCaps are the capabilities a notification of kind needs wherever
+// it goes (AP IntegrationLeftovers, D9-A): notifications, and for a kind
+// of notifyNeeds its own beside it.
+func notifyCaps(kind string) []string {
+	if c, ok := notifyNeeds[kind]; ok {
+		return []string{"notifications", c}
+	}
+	return []string{"notifications"}
+}
+
+// heldNeeds are the capabilities a notification needs that the caller p
+// holds as every bound left them, notifications and those of
+// notifyNeeds, for an event stream through an integration
+// (subscriber.bound): what its chain leaves, so none of notifyNeeds
+// while the role integration's ceiling holds none.
 func heldNeeds(p *principal) map[string]bool {
 	out := map[string]bool{}
+	if p.has("notifications") {
+		out["notifications"] = true
+	}
 	for _, c := range notifyNeeds {
 		if p.has(c) {
 			out[c] = true

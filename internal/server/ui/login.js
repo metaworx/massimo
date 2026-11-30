@@ -15,11 +15,12 @@
 "use strict";
 
 // CAPABILITIES are the server's, in its order (docs/api-v1.md,
-// "Authentication"); each hides, as a class needs-<capability> in the
-// markup, what it alone allows.
-const CAPABILITIES = ["read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair",
-  "guests", "users", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit",
-  "auth", "integrations", "backup.server", "backup.retry"];
+// "Authentication"; TestPageCapabilitiesAreTheServers holds them to
+// capabilities in internal/server/auth.go); each hides, as a class
+// needs-<capability> in the markup, what it alone allows.
+const CAPABILITIES = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup",
+  "restore", "repair", "guests", "users", "passwords", "roles", "roles.disable", "capabilities", "cubes", "cubes.reboot", "settings", "update",
+  "restart", "reboot", "audit", "auth", "integrations", "backup.server", "backup.retry"];
 
 // DEFAULT_ROLES are the keys of the six default roles, for a role choice
 // that cannot read the roles.

@@ -1581,9 +1581,10 @@ def assert_login_row(page, what):
 
 
 # /me of a viewer signed in, for a test that stubs it: no capability of
-# System settings.
+# System settings; read, preferences and notifications, as the role
+# viewer is seeded.
 VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_password": True},
-          "role": {"key": "viewer"}, "capabilities": ["read", "preferences"], "token": {"kind": "session"}}
+          "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
 
 
 def stub_me(page, capabilities):
