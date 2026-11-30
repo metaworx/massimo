@@ -5,8 +5,10 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -59,6 +61,47 @@ func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, header
 // isKeepAlive matches the stream's keep-alive comment.
 func isKeepAlive(e testkit.Event) bool { return e.Kind == "" && e.Comment == "keep-alive" }
 
+// eventStream is the watch of an event stream the test opened
+// (openStream), as keepAlive takes it.
+type eventStream = *testkit.Watch[testkit.Event]
+
+// keepAliveByTest makes the event streams opened from now on ask
+// whether their caller is still let in only when the test has them ask
+// (keepAlive): their own keep-alive an hour, so that no check of theirs
+// runs between the test's steps.
+func (r *rig) keepAliveByTest() { r.s.streamKeepAlive.Store(int64(time.Hour)) }
+
+// keepAlive has every event stream of the server ask at once whether its
+// caller is still let in, as each does at its keep-alive
+// (Server.streamNudge), and waits for each stream given to answer: a
+// keep-alive from each of stays, whose caller is let in, and the end of
+// each of ends, whose caller is not, ended by the server, not cut, with
+// no keep-alive. Each answer is waited for from the call, after what the
+// test changed, so that one from before says nothing; every stream the
+// test holds open is given, so that none still answers an earlier call.
+// A stream's own keep-alive asks the same, every 30 ms in the tests
+// before (AP SteadyTests, Block 31): five streams' checks then kept the
+// store's one connection busy, and on a loaded runner their keep-alives
+// came seconds apart. what names the moment in a failure.
+func (r *rig) keepAlive(what string, stays, ends []eventStream) {
+	r.t.Helper()
+	marks := make(map[eventStream]testkit.Cursor, len(stays)+len(ends))
+	for _, w := range append(slices.Clone(stays), ends...) {
+		marks[w] = w.Mark()
+	}
+	r.s.streamNudge.nudge()
+	for i, w := range stays {
+		w.Await(r.t, marks[w], fmt.Sprintf("the keep-alive of stream %d of those that stay, %s", i+1, what), isKeepAlive)
+	}
+	for i, w := range ends {
+		testkit.Eventually(r.t, fmt.Sprintf("the end of stream %d of those that end, %s", i+1, what), w.Ended)
+		if w.Err() != nil {
+			r.t.Fatalf("stream %d of those that end, %s, was cut, not ended: %v", i+1, what, w.Err())
+		}
+		w.HasNot(r.t, marks[w], fmt.Sprintf("a keep-alive of stream %d of those that end, %s", i+1, what), isKeepAlive)
+	}
+}
+
 // An event stream asks at each keep-alive whether its caller would be
 // let in now: one opened on an open server ends once a user exists, one
 // opened with a key ends once the key is revoked, one opened with a
@@ -68,14 +111,14 @@ func TestStreamEndsWhenItsCallerIsNotLetIn(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "")))
 	ts, s := r.ts, r.s
-	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+	r.keepAliveByTest()
 	st := s.opts.Store
 	open := openStream(t, ts, "")
-	open.Await(t, 0, "a keep-alive on the open server", isKeepAlive)
+	r.keepAlive("on the open server", []eventStream{open}, nil)
 	if _, err := st.AddUser(t.Context(), store.User{Name: "owner1", Role: store.RoleOwner}, "placeholder-pass", 0); err != nil {
 		t.Fatal(err)
 	}
-	testkit.Eventually(t, "the end of the open server's stream at its first user", open.Ended)
+	r.keepAlive("at the open server's first user", nil, []eventStream{open})
 
 	viewer := userToken(t, st, "viewer1", store.RoleViewer)
 	operator := userToken(t, st, "operator1", store.RoleOperator)
@@ -88,10 +131,7 @@ func TestStreamEndsWhenItsCallerIsNotLetIn(t *testing.T) {
 	if _, err := st.RevokeToken(t.Context(), toks[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	testkit.Eventually(t, "the end of the stream of a revoked key", revoked.Ended)
-	// Counted from the revoked stream's end: keep-alives that came before
-	// the revocation say nothing of it.
-	stays.AwaitN(t, stays.Mark(), "three keep-alives for a caller still allowed, after the revocation", 3, isKeepAlive)
+	r.keepAlive("after the revocation: a caller still allowed, a revoked key", []eventStream{stays}, []eventStream{revoked})
 
 	// One opened with a session made from a key ends once the key is past
 	// its end (AP KeyLife, Block 2).
@@ -104,7 +144,7 @@ func TestStreamEndsWhenItsCallerIsNotLetIn(t *testing.T) {
 		t.Fatalf("a session from the key: %d %s %v", code, text, err)
 	}
 	ofKey := openStream(t, ts, made.Token)
-	ofKey.Await(t, 0, "a keep-alive of the key's session", isKeepAlive)
+	r.keepAlive("before the key's end: a caller still allowed, the key's session", []eventStream{stays, ofKey}, nil)
 	keyID := int64(0)
 	toks, err = st.Tokens(t.Context(), mustUser(t, st, "viewer2").ID)
 	for _, tk := range toks {
@@ -116,7 +156,7 @@ func TestStreamEndsWhenItsCallerIsNotLetIn(t *testing.T) {
 		t.Fatalf("the key of viewer2: %+v %v", toks, err)
 	}
 	endToken(t, st, keyID)
-	testkit.Eventually(t, "the end of the stream of a key's session at the key's end", ofKey.Ended)
+	r.keepAlive("at the key's end: a caller still allowed, the key's session", []eventStream{stays}, []eventStream{ofKey})
 }
 
 // A stream opened with a key's old secret ends at the key's new secret
@@ -130,7 +170,7 @@ func TestStreamEndsAtANewSecret(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "")))
 	ts, s := r.ts, r.s
-	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+	r.keepAliveByTest()
 	st := s.opts.Store
 	old := userToken(t, st, "viewer1", store.RoleViewer)
 	other := userToken(t, st, "viewer2", store.RoleViewer)
@@ -142,23 +182,20 @@ func TestStreamEndsAtANewSecret(t *testing.T) {
 	byTicket := openTicketStream(t, ts, ticketFor(t, ts, old, "KEQ0000100"))
 	later := ticketFor(t, ts, old, "KEQ0000100")
 	stays := openStream(t, ts, other)
-	for what, w := range map[string]*testkit.Watch[testkit.Event]{"by the header": byBearer, "by a ticket": byTicket} {
-		w.Await(t, 0, "a keep-alive of the stream "+what+", before the new secret", isKeepAlive)
-	}
+	r.keepAlive("before the new secret: by the header, by a ticket, another key's", []eventStream{byBearer, byTicket, stays}, nil)
 	_, secret, err := st.RekeyToken(t.Context(), key.ID, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	testkit.Eventually(t, "the end of the stream opened by the header with the old secret", byBearer.Ended)
-	testkit.Eventually(t, "the end of the stream opened with a ticket taken with the old secret", byTicket.Ended)
+	// the streams of the old secret end, by the header and by a ticket
+	r.keepAlive("after the new secret", []eventStream{stays}, []eventStream{byBearer, byTicket})
 	if code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+later, "", ""); code != 401 {
 		t.Errorf("a ticket taken with the old secret, redeemed after the new one: %d %s", code, text)
 	}
 	if keys, err := st.Lockout(DefaultAuthFailures, DefaultAuthWindow, DefaultAuthLockout).Keys(t.Context()); err != nil || len(keys) != 0 {
 		t.Errorf("the late ticket counted toward a lockout: %v %v", keys, err)
 	}
-	stays.AwaitN(t, stays.Mark(), "three keep-alives of another key's stream, after the new secret", 3, isKeepAlive)
-	openStream(t, ts, secret).Await(t, 0, "a keep-alive of a stream opened with the new secret", isKeepAlive)
+	r.keepAlive("another key's stream, and one opened with the new secret", []eventStream{stays, openStream(t, ts, secret)}, nil)
 }
 
 func mustUser(t *testing.T, st *store.Store, name string) store.User {
@@ -176,11 +213,11 @@ func TestLegacyStreamEndsWithItsToken(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(Options{Token: "secret"}))
 	ts, s := r.ts, r.s
-	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+	r.keepAliveByTest()
 	evs := openStream(t, ts, "secret")
-	evs.Await(t, 0, "a keep-alive", isKeepAlive)
+	r.keepAlive("with the token", []eventStream{evs}, nil)
 	if err := s.SetToken(t.Context(), "placeholder-token-2"); err != nil {
 		t.Fatal(err)
 	}
-	testkit.Eventually(t, "the end of the stream at a new token", evs.Ended)
+	r.keepAlive("at a new token", nil, []eventStream{evs})
 }
