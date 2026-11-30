@@ -44,10 +44,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
    the export and import of design.md section 7, the PostgreSQL driver.
 5. **The UI when the server is gone**:
    a prominent notice, edits blocked, polling until it is back; brief ready.
-6. **Settings → Server** in the UI:
-   the stale threshold, `log.keep_days`
-   and the window limits `window_warn_after` and `window_alert_after`,
-   which the settings API already takes.
 7. **TLS, later**, each a plan of its own: UPnP, a local CA,
    a Pebble job in CI so that a test reaches an ACME server;
    the DNS hooks checking for `curl` and `jq`,
