@@ -15,7 +15,7 @@ import os
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, replaced, show_view, taken, undo,
+from helpers import (OPERATOR_PASSWORD, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, released, replaced, show_view, taken, undo,
                      wait_held, wait_until)
 from test_admin_updates import menu_mark, out
 from test_login import sign_in
@@ -165,9 +165,8 @@ def test_a_late_read_of_my_profile_reaches_nothing_of_the_next_user(new_context,
         show_view(page, "profile")
         assert wait_held(page, held), "the user asked for"
         across(page, how)
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/users/owner")):
-            for r in held:
-                r.continue_()
+        for r in held:
+            released(page, r)
         frames(page)
         frames(page)  # the read's own drawing, where it drew one
         assert page.locator(NAME).count() == 0, "no display name drawn: the operator has not shown My profile since"
@@ -603,9 +602,8 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
         assert wait_held(page, held), "the rules asked for"
         pause(page)  # the save's second cannot pass before the read has answered
         flip_stale(page)
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/preferences")):
-            for r in held:
-                r.continue_()
+        for r in held:
+            released(page, r)
         page.clock.run_for(100)  # the read's drawing, not the save
         assert page.locator(STALE).is_checked() != was, "the change kept through the read"
         assert puts == [], f"nothing sent before the second: {puts}"

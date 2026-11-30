@@ -70,17 +70,100 @@ func TestParseScale(t *testing.T) {
 	}
 }
 
-// Scale multiplies by the scale this run was given.
+// Scale multiplies by the scale this run was given, or by the one the
+// host's load gave where none was.
 func TestScale(t *testing.T) {
-	want := 1.0
+	s := scale()
 	if v := os.Getenv(ScaleVar); v != "" {
-		var err error
-		if want, err = strconv.ParseFloat(v, 64); err != nil {
+		want, err := strconv.ParseFloat(v, 64)
+		if err != nil {
 			t.Fatal(err)
 		}
+		if s.f != want {
+			t.Errorf("the scale %v with %s=%q", s.f, ScaleVar, v)
+		}
+	} else if s.f < 1 || s.f > maxLoadScale {
+		t.Errorf("the load's scale %v, want 1 to %d", s.f, maxLoadScale)
 	}
-	if got := Scale(time.Second); got != time.Duration(want*float64(time.Second)) {
-		t.Errorf("Scale(1s) = %v with %s=%q", got, ScaleVar, os.Getenv(ScaleVar))
+	if got := Scale(time.Second); got != time.Duration(s.f*float64(time.Second)) {
+		t.Errorf("Scale(1s) = %v at %s", got, s.said)
+	}
+}
+
+// A value of ScaleVar wins, and the load is not read then; without one
+// the scale is the host's load per core where that is above 1, to the
+// hundredth and at most maxLoadScale, and 1 where no load was read. Each
+// says where it came from.
+func TestRunScale(t *testing.T) {
+	load := func(avg float64, cpus int, ok bool) func() (float64, int, bool) {
+		return func() (float64, int, bool) { return avg, cpus, ok }
+	}
+	unread := func() (float64, int, bool) {
+		t.Error("the load read with a scale given")
+		return 0, 0, false
+	}
+	for i, c := range []struct {
+		v    string
+		load func() (float64, int, bool)
+		want float64
+		said string
+	}{
+		{"2", unread, 2, "scale 2 from MASSIMO_TEST_SCALE"},
+		{"1", unread, 1, "scale 1 from MASSIMO_TEST_SCALE"},
+		{"0.5", unread, 0.5, "scale 0.5 from MASSIMO_TEST_SCALE"},
+		{"", load(28, 16, true), 1.75, "scale 1.75 from the host's load per core"},
+		{"", load(30, 16, true), 1.88, "scale 1.88 from the host's load per core"},
+		{"", load(16, 16, true), 1, "scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 1.00"},
+		{"", load(5.82, 16, true), 1, "scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 0.36"},
+		{"", load(32, 4, true), 8, "scale 8 from the host's load per core, 8.00, at its ceiling"},
+		{"", load(200, 16, true), 8, "scale 8 from the host's load per core, 12.50, at its ceiling"},
+		{"", load(0, 0, false), 1, "scale 1: MASSIMO_TEST_SCALE unset, the host's load not read"},
+		{"", load(30, 0, true), 1, "scale 1: MASSIMO_TEST_SCALE unset, the host's load not read"},
+	} {
+		s, err := runScale(c.v, c.load)
+		if err != nil || s.f != c.want || s.said != c.said {
+			t.Errorf("case %d, %q: %v %q, %v; want %v %q", i, c.v, s.f, s.said, err, c.want, c.said)
+		}
+	}
+	if s, err := runScale("0", unread); err == nil {
+		t.Errorf("a scale of 0: %+v and no error", s)
+	}
+}
+
+// The one-minute load average is the first field of /proc/loadavg.
+func TestParseLoad(t *testing.T) {
+	if avg, ok := parseLoad("27.93 21.04 12.67 9/2059 1097144\n"); !ok || avg != 27.93 {
+		t.Errorf("a load of 27.93: %v, %v", avg, ok)
+	}
+	for _, s := range []string{"", "\n", "x 1 2", "-1 2 3", "NaN 1 2", "Inf 1 2"} {
+		if avg, ok := parseLoad(s); ok {
+			t.Errorf("%q: %v", s, avg)
+		}
+	}
+}
+
+// The host's load and its CPUs are read on Linux, where the file is
+// there to read; elsewhere, nothing is.
+func TestHostLoad(t *testing.T) {
+	avg, cpus, ok := hostLoad()
+	_, err := os.ReadFile(loadavg)
+	if want := runtime.GOOS == "linux" && err == nil; ok != want {
+		t.Fatalf("read %v, want %v (%s: %v)", ok, want, runtime.GOOS, err)
+	}
+	if ok && (avg < 0 || cpus != runtime.NumCPU()) {
+		t.Errorf("a load of %v on %d CPUs, the runtime counting %d", avg, cpus, runtime.NumCPU())
+	}
+}
+
+// A wait's failure begins with how long it waited, the scale it used and
+// where that came from.
+func TestTimedOut(t *testing.T) {
+	s := scale()
+	if got, want := TimedOut(10*time.Second), "timed out after 10s ("+s.said+")"; got != want {
+		t.Errorf("%q, want %q", got, want)
+	}
+	if !strings.HasPrefix(s.said, "scale "+formatScale(s.f)) {
+		t.Errorf("the scale said %q, not its value %v", s.said, s.f)
 	}
 }
 
@@ -93,7 +176,7 @@ func TestEventually(t *testing.T) {
 	f := run(t, func(tb testing.TB) {
 		Eventually(tb, "nothing", func() bool { return false }, For(20*time.Millisecond), Every(time.Millisecond))
 	})
-	if want := fmt.Sprintf("timed out after %v waiting for nothing", Scale(20*time.Millisecond)); f != want {
+	if want := fmt.Sprintf("%s waiting for nothing", TimedOut(Scale(20*time.Millisecond))); f != want {
 		t.Errorf("a condition that never holds: %q, want %q", f, want)
 	}
 }
@@ -145,7 +228,7 @@ func TestNever(t *testing.T) {
 	f := run(t, func(tb testing.TB) {
 		Never(tb, "a second line", func() bool { return false }, func() bool { return false }, For(20*time.Millisecond), Every(time.Millisecond))
 	})
-	if want := fmt.Sprintf("timed out after %v waiting for the end of the check for a second line", Scale(20*time.Millisecond)); f != want {
+	if want := fmt.Sprintf("%s waiting for the end of the check for a second line", TimedOut(Scale(20*time.Millisecond))); f != want {
 		t.Errorf("no end: %q, want %q", f, want)
 	}
 }

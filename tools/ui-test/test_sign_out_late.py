@@ -31,7 +31,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, choose_cube, frames, hold, owner_page, reads_of, show_view, sign_out, taken, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, choose_cube, frames, hold, owner_page, reads_of, released, show_view, sign_out, taken, wait_held, wait_until
 from test_login import sign_in
 from test_unsaved import at, cfg_room, cfg_tab, expire
 
@@ -328,8 +328,7 @@ def test_the_device_put_during_its_reload(new_context, case, watch, guard, way):
     assert wait_held(page, held), "the put's reload is on its way"
     end_session(page, way)
     lines = page.evaluate(LINES)
-    with taken(page, lambda r: r.request is held[0].request):
-        held[0].continue_()
+    released(page, held[0])
     frames(page)
     assert page.evaluate(LINES) == lines, "nothing said of the put"
 

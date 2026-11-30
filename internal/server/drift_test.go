@@ -124,7 +124,7 @@ func (r *driftRig) checkable(out map[uint8]leftOut) {
 		return seen == ""
 	}
 	if !testkit.Within(testkit.Wait, ready) {
-		r.t.Fatalf("the room checks not ready after %v:%s", testkit.Scale(testkit.Wait), seen)
+		r.t.Fatalf("%s waiting for the room checks to check every room:%s", testkit.TimedOut(testkit.Scale(testkit.Wait)), seen)
 	}
 }
 

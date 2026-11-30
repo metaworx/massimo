@@ -132,7 +132,7 @@ func (c logCursor) await(t testing.TB, what string, n int, match func(event) boo
 	if n > 1 {
 		what = fmt.Sprintf("%s (%d of %d came)", what, len(got), n)
 	}
-	t.Fatalf("timed out after %v waiting for %s; %s", testkit.Scale(testkit.Wait), what, logSeen(seen))
+	t.Fatalf("%s waiting for %s; %s", testkit.TimedOut(testkit.Scale(testkit.Wait)), what, logSeen(seen))
 	return nil, c
 }
 

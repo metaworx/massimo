@@ -13,7 +13,7 @@ import ssl
 import urllib.request
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page, reads_of, safe_route,
+from helpers import (OPERATOR_PASSWORD, ApiReads, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page, reads_of, released, safe_route,
                      scroll_width, show_view, taken, undo, wait_held, wait_until)
 from test_admin_updates import out, stub_integrations
 from test_login import sign_in
@@ -644,8 +644,7 @@ def test_an_older_users_answer_writes_nothing(page, case):
         held[1].fallback()
         assert wait_until(page, f"({USERS_COUNTED})({before + 2})", 5), "the newer read counted"
         extra["n"] = 1
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/users")):
-            held[0].fallback()  # the older read answered
+        released(page, held[0], fallback=True)  # the older read answered
         frames(page)
         assert page.evaluate(f"({USERS_COUNTED})({before + 2})"), \
             f"the head still counts the newer read: {page.locator('#sys-users .section-badges').inner_text()!r}"

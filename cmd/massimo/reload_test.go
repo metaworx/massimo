@@ -956,13 +956,7 @@ func TestReloadTellsTheNotes(t *testing.T) {
 	if rec.Attrs["error"] != "the settings file: "+notes {
 		t.Fatalf("a secret given twice: the line's error %q", rec.Attrs["error"])
 	}
-	if err := st.FlushEvents(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := st.Events(t.Context(), store.EventQuery{Kind: "settings_read", Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := storekit.Events(t, st, store.EventQuery{Kind: "settings_read", Limit: 100})
 	for _, secret := range secrets {
 		w.HasNot(t, 0, "a secret's value in the log", testkit.Contains(secret))
 		for _, row := range rows {

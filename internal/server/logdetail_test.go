@@ -170,7 +170,7 @@ func TestReconnectAtInfoIsOneLine(t *testing.T) {
 	fc, ts := r.fc, r.ts
 	firstConnected(t, ts)
 	m := logMark(t, ts)
-	fc.Drop()
+	regreeted(t, fc, r.rt)
 	logAfter(t, m, "the second connected", logLine("connected", ""))
 	lines := logLines(t, m, atInfo)
 	var kinds []string
@@ -211,7 +211,7 @@ func TestChangedWhileDisconnected(t *testing.T) {
 	greeting := recorded(t)
 	mark := logMark(t, ts)
 	fc.SetGreeting(greetingWithRoomName(t, greeting, 6, "Renamed elsewhere"))
-	fc.Drop()
+	regreeted(t, fc, r.rt)
 	m, _ := logAfter(t, mark, "the change after the reconnect", logLine("metadata", ""))
 	if !m.Missed || m.Level != "info" || len(m.ListChanges) != 1 || m.ListChanges[0].What != "room_renamed" || m.ListChanges[0].Name != "Renamed elsewhere" || m.ListChanges[0].Room != 6 {
 		t.Fatalf("the metadata line: %+v", m)

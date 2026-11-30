@@ -8,10 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
-	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
@@ -217,13 +215,12 @@ func TestStreamEndsWithTheLink(t *testing.T) {
 			t.Parallel()
 			r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 			ts, s := r.ts, r.s
-			s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+			r.keepAliveByTest()
 			i, key := registerHA(t, s.opts.Store, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 			linkedToAnna(t, s, key, i)
 			ends := openStreamWith(t, ts, key, as(haAnna, LevelControl))
 			stays := openStreamWith(t, ts, key, as(haBruno, LevelControl))
-			ends.Await(t, 0, "a keep-alive for the linked user", isKeepAlive)
-			stays.Await(t, 0, "a keep-alive for the other user", isKeepAlive)
+			r.keepAlive("before the change, for the linked user and the other", []eventStream{ends, stays}, nil)
 			name := i.UUID + ":" + haAnna
 			method, path, body := "DELETE", "/api/v1/users/"+name, ""
 			switch how {
@@ -235,11 +232,7 @@ func TestStreamEndsWithTheLink(t *testing.T) {
 			if rec := sendFrom(s, method, path, lan, "secret", body); rec.Code != 200 {
 				t.Fatalf("%s: %d %s", how, rec.Code, rec.Body.String())
 			}
-			testkit.Eventually(t, "the end of the linked user's stream", ends.Ended)
-			if ends.Err() != nil {
-				t.Fatalf("the stream was cut, not ended: %v", ends.Err())
-			}
-			stays.AwaitN(t, stays.Mark(), "three keep-alives for the other user after the end", 3, isKeepAlive)
+			r.keepAlive("after the change: the other user's stays, the linked user's ends", []eventStream{stays}, []eventStream{ends})
 		})
 	}
 }
@@ -260,7 +253,7 @@ func TestStreamEndsWithItsInstallation(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, s := r.ts, r.s
-	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+	r.keepAliveByTest()
 	st := s.opts.Store
 	i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 	const newer = "fedcba9876543210fedcba9876543210"
@@ -287,20 +280,15 @@ func TestStreamEndsWithItsInstallation(t *testing.T) {
 	old := openStreamWith(t, ts, key, as(haAnna, LevelControl))
 	ticket := openTicketStream(t, ts, ticketForWith(t, ts, key, "KEQ0000100", as(haBruno, LevelView)))
 	own := openStreamWith(t, ts, key, nil)
-	stay := []*testkit.Watch[testkit.Event]{own, openStream(t, ts, "secret"), openStream(t, ts, userToken(t, st, "viewer1", store.RoleViewer))}
-	for _, w := range append([]*testkit.Watch[testkit.Event]{old, ticket}, stay...) {
-		w.Await(t, 0, "a keep-alive", isKeepAlive)
-	}
+	stay := []eventStream{own, openStream(t, ts, "secret"), openStream(t, ts, userToken(t, st, "viewer1", store.RoleViewer))}
+	r.keepAlive("at the start", append([]eventStream{old, ticket}, stay...), nil)
 
 	pending(newer)
-	old.AwaitN(t, old.Mark(), "two keep-alives of the old installation's stream while it is the accepted one", 2, isKeepAlive)
+	r.keepAlive("the new installation pending, the old one still the accepted one", append([]eventStream{old, ticket}, stay...), nil)
 	late := ticketForWith(t, ts, key, "KEQ0000100", as(haAnna, LevelView))
 	accept(newer)
-	testkit.Eventually(t, "the end of the old installation's stream", old.Ended)
-	testkit.Eventually(t, "the end of the stream of the old installation's ticket", ticket.Ended)
-	if old.Err() != nil || ticket.Err() != nil {
-		t.Fatalf("the streams were cut, not ended: %v, %v", old.Err(), ticket.Err())
-	}
+	// the old installation's stream and the one of its ticket end
+	r.keepAlive("after the new installation's acceptance", stay, []eventStream{old, ticket})
 	if got, _, _ := st.IntegrationByUUID(t.Context(), i.UUID); got.InstanceID != newer || got.PendingInstance != "" {
 		t.Fatalf("the keep-alives after the acceptance wrote: %+v", got)
 	}
@@ -313,13 +301,10 @@ func TestStreamEndsWithItsInstallation(t *testing.T) {
 	if code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+late, "", ""); code != 401 {
 		t.Fatalf("a ticket the old installation asked for before the acceptance: %d %s", code, text)
 	}
-	for _, w := range append(stay, news) {
-		w.AwaitN(t, w.Mark(), "three keep-alives of a stream that stays, after the old installation's end", 3, isKeepAlive)
-	}
+	r.keepAlive("after the old installation's end and its call", append(slices.Clone(stay), news), nil)
 
 	accept(haInstance)
-	testkit.Eventually(t, "the end of the new installation's stream, the old one accepted again", news.Ended)
-	own.AwaitN(t, own.Mark(), "three keep-alives of the integration's own stream after that end", 3, isKeepAlive)
+	r.keepAlive("the old installation accepted again", stay, []eventStream{news})
 }
 
 // A request attached to the integration revokes its key and gives it the
@@ -333,15 +318,13 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, s := r.ts, r.s
-	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+	r.keepAliveByTest()
 	st := s.opts.Store
 	i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 	old := openStreamWith(t, ts, key, as(haAnna, LevelControl))
 	own := openStreamWith(t, ts, key, nil)
 	stays := openStream(t, ts, "secret")
-	old.Await(t, 0, "a keep-alive of the installation's stream", isKeepAlive)
-	own.Await(t, 0, "a keep-alive of the integration's own stream", isKeepAlive)
-	stays.Await(t, 0, "a keep-alive of the owner's stream", isKeepAlive)
+	r.keepAlive("before the attach: the installation's, the integration's own and the owner's", []eventStream{old, own, stays}, nil)
 	req, err := st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: "abcdef0123456789abcdef0123456789"}, "GHIJKL")
 	if err != nil {
 		t.Fatal(err)
@@ -349,12 +332,8 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 	if rec := sendFrom(s, "POST", "/api/v1/integrations/"+req.UUID+"/approve", lan, "secret", `{"attach":"`+i.UUID+`"}`); rec.Code != 200 {
 		t.Fatalf("the attach: %d %s", rec.Code, rec.Body.String())
 	}
-	testkit.Eventually(t, "the end of the stream of the installation accepted before the attach", old.Ended)
-	testkit.Eventually(t, "the end of the integration's own stream of the old key", own.Ended)
-	if old.Err() != nil || own.Err() != nil {
-		t.Fatalf("the streams were cut, not ended: %v, %v", old.Err(), own.Err())
-	}
-	stays.AwaitN(t, stays.Mark(), "three keep-alives of the owner's stream after those ends", 3, isKeepAlive)
+	// the old key's streams end, the installation's and the integration's own
+	r.keepAlive("after the attach", []eventStream{stays}, []eventStream{old, own})
 	for what, h := range map[string]map[string]string{"for one of its users": as(haAnna, LevelControl), "without the header": nil} {
 		if rec := sendFromWith(s, "GET", "/api/v1/me", lan, key, "", h); rec.Code != 401 {
 			t.Errorf("a call of the old key %s after the attach: %d %s", what, rec.Code, rec.Body.String())

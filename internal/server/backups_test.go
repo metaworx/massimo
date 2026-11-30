@@ -32,18 +32,17 @@ func configHash(rt *runtime) string {
 // renamedOnTheCube renames room 6 on the fake Cube itself, as another
 // app does, so that the name holds across the server's starts, and
 // returns the configuration's hash once the server has it: the fake
-// drops the server's connection, and the client reads the new greeting.
+// drops the server's connection, and the client reads the new greeting
+// (regreeted), whose handling by the pump touches the backup's windows.
 func renamedOnTheCube(t *testing.T, r *rig, name string) string {
 	t.Helper()
 	before := configHash(r.rt)
 	r.fc.SetGreeting(greetingWithRoomName(t, recorded(t), 6, name))
-	r.fc.Drop()
-	var h string
-	testkit.Eventually(t, "the renamed room in the snapshot", func() bool {
-		h = configHash(r.rt)
-		return r.rt.client.Connected() && h != "" && h != before
-	})
-	pumpSync(t, r.s) // the reconnect handled, its touch included
+	regreeted(t, r.fc, r.rt)
+	h := configHash(r.rt)
+	if h == "" || h == before {
+		t.Fatalf("the renamed room not in the snapshot after the new greeting: hash %q, before %q", h, before)
+	}
 	return h
 }
 

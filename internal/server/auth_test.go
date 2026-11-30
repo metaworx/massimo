@@ -163,8 +163,8 @@ func TestEventStreamTicket(t *testing.T) {
 func TestTicketOfACallerLetOut(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
-	ts, s, st := r.ts, r.s, r.s.opts.Store
-	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
+	ts, st := r.ts, r.s.opts.Store
+	r.keepAliveByTest()
 	viewer := userToken(t, st, "viewer1", store.RoleViewer)
 	var tickets []string
 	for range DefaultAuthFailures + 1 {
@@ -186,7 +186,7 @@ func TestTicketOfACallerLetOut(t *testing.T) {
 		t.Fatalf("the revoked key's tickets counted: %v %v", keys, err)
 	}
 	stays := openTicketStream(t, ts, ticketFor(t, ts, "secret", "KEQ0000100"))
-	stays.Await(t, 0, "a keep-alive on the stream of a caller still let in", isKeepAlive)
+	r.keepAlive("on the stream of a caller still let in", []eventStream{stays}, nil)
 }
 
 func TestFailedTokensLockTheAddressOut(t *testing.T) {

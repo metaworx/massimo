@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
@@ -51,6 +52,25 @@ func recorded(t testing.TB) []cube.Message {
 // its way at the close.
 var awayWait = testkit.For(testkit.Wait + 10*time.Second)
 
+// regreeted has fc drop its clients' connections, as a Cube that closes
+// them does, and waits until the Cube client of rt has read fc's next
+// greeting, on a connection made after the drop, and the pump has
+// handled it: the greeting's lines in the snapshot, its log lines kept.
+// It waits awayWait, since a poll on its way at the drop waits out the
+// client's reply timeout before the client sees the connection gone,
+// and only then dials again, after its backoff: on a loaded runner the
+// fake's answer to a poll is late often enough (AP SteadyTests,
+// Block 31).
+func regreeted(t *testing.T, fc *fakecube.Server, rt *runtime) {
+	t.Helper()
+	n := fc.Connections()
+	fc.Drop()
+	testkit.Eventually(t, "the Cube client's next greeting after the drop", func() bool {
+		return fc.Connections() > n && rt.client.Connected()
+	}, awayWait)
+	rt.pumpSync(t)
+}
+
 // kitClock is the kit's clock as the notify.Clock of the server's
 // options (Options.clock, Options.notifyClock).
 type kitClock struct{ *testkit.Clock }
@@ -70,9 +90,28 @@ type rig struct {
 	saved bool                           // the Cube is a row of st (stored, onStore)
 	rt    *runtime                       // KEQ0000100's runtime; nil with withCubes
 	log   *testkit.Watch[testkit.Record] // the server's log, with withLog; nil without
-	// stop stops the server: the API, then Run, whose end it waits for.
-	// It is the cleanup's too, and does nothing the second time.
+	// gate is where the holds of the server's queues wait while the test
+	// holds it (holdQueue); open otherwise.
+	gate testkit.Gate
+	// stop stops the server: the gate opened, the API, then Run, whose
+	// end it waits for. It is the cleanup's too, and does nothing the
+	// second time.
 	stop func()
+}
+
+// holdQueue holds the queue's holds from now on, of each Cube the rig
+// serves: a hold that begins - too few free memory slots, the duty cycle
+// used up - waits at its start, after its event, until the release,
+// whatever its own wait (engine.Options.SlotWait, DutyWait), so that a
+// test acts within a hold for as long as it needs. Holds nest; the rig's
+// stop lets them go too. docs/testing.md, "A write's deadline".
+func (r *rig) holdQueue() (release func()) { return r.gate.Hold() }
+
+// queueHeld waits until a hold of the queue waits at the rig's gate
+// (holdQueue).
+func (r *rig) queueHeld() {
+	r.t.Helper()
+	r.gate.Held(r.t, "a hold of the queue held by the test")
 }
 
 // startConfig is what the options of startServer chose.
@@ -264,6 +303,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		o.PollInterval, o.RefreshInterval = time.Hour, 0
 	}
 	r := &rig{t: t, st: o.Store, saved: c.stored}
+	o.holdGate = func(engine.Hold) { r.gate.Pass() } // open unless the test holds it
 	if c.st != nil {
 		r.st = c.st
 	}
@@ -324,6 +364,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 	var once sync.Once
 	r.stop = func() {
 		once.Do(func() {
+			// A hold the test still holds would hold up the queue's
+			// goroutine, and a request waiting behind it the API's close.
+			r.gate.Open()
 			r.ts.Close()
 			cancel()
 			// Run ends once the server's goroutines have, the steps of
@@ -332,7 +375,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 			select {
 			case <-done:
 			case <-time.After(testkit.Scale(10 * time.Second)):
-				t.Errorf("the server's Run did not end within %v of its stop", testkit.Scale(10*time.Second))
+				t.Errorf("%s waiting for the server's Run to end after its stop", testkit.TimedOut(testkit.Scale(10*time.Second)))
 			}
 		})
 	}

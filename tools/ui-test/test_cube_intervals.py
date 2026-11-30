@@ -13,7 +13,7 @@ settings back."""
 import json
 
 from conftest import api_call
-from helpers import cleanup, hold, named_buttons, scroll_width, show_view, taken, undo, wait_held, wait_until
+from helpers import cleanup, hold, named_buttons, released, scroll_width, show_view, undo, wait_held, wait_until
 from test_limits import saved, top
 
 # The intervals' lists, their ids, and their texts' keys of what they do.
@@ -124,8 +124,7 @@ def test_the_default_comes_first_and_is_sent_as_null(page, case):
         assert wait_held(page, held), "6 h sent"
         assert sent == [{"refresh_interval": "6h"}], f"the default's step as itself: {sent}"
         assert top(page, "#interval-discover") == below, "the rows below still while the save runs"
-        with taken(page, lambda r: r.request.method == "PUT" and r.url.endswith("/api/v1/settings")):
-            held[0].continue_()
+        released(page, held[0])
         assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(saved(page, six)), 5), \
             "its line names 6 h"
         assert top(page, "#interval-discover") == below, "the rows below still with the line shown"
@@ -133,8 +132,7 @@ def test_the_default_comes_first_and_is_sent_as_null(page, case):
         sel.select_option("default")
         assert wait_held(page, held, n=2), "Default sent"
         assert sent[1] == {"refresh_interval": None}, f"Default as null: {sent}"
-        with taken(page, lambda r: r.request.method == "PUT" and r.url.endswith("/api/v1/settings")):
-            held[1].continue_()
+        released(page, held[1])
         assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(saved(page, default)), 5), \
             "its line names Default"
         assert setting("refresh_interval").get("set") is False, "the store holds none"

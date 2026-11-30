@@ -17,12 +17,16 @@ them; Stream watches the page's event stream from a mark; isolate_log
 keeps a log of the test's own lines; AlertsStub answers the log's open
 alerts and their settle from the test's list; wait_log_live waits until the log
 takes the stream's state events; safe_route is the one route handler
-that lets go a request the page no longer waits for; undo is a cleanup
+that lets go a request the page no longer waits for; released lets a
+request the test holds go and waits until the page has taken its answer,
+as long as the page waits for it; undo is a cleanup
 that says what it could not undo; own_id is an id of a test's own, new
 at each call, for what it makes that no API removes; held_poll holds
 the page's poll while a test measures what the page does by itself;
 held_timers holds the page's timed states, "Copied", the toast and the
-settings' push, while a test checks them; pause_clock pauses
+settings' push, while a test checks them, and the parts' clock, the
+minute and an open window's time, while a test counts what the page
+draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
 commit_field types a value into a field and commits it with one change
@@ -419,7 +423,9 @@ def sent_requests(page, method, pattern):
 # each answer whose body the page has read, its URL and status, in turn:
 # Response's body methods are wrapped, and each notes its answer once the
 # body is read, before the page's code that awaited it goes on in the same
-# turn. It returns how many were noted before, where taken counts from.
+# turn; a body that does not parse is read too (failed), and the page's
+# code that catches it goes on in the same turn as well. It returns how
+# many were noted before, where taken and released count from.
 TAKEN_KIT = """() => {
   if (!window.__uiTaken) {
     const taken = (window.__uiTaken = []);
@@ -431,6 +437,9 @@ TAKEN_KIT = """() => {
         return read.call(r).then((v) => {
           taken.push({ url: r.url, status: r.status });
           return v;
+        }, (e) => {
+          taken.push({ url: r.url, status: r.status, failed: true });
+          throw e;
         });
       };
     }
@@ -459,6 +468,61 @@ def taken(page, predicate, seconds=5, **kw):
     answer = info.value
     assert wait_until(page, "(window.__uiTaken || []).slice(%d).some((a) => a.url === %s)" % (start, json.dumps(answer.url)), seconds), \
         f"the page read the answer of {answer.request.method} {answer.url} within {scaled(seconds):g} s"
+
+
+# --- a held request let go ------------------------------------------------
+
+# The page's own limit for a request's answer, in ms (waitOf of app.js,
+# 20 s for most), by its method and its path as the page asks for it;
+# 20 s on a page without it.
+PAGE_LIMIT = "([m, p]) => (typeof waitOf === 'function' ? waitOf(m, p) : 20000)"
+
+
+def page_limit(page, request):
+    """How long the page waits for request's answer before it gives up,
+    in seconds: its own limit for it (waitOf of app.js), 20 s for most
+    requests, longer for a search, a backup or an update."""
+    u = urlparse(request.url)
+    return page.evaluate(PAGE_LIMIT, [request.method, u.path.lstrip("/") + ("?" + u.query if u.query else "")]) / 1000
+
+
+def released(page, route, fallback=False, read=True, **answer):
+    """Lets a request the test holds go and waits until the page has
+    taken its answer: route.fulfill(**answer) where an answer is given,
+    route.fallback() to the test's next route with fallback, else
+    route.continue_() on to the server; then the answer of that very
+    request, and, with read, the page's read of its body (TAKEN_KIT, as
+    taken), after which the page's code that awaited it has gone on.
+    It waits as long as the page waits for that answer, its own limit
+    (page_limit, waitOf of app.js), scaled, not Playwright's default of
+    5 s, so that a server a loaded host slows fails the test only where
+    it fails the page: a PUT of the settings, let go inside
+    expect_response's 5 s, failed test_limits.py beside three go vet
+    runs, and the retry's four times the scale passed it (AP SteadyTests
+    v1.5, Block 32). A check of what the answer drew, of what it did not
+    draw, of what the server holds after it, and a cleanup that must come
+    after it, come after released, not after the release alone, which
+    returns once the browser has the request on its way. read=False for
+    an answer whose body the page does not read. Returns the answer,
+    Playwright's Response. Within one document."""
+    request = route.request
+    what = f"{request.method} {request.url}"
+    limit = page_limit(page, request)
+    start = page.evaluate(TAKEN_KIT)
+    try:
+        with page.expect_response(lambda r: r.request == request, timeout=scaled(limit) * 1000) as info:
+            if answer:
+                route.fulfill(**answer)
+            elif fallback:
+                route.fallback()
+            else:
+                route.continue_()
+    except PlaywrightTimeout:
+        raise AssertionError(f"the answer of {what} let go came within {scaled(limit):g} s, the page's own limit for it (waitOf)") from None
+    if read:
+        assert wait_until(page, "(window.__uiTaken || []).slice(%d).some((a) => a.url === %s)" % (start, json.dumps(info.value.url)), limit), \
+            f"the page read the answer of {what} within {scaled(limit):g} s"
+    return info.value
 
 
 # The page's poll timer cleared, the one it runs, and handed back.
@@ -516,8 +580,19 @@ def held_poll(page):
 #   (showToast of components.js, toastState.timer);
 # - push: the settings' push to the server, sent 1 s after a change or
 #   the end of a sign-in that held it (schedulePreferences of login.js,
-#   prefsSync.timer).
-TIMED = ("copied", "toast", "push")
+#   prefsSync.timer);
+# - minute and window, the parts' clock (CLOCK): the page's minute, raised a
+#   minute after the last from the page's load on, which the ages and the
+#   log's time range follow, and an open window's next warning or alert
+#   time, at which every problem list that names the window, the tiles',
+#   the header's and a Cube's, is drawn again (shared/data.ts minuteNow,
+#   windowNow, clockTick; the server's window times come 5 and 10 minutes
+#   after the set's start, docs/ui-testing.md, section 1).
+TIMED = ("copied", "toast", "push", "minute", "window")
+
+# The parts' clock, the kinds of TIMED a test that counts what the page
+# draws by itself holds while it counts (held_timers(page, *CLOCK)).
+CLOCK = ("minute", "window")
 
 # The hold, in the page: an observer of the classes and of the children
 # clears the timer of the bubble shown and of the toast shown, once the
@@ -526,11 +601,15 @@ TIMED = ("copied", "toast", "push")
 # push noted as due. The page's own code is not changed: a later copy, a
 # toast closed by its ×, a push taken by a sign-in all go as they do, and
 # a bubble still goes at a scroll that moves its control or once the
-# control has left the page.
+# control has left the page. The parts' clock is held by the parts
+# themselves (MassimoParts.clock), whose timers are their own: a timer
+# runs, and its raise is noted, not made.
 HOLD_TIMED = """(kinds) => {
   const k = window.__uiTest || (window.__uiTest = {});
   if (k.timed) throw new Error("held_timers: a hold is on already");
-  const h = k.timed = { kinds, observer: null, due: false };
+  const clock = kinds.filter((x) => x === "minute" || x === "window");
+  if (clock.length && !MassimoParts.clock.hold(clock)) throw new Error("held_timers: the parts' clock is held already");
+  const h = k.timed = { kinds, clock, observer: null, due: false };
   const sweep = () => {
     if (kinds.includes("copied") && bubbleState.el && !bubbleState.el.classList.contains("hidden") && bubbleState.timer) {
       clearTimeout(bubbleState.timer);
@@ -562,13 +641,15 @@ HOLD_TIMED = """(kinds) => {
 }"""
 
 # The hold's end: what it held goes at once, as its timer would have by
-# then: the bubble taken away, the toast hidden, a push that came due sent.
+# then: the bubble taken away, the toast hidden, a push that came due sent,
+# the minute and the window's time raised where they came due.
 END_TIMED = """() => {
   const k = window.__uiTest || {};
   const h = k.timed;
   if (!h) return false;
   k.timed = null;
   if (h.observer) h.observer.disconnect();
+  if (h.clock.length) MassimoParts.clock.release();
   if (h.kinds.includes("copied")) hideBubble();
   const toast = document.getElementById("toast");
   if (h.kinds.includes("toast") && toast && !toast.classList.contains("hidden")) hideToast();
@@ -588,11 +669,16 @@ def held_timers(page, *kinds):
     until a product timer that a slow runner, or the retry's trace, outlasts:
     "Copied" fades after 1400 ms, which a copy, a page shown again and its
     reads did not fit in (test_maint_updates.py, AP SteadyTests, Block
-    13). The page's code is not changed and nothing else of it stops: a
-    later copy, a × on the toast, a push a sign-in takes go as they do.
-    At the end what it held goes at once, as its timer would have by then.
-    It holds within one document, as a mark does: a block whose page was
-    loaded anew meanwhile fails at its end, and a hold already on fails."""
+    13). The parts' clock (CLOCK: minute, window) waits too, for a test
+    that counts what the page draws by itself: an open window's warning
+    time, which comes at a moment the test does not choose, drew the
+    problem lists three times in test_unsaved.py's second of nothing
+    (AP SteadyTests v1.5, Block 32). Nothing else of the page stops: a
+    later copy, a × on the toast, a push a sign-in takes go as they do,
+    and MassimoParts.minute() still raises the minute at once. At the end what it held goes at once, as its timer
+    would have by then. It holds within one document, as a mark does: a
+    block whose page was loaded anew meanwhile fails at its end, and a hold
+    already on fails."""
     unknown = [k for k in kinds if k not in TIMED]
     if unknown or not kinds:
         raise ValueError(f"held_timers holds {', '.join(TIMED)}, not {', '.join(unknown) or 'nothing'}")

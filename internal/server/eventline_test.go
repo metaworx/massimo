@@ -5,7 +5,6 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"log/slog"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // jsonLines reads a JSON log's lines.
@@ -77,16 +77,9 @@ func TestEventLinesMatchTheRows(t *testing.T) {
 	rg := startServer(t, stored(), withOptions(Options{Logger: log}))
 	s, st := rg.s, rg.st
 	s.logServer(systemEvent("backups_pruned", 0, map[string]any{"removed": 2}))
-	ctx := context.Background()
 	// The connect burst, which the start has through the pump, and the
 	// line just kept, once the writer has written them.
-	if err := st.FlushEvents(ctx); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := st.Events(ctx, store.EventQuery{CubeID: 1, Server: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := storekit.Events(t, st, store.EventQuery{CubeID: 1, Server: true})
 	states := 0
 	for _, r := range rows {
 		if r.Kind == "state" {

@@ -24,19 +24,14 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
 // systemRows reads the server's rows of a kind from the store.
 func systemRows(t *testing.T, st *store.Store, kind string) []map[string]any {
 	t.Helper()
-	if err := st.FlushEvents(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	rows, err := st.Events(context.Background(), store.EventQuery{Kind: kind, Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
+	rows := storekit.Events(t, st, store.EventQuery{Kind: kind, Limit: 100})
 	var out []map[string]any
 	for _, r := range rows {
 		var m map[string]any
@@ -144,13 +139,7 @@ func TestStartLogsTheSettingsNotes(t *testing.T) {
 	started := func(r *rig, notes []string) {
 		t.Helper()
 		starts++
-		if err := r.st.FlushEvents(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := r.st.Events(t.Context(), store.EventQuery{Source: "system", Limit: 100})
-		if err != nil {
-			t.Fatal(err)
-		}
+		rows := storekit.Events(t, r.st, store.EventQuery{Source: "system", Limit: 100})
 		var ours []store.Event // the starts' and their notes', oldest first
 		for _, row := range slices.Backward(rows) {
 			if row.Kind == "server_started" || row.Kind == "settings_read" {

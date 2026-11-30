@@ -72,7 +72,7 @@ func ready(t *testing.T, c *Client) {
 	select {
 	case <-c.Ready():
 	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatalf("client never became ready within %v", testkit.Scale(testkit.Wait))
+		t.Fatalf("%s waiting for the client's first greeting", testkit.TimedOut(testkit.Scale(testkit.Wait)))
 	}
 }
 
@@ -117,7 +117,7 @@ func changedUntil(t *testing.T, c *Client, what string, cond func() bool) {
 		select {
 		case <-ch:
 		case <-deadline:
-			t.Fatalf("timed out after %v waiting through Changed for %s: connected %v, lost %v", wait, what, c.Connected(), c.Lost())
+			t.Fatalf("%s waiting through Changed for %s: connected %v, lost %v", testkit.TimedOut(wait), what, c.Connected(), c.Lost())
 		}
 	}
 }

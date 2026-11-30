@@ -124,13 +124,16 @@ The test sets the window, or holds what it checks while it checks it.
 |-------|--------|----------------------|---------|
 | Go | `fc.HoldApply()` of the fake Cube | a write checked while it is on its way: pending, its tag, a 412 for a tag from before it | "A write on its way" |
 | Go | `r.dueNow(room)` of `internal/server`'s rig, the writes' deadline an hour (`confirming`) | what a write's deadline brings: its warning, its re-send | "A write's deadline" |
+| Go | `r.holdQueue()` and `r.queueHeld()` of `internal/server`'s rig; `testkit.Gate` through `engine.Options.OnHold` for a queue of the test's own | a step within the queue's hold for free memory slots or the duty cycle, which only the hold's own wait would end: a newer write behind a held re-send, a pairing given up behind a held command | "A write's deadline", "A hold the test lets go" |
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
+| Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
 | UI | `held_timers(page, *kinds)` | a state the page takes back on a timer of its own: "Copied", the toast, the settings' push | "A timed state held" |
 | UI | `held_poll(page)` | a measure of what the page does by itself, which its poll would change | "The poll held" |
+| UI | `held_timers(page, *CLOCK)`, the parts' clock (`MassimoParts.clock`) | a count of what the page draws by itself, which the page's minute or an open window's warning or alert time would draw again, at a moment the test does not choose | "A timed state held" |
 | UI | `pause_clock(page)`, with the marker `clock` | a timer of the page's that the test runs itself | `tools/ui-test/README.md`, "The fixtures" |
 | UI | `scaled(seconds)`, `UI_TEST_SCALE` | a wait or a loop of the test's own | "The scale" |
 | UI | `reads.age(rid, seconds, already=False)` | a look that depends on a value's age, which grows with the run | "How old the values are" |
@@ -149,9 +152,11 @@ two reads where one moment is compared.
 | Go | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll` from the mark; `Has`, `HasNot` once the action is over; `Never` with an end | the next line or event after an action: the fake Cube's lines (`cubewatch.Lines`), the server's log (`testkit.LogWatch`), a stream (`testkit.StreamWatch`), a channel (`testkit.ChanWatch`) | "The watcher" |
 | Go | `testkit.Eventually`, `testkit.Within`, `testkit.Never` | a state that is to come, or one that is not to come before an end | "The kit" |
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
+| Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
 | UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew | "The page's reads all answered" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
+| UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |
 | UI | `boxes(page, *targets)` | where several elements are, compared: their boxes read at one moment | "One moment for several boxes" |
 | UI | `wait_until`, `settled(page, look, ok)` | a state the page is to draw; a look that takes several calls | "Waits and cleanups"; "What a test tells of a device or a room" |
@@ -217,8 +222,10 @@ a port another program takes, the tests running beside it.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `heldPorts` in `internal/server` | a port the test uses, held from its first listen to its end | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
+| Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
 | Go | `awayWait` | a wait for the Cube client to see a fake that closed, on a busy machine | "Parallel tests" |
+| Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting: `awayWait`, a poll on its way at the drop waited out | "Parallel tests" |
 | Go | `movedTo3` of the moving Cube's rig, its client's backoff 50 ms (`cubeOptions`) | a wait for a Cube at its new address: the connections since the move, a refused dial tried again soon | `internal/server/discovery_test.go`, `movingCube` |
 | UI | `UI_TEST_SCALE`; `run.sh`'s retry, at four times the scale, with the trace | a slow or loaded runner; the retry's trace slows the page too | "The scale" |
 | UI | the run's ports (`UI_TEST_API_PORT`, `UI_TEST_CUBE_PORT`, `UI_TEST_DISCOVERY_PORT`, `UI_TEST_CONTROL_PORT`) | a run beside another, each on ports of its own | `tools/ui-test/README.md` |
@@ -269,10 +276,12 @@ and its `TestOnlyTestsImportTheKit` fails where another file does.
 
 | Call | What it does |
 |------|--------------|
-| `testkit.Eventually(t, what, cond)` | checks `cond` every 10 ms until it holds; fails after 5 s, scaled: "timed out after 5s waiting for *what*", the length as scaled (10s under `make race`) |
+| `testkit.Eventually(t, what, cond)` | checks `cond` every 10 ms until it holds; fails after 5 s, scaled: "timed out after 10s (scale 2 from MASSIMO_TEST_SCALE) waiting for *what*", the length as scaled, then the scale and where it came from ("The scale") |
 | `testkit.Within(d, cond)` | reports whether `cond` holds within `d`, scaled, and fails nothing |
 | `testkit.Never(t, what, cond, end)` | fails where `cond` holds before `end` does, or where `end` does not come within 5 s, scaled; checks `cond` once more when `end` holds |
 | `testkit.Scale(d)` | `d` times the scale: for a deadline the kit does not hold, such as a `select` on a channel |
+| `testkit.TimedOut(d)` | how a wait's failure begins, "timed out after *d* (*the scale*)": for a helper that words its own failure, as `pumpSync` does |
+| `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
 `what` names what the test waits for, as the failure will read:
@@ -320,25 +329,89 @@ since the starter gives the helper no stdin;
 `internal/safefile`'s hold of a file returns the close,
 which the test calls after the check that needs the hold.
 
+An event stream asks at each keep-alive whether its caller would be let in now,
+and ends where not (`docs/api-v1.md`).
+A test of that asks the question itself, once, after its change,
+and never counts keep-alives (AP SteadyTests, Block 31):
+`r.keepAliveByTest()` sets the keep-alive of the streams the test opens after it
+to an hour, so that none asks between the test's steps,
+and `r.keepAlive(what, stays, ends)` has every stream of the server ask at once
+(the server's `streamNudge`, which nothing but the tests calls)
+and waits for each stream given to answer:
+a keep-alive from each of `stays`,
+the end of each of `ends`, ended by the server, not cut, with no keep-alive.
+Each answer is waited for from the call,
+so the test gives every stream it holds open, as one or the other,
+and none is still answering an earlier call.
+
+```go
+r.keepAliveByTest()
+old, stays := openStreamWith(t, ts, key, as(haAnna, LevelControl)), openStream(t, ts, "secret")
+r.keepAlive("before the change", []eventStream{old, stays}, nil)
+// the change
+r.keepAlive("after the change", []eventStream{stays}, []eventStream{old})
+```
+
+The tests before set the keep-alive to 30 ms and waited for three keep-alives
+of a stream that stays:
+each keep-alive's question is a run of the store's reads,
+on its one connection,
+and five streams' questions every 30 ms kept that connection busy.
+On a loaded runner their keep-alives came seconds apart,
+and `TestStreamEndsWithItsInstallation` failed 11 of 14 runs of the package;
+the question asked once has nothing in its way.
+
 ## The scale
 
-`MASSIMO_TEST_SCALE` multiplies every wait: a positive number,
-1 where it is not set.
+`MASSIMO_TEST_SCALE` multiplies every wait: a positive number.
 A value that is not a positive number stops the tests at their first wait.
+Where it is not set,
+the scale is the host's load per core (AP SteadyTests, Block 28):
+the one-minute load average over the CPUs where that is above 1,
+to the hundredth and at most 8, and 1 otherwise,
+read once per test binary, at its first wait,
+from `/proc/loadavg` and `runtime.NumCPU()`;
+1 on a host that is not Linux, or where the load cannot be read.
 
 | Run | Scale | Why |
 |-----|------:|-----|
-| `go test ./...`, `make test` | 1 | |
+| `go test ./...`, `make test` | the host's load per core, 1 to 8 | other runs beside it, on a loaded host |
 | `make race` | 2 | the race detector slows the tests down |
 | `make test-armv6` | 4 | QEMU runs them several times slower than the host |
 
-CI's jobs run the same targets, and so the same scales.
+- **The load's scale** is the rule of the emulator's first boot
+  ([tools/app-emulator/README.md](../tools/app-emulator/README.md),
+  "The first boot's time"):
+  a test's goroutines get the share of the host's CPUs that the load leaves them.
+  A local `go test ./...` beside other sessions' suites, at a load of 25 to 30
+  on 16 cores, failed `TestAutoResetWaitsForTheStoresRow` at its start,
+  the rig's 5 s for the Cube's connect at scale 1,
+  where the test alone passed 10 runs of 10.
+- **Its ceiling of 8** keeps a failing test within `go test`'s own timeout
+  of ten minutes per test binary:
+  the kit's 5 s becomes 40 s, a scaled minute 8 minutes.
+  A host loaded beyond it runs no test steadily.
+- **A value given wins**, and the load is not read:
+  `make race` and `make test-armv6` set theirs, and `MASSIMO_TEST_SCALE=1`
+  is the scale of 1 whatever the load.
+- **A wait's failure names its scale** and where it came from,
+  after the length it waited (`testkit.TimedOut`);
+  a helper that words its own failure begins it so too, as `pumpSync` does:
+
+  ```
+  timed out after 10s (scale 2 from MASSIMO_TEST_SCALE)
+  timed out after 9.4s (scale 1.88 from the host's load per core)
+  timed out after 5s (scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 0.36)
+  ```
+
+CI's jobs run the same targets, and so the same scales;
+the job Vet and test's `go test ./...` sets none, and takes its runner's load.
 A wait that holds returns at once, so a larger scale costs time only where a
 test would fail anyway.
 
 **A `-race` run by hand** takes what `make race` gives its tests:
 scale 2, and `RACEGCFLAGS` ("The race detector").
-A plain `go test -race` gives each wait half that time,
+A plain `go test -race` on an idle host gives each wait half that time,
 and a store-heavy test needs about twice its time with `checkptr` on in SQLite,
 so a wait that holds under `make race` can time out there:
 that timeout is the run's, not a flaky test's.
@@ -491,15 +564,58 @@ r.dueNow(2) // room 2's write is due: the follow-up judges it at once
 - **Before the call** the test waits for what the deadline is to find,
   such as the members that hear showing the write,
   since the deadline judges what the Cube's snapshot shows at that moment.
-- **The queue's hold** (`engine.Options.SlotWait`) is no write's deadline,
-  and nothing ends it early.
+- **The queue's hold** is no write's deadline, and only its wait ends it
+  (`engine.Options.SlotWait`, `DutyWait`).
   A test of a re-send behind it checks the hold's length as the product's:
   the re-send's line comes the hold's wait after the hold's line,
   as in `TestUnconfirmedRoomCommandResentBehindTheHold`,
   not that nothing came by a moment the test happens to read.
-  A test that must act during the hold, as
-  `TestUnconfirmedRoomCommandNotResent`'s "superseded behind the hold",
-  still has the hold's wait to do it in.
+  A test that must act during the hold holds it itself, below,
+  as `TestUnconfirmedRoomCommandNotResent`'s "superseded behind the hold" does
+  since AP SteadyTests, Block 30:
+  a hold of its own length, 800 ms there, ended before the test's newer write
+  in 10 runs of 12 under four whole-package `-race` runs.
+
+**A hold the test lets go.**
+The rig's gate holds the queue's holds, of each Cube it serves,
+from `r.holdQueue()` to its release:
+a hold that begins meanwhile,
+too few free memory slots or the duty cycle used up,
+waits at its start, after its event (`hold` in the log), until the release,
+and then its own wait, which the test makes short:
+
+```go
+r := startDrift(t, nil, resendOptions(400*time.Millisecond, time.Millisecond)) // SlotWait 1 ms
+r.fc.SetFreeSlots(2)     // the write's answer: 2 free, so that its re-send waits
+release := r.holdQueue() // before the write, whose deadline enqueues the re-send
+r.setRoom2("22")
+r.waitOutcome("not_confirmed", 1)
+r.queueHeld() // the re-send waits at the gate
+// what the test does while the re-send waits: the newer write, asked for
+release() // the re-send's turn: superseded
+```
+
+- **`r.queueHeld()`** waits until a hold waits at the gate:
+  its command is in flight then (`r.rt.queue.Pending`).
+- **A command queued behind the held one** waits as well,
+  and so does an API write's request:
+  the test sends it from a goroutine of its own,
+  waits for what it is to have done before the release,
+  such as the newer write asked for (`r.rt.confirms.askedSince`),
+  and reads its answer after the release.
+- **Holds nest**, and only the last release opens the gate,
+  as `fc.HoldApply`'s do;
+  a second call of one release does nothing.
+- **The rig's stop opens the gate** before it closes the API,
+  whose close would otherwise wait for a request held behind it,
+  so `holdQueue` needs no cleanup of the test's.
+- **A queue of the test's own**, without the server,
+  takes the kit's `testkit.Gate` through its `engine.Options.OnHold`,
+  as `internal/cubeio`'s `TestTimedOutPairingIsWithdrawn` does:
+  `OnHold: func(engine.Hold) { gate.Pass() }`,
+  then `gate.Hold()` and `gate.Held(t, what)`.
+  The rig's gate is one too, behind the server's `Options.holdGate`,
+  which only the tests set.
 
 **The fake carries out every command the server builds, or says why not.**
 `TestFakeHandlesEveryCommand` in `internal/cubelan/fakecube`
@@ -567,11 +683,11 @@ A `nil` match takes every item.
 `Await`, `AwaitN` and `Never` take the kit's options (`testkit.For`,
 `testkit.Every`).
 A wait is woken by each item, so it goes on the moment its item came.
-Where it times out, the failure says what it waited for, how long,
-and what came since the mark, the last 20 items:
+Where it times out, the failure says what it waited for,
+how long and at which scale, and what came since the mark, the last 20 items:
 
 ```
-timed out after 5s waiting for the s: line; 3 since the mark:
+timed out after 5s (scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 0.36) waiting for the s: line; 3 since the mark:
 	1 l:
 	2 f:ntp.homematic.com,ntp.homematic.com
 	3 l:
@@ -697,6 +813,19 @@ With `stored()` the Cube has its row before the start returns.
 - **A line written by a call that returned**, such as `s.logServer`'s,
   is in the log at the next read, the store's pending lines written first;
   a wait from a mark before the call returns it at its first read.
+- **The store's rows, read past the API** -
+  a test's own count of a kind's lines, the row's cube, its level -
+  are read with `storekit.Events(t, st, q)`,
+  which has the store's writer write what it was handed first,
+  as the API's read does,
+  and fails the test on an error.
+  The writer writes a second after a line, or at 100 of them:
+  `TestServerBackupManualNotRetried` counted the lines
+  before a wake of the backups' loop with `Store.Events` alone,
+  and under load the writer wrote the lines of the backup made by hand before it
+  between the count and the next,
+  which read as three lines of a retry (AP SteadyTests, Block 31).
+  A store without a writer, read-only or stopped, is read at once.
 
 The cursor or a watch of the server's log (`withLog`, `testkit.LogWatch`):
 
@@ -919,6 +1048,14 @@ On a busy machine, a step that a quiet one always wins can come second:
 - **a wait for the Cube client to see a fake that closed** is `awayWait`,
   the kit's wait and the client's reply timeout,
   since a poll the close cut off waits that out first;
+- **a wait for the client's next greeting after the fake dropped it**
+  is `regreeted(t, fc, rt)` (`start_test.go`),
+  since a poll on its way at the drop holds up the reconnect too,
+  as it held `TestBackupWindowsWrittenOnlyAtAChange`'s past the kit's wait:
+  it has `fc` drop its clients, waits `awayWait` until the client of `rt`
+  has read a greeting on a connection made after the drop,
+  and until the pump has handled it,
+  so that the snapshot and the log hold the new greeting;
 - **a C line set with the fake's `SetConfig`** is not in its greeting,
   so a reconnect brings the old one back:
   `takeConfig` sets both, as the Cube's greeting carries what its devices took.

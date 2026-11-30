@@ -146,7 +146,7 @@ func TestPlainRowLookupFails(t *testing.T) {
 					t.Fatalf("took %v, the bound is %v", took, plainLookupTime)
 				}
 			case <-time.After(plainLookupTime + testkit.Scale(2*time.Second)):
-				t.Fatalf("no answer %v after the bound of %v", testkit.Scale(2*time.Second), plainLookupTime)
+				t.Fatalf("%s past the bound of %v waiting for an answer", testkit.TimedOut(testkit.Scale(2*time.Second)), plainLookupTime)
 			}
 		})
 	}

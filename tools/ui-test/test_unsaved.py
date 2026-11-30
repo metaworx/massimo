@@ -38,8 +38,8 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import (CUBES, OPERATOR_PASSWORD, answered, choose_cube, open_cube_panel, describe_event, focus_in_turn, found_only, held_poll, hold, open_personal_page, show_view,
-                     sign_out, wait_held, wait_until)
+from helpers import (CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, open_cube_panel, describe_event, focus_in_turn, found_only, held_poll, held_timers, hold,
+                     open_personal_page, show_view, sign_out, wait_held, wait_until)
 from test_login import sign_in
 
 pytestmark = pytest.mark.clock
@@ -439,8 +439,10 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
         for where, disk in (("row", row_disk(page, room)), ("tile", tile_disk(page, room))):
             assert disk.count() == 1 and disk.text_content().strip() == want, f"the disk in the {where}'s pill: {disk.all_text_contents()}"
         # the page's poll held while the drawings are counted, so that the
-        # count does not depend on its period: a poll draws the pills again
-        with held_poll(page):
+        # count does not depend on its period: a poll draws the pills again;
+        # and the parts' clock, whose window time, 5 and 10 min after the
+        # set's start, draws every problem list that names the open window
+        with held_poll(page), held_timers(page, *CLOCK):
             mark = stream.mark()
             n = drawings(page, 2000)
             assert not n, f"the page settles while the form is unsaved: drawn {n} in 2 s with nothing changed; {came(stream, mark)}"

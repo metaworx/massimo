@@ -32,8 +32,8 @@ func (rt *runtime) pumpSync(t testing.TB) {
 		return handling == 0
 	})
 	if !testkit.Within(testkit.Wait, func() bool { return rt.pumped.Load() >= sent }) {
-		t.Fatalf("timed out after %v waiting for the pump to handle the cube client's event %d: it has handled up to %d",
-			testkit.Scale(testkit.Wait), sent, rt.pumped.Load())
+		t.Fatalf("%s waiting for the pump to handle the cube client's event %d: it has handled up to %d",
+			testkit.TimedOut(testkit.Scale(testkit.Wait)), sent, rt.pumped.Load())
 	}
 }
 

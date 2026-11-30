@@ -85,6 +85,26 @@ func Raw(t testing.TB, st *store.Store) *sql.DB {
 	return db
 }
 
+// Events returns the log's rows of st that q matches, as Store.Events
+// does, once the store's writer has written every event handed to it so
+// far (Store.FlushEvents): the line of a call that returned is among
+// them. A read without the flush misses it for up to a second, the
+// writer's wait for more, and a count read so before an action takes in
+// the lines of the action before it, which the writer writes meanwhile
+// (AP SteadyTests, Block 31). A store without a writer, read-only or
+// stopped, is read at once. It fails the test on an error.
+func Events(t testing.TB, st *store.Store, q store.EventQuery) []store.Event {
+	t.Helper()
+	if err := st.FlushEvents(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := st.Events(t.Context(), q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return evs
+}
+
 // template is the template's file, made once per test binary.
 var template = testkit.FileTemplate(store.FileName, build, check)
 

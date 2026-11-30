@@ -79,7 +79,7 @@ func TestAwaitFailureShowsWhatCame(t *testing.T) {
 	m := w.Mark()
 	w.Add("l:", "f:")
 	f := run(t, func(tb testing.TB) { w.Await(tb, m, "an s: line", prefixed("s:"), For(20*time.Millisecond)) })
-	want := fmt.Sprintf("timed out after %v waiting for an s: line; 2 since the mark:\n\t1 <l:>\n\t2 <f:>", Scale(20*time.Millisecond))
+	want := fmt.Sprintf("%s waiting for an s: line; 2 since the mark:\n\t1 <l:>\n\t2 <f:>", TimedOut(Scale(20*time.Millisecond)))
 	if f != want {
 		t.Errorf("failure:\n%s\nwant:\n%s", f, want)
 	}
@@ -189,7 +189,7 @@ func TestAwaitNFailure(t *testing.T) {
 	m := w.Mark()
 	w.Add("s:1", "l:", "s:2")
 	f := run(t, func(tb testing.TB) { w.AwaitN(tb, m, "three s: lines", 3, prefixed("s:"), For(20*time.Millisecond)) })
-	want := fmt.Sprintf("timed out after %v waiting for three s: lines (2 of 3 came); 3 since the mark:\n\t1 s:1\n\t2 l:\n\t3 s:2", Scale(20*time.Millisecond))
+	want := fmt.Sprintf("%s waiting for three s: lines (2 of 3 came); 3 since the mark:\n\t1 s:1\n\t2 l:\n\t3 s:2", TimedOut(Scale(20*time.Millisecond)))
 	if f != want {
 		t.Errorf("failure:\n%s\nwant:\n%s", f, want)
 	}
@@ -349,7 +349,7 @@ func TestWatchNever(t *testing.T) {
 	f = run(t, func(tb testing.TB) {
 		w4.Never(tb, 0, "an s: line", prefixed("s:"), func() bool { return false }, For(20*time.Millisecond), Every(time.Millisecond))
 	})
-	if want := fmt.Sprintf("timed out after %v waiting for the end of the check for an s: line; 1 since the mark:\n\t1 l:", Scale(20*time.Millisecond)); f != want {
+	if want := fmt.Sprintf("%s waiting for the end of the check for an s: line; 1 since the mark:\n\t1 l:", TimedOut(Scale(20*time.Millisecond))); f != want {
 		t.Errorf("no end: %q, want %q", f, want)
 	}
 

@@ -50,7 +50,7 @@ func ready(t *testing.T, c *cubelan.Client) {
 	select {
 	case <-c.Ready():
 	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatalf("client not ready within %v", testkit.Scale(testkit.Wait))
+		t.Fatalf("%s waiting for the client's first greeting", testkit.TimedOut(testkit.Scale(testkit.Wait)))
 	}
 }
 

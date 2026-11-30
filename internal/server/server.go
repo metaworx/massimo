@@ -333,6 +333,12 @@ type Options struct {
 	// confirmWithin is how long a write's devices have to show it, for
 	// the tests; zero for defaultConfirmWithin (confirm.go).
 	confirmWithin time.Duration
+	// holdGate, where set, is called as each hold of a Cube's queue
+	// begins, after the hold's event, and the hold waits until it
+	// returns: for the tests, whose rig holds it until the test lets it
+	// go, so that a test acts within a hold for as long as it needs; nil
+	// holds nothing.
+	holdGate func(engine.Hold)
 	// noStopBackups leaves out the backups a stop takes (backupsAtStop),
 	// for the tests of a stop that is not clean, as a crash or a kill.
 	noStopBackups bool
@@ -473,6 +479,11 @@ type Server struct {
 	// streamKeepAlive is the event streams' keep-alive in nanoseconds,
 	// at which each also asks whether its caller is still let in.
 	streamKeepAlive atomic.Int64
+	// streamNudge has every event stream ask that at once, as at its
+	// keep-alive: for the tests, which ask it themselves (the rig's
+	// keepAlive, docs/testing.md), rather than wait for keep-alives
+	// that a loaded runner spaces out.
+	streamNudge nudge
 
 	// apiAddr is where the API listens (SetAPIAddr), under mu, for GET
 	// /api/v1/system; proxyCheck the proxy's certificate (proxied.go).
@@ -2338,6 +2349,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 		// subscriber.told).
 		sub.told = s.toldKinds(r.Context(), sub.user)
 	}
+	// Taken before the answer's headers, so that a nudge reaches every
+	// stream whose caller has its answer (streamNudge).
+	nudged := s.streamNudge.wait()
 	// The replay and the subscription under one lock, so that no event
 	// falls between them; head is the id of the newest event so far.
 	rt.subsMu.Lock()
@@ -2380,6 +2394,29 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	fl.Flush()
 	keep := time.NewTicker(time.Duration(s.streamKeepAlive.Load()))
 	defer keep.Stop()
+	// keepAlive asks whether the caller would be let in now, and sends
+	// the keep-alive where it would: false where the stream ends. A
+	// stream outlives neither a key revoked nor the first user of an
+	// open server (auth.go).
+	keepAlive := func() bool {
+		q, ok := s.admittedNow(r.Context(), p)
+		if !ok {
+			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
+			return false
+		}
+		if sub.bound {
+			// What the chain holds now: a maximum narrowed while the
+			// stream runs holds back what it no longer reads, as at
+			// the subscriptions (admitPush).
+			holds := heldNeeds(q)
+			rt.subsMu.Lock()
+			sub.holds = holds
+			rt.subsMu.Unlock()
+		}
+		fmt.Fprint(w, ": keep-alive\n\n")
+		fl.Flush()
+		return true
+	}
 	// The stream ends with the server's run too, so that a stop does not
 	// wait out the HTTP server's grace for a client that stays.
 	stopped := s.runContext().Done()
@@ -2408,25 +2445,45 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 			s.log.Info("event stream ended: its client fell behind", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return nil
 		case <-keep.C:
-			// The caller asked again: a stream outlives neither a key
-			// revoked nor the first user of an open server (auth.go).
-			q, ok := s.admittedNow(r.Context(), p)
-			if !ok {
-				s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
+			if !keepAlive() {
 				return nil
 			}
-			if sub.bound {
-				// What the chain holds now: a maximum narrowed while the
-				// stream runs holds back what it no longer reads, as at
-				// the subscriptions (admitPush).
-				holds := heldNeeds(q)
-				rt.subsMu.Lock()
-				sub.holds = holds
-				rt.subsMu.Unlock()
+		case <-nudged:
+			nudged = s.streamNudge.wait()
+			if !keepAlive() {
+				return nil
 			}
-			fmt.Fprint(w, ": keep-alive\n\n")
-			fl.Flush()
 		}
+	}
+}
+
+// A nudge wakes each of its waiters once at each call of nudge: a waiter
+// keeps the channel wait gave it until it is closed and takes the next
+// one then, so that a call while it was busy is not lost, and calls
+// until it takes the next one are one wake, its work after them. The
+// zero nudge is ready to use.
+type nudge struct {
+	mu   sync.Mutex
+	wake chan struct{} // closed at the next nudge; nil while no one waits
+}
+
+// wait returns a channel closed at the next call of nudge.
+func (n *nudge) wait() <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.wake == nil {
+		n.wake = make(chan struct{})
+	}
+	return n.wake
+}
+
+// nudge wakes every waiter.
+func (n *nudge) nudge() {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.wake != nil {
+		close(n.wake)
+		n.wake = nil
 	}
 }
 

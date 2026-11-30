@@ -126,9 +126,11 @@ func TestUserRefusalCodes(t *testing.T) {
 	}
 	owner, _, _ := st.User(ctx, store.BootstrapUser)
 	// a pending link of anna's to the account bob has, and one proven for
-	// a user that is gone
-	taken := s.oidc.hold(&oidcPendingLink{userID: annaUser.ID, providerID: p.ID, provider: p.Key, subject: "sub-bob", ip: "127.0.0.1", expires: time.Now().Add(time.Minute)}, time.Now())
-	gone := s.oidc.prove(&oidcProven{userID: 1 << 40, provider: p.Key, ip: "127.0.0.1", expires: time.Now().Add(time.Minute)}, time.Now())
+	// a user that is gone, each for an hour: the cases read them after
+	// the refusals before them, which took more than the product's
+	// minute in a run under load (105 s; AP SteadyTests, Block 31)
+	taken := s.oidc.hold(&oidcPendingLink{userID: annaUser.ID, providerID: p.ID, provider: p.Key, subject: "sub-bob", ip: "127.0.0.1", expires: time.Now().Add(time.Hour)}, time.Now())
+	gone := s.oidc.prove(&oidcProven{userID: 1 << 40, provider: p.Key, ip: "127.0.0.1", expires: time.Now().Add(time.Hour)}, time.Now())
 	if taken == "" || gone == "" {
 		t.Fatal("no pending link or proven sign-in kept")
 	}
