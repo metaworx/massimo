@@ -306,7 +306,7 @@
   "err.repair_rooms_differ": "der Cube hat {device} im Raum {room}, seine Liste im Raum {list_room}: zuerst „In den gelisteten Raum setzen“ oder „Dort listen, wo der Cube es hat“",
   "err.repair_stopped": "bei Schritt {step} von {steps} angehalten: {reason}",
   "err.restart_open": "dieser Server ist offen: ihn von der Box selbst neu starten, oder einen Benutzer anlegen oder MASSIMO_API_TOKEN setzen",
-  "err.restart_unavailable": "der Server lässt sich von hier nicht neu starten: kein Dienstverwalter würde ihn wieder starten, oder der Neustart ist ausgeschaltet",
+  "err.restart_unavailable": "kein Dienstverwalter würde den Server wieder starten, oder der Neustart ist ausgeschaltet",
   "err.restart_under_way": "ein Neustart des Servers ist im Gang",
   "err.restore_backup_no_cube": "die Sicherung nennt keinen Cube; dies ist der Cube {cube}",
   "err.restore_backup_not_stored": "die Sicherung vor der Wiederherstellung wurde nicht gespeichert: {reason}",

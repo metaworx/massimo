@@ -308,7 +308,7 @@
   "err.repair_rooms_differ": "il Cube ha {device} nella stanza {room} e il suo elenco nella stanza {list_room}: prima «Colloca nella stanza in elenco» o «Elenca dove lo ha il Cube»",
   "err.repair_stopped": "interrotta al passo {step} di {steps}: {reason}",
   "err.restart_open": "questo server è aperto: riavvialo dalla macchina stessa, o crea un utente o imposta MASSIMO_API_TOKEN",
-  "err.restart_unavailable": "il server non si può riavviare da qui: nessun gestore dei servizi lo riavvierebbe, o il riavvio è disattivato",
+  "err.restart_unavailable": "nessun gestore dei servizi riavvierebbe il server, o il riavvio è disattivato",
   "err.restart_under_way": "un riavvio del server è in corso",
   "err.restore_backup_no_cube": "il backup non nomina alcun Cube; questo è il Cube {cube}",
   "err.restore_backup_not_stored": "il backup prima del ripristino non è stato salvato: {reason}",
