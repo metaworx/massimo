@@ -85,7 +85,10 @@ func systemdStarted(p processInfo) bool {
 }
 
 // restartBy says who starts this server again after a restart from the
-// API under the -restart mode, or, with by empty, why nobody does.
+// API under the -restart mode, or, with by empty, why nobody does: one
+// of the restart's causes, server.ErrRestartSwitchedOff or
+// server.ErrRestartNoServiceManager, which the API refuses with a code
+// of its own.
 //
 //   - A Windows service: the service manager, through massimo restart.
 //   - systemd sets INVOCATION_ID for every service it starts, and
@@ -96,25 +99,25 @@ func systemdStarted(p processInfo) bool {
 //     Homebrew's job both restart on an exit other than 0.
 //   - Anything else, a terminal, Docker, a unit massimo does not know: only
 //     with -restart exit, which trusts it to start serve again.
-func restartBy(mode string, p processInfo) (by, blocked string, err error) {
+func restartBy(mode string, p processInfo) (by string, blocked, err error) {
 	switch mode {
 	case "", restartAuto:
 	case restartExit:
-		return byExit, "", nil
+		return byExit, nil, nil
 	case restartOff:
-		return "", "the restart is switched off (-restart off)", nil
+		return "", server.ErrRestartSwitchedOff, nil
 	default:
-		return "", "", fmt.Errorf("-restart or %s %q: want auto, exit or off", restartVar, mode)
+		return "", nil, fmt.Errorf("-restart or %s %q: want auto, exit or off", restartVar, mode)
 	}
 	switch {
 	case p.service:
-		return byWindows, "", nil
+		return byWindows, nil, nil
 	case p.goos == "linux" && systemdStarted(p):
-		return bySystemd, "", nil
+		return bySystemd, nil, nil
 	case p.goos == "darwin" && (p.ppid == 1 || p.getenv("XPC_SERVICE_NAME") == install.Label || homebrewJob(p.getenv("XPC_SERVICE_NAME"))):
-		return byLaunchd, "", nil
+		return byLaunchd, nil, nil
 	}
-	return "", "no service manager would start this server again (in a terminal, or under one massimo does not know: -restart exit if it restarts serve)", nil
+	return "", server.ErrRestartNoServiceManager, nil
 }
 
 // installKind says how this server was installed, for System Info

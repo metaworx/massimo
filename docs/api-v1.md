@@ -665,7 +665,9 @@ is refused with `503` and `cube_not_connected`.
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
-| `reboot_unavailable` | 409 | – | nobody reboots the computer from this server: it runs as no service, or as one that cannot; `error` says which |
+| `reboot_user_service` | 409 | – | on macOS, `serve` runs as Homebrew's service, as a user who cannot reboot the computer |
+| `reboot_no_service` | 409 | – | the system does not run `serve` as its service: it runs in a terminal, in a container, or on Linux without systemd |
+| `reboot_unavailable` | 409 | – | nobody reboots the computer from this server, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `reboot_switched_off` | 409 | – | the owner's switch is off (`MASSIMO_REBOOT`, `-allow-reboot`) |
 | `reboot_no_helper` | 409 | – | the root helper the system needs is not installed; `error` says how to install it |
 | `reboot_begun` | 409 | – | the reboot has begun |
@@ -673,7 +675,10 @@ is refused with `503` and `cube_not_connected`.
 | `reboot_not_waiting` | 409 | – | `DELETE`: no reboot waits |
 | `reboot_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `reboot_delay_bad` | 400 | `max` | `delay` is not 0 to `max` seconds |
-| `restart_unavailable` | 409 | – | no service manager would start the server again, or the restart is switched off (`-restart off`); `error` says which |
+| `restart_switched_off` | 409 | – | the restart is switched off (`-restart off`, `MASSIMO_RESTART=off`) |
+| `restart_no_service_manager` | 409 | – | no service manager would start the server again: `serve` runs in a terminal, or under one it does not know (`-restart exit` trusts that one to start it again) |
+| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo restart` with it |
+| `restart_unavailable` | 409 | – | nobody would start the server again, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `restart_under_way` | 409 | – | a restart is under way, which a second restart and a reboot wait for |
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `update_running` | 409 | – | an update is running, which a second update, a restart and a reboot wait for; `error` names the helper's state where it knows it |
@@ -691,7 +696,9 @@ first why this box starts none from the API, then why not now:
 | `update_from_service` | 403 | – | on Windows, only the installed service starts updates |
 | `update_no_helper` | 403 | – | no update helper is installed |
 | `update_helper_off` | 403 | – | the update helper the package installed is off; `error` says how to turn it on |
-| `update_helper_unstartable` | 403 | – | the server cannot start a helper that outlives it; `error` says why |
+| `update_job_object` | 403 | – | on Windows, the server runs in a job object that would end the update helper with it |
+| `update_no_health_url` | 403 | `listen`, `detail` | on Windows, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `detail`, the reason it cannot be read |
+| `update_helper_unstartable` | 403 | – | the server cannot start a helper that outlives it, for a cause `serve` does not name; `error` says it |
 | `update_no_channel` | 403 | – | no update channel is set, and the build has no flavour |
 | `update_dev_build` | 403 | – | a development or modified build, which is updated by hand |
 | `update_held` | 409 | `version`, `source` | `version` is held back: the helper found nothing to install for it, and no check since has found it in `source` |
@@ -5638,9 +5645,11 @@ manager owning the binary without a helper of its own, which then upgrades it;
 for apt, its source missing, `MASSIMO_UPDATE_CHANNEL` naming another channel
 than its suite, or the package's helper turned off;
 no API token; no update helper;
+a Windows job object that would end the helper with the server (`update_job_object`);
 on Windows and under brew, a listen address the helper cannot ask `/healthz` at,
 port 0 or a service name, named by its setting,
 `-listen or MASSIMO_LISTEN: the update helper cannot ask "127.0.0.1:0" for /healthz: bad port`,
+on Windows as `update_no_health_url` with the address and the reason as its params,
 under brew in brackets after the manager's text;
 a development build).
 `helper` is the update helper's last run: `state` is one of `checking`,
@@ -5895,7 +5904,8 @@ A new box started from a backup restarts after its restore all the same ("Server
 "A new box from a backup"), since its users came with it.
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
-or `-restart off`),
+`-restart off`,
+or on Windows a job object that would end `massimo restart` with it),
 while a restart is under way,
 or while an update runs, which restarts the server itself;
 `500` when the restart could not be started (on Windows, the helper).

@@ -204,11 +204,13 @@ func TestRebootDelayAndTakeBack(t *testing.T) {
 }
 
 // The API says why the computer cannot be rebooted, in order, each with
-// its code, in GET's blocked_code too: the system, the owner's switch,
-// the helper, an update at work; a reboot that fails is reported with
-// its code (reboot_failed, reboot_not_done), and the next one may be
-// asked for. Switching the reboot
-// off takes back one that waits.
+// its code, in GET's blocked_code too: the system, each cause
+// cmd/massimo names with its code and its English as before the codes
+// (AP BlockedCauses, D4-A), a cause it does not name and none with
+// reboot_unavailable; the owner's switch, the helper, an update at
+// work; a reboot that fails is reported with its code (reboot_failed,
+// reboot_not_done), and the next one may be asked for. Switching the
+// reboot off takes back one that waits.
 func TestRebootBlocked(t *testing.T) {
 	t.Parallel()
 	path := "/api/v1/reboot"
@@ -227,8 +229,17 @@ func TestRebootBlocked(t *testing.T) {
 	}
 	f := newRebootFake(nil)
 	refused(RebootOptions{}, UpdateOptions{}, "this server does not reboot the computer it runs on", "reboot_unavailable")
-	terminal := "only a server the system runs as a service reboots its computer"
-	refused(RebootOptions{Blocked: terminal, Allowed: true, Reboot: f.reboot}, UpdateOptions{}, terminal, "reboot_unavailable")
+	for _, c := range []struct {
+		blocked    error
+		text, code string
+	}{
+		{ErrRebootUserService, "Homebrew's service runs as a user, who cannot reboot the computer", "reboot_user_service"},
+		{ErrRebootNoService, "only a server the system runs as a service reboots its computer: systemd's, launchd's or the Windows service", "reboot_no_service"},
+		{errors.New("the reboot is held for a reason of its own"), "the reboot is held for a reason of its own", "reboot_unavailable"},
+		{nil, "this server does not reboot the computer it runs on", "reboot_unavailable"},
+	} {
+		refused(RebootOptions{Blocked: c.blocked, Allowed: true, Reboot: f.reboot}, UpdateOptions{}, c.text, c.code)
+	}
 	o := rebootOptions(f)
 	o.Allowed = false
 	o.Helper = func() string { t.Error("the helper looked at while switched off"); return "" }

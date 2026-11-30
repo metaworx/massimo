@@ -13,11 +13,15 @@ PUT is answered at its route, so that nothing reaches the fake Cube.
 An error kept with a result (Block 5), the reboot's blocked and its last
 failure and a log line's error, is said by its code alike; one kept
 before the codes, by its English text. The restart's blocked,
-restart_unavailable, says its reason once after the row's own words."""
+restart_unavailable and a cause's own code, restart_no_service_manager
+(AP BlockedCauses), and the reboot's, the cause reboot_no_service, say
+their reason once after the row's own words; so does the Software
+page's version line for update_no_health_url, its params as text, and
+the generic update_helper_unstartable."""
 import json
 from pathlib import Path
 
-from helpers import isolate_log, safe_route, show_view, wait_log_live, wait_until
+from helpers import isolate_log, safe_route, show_view, update_json, wait_log_live, wait_until
 
 # Room 2 of greeting.txt, "Büro", whose only thermostat is 0a0109,
 # "Radiator Büro": the room and the thermostat of the Go test's answer.
@@ -103,14 +107,20 @@ KEPT_BEFORE = {
 }
 
 
-def reboot_says(page, answer):
-    """Maintenance's reboot text once GET /api/v1/reboot answers answer."""
+def reboot_says(page, answer, want=None):
+    """Maintenance's reboot text once GET /api/v1/reboot answers answer:
+    once it says the last failure, exit status 1; with want, an answer
+    without a failure, once it reads want, or what it reads after
+    waiting for it."""
     page.unroute(REBOOT)
     safe_route(page, REBOOT, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
                if route.request.method == "GET" else route.abort())
     show_view(page, "tiles")
     show_view(page, "maint")
-    assert wait_until(page, "(document.getElementById('reboot-text')?.textContent || '').includes('exit status 1')", 5), "the reboot's text"
+    if want is None:
+        assert wait_until(page, "(document.getElementById('reboot-text')?.textContent || '').includes('exit status 1')", 5), "the reboot's text"
+    else:
+        wait_until(page, "(document.getElementById('reboot-text')?.textContent || '') === %s" % json.dumps(want), 5)
     return page.locator("#reboot-text").inner_text()
 
 
@@ -131,34 +141,85 @@ def test_kept_errors_in_the_page_language(page, case):
 
 RESTART = "**/api/v1/restart"
 NO_MANAGER = "no service manager would start this server again (in a terminal, or under one massimo does not know: -restart exit if it restarts serve)"
+# The row's text for each code, the generic one and a cause's own.
 RESTART_REFUSED = {
-    "en": "No restart from here: no service manager would start the server again, or the restart is switched off.",
-    "de": "Von hier aus ist kein Neustart möglich: kein Dienstverwalter würde den Server wieder starten, oder der Neustart ist ausgeschaltet.",
+    "restart_unavailable": {
+        "en": "No restart from here: no service manager would start the server again.",
+        "de": "Von hier aus ist kein Neustart möglich: kein Dienstverwalter würde den Server wieder starten.",
+    },
+    "restart_no_service_manager": {
+        "en": "No restart from here: no service manager would start the server again: "
+              "it runs in a terminal, or under one Massimo does not know; "
+              "if that one starts it again, set MASSIMO_RESTART=exit in the settings file or start serve with -restart exit.",
+        "de": "Von hier aus ist kein Neustart möglich: kein Dienstverwalter würde den Server wieder starten: "
+              "er läuft in einem Terminal oder unter einem, den Massimo nicht kennt; "
+              "startet dieser ihn wieder, MASSIMO_RESTART=exit in der Einstellungsdatei setzen oder serve mit -restart exit starten.",
+    },
 }
 # The row's own words, which the reason does not say again.
 FROM_HERE = {"en": "from here", "de": "von hier"}
 
 
+def restart_says(page, code, want):
+    """Maintenance's restart text once GET /api/v1/restart answers the
+    server's English blocked, NO_MANAGER, with code: once it reads want,
+    or what it reads after waiting for it, since the generic code's text
+    begins the cause's."""
+    page.unroute(RESTART)
+    answer = {"available": False, "blocked": NO_MANAGER, "blocked_code": code}
+    safe_route(page, RESTART, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+               if route.request.method == "GET" else route.abort())
+    show_view(page, "tiles")
+    show_view(page, "maint")
+    wait_until(page, "(document.getElementById('restart-text')?.textContent || '') === %s" % json.dumps(want), 5)
+    return page.locator("#restart-text").inner_text()
+
+
 def test_restart_refusal_said_once(page, case):
-    """GET /api/v1/restart's blocked, restart_unavailable, is said by its
-    code in the page's language after the row's own words, which it does
-    not repeat; the button stays hidden."""
+    """GET /api/v1/restart's blocked, restart_unavailable and the cause
+    restart_no_service_manager, is said by its code in the page's
+    language after the row's own words, which it does not repeat; the
+    button stays hidden."""
     try:
-        page.unroute(RESTART)
-        answer = {"available": False, "blocked": NO_MANAGER, "blocked_code": "restart_unavailable"}
-        safe_route(page, RESTART, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
-                   if route.request.method == "GET" else route.abort())
-        show_view(page, "tiles")
-        show_view(page, "maint")
-        assert wait_until(page, "(document.getElementById('restart-text')?.textContent || '').includes(t('err.restart_unavailable'))", 5), \
-            "the restart's reason"
-        text = page.locator("#restart-text").inner_text()
-        assert text == RESTART_REFUSED[case.lang], f"the restart's text: {text!r}"
-        assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the row's words once: {text!r}"
-        assert "-restart exit" not in text, "not the server's English"
-        assert page.locator("#restart-btn").is_hidden(), "no button"
+        for code, said in RESTART_REFUSED.items():
+            text = restart_says(page, code, said[case.lang])
+            assert text == said[case.lang], f"the restart's text, {code}: {text!r}"
+            assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the row's words once, {code}: {text!r}"
+            assert NO_MANAGER not in text, f"not the server's English, {code}"
+            assert page.locator("#restart-btn").is_hidden(), f"no button, {code}"
     finally:
         page.unroute(RESTART)
+        show_view(page, "tiles")
+
+
+NO_SERVICE = "only a server the system runs as a service reboots its computer: systemd's, launchd's or the Windows service"
+REBOOT_REFUSED = {
+    "en": "No reboot from here: only a server the system runs as a service reboots its computer, "
+          "under systemd or launchd or as the Windows service; "
+          "massimo install sets it up as one (sudo on Linux and macOS, an administrator prompt on Windows).",
+    "de": "Von hier aus ist kein Neustart des Computers möglich: nur ein Server, den das System als Dienst ausführt, "
+          "startet seinen Computer neu, unter systemd oder launchd oder als Windows-Dienst; massimo install richtet ihn als solchen "
+          "ein (unter Linux und macOS mit sudo, unter Windows in einer Eingabeaufforderung als Administrator).",
+}
+# The reboot row's own refusal, which the reason does not say again.
+NO_REBOOT = {"en": "no reboot", "de": "kein neustart"}
+
+
+def test_reboot_cause_said_once(page, case):
+    """GET /api/v1/reboot's blocked of a cause serve names,
+    reboot_no_service (AP BlockedCauses), is said by its code in the
+    page's language after the row's own words, which it does not repeat;
+    the button stays hidden."""
+    try:
+        want = REBOOT_REFUSED[case.lang]
+        text = reboot_says(page, {"available": False, "blocked": NO_SERVICE, "blocked_code": "reboot_no_service"}, want)
+        assert text == want, f"the reboot's text: {text!r}"
+        assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the row's words once: {text!r}"
+        assert text.lower().count(NO_REBOOT[case.lang]) == 1, f"the row's refusal once: {text!r}"
+        assert NO_SERVICE not in text, "not the server's English"
+        assert page.locator("#reboot-btn").is_hidden(), "no button"
+    finally:
+        page.unroute(REBOOT)
         show_view(page, "tiles")
 
 
@@ -193,3 +254,60 @@ def test_log_line_error_in_the_page_language(page, case, reads):
     assert text.endswith("step 1 (names): engine: command <i>discarded</i> by the cube"), f"the line kept before the codes: {text!r}"
     assert backup.evaluate("(el) => el.querySelectorAll('b, i').length") == 0 and done.evaluate("(el) => el.querySelectorAll('b, i').length") == 0, "text"
     show_view(page, "tiles")
+
+
+UPDATE = "**/api/v1/update*"
+# The server's English for a listen address with markup in it, which the
+# page shows as the characters it is.
+LISTEN = "<b>box</b>:http"
+NO_HEALTH = '-listen or MASSIMO_LISTEN: the update helper cannot ask "%s" for /healthz: bad port' % LISTEN
+# The blocked sentence of the version line for each code, a cause's with
+# its params and the generic one's.
+UPDATE_REFUSED = {
+    "update_no_health_url": ({"listen": LISTEN, "detail": "bad port"}, {
+        "en": "Updating from here is not possible: the update helper cannot ask the address " + LISTEN + " for /healthz (bad port): "
+              "set -listen or MASSIMO_LISTEN to host:port or :port, with a port from 1 to 65535.",
+        "de": "Von hier aus ist kein Update möglich: der Update-Helfer kann die Adresse " + LISTEN + " nicht nach /healthz fragen (bad port): "
+              "-listen oder MASSIMO_LISTEN auf Host:Port oder :Port setzen, mit einem Port von 1 bis 65535.",
+    }),
+    "update_helper_unstartable": (None, {
+        "en": "Updating from here is not possible: the server cannot start the update helper: update by hand.",
+        "de": "Von hier aus ist kein Update möglich: der Server kann den Update-Helfer nicht starten: von Hand aktualisieren.",
+    }),
+}
+
+
+def test_update_cause_said_once(page, case):
+    """The Software page's version line, where a release is out that this
+    box cannot start, says GET /api/v1/update's blocked by its code in
+    the page's language after the line's own words, which it does not
+    repeat: the cause update_no_health_url (AP BlockedCauses) with the
+    address and the reason, as text, and the generic
+    update_helper_unstartable. GET is answered at its route, so that
+    nothing asks for a release."""
+    show_view(page, "maint")
+    body = json.loads(update_json("up-to-date", "v0.0.1-test", True))
+    body["can_update"] = False
+    page.unroute(UPDATE)
+    safe_route(page, UPDATE, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+               if route.request.method == "GET" else route.abort())
+    try:
+        out = page.evaluate("t('update.runningChannel', {version: 'v0.0.0-test', channel: 'alpha'})"
+                            " + ' ' + t('update.available', {version: 'v0.0.1-test'})")
+        for code, (params, said) in UPDATE_REFUSED.items():
+            body.update({"blocked": NO_HEALTH, "blocked_code": code})
+            body.pop("blocked_params", None)
+            if params:
+                body["blocked_params"] = params
+            want = out + " " + said[case.lang]
+            page.locator("#update-check").click()
+            wait_until(page, "(document.getElementById('update-text')?.textContent || '') === %s" % json.dumps(want), 5)
+            line = page.locator("#update-text")
+            text = line.inner_text()
+            assert text == want, f"the version line, {code}: {text!r}"
+            assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the line's words once, {code}: {text!r}"
+            assert NO_HEALTH not in text, f"not the server's English, {code}"
+            assert line.evaluate("(el) => el.children.length") == 0, f"the line is text, {code}"
+    finally:
+        page.unroute(UPDATE)
+        show_view(page, "tiles")

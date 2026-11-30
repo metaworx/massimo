@@ -433,13 +433,17 @@ func TestRadioBusyPlainCommand(t *testing.T) {
 }
 
 // The night tries nothing that POST would refuse or that is not due: a
-// version held back, a box that cannot start updates (blocked), a
-// helper at work, nothing newer; nor with the setting off.
+// version held back, a box that cannot start updates (blocked, by a
+// cause cmd/massimo names), a helper at work, nothing newer; nor with
+// the setting off.
 func TestNightRespectsWhatHoldsBack(t *testing.T) {
 	t.Parallel()
 	for name, prep := range map[string]func(b nightBox){
 		"held":    func(b nightBox) { b.s.holdVersion("v0.1.0-alpha.10", time.Now().Add(time.Hour)) },
-		"blocked": func(b nightBox) { b.s.opts.Update.Blocked = "the service runs in a job" },
+		"blocked": func(b nightBox) { b.s.opts.Update.Blocked = ErrUpdateJobObject },
+		"blocked by the listen address": func(b nightBox) {
+			b.s.opts.Update.Blocked = &HealthURLError{Listen: "127.0.0.1:0", Err: errors.New(`-listen or MASSIMO_LISTEN: the update helper cannot ask "127.0.0.1:0" for /healthz: bad port`)}
+		},
 		"running": func(b nightBox) {
 			update.WriteStatus(b.status, update.Status{State: "installing", From: "v0.1.0-alpha.9", Time: time.Now()})
 		},

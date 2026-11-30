@@ -339,21 +339,21 @@ func defaultUpdateStatus() string {
 // /healthz of the listen address, https:// when this server has TLS,
 // and update.log next to the status file. A listen address with no
 // /healthz the helper can ask, port 0 or a service name, blocks updates
-// from the API with HealthURL's reason, which names the setting, and
-// the start goes on, as under brew (AP StartConfiguration, D21-A).
-func serveUpdateHelper(log *slog.Logger, listen string, tls bool, request, status string) (func() error, string, error) {
+// from the API with a *server.HealthURLError, the address and
+// HealthURL's error, whose text names the setting, and the start goes
+// on, as under brew (AP StartConfiguration, D21-A); the API refuses it
+// with update_no_health_url (AP BlockedCauses, D4-A).
+func serveUpdateHelper(log *slog.Logger, listen string, tls bool, request, status string) (start func() error, blocked, err error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
-	var start func() error
-	var blocked string
-	if health, err := install.HealthURL(listen, tls); err != nil {
-		blocked = err.Error()
+	if health, herr := install.HealthURL(listen, tls); herr != nil {
+		blocked = &server.HealthURLError{Listen: listen, Err: herr}
 	} else {
 		start, blocked = updateHelperStarter(log, exe, request, status, health, filepath.Join(filepath.Dir(status), "update.log"))
 	}
-	if blocked != "" {
+	if blocked != nil {
 		log.Warn("updates cannot be started from the API", "reason", blocked)
 	}
 	return start, blocked, nil

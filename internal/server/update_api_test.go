@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -151,13 +152,56 @@ func TestUpdateNeedsTokenAndHelper(t *testing.T) {
 	if code, out := call(t, ts, "POST", "secret"); code != 403 || !refusalHas(t, out, noHelper, "null") {
 		t.Fatalf("POST without a helper: %d %v", code, out)
 	}
-	// A helper that cannot be started here.
-	ts, _ = updateServerWith(t, "secret", UpdateOptions{Request: req, Finder: &fakeFinder{tag: "v0.1.0-alpha.10"}, Start: func() error { return nil }, Blocked: "in a job"})
-	if code, out := call(t, ts, "GET", "secret"); code != 200 || out["can_update"] != false || out["blocked"] != "in a job" {
+	// A helper that cannot be started here, for a cause that has no code
+	// of its own (TestUpdateBlockedCauses has those).
+	ts, _ = updateServerWith(t, "secret", UpdateOptions{Request: req, Finder: &fakeFinder{tag: "v0.1.0-alpha.10"}, Start: func() error { return nil }, Blocked: errors.New("in a job")})
+	if code, out := call(t, ts, "GET", "secret"); code != 200 || out["can_update"] != false || out["blocked"] != "in a job" || out["blocked_code"] != "update_helper_unstartable" {
 		t.Fatalf("GET blocked: %d %v", code, out)
 	}
 	if code, out := call(t, ts, "POST", "secret"); code != 403 || out["error"] != "in a job" || !refusalHas(t, out, "update_helper_unstartable", "null") {
 		t.Fatalf("POST blocked: %d %v", code, out)
+	}
+}
+
+// Each cause cmd/massimo names for a helper it cannot start has its code
+// (AP BlockedCauses, D4-A), in GET's blocked_code and blocked_params as
+// the POST meets them: a Windows job object, update_job_object; a listen
+// address the helper cannot ask /healthz at, update_no_health_url with
+// the address and the reason as params, its English install.HealthURL's
+// word for word for port 0, a service name and no port at all.
+func TestUpdateBlockedCauses(t *testing.T) {
+	t.Parallel()
+	req := filepath.Join(t.TempDir(), "update-request")
+	type cause struct {
+		name               string
+		blocked            error
+		text, code, params string
+	}
+	causes := []cause{{"a job object", ErrUpdateJobObject,
+		"the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)", "update_job_object", "null"}}
+	for _, c := range []struct{ listen, detail string }{
+		{"127.0.0.1:0", "bad port"}, {":0", "bad port"}, {"127.0.0.1:http", "bad port"},
+		{"localhost", "address localhost: missing port in address (want host:port or :port)"},
+	} {
+		_, err := install.HealthURL(c.listen, false)
+		if err == nil {
+			t.Fatalf("install.HealthURL(%q) gives no error", c.listen)
+		}
+		params, _ := json.Marshal(map[string]string{"listen": c.listen, "detail": c.detail})
+		causes = append(causes, cause{"listen " + c.listen, &HealthURLError{Listen: c.listen, Err: err}, err.Error(), "update_no_health_url", string(params)})
+	}
+	for _, c := range causes {
+		ts, _ := updateServerWith(t, "secret", UpdateOptions{Request: req, Finder: &fakeFinder{tag: "v0.1.0-alpha.10"}, Start: func() error { t.Error("started"); return nil }, Blocked: c.blocked})
+		code, out := call(t, ts, "GET", "secret")
+		if got, _ := json.Marshal(out["blocked_params"]); code != 200 || out["can_update"] != false || out["blocked"] != c.text || out["blocked_code"] != c.code || string(got) != c.params {
+			t.Errorf("GET, %s: %d %v; want blocked %q, %s %s", c.name, code, out, c.text, c.code, c.params)
+		}
+		if code, out := call(t, ts, "POST", "secret"); code != 403 || out["error"] != c.text || !refusalHas(t, out, c.code, c.params) {
+			t.Errorf("POST, %s: %d %v; want 403 %q, %s %s", c.name, code, out, c.text, c.code, c.params)
+		}
+	}
+	if _, err := os.Stat(req); !os.IsNotExist(err) {
+		t.Errorf("a request was written: %v", err)
 	}
 }
 
