@@ -21,6 +21,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // Every kind of settleRules, and every kind that settles one, is a kind
@@ -369,12 +370,9 @@ func TestLogAlertsSettingsReadInARow(t *testing.T) {
 	// newest is the newest settings_read's id, with the store's written.
 	newest := func(r *rig) int64 {
 		t.Helper()
-		if err := r.st.FlushEvents(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		rows, err := r.st.Events(t.Context(), store.EventQuery{Kind: "settings_read", Limit: 1})
-		if err != nil || len(rows) != 1 {
-			t.Fatalf("the newest settings_read: %v %v", rows, err)
+		rows := storekit.Events(t, r.st, store.EventQuery{Kind: "settings_read", Limit: 1})
+		if len(rows) != 1 {
+			t.Fatalf("the newest settings_read: %v", rows)
 		}
 		return rows[0].ID
 	}

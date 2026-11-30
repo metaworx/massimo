@@ -18,6 +18,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 const backupsBase = "/api/v1/cubes/KEQ0000100/backups"
@@ -580,11 +581,8 @@ func TestBackupsOfACubeNotServed(t *testing.T) {
 	if got := counts(); got[other+" false"] != 1.0 {
 		t.Fatalf("the count after the delete: %v", got)
 	}
-	if err := st.FlushEvents(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if evs, err := st.Events(ctx, store.EventQuery{CubeID: row.ID, Kind: "backup_deleted", Limit: 10}); err != nil || len(evs) != 1 {
-		t.Fatalf("the delete in the row's log: %d %v", len(evs), err)
+	if evs := storekit.Events(t, st, store.EventQuery{CubeID: row.ID, Kind: "backup_deleted", Limit: 10}); len(evs) != 1 {
+		t.Fatalf("the delete in the row's log: %d", len(evs))
 	}
 
 	// A serial with neither a runtime nor a row.

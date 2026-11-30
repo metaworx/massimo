@@ -24,6 +24,7 @@ import (
 	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -127,14 +128,7 @@ func beforeUpdate(t *testing.T, st *store.Store) []store.ServerBackup {
 // updateLines are the server's update lines, newest first.
 func updateLines(t *testing.T, st *store.Store) []store.Event {
 	t.Helper()
-	if err := st.FlushEvents(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	evs, err := st.Events(t.Context(), store.EventQuery{Server: true, Kind: "update", Limit: 10})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return evs
+	return storekit.Events(t, st, store.EventQuery{Server: true, Kind: "update", Limit: 10})
 }
 
 // An update takes its backup before the helper is asked: when the helper

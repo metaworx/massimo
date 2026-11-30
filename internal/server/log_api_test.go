@@ -22,6 +22,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // logOf reads a page of the fake Cube's log.
@@ -189,9 +190,9 @@ func TestLogSurvivesRestart(t *testing.T) {
 	// The first run's rows, its stop's included, as the log shows them:
 	// the server's and the Cube's, from info up.
 	info := store.LevelInfo
-	first, err := r.st.Events(context.Background(), store.EventQuery{CubeID: rowID(t, r.st, "KEQ0000100"), Server: true, MinLevel: &info, Limit: store.MaxEventsPage})
-	if err != nil || len(first) == 0 {
-		t.Fatalf("the first run's rows: %d, %v", len(first), err)
+	first := storekit.Events(t, r.st, store.EventQuery{CubeID: rowID(t, r.st, "KEQ0000100"), Server: true, MinLevel: &info, Limit: store.MaxEventsPage})
+	if len(first) == 0 {
+		t.Fatalf("the first run's rows: %d", len(first))
 	}
 	ts = startServer(t, again(r), discard).ts
 	if _, page := logOf(t, ts, "?kind=connected"); len(page) != 2 || page[0].ID >= page[1].ID || page[0].Time.After(page[1].Time) {
@@ -229,9 +230,8 @@ func TestLogLastEvents(t *testing.T) {
 		}
 	}()
 	r.stop()
-	page, err := st.Events(context.Background(), store.EventQuery{CubeID: rowID(t, st, "KEQ0000100"), Kind: "restore_done"})
-	if err != nil || len(page) != 1 {
-		t.Fatalf("the event emitted as Run ended: %d, %v", len(page), err)
+	if page := storekit.Events(t, st, store.EventQuery{CubeID: rowID(t, st, "KEQ0000100"), Kind: "restore_done"}); len(page) != 1 {
+		t.Fatalf("the event emitted as Run ended: %d", len(page))
 	}
 }
 
