@@ -21,16 +21,16 @@ import (
 // partSources are the sources of the parts a runtime starts.
 var partSources = map[string]bool{"cube": true, "queue": true, "proxy": true}
 
-// checkPartLines has fc drop the connection, which the Cube client
-// makes again, a room's setpoint go through the queue and a client
+// checkPartLines has fc drop the connection, which the Cube client of
+// rt makes again, a room's setpoint go through the queue and a client
 // connect to the proxy at proxyAddr, and checks that each of them
 // wrote a line, and that every line of those parts since carries the
 // Cube's serial, KEQ0000100, once.
-func checkPartLines(t *testing.T, r *rig, fc *fakecube.Server, proxyAddr string) {
+func checkPartLines(t *testing.T, r *rig, fc *fakecube.Server, rt *runtime, proxyAddr string) {
 	t.Helper()
 	mark := r.log.Mark()
-	fc.Drop()
-	_, c := r.log.Await(t, mark, "the client's line of the reconnect", testkit.Msg("cube connection re-established", "source", "cube"), awayWait)
+	regreeted(t, fc, rt)
+	_, c := r.log.Await(t, mark, "the client's line of the reconnect", testkit.Msg("cube connection re-established", "source", "cube"))
 	if code, out := do(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`); code != 200 {
 		t.Fatalf("the setpoint: %d %v", code, out)
 	}
@@ -70,7 +70,7 @@ func TestPartLinesOfThePlainCube(t *testing.T) {
 		t.Fatalf("no runtime at %s", addr)
 	}
 	testkit.Eventually(t, "the plain Cube's serial", func() bool { return rt.cubeSerial() == "KEQ0000100" && rt.client.Connected() })
-	checkPartLines(t, r, fc, proxyAddr)
+	checkPartLines(t, r, fc, rt, proxyAddr)
 }
 
 // A stored Cube's parts know its serial from the start: their lines
@@ -80,5 +80,5 @@ func TestPartLinesOfAStoredCube(t *testing.T) {
 	ports := &heldPorts{}
 	proxyAddr := ports.hold(t)
 	r := startServer(t, stored(), withLog(slog.LevelDebug), withOptions(Options{Proxy: []ProxyListener{{Addr: proxyAddr}}}), listenOn(ports))
-	checkPartLines(t, r, r.fc, proxyAddr)
+	checkPartLines(t, r, r.fc, r.rt, proxyAddr)
 }

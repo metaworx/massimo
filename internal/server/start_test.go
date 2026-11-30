@@ -52,6 +52,25 @@ func recorded(t testing.TB) []cube.Message {
 // its way at the close.
 var awayWait = testkit.For(testkit.Wait + 10*time.Second)
 
+// regreeted has fc drop its clients' connections, as a Cube that closes
+// them does, and waits until the Cube client of rt has read fc's next
+// greeting, on a connection made after the drop, and the pump has
+// handled it: the greeting's lines in the snapshot, its log lines kept.
+// It waits awayWait, since a poll on its way at the drop waits out the
+// client's reply timeout before the client sees the connection gone,
+// and only then dials again, after its backoff: on a loaded runner the
+// fake's answer to a poll is late often enough (AP SteadyTests,
+// Block 31).
+func regreeted(t *testing.T, fc *fakecube.Server, rt *runtime) {
+	t.Helper()
+	n := fc.Connections()
+	fc.Drop()
+	testkit.Eventually(t, "the Cube client's next greeting after the drop", func() bool {
+		return fc.Connections() > n && rt.client.Connected()
+	}, awayWait)
+	rt.pumpSync(t)
+}
+
 // kitClock is the kit's clock as the notify.Clock of the server's
 // options (Options.clock, Options.notifyClock).
 type kitClock struct{ *testkit.Clock }
