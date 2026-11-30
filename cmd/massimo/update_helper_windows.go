@@ -41,25 +41,37 @@ const noEnvFile = `C:\nonexistent\.env`
 // updateHelperStarter returns the function that starts the helper for
 // the request and status files, with the server's /healthz as health and
 // the helper's output appended to logPath; or, when this process cannot
-// start one that would outlive it, nil and the reason.
-func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath string) (start func() error, blocked string) {
+// start one that would outlive it, nil and the cause,
+// server.ErrUpdateJobObject.
+func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath string) (start func() error, blocked error) {
 	flags, killed, err := jobFlags()
 	if err != nil {
 		// The check failed: start the helper anyway, as outside a job.
 		log.Warn("update helper: cannot check the job object", "error", err)
 	}
-	if killed {
-		return nil, "the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)"
+	h, blocked := newUpdateHelper(log, exe, request, status, health, logPath, flags, killed)
+	if h == nil {
+		return nil, blocked
 	}
-	h := &helperStarter{
+	return h.start, nil
+}
+
+// newUpdateHelper is updateHelperStarter's starter, unstarted, for the
+// job this process is in as jobFlags finds it: the creation flags it
+// adds, and whether the job would end the helper with this process,
+// where it is nil and server.ErrUpdateJobObject.
+func newUpdateHelper(log *slog.Logger, exe, request, status, health, logPath string, flags uint32, killed bool) (*helperStarter, error) {
+	if killed {
+		return nil, server.ErrUpdateJobObject
+	}
+	return &helperStarter{
 		log:     log,
 		exe:     exe,
 		args:    []string{"update", "-request", request, "-status", status, "-restart", install.ServiceName, "-health", health},
 		dir:     filepath.Dir(status),
 		logPath: logPath,
 		flags:   windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP | flags,
-	}
-	return h.start, ""
+	}, nil
 }
 
 // restartHelperStarter returns the function that starts massimo restart

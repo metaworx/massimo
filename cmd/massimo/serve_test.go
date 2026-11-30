@@ -4,6 +4,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -69,36 +71,42 @@ func freeAddr(t *testing.T) string {
 	return free.Addr().String()
 }
 
-// A listen address the update helper cannot ask /healthz at, port 0 or
-// a service name, blocks updates from the API with the reason, naming
-// the setting, and the start goes on: serveUpdateHelper returns no
-// error (AP StartConfiguration, D21-A). A readable one prepares the
-// helper as before, which only Windows starts.
+// A listen address the update helper cannot ask /healthz at, port 0, a
+// service name or none, blocks updates from the API with the reason,
+// naming the setting, and the start goes on: serveUpdateHelper returns
+// no error (AP StartConfiguration, D21-A). The cause is a
+// *server.HealthURLError with the address, ErrUpdateNoHealthURL by
+// errors.Is, its text HealthURL's (AP BlockedCauses, D4-A). A readable
+// one prepares the helper as before, which only Windows starts.
 func TestServeUpdateHelperListen(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	req, status := filepath.Join(dir, "update-request"), filepath.Join(dir, "update-status.json")
-	for _, listen := range []string{"127.0.0.1:0", ":0", "127.0.0.1:http", "[::1]:http"} {
+	for _, c := range []struct{ listen, reason string }{
+		{"127.0.0.1:0", "bad port"}, {":0", "bad port"}, {"127.0.0.1:http", "bad port"}, {"[::1]:http", "bad port"},
+		{"localhost", "address localhost: missing port in address (want host:port or :port)"},
+	} {
 		log, logs := testkit.LogWatch(nil)
-		start, blocked, err := serveUpdateHelper(log, listen, false, req, status)
+		start, blocked, err := serveUpdateHelper(log, c.listen, false, req, status)
 		if err != nil {
-			t.Errorf("%s: the start stops with %v", listen, err)
+			t.Errorf("%s: the start stops with %v", c.listen, err)
 			continue
 		}
-		want := fmt.Sprintf("-listen or MASSIMO_LISTEN: the update helper cannot ask %q for /healthz: bad port", listen)
-		if start != nil || blocked != want {
-			t.Errorf("%s: start %v, blocked %q; want no start, blocked %q", listen, start != nil, blocked, want)
+		want := fmt.Sprintf("-listen or MASSIMO_LISTEN: the update helper cannot ask %q for /healthz: %s", c.listen, c.reason)
+		var h *server.HealthURLError
+		if start != nil || blocked == nil || blocked.Error() != want || !errors.Is(blocked, server.ErrUpdateNoHealthURL) || !errors.As(blocked, &h) || h.Listen != c.listen {
+			t.Errorf("%s: start %v, blocked %v (%T); want no start, a *server.HealthURLError of the address, %q", c.listen, start != nil, blocked, blocked, want)
 		}
-		logs.Has(t, 0, listen+": the reason in the log", testkit.MsgAt(slog.LevelWarn, "updates cannot be started from the API", "reason", want))
+		logs.Has(t, 0, c.listen+": the reason in the log", testkit.MsgAt(slog.LevelWarn, "updates cannot be started from the API", "reason", want))
 	}
 	start, blocked, err := serveUpdateHelper(quietLog(), "127.0.0.1:8099", true, req, status)
 	switch {
 	case err != nil:
 		t.Fatalf("a readable address: %v", err)
-	case runtime.GOOS == "windows" && (start == nil || blocked != ""):
-		t.Fatalf("a readable address: start %v, blocked %q", start != nil, blocked)
-	case runtime.GOOS != "windows" && (start != nil || blocked != ""):
-		t.Fatalf("a readable address outside Windows: start %v, blocked %q; the operating system starts the helper", start != nil, blocked)
+	case runtime.GOOS == "windows" && (start == nil || blocked != nil):
+		t.Fatalf("a readable address: start %v, blocked %v", start != nil, blocked)
+	case runtime.GOOS != "windows" && (start != nil || blocked != nil):
+		t.Fatalf("a readable address outside Windows: start %v, blocked %v; the operating system starts the helper", start != nil, blocked)
 	}
 }
 

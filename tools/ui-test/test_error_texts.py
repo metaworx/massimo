@@ -15,11 +15,13 @@ failure and a log line's error, is said by its code alike; one kept
 before the codes, by its English text. The restart's blocked,
 restart_unavailable and a cause's own code, restart_no_service_manager
 (AP BlockedCauses), and the reboot's, the cause reboot_no_service, say
-their reason once after the row's own words."""
+their reason once after the row's own words; so does the Software
+page's version line for update_no_health_url, its params as text, and
+the generic update_helper_unstartable."""
 import json
 from pathlib import Path
 
-from helpers import isolate_log, safe_route, show_view, wait_log_live, wait_until
+from helpers import isolate_log, safe_route, show_view, update_json, wait_log_live, wait_until
 
 # Room 2 of greeting.txt, "Büro", whose only thermostat is 0a0109,
 # "Radiator Büro": the room and the thermostat of the Go test's answer.
@@ -252,3 +254,60 @@ def test_log_line_error_in_the_page_language(page, case, reads):
     assert text.endswith("step 1 (names): engine: command <i>discarded</i> by the cube"), f"the line kept before the codes: {text!r}"
     assert backup.evaluate("(el) => el.querySelectorAll('b, i').length") == 0 and done.evaluate("(el) => el.querySelectorAll('b, i').length") == 0, "text"
     show_view(page, "tiles")
+
+
+UPDATE = "**/api/v1/update*"
+# The server's English for a listen address with markup in it, which the
+# page shows as the characters it is.
+LISTEN = "<b>box</b>:http"
+NO_HEALTH = '-listen or MASSIMO_LISTEN: the update helper cannot ask "%s" for /healthz: bad port' % LISTEN
+# The blocked sentence of the version line for each code, a cause's with
+# its params and the generic one's.
+UPDATE_REFUSED = {
+    "update_no_health_url": ({"listen": LISTEN, "detail": "bad port"}, {
+        "en": "Updating from here is not possible: the update helper cannot ask the address " + LISTEN + " for /healthz (bad port): "
+              "set -listen or MASSIMO_LISTEN to host:port or :port, with a port from 1 to 65535.",
+        "de": "Von hier aus ist kein Update möglich: der Update-Helfer kann die Adresse " + LISTEN + " nicht nach /healthz fragen (bad port): "
+              "-listen oder MASSIMO_LISTEN auf Host:Port oder :Port setzen, mit einem Port von 1 bis 65535.",
+    }),
+    "update_helper_unstartable": (None, {
+        "en": "Updating from here is not possible: the server cannot start the update helper: update by hand.",
+        "de": "Von hier aus ist kein Update möglich: der Server kann den Update-Helfer nicht starten: von Hand aktualisieren.",
+    }),
+}
+
+
+def test_update_cause_said_once(page, case):
+    """The Software page's version line, where a release is out that this
+    box cannot start, says GET /api/v1/update's blocked by its code in
+    the page's language after the line's own words, which it does not
+    repeat: the cause update_no_health_url (AP BlockedCauses) with the
+    address and the reason, as text, and the generic
+    update_helper_unstartable. GET is answered at its route, so that
+    nothing asks for a release."""
+    show_view(page, "maint")
+    body = json.loads(update_json("up-to-date", "v0.0.1-test", True))
+    body["can_update"] = False
+    page.unroute(UPDATE)
+    safe_route(page, UPDATE, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+               if route.request.method == "GET" else route.abort())
+    try:
+        out = page.evaluate("t('update.runningChannel', {version: 'v0.0.0-test', channel: 'alpha'})"
+                            " + ' ' + t('update.available', {version: 'v0.0.1-test'})")
+        for code, (params, said) in UPDATE_REFUSED.items():
+            body.update({"blocked": NO_HEALTH, "blocked_code": code})
+            body.pop("blocked_params", None)
+            if params:
+                body["blocked_params"] = params
+            want = out + " " + said[case.lang]
+            page.locator("#update-check").click()
+            wait_until(page, "(document.getElementById('update-text')?.textContent || '') === %s" % json.dumps(want), 5)
+            line = page.locator("#update-text")
+            text = line.inner_text()
+            assert text == want, f"the version line, {code}: {text!r}"
+            assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the line's words once, {code}: {text!r}"
+            assert NO_HEALTH not in text, f"not the server's English, {code}"
+            assert line.evaluate("(el) => el.children.length") == 0, f"the line is text, {code}"
+    finally:
+        page.unroute(UPDATE)
+        show_view(page, "tiles")

@@ -56,9 +56,12 @@ type UpdateOptions struct {
 	// WatchPaths). update.ErrHelperRunning from it means a helper it
 	// started is still at work.
 	Start func() error
-	// Blocked is a reason the helper cannot be started on this machine,
-	// found by whoever provides Start; it is reported like the others.
-	Blocked string
+	// Blocked is why the helper cannot be started on this machine, found
+	// by whoever provides Start; it is reported like the others: one of
+	// the update's causes, ErrUpdateJobObject or a *HealthURLError
+	// (ErrUpdateNoHealthURL), each refused with its code; another error
+	// is refused with update_helper_unstartable and its own text.
+	Blocked error
 	// Managed is set where a package manager owns the binary
 	// (install.Packaged) and updates are not installed from here: the
 	// reason, given ahead of every other and shown beside the newer
@@ -342,8 +345,8 @@ func (s *Server) updateBlocked(ctx context.Context) error {
 		return refuse(http.StatusForbidden, codeUpdateNoHelper)
 	case s.opts.Update.Helper != nil && s.opts.Update.Helper() != "":
 		return refuseSaying(http.StatusForbidden, s.opts.Update.Helper(), codeUpdateHelperOff)
-	case s.opts.Update.Blocked != "":
-		return refuseSaying(http.StatusForbidden, s.opts.Update.Blocked, codeUpdateUnstartable)
+	case s.opts.Update.Blocked != nil:
+		return updateUnstartable(s.opts.Update.Blocked)
 	case !update.ValidChannel(s.updateChannel(ctx)):
 		return refuse(http.StatusForbidden, codeUpdateNoChannel)
 	}
@@ -351,6 +354,23 @@ func (s *Server) updateBlocked(ctx context.Context) error {
 		return refuse(http.StatusForbidden, codeUpdateDevBuild)
 	}
 	return nil
+}
+
+// updateUnstartable is the refusal of a box whose update helper the
+// server cannot start, for the cause cmd/massimo names
+// (UpdateOptions.Blocked): a code of its own for each of the update's
+// causes (blocked.go, AP BlockedCauses, D4-A), a listen address the
+// helper cannot ask with the address and the reason as its params;
+// update_helper_unstartable with its own text for another error.
+func updateUnstartable(blocked error) error {
+	var h *HealthURLError
+	switch {
+	case errors.As(blocked, &h):
+		return refuse(http.StatusForbidden, codeUpdateNoHealthURL, h.Listen, h.detail())
+	case errors.Is(blocked, ErrUpdateJobObject):
+		return refuse(http.StatusForbidden, codeUpdateJobObject)
+	}
+	return refuseSaying(http.StatusForbidden, blocked.Error(), codeUpdateUnstartable)
 }
 
 type updateView struct {

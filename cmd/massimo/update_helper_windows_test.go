@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -102,9 +103,10 @@ func TestHelperStarterGuard(t *testing.T) {
 // /healthz at no longer stops the start (AP StartConfiguration,
 // D21-A): serve listens on port 0, and the update API says why updates
 // cannot be started, naming the setting, in GET's blocked and POST's
-// 403. serve runs in the test's process, stopped as the manager's stop
-// does, with a data directory and a %ProgramData% of its own; nothing
-// asks GitHub.
+// 403, by the code update_no_health_url with the address and the reason
+// (AP BlockedCauses, D4-A). serve runs in the test's process, stopped as
+// the manager's stop does, with a data directory and a %ProgramData% of
+// its own; nothing asks GitHub.
 func TestUpdateHelperListenKeepsTheStart(t *testing.T) {
 	testkit.Swapping(t)
 	clearCubeEnv(t)
@@ -185,16 +187,58 @@ func TestUpdateHelperListenKeepsTheStart(t *testing.T) {
 		}
 		return resp.StatusCode, out
 	}
-	if code, out := ask(http.MethodGet); code != http.StatusOK || out["can_update"] != false || out["blocked"] != want {
-		t.Errorf("GET /api/v1/update: %d %v; want blocked %q", code, out, want)
+	params := map[string]any{"listen": "127.0.0.1:0", "detail": "bad port"}
+	if code, out := ask(http.MethodGet); code != http.StatusOK || out["can_update"] != false || out["blocked"] != want ||
+		out["blocked_code"] != "update_no_health_url" || !maps.Equal(asMap(out["blocked_params"]), params) {
+		t.Errorf("GET /api/v1/update: %d %v; want blocked %q, update_no_health_url %v", code, out, want, params)
 	}
-	if code, out := ask(http.MethodPost); code != http.StatusForbidden || out["error"] != want {
-		t.Errorf("POST /api/v1/update: %d %v; want 403 %q", code, out, want)
+	if code, out := ask(http.MethodPost); code != http.StatusForbidden || out["error"] != want ||
+		out["code"] != "update_no_health_url" || !maps.Equal(asMap(out["params"]), params) {
+		t.Errorf("POST /api/v1/update: %d %v; want 403 %q, update_no_health_url %v", code, out, want, params)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "update-request")); !os.IsNotExist(err) {
 		t.Errorf("the request file was written: %v", err)
 	}
 	stop()
+}
+
+// asMap is a JSON object as decoded into any, nil for anything else.
+func asMap(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+
+// The update helper is this binary's massimo update for the request and
+// status files, restarting the service and asking health, detached,
+// breaking away from a job that allows it, writing to logPath; in a job
+// that would end it with the server there is none, and the cause is
+// server.ErrUpdateJobObject. It is never started here.
+func TestUpdateHelper(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	exe, health := `C:\Program Files\Massimo\massimo.exe`, "http://127.0.0.1:8099/healthz"
+	req, status, logPath := filepath.Join(dir, "update-request"), filepath.Join(dir, "update-status.json"), filepath.Join(dir, "update.log")
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h, blocked := newUpdateHelper(log, exe, req, status, health, logPath, windows.CREATE_BREAKAWAY_FROM_JOB, false)
+	if h == nil || blocked != nil {
+		t.Fatalf("helper %v, blocked: %v", h, blocked)
+	}
+	args := strings.Join([]string{"update", "-request", req, "-status", status, "-restart", install.ServiceName, "-health", health}, " ")
+	if h.exe != exe || strings.Join(h.args, " ") != args || h.logPath != logPath || h.dir != dir || h.name != "" {
+		t.Fatalf("helper %+v", h)
+	}
+	if h.flags&windows.DETACHED_PROCESS == 0 || h.flags&windows.CREATE_BREAKAWAY_FROM_JOB == 0 {
+		t.Fatalf("flags %#x: not detached, or not breaking away", h.flags)
+	}
+	if h, blocked := newUpdateHelper(log, exe, req, status, health, logPath, 0, true); h != nil || !errors.Is(blocked, server.ErrUpdateJobObject) {
+		t.Fatalf("in a job that kills it: helper %v, blocked %v; want none, %v", h, blocked, server.ErrUpdateJobObject)
+	}
+	// Whatever this test runs in, the starter's own check of the job
+	// gives a helper or the job object's cause.
+	if start, blocked := updateHelperStarter(log, exe, req, status, health, logPath); (start == nil) == (blocked == nil) ||
+		(blocked != nil && !errors.Is(blocked, server.ErrUpdateJobObject)) {
+		t.Fatalf("updateHelperStarter: start %v, blocked %v", start != nil, blocked)
+	}
 }
 
 // The restart helper is this binary's massimo restart for the service,

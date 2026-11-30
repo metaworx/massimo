@@ -9,8 +9,8 @@ import "log/slog"
 
 // updateHelperStarter returns nil: on Linux a systemd path unit and on
 // macOS launchd start the update helper when the request file appears.
-func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath string) (start func() error, blocked string) {
-	return nil, ""
+func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath string) (start func() error, blocked error) {
+	return nil, nil
 }
 
 // restartHelperStarter returns nil: outside Windows the service manager
