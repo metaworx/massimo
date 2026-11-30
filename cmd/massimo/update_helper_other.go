@@ -15,6 +15,6 @@ func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath
 
 // restartHelperStarter returns nil: outside Windows the service manager
 // starts the server again once it exits for a restart (restart.go).
-func restartHelperStarter(log *slog.Logger, exe string) (start func() error, blocked string) {
-	return nil, ""
+func restartHelperStarter(log *slog.Logger, exe string) (start func() error, blocked error) {
+	return nil, nil
 }

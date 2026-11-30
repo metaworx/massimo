@@ -416,14 +416,18 @@ func TestIncludes(t *testing.T) {
 
 // Without a service manager that starts the server again, while an
 // update runs, and when the restart cannot be started, the API says why
-// and restarts nothing.
+// and restarts nothing. Each cause cmd/massimo names has its code and
+// its English as before the codes, in GET's blocked and blocked_code as
+// the POST meets them (AP BlockedCauses, D4-A); a cause it does not name
+// is restart_unavailable with its own text, and none restart_unavailable
+// with the code's.
 func TestRestartBlocked(t *testing.T) {
 	t.Parallel()
 	opts := storeOptions(t, t.TempDir(), "secret")
 	ts := startServer(t, withOptions(opts)).ts
 	path := "/api/v1/restart"
 	code, text := callAPI(t, ts, "GET", path, "secret", "")
-	if v := decodeRestart(t, text); code != 200 || v.Available || v.By != "" || v.Blocked != "no service manager would start this server again" {
+	if v := decodeRestart(t, text); code != 200 || v.Available || v.By != "" || v.Blocked != "no service manager would start this server again" || v.BlockedCode != "restart_unavailable" {
 		t.Fatalf("no restart configured: %d %s", code, text)
 	}
 	if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 409 || errorOf(text) != "no service manager would start this server again" ||
@@ -431,12 +435,29 @@ func TestRestartBlocked(t *testing.T) {
 		t.Fatalf("POST without a restart: %d %s", code, text)
 	}
 
-	opts = storeOptions(t, t.TempDir(), "secret")
-	opts.Restart = RestartOptions{Blocked: "the restart is switched off (-restart off)", Restart: func() error { t.Error("restarted"); return nil }}
-	ts = startServer(t, withOptions(opts)).ts
-	if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 409 || errorOf(text) != "the restart is switched off (-restart off)" ||
-		!refusalHas(t, text, "restart_unavailable", "null") {
-		t.Fatalf("switched off: %d %s", code, text)
+	for _, c := range []struct {
+		name       string
+		blocked    error
+		code, text string
+	}{
+		{"switched off", ErrRestartSwitchedOff, "restart_switched_off", "the restart is switched off (-restart off)"},
+		{"no service manager", ErrRestartNoServiceManager, "restart_no_service_manager",
+			"no service manager would start this server again (in a terminal, or under one massimo does not know: -restart exit if it restarts serve)"},
+		{"a job object", ErrRestartJobObject, "restart_job_object",
+			"the server runs in a job object that would end massimo restart with it; restart the service from an administrator prompt (massimo restart)"},
+		{"a cause not named", errors.New("the restart is held for a reason of its own"), "restart_unavailable", "the restart is held for a reason of its own"},
+		{"no cause", nil, "restart_unavailable", "no service manager would start this server again"},
+	} {
+		opts := storeOptions(t, t.TempDir(), "secret")
+		opts.Restart = RestartOptions{Blocked: c.blocked, Restart: func() error { t.Error("restarted"); return nil }}
+		ts := startServer(t, withOptions(opts)).ts
+		code, text := callAPI(t, ts, "GET", path, "secret", "")
+		if v := decodeRestart(t, text); code != 200 || v.Available || v.By != "" || v.Blocked != c.text || v.BlockedCode != c.code || v.BlockedParams != nil {
+			t.Errorf("GET, %s: %d %s; want blocked %q, %s", c.name, code, text, c.text, c.code)
+		}
+		if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 409 || errorOf(text) != c.text || !refusalHas(t, text, c.code, "null") {
+			t.Errorf("POST, %s: %d %s; want 409 %q, %s", c.name, code, text, c.text, c.code)
+		}
 	}
 
 	status := filepath.Join(t.TempDir(), "status.json")

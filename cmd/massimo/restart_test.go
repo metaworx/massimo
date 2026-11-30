@@ -31,35 +31,38 @@ func envOf(m map[string]string) func(string) string {
 }
 
 // Who starts the server again: the service manager that runs it, found
-// by its traces, or whatever -restart exit trusts; nobody in a terminal.
+// by its traces, or whatever -restart exit trusts; nobody in a terminal,
+// for want of a service manager, nor with -restart off, each cause its
+// sentinel, which the API refuses with a code of its own.
 func TestRestartBy(t *testing.T) {
 	t.Parallel()
+	none, off := server.ErrRestartNoServiceManager, server.ErrRestartSwitchedOff
 	for _, c := range []struct {
 		name, mode string
 		p          processInfo
 		by         string
-		blocked    bool
+		blocked    error
 	}{
-		{"systemd", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "4242"}), pid: 4242, ppid: 1}, bySystemd, false},
-		{"systemd, auto", "auto", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "4242"}), pid: 4242, ppid: 1}, bySystemd, false},
-		{"systemd before 248", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd"}), pid: 4242, ppid: 1}, bySystemd, false},
-		{"a terminal of a user service", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "1717"}), pid: 4242, ppid: 4000}, "", true},
-		{"a child of a service, old systemd", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd"}), pid: 4242, ppid: 4000}, "", true},
-		{"linux terminal", "", processInfo{goos: "linux", getenv: envOf(nil), ppid: 4242}, "", true},
-		{"linux, parent 1 without systemd", "", processInfo{goos: "linux", getenv: envOf(nil), ppid: 1}, "", true},
-		{"launchd daemon", "", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": install.Label}), ppid: 1}, byLaunchd, false},
-		{"brew services", "", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": homebrewLabel}), ppid: 1}, byLaunchd, false},
-		{"launchd, parent only", "", processInfo{goos: "darwin", getenv: envOf(nil), ppid: 1}, byLaunchd, false},
-		{"macOS terminal", "", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": "application.com.apple.Terminal.0000"}), ppid: 4242}, "", true},
-		{"windows service", "", processInfo{goos: "windows", getenv: envOf(nil), service: true}, byWindows, false},
-		{"windows console", "", processInfo{goos: "windows", getenv: envOf(nil), ppid: 4242}, "", true},
-		{"exit in a terminal", "exit", processInfo{goos: "linux", getenv: envOf(nil), ppid: 4242}, byExit, false},
-		{"exit as a service", "exit", processInfo{goos: "windows", getenv: envOf(nil), service: true}, byExit, false},
-		{"off under systemd", "off", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd"}), ppid: 1}, "", true},
+		{"systemd", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "4242"}), pid: 4242, ppid: 1}, bySystemd, nil},
+		{"systemd, auto", "auto", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "4242"}), pid: 4242, ppid: 1}, bySystemd, nil},
+		{"systemd before 248", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd"}), pid: 4242, ppid: 1}, bySystemd, nil},
+		{"a terminal of a user service", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "1717"}), pid: 4242, ppid: 4000}, "", none},
+		{"a child of a service, old systemd", "", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd"}), pid: 4242, ppid: 4000}, "", none},
+		{"linux terminal", "", processInfo{goos: "linux", getenv: envOf(nil), ppid: 4242}, "", none},
+		{"linux, parent 1 without systemd", "", processInfo{goos: "linux", getenv: envOf(nil), ppid: 1}, "", none},
+		{"launchd daemon", "", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": install.Label}), ppid: 1}, byLaunchd, nil},
+		{"brew services", "", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": homebrewLabel}), ppid: 1}, byLaunchd, nil},
+		{"launchd, parent only", "", processInfo{goos: "darwin", getenv: envOf(nil), ppid: 1}, byLaunchd, nil},
+		{"macOS terminal", "", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": "application.com.apple.Terminal.0000"}), ppid: 4242}, "", none},
+		{"windows service", "", processInfo{goos: "windows", getenv: envOf(nil), service: true}, byWindows, nil},
+		{"windows console", "", processInfo{goos: "windows", getenv: envOf(nil), ppid: 4242}, "", none},
+		{"exit in a terminal", "exit", processInfo{goos: "linux", getenv: envOf(nil), ppid: 4242}, byExit, nil},
+		{"exit as a service", "exit", processInfo{goos: "windows", getenv: envOf(nil), service: true}, byExit, nil},
+		{"off under systemd", "off", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd"}), ppid: 1}, "", off},
 	} {
 		by, blocked, err := restartBy(c.mode, c.p)
-		if err != nil || by != c.by || (blocked != "") != c.blocked {
-			t.Errorf("%s: by %q, blocked %q, %v; want by %q, blocked %v", c.name, by, blocked, err, c.by, c.blocked)
+		if err != nil || by != c.by || (blocked == nil) != (c.blocked == nil) || (c.blocked != nil && !errors.Is(blocked, c.blocked)) {
+			t.Errorf("%s: by %q, blocked %v, %v; want by %q, blocked %v", c.name, by, blocked, err, c.by, c.blocked)
 		}
 	}
 	if _, _, err := restartBy("always", processInfo{goos: "linux", getenv: envOf(nil)}); err == nil || err.Error() != `-restart or MASSIMO_RESTART "always": want auto, exit or off` {

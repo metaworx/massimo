@@ -79,11 +79,16 @@ var (
 	codeUpdateRunning     = errorCode("update_running", "an update is running")
 )
 
-// The server's restart and the settings file's reload (restart_api.go).
+// The server's restart and the settings file's reload (restart_api.go):
+// the causes cmd/massimo names (blocked.go), each with its code, and
+// restart_unavailable for one it does not name.
 var (
-	codeRestartUnavailable   = errorCode("restart_unavailable", "no service manager would start this server again")
-	codeRestartOpen          = errorCode("restart_open", openRestartRefused)
-	codeReloadNoSettingsFile = errorCode("reload_no_settings_file", "this server reads no settings file")
+	codeRestartUnavailable      = errorCode("restart_unavailable", "no service manager would start this server again")
+	codeRestartSwitchedOff      = errorCode("restart_switched_off", restartSwitchedOff)
+	codeRestartNoServiceManager = errorCode("restart_no_service_manager", restartNoServiceManager)
+	codeRestartJobObject        = errorCode("restart_job_object", restartJobObject)
+	codeRestartOpen             = errorCode("restart_open", openRestartRefused)
+	codeReloadNoSettingsFile    = errorCode("reload_no_settings_file", "this server reads no settings file")
 )
 
 // Why updates cannot be started from the API on this box (updateBlocked):

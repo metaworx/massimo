@@ -673,7 +673,10 @@ is refused with `503` and `cube_not_connected`.
 | `reboot_not_waiting` | 409 | – | `DELETE`: no reboot waits |
 | `reboot_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `reboot_delay_bad` | 400 | `max` | `delay` is not 0 to `max` seconds |
-| `restart_unavailable` | 409 | – | no service manager would start the server again, or the restart is switched off (`-restart off`); `error` says which |
+| `restart_switched_off` | 409 | – | the restart is switched off (`-restart off`, `MASSIMO_RESTART=off`) |
+| `restart_no_service_manager` | 409 | – | no service manager would start the server again: `serve` runs in a terminal, or under one it does not know (`-restart exit` trusts that one to start it again) |
+| `restart_job_object` | 409 | – | on Windows, the server runs in a job object that would end `massimo restart` with it |
+| `restart_unavailable` | 409 | – | nobody would start the server again, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `restart_under_way` | 409 | – | a restart is under way, which a second restart and a reboot wait for |
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `update_running` | 409 | – | an update is running, which a second update, a restart and a reboot wait for; `error` names the helper's state where it knows it |
@@ -5895,7 +5898,8 @@ A new box started from a backup restarts after its restore all the same ("Server
 "A new box from a backup"), since its users came with it.
 `403` also without the capability `restart`;
 `409` when no service manager would start the server again (`serve` in a terminal,
-or `-restart off`),
+`-restart off`,
+or on Windows a job object that would end `massimo restart` with it),
 while a restart is under way,
 or while an update runs, which restarts the server itself;
 `500` when the restart could not be started (on Windows, the helper).

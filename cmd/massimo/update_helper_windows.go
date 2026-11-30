@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"go.metaworx.ch/massimo/internal/install"
+	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -42,13 +43,13 @@ const noEnvFile = `C:\nonexistent\.env`
 // the helper's output appended to logPath; or, when this process cannot
 // start one that would outlive it, nil and the reason.
 func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath string) (start func() error, blocked string) {
-	flags, blocked, err := jobFlags()
+	flags, killed, err := jobFlags()
 	if err != nil {
 		// The check failed: start the helper anyway, as outside a job.
 		log.Warn("update helper: cannot check the job object", "error", err)
 	}
-	if blocked != "" {
-		return nil, blocked
+	if killed {
+		return nil, "the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)"
 	}
 	h := &helperStarter{
 		log:     log,
@@ -66,25 +67,29 @@ func updateHelperStarter(log *slog.Logger, exe, request, status, health, logPath
 // appended to service.log: it stops the service through the service
 // manager, which stops this server as every stop does, and starts it
 // again. Or, when this process cannot start one that would outlive it,
-// nil and the reason.
-func restartHelperStarter(log *slog.Logger, exe string) (start func() error, blocked string) {
-	h, blocked := newRestartHelper(log, exe)
+// nil and the cause, server.ErrRestartJobObject.
+func restartHelperStarter(log *slog.Logger, exe string) (start func() error, blocked error) {
+	flags, killed, err := jobFlags()
+	if err != nil {
+		// The check failed: start the helper anyway, as outside a job.
+		log.Warn("restart helper: cannot check the job object", "error", err)
+	}
+	h, blocked := newRestartHelper(log, exe, flags, killed)
 	if h == nil {
 		return nil, blocked
 	}
-	return h.start, ""
+	return h.start, nil
 }
 
-// newRestartHelper is restartHelperStarter's starter, unstarted.
-func newRestartHelper(log *slog.Logger, exe string) (*helperStarter, string) {
+// newRestartHelper is restartHelperStarter's starter, unstarted, for the
+// job this process is in as jobFlags finds it: the creation flags it
+// adds, and whether the job would end the helper with this process,
+// where it is nil and server.ErrRestartJobObject.
+func newRestartHelper(log *slog.Logger, exe string, flags uint32, killed bool) (*helperStarter, error) {
+	if killed {
+		return nil, server.ErrRestartJobObject
+	}
 	logPath := serviceLogPath()
-	flags, blocked, err := jobFlags()
-	if err != nil {
-		log.Warn("restart helper: cannot check the job object", "error", err)
-	}
-	if blocked != "" {
-		return nil, "the server runs in a job object that would end massimo restart with it; restart the service from an administrator prompt (massimo restart)"
-	}
 	return &helperStarter{
 		name:    "restart helper",
 		log:     log,
@@ -93,7 +98,7 @@ func newRestartHelper(log *slog.Logger, exe string) (*helperStarter, string) {
 		dir:     filepath.Dir(logPath),
 		logPath: logPath,
 		flags:   windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP | flags,
-	}, ""
+	}, nil
 }
 
 type helperStarter struct {
@@ -155,35 +160,37 @@ func (h *helperStarter) start() error {
 // processes die with it (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE): the
 // service manager puts none around a service, but a helper started in
 // such a job would die with the server it stops. It returns the creation
-// flag that breaks the child away where the job allows it, or the reason
-// no helper can be started.
-func jobFlags() (flags uint32, blocked string, err error) {
+// flag that breaks the child away where the job allows it, and killed
+// where the job would end any helper with this process, so that none
+// can be started.
+func jobFlags() (flags uint32, killed bool, err error) {
 	var in int32
 	if r, _, err := isProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&in))); r == 0 {
-		return 0, "", fmt.Errorf("IsProcessInJob: %w", err)
+		return 0, false, fmt.Errorf("IsProcessInJob: %w", err)
 	}
 	if in == 0 {
-		return 0, "", nil
+		return 0, false, nil
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	// A null handle names the job of the calling process.
 	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
-		return 0, "", fmt.Errorf("QueryInformationJobObject: %w", err)
+		return 0, false, fmt.Errorf("QueryInformationJobObject: %w", err)
 	}
-	flags, blocked = jobDecision(info.BasicLimitInformation.LimitFlags)
-	return flags, blocked, nil
+	flags, killed = jobDecision(info.BasicLimitInformation.LimitFlags)
+	return flags, killed, nil
 }
 
 // jobDecision is jobFlags' choice for the limit flags of the job this
-// process is in.
-func jobDecision(limits uint32) (flags uint32, blocked string) {
+// process is in: the creation flags of a helper, and whether the job
+// would end it with this process.
+func jobDecision(limits uint32) (flags uint32, killed bool) {
 	switch {
 	case limits&windows.JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK != 0:
-		return 0, "" // children are outside the job anyway
+		return 0, false // children are outside the job anyway
 	case limits&windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK != 0:
-		return windows.CREATE_BREAKAWAY_FROM_JOB, ""
+		return windows.CREATE_BREAKAWAY_FROM_JOB, false
 	case limits&windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0:
-		return 0, "the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)"
+		return 0, true
 	}
-	return 0, "" // a job that does not kill its processes: the helper outlives the server
+	return 0, false // a job that does not kill its processes: the helper outlives the server
 }

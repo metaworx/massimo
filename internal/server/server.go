@@ -152,8 +152,13 @@ type RestartOptions struct {
 	// By names who starts the server again: "systemd", "launchd",
 	// "windows" (the service manager), "exit" (whatever runs it, told by
 	// the exit status); "" when nobody would, and Blocked says why.
-	By      string
-	Blocked string
+	By string
+	// Blocked is the cause, one of the restart's sentinels:
+	// ErrRestartSwitchedOff, ErrRestartNoServiceManager or
+	// ErrRestartJobObject, each refused with its code; another error is
+	// refused with restart_unavailable and its own text, and nil with
+	// restart_unavailable's.
+	Blocked error
 	// Restart stops the server for the restart, or asks the service
 	// manager to; it is called once the answer to the request is written.
 	Restart func() error

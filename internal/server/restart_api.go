@@ -23,6 +23,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"slices"
@@ -197,10 +198,7 @@ func (s *Server) restartState(r *http.Request) (v restartView, why error) {
 	o := s.opts.Restart
 	switch {
 	case o.Restart == nil || o.By == "":
-		why = refuse(http.StatusConflict, codeRestartUnavailable)
-		if o.Blocked != "" {
-			why = refuseSaying(http.StatusConflict, o.Blocked, codeRestartUnavailable)
-		}
+		why = restartUnavailable(o.Blocked)
 		v.blocking = blockingOf(why)
 		return v, why
 	case s.restartGate.asked.Load():
@@ -215,6 +213,25 @@ func (s *Server) restartState(r *http.Request) (v restartView, why error) {
 	v.blocking = blockingOf(why)
 	v.By, v.Available = o.By, why == nil
 	return v, why
+}
+
+// restartUnavailable is the refusal of a server nobody starts again,
+// for the cause cmd/massimo names (RestartOptions.Blocked): a code of its
+// own for each of the restart's sentinels (blocked.go, AP BlockedCauses,
+// D4-A); restart_unavailable with its own text for another error, and
+// with the code's for none.
+func restartUnavailable(blocked error) error {
+	switch {
+	case blocked == nil:
+		return refuse(http.StatusConflict, codeRestartUnavailable)
+	case errors.Is(blocked, ErrRestartSwitchedOff):
+		return refuse(http.StatusConflict, codeRestartSwitchedOff)
+	case errors.Is(blocked, ErrRestartNoServiceManager):
+		return refuse(http.StatusConflict, codeRestartNoServiceManager)
+	case errors.Is(blocked, ErrRestartJobObject):
+		return refuse(http.StatusConflict, codeRestartJobObject)
+	}
+	return refuseSaying(http.StatusConflict, blocked.Error(), codeRestartUnavailable)
 }
 
 func (s *Server) getRestart(w http.ResponseWriter, r *http.Request) error {
