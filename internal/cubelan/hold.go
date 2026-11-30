@@ -82,7 +82,7 @@ type ending struct {
 	// ours says that our side ended the connection (endedByUs, the
 	// missed polls, the hold's end), so that the Cube may still hold it.
 	ours    bool
-	greeted bool // the connection got its greeting
+	greeted bool // the connection got its greeting, as the session ended too
 	// reported says that the session reported the loss itself, when its
 	// hold began: Run does not report it again.
 	reported bool
