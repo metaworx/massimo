@@ -63,11 +63,15 @@ var (
 	codeRestoreFileEmpty     = errorCode("restore_file_empty", "the body must be a backup file, JSON or YAML")
 )
 
-// The reboot of the computer the server runs on (reboot_api.go), and
-// the reasons it shares with the restart and the update: a reboot
-// waiting, a restart under way, an update running.
+// The reboot of the computer the server runs on (reboot_api.go): the
+// causes cmd/massimo names (blocked.go), each with its code, and
+// reboot_unavailable for one it does not name; and the reasons it
+// shares with the restart and the update: a reboot waiting, a restart
+// under way, an update running.
 var (
 	codeRebootUnavailable = errorCode("reboot_unavailable", "this server does not reboot the computer it runs on")
+	codeRebootUserService = errorCode("reboot_user_service", rebootUserService)
+	codeRebootNoService   = errorCode("reboot_no_service", rebootNoService)
 	codeRebootSwitchedOff = errorCode("reboot_switched_off", rebootSwitchedOff)
 	codeRebootNoHelper    = errorCode("reboot_no_helper", "no reboot helper installed: sudo massimo install -reboot-helper")
 	codeRebootBegun       = errorCode("reboot_begun", rebootBegun)

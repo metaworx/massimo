@@ -4,11 +4,12 @@
 package server
 
 // The causes cmd/massimo names for what the server cannot start from
-// the API, the restart's (RestartOptions.Blocked): one sentinel per
-// cause, which the state function tells apart by errors.Is and refuses
-// with a code of its own (AP BlockedCauses, D4-A). Each text is one
-// constant, the sentinel's and its code's English (errcodes_cubes.go),
-// so that the two cannot drift apart.
+// the API, the restart's (RestartOptions.Blocked) and the reboot's
+// (RebootOptions.Blocked): one sentinel per cause, which the state
+// function tells apart by errors.Is and refuses with a code of its own
+// (AP BlockedCauses, D4-A). Each text is one constant, the sentinel's
+// and its code's English (errcodes_cubes.go), so that the two cannot
+// drift apart.
 
 import "errors"
 
@@ -32,4 +33,20 @@ var (
 	// service runs in a job object that would end massimo restart with
 	// it.
 	ErrRestartJobObject = errors.New(restartJobObject)
+)
+
+// The reboot's causes, as cmd/massimo finds them (rebootBy).
+const (
+	rebootUserService = "Homebrew's service runs as a user, who cannot reboot the computer"
+	rebootNoService   = "only a server the system runs as a service reboots its computer: systemd's, launchd's or the Windows service"
+)
+
+var (
+	// ErrRebootUserService is the reboot's cause where the server runs
+	// as Homebrew's service, as a user, who cannot reboot the computer.
+	ErrRebootUserService = errors.New(rebootUserService)
+	// ErrRebootNoService is the reboot's cause where the system does not
+	// run the server as a service that reboots: it runs in a terminal,
+	// in a container, or on Linux without systemd.
+	ErrRebootNoService = errors.New(rebootNoService)
 )

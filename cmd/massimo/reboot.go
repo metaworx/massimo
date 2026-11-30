@@ -28,6 +28,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/safefile"
+	"go.metaworx.ch/massimo/internal/server"
 )
 
 // rebootVar is the variable behind serve's -allow-reboot.
@@ -45,11 +46,13 @@ var (
 )
 
 // rebootBy says who reboots this server's computer, or, with by empty,
-// why nobody does; helper, where the system needs one, says at every
-// request whether it is installed: on Linux the link that enabling its
-// path unit makes, on macOS its LaunchDaemon, both in directories only
-// root writes, looked for below root (the tests).
-func rebootBy(p processInfo, root string) (by, blocked string, helper func() string) {
+// why nobody does: one of the reboot's causes,
+// server.ErrRebootUserService or server.ErrRebootNoService, which the
+// API refuses with a code of its own; helper, where the system needs
+// one, says at every request whether it is installed: on Linux the link
+// that enabling its path unit makes, on macOS its LaunchDaemon, both in
+// directories only root writes, looked for below root (the tests).
+func rebootBy(p processInfo, root string) (by string, blocked error, helper func() string) {
 	marked := func(path string) func() string {
 		return func() string {
 			if _, err := os.Stat(filepath.Join(root, path)); err != nil {
@@ -60,15 +63,15 @@ func rebootBy(p processInfo, root string) (by, blocked string, helper func() str
 	}
 	switch {
 	case p.service:
-		return byWindows, "", nil
+		return byWindows, nil, nil
 	case p.goos == "linux" && systemdStarted(p):
-		return bySystemd, "", marked(install.RebootPathWant)
+		return bySystemd, nil, marked(install.RebootPathWant)
 	case p.goos == "darwin" && homebrewJob(p.getenv("XPC_SERVICE_NAME")):
-		return "", "Homebrew's service runs as a user, who cannot reboot the computer", nil
+		return "", server.ErrRebootUserService, nil
 	case p.goos == "darwin" && (p.ppid == 1 || p.getenv("XPC_SERVICE_NAME") == install.Label):
-		return byLaunchd, "", marked(install.PlistPath(install.RebootLabel))
+		return byLaunchd, nil, marked(install.PlistPath(install.RebootLabel))
 	}
-	return "", "only a server the system runs as a service reboots its computer: systemd's, launchd's or the Windows service", nil
+	return "", server.ErrRebootNoService, nil
 }
 
 // rebootRequester returns what asks the root helper for the reboot: the

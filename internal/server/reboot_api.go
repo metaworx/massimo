@@ -42,8 +42,12 @@ type RebootOptions struct {
 	// By names who reboots: "systemd" or "launchd" (the root helper they
 	// start), "windows" (the service itself); "" when nobody can, and
 	// Blocked says why.
-	By      string
-	Blocked string
+	By string
+	// Blocked is the cause, one of the reboot's sentinels:
+	// ErrRebootUserService or ErrRebootNoService, each refused with its
+	// code; another error is refused with reboot_unavailable and its own
+	// text, and nil with reboot_unavailable's.
+	Blocked error
 	// Allowed is the owner's switch at the start (MASSIMO_REBOOT,
 	// -allow-reboot); SetRebootAllowed changes it.
 	Allowed bool
@@ -136,10 +140,7 @@ func (s *Server) rebootState(r *http.Request) (v rebootView, why error) {
 		v.At = &at
 	}
 	if o.Reboot == nil || o.By == "" {
-		why = refuse(http.StatusConflict, codeRebootUnavailable)
-		if o.Blocked != "" {
-			why = refuseSaying(http.StatusConflict, o.Blocked, codeRebootUnavailable)
-		}
+		why = rebootUnavailable(o.Blocked)
 		v.blocking = blockingOf(why)
 		return v, why
 	}
@@ -166,6 +167,23 @@ func (s *Server) rebootState(r *http.Request) (v rebootView, why error) {
 	v.blocking = blockingOf(why)
 	v.By, v.Available = o.By, why == nil
 	return v, why
+}
+
+// rebootUnavailable is the refusal of a server that reboots nothing, for
+// the cause cmd/massimo names (RebootOptions.Blocked): a code of its own
+// for each of the reboot's sentinels (blocked.go, AP BlockedCauses,
+// D4-A); reboot_unavailable with its own text for another error, and
+// with the code's for none.
+func rebootUnavailable(blocked error) error {
+	switch {
+	case blocked == nil:
+		return refuse(http.StatusConflict, codeRebootUnavailable)
+	case errors.Is(blocked, ErrRebootUserService):
+		return refuse(http.StatusConflict, codeRebootUserService)
+	case errors.Is(blocked, ErrRebootNoService):
+		return refuse(http.StatusConflict, codeRebootNoService)
+	}
+	return refuseSaying(http.StatusConflict, blocked.Error(), codeRebootUnavailable)
 }
 
 func (s *Server) getReboot(w http.ResponseWriter, r *http.Request) error {

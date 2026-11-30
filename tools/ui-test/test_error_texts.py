@@ -14,7 +14,8 @@ An error kept with a result (Block 5), the reboot's blocked and its last
 failure and a log line's error, is said by its code alike; one kept
 before the codes, by its English text. The restart's blocked,
 restart_unavailable and a cause's own code, restart_no_service_manager
-(AP BlockedCauses), says its reason once after the row's own words."""
+(AP BlockedCauses), and the reboot's, the cause reboot_no_service, say
+their reason once after the row's own words."""
 import json
 from pathlib import Path
 
@@ -104,14 +105,20 @@ KEPT_BEFORE = {
 }
 
 
-def reboot_says(page, answer):
-    """Maintenance's reboot text once GET /api/v1/reboot answers answer."""
+def reboot_says(page, answer, want=None):
+    """Maintenance's reboot text once GET /api/v1/reboot answers answer:
+    once it says the last failure, exit status 1; with want, an answer
+    without a failure, once it reads want, or what it reads after
+    waiting for it."""
     page.unroute(REBOOT)
     safe_route(page, REBOOT, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
                if route.request.method == "GET" else route.abort())
     show_view(page, "tiles")
     show_view(page, "maint")
-    assert wait_until(page, "(document.getElementById('reboot-text')?.textContent || '').includes('exit status 1')", 5), "the reboot's text"
+    if want is None:
+        assert wait_until(page, "(document.getElementById('reboot-text')?.textContent || '').includes('exit status 1')", 5), "the reboot's text"
+    else:
+        wait_until(page, "(document.getElementById('reboot-text')?.textContent || '') === %s" % json.dumps(want), 5)
     return page.locator("#reboot-text").inner_text()
 
 
@@ -180,6 +187,37 @@ def test_restart_refusal_said_once(page, case):
             assert page.locator("#restart-btn").is_hidden(), f"no button, {code}"
     finally:
         page.unroute(RESTART)
+        show_view(page, "tiles")
+
+
+NO_SERVICE = "only a server the system runs as a service reboots its computer: systemd's, launchd's or the Windows service"
+REBOOT_REFUSED = {
+    "en": "No reboot from here: only a server the system runs as a service reboots its computer, "
+          "under systemd or launchd or as the Windows service; "
+          "massimo install sets it up as one (sudo on Linux and macOS, an administrator prompt on Windows).",
+    "de": "Von hier aus ist kein Neustart des Computers möglich: nur ein Server, den das System als Dienst ausführt, "
+          "startet seinen Computer neu, unter systemd oder launchd oder als Windows-Dienst; massimo install richtet ihn als solchen "
+          "ein (unter Linux und macOS mit sudo, unter Windows in einer Eingabeaufforderung als Administrator).",
+}
+# The reboot row's own refusal, which the reason does not say again.
+NO_REBOOT = {"en": "no reboot", "de": "kein neustart"}
+
+
+def test_reboot_cause_said_once(page, case):
+    """GET /api/v1/reboot's blocked of a cause serve names,
+    reboot_no_service (AP BlockedCauses), is said by its code in the
+    page's language after the row's own words, which it does not repeat;
+    the button stays hidden."""
+    try:
+        want = REBOOT_REFUSED[case.lang]
+        text = reboot_says(page, {"available": False, "blocked": NO_SERVICE, "blocked_code": "reboot_no_service"}, want)
+        assert text == want, f"the reboot's text: {text!r}"
+        assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the row's words once: {text!r}"
+        assert text.lower().count(NO_REBOOT[case.lang]) == 1, f"the row's refusal once: {text!r}"
+        assert NO_SERVICE not in text, "not the server's English"
+        assert page.locator("#reboot-btn").is_hidden(), "no button"
+    finally:
+        page.unroute(REBOOT)
         show_view(page, "tiles")
 
 

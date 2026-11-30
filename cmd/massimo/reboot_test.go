@@ -5,6 +5,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -23,31 +24,33 @@ import (
 
 // Who reboots: the Windows service itself; systemd's and launchd's
 // services through their helper, which is there once its mark is;
-// nobody for Homebrew's service, a terminal, or Linux without systemd.
+// nobody for Homebrew's service, a terminal, or Linux without systemd,
+// each cause its sentinel, which the API refuses with a code of its own.
 func TestRebootBy(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	unit := processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "4242"}), pid: 4242, ppid: 1}
 	daemon := processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": install.Label}), pid: 4242, ppid: 1}
+	user, none := server.ErrRebootUserService, server.ErrRebootNoService
 	for _, c := range []struct {
 		name    string
 		p       processInfo
 		by      string
-		blocked string
+		blocked error
 		helper  bool
 	}{
-		{"windows service", processInfo{goos: "windows", getenv: envOf(nil), service: true}, byWindows, "", false},
-		{"systemd", unit, bySystemd, "", true},
-		{"launchd", daemon, byLaunchd, "", true},
-		{"homebrew", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": homebrewLabel}), pid: 4242, ppid: 1}, "", "Homebrew's service", false},
-		{"homebrew alpha", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": homebrewLabel + "-alpha"}), pid: 4242, ppid: 1}, "", "Homebrew's service", false},
-		{"terminal", processInfo{goos: "linux", getenv: envOf(nil), pid: 4242, ppid: 4000}, "", "only a server the system runs as a service", false},
-		{"windows terminal", processInfo{goos: "windows", getenv: envOf(nil), pid: 4242, ppid: 4000}, "", "only a server the system runs as a service", false},
-		{"a user's systemd shell", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "17"}), pid: 4242, ppid: 4000}, "", "only a server", false},
+		{"windows service", processInfo{goos: "windows", getenv: envOf(nil), service: true}, byWindows, nil, false},
+		{"systemd", unit, bySystemd, nil, true},
+		{"launchd", daemon, byLaunchd, nil, true},
+		{"homebrew", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": homebrewLabel}), pid: 4242, ppid: 1}, "", user, false},
+		{"homebrew alpha", processInfo{goos: "darwin", getenv: envOf(map[string]string{"XPC_SERVICE_NAME": homebrewLabel + "-alpha"}), pid: 4242, ppid: 1}, "", user, false},
+		{"terminal", processInfo{goos: "linux", getenv: envOf(nil), pid: 4242, ppid: 4000}, "", none, false},
+		{"windows terminal", processInfo{goos: "windows", getenv: envOf(nil), pid: 4242, ppid: 4000}, "", none, false},
+		{"a user's systemd shell", processInfo{goos: "linux", getenv: envOf(map[string]string{"INVOCATION_ID": "0123abcd", "SYSTEMD_EXEC_PID": "17"}), pid: 4242, ppid: 4000}, "", none, false},
 	} {
 		by, blocked, helper := rebootBy(c.p, root)
-		if by != c.by || !strings.HasPrefix(blocked, c.blocked) || (blocked == "") != (c.blocked == "") || (helper != nil) != c.helper {
-			t.Errorf("%s: %q %q helper %v", c.name, by, blocked, helper != nil)
+		if by != c.by || (blocked == nil) != (c.blocked == nil) || (c.blocked != nil && !errors.Is(blocked, c.blocked)) || (helper != nil) != c.helper {
+			t.Errorf("%s: %q %v helper %v; want %q %v helper %v", c.name, by, blocked, helper != nil, c.by, c.blocked, c.helper)
 		}
 	}
 	_, _, linux := rebootBy(unit, root)

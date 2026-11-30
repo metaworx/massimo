@@ -665,7 +665,9 @@ is refused with `503` and `cube_not_connected`.
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
-| `reboot_unavailable` | 409 | – | nobody reboots the computer from this server: it runs as no service, or as one that cannot; `error` says which |
+| `reboot_user_service` | 409 | – | on macOS, `serve` runs as Homebrew's service, as a user who cannot reboot the computer |
+| `reboot_no_service` | 409 | – | the system does not run `serve` as its service: it runs in a terminal, in a container, or on Linux without systemd |
+| `reboot_unavailable` | 409 | – | nobody reboots the computer from this server, for a cause `serve` does not name; `error` says it where `serve` gives one |
 | `reboot_switched_off` | 409 | – | the owner's switch is off (`MASSIMO_REBOOT`, `-allow-reboot`) |
 | `reboot_no_helper` | 409 | – | the root helper the system needs is not installed; `error` says how to install it |
 | `reboot_begun` | 409 | – | the reboot has begun |
