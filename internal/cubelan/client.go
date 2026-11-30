@@ -468,7 +468,7 @@ func (c *Client) Run(ctx context.Context) error {
 // session runs one connection until it fails and says how it ended.
 // st.lost is when the Cube was lost, zero if it was not; a hold that
 // begins in the session sets it, and a resumption clears it.
-func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
+func (c *Client) session(ctx context.Context, st *runState) (end ending, err error) {
 	select { // a wake from before this dial is spent
 	case <-c.wake:
 	default:
@@ -478,11 +478,33 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 	if err != nil {
 		return ending{}, err
 	}
-	defer conn.Close()
 	c.mu.Lock()
 	c.conn, c.connAddr = conn, addr
 	c.mu.Unlock()
+	readerDone := make(chan struct{}) // closed by the reader as it returns
+	var greeted atomic.Bool           // set by the reader at the greeting's end
 	defer func() {
+		// The end closes the connection first, which ends the reader's
+		// Read, and waits for the reader to return before it stores
+		// Connected false: a line read before the close, such as the L
+		// of a session that ends as its greeting completes, is handled
+		// before the end, and nothing the reader does makes the client
+		// look connected after it. The reader blocks on nothing the end
+		// releases after the wait: a reply goes into its Send's channel,
+		// which has room for it, an event drops the oldest where nobody
+		// reads them, and the greeting's c.mu is free, since the end
+		// takes it only after the wait.
+		conn.Close()
+		<-readerDone
+		if greeted.Load() {
+			// A greeting the reader completed while the end waited is
+			// one too: it stored Connected true and cleared Lost, and
+			// Run, told of it, reports the loss after it as after any
+			// greeting, Lost with a new time included. Told nothing, Run
+			// would take the session for an attempt that failed, and
+			// after an earlier loss leave Lost cleared, the Cube gone.
+			end.greeted = true
+		}
 		c.setOnline(false)
 		c.endHold()
 		c.mu.Lock()
@@ -498,12 +520,12 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 	// snapshot knew from earlier connections.
 	c.snap.beginGreeting()
 	r := cube.NewReader(conn)
-	lost := st.lost // for the greeting's line; the reader must not touch st
-	var greeted atomic.Bool
+	lost := st.lost        // for the greeting's line; the reader must not touch st
 	var lines atomic.Int64 // read on this connection, for the missed polls
 	readErr := make(chan error, 1)
 	got := make(chan struct{}, 1) // a line was read: ends a hold
 	go func() {
+		defer close(readerDone)
 		for {
 			conn.SetReadDeadline(time.Now().Add(c.readDeadline()))
 			m, err := r.Read()

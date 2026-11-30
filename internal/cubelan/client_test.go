@@ -1165,6 +1165,181 @@ func TestReconnectAtAGreetingWaitsForTheNext(t *testing.T) {
 	}
 }
 
+// closeSignal is a connection that closes closed once it has been
+// closed itself: a test sees through it when the client closes it.
+type closeSignal struct {
+	net.Conn
+	once   sync.Once
+	closed chan struct{}
+}
+
+// Close closes the connection, and then closed.
+func (s *closeSignal) Close() error {
+	err := s.Conn.Close()
+	s.once.Do(func() { close(s.closed) })
+	return err
+}
+
+// A session that ends while its greeting's L is being read leaves the
+// client disconnected (AP ChangeRaces v1.0, Block 3, D3-A). The reader
+// is held after it read the L, before the greeting stores Connected
+// (beforeApply), until the client closes the connection; meanwhile the
+// session ends at its two unanswered polls. The greeting is completed,
+// its event sent, before the session's end stores Connected false:
+// after the loss Run reports, and while the client dials again, which
+// the test's dialer refuses, Connected is false. An end that stored it
+// false before the close would find it set true by the greeting after
+// it, for good, since no session follows to clear it.
+func TestAGreetingAsTheSessionEndsLeavesItDisconnected(t *testing.T) {
+	t.Parallel()
+	_, addr := startFake(t)
+	var dials atomic.Int64
+	first := &closeSignal{closed: make(chan struct{})}
+	dial := func(ctx context.Context, a string) (net.Conn, error) {
+		if dials.Add(1) > 1 {
+			return nil, errors.New("the test's dialer: one connection only")
+		}
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", a)
+		if err != nil {
+			return nil, err
+		}
+		first.Conn = conn
+		return first, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Short polls, so that two the held reader leaves unanswered end the
+	// session soon; no hold, which a session ending before its greeting
+	// would not begin anyway.
+	c := New(Options{Addr: addr, Dialer: dial, PollInterval: 100 * time.Millisecond, ReplyTimeout: 50 * time.Millisecond,
+		Backoff: 10 * time.Millisecond, Hold: -1})
+	held := make(chan struct{})
+	var once sync.Once
+	// The greeting's L, the connection's first: held until the client
+	// closes the connection, the kit's wait at most, so that a session
+	// that does not end fails the test rather than hangs it.
+	c.beforeApply = func(m cube.Message) {
+		if m.Type != 'L' {
+			return
+		}
+		once.Do(func() {
+			close(held)
+			select {
+			case <-first.closed:
+			case <-time.After(testkit.Scale(testkit.Wait)):
+			}
+		})
+	}
+	evs := events(t, c)
+	go c.Run(ctx)
+
+	select {
+	case <-held:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("the greeting's L not read")
+	}
+	// Both come whatever the order of the end: the greeting's event once
+	// the reader has stored Connected true, the loss once the session's
+	// end is over.
+	evs.Await(t, 0, "the greeting's event", kind(EventConnected))
+	evs.Await(t, 0, "the loss after the session's end", kind(EventDisconnected))
+	testkit.Never(t, "Connected after the session's end", c.Connected, func() bool { return dials.Load() >= 3 })
+	if !c.Lost() {
+		t.Error("not lost after the session's end")
+	}
+}
+
+// A session after a loss that ends while its greeting's L is being read
+// leaves the Cube lost (AP ChangeRaces v1.0, Block 3, D3-A). The first
+// session is greeted, and lost at the fake's Pause; in the next, the
+// reader is held at its greeting's L (beforeApply) until the client
+// closes the connection, as the session ends at its two unanswered
+// polls. The greeting, completed while the end waits, clears Lost as any
+// greeting does; the end tells Run of it, and Run reports the loss after
+// it: Lost is true again, with a time later than the first loss's,
+// Connected is false, and both stay so while the client dials again,
+// which the test's dialer refuses. Told nothing of the greeting, Run
+// would take the session for an attempt that failed after the first
+// loss, and leave Lost cleared.
+func TestAGreetingAsTheSessionEndsAfterALossLeavesItLost(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	// The dialer hands each connection out as a closeSignal, the latest
+	// in last, and refuses every dial once the greeting's L is held.
+	var last atomic.Pointer[closeSignal]
+	var armed, holding atomic.Bool
+	var refused atomic.Int64
+	dial := func(ctx context.Context, a string) (net.Conn, error) {
+		if holding.Load() {
+			refused.Add(1)
+			return nil, errors.New("the test's dialer: no connection after the held one")
+		}
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", a)
+		if err != nil {
+			return nil, err
+		}
+		s := &closeSignal{Conn: conn, closed: make(chan struct{})}
+		last.Store(s)
+		return s, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Short polls, so that two the held reader leaves unanswered end the
+	// session soon; no hold, which a session ending before its greeting
+	// would not begin anyway.
+	c := New(Options{Addr: addr, Dialer: dial, PollInterval: 100 * time.Millisecond, ReplyTimeout: 50 * time.Millisecond,
+		Backoff: 10 * time.Millisecond, Hold: -1})
+	held := make(chan struct{})
+	// Once armed, the first L is the greeting's of the connection after
+	// the loss: held until the client closes that connection, the latest,
+	// the kit's wait at most, so that a session that does not end fails
+	// the test rather than hangs it.
+	c.beforeApply = func(m cube.Message) {
+		if m.Type != 'L' || !armed.Load() || holding.Load() {
+			return
+		}
+		holding.Store(true)
+		close(held)
+		select {
+		case <-last.Load().closed:
+		case <-time.After(testkit.Scale(testkit.Wait)):
+		}
+	}
+	evs := events(t, c)
+	go c.Run(ctx)
+	_, at := evs.Await(t, 0, "the first greeting", kind(EventConnected))
+
+	srv.Pause()
+	_, at = evs.Await(t, at, "the first loss", kind(EventDisconnected))
+	first := c.LostSince()
+	if first.IsZero() {
+		t.Fatal("no time of the first loss")
+	}
+	// The first session's reader returned before Run reported its loss,
+	// since the session's end waits for it: an L from now on is a later
+	// connection's. While the fake is paused, no connection greets.
+	armed.Store(true)
+	if err := srv.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-held:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("the greeting's L after the loss not read")
+	}
+	// Run has handled the session's end once it dials again.
+	testkit.Eventually(t, "a dial after the session's end", func() bool { return refused.Load() >= 1 })
+	if second := c.LostSince(); !c.Lost() || !second.After(first) || c.Connected() {
+		t.Fatalf("after the session's end: lost %v since %v, connected %v; want lost since after the first loss's %v, not connected",
+			c.Lost(), second, c.Connected(), first)
+	}
+	testkit.Never(t, "the Cube back while the client dials again", func() bool { return !c.Lost() || c.Connected() },
+		func() bool { return refused.Load() >= 3 })
+	// The late greeting's event, and the loss after it, in this order.
+	_, at = evs.Await(t, at, "the late greeting's event", kind(EventConnected))
+	evs.Await(t, at, "the loss after the late greeting", kind(EventDisconnected))
+}
+
 // A channel of Changed taken after a change stays open while nothing
 // changes: the Cube answers its polls, and the client handles their L
 // lines, as it handled the greeting's, without a change.
