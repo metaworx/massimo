@@ -744,8 +744,8 @@ func (m *movingCube) movedTo3(mark moveMark) {
 	for _, rec := range m.log.Since(mark.log, testkit.Contains("source=cube")) {
 		lines = append(lines, rec.String())
 	}
-	m.t.Fatalf("timed out after %v waiting for the cube at %s: %s; the cube's lines since the move:\n%s",
-		testkit.Scale(testkit.Wait), addr, seen, strings.Join(lines, "\n"))
+	m.t.Fatalf("%s waiting for the cube at %s: %s; the cube's lines since the move:\n%s",
+		testkit.TimedOut(testkit.Scale(testkit.Wait)), addr, seen, strings.Join(lines, "\n"))
 }
 
 // A Cube configured by serial that is lost is searched for at once,

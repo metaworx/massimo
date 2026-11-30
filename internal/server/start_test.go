@@ -332,7 +332,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 			select {
 			case <-done:
 			case <-time.After(testkit.Scale(10 * time.Second)):
-				t.Errorf("the server's Run did not end within %v of its stop", testkit.Scale(10*time.Second))
+				t.Errorf("%s waiting for the server's Run to end after its stop", testkit.TimedOut(testkit.Scale(10*time.Second)))
 			}
 		})
 	}

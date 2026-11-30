@@ -435,7 +435,7 @@ func (w *Watch[T]) failure(end scanEnd, what string, from Cursor, wt wait) strin
 		}
 		return msg + "; " + w.seen(from)
 	}
-	return fmt.Sprintf("timed out after %v waiting for %s; %s", wt.d, what, w.seen(from))
+	return fmt.Sprintf("%s waiting for %s; %s", TimedOut(wt.d), what, w.seen(from))
 }
 
 // seen says what came from the cursor on, for a failure: how many items,

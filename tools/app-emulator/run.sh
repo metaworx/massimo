@@ -300,7 +300,8 @@ booted() {
 # hundredths): the emulator's CPUs get the share of the host's that the
 # load leaves them, and at a load of 37 on 16 cores they spent three
 # quarters of their time waiting for it (README.md, "The first boot's
-# time"). The deadline only grows.
+# time"). The deadline only grows. The Go tests' scale takes the same
+# rule where MASSIMO_TEST_SCALE gives none (internal/testkit, loadScale).
 budget() {
 	local l
 	[ -z "$boot_given" ] || return 0

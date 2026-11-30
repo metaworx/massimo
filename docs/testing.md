@@ -217,6 +217,7 @@ a port another program takes, the tests running beside it.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `heldPorts` in `internal/server` | a port the test uses, held from its first listen to its end | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
+| Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
 | Go | `awayWait` | a wait for the Cube client to see a fake that closed, on a busy machine | "Parallel tests" |
 | Go | `movedTo3` of the moving Cube's rig, its client's backoff 50 ms (`cubeOptions`) | a wait for a Cube at its new address: the connections since the move, a refused dial tried again soon | `internal/server/discovery_test.go`, `movingCube` |
@@ -269,10 +270,11 @@ and its `TestOnlyTestsImportTheKit` fails where another file does.
 
 | Call | What it does |
 |------|--------------|
-| `testkit.Eventually(t, what, cond)` | checks `cond` every 10 ms until it holds; fails after 5 s, scaled: "timed out after 5s waiting for *what*", the length as scaled (10s under `make race`) |
+| `testkit.Eventually(t, what, cond)` | checks `cond` every 10 ms until it holds; fails after 5 s, scaled: "timed out after 10s (scale 2 from MASSIMO_TEST_SCALE) waiting for *what*", the length as scaled, then the scale and where it came from ("The scale") |
 | `testkit.Within(d, cond)` | reports whether `cond` holds within `d`, scaled, and fails nothing |
 | `testkit.Never(t, what, cond, end)` | fails where `cond` holds before `end` does, or where `end` does not come within 5 s, scaled; checks `cond` once more when `end` holds |
 | `testkit.Scale(d)` | `d` times the scale: for a deadline the kit does not hold, such as a `select` on a channel |
+| `testkit.TimedOut(d)` | how a wait's failure begins, "timed out after *d* (*the scale*)": for a helper that words its own failure, as `pumpSync` does |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
 `what` names what the test waits for, as the failure will read:
@@ -322,23 +324,55 @@ which the test calls after the check that needs the hold.
 
 ## The scale
 
-`MASSIMO_TEST_SCALE` multiplies every wait: a positive number,
-1 where it is not set.
+`MASSIMO_TEST_SCALE` multiplies every wait: a positive number.
 A value that is not a positive number stops the tests at their first wait.
+Where it is not set,
+the scale is the host's load per core (AP SteadyTests, Block 28):
+the one-minute load average over the CPUs where that is above 1,
+to the hundredth and at most 8, and 1 otherwise,
+read once per test binary, at its first wait,
+from `/proc/loadavg` and `runtime.NumCPU()`;
+1 on a host that is not Linux, or where the load cannot be read.
 
 | Run | Scale | Why |
 |-----|------:|-----|
-| `go test ./...`, `make test` | 1 | |
+| `go test ./...`, `make test` | the host's load per core, 1 to 8 | other runs beside it, on a loaded host |
 | `make race` | 2 | the race detector slows the tests down |
 | `make test-armv6` | 4 | QEMU runs them several times slower than the host |
 
-CI's jobs run the same targets, and so the same scales.
+- **The load's scale** is the rule of the emulator's first boot
+  ([tools/app-emulator/README.md](../tools/app-emulator/README.md),
+  "The first boot's time"):
+  a test's goroutines get the share of the host's CPUs that the load leaves them.
+  A local `go test ./...` beside other sessions' suites, at a load of 25 to 30
+  on 16 cores, failed `TestAutoResetWaitsForTheStoresRow` at its start,
+  the rig's 5 s for the Cube's connect at scale 1,
+  where the test alone passed 10 runs of 10.
+- **Its ceiling of 8** keeps a failing test within `go test`'s own timeout
+  of ten minutes per test binary:
+  the kit's 5 s becomes 40 s, a scaled minute 8 minutes.
+  A host loaded beyond it runs no test steadily.
+- **A value given wins**, and the load is not read:
+  `make race` and `make test-armv6` set theirs, and `MASSIMO_TEST_SCALE=1`
+  is the scale of 1 whatever the load.
+- **A wait's failure names its scale** and where it came from,
+  after the length it waited (`testkit.TimedOut`);
+  a helper that words its own failure begins it so too, as `pumpSync` does:
+
+  ```
+  timed out after 10s (scale 2 from MASSIMO_TEST_SCALE)
+  timed out after 9.4s (scale 1.88 from the host's load per core)
+  timed out after 5s (scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 0.36)
+  ```
+
+CI's jobs run the same targets, and so the same scales;
+the job Vet and test's `go test ./...` sets none, and takes its runner's load.
 A wait that holds returns at once, so a larger scale costs time only where a
 test would fail anyway.
 
 **A `-race` run by hand** takes what `make race` gives its tests:
 scale 2, and `RACEGCFLAGS` ("The race detector").
-A plain `go test -race` gives each wait half that time,
+A plain `go test -race` on an idle host gives each wait half that time,
 and a store-heavy test needs about twice its time with `checkptr` on in SQLite,
 so a wait that holds under `make race` can time out there:
 that timeout is the run's, not a flaky test's.
@@ -567,11 +601,11 @@ A `nil` match takes every item.
 `Await`, `AwaitN` and `Never` take the kit's options (`testkit.For`,
 `testkit.Every`).
 A wait is woken by each item, so it goes on the moment its item came.
-Where it times out, the failure says what it waited for, how long,
-and what came since the mark, the last 20 items:
+Where it times out, the failure says what it waited for,
+how long and at which scale, and what came since the mark, the last 20 items:
 
 ```
-timed out after 5s waiting for the s: line; 3 since the mark:
+timed out after 5s (scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 0.36) waiting for the s: line; 3 since the mark:
 	1 l:
 	2 f:ntp.homematic.com,ntp.homematic.com
 	3 l:
