@@ -89,7 +89,8 @@ type Client struct {
 	lost atomic.Bool
 	// changeMu guards changed, lostSince and lastLoss, and holds each
 	// store of online and lost together with the close it brings
-	// (setState), and a store of lost with lostSince (setLost).
+	// (setState), and a store of lost with lostSince (setLost). A
+	// greeting takes it under mu; nothing takes mu under it.
 	changeMu sync.Mutex
 	// changed is closed, and replaced, at each change of online or lost
 	// (Changed).
@@ -133,6 +134,10 @@ type Client struct {
 	// beforeApply, set by a test before Run, is called with each line
 	// right before it goes into the snapshot; nil otherwise.
 	beforeApply func(cube.Message)
+	// atGreeting is a test hook: set by a test before Run, it is called
+	// at each complete greeting right after Connected turns true, with
+	// c.mu held, so that it must not take c.mu; nil otherwise.
+	atGreeting func()
 	// probeSilent says whether a connection's keepalive probes went
 	// unanswered, looked at every probeEvery while nothing is held:
 	// keepaliveSilent on Linux, nil elsewhere; tests set their own.
@@ -516,12 +521,21 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 			if m.Type == 'L' && !greeted.Load() {
 				greeted.Store(true)
 				c.endReboot() // before online: Link says rebooting first
-				c.setOnline(true)
-				c.setLost(false)
-				// Swap the greeted channel before anyone can see the
-				// client as ready, so that a Reconnect right after Ready
-				// waits for the next greeting, not this one.
+				// Connected and Lost are stored, and the greeted channel
+				// swapped, in one section of c.mu, under which reconnect
+				// reads the channel: a Reconnect by a caller that saw
+				// Connected true, or woke at Changed, waits for the swap
+				// and takes the next greeting's channel. With this one it
+				// would return at this greeting, while the connection it
+				// closed is dialled again. Ready, closed after the swap,
+				// tells the same. The lock order is c.mu, then changeMu
+				// (setOnline, setLost); nothing takes c.mu under changeMu.
 				c.mu.Lock()
+				c.setOnline(true)
+				if c.atGreeting != nil {
+					c.atGreeting()
+				}
+				c.setLost(false)
 				close(c.greeted)
 				c.greeted = make(chan struct{})
 				c.mu.Unlock()

@@ -1050,9 +1050,10 @@ func TestChangedTwiceThroughAReconnect(t *testing.T) {
 	defer cancel()
 	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond, Logger: logger})
 	go c.Run(ctx)
-	// Ready, not Changed: Ready is closed once the channel Reconnect
-	// waits on is the next greeting's; at Connected's change it can
-	// still be this greeting's, which Reconnect would return at.
+	// Ready is closed once the channel Reconnect waits on is the next
+	// greeting's; since the greeting stores Connected and swaps the
+	// channel under c.mu, a Reconnect at Connected's change waits for
+	// the next greeting too (TestReconnectAtAGreetingWaitsForTheNext).
 	ready(t, c)
 
 	ch := c.Changed()
@@ -1088,6 +1089,79 @@ func TestChangedTwiceThroughAReconnect(t *testing.T) {
 	logs.HasNot(t, 0, "a loss warned of through the reconnect", connLost)
 	if n := srv.Connections(); n != 2 {
 		t.Errorf("%d connections, want 2", n)
+	}
+}
+
+// A Reconnect started at the moment Connected turns true, as by a
+// caller that saw Connected or woke at Changed, returns only at the
+// greeting of the connection it brings: by then the fake has counted
+// the second connection, and Connected is true from its greeting (AP
+// ChangeRaces v1.0, Block 2, D2-A). The greeting's hook (atGreeting)
+// starts the Reconnect and gives it every chance to take this
+// greeting's channel: where c.mu is free at the greeting, as it was
+// before the fix, the hook waits until the Reconnect has read the
+// channel, and at the second greeting until a Reconnect that took the
+// first one's has returned. Where the greeting holds c.mu, no Reconnect
+// reads the channel, or returns, before the greeting has swapped it.
+func TestReconnectAtAGreetingWaitsForTheNext(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond})
+	done := make(chan error, 1)
+	second := make(chan struct{}) // closed by the second greeting's hook
+	var greetings atomic.Int64
+	var returned, early atomic.Bool
+	// whereFree waits until cond holds, the kit's wait at most, where
+	// c.mu is free at the greeting; where the greeting holds it, nothing
+	// cond waits for can happen, and it goes on at once. It runs in the
+	// client's reader, and takes c.mu only where it is free.
+	whereFree := func(cond func() bool) {
+		if c.mu.TryLock() {
+			c.mu.Unlock()
+			testkit.Within(testkit.Wait, cond)
+		}
+	}
+	c.atGreeting = func() {
+		switch greetings.Add(1) {
+		case 1:
+			go func() {
+				err := c.Reconnect(ctx)
+				returned.Store(true)
+				done <- err
+			}()
+			// Reconnect marks reconnecting once it has read the channel
+			// it waits on, and holds c.mu while it reads it.
+			whereFree(c.reconnecting.Load)
+		case 2:
+			whereFree(returned.Load)
+			early.Store(returned.Load())
+			close(second)
+		}
+	}
+	go c.Run(ctx)
+
+	select {
+	case <-second:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("no second greeting")
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Reconnect: %v", err)
+		}
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("Reconnect did not return after the second greeting")
+	}
+	if early.Load() {
+		t.Error("Reconnect returned before the greeting of the connection it brought")
+	}
+	// Nothing changes the state after the second greeting: the fake has
+	// counted the connection, and Connected is still its greeting's.
+	if n, g := srv.Connections(), greetings.Load(); n != 2 || g != 2 || !c.Connected() {
+		t.Errorf("after the Reconnect: %d connections, %d greetings, connected %v, want 2, 2 and true", n, g, c.Connected())
 	}
 }
 
