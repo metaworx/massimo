@@ -13,7 +13,8 @@
  * plain/, a file per script.
  */
 
-import { minuteTick } from "./shared/data"; // first: the page's data are signals before any part draws from them
+import { holdClock, minuteTick, releaseClock } from "./shared/data"; // first: the page's data are signals before any part draws from them
+import type { ClockKind } from "./shared/data";
 import { signedOut as adminSignedOut } from "./admin";
 import type { UsersPart } from "./admin";
 import { signedOut as backupsSignedOut } from "./backups";
@@ -63,6 +64,14 @@ export interface MassimoParts {
   icons(): void;
   /** The page's minute, at once (shared/data.ts minuteNow): the ages and the log's time range follow it; the UI tests' handle of the clock. */
   minute(): void;
+  /**
+   * The page's clock signals held while a UI test counts what the page
+   * draws by itself (shared/data.ts holdClock, tools/ui-test held_timers):
+   * hold notes the minute's tick and an open window's next time, of the
+   * kinds given, without raising them; release raises each that came due
+   * meanwhile, once. Each says false where it did nothing.
+   */
+  clock: { hold(kinds: ClockKind[]): boolean; release(): boolean };
   /**
    * A sign-out, or another user's sign-in after a 401 (login.js
    * forgetSession): the open popup closed, a tip or a room's SET list
@@ -143,6 +152,7 @@ declare global {
 register("language", languageChanged);
 register("icons", iconsChanged);
 register("minute", minuteTick);
+register("clock", { hold: holdClock, release: releaseClock });
 register("pages", pagesPart);
 register("passwordProblem", passwordProblem);
 register("hostWord", hostWord);

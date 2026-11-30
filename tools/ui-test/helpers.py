@@ -22,7 +22,9 @@ that says what it could not undo; own_id is an id of a test's own, new
 at each call, for what it makes that no API removes; held_poll holds
 the page's poll while a test measures what the page does by itself;
 held_timers holds the page's timed states, "Copied", the toast and the
-settings' push, while a test checks them; pause_clock pauses
+settings' push, while a test checks them, and the parts' clock, the
+minute and an open window's time, while a test counts what the page
+draws by itself; pause_clock pauses
 Playwright's clock at the page's now. open_fold, close_fold and
 toggle_fold take a fold's toggle event before a test acts inside it.
 commit_field types a value into a field and commits it with one change
@@ -516,8 +518,19 @@ def held_poll(page):
 #   (showToast of components.js, toastState.timer);
 # - push: the settings' push to the server, sent 1 s after a change or
 #   the end of a sign-in that held it (schedulePreferences of login.js,
-#   prefsSync.timer).
-TIMED = ("copied", "toast", "push")
+#   prefsSync.timer);
+# - minute and window, the parts' clock (CLOCK): the page's minute, raised a
+#   minute after the last from the page's load on, which the ages and the
+#   log's time range follow, and an open window's next warning or alert
+#   time, at which every problem list that names the window, the tiles',
+#   the header's and a Cube's, is drawn again (shared/data.ts minuteNow,
+#   windowNow, clockTick; the server's window times come 5 and 10 minutes
+#   after the set's start, docs/ui-testing.md, section 1).
+TIMED = ("copied", "toast", "push", "minute", "window")
+
+# The parts' clock, the kinds of TIMED a test that counts what the page
+# draws by itself holds while it counts (held_timers(page, *CLOCK)).
+CLOCK = ("minute", "window")
 
 # The hold, in the page: an observer of the classes and of the children
 # clears the timer of the bubble shown and of the toast shown, once the
@@ -526,11 +539,15 @@ TIMED = ("copied", "toast", "push")
 # push noted as due. The page's own code is not changed: a later copy, a
 # toast closed by its ×, a push taken by a sign-in all go as they do, and
 # a bubble still goes at a scroll that moves its control or once the
-# control has left the page.
+# control has left the page. The parts' clock is held by the parts
+# themselves (MassimoParts.clock), whose timers are their own: a timer
+# runs, and its raise is noted, not made.
 HOLD_TIMED = """(kinds) => {
   const k = window.__uiTest || (window.__uiTest = {});
   if (k.timed) throw new Error("held_timers: a hold is on already");
-  const h = k.timed = { kinds, observer: null, due: false };
+  const clock = kinds.filter((x) => x === "minute" || x === "window");
+  if (clock.length && !MassimoParts.clock.hold(clock)) throw new Error("held_timers: the parts' clock is held already");
+  const h = k.timed = { kinds, clock, observer: null, due: false };
   const sweep = () => {
     if (kinds.includes("copied") && bubbleState.el && !bubbleState.el.classList.contains("hidden") && bubbleState.timer) {
       clearTimeout(bubbleState.timer);
@@ -562,13 +579,15 @@ HOLD_TIMED = """(kinds) => {
 }"""
 
 # The hold's end: what it held goes at once, as its timer would have by
-# then: the bubble taken away, the toast hidden, a push that came due sent.
+# then: the bubble taken away, the toast hidden, a push that came due sent,
+# the minute and the window's time raised where they came due.
 END_TIMED = """() => {
   const k = window.__uiTest || {};
   const h = k.timed;
   if (!h) return false;
   k.timed = null;
   if (h.observer) h.observer.disconnect();
+  if (h.clock.length) MassimoParts.clock.release();
   if (h.kinds.includes("copied")) hideBubble();
   const toast = document.getElementById("toast");
   if (h.kinds.includes("toast") && toast && !toast.classList.contains("hidden")) hideToast();
@@ -588,11 +607,16 @@ def held_timers(page, *kinds):
     until a product timer that a slow runner, or the retry's trace, outlasts:
     "Copied" fades after 1400 ms, which a copy, a page shown again and its
     reads did not fit in (test_maint_updates.py, AP SteadyTests, Block
-    13). The page's code is not changed and nothing else of it stops: a
-    later copy, a × on the toast, a push a sign-in takes go as they do.
-    At the end what it held goes at once, as its timer would have by then.
-    It holds within one document, as a mark does: a block whose page was
-    loaded anew meanwhile fails at its end, and a hold already on fails."""
+    13). The parts' clock (CLOCK: minute, window) waits too, for a test
+    that counts what the page draws by itself: an open window's warning
+    time, which comes at a moment the test does not choose, drew the
+    problem lists three times in test_unsaved.py's second of nothing
+    (AP SteadyTests v1.5, Block 32). Nothing else of the page stops: a
+    later copy, a × on the toast, a push a sign-in takes go as they do,
+    and MassimoParts.minute() still raises the minute at once. At the end what it held goes at once, as its timer
+    would have by then. It holds within one document, as a mark does: a
+    block whose page was loaded anew meanwhile fails at its end, and a hold
+    already on fails."""
     unknown = [k for k in kinds if k not in TIMED]
     if unknown or not kinds:
         raise ValueError(f"held_timers holds {', '.join(TIMED)}, not {', '.join(unknown) or 'nothing'}")

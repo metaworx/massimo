@@ -17,7 +17,7 @@
 import { roomFormKey } from "../model/cube";
 import { focusForm } from "../shared/forms";
 import { effect } from "@preact/signals";
-import { windowNow } from "../shared/data";
+import { clockTick, windowNow } from "../shared/data";
 import { live } from "../shared/live";
 import { windowState } from "../model/device";
 import { isShown, showView } from "../shared/pages";
@@ -152,7 +152,7 @@ function planWindows(): void {
   if (next === Infinity) return;
   windowTimer = setTimeout(() => {
     windowTimer = null;
-    windowNow.value++;
+    clockTick("window"); // windowNow raised, where no UI test holds it
   }, Math.min(next - now + 250, 2 ** 31 - 1));
 }
 effect(() => {
