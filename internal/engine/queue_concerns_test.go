@@ -45,7 +45,7 @@ func TestConcerns(t *testing.T) {
 }
 
 // The queue's Concerns sees a command waiting, by the room of the
-// device's C line, and none once it is done.
+// device's C line, and none once its result is in.
 func TestQueueConcerns(t *testing.T) {
 	_, q, _ := setup(t, Options{Gap: 200 * time.Millisecond})
 	room6, _ := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a010d, RoomID: 6, Room: true}, 19, cube.ModeManual, cube.Until{})
@@ -60,7 +60,33 @@ func TestQueueConcerns(t *testing.T) {
 	ctx := context.Background()
 	first.Wait(ctx)
 	second.Wait(ctx)
-	if !testkit.Within(5*time.Second, func() bool { return !q.Concerns(0x0a010d) }) {
-		t.Fatal("a command done still concerns the device")
+	if q.Concerns(0x0a010d) {
+		t.Fatal("a command whose result is in still concerns the device")
+	}
+}
+
+// Whoever holds a command's result finds it neither waiting nor running:
+// Pending and Concerns are false as soon as Wait returns, each of 20
+// times, with no wait for the queue to catch up (AP SteadyTests v1.5,
+// Block 29). The server's re-send asks Pending right after a write's
+// result, and found the write's own command busy.
+func TestQueueDoneOnceItsResultIsIn(t *testing.T) {
+	_, q, _ := setup(t, Options{})
+	room6, _ := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a010d, RoomID: 6, Room: true}, 19, cube.ModeManual, cube.Until{})
+	const key = "setpoint:room:6"
+	byKey := func(c Command) bool { return c.Key == key }
+	for i := range 20 {
+		ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(testkit.Wait))
+		res := q.Enqueue(Command{Key: key, Lines: []cube.Message{room6}}).Wait(ctx)
+		cancel()
+		if res.Err != nil {
+			t.Fatalf("command %d: %v", i+1, res.Err)
+		}
+		if q.Pending(byKey) {
+			t.Fatalf("command %d: still pending once its result is in", i+1)
+		}
+		if q.Concerns(0x0a010d) {
+			t.Fatalf("command %d: still concerns its room's device once its result is in", i+1)
+		}
 	}
 }

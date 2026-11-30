@@ -376,10 +376,13 @@ func (q *Queue) Run(ctx context.Context) error {
 		q.observe(e.cmd, func(o Observer) { o.Started(e.cmd) })
 		res := q.execute(ctx, e.cmd)
 		q.observe(e.cmd, func(o Observer) { o.Finished(e.cmd, res) })
-		e.ticket.done <- res
+		// Out of flight before its result goes out, so that whoever
+		// holds the result never finds the command waiting or running
+		// (Pending, Concerns) (AP SteadyTests v1.5, Block 29).
 		q.mu.Lock()
 		q.inFlght = nil
 		q.mu.Unlock()
+		e.ticket.done <- res
 		q.sleep(ctx, q.opts.Gap)
 	}
 }

@@ -6,8 +6,10 @@ package engine
 // Pending reports whether a command that match accepts waits in the
 // queue or runs now. The server's room checks ask it, so that an
 // automatic correction never joins a command to the same room that is
-// still on its way (AP RadioHealth v1.2, Block 9). match is called with
-// the queue's lock held: it must return at once and not call the queue.
+// still on its way (AP RadioHealth v1.2, Block 9). A command whose
+// ticket has its result does neither (AP SteadyTests v1.5, Block 29).
+// match is called with the queue's lock held: it must return at once
+// and not call the queue.
 func (q *Queue) Pending(match func(Command) bool) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
