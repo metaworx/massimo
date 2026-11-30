@@ -1252,3 +1252,9 @@ Node is not needed.
   which fails where something started it again;
   a block that shows Rooms from another page, which starts it anew,
   holds it again after it (`poll.again()` of `with held_poll(page) as poll:`).
+  A count of what the page draws holds the parts' clock too
+  (`with held_timers(page, *CLOCK):`): the page's minute,
+  and an open window's warning and alert times,
+  5 and 10 minutes after the set's start,
+  at which every problem list that names the window is drawn again,
+  whichever test runs then (`test_unsaved.py`, AP SteadyTests v1.5, Block 32).
