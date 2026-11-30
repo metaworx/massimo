@@ -12,6 +12,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
@@ -32,9 +33,13 @@ func TestTimedOutPairingIsWithdrawn(t *testing.T) {
 	lines := cubewatch.Lines(srv)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	// The duty cycle "resets" 600 ms after a command waits for it.
+	// The duty cycle "resets" as a command waits for it: the queue reads
+	// the budget again, from the greeting. The test holds that hold at
+	// its start until the pairing has given up (testkit.Gate): a hold of
+	// its own length would end, on a loaded host, before the pairing.
+	var gate testkit.Gate
 	c := cubelan.New(cubelan.Options{Addr: addr})
-	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond, DutyWait: 600 * time.Millisecond})
+	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond, DutyWait: time.Millisecond, OnHold: func(engine.Hold) { gate.Pass() }})
 	go c.Run(ctx)
 	go q.Run(ctx)
 	ready(t, c)
@@ -45,8 +50,10 @@ func TestTimedOutPairingIsWithdrawn(t *testing.T) {
 	if res := w.Do(ctx, engine.Command{Lines: []cube.Message{radio}}); res.Err != nil {
 		t.Fatal(res.Err)
 	}
+	release := gate.Hold()
+	defer release() // before the cancel, so that the queue's goroutine ends
 	held := q.Enqueue(engine.Command{Lines: []cube.Message{radio}})
-	time.Sleep(100 * time.Millisecond)
+	gate.Held(t, "the second command's hold")
 	pctx, stop := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer stop()
 	if _, _, err := w.StartPairing(pctx, time.Minute); err == nil {
@@ -56,6 +63,7 @@ func TestTimedOutPairingIsWithdrawn(t *testing.T) {
 		t.Fatal("the client counts a withdrawn pairing as running")
 	}
 	// The queue moves on once the held command is sent.
+	release()
 	if res := held.Wait(ctx); res.Err != nil {
 		t.Fatal(res.Err)
 	}

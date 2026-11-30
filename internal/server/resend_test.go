@@ -292,20 +292,35 @@ func TestUnconfirmedRoomCommandNotResent(t *testing.T) {
 			t.Fatalf("sent: %v", got)
 		}
 	})
+	// The re-send waits behind the queue's hold, which the test holds
+	// until the newer write is asked for ("A write's deadline",
+	// docs/testing.md): a hold of its own length would end, on a loaded
+	// host, before the test's PUT.
 	t.Run("superseded behind the hold", func(t *testing.T) {
 		t.Parallel()
-		r := startDrift(t, nil, resendOptions(400*time.Millisecond, 800*time.Millisecond))
+		r := startDrift(t, nil, resendOptions(400*time.Millisecond, time.Millisecond))
 		r.fc.SetDeaf(0x0a0205, true)
 		r.fc.SetFreeSlots(2)
 		sent := r.lines.Mark()
+		release := r.holdQueue() // before the write, whose deadline enqueues the re-send
 		r.setRoom2("22")
 		r.waitOutcome("not_confirmed", 1)
-		testkit.Eventually(t, "the re-send in the queue", func() bool {
-			return r.rt.queue.Pending(func(c engine.Command) bool { return c.Key == resendKey(2) })
-		})
+		r.queueHeld()
+		if !r.rt.queue.Pending(func(c engine.Command) bool { return c.Key == resendKey(2) }) {
+			t.Fatal("the held command is not the re-send")
+		}
 		r.fc.SetDeaf(0x0a0205, false) // the newer write is shown, and not sent again
-		if code, out := do(t, r.ts, "PUT", room2, `{"mode":"manual","temp":23}`); code != 200 {
-			t.Fatalf("the newer write: %d %v", code, out)
+		asked := time.Now()
+		answered := make(chan int, 1)
+		go func() { // it waits in the queue behind the held re-send
+			code, _ := do(t, r.ts, "PUT", room2, `{"mode":"manual","temp":23}`)
+			answered <- code
+		}()
+		testkit.Eventually(t, "the newer write asked for", func() bool { return r.rt.confirms.askedSince(2, asked) })
+		release()
+		testkit.Eventually(t, "the newer write's answer", func() bool { return len(answered) == 1 })
+		if code := <-answered; code != 200 {
+			t.Fatalf("the newer write: %d", code)
 		}
 		if ev := r.waitOutcome("not_resent", 1); ev.Summary["why"] != whySuperseded {
 			t.Fatalf("not re-sent: %+v", ev)

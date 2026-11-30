@@ -333,6 +333,12 @@ type Options struct {
 	// confirmWithin is how long a write's devices have to show it, for
 	// the tests; zero for defaultConfirmWithin (confirm.go).
 	confirmWithin time.Duration
+	// holdGate, where set, is called as each hold of a Cube's queue
+	// begins, after the hold's event, and the hold waits until it
+	// returns: for the tests, whose rig holds it until the test lets it
+	// go, so that a test acts within a hold for as long as it needs; nil
+	// holds nothing.
+	holdGate func(engine.Hold)
 	// noStopBackups leaves out the backups a stop takes (backupsAtStop),
 	// for the tests of a stop that is not clean, as a crash or a kill.
 	noStopBackups bool

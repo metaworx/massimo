@@ -124,6 +124,7 @@ The test sets the window, or holds what it checks while it checks it.
 |-------|--------|----------------------|---------|
 | Go | `fc.HoldApply()` of the fake Cube | a write checked while it is on its way: pending, its tag, a 412 for a tag from before it | "A write on its way" |
 | Go | `r.dueNow(room)` of `internal/server`'s rig, the writes' deadline an hour (`confirming`) | what a write's deadline brings: its warning, its re-send | "A write's deadline" |
+| Go | `r.holdQueue()` and `r.queueHeld()` of `internal/server`'s rig; `testkit.Gate` through `engine.Options.OnHold` for a queue of the test's own | a step within the queue's hold for free memory slots or the duty cycle, which only the hold's own wait would end: a newer write behind a held re-send, a pairing given up behind a held command | "A write's deadline", "A hold the test lets go" |
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
@@ -275,6 +276,7 @@ and its `TestOnlyTestsImportTheKit` fails where another file does.
 | `testkit.Never(t, what, cond, end)` | fails where `cond` holds before `end` does, or where `end` does not come within 5 s, scaled; checks `cond` once more when `end` holds |
 | `testkit.Scale(d)` | `d` times the scale: for a deadline the kit does not hold, such as a `select` on a channel |
 | `testkit.TimedOut(d)` | how a wait's failure begins, "timed out after *d* (*the scale*)": for a helper that words its own failure, as `pumpSync` does |
+| `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
 `what` names what the test waits for, as the failure will read:
@@ -525,15 +527,58 @@ r.dueNow(2) // room 2's write is due: the follow-up judges it at once
 - **Before the call** the test waits for what the deadline is to find,
   such as the members that hear showing the write,
   since the deadline judges what the Cube's snapshot shows at that moment.
-- **The queue's hold** (`engine.Options.SlotWait`) is no write's deadline,
-  and nothing ends it early.
+- **The queue's hold** is no write's deadline, and only its wait ends it
+  (`engine.Options.SlotWait`, `DutyWait`).
   A test of a re-send behind it checks the hold's length as the product's:
   the re-send's line comes the hold's wait after the hold's line,
   as in `TestUnconfirmedRoomCommandResentBehindTheHold`,
   not that nothing came by a moment the test happens to read.
-  A test that must act during the hold, as
-  `TestUnconfirmedRoomCommandNotResent`'s "superseded behind the hold",
-  still has the hold's wait to do it in.
+  A test that must act during the hold holds it itself, below,
+  as `TestUnconfirmedRoomCommandNotResent`'s "superseded behind the hold" does
+  since AP SteadyTests, Block 30:
+  a hold of its own length, 800 ms there, ended before the test's newer write
+  in 10 runs of 12 under four whole-package `-race` runs.
+
+**A hold the test lets go.**
+The rig's gate holds the queue's holds, of each Cube it serves,
+from `r.holdQueue()` to its release:
+a hold that begins meanwhile,
+too few free memory slots or the duty cycle used up,
+waits at its start, after its event (`hold` in the log), until the release,
+and then its own wait, which the test makes short:
+
+```go
+r := startDrift(t, nil, resendOptions(400*time.Millisecond, time.Millisecond)) // SlotWait 1 ms
+r.fc.SetFreeSlots(2)     // the write's answer: 2 free, so that its re-send waits
+release := r.holdQueue() // before the write, whose deadline enqueues the re-send
+r.setRoom2("22")
+r.waitOutcome("not_confirmed", 1)
+r.queueHeld() // the re-send waits at the gate
+// what the test does while the re-send waits: the newer write, asked for
+release() // the re-send's turn: superseded
+```
+
+- **`r.queueHeld()`** waits until a hold waits at the gate:
+  its command is in flight then (`r.rt.queue.Pending`).
+- **A command queued behind the held one** waits as well,
+  and so does an API write's request:
+  the test sends it from a goroutine of its own,
+  waits for what it is to have done before the release,
+  such as the newer write asked for (`r.rt.confirms.askedSince`),
+  and reads its answer after the release.
+- **Holds nest**, and only the last release opens the gate,
+  as `fc.HoldApply`'s do;
+  a second call of one release does nothing.
+- **The rig's stop opens the gate** before it closes the API,
+  whose close would otherwise wait for a request held behind it,
+  so `holdQueue` needs no cleanup of the test's.
+- **A queue of the test's own**, without the server,
+  takes the kit's `testkit.Gate` through its `engine.Options.OnHold`,
+  as `internal/cubeio`'s `TestTimedOutPairingIsWithdrawn` does:
+  `OnHold: func(engine.Hold) { gate.Pass() }`,
+  then `gate.Hold()` and `gate.Held(t, what)`.
+  The rig's gate is one too, behind the server's `Options.holdGate`,
+  which only the tests set.
 
 **The fake carries out every command the server builds, or says why not.**
 `TestFakeHandlesEveryCommand` in `internal/cubelan/fakecube`

@@ -128,6 +128,10 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 	qopts := opts.Queue
 	qopts.Observer = s.newObserver(rt)
 	qopts.OnHold = rt.held
+	if gate := opts.holdGate; gate != nil {
+		// the hold's event first, which a test may wait for
+		qopts.OnHold = func(h engine.Hold) { rt.held(h); gate(h) }
+	}
 	// The queue's lines went to slog.Default() before: serve gave it no
 	// logger of its own.
 	if qopts.Logger == nil {

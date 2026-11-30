@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
@@ -70,9 +71,28 @@ type rig struct {
 	saved bool                           // the Cube is a row of st (stored, onStore)
 	rt    *runtime                       // KEQ0000100's runtime; nil with withCubes
 	log   *testkit.Watch[testkit.Record] // the server's log, with withLog; nil without
-	// stop stops the server: the API, then Run, whose end it waits for.
-	// It is the cleanup's too, and does nothing the second time.
+	// gate is where the holds of the server's queues wait while the test
+	// holds it (holdQueue); open otherwise.
+	gate testkit.Gate
+	// stop stops the server: the gate opened, the API, then Run, whose
+	// end it waits for. It is the cleanup's too, and does nothing the
+	// second time.
 	stop func()
+}
+
+// holdQueue holds the queue's holds from now on, of each Cube the rig
+// serves: a hold that begins - too few free memory slots, the duty cycle
+// used up - waits at its start, after its event, until the release,
+// whatever its own wait (engine.Options.SlotWait, DutyWait), so that a
+// test acts within a hold for as long as it needs. Holds nest; the rig's
+// stop lets them go too. docs/testing.md, "A write's deadline".
+func (r *rig) holdQueue() (release func()) { return r.gate.Hold() }
+
+// queueHeld waits until a hold of the queue waits at the rig's gate
+// (holdQueue).
+func (r *rig) queueHeld() {
+	r.t.Helper()
+	r.gate.Held(r.t, "a hold of the queue held by the test")
 }
 
 // startConfig is what the options of startServer chose.
@@ -264,6 +284,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		o.PollInterval, o.RefreshInterval = time.Hour, 0
 	}
 	r := &rig{t: t, st: o.Store, saved: c.stored}
+	o.holdGate = func(engine.Hold) { r.gate.Pass() } // open unless the test holds it
 	if c.st != nil {
 		r.st = c.st
 	}
@@ -324,6 +345,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 	var once sync.Once
 	r.stop = func() {
 		once.Do(func() {
+			// A hold the test still holds would hold up the queue's
+			// goroutine, and a request waiting behind it the API's close.
+			r.gate.Open()
 			r.ts.Close()
 			cancel()
 			// Run ends once the server's goroutines have, the steps of
