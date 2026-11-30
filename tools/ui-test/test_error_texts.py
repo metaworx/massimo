@@ -12,7 +12,8 @@ PUT is answered at its route, so that nothing reaches the fake Cube.
 
 An error kept with a result (Block 5), the reboot's blocked and its last
 failure and a log line's error, is said by its code alike; one kept
-before the codes, by its English text."""
+before the codes, by its English text. The restart's blocked,
+restart_unavailable, says its reason once after the row's own words."""
 import json
 from pathlib import Path
 
@@ -125,6 +126,39 @@ def test_kept_errors_in_the_page_language(page, case):
         assert text == KEPT_BEFORE[case.lang], f"the reboot's text without codes: {text!r}"
     finally:
         page.unroute(REBOOT)
+        show_view(page, "tiles")
+
+
+RESTART = "**/api/v1/restart"
+NO_MANAGER = "no service manager would start this server again (in a terminal, or under one massimo does not know: -restart exit if it restarts serve)"
+RESTART_REFUSED = {
+    "en": "No restart from here: no service manager would start the server again, or the restart is switched off.",
+    "de": "Von hier aus ist kein Neustart möglich: kein Dienstverwalter würde den Server wieder starten, oder der Neustart ist ausgeschaltet.",
+}
+# The row's own words, which the reason does not say again.
+FROM_HERE = {"en": "from here", "de": "von hier"}
+
+
+def test_restart_refusal_said_once(page, case):
+    """GET /api/v1/restart's blocked, restart_unavailable, is said by its
+    code in the page's language after the row's own words, which it does
+    not repeat; the button stays hidden."""
+    try:
+        page.unroute(RESTART)
+        answer = {"available": False, "blocked": NO_MANAGER, "blocked_code": "restart_unavailable"}
+        safe_route(page, RESTART, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+                   if route.request.method == "GET" else route.abort())
+        show_view(page, "tiles")
+        show_view(page, "maint")
+        assert wait_until(page, "(document.getElementById('restart-text')?.textContent || '').includes(t('err.restart_unavailable'))", 5), \
+            "the restart's reason"
+        text = page.locator("#restart-text").inner_text()
+        assert text == RESTART_REFUSED[case.lang], f"the restart's text: {text!r}"
+        assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the row's words once: {text!r}"
+        assert "-restart exit" not in text, "not the server's English"
+        assert page.locator("#restart-btn").is_hidden(), "no button"
+    finally:
+        page.unroute(RESTART)
         show_view(page, "tiles")
 
 

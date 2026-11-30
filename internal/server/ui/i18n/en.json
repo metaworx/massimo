@@ -306,7 +306,7 @@
   "err.repair_rooms_differ": "the Cube has {device} in the room {room} and its list in the room {list_room}: first “Place in its listed room” or “List where the Cube has it”",
   "err.repair_stopped": "stopped at step {step} of {steps}: {reason}",
   "err.restart_open": "this server is open: restart it from the box itself, or create a user or set MASSIMO_API_TOKEN",
-  "err.restart_unavailable": "the server cannot be restarted from here: no service manager would start it again, or the restart is switched off",
+  "err.restart_unavailable": "no service manager would start the server again, or the restart is switched off",
   "err.restart_under_way": "a restart of the server is under way",
   "err.restore_backup_no_cube": "the backup names no Cube; this is the Cube {cube}",
   "err.restore_backup_not_stored": "the backup before the restore was not stored: {reason}",

@@ -307,7 +307,7 @@
   "err.repair_rooms_differ": "de Cube heeft {device} in de ruimte {room} en zijn lijst in de ruimte {list_room}: eerst „In de vermelde ruimte plaatsen” of „Vermelden waar de Cube het heeft”",
   "err.repair_stopped": "gestopt bij stap {step} van {steps}: {reason}",
   "err.restart_open": "deze server is open: herstart hem vanaf de machine zelf, of maak een gebruiker aan of stel MASSIMO_API_TOKEN in",
-  "err.restart_unavailable": "de server kan hiervandaan niet opnieuw worden gestart: geen servicebeheerder zou hem opnieuw starten, of de herstart is uitgeschakeld",
+  "err.restart_unavailable": "geen servicebeheerder zou de server opnieuw starten, of de herstart is uitgeschakeld",
   "err.restart_under_way": "een herstart van de server is bezig",
   "err.restore_backup_no_cube": "de back-up noemt geen Cube; dit is de Cube {cube}",
   "err.restore_backup_not_stored": "de back-up vóór het herstel is niet opgeslagen: {reason}",
