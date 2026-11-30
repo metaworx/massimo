@@ -1,4 +1,4 @@
-# AP SteadyTests v1.4: Steady tests at their cause
+# AP SteadyTests v1.5: Steady tests at their cause
 
 ## TL;DR
 
@@ -11,7 +11,8 @@ v1.0's nine blocks carried AccessEnds' nine flakes;
 v1.1 added five for what the run, the soak and other sessions found;
 v1.2 added seven for the flakes of 2026-11-28 and the page defects behind them;
 v1.3 added five for what v1.2's run found outside it;
-v1.4 adds a Windows test's child that outlived its window.
+v1.4 added a Windows test's child that outlived its window;
+v1.5 adds five for the load flakes of 2026-11-29 and AP ServerLimits' two.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -27,6 +28,9 @@ v1.4 adds a Windows test's child that outlived its window.
 - a product timer inside a slow test → set by the test; one change per field;
   `make test` without the checkout's `.env`; the emulator's first boot measured;
   a child process that lives until the test lets it go
+- a wait at scale 1 on a loaded host → the kit's scale follows the load;
+  a command still counted after its result → the queue clears it first;
+  a fixed queue hold → a hold the test lets go; a page timer in a count → held
 
 ### Blocks
 
@@ -57,6 +61,11 @@ v1.4 adds a Windows test's child that outlived its window.
 25. AppClock: the app's unit tests bound no wall-clock time
 26. EmulatorBoot: the emulator's first boot measured, then fixed where it waits
 27. HeldChild: a test's child process lives until the test lets it go
+28. ScaleByLoad: the kit's scale follows the host's load where none is set
+29. QueueDone: the queue stops counting a command before it hands out its result
+30. HeldHold: a queue hold the test lets go, beside the fake's held apply
+31. LoadFound: four tests that failed under load, investigated, then fixed by pattern
+32. PageTimers: a page's own timers held while a test counts; a held request let go in time
 
 ## Discussion
 
@@ -165,6 +174,26 @@ The owner, 2026-11-29, `PLAN++` with every decision open taking A:
 - **D26-A.** `TestWriteAtomicOverAnExitingImage`'s failure on CI's Windows
   runner of 2026-11-28 is Block 27, built with Blocks 22 to 26.
 
+The owner, 2026-11-30, "all A" on the TL;DR gate of v1.5, as its `PLAN++`,
+with AP ServerLimits' flagged tests added and the authors' rule repeated
+("if you find a pattern, check for other tests using a similar pattern;
+create helpers, so new tests can use them"):
+
+- **D29-A.** `TestAutoResetWaitsForTheStoresRow`'s timeout, the rig's 5 s wait
+  for the Cube's connect at scale 1 on a loaded host, is Block 28.
+- **D30-A.** Block 29's fix of the queue goes into `maint/0.17`, whose queue
+  has the same race, and is merged upward; Blocks 28 and 30 to 32 go against
+  `main`.
+- **D31-A.** The superseded test's 800 ms window becomes a hold the test lets
+  go (Block 30), not a longer hold.
+- **D32-A.** The four tests that failed under the investigation's load are
+  Block 31, each investigated first.
+- **AP ServerLimits' D23 and D24**, handed over at its retirement:
+  D23 is the two confirmation tests (Blocks 29 and 30);
+  D24 is `test_unsaved.py::test_vwt_settings_kept_and_the_disk_opens_them`
+  (Block 32); and one more its run met,
+  `test_limits.py::test_the_new_rows_send_their_steps` (Block 32).
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -207,6 +236,11 @@ The owner, 2026-11-29, `PLAN++` with every decision open taking A:
   their commits taken onto one branch, `claude/steady-loose-ends`.
 - **v1.3's plan commit** goes onto `maint/0.17`, where Blocks 19 to 21
   shipped, and is merged upward.
+- **v1.5's builders:** one for Block 29 (`maint/0.17`), one for the Go kit
+  blocks (28, 30), one for Block 31, one for Block 32 (the UI);
+  Blocks 28, 30, 31 and 32 taken onto one branch against `main`.
+  Locally, only the plant proofs of the touched tests, and what compiles
+  or lints; CI runs the suites (the owner, 2026-11-28).
 
 ## Analysis
 
@@ -364,6 +398,59 @@ CI fix and of #498 found the page defects. Each passed on a rerun.
   which a loaded runner, likely scanning the new files, overran.
   `startChild` gives four tests a fixed life (500 ms, 300 ms, a minute twice).
   No earlier failure of it among CI's last 100 failed runs.
+
+### For Blocks 28 to 32: the load flakes of 2026-11-29
+
+An investigation reproduced the confirmation flakes under load, read the
+server's events at each failure and confirmed each cause by a plant;
+its findings, and AP OpenAlerts' and AP ServerLimits' reports:
+
+- **A wait at scale 1 on a loaded host** (Block 28):
+  `TestAutoResetWaitsForTheStoresRow` timed out at its start,
+  "timed out after 5s waiting for the cube's connect" (`start_test.go:347`),
+  in a whole-suite `go test ./...` from the root with `MASSIMO_TEST_SCALE`
+  unset, beside other sessions' suites (load about 25 to 30); 10 of 10 alone.
+  Every wait of the kit is exposed so in a local run.
+- **A command still counted after its result** (Block 29):
+  `engine.Queue.Run` sends a command's result before it clears it from
+  in-flight; between the two, `Pending` and `Concerns` still see it.
+  `TestNewerWriteReplaces` checks the write's deadline right after its PUT,
+  `roomBusy` matches the PUT's own command, and the server decides
+  `not_resent why=busy`, so the re-send's write the test waits for never
+  comes (CI's Race job of #523, `confirm_test.go:229`).
+  Under load 7 of 360 runs failed, none of 960 with the order swapped;
+  a planted 100 ms between the two steps fails it 3 of 3.
+  The same race is in `maint/0.17`'s queue.
+  Four tests are exposed: `TestNewerWriteReplaces`,
+  `TestUnconfirmedRoomCommandResentBehindTheHold`,
+  `TestUnconfirmedRoomCommandResent`, `TestRoomChecksResendTakesTheDay`.
+- **A fixed queue hold** (Block 30):
+  `TestUnconfirmedRoomCommandNotResent/superseded_behind_the_hold` must make
+  its newer PUT inside the queue's 800 ms hold for low free slots
+  (`waitForBudget`, `SlotWait`), which nothing but time ends;
+  under the package's own load it failed 10 of 12 runs, a hold the test lets
+  go none. Block 22's follow-up change plays no part in either:
+  runs at its parent and at its commit fail alike.
+- **Four more under that load** (Block 31): `TestStreamEndsWithItsInstallation`
+  (11 runs, `linked_removal_test.go:317`, keep-alives about 120 s),
+  `TestServerBackupManualNotRetried` (5, `serverbackups_retry_test.go:208`,
+  a check: "the loop retried a backup made by hand: 3 lines"),
+  `TestUserRefusalCodes` (2, `errcodes_users_test.go:284`, a 404
+  `identity_link_unknown`), `TestBackupWindowsWrittenOnlyAtAChange`
+  (1, `backups_test.go:270`).
+- **A page's timer in a count** (Block 32, AP ServerLimits' D24):
+  `test_vwt_settings_kept_and_the_disk_opens_them` failed once in a whole
+  1100-en run, "and then nothing: drawn {'vwt.formName': 3} in the second after
+  the poll; 0 events on the stream meanwhile"; 6 of 6 again.
+  Its guess, unconfirmed: the parts' minute tick
+  (`setInterval(minuteTick, 60000)`, `shared/data.ts`) inside its counting
+  window.
+- **A held request let go late** (Block 32, AP ServerLimits):
+  `test_limits.py::test_the_new_rows_send_their_steps[1100-de]` failed once on
+  2026-11-29 in a run of four cases beside three `go vet` runs; by its
+  builder's reading of the server's log, the PUT the test holds at its route
+  reached the server only at the test's cleanup, not let go and answered
+  within the test's wait. Unconfirmed; no failure line kept.
 
 ## Implementation Plan
 
@@ -882,6 +969,77 @@ taken onto its branch in their order.
 - **Verification:** `GOOS=windows go vet ./...`; the package's tests on
   Windows through interop.
 
+### Block 28: ScaleByLoad
+
+- **Goal:** a local run on a loaded host waits as long as the load needs,
+  without a test of its own saying so.
+- **Changes:** `internal/testkit`: where `MASSIMO_TEST_SCALE` is not set,
+  the scale follows the host's load per core (Block 26's rule for the
+  emulator's boot), read once; an explicit value wins, CI's runners stay at 1;
+  the scale used named in a wait's failure; `docs/testing.md`.
+- **Tests:** a planted load (or a planted slow connect) fails the rig's start
+  at scale 1 and passes with the load's scale; the kit's own tests.
+- **CHANGELOG:** none: the kit is a test package.
+- **Commit:** `test(testkit): …`
+- **Verification:** `go vet` ×3; CI.
+
+### Block 29: QueueDone
+
+- **Goal:** whoever holds a command's result never finds it pending.
+- **Changes:** `internal/engine/queue.go`: `Run` clears the in-flight entry
+  under its lock before it sends the result; `TestQueueConcerns`' wait
+  after `Wait` becomes a direct check; a test that `Pending` and `Concerns`
+  are false at once after `Wait`. `dueNow`'s failure names the room's last
+  unconfirmed outcome and its why.
+- **Tests:** a planted 100 ms between the result and the clear: the old order
+  fails the new engine test and `TestNewerWriteReplaces` 3 of 3, the new
+  order passes.
+- **CHANGELOG:** a fragment under Fixed.
+- **Commit:** `fix(engine): …`
+- **Verification:** `go vet` ×3; CI; into `maint/0.17`, merged upward.
+
+### Block 30: HeldHold
+
+- **Goal:** a test that acts during a queue hold holds it itself.
+- **Changes:** an unexported option for the tests (`holdGate`) that the
+  queue's `OnHold` calls after the hold's event; the kit's `r.holdQueue()`
+  and `r.queueHeld()` beside `fc.HoldApply()`, the release a cleanup before
+  the server's stop; the superseded test takes them; the sweep: other tests
+  acting during a queue hold; `docs/testing.md`'s "The queue's hold" rewritten.
+- **Tests:** a planted second before the newer PUT, and before `queueHeld`:
+  the old test fails, the new passes, 3 runs each.
+- **CHANGELOG:** a fragment where `server.go` or `runtimes.go` changes.
+- **Commit:** `test(server): …`
+- **Verification:** `go vet` ×3; CI.
+
+### Block 31: LoadFound
+
+- **Goal:** the four tests that failed under load fail for no reason but
+  their own.
+- **Changes:** each investigated first, its cause shown by a plant; a cause
+  in the product is reported, not fixed here; each pattern's fix is the kit's,
+  every place found takes it.
+- **Tests:** each plant: old fails, new passes, 3 runs.
+- **CHANGELOG:** where a shipped file changes.
+- **Commit:** `test(…): …` per pattern.
+- **Verification:** `go vet` ×3; CI.
+
+### Block 32: PageTimers
+
+- **Goal:** a UI test that counts what the page draws holds the page's own
+  timers meanwhile.
+- **Changes:** first the cause of the failure, the minute tick or another;
+  the kit's `held_timers` (or a helper beside it) holds the parts' minute
+  tick; the sweep: the tests that count draws or events within a window;
+  `test_limits.py`'s held PUT investigated the same way, its pattern's fix
+  the kit's (a held route's release waited for);
+  `docs/ui-testing.md` section 1, `docs/testing.md`.
+- **Tests:** a planted tick inside the window: the old test fails, the new
+  passes, 3 runs.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commit:** `test(ui-test): …`
+- **Verification:** the idioms guard; CI.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -898,7 +1056,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.2 and #498`;
 v1.3: `chore(aps): +SteadyTests v1.3`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.3`;
 v1.4: `chore(aps): +SteadyTests v1.4`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.4`.
+then `merge: maint/0.17 into main, with SteadyTests v1.4`;
+v1.5: `chore(aps): +SteadyTests v1.5`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.5`.
 
 Block 1:
 
@@ -939,3 +1099,6 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.4 (2026-11-29): from the owner's `PLAN++` with D24-A, D25-A and D26-A:
   Block 27 for a Windows test's child that outlived its fixed life;
   Blocks 22 to 27 in one pull request against `main`.
+- v1.5 (2026-11-30): from the owner's "all A" on v1.5's TL;DR gate:
+  Blocks 28 to 32 for the load flakes of 2026-11-29 and AP ServerLimits'
+  D23 and D24; Block 29 into `maint/0.17`, the rest against `main`.
