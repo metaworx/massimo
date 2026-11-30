@@ -8,6 +8,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -22,10 +25,10 @@ import (
 // roleSets are the default roles' capabilities as docs/store.md section
 // 6 seeds them; owner has every one.
 var roleSets = map[string][]string{
-	store.RoleManager:     {"read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry"},
-	store.RoleOperator:    {"read", "preferences", "setpoint", "lock", "configure", "discover", "backup"},
+	store.RoleManager:     {"read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore", "repair", "guests", "restart", "integrations", "backup.retry"},
+	store.RoleOperator:    {"read", "preferences", "notifications", "setpoint", "lock", "configure", "discover", "backup"},
 	store.RoleGuest:       {"read", "setpoint", "configure"},
-	store.RoleViewer:      {"read", "preferences"},
+	store.RoleViewer:      {"read", "preferences", "notifications"},
 	store.RoleIntegration: integrationCeiling,
 }
 
@@ -411,5 +414,55 @@ func TestLockoutSurvivesRestart(t *testing.T) {
 	ts = startServer(t, withOptions(opts)).ts
 	if code, _ := callAPI(t, ts, "GET", "/api/v1/cubes", "secret", ""); code != 429 {
 		t.Fatalf("after the restart: %d", code)
+	}
+}
+
+// The page's copies of the server's lists of capabilities are the
+// server's: CAPABILITIES of login.js, whose classes hide what a
+// capability alone allows, is capabilities in its order, and
+// INTEGRATION_CEILING of the integrations' part, the switches of an
+// integration's maximum, is integrationCeiling in its order; and every
+// capability has its text, cap.<capability>, which names its switch and
+// which t() would otherwise show as the key (AP IntegrationLeftovers,
+// Block 4).
+func TestPageCapabilitiesAreTheServers(t *testing.T) {
+	t.Parallel()
+	b, err := os.ReadFile("ui/i18n/en.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts map[string]string
+	if err := json.Unmarshal(b, &texts); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range capabilities {
+		if texts["cap."+c] == "" {
+			t.Errorf("ui/i18n/en.json has no text cap.%s", c)
+		}
+	}
+	quoted := regexp.MustCompile(`"([^"]*)"`)
+	for _, c := range []struct {
+		file, name string
+		want       []string
+	}{
+		{"ui/login.js", "CAPABILITIES", capabilities},
+		{"ui/src/integrations/store.ts", "INTEGRATION_CEILING", integrationCeiling},
+	} {
+		b, err := os.ReadFile(c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list := regexp.MustCompile(`(?s)\b` + c.name + ` = \[(.*?)\];`).FindSubmatch(b)
+		if list == nil {
+			t.Errorf("%s has no %s", c.file, c.name)
+			continue
+		}
+		var got []string
+		for _, q := range quoted.FindAllSubmatch(list[1], -1) {
+			got = append(got, string(q[1]))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %s %v, the server's %v", c.file, c.name, got, c.want)
+		}
 	}
 }

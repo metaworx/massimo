@@ -771,7 +771,7 @@ func TestRankRule(t *testing.T) {
 	ts, s := r.ts, r.s
 	st := s.opts.Store
 	ctx := t.Context()
-	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "users"}}, 0); err != nil {
+	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keeper := userToken(t, st, "keeper1", "keeper")
@@ -829,7 +829,7 @@ func TestAssignableRolesOfAnIntegrationsUser(t *testing.T) {
 	i, key := registerHA(t, st, maxCaps)
 	own, system := i.UUID+":", i.UUID+":system"
 	userToken(t, st, "anna", store.RoleOperator)
-	if _, err := st.AddRole(t.Context(), store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "users"}}, 0); err != nil {
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keeper := userToken(t, st, "keeper1", "keeper")
@@ -943,12 +943,12 @@ func TestAssignableRolesWithinTheCeiling(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, st := r.ts, r.s.opts.Store
-	for _, role := range []store.Role{{Key: "keeper", Capabilities: []string{"read", "preferences", "users"}}, {Key: "linker", Capabilities: []string{"read", "integrations"}}} {
+	for _, role := range []store.Role{{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, {Key: "linker", Capabilities: []string{"read", "integrations"}}} {
 		if _, err := st.AddRole(t.Context(), role, 0); err != nil {
 			t.Fatal(err)
 		}
 	}
-	i, _ := registerHA(t, st, []string{"read", "preferences", "users"})
+	i, _ := registerHA(t, st, []string{"read", "preferences", "notifications", "users"})
 	own, system := i.UUID+":", i.UUID+":system"
 	manager := userToken(t, st, "manager1", store.RoleManager)
 	linker := userToken(t, st, "linker1", "linker")
@@ -1011,14 +1011,14 @@ func TestWhoManagesAnIntegrationsUsers(t *testing.T) {
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, st := r.ts, r.s.opts.Store
 	ctx := t.Context()
-	maxCaps := []string{"read", "preferences", "setpoint", "configure", "guests"}
+	maxCaps := []string{"read", "preferences", "notifications", "setpoint", "configure", "guests"}
 	a, keyA := registerHA(t, st, maxCaps)
 	b, keyB := registerHA(t, st, maxCaps)
 	for _, role := range []store.Role{
-		{Key: "keeper", Capabilities: []string{"read", "preferences", "setpoint", "configure", "users"}}, // outranks guest and viewer, not integration
+		{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "setpoint", "configure", "users"}}, // outranks guest and viewer, not integration
 		{Key: "guester", Capabilities: []string{"read", "setpoint", "configure", "guests"}},
-		{Key: "linker", Capabilities: []string{"read", "preferences", "integrations"}}, // outranks viewer
-		{Key: "keepg", Capabilities: []string{"read", "users", "guests"}},              // outranks no guest
+		{Key: "linker", Capabilities: []string{"read", "preferences", "notifications", "integrations"}}, // outranks viewer
+		{Key: "keepg", Capabilities: []string{"read", "users", "guests"}},                               // outranks no guest
 	} {
 		if _, err := st.AddRole(ctx, role, 0); err != nil {
 			t.Fatal(err)
@@ -1326,7 +1326,7 @@ func TestNoOwnNameThroughAnIntegration(t *testing.T) {
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, st := r.ts, r.s.opts.Store
 	ctx := t.Context()
-	i, key := registerHA(t, st, []string{"read", "preferences", "setpoint", "configure", "guests"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "configure", "guests"})
 	lena := userToken(t, st, "lena", store.RoleViewer) // keys only
 	userToken(t, st, "mona", store.RoleManager)
 	if _, err := st.AddProvider(ctx, store.AuthProvider{Key: "cloud", Name: "Cloud", Issuer: "https://idp.example.com", ClientID: "massimo", Enabled: true}, 0); err != nil {
@@ -1421,7 +1421,7 @@ func TestIntegrationsOwnUsersStay(t *testing.T) {
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, st := r.ts, r.s.opts.Store
 	ctx := t.Context()
-	i, _ := registerHA(t, st, []string{"read", "preferences"})
+	i, _ := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	if _, err := st.AddRole(ctx, store.Role{Key: "linker", Capabilities: []string{"read", "integrations"}}, 0); err != nil {
 		t.Fatal(err)
 	}

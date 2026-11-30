@@ -116,7 +116,7 @@ func TestRemovalEndsTheLink(t *testing.T) {
 			t.Parallel()
 			s := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).s
 			st := s.opts.Store
-			i, key := registerHA(t, st, []string{"read", "preferences", "setpoint", "lock"})
+			i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 			name := i.UUID + ":" + haAnna
 			if how == "unlinked" {
 				actsAs(t, s, key, haAnna, LevelControl)
@@ -152,15 +152,15 @@ func TestRemovalEndsTheLink(t *testing.T) {
 // a disabled user stays refused (AP LinkedRemoval, D2-A).
 func TestLinkedUserRemovedActsAsItsOwn(t *testing.T) {
 	t.Parallel()
-	maximum := []string{"read", "preferences", "setpoint", "lock"}
+	maximum := []string{"read", "preferences", "notifications", "setpoint", "lock"}
 	for _, c := range []struct {
 		role     string
 		disabled bool
 		want     []string
 	}{
-		{store.RoleIntegration, false, []string{"lock", "preferences", "read", "setpoint"}},
-		{store.RoleViewer, false, []string{"preferences", "read"}},
-		{store.RoleOwner, false, []string{"lock", "preferences", "read", "setpoint"}},
+		{store.RoleIntegration, false, []string{"lock", "notifications", "preferences", "read", "setpoint"}},
+		{store.RoleViewer, false, []string{"notifications", "preferences", "read"}},
+		{store.RoleOwner, false, []string{"lock", "notifications", "preferences", "read", "setpoint"}},
 		{store.RoleIntegration, true, nil},
 	} {
 		t.Run(c.role+map[bool]string{true: " disabled"}[c.disabled], func(t *testing.T) {
@@ -218,7 +218,7 @@ func TestStreamEndsWithTheLink(t *testing.T) {
 			r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 			ts, s := r.ts, r.s
 			s.streamKeepAlive.Store(int64(30 * time.Millisecond))
-			i, key := registerHA(t, s.opts.Store, []string{"read", "preferences", "setpoint", "lock"})
+			i, key := registerHA(t, s.opts.Store, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 			linkedToAnna(t, s, key, i)
 			ends := openStreamWith(t, ts, key, as(haAnna, LevelControl))
 			stays := openStreamWith(t, ts, key, as(haBruno, LevelControl))
@@ -262,7 +262,7 @@ func TestStreamEndsWithItsInstallation(t *testing.T) {
 	ts, s := r.ts, r.s
 	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
 	st := s.opts.Store
-	i, key := registerHA(t, st, []string{"read", "preferences", "setpoint", "lock"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 	const newer = "fedcba9876543210fedcba9876543210"
 	call := func(instance string) (int, string) {
 		rec := sendFromWith(s, "GET", "/api/v1/me", lan, key, "", asFrom(haAnna, LevelControl, instance))
@@ -335,7 +335,7 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 	ts, s := r.ts, r.s
 	s.streamKeepAlive.Store(int64(30 * time.Millisecond))
 	st := s.opts.Store
-	i, key := registerHA(t, st, []string{"read", "preferences", "setpoint", "lock"})
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications", "setpoint", "lock"})
 	old := openStreamWith(t, ts, key, as(haAnna, LevelControl))
 	own := openStreamWith(t, ts, key, nil)
 	stays := openStream(t, ts, "secret")

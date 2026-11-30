@@ -724,10 +724,10 @@ type event struct {
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
-	// needs is the capability a stream's caller must hold to get the
-	// event, a notification only its holders get (notifyNeeds); "" for
-	// none.
-	needs string
+	// needs are the capabilities a stream's caller must hold to get the
+	// event: for a notification notifications, and the kind's own where
+	// only its holders get it (notifyCaps); none for any other event.
+	needs []string
 	// server marks the server's own event (logServer), no Cube's, which
 	// every Cube's ring keeps without a store.
 	server bool
@@ -1570,9 +1570,16 @@ func (s *Server) routes() {
 	api("GET /api/v1/me/preferences/{key}", "any", s.getPreference)
 	api("PUT /api/v1/me/preferences/{key}", "preferences", s.putPreference)
 	api("DELETE /api/v1/me/preferences/{key}", "preferences", s.deletePreference)
+	// The rules of what notifies, the key notify (notify.PrefKey), are
+	// part of being notified (AP IntegrationLeftovers, D14-A): routes of
+	// their own, more specific than {key}, with its handlers; reading them
+	// stays any signed-in user's.
+	api("GET /api/v1/me/preferences/notify", "any", notifyPreference(s.getPreference))
+	api("PUT /api/v1/me/preferences/notify", "notifications", notifyPreference(s.putPreference))
+	api("DELETE /api/v1/me/preferences/notify", "notifications", notifyPreference(s.deletePreference))
 	api("GET /api/v1/push/vapid", "read", s.getVAPID)
-	api("GET /api/v1/me/push", "preferences", s.listPush)
-	api("POST /api/v1/me/push", "preferences", s.addPush)
+	api("GET /api/v1/me/push", "notifications", s.listPush)
+	api("POST /api/v1/me/push", "notifications", s.addPush)
 	api("DELETE /api/v1/me/push/{id}", "any", s.deletePush)
 	api("GET /api/v1/users", "users", s.listUsers)
 	api("POST /api/v1/users", "users", s.postUser)
@@ -2325,6 +2332,11 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	last := r.Header.Get("Last-Event-ID")
 	if last == "" {
 		last = r.URL.Query().Get("last_event_id")
+	}
+	if last != "" && !sub.bound {
+		// What its user is told now, read before the lock (resume.go,
+		// subscriber.told).
+		sub.told = s.toldKinds(r.Context(), sub.user)
 	}
 	// The replay and the subscription under one lock, so that no event
 	// falls between them; head is the id of the newest event so far.

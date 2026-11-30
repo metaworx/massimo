@@ -16,7 +16,10 @@ and `restart` disabled for every role is disabled for their holders too.
 Nothing stored changes, and no migration runs:
 `GET /api/v1/roles` shows each role's set as saved,
 and the rule below compares the stored sets.
-`reboot` does not include `update`, nor `update` `reboot`.
+`reboot` does not include `update`, nor `update` `reboot`,
+and `preferences` and `notifications` include neither the other:
+one keeps one's settings,
+the other is being told (AP IntegrationLeftovers, D7-C).
 
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,

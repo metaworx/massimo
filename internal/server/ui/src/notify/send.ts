@@ -27,12 +27,12 @@ const SAVE_DELAY = 1000;
 /** The save of the rules, waiting, and the session it was asked for in. */
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-/** unavailable says why the signed-in user has no notifications, "" where it has: they are a user's, with the capability preferences. */
+/** unavailable says why the signed-in user has no notifications, "" where it has: they are a user's, with the capability notifications (AP IntegrationLeftovers, D7-C). */
 export function unavailable(): string {
   const m = me.value;
   if (!m || m.mode === "open" || m.mode === "none") return t("notify.noUsers");
   if (m.mode !== "users" || !m.user) return t("notify.serverKey");
-  if (!can("preferences")) return t("notify.noCapability");
+  if (!can("notifications")) return t("notify.noCapability");
   return "";
 }
 

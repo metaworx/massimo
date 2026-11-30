@@ -152,17 +152,18 @@ func TestSyncColumns(t *testing.T) {
 // lists them (preferences seeded by migration 0003; integrations for
 // manager and the role integration fixed at the ceiling by 0021; repair
 // for both by 0022; backup.retry for manager by 0103, backup.server for
-// none); owner has every capability by code and no rows.
+// none; notifications wherever preferences is by 0105); owner has every
+// capability by code and no rows.
 func TestSeededRoles(t *testing.T) {
 	t.Parallel()
 	s := openFresh(t, t.TempDir())
 	want := map[string][]string{
 		"owner":       nil,
-		"manager":     {"backup", "backup.retry", "configure", "discover", "guests", "integrations", "lock", "pair", "passwords", "preferences", "read", "rename", "repair", "restart", "restore", "setpoint", "structure"},
-		"operator":    {"backup", "configure", "discover", "lock", "preferences", "read", "setpoint"},
+		"manager":     {"backup", "backup.retry", "configure", "discover", "guests", "integrations", "lock", "notifications", "pair", "passwords", "preferences", "read", "rename", "repair", "restart", "restore", "setpoint", "structure"},
+		"operator":    {"backup", "configure", "discover", "lock", "notifications", "preferences", "read", "setpoint"},
 		"guest":       {"configure", "read", "setpoint"},
-		"viewer":      {"preferences", "read"},
-		"integration": {"audit", "backup", "configure", "cubes", "cubes.reboot", "discover", "guests", "lock", "pair", "preferences", "read", "reboot", "rename", "repair", "restart", "restore", "setpoint", "settings", "structure", "update"},
+		"viewer":      {"notifications", "preferences", "read"},
+		"integration": {"audit", "backup", "configure", "cubes", "cubes.reboot", "discover", "guests", "lock", "notifications", "pair", "preferences", "read", "reboot", "rename", "repair", "restart", "restore", "setpoint", "settings", "structure", "update"},
 	}
 	rows, err := s.db.Query(`SELECT r.key, r.builtin, r.origin, coalesce(group_concat(c.capability), '') FROM roles r LEFT JOIN role_capabilities c ON c.role_id = r.id GROUP BY r.id`)
 	if err != nil {

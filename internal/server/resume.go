@@ -38,21 +38,54 @@ type subscriber struct {
 	// audit says the subscriber may see the events only a user with
 	// audit sees (sign-ins, lockouts).
 	audit bool
-	// bound marks a stream through an integration: of the notifications
-	// only the holders of a capability get, it gets those whose
-	// capability its chain holds, holds, taken when it opens and again at
-	// each keep-alive (heldNeeds), under the runtime's subsMu. Any other
-	// stream gets what its user holds, which each delivery asks
-	// (userHolds).
+	// bound marks a stream through an integration: it gets a notification
+	// only where its chain holds every capability the notification needs
+	// (event.needs), notifications and a kind's own; holds are those of
+	// them its chain holds, taken when it opens and again at each
+	// keep-alive (heldNeeds), under the runtime's subsMu. Any other stream
+	// gets what its user holds, which each delivery asks (notifiable).
 	bound bool
 	holds map[string]bool
-	gone  chan struct{}
+	// told are the kinds of notification the ring replays to a stream
+	// not through an integration that resumes (since), asked of
+	// notifiable as it opens, as each delivery asks: "" for every kind
+	// outside notifyNeeds, and each kind of notifyNeeds. A user who lost
+	// notifications is replayed none of those published before (AP
+	// IntegrationLeftovers, D9-A).
+	told map[string]bool
+	gone chan struct{}
 }
 
 // sees reports whether the subscriber gets an event published for user
 // (0 for every subscriber).
 func (sub *subscriber) sees(ev event, user int64) bool {
-	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (ev.needs == "" || !sub.bound || sub.holds[ev.needs]) && sub.shows(ev)
+	return (user == 0 || sub.user == user) && (!ev.audit || sub.audit) && (!sub.bound || sub.holdsAll(ev.needs)) && sub.shows(ev)
+}
+
+// replays reports whether the ring's event ev goes to sub as it resumes,
+// beside sees: a notification to a stream not through an integration
+// only where its user is told that kind (told); any other event as sees
+// has it.
+func (sub *subscriber) replays(ev event) bool {
+	if ev.Notification == nil || sub.bound {
+		return true
+	}
+	kind := ev.Notification.Kind
+	if _, ok := notifyNeeds[kind]; !ok {
+		kind = ""
+	}
+	return sub.told[kind]
+}
+
+// holdsAll reports whether a bound stream's chain holds every capability
+// of needs (holds).
+func (sub *subscriber) holdsAll(needs []string) bool {
+	for _, c := range needs {
+		if !sub.holds[c] {
+			return false
+		}
+	}
+	return true
 }
 
 // shows reports whether the stream's view shows the device an event is
@@ -152,7 +185,7 @@ func (rt *runtime) since(last string, sub *subscriber) ([]event, bool) {
 	}
 	var out []event
 	for _, p := range rt.replay {
-		if p.ev.seq <= seq || !sub.sees(p.ev, p.user) {
+		if p.ev.seq <= seq || !sub.sees(p.ev, p.user) || !sub.replays(p.ev) {
 			continue
 		}
 		out = append(out, p.ev)

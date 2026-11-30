@@ -118,9 +118,9 @@ export function shown(el: HTMLElement | null): void {
 /** REQUEST_LIFE is how long an approval waits for its key (RequestLife in internal/store), from which the reading's pace is counted. */
 const REQUEST_LIFE = 10 * 60 * 1000;
 
-/** INTEGRATION_CEILING is the role integration's set, what an integration may have at most (integrationCeiling in internal/server/auth.go). */
-export const INTEGRATION_CEILING = ["read", "preferences", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover", "backup", "restore",
-  "repair", "guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit"];
+/** INTEGRATION_CEILING is the role integration's set, what an integration may have at most (integrationCeiling in internal/server/auth.go, which TestPageCapabilitiesAreTheServers holds it to). */
+export const INTEGRATION_CEILING = ["read", "preferences", "notifications", "setpoint", "lock", "configure", "rename", "structure", "pair", "discover",
+  "backup", "restore", "repair", "guests", "cubes", "cubes.reboot", "settings", "update", "restart", "reboot", "audit"];
 
 /** formKey is the key of one of an integration's settings forms (shared/forms.ts): its name or its maximum. */
 export function formKey(uuid: string, form?: "name" | "max"): string {

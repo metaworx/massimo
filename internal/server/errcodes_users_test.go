@@ -95,7 +95,7 @@ func TestUserRefusalCodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	nina := userToken(t, st, "nina", "night")
-	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "users"}}, 0); err != nil {
+	if _, err := st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "preferences", "notifications", "users"}}, 0); err != nil {
 		t.Fatal(err)
 	}
 	keeper := userToken(t, st, "keeper1", "keeper")
@@ -119,7 +119,7 @@ func TestUserRefusalCodes(t *testing.T) {
 	if _, err := st.AddSubjectIdentity(ctx, bob.ID, "cloud", "sub-bob", 0); err != nil {
 		t.Fatal(err)
 	}
-	integ, integKey := registerHA(t, st, []string{"read", "preferences"})
+	integ, integKey := registerHA(t, st, []string{"read", "preferences", "notifications"})
 	file, ok, err := st.TokenByHash(ctx, store.HashToken("secret"))
 	if err != nil || !ok {
 		t.Fatalf("the settings file's key: %v %v", ok, err)

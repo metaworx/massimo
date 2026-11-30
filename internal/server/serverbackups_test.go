@@ -258,21 +258,24 @@ func TestServerBackupSchedule(t *testing.T) {
 }
 
 // Only a holder of backup.retry, or of backup.server which includes it,
-// is told of a failure.
+// is told of a failure, and only beside notifications, which every
+// notification needs (AP IntegrationLeftovers, D9-A): a role with
+// backup.retry and without notifications is told nothing.
 func TestServerBackupNotifyNeeds(t *testing.T) {
 	t.Parallel()
 	r, _ := startSB(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC))
 	ctx := t.Context()
-	r.st.AddRole(ctx, store.Role{Key: "backer", Capabilities: []string{"read", "backup.server"}}, 0)
+	r.st.AddRole(ctx, store.Role{Key: "backer", Capabilities: []string{"read", "notifications", "backup.server"}}, 0)
+	r.st.AddRole(ctx, store.Role{Key: "retrier", Capabilities: []string{"read", "backup.retry"}}, 0)
 	for name, c := range map[string]struct {
 		role string
 		want bool
-	}{"o": {store.RoleOwner, true}, "m": {store.RoleManager, true}, "b": {"backer", true}, "p": {store.RoleOperator, false}} {
+	}{"o": {store.RoleOwner, true}, "m": {store.RoleManager, true}, "b": {"backer", true}, "p": {store.RoleOperator, false}, "r": {"retrier", false}} {
 		u, err := r.st.AddUser(ctx, store.User{Name: name, Role: c.role}, "", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := r.s.userHolds(ctx, u.ID, notifyNeeds[notify.KindServerBackupFailed]); got != c.want {
+		if got := r.s.notifiable(ctx, u.ID, notify.KindServerBackupFailed); got != c.want {
 			t.Errorf("%s: %v", c.role, got)
 		}
 	}

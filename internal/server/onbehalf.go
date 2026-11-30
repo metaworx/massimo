@@ -27,8 +27,9 @@ import (
 //     integration,
 //  3. the Massimo user the integration user is linked to, where it is,
 //  4. the integration's maximum, set when the owner approved it,
-//  5. the call's level: view reads, control also sets, locks and
-//     configures, admin adds nothing of its own.
+//  5. the call's level: view reads, keeps its settings and is notified,
+//     control also sets, locks and configures, admin adds nothing of its
+//     own.
 //
 // Without the header the key acts as the integration itself: its role
 // integration and its maximum. What the set the chain leaves includes
@@ -45,10 +46,11 @@ const (
 	LevelAdmin   = "admin"
 )
 
-// levelCaps is what each level allows; admin is not bounded here.
+// levelCaps is what each level allows; admin is not bounded here. Both
+// levels are told what they read (AP IntegrationLeftovers, D13-A).
 var levelCaps = map[string][]string{
-	LevelView:    {"read", "preferences"},
-	LevelControl: {"read", "preferences", "setpoint", "lock", "configure"},
+	LevelView:    {"read", "preferences", "notifications"},
+	LevelControl: {"read", "preferences", "notifications", "setpoint", "lock", "configure"},
 }
 
 // onBehalf is what the header says.

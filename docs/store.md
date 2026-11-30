@@ -925,7 +925,9 @@ Notes on the tables:
   so that revoking it, or removing the user, deletes the row;
   one whose session ended or whose user is disabled is kept and not sent to,
   nor one made with an integration's key while a call of it would be refused
-  (the server's check, AP IntegrationLeftovers, Block 2).
+  (the server's check, AP IntegrationLeftovers, Block 2),
+  nor one whose user, or whose chain through an integration,
+  lacks the capability `notifications` (section 6; D9-A).
   One made through an integration for one of its users,
   for the Massimo user it is linked to or for its own,
   names the identity it was made through, `identity_id`,
@@ -1276,6 +1278,39 @@ and SQLite drops it with the column:
 the down part, `0104_push_identity.down.sql`, drops the index and both columns,
 taking the file back to 103;
 it loses which identity and which installation made a row, and only that.
+`0105_notifications_capability.sql`, the sixth of `main`'s block,
+after 0104 (AP IntegrationLeftovers v1.1, Block 4, D11-A, D12-A, D16-A),
+gives the capability `notifications` (section 6) wherever `preferences` is,
+additively, keeping `min_reader` 24:
+a row of `role_capabilities` beside every row of `preferences`,
+a role of the owner's alike;
+`notifications` in every `integrations.max_caps` that holds `preferences`,
+the list sorted as the store writes it;
+and a row of `capabilities_disabled` beside that of `preferences`,
+with its time and its user.
+It changes no row's `version` or `updated_at`, as 0022 and 0103 changed none,
+so that `open_setup` names no default role it did not name before.
+Where `preferences` is switched off for every role,
+so is `notifications` from the update on (D12-A),
+and the users of a role or a maximum without `preferences` get none (D11-A):
+their subscriptions, still sent to before,
+nothing asking `preferences` at a delivery, are kept and passed over.
+A binary for 24 to 104 ignores the capability it does not know,
+which none of its routes asks and its ceiling drops from a maximum,
+and lets subscribe and notifies by `preferences`, as before,
+which is its code's and not the file's;
+its page saves no role and no maximum that holds `notifications`,
+which its server refuses as a capability it does not know,
+as a binary of 0.17 saves no manager holding `backup.retry` since 0103.
+A role such a binary makes and an integration it approves hold no `notifications`,
+so their users are told nothing once a binary of 105 runs again,
+until the owner gives it.
+A raise would make every rollback to 0.17, or to a binary of 104, a downgrade,
+and keep nothing out.
+Its down part, `0105_notifications_capability.down.sql`,
+removes `notifications` from the three,
+the other entries of a list in their order, taking the file back to 104;
+it loses which roles, maxima and switch-offs held it, and only that.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
@@ -1287,7 +1322,9 @@ Rules:
 - A migration is additive when it only adds tables,
   nullable or defaulted columns, or indexes; it keeps `min_reader`.
   It may also remove rows that no reader in its range needs,
-  and its paragraph above says why (0104).
+  and its paragraph above says why (0104),
+  and add rows, or entries to a list a column holds,
+  that a reader in its range ignores (0022, 0103, 0105).
   A binary built for schema version N opens a file at version M > N when
   `min_reader` of M is at most N, ignoring what it does not know.
   This is what makes a rollback of the binary safe (section 8).
@@ -1478,7 +1515,7 @@ are the table of docs/api-v1.md ("Authentication"),
 held to the routes the server registers by a test
 (`TestCapabilityTableCoversRoutes` in `internal/server/openapi_test.go`).
 `integrations` came with migration 0021, `repair` with 0022,
-`backup.server` and `backup.retry` with 0103.
+`backup.server` and `backup.retry` with 0103, `notifications` with 0105.
 
 <!-- BEGIN GENERATED PARTIAL docs/fragments/_capability-rules.md - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
 `update` and `reboot` each include `restart`, since each restarts the server:
@@ -1495,7 +1532,10 @@ and `restart` disabled for every role is disabled for their holders too.
 Nothing stored changes, and no migration runs:
 `GET /api/v1/roles` shows each role's set as saved,
 and the rule below compares the stored sets.
-`reboot` does not include `update`, nor `update` `reboot`.
+`reboot` does not include `update`, nor `update` `reboot`,
+and `preferences` and `notifications` include neither the other:
+one keeps one's settings,
+the other is being told (AP IntegrationLeftovers, D7-C).
 
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,
@@ -1521,6 +1561,7 @@ The default roles, as seeded.
 |---|---|---|---|---|---|
 | `read` | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `preferences` | ✓ | ✓ | | ✓ | ✓ |
+| `notifications` | ✓ | ✓ | | ✓ | ✓ |
 | `setpoint` | ✓ | ✓ | ✓ | | ✓ |
 | `lock` | ✓ | ✓ | | | ✓ |
 | `configure` | ✓ | ✓ | ✓ | | ✓ |
@@ -1555,7 +1596,8 @@ nor is `cubes.reboot` (2026-11-14):
 a Cube's restart drops the radiograms it has not delivered,
 and the owner gives it to a role where that is wanted;
 `operator` runs the heating, locks, configures, discovers and takes backups;
-`guest` is `operator` without the lock, backups, discovery and preferences;
+`guest` is `operator` without the lock, backups, discovery,
+preferences and notifications;
 `viewer` reads; `integration` is fixed, as `owner` is (migration 0021,
 2026-11-14, AP IntegrationUsers):
 it is the role of the registered integrations and of their users,
@@ -1578,6 +1620,14 @@ that is one row of the seed.
 a guest has it not, so a guest's settings stay on its devices,
 where the defaults apply anyway (decided 2026-11-06),
 and an integration's users keep theirs if it ever shows them a page.
+`notifications` is being told, by push and on one's own event streams,
+which the page shows as toasts,
+with the rules of what notifies one (the preference `notify`)
+and one's own subscriptions (AP IntegrationLeftovers, D7-C);
+`preferences` gave it until migration 0105, which gave it
+to every role and every integration's maximum holding `preferences`,
+switched off where `preferences` was (D11-A, D12-A);
+a guest has neither, so it is told nothing (D10-A).
 
 Guests are users with the role `guest`,
 created by a holder of `guests` with an invitation (a one-time code or link;
@@ -2529,7 +2579,8 @@ a copy as the same file put again from a copy that is there.
 After the third retry the failure is a warning in the log, `server_backup`,
 an alert of the log until a later success on its target,
 and, once, the notification `server_backup_failed`, on by default,
-for the users who hold `backup.retry`; then it waits for a retry by hand.
+for the users who hold `backup.retry` and `notifications`;
+then it waits for a retry by hand.
 A backup made by hand, by a command, before an update or a restore,
 is not retried by itself: its failure is its request's answer and a warning,
 it is not kept where no copy of it is there,

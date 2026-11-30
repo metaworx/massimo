@@ -156,7 +156,7 @@ func TestPushSubscriptionRoutes(t *testing.T) {
 	}
 	for _, role := range []string{store.RoleGuest} {
 		tok := userToken(t, st, "u-"+role, role)
-		if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", tok, subscription(t, "https://push.example.net/send/"+role, "")); !isRefusal(code, text, 403, "capability_required", `{"capability":"preferences"}`, `capability "preferences" required`) {
+		if code, text := callAPI(t, ts, "POST", "/api/v1/me/push", tok, subscription(t, "https://push.example.net/send/"+role, "")); !isRefusal(code, text, 403, "capability_required", `{"capability":"notifications"}`, `capability "notifications" required`) {
 			t.Errorf("%s subscribed: %d %s", role, code, text)
 		}
 		// Not its own: 404, as another user's (AP SubscriptionRemoval, D3-A).

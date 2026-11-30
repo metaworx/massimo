@@ -255,7 +255,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | Capability | Allows | Routes |
 |---|---|---|
 | `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
-| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers, and be notified; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
+| `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
+| `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
 | `lock` | lock and unlock the thermostats' buttons | `PUT …/devices/{rf}/lock` |
 | `configure` | temperatures, device settings, week programmes, and new batteries marked | `PUT …/rooms/{id}/config`, `PUT …/devices/{rf}/config`, `PUT …/rooms/{id}/program`, `PUT …/devices/{rf}/program`, `POST …/devices/{rf}/battery`; the copy of a room's settings in `PUT …/devices/{rf}` |
@@ -299,7 +300,10 @@ and `restart` disabled for every role is disabled for their holders too.
 Nothing stored changes, and no migration runs:
 `GET /api/v1/roles` shows each role's set as saved,
 and the rule below compares the stored sets.
-`reboot` does not include `update`, nor `update` `reboot`.
+`reboot` does not include `update`, nor `update` `reboot`,
+and `preferences` and `notifications` include neither the other:
+one keeps one's settings,
+the other is being told (AP IntegrationLeftovers, D7-C).
 
 A user changes only users whose role has no capability its own lacks,
 and gives only such roles: an owner changes everyone,
@@ -335,8 +339,10 @@ The default roles and their sets are those of docs/store.md section 6:
 `manager` is `operator` plus guests, pairing, names, structure,
 restore, the repairs, the restart and the retry of the server's backups,
 `operator` runs the heating, locks, configures, discovers and takes backups,
-`guest` is `operator` without the lock, backups, discovery and preferences,
-`viewer` reads, and `integration`, fixed like `owner`, is the role of the
+`guest` is `operator` without the lock, backups, discovery,
+preferences and notifications,
+`viewer` reads, keeps its settings and is notified,
+and `integration`, fixed like `owner`, is the role of the
 registered integrations and their users and the ceiling of their calls
 (docs/store.md section 6); a regular user is never given it,
 and an integration's user given another role may be given it back.
@@ -1953,7 +1959,8 @@ on an open server the header is not read ("Integrations", above).
   2. the role `integration`, the ceiling of every call through an integration;
   3. the Massimo user it is linked to, where it is;
   4. the integration's maximum, `max_caps`;
-  5. the level: `view` reads, `control` also sets, locks and configures,
+  5. the level: `view` reads, keeps its settings and is notified,
+     `control` also sets, locks and configures,
      and `admin` adds nothing of its own.
 
   The include is taken on what they leave ("Authentication"):
@@ -1997,7 +2004,9 @@ on an open server the header is not read ("Integrations", above).
   A push subscription made through the integration for one goes at once,
   at its removal, an unlink or a link anew;
   it is passed over while a call of it would be refused,
-  as its stream would end, and gets nothing its chain may not read;
+  as its stream would end,
+  and gets nothing while its chain lacks `notifications`,
+  nor what its chain may not read;
   and the integration lists and removes only those made through it ("Notifications",
   below).
   Its own user and its system user are not removed ("Users", above).
@@ -2115,7 +2124,8 @@ A key in use is `409`, an unknown one `404`.
 ### Preferences: /api/v1/me/preferences
 
 `GET /api/v1/me/preferences`; `GET`,
-`PUT` and `DELETE /api/v1/me/preferences/{key}`.
+`PUT` and `DELETE /api/v1/me/preferences/{key}`;
+`GET`, `PUT` and `DELETE /api/v1/me/preferences/notify`.
 
 The signed-in user's preferences (docs/store.md section 9 (c)):
 a JSON document per key, which the web UI uses so that its settings follow
@@ -2153,8 +2163,13 @@ starting with a letter; a bad key or a body that is not JSON is `400`,
 a body over 64 KiB `413`.
 
 Reading needs a signed-in user only; writing needs `preferences`,
-which manager, operator and viewer have and guest and integration not:
+which manager, operator, viewer and the role integration have and guest not:
 a guest's settings stay in its browser.
+Writing `notify`, the rules of what notifies one (Notifications, below),
+needs `notifications` in its place, which the same roles have:
+being told and choosing what go together (AP IntegrationLeftovers, D14-A),
+through routes of its own, `PUT` and `DELETE …/me/preferences/notify`,
+beside its `GET`, which reads it as for any key.
 Without a signed-in user (an open server,
 or the API token) the routes answer `409`, and without a store `503`;
 the page then keeps its settings in the browser as before.
@@ -2175,8 +2190,16 @@ Each one is written to the server's log as `notification`,
 with the user, the kind, the Cube, the device, its S/N and its room,
 pushed to the user's subscriptions by Web Push (see Delivery below),
 and sent on the user's own event streams as a `notification` event.
+A regular user is told only while she holds `notifications`,
+wherever it goes (AP IntegrationLeftovers, D7-C, D9-A):
+one whose role lacks it, or who is disabled or of a disabled role,
+is told nothing, neither in the log nor on her streams,
+the replay of one that resumes included, nor by push,
+so an open page shows her no toast;
+a kind only the holders of a capability get needs that one beside it.
+An integration's users are told as its chain has it (Delivery, below).
 
-**The preference `notify`**, through the preference routes above,
+**The preference `notify`**, through its own routes above, for `notifications`,
 a rule per kind; a kind left out, and a delay or threshold left out,
 keep the default:
 
@@ -2200,7 +2223,7 @@ keep the default:
 | `paired` | a device joined by pairing | off |
 | `cube_found` | discovery found a Cube that is not configured | off |
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
-| `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry`, and never through an integration (Delivery, below) | on |
+| `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` beside `notifications`, and never through an integration (Delivery, below) | on |
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -2244,6 +2267,7 @@ the web UI's text names the one set, or both, and the radiogram:
 
 **Delivery.**
 A notification goes to every subscription of its user that may be sent to,
+while the user holds what it needs (above),
 by Web Push (RFC 8030), which UnifiedPush takes as well:
 the notification above as JSON, encrypted for the subscription (RFC 8291,
 `aes128gcm`, one record), so that the push service reads none of it,
@@ -2279,10 +2303,18 @@ and the chain at the level of that user's last call holding `read`
 Meanwhile it is passed over, a line of the server's log at Debug,
 neither a failure nor removed,
 and once such a call would be let in again it is sent to again.
-It gets no notification its chain may not read,
-nor does an event stream through an integration,
+It gets a notification only while its chain holds `notifications`
+and what the kind needs beside it,
+and so does an event stream through an integration,
 which takes what its chain holds when it opens and again at each keep-alive:
 `server_backup_failed` never goes through an integration (D4-A).
+A notification for an integration's own user,
+or for one of its users linked to nobody,
+is asked of no capability of that user's own role:
+it has its line in the server's log,
+and an app that embeds the server takes it (below),
+every kind but `server_backup_failed`,
+while its subscriptions and event streams follow the chain as above.
 One an earlier version made through an integration for one of its users,
 which names nobody, is never sent to (D1-A).
 The user's own event streams get the same notification at once,
@@ -2321,7 +2353,10 @@ The endpoint is the push service's `http` or `https` URL
 a label left out is the request's `User-Agent`, at most 100 characters.
 A subscription belongs to the user and to the session or API key that made it:
 revoking that, or removing the user, removes the subscription,
-and one whose session ended or whose user is disabled is not sent to.
+and one whose session ended or whose user is disabled is not sent to,
+nor one whose user's role, or whose integration's maximum,
+lacks `notifications`: it is kept, sent to again once the capability is back,
+and its user removes it (AP IntegrationLeftovers, D11-A, D7-E).
 One made through an integration for one of its users
 ("Acting for an integration's users") belongs to the user the call acted as,
 and names the integration's user it was made for and the installation id of the call:
@@ -2341,10 +2376,12 @@ and answers `404` for the others of the user it acts as,
 those of her own browsers among them,
 whose endpoints are not the integration's to know;
 she lists and removes every one of hers.
-`GET` and `POST` need `preferences`, which manager, operator and viewer have,
+`GET` and `POST` need `notifications`,
+which manager, operator, viewer and the role integration have,
 and `DELETE` needs it for any subscription but the caller's own:
 a guest cannot subscribe,
-and an integration can where its maximum holds `preferences`.
+and an integration can where its maximum holds `notifications`,
+a call for one of its users at `view` and at `control` alike (D13-A).
 Without it `DELETE` removes a subscription of the caller's own
 by the `id` its `POST` answered (AP SubscriptionRemoval, D1-A):
 one made with its session or key,
@@ -2352,7 +2389,7 @@ with the key its session was made from,
 or with a session made from its key, an ended one among them,
 and answers `404` for any other, as for another user's;
 removing takes away only what the caller is sent.
-So a user whose role no longer has `preferences`,
+So a user whose role no longer has `notifications`,
 or an integration whose maximum no longer holds it,
 removes each subscription it made with the session or key that made it;
 another browser's goes at that browser's sign-out.
@@ -5150,7 +5187,7 @@ a Cube that is not configured, see POST /cubes/discover),
 `restore_step` and `restore_done` (with `restore`, the progress of a restore,
 see POST /restore),
 `notification` (with `notification`, what the stream's user is told, on that
-user's streams alone; see Notifications).
+user's streams alone, while she holds `notifications`; see Notifications).
 The server's own lines, source `system`, each with its `summary` and,
 where a request asked for it, `by`: `server_started` (`version`,
 and `before` when it changed), `server_stopping` (`why`: `restart`, `reboot`,
@@ -6075,7 +6112,8 @@ The schedule:
   After the third retry it is a warning in the log,
   an alert there (`GET /api/v1/log/alerts`) until a later success on its target,
   and, once,
-  a notification `server_backup_failed` to every user who holds `backup.retry`;
+  a notification `server_backup_failed` to every user who holds `backup.retry`
+  and `notifications`;
   then it waits for a retry by hand.
   A backup made by hand is not retried by itself: its failure is the answer,
   and a warning in the log.

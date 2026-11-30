@@ -130,6 +130,8 @@ var actions = map[string]string{
 	"PUT /api/v1/capabilities/{key}":                             "capability.disable",
 	"PUT /api/v1/me/preferences/{key}":                           "preference.set",
 	"DELETE /api/v1/me/preferences/{key}":                        "preference.delete",
+	"PUT /api/v1/me/preferences/notify":                          "preference.set",
+	"DELETE /api/v1/me/preferences/notify":                       "preference.delete",
 	"POST /api/v1/me/push":                                       "push.subscribe",
 	"DELETE /api/v1/me/push/{id}":                                "push.unsubscribe",
 	"POST /api/v1/log/alerts/{id}/settle":                        "log.settle",
@@ -358,6 +360,9 @@ func pathTarget(r *http.Request, pattern string) string {
 		return "user:" + store.NormalName(r.PathValue("name"))
 	case r.PathValue("key") != "" && strings.Contains(pattern, "/preferences/"):
 		return "preference:" + r.PathValue("key")
+	case strings.HasSuffix(pattern, "/me/preferences/notify"):
+		// The rules' own routes name their key in the path, not in {key}.
+		return "preference:notify"
 	case r.PathValue("key") != "" && strings.Contains(pattern, "/capabilities/"):
 		return "capability:" + r.PathValue("key")
 	case r.PathValue("key") != "":
