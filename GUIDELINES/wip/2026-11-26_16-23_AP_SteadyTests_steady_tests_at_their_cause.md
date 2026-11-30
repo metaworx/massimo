@@ -65,7 +65,7 @@ v1.5 adds five for the load flakes of 2026-11-29 and AP ServerLimits' two.
 29. QueueDone: the queue stops counting a command before it hands out its result
 30. HeldHold: a queue hold the test lets go, beside the fake's held apply
 31. LoadFound: four tests that failed under load, investigated, then fixed by pattern
-32. PageTimers: a page's own timers held while a test counts; a held request let go in time
+32. PageTimers: a page's own timers held while a test counts; a held request let go
 
 ## Discussion
 
