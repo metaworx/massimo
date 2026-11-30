@@ -843,6 +843,49 @@ func TestLostFromALossToTheNextGreeting(t *testing.T) {
 	}
 }
 
+// LostSince is zero until the first loss, the loss's time from the loss
+// to the next greeting, zero again from that greeting, and a new, later
+// time at the next loss (AP ChangeRaces v1.0, Block 1, D1-A). Between
+// the waits the fake is paused or greets, and nothing else changes the
+// state: the client's dials to a paused fake fail without a change.
+func TestLostSinceFromALossToTheNextGreeting(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond})
+	if s := c.LostSince(); !s.IsZero() {
+		t.Fatalf("lost since %v before Run", s)
+	}
+	go c.Run(ctx)
+	changedUntil(t, c, "the first greeting", c.Connected)
+	if s := c.LostSince(); !s.IsZero() {
+		t.Fatalf("lost since %v after the first greeting", s)
+	}
+
+	before := time.Now()
+	srv.Pause()
+	changedUntil(t, c, "the loss", c.Lost)
+	first := c.LostSince()
+	if seen := time.Now(); first.Before(before) || first.After(seen) {
+		t.Fatalf("lost since %v, want the loss's time, from %v to %v", first, before, seen)
+	}
+
+	if err := srv.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	changedUntil(t, c, "the greeting after the loss", func() bool { return c.Connected() && !c.Lost() })
+	if s := c.LostSince(); !s.IsZero() {
+		t.Fatalf("lost since %v after the greeting after the loss", s)
+	}
+
+	srv.Pause()
+	changedUntil(t, c, "the second loss", c.Lost)
+	if second := c.LostSince(); !second.After(first) {
+		t.Errorf("lost since %v at the second loss, want a time after the first loss's %v", second, first)
+	}
+}
+
 // A Cube that answers nothing, as one whose cable is out, is lost after
 // two unanswered polls, long before the read deadline of three polls and
 // 30 s, and connected again once it answers.

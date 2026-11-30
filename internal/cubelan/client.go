@@ -85,14 +85,19 @@ type Client struct {
 	online atomic.Bool
 	// lost is set from a loss to the next complete greeting or a held
 	// connection's resumption, see Lost. It is stored through setLost
-	// alone, which tells Changed.
+	// alone, which tells Changed and keeps LostSince with it.
 	lost atomic.Bool
-	// changeMu guards changed, and holds each store of online and lost
-	// together with the close it brings (setState).
+	// changeMu guards changed, lostSince and lastLoss, and holds each
+	// store of online and lost together with the close it brings
+	// (setState), and a store of lost with lostSince (setLost).
 	changeMu sync.Mutex
 	// changed is closed, and replaced, at each change of online or lost
 	// (Changed).
 	changed chan struct{}
+	// lostSince is the time of the current loss, zero while lost is not
+	// set (LostSince); lastLoss is the time of the latest loss, kept
+	// after it ends, so that the next one is later.
+	lostSince, lastLoss time.Time
 	// inclusion is the pairing state, see inclusion.go.
 	inclusion inclusion
 	// held is set while a lost connection is held open (hold.go).
@@ -301,6 +306,20 @@ func (c *Client) Connected() bool { return c.online.Load() }
 // tells each change of it.
 func (c *Client) Lost() bool { return c.lost.Load() }
 
+// LostSince is the time of the current loss: zero while the Cube is not
+// lost (Lost), the time Lost turned true otherwise. Each loss has a new
+// time, later than the one before, so that a caller tells a new loss
+// from the one it saw before, a greeting or a resumption between the
+// two unseen. It is stored with Lost, and with Changed's close, under
+// the lock Changed takes: a reader of Changed sees it together with
+// Lost, and a caller that took the channel before it read the time is
+// woken by the end of this loss or by the next one.
+func (c *Client) LostSince() time.Time {
+	c.changeMu.Lock()
+	defer c.changeMu.Unlock()
+	return c.lostSince
+}
+
 // Ready is closed after the first complete greeting, and stays closed
 // whatever comes after it: a caller that needs the connection as it is
 // now waits through Changed.
@@ -325,8 +344,28 @@ func (c *Client) Changed() <-chan struct{} {
 // setOnline stores online, and tells Changed where that changes it.
 func (c *Client) setOnline(on bool) { c.setState(&c.online, on) }
 
-// setLost stores lost, and tells Changed where that changes it.
-func (c *Client) setLost(lost bool) { c.setState(&c.lost, lost) }
+// setLost stores lost, and tells Changed where that changes it. The
+// loss's time (LostSince) is set where lost turns true and cleared where
+// it turns false, in the same section of changeMu as the store and the
+// close. A clock that has not moved on since the last loss, as a coarse
+// one can, gives the new loss a nanosecond more, so that each loss has
+// a time of its own.
+func (c *Client) setLost(lost bool) {
+	c.changeMu.Lock()
+	defer c.changeMu.Unlock()
+	if !c.setStateLocked(&c.lost, lost) {
+		return
+	}
+	if !lost {
+		c.lostSince = time.Time{}
+		return
+	}
+	now := time.Now()
+	if !now.After(c.lastLoss) {
+		now = c.lastLoss.Add(time.Nanosecond)
+	}
+	c.lostSince, c.lastLoss = now, now
+}
 
 // setState stores v in b, online or lost, and where b was not v closes
 // the channel Changed returns and puts a new one in its place. The
@@ -336,10 +375,18 @@ func (c *Client) setLost(lost bool) { c.setState(&c.lost, lost) }
 func (c *Client) setState(b *atomic.Bool, v bool) {
 	c.changeMu.Lock()
 	defer c.changeMu.Unlock()
-	if b.Swap(v) != v {
-		close(c.changed)
-		c.changed = make(chan struct{})
+	c.setStateLocked(b, v)
+}
+
+// setStateLocked is setState with changeMu held, and reports whether b
+// changed.
+func (c *Client) setStateLocked(b *atomic.Bool, v bool) bool {
+	if b.Swap(v) == v {
+		return false
 	}
+	close(c.changed)
+	c.changed = make(chan struct{})
+	return true
 }
 
 // Run connects and keeps the connection alive until ctx is cancelled.

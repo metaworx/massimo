@@ -12,11 +12,11 @@
 // server's start and its own reconnects, and is refused without the
 // connection, so that no client takes a Cube the server has lost for a
 // live one. The clients connected when the Cube is lost are closed once
-// it has been lost for Options.LostGrace (watchLost): the server's own
-// reconnects are no loss, and a held connection that resumes within
-// the grace keeps them. The proxy also answers the UDP discovery request
-// while the server has the Cube, so clients find it like a Cube, and see
-// it go with the Cube.
+// it has been lost for Options.LostGrace (watchLost), the grace counted
+// from each loss: the server's own reconnects are no loss, and a held
+// connection that resumes within the grace keeps them. The proxy also
+// answers the UDP discovery request while the server has the Cube, so
+// clients find it like a Cube, and see it go with the Cube.
 package proxy
 
 import (
@@ -152,6 +152,12 @@ type Proxy struct {
 
 	mu    sync.Mutex
 	conns map[*session]struct{}
+
+	// beforeWatchRead is a test hook: set by a test before ServeTCP, it is
+	// called by watchLost right before each time it takes Changed and
+	// reads the Cube's state, so that the test can hold the watch between
+	// two reads. It is nil otherwise.
+	beforeWatchRead func()
 }
 
 type session struct {
@@ -236,45 +242,60 @@ func (p *Proxy) ServeTCP(ctx context.Context, ln net.Listener) error {
 }
 
 // watchLost closes the clients connected once the Cube has been lost
-// (cubelan.Client.Lost) for LostGrace, until ctx ends. It follows the
-// Cube client through Changed, as its comment says: the channel first,
-// then Lost, then the wait on the channel. The change to lost arms the
-// grace, at the start too where the Cube is lost already, and the change
-// back stops it; while the Cube stays lost after the close, nothing is
-// armed again. The server's own reconnects leave Lost false, and a held
-// connection that resumes within the grace clears it, so neither closes
-// a client.
+// (cubelan.Client.Lost) for LostGrace, until ctx ends. The grace counts
+// from each loss, from the time cubelan.Client.LostSince gives it, not
+// from the moment the watch sees the loss: a greeting and a new loss
+// that both come before the watch reads again are a new loss, with a
+// grace of its own, not the one before. The watch follows the Cube
+// client through Changed, as its comment says: the channel first, then
+// LostSince, then the wait on the channel. A loss the grace is not armed
+// for arms it, at the start too where the Cube is lost already, and the
+// Cube back stops it. When the grace runs out, the clients are closed
+// only where the Cube is still lost from the loss the grace was armed
+// for; while it stays lost after the close, nothing is armed again. The
+// server's own reconnects leave the Cube not lost, and a held connection
+// that resumes within the grace ends the loss, so neither closes a
+// client.
 func (p *Proxy) watchLost(ctx context.Context) {
 	c := p.opts.Client
 	var grace *time.Timer
 	var due <-chan time.Time
-	defer func() {
+	stop := func() {
 		if grace != nil {
-			grace.Stop()
-		}
-	}()
-	lost := false
-	for {
-		changed := c.Changed()
-		now := c.Lost()
-		switch {
-		case now && !lost:
-			grace = time.NewTimer(p.opts.LostGrace)
-			due = grace.C
-		case !now && grace != nil:
 			grace.Stop()
 			grace, due = nil, nil
 		}
-		lost = now
+	}
+	defer stop()
+	// armed is the loss the grace was armed for, kept after the grace ran
+	// out; zero while the Cube is not lost.
+	var armed time.Time
+	for {
+		if p.beforeWatchRead != nil {
+			p.beforeWatchRead()
+		}
+		changed := c.Changed()
+		since := c.LostSince()
+		switch {
+		case since.IsZero():
+			stop()
+			armed = time.Time{}
+		case !since.Equal(armed):
+			stop()
+			armed = since
+			grace = time.NewTimer(max(0, time.Until(since.Add(p.opts.LostGrace))))
+			due = grace.C
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-changed:
 		case <-due:
 			grace, due = nil, nil
-			// The Cube can have come back as the grace ran out; a loss
-			// after that arms the grace again.
-			if lost = c.Lost(); lost {
+			// The Cube can have come back, or been lost anew, as the grace
+			// ran out: the next read stops the grace, or arms it for the
+			// new loss.
+			if c.LostSince().Equal(armed) {
 				p.closeLost()
 			}
 		}
