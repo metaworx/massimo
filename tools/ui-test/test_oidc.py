@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import URL, api_call
-from helpers import OPERATOR_PASSWORD, cleanup, frames, named_buttons, show_view, undo, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, cleanup, frames, named_buttons, released, show_view, undo, wait_held, wait_until
 
 CLIENT_ID = "massimo-ui-test"
 SECRET = "ui-test-secret"
@@ -272,7 +272,6 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
         button = page.locator(f"#login-providers button[data-provider='{key}']")
         button.wait_for(state="visible")
         busy = f"document.querySelector(\"#login-providers button[data-provider='{key}']\").classList.contains('busy')"
-        answered = lambda r: r.request.method == "POST" and r.url.split("?")[0].endswith(f"/api/v1/login/oidc/{key}")  # noqa: E731
 
         # signed in by the password meanwhile: the card closed on the same opening, the button turning still
         button.click()
@@ -282,8 +281,7 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
         page.locator("#login-form button[type=submit]").click()
         page.wait_for_selector(".room", timeout=10000)
         assert wait_until(page, "state.eventsOpen", 10), "signed in with the password, the page started"
-        with page.expect_response(answered):
-            held.pop().continue_()
+        released(page, held.pop())
         assert wait_until(page, f"!({busy})", 5), "the start answered"
         assert page.evaluate("window.__navigated") == [], "no navigation to the provider"
         assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "the page stays, signed in"
@@ -302,11 +300,10 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
             assert wait_until(page, DIALOG_OPEN, 5), f"{answer}: the card opened anew"
             frames(page)
             assert button.evaluate("(b) => !b.disabled && !b.classList.contains('busy')"), f"{answer}: the button ready in the new opening"
-            with page.expect_response(answered):
-                if answer == "start":
-                    held.pop().continue_()
-                else:
-                    held.pop().fulfill(status=502, content_type="application/json", body=json.dumps({"error": "the provider did not answer"}))
+            if answer == "start":
+                released(page, held.pop())
+            else:
+                released(page, held.pop(), status=502, content_type="application/json", body=json.dumps({"error": "the provider did not answer"}))
             frames(page)
             assert page.evaluate("window.__navigated") == [], f"{answer}: no navigation to the provider"
             assert page.locator("#login-providers-error").is_hidden(), f"{answer}: nothing said in the new opening"
@@ -321,8 +318,7 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
         assert wait_held(page, held), "a start held"
         page.evaluate("() => { logout(); }")  # not awaited: its start waits for the card
         assert wait_until(page, "state.token === null && state.me === null", 5), "signed out behind the card"
-        with page.expect_response(answered):
-            held.pop().continue_()
+        released(page, held.pop())
         assert wait_until(page, f"!({busy})", 5), "the start answered"
         assert page.evaluate("window.__navigated") == [], "no navigation to the provider after the sign-out"
         page.unroute(start)

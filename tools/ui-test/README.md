@@ -305,15 +305,20 @@ and `isolate_log` (the log holds the test's own lines alone),
 as the server answers them),
 `alerts_after` (the page fixture's reads of the alerts,
 without those an earlier test left),
-`wait_log_live` (the log takes the stream's state events: in place of a
-fixed wait of 1.6 s), `safe_route` (the one route handler that lets go
-a request the page no longer waits for, and reports to the guard any
-other error and a request it had to abort), `undo` (a cleanup's step
-that says what it could not undo), `own_id` (an id of the test's own,
-new at each call, for what it makes that no API removes), `taken`
-(Playwright's `expect_response` for a block, and a wait at its end until
-the page has read that answer's body too, with `TAKEN_KIT`) and `cleanup`
-(every step of a cleanup runs, the first error raised at the end).
+`wait_log_live` (the log takes the stream's state events:
+in place of a fixed wait of 1.6 s),
+`safe_route` (the one route handler that lets go a request the page no longer waits for,
+and reports to the guard any other error and a request it had to abort),
+`undo` (a cleanup's step that says what it could not undo),
+`own_id` (an id of the test's own, new at each call,
+for what it makes that no API removes),
+`taken` (Playwright's `expect_response` for a block,
+and a wait at its end until the page has read that answer's body too,
+with `TAKEN_KIT`), `released` (a request the test holds let go, by `continue_`,
+`fallback` or its own answer, and its answer taken by the page,
+waited for as long as the page waits for it, `waitOf` of `app.js`,
+not Playwright's default of 5 s) and `cleanup` (every step of a cleanup runs,
+the first error raised at the end).
 What several test files did alike is there too:
 `load_cubes` (a load of the Cubes' list, its reads answered),
 `same_and_open` (a list that `mark` marked, still the same and open),
@@ -1222,6 +1227,12 @@ Node is not needed.
   nor its `.finished()` with frames:
   the page goes on with an answer after Playwright has it (`docs/ui-testing.md`,
   section 1, "The answer taken").
+  A request the test holds is let go with `released(page, route)` of `helpers.py`,
+  which waits until the page has taken that answer,
+  as long as the page waits for it, before the test checks what it drew,
+  what the server holds after it,
+  or cleans up what it must come before (`docs/ui-testing.md`, section 1,
+  "A held request let go").
 - A state the page takes back on a timer of its own, "Copied" or the toast,
   is held while a test checks it after more than one look
   (`with held_timers(page, "copied"):`), not raced.

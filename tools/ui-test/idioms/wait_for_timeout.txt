@@ -8,7 +8,7 @@
 test_backup.py 1
 test_brand.py 2
 test_cube_updates.py 1
-test_cubes.py 4
+test_cubes.py 3
 test_discover.py 1
 test_header.py 1
 test_home.py 1
@@ -31,7 +31,7 @@ test_room_updates.py 6
 test_rooms.py 1
 test_scroll.py 5
 test_send.py 7
-test_settings.py 2
+test_settings.py 1
 test_sign_in_resend.py 5
 test_stream.py 2
 test_system_info.py 2

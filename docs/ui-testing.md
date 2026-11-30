@@ -1,4 +1,4 @@
-# Testing the web UI (v1.48.0)
+# Testing the web UI (v1.49.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -101,6 +101,32 @@ Block 7):
   nor a check of the fade itself.
   The hold is within one document:
   a block whose page was loaded anew fails at its end.
+  The parts' clock is held the same way (`held_timers(page, *CLOCK)`,
+  the kinds `minute` and `window`, AP SteadyTests v1.5, Block 32)
+  by a test that counts what the page draws by itself:
+  the page's minute, a minute after the last from the page's load on,
+  which the ages and the log's time range follow,
+  and an open window's warning and alert times,
+  at which every problem list that names the window is drawn again,
+  the tiles', the header's and a Cube's,
+  since each reads the window's state (`windowNow` of `shared/data.ts`).
+  The fake Cube's window contact is open from the set's start,
+  so its times come 5 and 10 minutes after it, into whichever test runs then:
+  `test_unsaved.py`'s virtual thermostat drew its disk three times
+  in its second of nothing after a poll (1100-en, 2026-11-29).
+  The minute, which its reporter took for the cause, draws the ages alone,
+  a part of their own, and passed three runs of three raised in that second;
+  the window's time put 200 ms on, so that the page's own timer raised it there,
+  failed the old test three of three with the same line,
+  and passed the new three.
+  The parts hold their own timers, out of the kit's reach
+  (`MassimoParts.clock.hold` and `.release`):
+  a timer runs, and its raise is noted, not made, until the hold's end,
+  which makes it once; `MassimoParts.minute()` still raises the minute at once.
+  Of the six counts in the suite of what the page draws across a stretch of time,
+  in four files, only that test's three met either:
+  `test_header.py`'s times that stand still, closed,
+  `test_password_rule.py`'s line and `test_log_updates.py`'s lines are drawn by neither.
 - **Whether the server holds the user's settings**
   (`server_holds_settings(holds, token=None, schemes=(), **values)` of `conftest.py`,
   AP SteadyTests v1.1, D14-A, and v1.2, Block 19):
@@ -453,6 +479,7 @@ the server's and the test's, in order,
   `TAKEN_KIT`, run at the block's start,
   wraps `Response`'s body methods in the document,
   each noting its answer's URL once the body is read,
+  or failed to parse, which the page's code then catches,
   before the page's code that awaited it goes on in the same turn,
   so that what the answer draws is drawn by the test's next call (a part's
   effect after it by `frames`).
@@ -466,6 +493,44 @@ the server's and the test's, in order,
   A test that waits for what the answer drew (`wait_until`,
   a locator's `wait_for`) or for the page's reads (`answered`) needs none,
   nor one that reads the answer itself (`.value.json()`).
+- **A held request let go** (`released(page, route, fallback=False, read=True, **answer)`,
+  AP SteadyTests v1.5, Block 32):
+  a request the test holds goes on to the server (`continue_`),
+  to the test's next route (`fallback`) or with the test's own answer (`fulfill`),
+  and the test then waits until the page has taken that answer,
+  as `taken` does, before a check of what it drew, of what it did not draw,
+  of what the server holds after it, or a cleanup that must come after it.
+  The release alone returns once the browser has the request on its way,
+  and a look right after it, or half a second's pause,
+  saw the page before the answer.
+  It waits as long as the page waits for the answer,
+  its own limit (`waitOf` of `app.js`, 20 s for most requests), scaled,
+  not Playwright's default of 5 s:
+  `test_limits.py`'s rows let go each PUT of the settings inside `expect_response`'s 5 s,
+  and failed once beside three `go vet` runs,
+  its retry at four times the scale passing (2026-11-29).
+  The server answering the page's PUT 6 s late failed the old test
+  three runs of three at that wait, and passed the new three;
+  the page sending its PUT 6 s late fails it as well, at `wait_held`,
+  before any release, which is the scale's to cover (`UI_TEST_SCALE`).
+  Its answer is that very request's (`r.request == route.request`),
+  and with `read` the page's read of its body after it (`TAKEN_KIT`);
+  `read=False` for a body the page does not read.
+  The sweep took 42 releases in 13 files onto it:
+  the 39 on to the server or to the test's next route
+  inside a `taken` or an `expect_response` that waited for that answer
+  by Playwright's default, 16 of them in `test_limits.py`
+  (two of them answer with the test's own in a branch, which goes with them),
+  and three with no wait or half a second's,
+  the focus after a switch's save (`test_admin_updates.py`),
+  a pairing's read (`test_cubes.py`) and French's table that does not parse
+  (`test_settings.py`).
+  A release with the test's own answer inside `taken` is answered at once,
+  and keeps it;
+  a release followed by a wait for what its answer drew (`wait_until`,
+  a locator's `wait_for`, `answered`) waits as the suite's other checks do,
+  as does one inside a `taken` that waits for a later request;
+  and a release in a cleanup checks nothing.
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:

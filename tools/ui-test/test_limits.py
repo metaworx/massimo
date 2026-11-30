@@ -27,8 +27,8 @@ from datetime import datetime, timedelta
 import pytest
 
 from conftest import CUBE, api_call
-from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, safe_route, scroll_width, sent_requests, settled,
-                     show_view, stub_me, taken, undo, wait_held, wait_until)
+from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width, sent_requests,
+                     settled, show_view, stub_me, taken, undo, wait_held, wait_until)
 from test_maint_updates import settings_change
 from test_rooms import change_room, head_shows
 
@@ -211,8 +211,7 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         frames(page)
         assert sel.is_enabled() and sel.input_value() == "180", "on, with 3 min, while it saves"
         assert page.evaluate("document.activeElement.id") == WARN[1:], "the focus on it"
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         said = saved(page, page.evaluate("fmtUnit(3, 'minute')"))
         assert wait_until(page, "document.querySelector('%s-msg').textContent === %s" % (WARN, json.dumps(said)), 5), "saved, naming 3 min"
         assert "ok" in (page.locator(WARN + "-msg").get_attribute("class") or ""), "in green"
@@ -222,8 +221,7 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         sel.select_option("default")
         assert wait_held(page, held, n=2), "the second PUT sent"
         assert sent[1] == {"window_warn_after": None}, f"Default as null: {sent}"
-        with put_taken(page):
-            held[1].continue_()
+        released(page, held[1])
         said = saved(page, default_of(page, page.evaluate("fmtUnit(5, 'minute')")))
         assert wait_until(page, "document.querySelector('%s').value === 'default' && document.querySelector('%s-msg').textContent === %s"
                           % (WARN, WARN, json.dumps(said)), 5), "Default, saved, naming it"
@@ -460,8 +458,7 @@ def test_the_new_rows_send_their_steps(page, case):
             assert wait_held(page, held, n=n + 1), f"{body} sent"
             assert sent[n] == body, f"exactly {body}: {sent}"
             assert row_of(page, sel).locator(".confirm-box").count() == 0, f"{body}: no question"
-            with put_taken(page):
-                held[n].continue_()
+            released(page, held[n])
             frames(page)  # the save ended: the choice takes the next one
             want = saved(page, value)
             assert page.locator(sel + "-msg").inner_text() == want, f"{body}: the row's own line, {page.locator(sel + '-msg').inner_text()!r}"
@@ -507,16 +504,14 @@ def test_a_shorter_log_asks_first(page, case):
         row.locator(".confirm-yes").click()
         assert wait_held(page, held), "Shorten sends it"
         assert sent == [{"log.keep_days": 14}], f"14 days, the row's first request: {sent}"
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         frames(page)
         assert page.locator(KEEP + "-msg").inner_text() == saved(page, page.evaluate("fmtUnit(14, 'day')")), "the log's line names 14 days"
         for n, (choice, body) in enumerate([("60", {"log.keep_days": 60}), ("0", {"log.keep_days": 0})], start=1):
             sel.select_option(choice)
             assert wait_held(page, held, n=n + 1), f"{body} sent at once"
             assert sent[n] == body and row.locator(".confirm-box").count() == 0, f"{body}, no question: {sent}"
-            with put_taken(page):
-                held[n].continue_()
+            released(page, held[n])
             frames(page)
         sel.select_option("default")
         row.locator(".confirm-box").wait_for()
@@ -525,8 +520,7 @@ def test_a_shorter_log_asks_first(page, case):
         row.locator(".confirm-yes").click()
         assert wait_held(page, held, n=4), "Shorten sends it"
         assert sent[3] == {"log.keep_days": None}, f"Default as null: {sent}"
-        with put_taken(page):
-            held[3].continue_()
+        released(page, held[3])
         assert api_call("GET", "api/v1/settings")["log.keep_days"]["set"] is False, "the server holds none"
     finally:
         cleanup(lambda: page.unroute(SETTINGS), reset)
@@ -572,15 +566,13 @@ def test_shorten_waits_for_the_rows_save(page, case):
         sel.select_option("14")
         row.locator(".confirm-box").wait_for()
         assert row.locator(".confirm-yes").is_disabled(), "Shorten off while the row's save runs"
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         assert wait_until(page, "!document.querySelector('.limit-row .confirm-yes').disabled", 5), "Shorten on once it has answered"
         assert row.locator(".confirm-box").count() == 1, "14 days still shortens the 60 in effect"
         row.locator(".confirm-yes").click()
         assert wait_held(page, held, n=2), "Shorten sends it"
         assert sent == [{"log.keep_days": 60}, {"log.keep_days": 14}], f"60, then 14: {sent}"
-        with put_taken(page):
-            held[1].continue_()
+        released(page, held[1])
     finally:
         cleanup(lambda: page.unroute(SETTINGS), reset)
     show_view(page, "tiles")
@@ -609,8 +601,7 @@ def test_the_arrow_keys_move_through_the_log_while_it_asks(page, case):
         page.keyboard.press("ArrowDown")
         assert wait_held(page, held), "30 days sent at once"
         assert sent == [{"log.keep_days": 30}] and row.locator(".confirm-box").count() == 0, f"30 days, no question: {sent}"
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         frames(page)
         page.keyboard.press("ArrowUp")
         row.locator(".confirm-box").wait_for()
@@ -628,8 +619,7 @@ def test_the_arrow_keys_move_through_the_log_while_it_asks(page, case):
         page.keyboard.press("Enter")
         assert wait_held(page, held, n=2), "Enter on Shorten sends it"
         assert sent[1] == {"log.keep_days": 14}, f"14 days: {sent}"
-        with put_taken(page):
-            held[1].continue_()
+        released(page, held[1])
     finally:
         cleanup(lambda: page.unroute(SETTINGS), reset)
     show_view(page, "tiles")
@@ -771,8 +761,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         assert wait_held(page, held), "3 min sent"
         assert top(page, ALERT) == below, f"the alert's row still while the save runs: {top(page, ALERT)} after {below}"
         pause_clock(page)
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         said = saved(page, page.evaluate("fmtUnit(3, 'minute')"))
         assert wait_until(page, has % json.dumps(said), 5), f"it names 3 min: {line.inner_text()!r}"
         assert "ok" in (line.get_attribute("class") or ""), "in green"
@@ -788,8 +777,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         assert top(page, ALERT) == below, f"the alert's row still after the fade: {top(page, ALERT)} after {below}"
         page.locator(WARN).select_option("300")
         assert wait_held(page, held, n=2), "5 min sent"
-        with put_taken(page):
-            held[1].continue_()
+        released(page, held[1])
         said = saved(page, page.evaluate("fmtUnit(5, 'minute')"))
         assert wait_until(page, has % json.dumps(said), 5), f"a second save's line, anew: {line.inner_text()!r}"
         page.unroute(SETTINGS)
@@ -878,8 +866,7 @@ def test_the_audit_and_commands_rows_send_their_steps(page, case):
             assert wait_held(page, held, n=n + 1), f"{body} sent"
             assert sent[n] == body, f"exactly {body}: {sent}"
             assert row_of(page, sel).locator(".confirm-box").count() == 0, f"{body}: no question"
-            with put_taken(page):
-                held[n].continue_()
+            released(page, held[n])
             frames(page)  # the save ended: the choice takes the next one
             got = page.locator(sel + "-msg").inner_text()
             assert got == saved(page, value), f"{body}: the row's own line, {got!r}"
@@ -912,8 +899,7 @@ def test_a_shorter_audit_or_commands_time_asks_first(page, case):
         row.locator(".confirm-yes").click()
         assert wait_held(page, held), "Shorten sends it"
         assert sent == [{"audit.keep_days": 90}], f"90 days: {sent}"
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         frames(page)
         page.locator(COMMANDS).focus()
         page.locator(COMMANDS).select_option("3650")
@@ -921,8 +907,7 @@ def test_a_shorter_audit_or_commands_time_asks_first(page, case):
         row.locator(".confirm-yes").click()
         assert wait_held(page, held, n=2), "Shorten sends it"
         assert sent[1] == {"commands.keep_days": 3650}, f"10 years: {sent}"
-        with put_taken(page):
-            held[1].continue_()
+        released(page, held[1])
         frames(page)
         page.locator(COMMANDS).select_option("14")
         row = asks_in(page, COMMANDS, "limits.keepCommandsAsk", 14)
@@ -975,8 +960,7 @@ def test_each_row_asks_on_its_own(page, case):
         log.locator(".confirm-yes").click()
         assert wait_held(page, held), "the log's Shorten sends it"
         assert sent == [{"log.keep_days": 14}], f"the log's 14 days alone: {sent}"
-        with put_taken(page):
-            held[0].continue_()
+        released(page, held[0])
         frames(page)
         assert log.locator(".confirm-box").count() == 0, "the log's question gone"
         asks_in(page, COMMANDS, "limits.keepCommandsAsk", 90)

@@ -16,7 +16,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, open_main_menu, own_id, owner_page, pause_clock, reads_of, replaced, safe_route,
+from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, open_main_menu, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
                      show_view, sign_out, taken, undo, wait_held, wait_until)
 from test_log_alerts import alerts_route
 from test_login import sign_in
@@ -802,7 +802,7 @@ def switch_saved_at_once(page, switch, pattern, then_refused):
             held[0].fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
             assert wait_until(page, f"document.activeElement && document.activeElement.checked === {str(was).lower()}", 5), "refused: as stored"
         else:
-            held[0].continue_()
+            released(page, held[0])
         assert box.evaluate("(e) => e === document.activeElement"), "the focus still on the switch"
     finally:
         page.unroute(pattern)
@@ -1117,9 +1117,8 @@ def test_a_late_list_of_integrations_reaches_nothing_of_the_next_user(new_contex
         show_view(page, "system")
         assert wait_held(page, lists), "the list asked for"
         across(page, how)
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/integrations")):
-            for r in lists:
-                r.fallback()  # to the stub's answer, which holds the first user's integrations
+        for r in lists:
+            released(page, r, fallback=True)  # to the stub's answer, which holds the first user's integrations
         frames(page)
         assert page.locator(".integration-request, .integration-panel").count() == 0, "no integration of the first"
     finally:
@@ -1139,9 +1138,8 @@ def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, 
         first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
         assert wait_held(page, plans), "the plan asked for"
         across(page, how)
-        with taken(page, lambda r: "/restore/plan" in r.url):
-            for r in plans:
-                r.continue_()
+        for r in plans:
+            released(page, r)
         frames(page)
         assert page.locator(".restore-plan").count() == 0, "no plan"
     finally:
