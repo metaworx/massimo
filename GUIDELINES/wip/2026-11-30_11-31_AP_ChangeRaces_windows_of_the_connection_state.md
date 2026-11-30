@@ -1,10 +1,11 @@
-# AP ChangeRaces v1.0: Windows of the connection state
+# AP ChangeRaces v1.1: Windows of the connection state
 
 ## TL;DR
 
-Three short windows around the Cube client's connection state, where something
+Short windows around the Cube client's connection state, where something
 happens too early, are closed;
 for 0.17, on `maint/0.17`.
+Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left.
 
 - proxy's watch: a greeting and a new loss between two reads →
   the first grace runs on, clients closed early → the grace counts from each loss,
@@ -14,14 +15,18 @@ for 0.17, on `maint/0.17`.
 - session's end: `Connected` false before the close →
   a greeting's `L` read in between sets it true after the end →
   the end waits for the reader first (D3)
+- session's end, the client still holding the connection →
+  a `Send` fails with the close's error, a `Reconnect` returns at the late greeting →
+  the end takes the connection away first; a greeting on it is dropped (D5)
 - each window held open by a test hook: the test fails on the old code
-- Block 1 leaves ProxyOffline's bullet as it is; Blocks 2 and 3, one `Fixed` fragment
+- Block 1 leaves ProxyOffline's bullet as it is; Blocks 2 to 4, one `Fixed` fragment
 
 ### Blocks
 
 1. Watch: the grace counts from each loss
 2. Reconnect: a Reconnect at a greeting waits for the next one
 3. Session end: no greeting after a connection's end
+4. Detach: the end takes the connection away before it closes it
 
 ## Discussion
 
@@ -53,6 +58,17 @@ then, 2026-11-30, at the TL;DR gate: "PLAN++ as recommended".
 - **D4-A.** On `maint/0.17`: Block 1's window came with 0.17's proxy fix
   (AP ProxyOffline, #519).
   Rejected: B, `main`.
+- **D5-A.** The owner, 2026-11-30, at the completion gate of Blocks 1 to 3,
+  #534 merged: "PLAN++ D5-A in a new PR".
+  The two corners the run left (its NOTE, "What it left open")
+  are closed in Block 4, on a branch of its own and a new pull request:
+  the session's end first takes the connection away from the client
+  (`c.conn` nil, under `c.mu`),
+  so that a `Send` then answers `ErrNotConnected`,
+  and a greeting that finds its connection taken away is not completed:
+  it stores nothing and closes no channel.
+  Rejected: B, `net.ErrClosed` mapped in `write` and the `Reconnect` corner
+  carried to ANALYSIS LeftOpen; C, both carried; D, both dropped.
 - **Verification:** CI runs the suites (the owner's rule of 2026-11-28);
   locally `make ui`, `gofmt -l .`, `go vet` for linux, windows and darwin,
   `GUIDELINES/shared/tools/check` and `commit-msg.sh`.
@@ -118,10 +134,41 @@ The reader must not block on anything the end releases:
 it delivers a reply to the pending command into a buffered channel
 (`handle`), which the block checks.
 
+### For Block 4: the connection taken away first
+
+Blocks 1 to 3, merged with #534, left two corners
+(NOTE ChangeRaces v1.0, "What it left open").
+Since Block 3 the session's end closes the connection, waits for the reader,
+and only then, in its section of `c.mu`, sets `c.conn` nil and closes the pending reply.
+Until then the client still holds the connection:
+
+- a `Send` writes to the closed connection and fails with its error
+  (`net.ErrClosed`) instead of `ErrNotConnected`,
+  so the API answers a plain failure instead of `cube_not_connected`;
+  the same is so already after a `Reconnect`'s or a reboot's close;
+- a `Reconnect` reads `c.conn` and the current `greeted` channel,
+  which a greeting the reader completes meanwhile closes:
+  it returns at the greeting of a connection already closed,
+  and the next command finds the client between connections.
+
+Taking the connection away first, `c.conn` nil and the pending reply closed in
+one section of `c.mu` before the close, answers both:
+`isConnected` and `write` find no connection and answer `ErrNotConnected`,
+and `reconnect` finds none and waits for the next greeting.
+The greeting, whose section holds `c.mu` since Block 2,
+then finds its connection taken away and completes nothing:
+no `Connected`, no `Lost` cleared, no swap, no `Ready`, no line or event.
+A write that took the connection before it was taken away still meets the close;
+`write` answers `ErrNotConnected` for it too.
+A greeting completed before the end took the connection away
+is still reported to `Run` (Block 3, `end.greeted`).
+
 ## Implementation Plan
 
-Branch `claude/change-races` off `origin/maint/0.17`;
-one pull request for the three blocks, against `maint/0.17`.
+Blocks 1 to 3: branch `claude/change-races` off `origin/maint/0.17`,
+one pull request for the three blocks, against `maint/0.17` (#534, merged).
+Block 4: branch `claude/change-races-detach` off `origin/maint/0.17`,
+a pull request of its own, against `maint/0.17`.
 
 ### Block 1: Watch
 
@@ -191,9 +238,39 @@ one pull request for the three blocks, against `maint/0.17`.
 - **Verification:** as for Block 1;
   then the merge of `origin/maint/0.17`, the push and the pull request.
 
+### Block 4: Detach
+
+- **Goal:** while a session ends, the client holds no connection:
+  a `Send` answers `ErrNotConnected`, a `Reconnect` waits for the next greeting,
+  and a greeting read meanwhile completes nothing (D5-A).
+- **Changes:**
+  `internal/cubelan/client.go`:
+  1. `session`'s end: its section of `c.mu` (`c.conn` and `c.connAddr` cleared,
+     the pending reply closed) moves before the close of the connection;
+     the wait for the reader, `end.greeted`, `setOnline(false)` and `endHold` follow
+     as since Block 3.
+  2. The greeting's section of `c.mu`: where `c.conn` is no longer this session's
+     connection, it completes nothing
+     and leaves the session's `greeted` false, with a Debug line.
+  3. `write`: an error of a connection closed meanwhile (`net.ErrClosed`)
+     answers `ErrNotConnected`.
+  4. The comments of the end, the greeting and `write` say why.
+- **Tests:** `internal/cubelan`, the reader held at the greeting's `L`
+  (`beforeApply`) while the session ends:
+  a `Send` then answers `ErrNotConnected`;
+  a `Reconnect` then returns only at the greeting of a later connection;
+  the late greeting leaves no `Connected`, no event and no line but the Debug one;
+  each test fails on the code of Block 3.
+  Block 3's tests that waited for the late greeting's event
+  wait for its Debug line instead, and the loss after an earlier one keeps its time.
+- **Docs:** none; the comments.
+- **Changelog:** `CHANGELOG.d/Fixed/claude-change-races.md` amended, not yet released.
+- **Verification:** as for Block 1;
+  then the merge of `origin/maint/0.17`, the push and the pull request.
+
 ## Proposed commit message
 
-The plan: `chore(aps): +ChangeRaces v1.0`
+The plan: `chore(aps): +ChangeRaces v1.0`; its revision `chore(aps): +ChangeRaces v1.1`
 
 Block 1:
 
@@ -247,8 +324,29 @@ The proxy greeted new clients in that state, from a Cube the server had lost.
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
+Block 4:
+
+```
+fix(cubelan): A session that ends holds no connection for a Send or a Reconnect
+
+AP ChangeRaces v1.1, Block 4 (D5-A): a session's end takes the connection away from the client before it closes it, so that a Send answers ErrNotConnected, a Reconnect waits for the next greeting, and a greeting read meanwhile completes nothing.
+
+Key changes:
+- internal/cubelan/client.go: the end clears c.conn and closes the pending reply before the close; the greeting completes nothing on a connection taken away; write answers ErrNotConnected for a connection closed meanwhile
+- Tests: a Send, a Reconnect and a late greeting while a session ends, each failing on the code before
+- CHANGELOG.d/Fixed/claude-change-races.md amended
+
+A Send at a session's end failed with the closed connection's error, so the API answered a plain failure instead of cube_not_connected, and a Reconnect returned at the late greeting of a connection already closed.
+
+Assisted-by: claude-code:claude-opus-5-5
+```
+
 ## Change History
 
 - v1.0 (2026-11-30): first revision, from the owner's "fix: … PLAN" of 2026-11-29
   on the two windows AP ProxyOffline's NOTE named,
   and "PLAN++ as recommended" at the TL;DR gate; D1-A to D4-A taken.
+- v1.1 (2026-11-30): Block 4, the end detaching the connection first,
+  from the owner's "PLAN++ D5-A in a new PR" at the completion gate of Blocks 1
+  to 3, #534 merged; D5-A taken, the two corners NOTE ChangeRaces v1.0,
+  "how the run went", left open.

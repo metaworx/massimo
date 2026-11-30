@@ -121,6 +121,43 @@ func TestChangedAtAHoldAndItsResumption(t *testing.T) {
 	}
 }
 
+// LostSince is the hold's beginning from there to the resumption, zero
+// again from the resumption, and a new, later time at the next hold on
+// the same connection (AP ChangeRaces v1.0, Block 1, D1-A). While the
+// fake is silent nothing but the hold changes the state, and once it
+// speaks again nothing but the resumption.
+func TestLostSinceAtAHoldAndItsResumption(t *testing.T) {
+	t.Parallel()
+	c, srv, _, _ := heldClient(t, Options{Hold: time.Minute})
+	defer srv.SetSilent(false)
+	if s := c.LostSince(); !s.IsZero() {
+		t.Fatalf("lost since %v after the greeting", s)
+	}
+
+	before := time.Now()
+	srv.SetSilent(true)
+	changedUntil(t, c, "the hold's beginning", c.Lost)
+	first := c.LostSince()
+	if seen := time.Now(); !c.Held() || first.Before(before) || first.After(seen) {
+		t.Fatalf("held %v, lost since %v, want the hold's beginning, from %v to %v", c.Held(), first, before, seen)
+	}
+
+	srv.SetSilent(false)
+	changedUntil(t, c, "the resumption", func() bool { return c.Connected() && !c.Lost() })
+	if s := c.LostSince(); !s.IsZero() {
+		t.Fatalf("lost since %v after the resumption", s)
+	}
+
+	srv.SetSilent(true)
+	changedUntil(t, c, "the second hold's beginning", c.Lost)
+	if second := c.LostSince(); !c.Held() || !second.After(first) {
+		t.Errorf("held %v, lost since %v at the second hold, want a time after the first hold's %v", c.Held(), second, first)
+	}
+	if n := srv.Connections(); n != 1 {
+		t.Errorf("%d connections, want the held one only", n)
+	}
+}
+
 // A hold ends at Options.Hold; the client then dials again, with no
 // second loss warning, and the next greeting says the Cube is back.
 func TestAHoldEndsAtItsTime(t *testing.T) {

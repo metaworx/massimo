@@ -518,6 +518,109 @@ func TestProxyClosesClientsOnceTheCubeIsLostForTheGrace(t *testing.T) {
 	logs.Await(t, 0, "the proxy's line of the close", testkit.Msg("proxy: cube lost, closing clients", "clients", "1"))
 }
 
+// The grace counts from each loss (AP ChangeRaces v1.0, Block 1, D1-A).
+// The watch reads the first loss and arms the grace; then, held before a
+// later read (beforeWatchRead), it sees nothing of what follows: the
+// Cube comes back, a client is greeted, and the Cube is lost again, so
+// that its next read finds the Cube lost, as its read before did. The
+// client greeted between the losses is closed a grace after the second
+// loss, not before, and its proxy_disconnected says why, cube_lost. The
+// first loss's grace has run out by then, in the hold or before it. A
+// watch that took the second loss for the first would close the client
+// at once in the first case, and in the second, where that grace ran
+// out with no client to close, never.
+func TestProxyGraceCountsFromEachLoss(t *testing.T) {
+	t.Run("the first grace runs out in the hold", func(t *testing.T) { graceFromEachLoss(t, false) })
+	t.Run("the first grace ran out before the hold", func(t *testing.T) { graceFromEachLoss(t, true) })
+}
+
+// graceFromEachLoss is TestProxyGraceCountsFromEachLoss, with the watch
+// held at the greeting after the first loss, where the first loss's grace
+// still runs, or, where spent, at the end of that grace.
+func graceFromEachLoss(t *testing.T, spent bool) {
+	fc, p, c, ctx := setup(t)
+	evs := proxyEvents(p)
+	logger, logs := testkit.LogWatch(nil)
+	p.log = logger
+	// A window waited out in full, the Cube staying lost: not scaled.
+	p.opts.LostGrace = 300 * time.Millisecond
+	// read is closed once the watch has read the first loss, or is about
+	// to with nothing to change the state before the test goes on.
+	read, release := make(chan struct{}), make(chan struct{})
+	releaseWatch := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(releaseWatch) // a test that fails below leaves the watch held otherwise
+
+	// The hook's state is the watch's goroutine's alone.
+	sawLoss, holding := false, false
+	p.beforeWatchRead = func() {
+		since := c.LostSince()
+		switch {
+		case holding:
+		case spent:
+			// The watch's first call once the Cube has been lost a grace:
+			// the call after the grace ran out, which comes without a
+			// change, so that the watch has read the loss when the test
+			// learns of it.
+			if !since.IsZero() && time.Since(since) >= p.opts.LostGrace {
+				holding = true
+				close(read)
+				<-release
+			}
+		case sawLoss:
+			// The call after the one that found the Cube lost: at the
+			// greeting that the test's Resume brings, or at the end of the
+			// grace where that comes first.
+			holding = true
+			<-release
+		case !since.IsZero():
+			// The read after this call finds the loss, and arms the grace
+			// where it is not armed yet; nothing changes the state until
+			// the test goes on.
+			sawLoss = true
+			close(read)
+		}
+	}
+	ln := testkit.Listen(t)
+	go p.ServeTCP(ctx, ln)
+
+	fc.Pause()
+	select {
+	case <-read:
+	case <-time.After(testkit.Scale(testkit.Wait)):
+		t.Fatal("the watch did not read the first loss")
+	}
+	readAt := time.Now()
+	if err := fc.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Eventually(t, "the greeting after the first loss", func() bool { return c.Connected() && !c.Lost() })
+	conn, r := greetedClient(t, p, ln)
+	// The first loss's grace, armed by the read the test learnt of, runs
+	// out before the second loss: a pace against the watch's timer, not
+	// scaled (docs/testing.md, "The scale"); where spent, it has run out
+	// already.
+	<-time.After(time.Until(readAt.Add(p.opts.LostGrace)))
+
+	start := time.Now() // the second loss comes after the Pause, and the close a grace after the loss
+	fc.Pause()
+	testkit.Eventually(t, "the second loss", c.Lost)
+	// Where spent, the watch is held since the test learnt of its read;
+	// otherwise since the greeting, unless its read of the first loss came
+	// only after the greeting, which the test cannot see: it then saw the
+	// Cube back, is held at the second loss or not at all, and reads that
+	// loss as a new one either way. So the release waits for no hold.
+	releaseWatch()
+	conn.SetDeadline(time.Now().Add(testkit.Scale(testkit.Wait)))
+	closedByProxy(t, r, "a client greeted between the losses")
+	if took := time.Since(start); took < p.opts.LostGrace {
+		t.Errorf("closed %v after the second pause, within the grace of %v", took, p.opts.LostGrace)
+	}
+	if e, _ := evs.Await(t, 0, "the client's disconnect", ofKind(EventDisconnected)); e.Summary["why"] != "cube_lost" {
+		t.Errorf("the disconnect's summary %v, want why cube_lost", e.Summary)
+	}
+	logs.Await(t, 0, "the proxy's line of the close", testkit.Msg("proxy: cube lost, closing clients", "clients", "1"))
+}
+
 // A client stays connected through a reconnect of the server's own,
 // which is no loss: Lost stays false, nothing arms the grace, and the
 // client's l: is answered after it.

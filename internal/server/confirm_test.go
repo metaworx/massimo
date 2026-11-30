@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,11 +93,13 @@ func openWrites(rt *runtime) int {
 // hour) and sets the moment itself, once it has checked what holds while
 // the write is pending ("A write's deadline", docs/testing.md). It waits
 // for a write to the room whose deadline is still to come, such as a
-// re-send's once the write before it is past its own.
+// re-send's once the write before it is past its own. Where none comes,
+// its failure names the room's unconfirmed lines, such as a not_resent
+// and its why.
 func (r *rig) dueNow(room uint8) {
 	r.t.Helper()
 	c := &r.rt.confirms
-	testkit.Eventually(r.t, fmt.Sprintf("a write to room %d before its deadline", room), func() bool {
+	if !testkit.Within(testkit.Wait, func() bool {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		now, found := time.Now(), false
@@ -106,11 +109,43 @@ func (r *rig) dueNow(room uint8) {
 			}
 		}
 		return found
-	})
+	}) {
+		r.t.Fatalf("timed out after %v waiting for a write to room %d before its deadline; %s", testkit.Scale(testkit.Wait), room, roomUnconfirmed(r.t, r.ts, room))
+	}
 	select {
 	case r.rt.follow.wake <- struct{}{}:
 	default: // a wake is pending already
 	}
+}
+
+// roomUnconfirmed names the log's unconfirmed lines of room, oldest
+// first, the last 10 where more came, each by its outcome, its why and
+// its device where it has them, for a failure: "not_resent why=busy"
+// says that the re-send a test waits for was never sent, and why.
+func roomUnconfirmed(t testing.TB, ts *httptest.Server, room uint8) string {
+	t.Helper()
+	evs := logLines(t, logStart(ts), func(e event) bool {
+		return logLine("unconfirmed", "")(e) && e.Summary["room"] == float64(room)
+	})
+	if len(evs) == 0 {
+		return fmt.Sprintf("no unconfirmed line of room %d in the log", room)
+	}
+	head := fmt.Sprintf("the room's %d unconfirmed lines:", len(evs))
+	if len(evs) > 10 {
+		head = fmt.Sprintf("the room's %d unconfirmed lines, the last 10:", len(evs))
+		evs = evs[len(evs)-10:]
+	}
+	parts := make([]string, len(evs))
+	for i, e := range evs {
+		parts[i] = summaryText(&e, "outcome")
+		if why := summaryText(&e, "why"); why != "" {
+			parts[i] += " why=" + why
+		}
+		if e.Device != "" {
+			parts[i] += " device=" + e.Device
+		}
+	}
+	return head + " " + strings.Join(parts, ", ")
 }
 
 // A room command its members take is pending, then done once every

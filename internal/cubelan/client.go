@@ -85,14 +85,20 @@ type Client struct {
 	online atomic.Bool
 	// lost is set from a loss to the next complete greeting or a held
 	// connection's resumption, see Lost. It is stored through setLost
-	// alone, which tells Changed.
+	// alone, which tells Changed and keeps LostSince with it.
 	lost atomic.Bool
-	// changeMu guards changed, and holds each store of online and lost
-	// together with the close it brings (setState).
+	// changeMu guards changed, lostSince and lastLoss, and holds each
+	// store of online and lost together with the close it brings
+	// (setState), and a store of lost with lostSince (setLost). A
+	// greeting takes it under mu; nothing takes mu under it.
 	changeMu sync.Mutex
 	// changed is closed, and replaced, at each change of online or lost
 	// (Changed).
 	changed chan struct{}
+	// lostSince is the time of the current loss, zero while lost is not
+	// set (LostSince); lastLoss is the time of the latest loss, kept
+	// after it ends, so that the next one is later.
+	lostSince, lastLoss time.Time
 	// inclusion is the pairing state, see inclusion.go.
 	inclusion inclusion
 	// held is set while a lost connection is held open (hold.go).
@@ -128,6 +134,10 @@ type Client struct {
 	// beforeApply, set by a test before Run, is called with each line
 	// right before it goes into the snapshot; nil otherwise.
 	beforeApply func(cube.Message)
+	// atGreeting is a test hook: set by a test before Run, it is called
+	// at each complete greeting right after Connected turns true, with
+	// c.mu held, so that it must not take c.mu; nil otherwise.
+	atGreeting func()
 	// probeSilent says whether a connection's keepalive probes went
 	// unanswered, looked at every probeEvery while nothing is held:
 	// keepaliveSilent on Linux, nil elsewhere; tests set their own.
@@ -309,6 +319,20 @@ func (c *Client) Connected() bool { return c.online.Load() }
 // tells each change of it.
 func (c *Client) Lost() bool { return c.lost.Load() }
 
+// LostSince is the time of the current loss: zero while the Cube is not
+// lost (Lost), the time Lost turned true otherwise. Each loss has a new
+// time, later than the one before, so that a caller tells a new loss
+// from the one it saw before, a greeting or a resumption between the
+// two unseen. It is stored with Lost, and with Changed's close, under
+// the lock Changed takes: a reader of Changed sees it together with
+// Lost, and a caller that took the channel before it read the time is
+// woken by the end of this loss or by the next one.
+func (c *Client) LostSince() time.Time {
+	c.changeMu.Lock()
+	defer c.changeMu.Unlock()
+	return c.lostSince
+}
+
 // Ready is closed after the first complete greeting, and stays closed
 // whatever comes after it: a caller that needs the connection as it is
 // now waits through Changed.
@@ -333,8 +357,28 @@ func (c *Client) Changed() <-chan struct{} {
 // setOnline stores online, and tells Changed where that changes it.
 func (c *Client) setOnline(on bool) { c.setState(&c.online, on) }
 
-// setLost stores lost, and tells Changed where that changes it.
-func (c *Client) setLost(lost bool) { c.setState(&c.lost, lost) }
+// setLost stores lost, and tells Changed where that changes it. The
+// loss's time (LostSince) is set where lost turns true and cleared where
+// it turns false, in the same section of changeMu as the store and the
+// close. A clock that has not moved on since the last loss, as a coarse
+// one can, gives the new loss a nanosecond more, so that each loss has
+// a time of its own.
+func (c *Client) setLost(lost bool) {
+	c.changeMu.Lock()
+	defer c.changeMu.Unlock()
+	if !c.setStateLocked(&c.lost, lost) {
+		return
+	}
+	if !lost {
+		c.lostSince = time.Time{}
+		return
+	}
+	now := time.Now()
+	if !now.After(c.lastLoss) {
+		now = c.lastLoss.Add(time.Nanosecond)
+	}
+	c.lostSince, c.lastLoss = now, now
+}
 
 // setState stores v in b, online or lost, and where b was not v closes
 // the channel Changed returns and puts a new one in its place. The
@@ -344,10 +388,18 @@ func (c *Client) setLost(lost bool) { c.setState(&c.lost, lost) }
 func (c *Client) setState(b *atomic.Bool, v bool) {
 	c.changeMu.Lock()
 	defer c.changeMu.Unlock()
-	if b.Swap(v) != v {
-		close(c.changed)
-		c.changed = make(chan struct{})
+	c.setStateLocked(b, v)
+}
+
+// setStateLocked is setState with changeMu held, and reports whether b
+// changed.
+func (c *Client) setStateLocked(b *atomic.Bool, v bool) bool {
+	if b.Swap(v) == v {
+		return false
 	}
+	close(c.changed)
+	c.changed = make(chan struct{})
+	return true
 }
 
 // Run connects and keeps the connection alive until ctx is cancelled.
@@ -424,7 +476,7 @@ func (c *Client) Run(ctx context.Context) error {
 // session runs one connection until it fails and says how it ended.
 // st.lost is when the Cube was lost, zero if it was not; a hold that
 // begins in the session sets it, and a resumption clears it.
-func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
+func (c *Client) session(ctx context.Context, st *runState) (end ending, err error) {
 	select { // a wake from before this dial is spent
 	case <-c.wake:
 	default:
@@ -434,11 +486,33 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 	if err != nil {
 		return ending{}, err
 	}
-	defer conn.Close()
 	c.mu.Lock()
 	c.conn, c.connAddr = conn, addr
 	c.mu.Unlock()
+	readerDone := make(chan struct{}) // closed by the reader as it returns
+	var greeted atomic.Bool           // set by the reader at the greeting's end
 	defer func() {
+		// The end closes the connection first, which ends the reader's
+		// Read, and waits for the reader to return before it stores
+		// Connected false: a line read before the close, such as the L
+		// of a session that ends as its greeting completes, is handled
+		// before the end, and nothing the reader does makes the client
+		// look connected after it. The reader blocks on nothing the end
+		// releases after the wait: a reply goes into its Send's channel,
+		// which has room for it, an event drops the oldest where nobody
+		// reads them, and the greeting's c.mu is free, since the end
+		// takes it only after the wait.
+		conn.Close()
+		<-readerDone
+		if greeted.Load() {
+			// A greeting the reader completed while the end waited is
+			// one too: it stored Connected true and cleared Lost, and
+			// Run, told of it, reports the loss after it as after any
+			// greeting, Lost with a new time included. Told nothing, Run
+			// would take the session for an attempt that failed, and
+			// after an earlier loss leave Lost cleared, the Cube gone.
+			end.greeted = true
+		}
 		c.setOnline(false)
 		c.endHold()
 		c.mu.Lock()
@@ -454,12 +528,12 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 	// snapshot knew from earlier connections.
 	c.snap.beginGreeting()
 	r := cube.NewReader(conn)
-	lost := st.lost // for the greeting's line; the reader must not touch st
-	var greeted atomic.Bool
+	lost := st.lost        // for the greeting's line; the reader must not touch st
 	var lines atomic.Int64 // read on this connection, for the missed polls
 	readErr := make(chan error, 1)
 	got := make(chan struct{}, 1) // a line was read: ends a hold
 	go func() {
+		defer close(readerDone)
 		for {
 			conn.SetReadDeadline(time.Now().Add(c.readDeadline()))
 			m, err := r.Read()
@@ -477,12 +551,21 @@ func (c *Client) session(ctx context.Context, st *runState) (ending, error) {
 			if m.Type == 'L' && !greeted.Load() {
 				greeted.Store(true)
 				c.endReboot() // before online: Link says rebooting first
-				c.setOnline(true)
-				c.setLost(false)
-				// Swap the greeted channel before anyone can see the
-				// client as ready, so that a Reconnect right after Ready
-				// waits for the next greeting, not this one.
+				// Connected and Lost are stored, and the greeted channel
+				// swapped, in one section of c.mu, under which reconnect
+				// reads the channel: a Reconnect by a caller that saw
+				// Connected true, or woke at Changed, waits for the swap
+				// and takes the next greeting's channel. With this one it
+				// would return at this greeting, while the connection it
+				// closed is dialled again. Ready, closed after the swap,
+				// tells the same. The lock order is c.mu, then changeMu
+				// (setOnline, setLost); nothing takes c.mu under changeMu.
 				c.mu.Lock()
+				c.setOnline(true)
+				if c.atGreeting != nil {
+					c.atGreeting()
+				}
+				c.setLost(false)
 				close(c.greeted)
 				c.greeted = make(chan struct{})
 				c.mu.Unlock()
