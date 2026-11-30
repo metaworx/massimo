@@ -26,6 +26,7 @@ import (
 	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // The schedule's runs in the box's time: the daily time, across both
@@ -119,14 +120,11 @@ func (r *sbRig) backups(t *testing.T) []store.ServerBackup {
 	return bs
 }
 
-// lines are the server's server_backup lines, newest first.
+// lines are the server's server_backup lines, newest first, those of a
+// call that returned among them (storekit.Events).
 func (r *sbRig) lines(t *testing.T) []store.Event {
 	t.Helper()
-	evs, err := r.st.Events(t.Context(), store.EventQuery{Server: true, Kind: "server_backup", Limit: 100})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return evs
+	return storekit.Events(t, r.st, store.EventQuery{Server: true, Kind: "server_backup", Limit: 100})
 }
 
 // Without the catch-up (serve -backup-catch-up=false, the UI tests'

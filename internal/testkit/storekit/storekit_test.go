@@ -44,6 +44,44 @@ func TestCopiesShareNothing(t *testing.T) {
 	}
 }
 
+// Events reads an event handed to a running writer as a row at once,
+// the writer's wait for more cut short; a store whose writer stopped is
+// read as it is.
+func TestEventsWrittenFirst(t *testing.T) {
+	st := Open(t, "")
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); st.RunEvents(ctx) }()
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			stop()
+			<-done
+		}
+	})
+	line := func(kind string) store.Event {
+		return store.Event{Kind: kind, Source: "system", Level: store.LevelInfo, Data: []byte(`{}`)}
+	}
+	q := store.EventQuery{Server: true, Source: "system", Limit: 10}
+	// The writer runs once it has written a row, the first one's second
+	// waited out.
+	st.AddEvent(line("first"))
+	testkit.Eventually(t, "the writer's first row", func() bool {
+		rows, err := st.Events(context.Background(), q)
+		return err == nil && len(rows) == 1
+	})
+	st.AddEvent(line("second"))
+	if rows := Events(t, st, q); len(rows) != 2 || rows[0].Kind != "second" {
+		t.Fatalf("the rows after a line handed to the writer: %+v", rows)
+	}
+	stop()
+	<-done
+	stopped = true
+	if rows := Events(t, st, q); len(rows) != 2 {
+		t.Fatalf("the rows of a store whose writer stopped: %+v", rows)
+	}
+}
+
 // A template whose store is still open, its WAL holding what the file
 // lacks, and a file the migrations did not make are refused.
 func TestTemplateChecked(t *testing.T) {

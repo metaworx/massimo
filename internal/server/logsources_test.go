@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // A Cube's log holds the server's events, kept once with no Cube; source=
@@ -48,9 +49,8 @@ func TestLogSourceFilter(t *testing.T) {
 			}
 		}
 	}
-	rows, err := st.Events(context.Background(), store.EventQuery{Kind: "settings_read", Limit: 10})
-	if err != nil || len(rows) != 1 || rows[0].CubeID != 0 || rows[0].Source != "system" {
-		t.Fatalf("the server's event in the store: %+v %v", rows, err)
+	if rows := storekit.Events(t, st, store.EventQuery{Kind: "settings_read", Limit: 10}); len(rows) != 1 || rows[0].CubeID != 0 || rows[0].Source != "system" {
+		t.Fatalf("the server's event in the store: %+v", rows)
 	}
 	if code, _ := logOf(t, ts, "?source=radio"); code != 400 {
 		t.Fatalf("a bad source: %d", code)
@@ -148,15 +148,14 @@ func TestFoundCubeStoredOnce(t *testing.T) {
 	if len(evs) != 1 || evs[0].Cube == nil || evs[0].Cube.Serial != "KEQ0000009" || evs[0].Source != "cube" || evs[0].Serial != "KEQ0000009" {
 		t.Fatalf("the Cube's log: %+v", evs)
 	}
-	rows, err := st.Events(context.Background(), store.EventQuery{Kind: "cube_found", Limit: 10})
-	if err != nil || len(rows) != 1 || rows[0].CubeID != 0 {
-		t.Fatalf("the server's rows: %+v %v", rows, err)
+	if rows := storekit.Events(t, st, store.EventQuery{Kind: "cube_found", Limit: 10}); len(rows) != 1 || rows[0].CubeID != 0 {
+		t.Fatalf("the server's rows: %+v", rows)
 	}
 	row, ok, err := st.Cube(context.Background(), "KEQ0000100")
 	if err != nil || !ok {
 		t.Fatalf("the Cube's row: %v %v", ok, err)
 	}
-	if own, _ := st.Events(context.Background(), store.EventQuery{CubeID: row.ID, Kind: "cube_found", Limit: 10}); len(own) != 0 {
+	if own := storekit.Events(t, st, store.EventQuery{CubeID: row.ID, Kind: "cube_found", Limit: 10}); len(own) != 0 {
 		t.Fatalf("a copy among the Cube's own rows: %+v", own)
 	}
 }

@@ -149,6 +149,7 @@ two reads where one moment is compared.
 | Go | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll` from the mark; `Has`, `HasNot` once the action is over; `Never` with an end | the next line or event after an action: the fake Cube's lines (`cubewatch.Lines`), the server's log (`testkit.LogWatch`), a stream (`testkit.StreamWatch`), a channel (`testkit.ChanWatch`) | "The watcher" |
 | Go | `testkit.Eventually`, `testkit.Within`, `testkit.Never` | a state that is to come, or one that is not to come before an end | "The kit" |
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
+| Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
 | UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew | "The page's reads all answered" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
@@ -697,6 +698,19 @@ With `stored()` the Cube has its row before the start returns.
 - **A line written by a call that returned**, such as `s.logServer`'s,
   is in the log at the next read, the store's pending lines written first;
   a wait from a mark before the call returns it at its first read.
+- **The store's rows, read past the API** -
+  a test's own count of a kind's lines, the row's cube, its level -
+  are read with `storekit.Events(t, st, q)`,
+  which has the store's writer write what it was handed first,
+  as the API's read does,
+  and fails the test on an error.
+  The writer writes a second after a line, or at 100 of them:
+  `TestServerBackupManualNotRetried` counted the lines
+  before a wake of the backups' loop with `Store.Events` alone,
+  and under load the writer wrote the lines of the backup made by hand before it
+  between the count and the next,
+  which read as three lines of a retry (AP SteadyTests, Block 31).
+  A store without a writer, read-only or stopped, is read at once.
 
 The cursor or a watch of the server's log (`withLog`, `testkit.LogWatch`):
 
