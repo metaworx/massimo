@@ -126,6 +126,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.dueNow(room)` of `internal/server`'s rig, the writes' deadline an hour (`confirming`) | what a write's deadline brings: its warning, its re-send | "A write's deadline" |
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
+| Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
@@ -321,6 +322,38 @@ that looks for a file `let-go` in its directory about once a second,
 since the starter gives the helper no stdin;
 `internal/safefile`'s hold of a file returns the close,
 which the test calls after the check that needs the hold.
+
+An event stream asks at each keep-alive whether its caller would be let in now,
+and ends where not (`docs/api-v1.md`).
+A test of that asks the question itself, once, after its change,
+and never counts keep-alives (AP SteadyTests, Block 31):
+`r.keepAliveByTest()` sets the keep-alive of the streams the test opens after it
+to an hour, so that none asks between the test's steps,
+and `r.keepAlive(what, stays, ends)` has every stream of the server ask at once
+(the server's `streamNudge`, which nothing but the tests calls)
+and waits for each stream given to answer:
+a keep-alive from each of `stays`,
+the end of each of `ends`, ended by the server, not cut, with no keep-alive.
+Each answer is waited for from the call,
+so the test gives every stream it holds open, as one or the other,
+and none is still answering an earlier call.
+
+```go
+r.keepAliveByTest()
+old, stays := openStreamWith(t, ts, key, as(haAnna, LevelControl)), openStream(t, ts, "secret")
+r.keepAlive("before the change", []eventStream{old, stays}, nil)
+// the change
+r.keepAlive("after the change", []eventStream{stays}, []eventStream{old})
+```
+
+The tests before set the keep-alive to 30 ms and waited for three keep-alives
+of a stream that stays:
+each keep-alive's question is a run of the store's reads,
+on its one connection,
+and five streams' questions every 30 ms kept that connection busy.
+On a loaded runner their keep-alives came seconds apart,
+and `TestStreamEndsWithItsInstallation` failed 11 of 14 runs of the package;
+the question asked once has nothing in its way.
 
 ## The scale
 
