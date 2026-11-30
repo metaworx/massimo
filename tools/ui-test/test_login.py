@@ -12,7 +12,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
 from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, css_hidden, frames, named_buttons,
-                     open_main_menu, open_personal_page, pause_clock, scroll_settled, show_view, sign_out, taken, wait_held,
+                     open_main_menu, open_personal_page, pause_clock, released, scroll_settled, show_view, sign_out, taken, wait_held,
                      wait_until)
 from test_connect import server_page
 
@@ -667,8 +667,7 @@ def test_a_late_key_answer_makes_no_token(new_context, case, watch, guard):
     sign_in(page, "operator", OPERATOR_PASSWORD)
     session = page.evaluate("state.token")
     assert page.evaluate("state.me.token.kind") == "session", "in with the password"
-    with taken(page, read_with(TOKEN)):
-        held.pop().continue_()
+    released(page, held.pop())
     frames(page)
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [session, session], "the session stays the page's token"
     assert page.evaluate("state.me.token.kind") == "session", "and who is in"
@@ -704,8 +703,7 @@ def test_a_late_key_refusal_writes_nothing(new_context, case, watch, guard):
     way.click()
     page.locator("#login-token").fill("typed-in-the-new-opening")
     way.focus()
-    with taken(page, read_with(WRONG_KEY)):
-        held.pop().continue_()
+    released(page, held.pop())
     frames(page)
     assert not page.evaluate(KEY_ERROR), "no refusal said in the new opening"
     assert page.locator("#login-token").input_value() == "typed-in-the-new-opening", "its key's field as typed"
@@ -752,12 +750,11 @@ def test_a_late_password_answer_makes_no_token(new_context, case, watch, guard):
     logout = None
     try:
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/logout")) as ended:
-            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/login/finish")) as finished:
-                held.pop().continue_()
+            finished = released(page, held.pop())
         logout = ended.value
     except PlaywrightTimeoutError:
         pass  # said below
-    late = finished.value.json()["token"]
+    late = finished.json()["token"]
     frames(page)
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [TOKEN, TOKEN], "the key stays the page's token"
     assert page.evaluate("state.me.token.kind") == "api", "and who is in"
@@ -839,12 +836,11 @@ def test_a_password_answer_after_a_sign_out_does_nothing(new_context, case, watc
     logout = None
     try:
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/logout")) as ended:
-            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/login/finish")) as finished:
-                held.pop().continue_()
+            finished = released(page, held.pop())
         logout = ended.value
     except PlaywrightTimeoutError:
         pass  # said below
-    late = finished.value.json()["token"]
+    late = finished.json()["token"]
     frames(page)
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [None, None], "the late session is no token of the page's"
     assert page.evaluate(DIALOG_OPEN) and page.locator("#login-error").is_hidden(), "the card stays open, saying nothing"
@@ -892,8 +888,7 @@ def test_an_answer_after_another_way_set_its_token_makes_none(new_context, case,
     assert wait_held(page, settles, 10), "the password's sign-in has its token, its check of who signed in held"
     session = page.evaluate("state.token")
     assert session not in (first, TOKEN), "the password's session is the page's token"
-    with taken(page, read_with(TOKEN)):
-        keys.pop().continue_()
+    released(page, keys.pop())
     frames(page)
     assert page.evaluate("state.token") == session, "the key's answer sets no token over the session"
     settles.pop().continue_()

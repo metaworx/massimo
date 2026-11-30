@@ -17,7 +17,9 @@ them; Stream watches the page's event stream from a mark; isolate_log
 keeps a log of the test's own lines; AlertsStub answers the log's open
 alerts and their settle from the test's list; wait_log_live waits until the log
 takes the stream's state events; safe_route is the one route handler
-that lets go a request the page no longer waits for; undo is a cleanup
+that lets go a request the page no longer waits for; released lets a
+request the test holds go and waits until the page has taken its answer,
+as long as the page waits for it; undo is a cleanup
 that says what it could not undo; own_id is an id of a test's own, new
 at each call, for what it makes that no API removes; held_poll holds
 the page's poll while a test measures what the page does by itself;
@@ -421,7 +423,9 @@ def sent_requests(page, method, pattern):
 # each answer whose body the page has read, its URL and status, in turn:
 # Response's body methods are wrapped, and each notes its answer once the
 # body is read, before the page's code that awaited it goes on in the same
-# turn. It returns how many were noted before, where taken counts from.
+# turn; a body that does not parse is read too (failed), and the page's
+# code that catches it goes on in the same turn as well. It returns how
+# many were noted before, where taken and released count from.
 TAKEN_KIT = """() => {
   if (!window.__uiTaken) {
     const taken = (window.__uiTaken = []);
@@ -433,6 +437,9 @@ TAKEN_KIT = """() => {
         return read.call(r).then((v) => {
           taken.push({ url: r.url, status: r.status });
           return v;
+        }, (e) => {
+          taken.push({ url: r.url, status: r.status, failed: true });
+          throw e;
         });
       };
     }
@@ -461,6 +468,61 @@ def taken(page, predicate, seconds=5, **kw):
     answer = info.value
     assert wait_until(page, "(window.__uiTaken || []).slice(%d).some((a) => a.url === %s)" % (start, json.dumps(answer.url)), seconds), \
         f"the page read the answer of {answer.request.method} {answer.url} within {scaled(seconds):g} s"
+
+
+# --- a held request let go ------------------------------------------------
+
+# The page's own limit for a request's answer, in ms (waitOf of app.js,
+# 20 s for most), by its method and its path as the page asks for it;
+# 20 s on a page without it.
+PAGE_LIMIT = "([m, p]) => (typeof waitOf === 'function' ? waitOf(m, p) : 20000)"
+
+
+def page_limit(page, request):
+    """How long the page waits for request's answer before it gives up,
+    in seconds: its own limit for it (waitOf of app.js), 20 s for most
+    requests, longer for a search, a backup or an update."""
+    u = urlparse(request.url)
+    return page.evaluate(PAGE_LIMIT, [request.method, u.path.lstrip("/") + ("?" + u.query if u.query else "")]) / 1000
+
+
+def released(page, route, fallback=False, read=True, **answer):
+    """Lets a request the test holds go and waits until the page has
+    taken its answer: route.fulfill(**answer) where an answer is given,
+    route.fallback() to the test's next route with fallback, else
+    route.continue_() on to the server; then the answer of that very
+    request, and, with read, the page's read of its body (TAKEN_KIT, as
+    taken), after which the page's code that awaited it has gone on.
+    It waits as long as the page waits for that answer, its own limit
+    (page_limit, waitOf of app.js), scaled, not Playwright's default of
+    5 s, so that a server a loaded host slows fails the test only where
+    it fails the page: a PUT of the settings, let go inside
+    expect_response's 5 s, failed test_limits.py beside three go vet
+    runs, and the retry's four times the scale passed it (AP SteadyTests
+    v1.5, Block 32). A check of what the answer drew, of what it did not
+    draw, of what the server holds after it, and a cleanup that must come
+    after it, come after released, not after the release alone, which
+    returns once the browser has the request on its way. read=False for
+    an answer whose body the page does not read. Returns the answer,
+    Playwright's Response. Within one document."""
+    request = route.request
+    what = f"{request.method} {request.url}"
+    limit = page_limit(page, request)
+    start = page.evaluate(TAKEN_KIT)
+    try:
+        with page.expect_response(lambda r: r.request == request, timeout=scaled(limit) * 1000) as info:
+            if answer:
+                route.fulfill(**answer)
+            elif fallback:
+                route.fallback()
+            else:
+                route.continue_()
+    except PlaywrightTimeout:
+        raise AssertionError(f"the answer of {what} let go came within {scaled(limit):g} s, the page's own limit for it (waitOf)") from None
+    if read:
+        assert wait_until(page, "(window.__uiTaken || []).slice(%d).some((a) => a.url === %s)" % (start, json.dumps(info.value.url)), limit), \
+            f"the page read the answer of {what} within {scaled(limit):g} s"
+    return info.value
 
 
 # The page's poll timer cleared, the one it runs, and handed back.

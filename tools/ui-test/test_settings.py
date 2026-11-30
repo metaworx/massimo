@@ -7,7 +7,7 @@ without System settings' capabilities has none in ☰."""
 import json
 
 from conftest import api_call
-from helpers import (KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, scroll_width,
+from helpers import (KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released, scroll_width,
                      show_view, wait_held, wait_until)
 
 
@@ -72,8 +72,7 @@ def test_a_superseded_language_says_nothing(page):
         page.locator("#lang-select").select_option("de")
         assert wait_until(page, "document.documentElement.lang === 'de'", 5), "German applies"
         assert held, "French's table was asked for"
-        held[0].fulfill(status=200, content_type="application/json", body="not a table")
-        page.wait_for_timeout(500)
+        released(page, held[0], status=200, content_type="application/json", body="not a table")
         assert page.locator("#message").is_hidden(), f"no error of the French load: {page.locator('#message').inner_text()}"
         assert page.evaluate("document.documentElement.lang") == "de", "the page stays German"
     finally:

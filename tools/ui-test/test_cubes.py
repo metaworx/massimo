@@ -10,7 +10,7 @@ case uses the same server; nothing is sent to the fake Cube."""
 import json
 
 from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, click_aside, configured_only, cube_item, hold, named_buttons, open_by_key,
-                     open_cube_panel, open_found, press_prevented, safe_route, scroll_width, show_view, wait_held, wait_until)
+                     open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, wait_held, wait_until)
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -119,8 +119,7 @@ def test_redraw_of_an_open_panel_loads_nothing(page, case):
         page.keyboard.type("5")
         asked = len(held)
         for route in held:
-            route.continue_()
-        page.wait_for_timeout(500)
+            released(page, route)
         assert page.evaluate("document.activeElement && document.activeElement.id") == seconds, "the focus stays in the time"
         page.keyboard.type("0")
         assert page.locator("#" + seconds).input_value() == "6050", "every key typed is in the time"

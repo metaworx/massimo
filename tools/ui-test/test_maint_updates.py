@@ -16,7 +16,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, replaced, safe_route, scaled, show_view, taken, update_json,
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, scaled, show_view, taken, update_json,
                      wait_bubble_at, wait_held, wait_until)
 from test_admin_updates import across
 from test_unsaved import expire
@@ -255,9 +255,8 @@ def test_the_session_end_ends_the_helpers_reading(new_context, case, watch, guar
     assert wait_held(page, reads, 8), "the next reading asked for"
     across(page, how)
     assert not software_busy(page), "the reading ended with the session"
-    with taken(page, lambda r: "/api/v1/update" in r.url):
-        for r in reads:
-            r.fallback()
+    for r in reads:
+        released(page, r, fallback=True)
     frames(page)
     assert not software_busy(page), "the late answer started nothing"
     n = len(reads)
@@ -395,8 +394,7 @@ def test_a_burst_left_by_its_page_makes_no_second_read(page, case):
         send(page, "resync")
         assert wait_held(page, held), "the first read"
         show_view(page, "tiles")
-        with page.expect_response(lambda r: "/api/v1/update" in r.url):
-            held.pop().fallback()
+        released(page, held.pop(), fallback=True)
         answered(page, held=held)  # the first read's answer handled: the second would have been asked for by now
         frames(page)
         assert not held, f"no second read for Rooms ({len(held)})"
@@ -1190,9 +1188,8 @@ def test_the_session_end_forgets_system_info(new_context, case, watch, guard, ho
     hold(page, "**/api/v1/system", "GET", held, [])
     assert wait_held(page, held, 8), "the certificate read again"
     across(page, how)
-    with taken(page, lambda r: r.url.endswith("/api/v1/system")):
-        for r in held:
-            r.fallback()
+    for r in held:
+        released(page, r, fallback=True)
     frames(page)
     n = len(held)
     page.clock.run_for(5000)

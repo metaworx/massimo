@@ -3622,7 +3622,8 @@ which `Age` reads and at which the log drops the lines its time range no longer 
 Their timers raise both through `clockTick`,
 which a UI test that counts what the page draws by itself holds
 (`MassimoParts.clock.hold`, `held_timers` of `tools/ui-test/helpers.py`):
-a raise held is noted, and made once at the hold's end (`MassimoParts.clock.release`).
+a raise held is noted,
+and made once at the hold's end (`MassimoParts.clock.release`).
 Who is in is `shared/me.ts`' (`me`, and the rules `can`, `isMe`,
 `canManageUsersOf`, `systemOf`, `settingsPageOf`,
 line for line with login.js' `hasCap` and its like,
