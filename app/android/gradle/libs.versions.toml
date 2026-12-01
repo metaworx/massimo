@@ -2,7 +2,7 @@
 # org.json (public domain) in the JVM tests only, AndroidX Test with its
 # orchestrator and UiAutomator in the instrumented tests.
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 activity = "1.13.0"
 appcompat = "1.8.0"
 biometric = "1.1.0"
