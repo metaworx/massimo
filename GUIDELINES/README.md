@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.26.0)
+# Massimo — Project Contract (v1.27.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -181,6 +181,13 @@ Every commit summary opens as `config.ini`'s `[commit]` keys ask (COMMIT.md §3.
 The rules of the code and of the work on it;
 the ones an agent trips over most come first:
 
+- **Naming in conversation.**
+  A MAX! thermostat is an RT (radiator thermostat) or a WT (wall thermostat),
+  never "thermostat" alone, which could be either.
+  In chat a room is named by its name, its Cube and its id,
+  such as "<Cube> .25 room 5, <room name>";
+  documents and plans give the ids alone,
+  since real names appear only in the owner's pastes.
 - **Secrets and identities.**
   No keys, IVs, tokens, real device names or real Cube serials in code,
   fixtures, documents or commit messages; placeholders such as `KEQ0000000`,
