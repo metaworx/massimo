@@ -1,10 +1,10 @@
 <!-- GENERATED FILE - DO NOT EDIT.
      Source: shared/_AGENTS.md + project/_CONTRACT.md
      Regenerate: GUIDELINES/shared/tools/sync-docs.sh
-     Contract version: v3.29.0 -->
+     Contract version: v3.30.0 -->
 
 
-# AI Agent Guidelines (v3.29.0)
+# AI Agent Guidelines (v3.30.0)
 
 Core behavioral rules for AI agents working on this codebase.  
 All agents MUST comply.
@@ -14,13 +14,14 @@ refer to linked documents for extended guidance.
 ## Contents
 
 <!-- BEGIN GENERATED CONTENTS - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-- AI Agent Guidelines (v3.29.0)
+- AI Agent Guidelines (v3.30.0)
   1. Critical Behavioral Rules (STRICT)
     - 1.1 Gate Message Mechanism
     - 1.2 Action Plan (AP) Requirement
     - 1.3 Commit Confirmation Gate
     - 1.4 `undo_edit` Authorization (`ROLLBACK`)
     - 1.5 Safe File Edits
+    - 1.6 Date Accuracy
   2. Instruction Precedence (STRICT)
     - 2.1 Rule Map & Canonical Owners (STRICT)
   3. Task Interpretation & Keywords
@@ -34,7 +35,7 @@ refer to linked documents for extended guidance.
   6. Commit Policy (STRICT)
   7. Additional References
   8. Document Governance
-- Massimo — Project Contract (v1.26.0)
+- Massimo — Project Contract (v1.27.0)
   1. Project Facts
   2. Primary References
   3. Project-Specific Conventions
@@ -109,6 +110,19 @@ refer to linked documents for extended guidance.
   Why `temp/` and `messages/` are siblings is in `GUIDELINES/README.md`.
 - Always prefer history‑preserving edit tools (e.g., `apply_patch`,
   in‑place edits) over raw shell writes.
+- **Never write into another agent session's worktree.**
+  Sub-agents included: each session owns its own worktree.
+  Where a file must reach another session's branch,
+  commit it without a checkout:
+  `git commit-tree`, or stage and commit in a bare clone.
+
+### 1.6 Date Accuracy
+
+- **Before writing any date** in a document, a commit message,
+  a filename or a plan,
+  run `date` (or the platform equivalent) to get the actual current date.
+  Never estimate or assume what day it is.
+  A wrong date in a plan or a commit message is not correctable without a rebase.
 
 ## 2. Instruction Precedence (STRICT)
 
@@ -192,6 +206,15 @@ Latest `<issue_update>` overrides earlier `<issue_description>`.
 - Before `git commit`: always send a commit gate with full proposed commit message.
 
 ## 4. User-Accessible Message Files (UAMF)
+
+An evaluation or analysis - a design comparison, a "should we adopt X" document,
+a findings write-up - is **not** a pull request.
+Write it to `GUIDELINES/messages/` (a UAMF, untracked, never cited)
+or to `GUIDELINES/wip/` as `YYYY-MM-DD_HH-NN_ANALYSIS_<Name>_<slug>.md`
+(committed only once an Action Plan rests on it),
+so the owner reads it first;
+the Action Plan then carries it into the repository.
+Opening a PR for a document that only informs a decision is a violation of this rule.
 
 A UAMF is a stored artefact, written for the user to read,
 that follows strict rules:
@@ -359,6 +382,12 @@ Citation rules follow from that, and they are absolute:
   when a plan may retire, what stays reachable afterwards,
   and the MUST NOT retire on the agent's own judgement -
   is `GUIDELINES/shared/COMMIT.md` §6.
+- **Session hygiene.**
+  Each session registers, commits, retires and prunes its own plan items.
+  It does not retire or amend another session's plans.
+  Every gate message opens with a link to every open plan.
+  Before a gate the worktree is at `origin/main` (or the plan's branch),
+  so that absolute paths in the gate message exist on disk.
 
 ### 5.4 Notes
 
@@ -377,6 +406,11 @@ without a new revision.
   (`GUIDELINES/shared/GATE_WORKFLOW.md` §7.7).
   A run's deviations MAY be collected in one NOTE, committed at its end,
   rather than one at each step.
+- **Name a commit by its summary line, not its hash.**
+  A hash in a NOTE or a plan body is opaque, unverifiable and lost once the
+  branch is rebased or the history pruned.
+  Use the commit's one-line summary instead:
+  `"feat(api): Cache registry lookups"`.
 - It is a **UAMF** (§4), never overwritten,
   so a correction is another NOTE, with a slug of its own - never a `_v2`.
 - Its **record** is a `File-revision-v1` trailer in the commit adding it,
@@ -430,7 +464,7 @@ Their values come from `GUIDELINES/config.ini`.
 
 ---
 
-# Massimo — Project Contract (v1.26.0)
+# Massimo — Project Contract (v1.27.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -555,6 +589,13 @@ Every commit summary opens as `config.ini`'s `[commit]` keys ask (COMMIT.md §3.
 The rules of the code and of the work on it;
 the ones an agent trips over most come first:
 
+- **Naming in conversation.**
+  A MAX! thermostat is an RT (radiator thermostat) or a WT (wall thermostat),
+  never "thermostat" alone, which could be either.
+  In chat a room is named by its name, its Cube and its id,
+  such as "<Cube> .25 room 5, <room name>";
+  documents and plans give the ids alone,
+  since real names appear only in the owner's pastes.
 - **Secrets and identities.**
   No keys, IVs, tokens, real device names or real Cube serials in code,
   fixtures, documents or commit messages; placeholders such as `KEQ0000000`,
