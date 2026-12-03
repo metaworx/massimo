@@ -1,5 +1,11 @@
 # Massimo Windows service: test report
 
+<!-- A dated record of one test run: kept as it was written, not reflowed. -->
+<!-- MWX-CONFIG-v1:
+[reflow]
+	enabled = false
+-->
+
 Tested on 2026-11-05 on the owner's Windows PC,
 following the plan in docs/testing-windows.md,
 which at the time was a briefing in a session's scratch space.
