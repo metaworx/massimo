@@ -48,6 +48,7 @@ var (
 		"proxy_pairing":        "proxy: pairing for a client",
 		"proxy_warning":        "proxy: warning",
 		"device_forgotten":     "device forgotten",
+		"device_revived":       "device life revived",
 		"backup":               "backup taken",
 		"reboot":               "reboot requested",
 		"reboot_cancelled":     "reboot taken back",

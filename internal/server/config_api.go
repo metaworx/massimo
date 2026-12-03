@@ -25,6 +25,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/roomorder"
+	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -264,9 +265,16 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		Name   *string `json:"name"`
 		RoomID *int    `json:"room_id"`
 		Copy   *bool   `json:"copy"`
+		Life   *string `json:"life"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || (req.Name == nil && req.RoomID == nil) {
 		return fail(http.StatusBadRequest, "body must have \"name\" and/or \"room_id\"")
+	}
+	// A move keeps the device's life unless the body says "new" (AP
+	// Apartments v1.1, Block 2; devicelife_api.go).
+	newLife, err := lifeOnMove(req.Life, req.RoomID)
+	if err != nil {
+		return err
 	}
 	// The route admits rename and structure; the body says which one is
 	// needed: a name is rename, a move changes the house and is structure.
@@ -308,6 +316,12 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	withCopy := (req.Copy == nil || *req.Copy) && c.Type.IsThermostat()
+	var life store.Device
+	if newLife {
+		if life, err = s.prepareLifeOnMove(ctx, rt, md, idx, rf, *req.RoomID); err != nil {
+			return err
+		}
+	}
 	var at placement
 	if idx < 0 {
 		at, err = s.addDevice(ctx, r, rt, md, c, req.Name, req.RoomID, withCopy)
@@ -320,6 +334,9 @@ func (s *Server) updateDevice(w http.ResponseWriter, r *http.Request) error {
 	unlock()
 	locked = false
 	answer := map[string]any{"ok": true}
+	if newLife {
+		s.finishLifeOnMove(ctx, rt, rf, life, at.room, answer)
+	}
 	if at.room != 0 && withCopy {
 		copied, err := s.copySettings(ctx, rt, rf, c.Type, at.room, rt.copyState(at))
 		if err != nil {

@@ -579,8 +579,12 @@ type runtime struct {
 	// thermostat as its last event had it (vwt.go).
 	vwt vwtState
 	// devices is each device's life and room, by radio address, from the
-	// store (SyncDevices), for the log's room_id and device_id; only the
-	// pump writes it, under devicesMu (devices.go).
+	// store (SyncDevices), for the log's room_id and device_id; the pump
+	// and the answers to a device's life write it, under devicesMu
+	// (devices.go). livesMu makes a write of the store's device lives and
+	// the cache's reload one step, the pump's sync and the routes' answers
+	// one after the other (devicelife_api.go), taken before devicesMu.
+	livesMu   sync.Mutex
 	devicesMu sync.Mutex
 	devices   map[string]store.Device
 	// programs holds the week programmes written and not yet confirmed
@@ -1688,6 +1692,9 @@ func (s *Server) routes() {
 	api("GET /api/v1/cubes/{sn}/rooms", "read", s.getRooms)
 	api("GET /api/v1/cubes/{sn}/devices", "read", s.getDevices)
 	api("GET /api/v1/cubes/{sn}/devices/{rf}", "read", s.getDevice)
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/life", "pair", s.answerLife)
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair("life_restore", s.buildLifeRestore, false))
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair("life_restore", s.buildLifeRestore, true))
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint", "setpoint", s.setDeviceSetpoint)
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint", "setpoint", s.setRoomSetpoint)
 	api("DELETE /api/v1/cubes/{sn}/rooms/{id}", "structure", s.deleteRoom)
@@ -1976,6 +1983,9 @@ type deviceDetail struct {
 	Firmware   uint8                  `json:"firmware,omitempty"`
 	Thermostat *cube.ThermostatConfig `json:"thermostat,omitempty"`
 	Wall       *cube.WallConfig       `json:"wall_thermostat,omitempty"`
+	// Life is the device's life the store keeps (devicelife_api.go);
+	// absent without a store, or before the store knows the device.
+	Life *lifeView `json:"life,omitempty"`
 }
 
 // summary is a served Cube's view; counts are the store's backup counts
@@ -2115,6 +2125,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusNotFound, codeDeviceUnknown, rf.String())
 	}
 	d := deviceDetail{Device: view.DeviceOf(snap, rf, s.staleness())}
+	d.Life = s.lifeView(r.Context(), rt, rf)
 	d.SetWindow(s.windowLimits())
 	rt.setBattery(&d.Device)
 	rt.setConfirmation(&d.Device)

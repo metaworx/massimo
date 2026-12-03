@@ -22,6 +22,40 @@ import (
 // SyncDevices (AP Apartments v1.1, Block 1, step 3).
 var ErrKeyClash = errors.New("store: devices: a device_key already holds another serial")
 
+// The refusals of the answers to a device's life (AP Apartments v1.1,
+// Block 2): ReviveLife, AnswerNewLife, SetReplaces and NewLifeOnMove.
+var (
+	// ErrNoDevice is a device life the store has no row of.
+	ErrNoDevice = errors.New("store: devices: no such device life")
+	// ErrNotLive is a life that has ended or was merged into another.
+	ErrNotLive = errors.New("store: devices: the device life is not live")
+	// ErrNotProvisional is a life whose re-pairing is answered already.
+	ErrNotProvisional = errors.New("store: devices: the device life is answered already")
+	// ErrUnanswered is a provisional life, a re-pairing nobody has
+	// answered, that a move asked to end: it is answered first (R1).
+	ErrUnanswered = errors.New("store: devices: the device life is a re-pairing not yet answered")
+	// ErrNotRevivable is a life number that is not the last ended,
+	// answered life of the device on its Cube.
+	ErrNotRevivable = errors.New("store: devices: not the device's last ended life")
+	// ErrNoPredecessor is a predecessor's uuid the store has no row of.
+	ErrNoPredecessor = errors.New("store: devices: no such predecessor")
+	// ErrReplacesSelf is a life named as its own predecessor.
+	ErrReplacesSelf = errors.New("store: devices: a device life cannot replace itself")
+	// ErrReplacesSameDevice is a predecessor that is a life of the same
+	// physical device, its device_key the same: that is a revival.
+	ErrReplacesSameDevice = errors.New("store: devices: a device cannot replace a life of its own")
+	// ErrReplacesLoop is a predecessor whose own chain of predecessors
+	// leads back to the device.
+	ErrReplacesLoop = errors.New("store: devices: the replacement would make a loop")
+	// ErrReplacesTaken is a predecessor another device replaces already.
+	ErrReplacesTaken = errors.New("store: devices: another device replaces that life already")
+)
+
+// rowQuerier is a *sql.DB or a *sql.Tx, for a query of one row.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
 // Device is one row of devices.
 type Device struct {
 	ID          int64
@@ -213,9 +247,7 @@ func (s *Store) devices(ctx context.Context, q interface {
 	return out, rows.Err()
 }
 
-func (s *Store) lastEndedLife(ctx context.Context, q interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}, cubeID int64, key []byte) (Device, bool, error) {
+func (s *Store) lastEndedLife(ctx context.Context, q rowQuerier, cubeID int64, key []byte) (Device, bool, error) {
 	row := q.QueryRowContext(ctx, `SELECT `+deviceColumns+` FROM devices
 		WHERE cube_id = ? AND device_key = ? AND ended_at IS NOT NULL AND merged_into IS NULL AND provisional = 0 AND deleted_at IS NULL
 		ORDER BY life DESC LIMIT 1`, cubeID, key)

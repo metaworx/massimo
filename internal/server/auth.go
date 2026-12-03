@@ -1045,6 +1045,11 @@ func (s *Server) allowed(p *principal, capability string, r *http.Request) bool 
 		// A move: the handler asks for structure with room_id and rename with name.
 		return true
 	}
+	if capability == "pair" && r.Pattern == "POST /api/v1/cubes/{sn}/devices/{rf}/life" && p.has("structure") {
+		// A predecessor: the handler asks for structure with replaces and
+		// pair with revive or new (devicelife_api.go).
+		return true
+	}
 	return false
 }
 

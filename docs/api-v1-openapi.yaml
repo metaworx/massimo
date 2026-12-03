@@ -2306,6 +2306,21 @@ paths:
                   type: boolean
                   default: true
                   description: With room_id, give the device the room's settings.
+                life:
+                  type: string
+                  enum: [keep, new]
+                  default: keep
+                  description: >-
+                    With room_id, a move to another room: keep leaves the
+                    device's life as it is; new ends it in the room it left
+                    and starts its next life in the new room, whose uuid the
+                    answer gives as life (docs/api-v1.md, "Device lives").
+                    400 for new with a room_id that is no room (0), 409
+                    device_life_new_needs_move without a move of a listed
+                    device, 409 device_life_unanswered for a re-pairing not
+                    yet answered, 503 without a store. Where the move went
+                    through but the new life was not started, 200 with
+                    life_error in place of life.
       responses:
         "200":
           description: Done
@@ -2315,6 +2330,19 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
+                  life: {type: string, description: "The uuid of the life a move answered new started"}
+                  life_error:
+                    type: object
+                    description: "With life new: the move went through, but the new life was not started (device_life_not_started); life is absent."
+                    required: [code, error]
+                    properties:
+                      code: {type: string, enum: [device_life_not_started]}
+                      error: {type: string}
+                      params:
+                        type: object
+                        properties:
+                          device: {type: string}
+                          reason: {type: string}
                   copied:
                     type: object
                     description: What of the room's state and settings was sent; present where the copy ran.
@@ -2351,11 +2379,12 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409":
-          description: The device is paired but not assigned to a room
+          description: The device is paired but not assigned to a room, or life new without a move or for a re-pairing not yet answered
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
     delete:
       summary: Remove a device from the Cube
       x-capability: structure
@@ -2394,6 +2423,116 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "404": {$ref: "#/components/responses/NotFound"}
         "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/life:
+    post:
+      summary: Answer a re-paired device's life, or name the device it replaces
+      x-capability: pair
+      description: >-
+        One of revive, new and replaces (docs/api-v1.md, "Device lives").
+        revive, which needs pair, continues the device's last ended life on
+        the Cube, its number as the device's life.revivable.life: the
+        provisional row is marked merged_into it, a device_revived line is
+        written, and no line of the log changes. new, which needs pair,
+        keeps the provisional life as a new one. replaces, which needs
+        structure, links the life of another device the device replaces,
+        answers a provisional life as new, and offers the predecessor's
+        name, labels and room in offer; it refuses an unknown uuid (404
+        replaces_unknown), the device itself (replaces_self), a life of its
+        own device_key (replaces_same_device), a loop (replaces_loop) and a
+        predecessor another device replaces (replaces_taken).
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              description: Exactly one of the three, and nothing after the object.
+              properties:
+                revive: {type: integer, minimum: 0, maximum: 16383}
+                new: {type: boolean, enum: [true]}
+                replaces: {type: string, format: uuid}
+      responses:
+        "200":
+          description: The life as it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  life: {$ref: "#/components/schemas/DeviceLife"}
+                  offer:
+                    type: object
+                    description: "With replaces: what the predecessor had, for a client to offer"
+                    properties:
+                      uuid: {type: string}
+                      name: {type: string}
+                      type: {type: string}
+                      labels: {type: array, items: {type: string}}
+                      room:
+                        type: object
+                        properties:
+                          cube: {type: string}
+                          room_id: {type: integer}
+                          room_uid: {type: string}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: "The life is answered already, not the last ended one, unknown to the store, or a replacement the rules refuse"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/life/restore:
+    get:
+      summary: Preview restoring a revived or replacing device's settings
+      x-capability: configure
+      description: >-
+        The predecessor's temperatures with the offset, its valve settings
+        and its week programme, each radiogram where it differs from the
+        device's own, from its C line where it is a device of a served
+        Cube, else from the newest stored backup of its Cube from before
+        its end (for a revival, before the re-pairing). A radio write: the
+        preview sends nothing and shows the lines, their cost and the
+        plan's hash, as a repair's preview does; details say where the
+        settings came from (source cube with cube, or backup with
+        backup_id and taken_at; uuid; revived). 409
+        life_restore_no_source, life_restore_no_settings,
+        life_restore_types_differ, life_restore_same,
+        life_restore_unread (the device's own configuration not read yet)
+        or device_room_needed say why nothing is to be sent.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}]
+      responses:
+        "200": {$ref: "#/components/responses/RepairPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+    post:
+      summary: Restore a revived or replacing device's settings
+      x-capability: configure
+      description: >-
+        Runs what the preview of the same path showed, once the plan it
+        computes again has the preview's hash, through the queue after a
+        wakeup of the device's room. Without plan 400; with a plan that
+        differs from the preview's 409 repair_changed, and nothing sent.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/repairPlan"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200": {$ref: "#/components/responses/RepairRun"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/RepairRefused"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/RepairStopped"}
         "503": {$ref: "#/components/responses/NotConnected"}
   /api/v1/cubes/{sn}/devices/{rf}/setpoint:
     put:
@@ -3757,7 +3896,9 @@ paths:
         pairing_started,
         paired (with the device that joined in "paired"), pairing_ended,
         device_forgotten (a device deleted from the Cube left the server's
-        copy; its "state" is the device as the server knew it), cube_found (with a Cube that is not configured in "cube"),
+        copy; its "state" is the device as the server knew it),
+        device_revived (a re-paired device continues its last ended life:
+        uuid, life and provisional in "summary"), cube_found (with a Cube that is not configured in "cube"),
         restore_step and restore_done (with the progress of a restore in
         "restore", see POST …/restore), notification (with what the
         stream's user is told in "notification", on that user's streams
@@ -7371,12 +7512,31 @@ components:
             firmware: {type: integer}
             thermostat: {$ref: "#/components/schemas/ThermostatConfig"}
             wall_thermostat: {$ref: "#/components/schemas/WallThermostatConfig"}
+            life: {$ref: "#/components/schemas/DeviceLife"}
             settings:
               type: object
               description: "A virtual wall thermostat's alone"
               properties:
                 temp_method: {type: string, enum: [median, mean], description: How a room without a wall thermostat takes its temperature from its radiator thermostats}
                 rf_address: {type: string, description: The address the owner gave it; absent for its room number}
+    DeviceLife:
+      type: object
+      description: "A device's life the store keeps (docs/api-v1.md, \"Device lives\"); absent without a store"
+      required: [uuid, life, started_at]
+      properties:
+        uuid: {type: string}
+        life: {type: integer, description: "Its number on the Cube, 0 for the first"}
+        started_at: {type: string}
+        provisional: {type: boolean, description: "A re-pairing waiting for an answer (POST …/life); present when true"}
+        revivable:
+          type: object
+          description: The ended life a provisional one may continue
+          properties:
+            uuid: {type: string}
+            life: {type: integer}
+            name: {type: string, description: The last name the Cube held for it}
+            ended_at: {type: string}
+        replaces: {type: string, description: The uuid of the life of another device it replaces}
     Setpoint:
       type: object
       required: [mode]

@@ -20,7 +20,7 @@ export const LOG_PAGE = 200;
 // LOG_KINDS are the kinds of event the server sends, in its order
 // (eventKinds in internal/server/log.go, which TestLogKinds compares).
 export const LOG_KINDS = ["connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-  "device_forgotten", "cube_found", "restore_step", "restore_done", "disagree", "drift",
+  "device_forgotten", "device_revived", "cube_found", "restore_step", "restore_done", "disagree", "drift",
   "cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
   "update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
   "server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "mismatch", "login", "login_failed", "locked_out", "audit_pruned",
@@ -51,7 +51,7 @@ export const LOG_SOURCES = ["system", "config", "cube", "device", "queue", "serv
 
 /** LOG_KIND_SOURCE groups the kinds by the source they come from, for the kind choice; a kind of more than one (config) goes with the devices, and one it does not name is the system's, as the server's own lines and settled are. */
 export const LOG_KIND_SOURCE: Record<string, string> = {
-  state: "device", config: "device", paired: "device", device_forgotten: "device", battery: "device", wall_reset: "device",
+  state: "device", config: "device", paired: "device", device_forgotten: "device", device_revived: "device", battery: "device", wall_reset: "device",
   error_reset: "device", error_watch: "device", unconfirmed: "device",
   connected: "cube", disconnected: "cube", hello: "cube", metadata: "cube", pairing_started: "cube", pairing_ended: "cube",
   cube_found: "cube", cube_gone: "cube", address_changed: "cube",

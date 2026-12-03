@@ -47,6 +47,10 @@ const (
 	lifeBits      = 14
 )
 
+// MaxLife is the highest life number a device uuid holds, its life
+// bits all set: a life above it is refused.
+const MaxLife = 1<<lifeBits - 1
+
 // deviceKey returns the 60-bit keyed part of a device's uuid, as 8 bytes
 // with the low 60 bits set and the high 4 zero.
 func deviceKey(tenantID, serial string) []byte {

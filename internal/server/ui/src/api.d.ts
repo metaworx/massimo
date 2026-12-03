@@ -2468,6 +2468,7 @@ export interface DeviceDetail extends Device {
   firmware?: number;
   thermostat?: ThermostatConfig;
   wall_thermostat?: WallThermostatConfig;
+  life?: DeviceLife;
   /** A virtual wall thermostat's alone */
   settings?: {
     /**
@@ -2478,6 +2479,29 @@ export interface DeviceDetail extends Device {
     /** The address the owner gave it; absent for its room number */
     rf_address?: string;
   };
+}
+
+/**
+ * A device's life the store keeps (docs/api-v1.md, "Device lives"); absent
+ * without a store
+ */
+export interface DeviceLife {
+  uuid: string;
+  /** Its number on the Cube, 0 for the first */
+  life: number;
+  started_at: string;
+  /** A re-pairing waiting for an answer (POST …/life); present when true */
+  provisional?: boolean;
+  /** The ended life a provisional one may continue */
+  revivable?: {
+    uuid?: string;
+    life?: number;
+    /** The last name the Cube held for it */
+    name?: string;
+    ended_at?: string;
+  };
+  /** The uuid of the life of another device it replaces */
+  replaces?: string;
 }
 
 export interface Setpoint {

@@ -954,9 +954,25 @@ Notes on the tables:
   `key_tenant` keeps the `tenant.id` a row's key was made with, so a restore
   onto a box with another one still matches; the key hides serials from scoped
   and API-only users, not from holders of `settings`, who can read `tenant.id`.
-  `provisional`, `merged_into` and `replaces_id` are reserved for Block 2
-  (a re-pairing runs on a provisional life until answered; revival marks it
-  `merged_into` the ended life, and never rewrites the log).
+  A re-pairing whose `device_key` has an ended, answered life on the Cube
+  runs on a `provisional` life until someone answers it
+  (docs/api-v1.md, "Device lives"):
+  a revival marks the provisional row `merged_into` the ended life, which
+  becomes live again with the provisional row's radio address, type, name
+  and room, and never rewrites the log: a log row keeps the `device_id` it
+  was written with. No read follows `merged_into` yet; the scoped log window
+  (AP Apartments, Block 12) will resolve a row's `device_id` through it,
+  one step;
+  an answer "new" clears the flag;
+  `replaces_id` links a successor to the life of another device it replaces,
+  unique per predecessor (`devices_replaces`), never the device itself,
+  a life of its own `device_key` or serial, or a loop, which one recursive
+  query over the predecessor's chain finds.
+  A move between rooms answered "new" ends the life in the room it left and
+  inserts the next life, with the same key and the life number the next over
+  every row of the device on the Cube; a provisional life is refused, so
+  that an end never answers a re-pairing.
+  No answer adds a column or a table: Block 2 needs no migration.
   `log.room_id` and `log.device_id` (migration 0106) name the room and the
   device's life of each row, set when the event is emitted: a device's event
   names its life and its room, a room's own event its room alone. They are

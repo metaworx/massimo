@@ -12,14 +12,15 @@ package server
 import (
 	"context"
 
-	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
 // syncDevices brings the runtime's device cache in step with the Cube's
 // metadata: the store's SyncDevices, then the cache by radio address. A
 // device of a hidden room is taken too (the pump drops its events), so
-// that its lives are kept (B13).
+// that its lives are kept (B13). It holds livesMu, so that an answer to a
+// device's life (devicelife_api.go) runs before or after it, never
+// between its sync and the cache.
 func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 	md := rt.client.Snapshot().Metadata()
 	if md == nil {
@@ -29,25 +30,14 @@ func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 	if st == nil || id == 0 {
 		return
 	}
-	var in []store.DeviceInput
-	for _, d := range md.Devices {
-		if d.RFAddress == cube.ZeroAddress {
-			continue
-		}
-		in = append(in, store.DeviceInput{Serial: d.Serial, RFAddress: d.RFAddress.String(), Type: d.Type.String(), Name: d.Name, RoomID: d.RoomID})
-	}
-	rows, err := st.SyncDevices(ctx, id, rt.cubeSerial(), in)
+	rt.livesMu.Lock()
+	defer rt.livesMu.Unlock()
+	rows, err := st.SyncDevices(ctx, id, rt.cubeSerial(), deviceInputs(md))
 	if err != nil {
 		s.log.Error("devices not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
 		return
 	}
-	cache := make(map[string]store.Device, len(rows))
-	for _, d := range rows {
-		cache[d.RFAddress] = d
-	}
-	rt.devicesMu.Lock()
-	rt.devices = cache
-	rt.devicesMu.Unlock()
+	rt.setDevices(rows)
 }
 
 // deviceOf returns the device's life and room, by radio address, from the
