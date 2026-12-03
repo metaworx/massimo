@@ -516,9 +516,9 @@ which its field then shows:
 the page sends it neither with a later push nor with the settings a sign-in
 hands a server that holds none of the user's,
 and the user makes it again if they want it (AP SteadyTests v1.1, D14-A).
-A colour scheme saved, imported or deleted so goes back the same way
-to the schemes that held, the choice and the page's colours with it
-(AP SteadyTests v1.2, Block 19).
+A colour scheme saved,
+imported or deleted so goes back the same way to the schemes that held,
+the choice and the page's colours with it (AP SteadyTests v1.2, Block 19).
 A setpoint stepped and still waiting for its two seconds is dropped as the sign-in opens,
 and its tile says so;
 a settings change waiting for its second waits for the sign-in.

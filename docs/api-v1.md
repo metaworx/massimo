@@ -481,8 +481,8 @@ has the same three fields beside the result's own:
 
 - So do a command's row and its steps (`GET /api/v1/commands/{id}`)
   and the replay of its `Idempotency-Key`,
-  a restore's run and steps
-  (`GET …/restore`, the events `restore_step` and `restore_done`),
+  a restore's run and steps (`GET …/restore`,
+  the events `restore_step` and `restore_done`),
   a room configuration's devices, a repair's steps,
   the log's lines and the stream's events,
   and the last failed reboot (`GET /api/v1/reboot`).
@@ -6178,11 +6178,9 @@ is a pattern in the syntax RE2 and JavaScript share,
 of the values the card warns of beside the field,
 with the text `serverbackup.warn.<kind>.<key>`; it refuses nothing.
 A field's `where`, where it has one,
-says how it tells where the kind's secret goes:
-`url`, a URL by its scheme, host and port
-(`https` and its port where it names none);
-`value`, the value itself;
-`domain`, the `DOMAIN\` part of a user given as `DOMAIN\user`,
+says how it tells where the kind's secret goes: `url`, a URL by its scheme,
+host and port (`https` and its port where it names none); `value`,
+the value itself; `domain`, the `DOMAIN\` part of a user given as `DOMAIN\user`,
 else the part after its last `@`, in lower case (`user@domain`).
 WebDAV's `url` and Nextcloud's `server` have `url`,
 SMB's `host`, `port` and `domain` have `value` and its `user` has `domain`.
@@ -6206,8 +6204,8 @@ added to the catalogue by their manifests, read without the key.
 `secret` replaced, `""` removing it, left out kept;
 a change to `config` that gives a field of a `where` another place
 would send the secret elsewhere, so the secret comes again with it,
-or the change is refused with `400`
-(`backup_target_secret_again`, naming the fields);
+or the change is refused with `400` (`backup_target_secret_again`,
+naming the fields);
 another change keeps the secret where it goes,
 and so does any change of an S3 target, whose secret key signs and is never sent
 (docs/store.md, "The catalogue");
