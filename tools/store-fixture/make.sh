@@ -139,6 +139,14 @@ call PUT /settings '{"stale_after": "36h"}' >/dev/null || true
 call PUT "/cubes/$serial/devices/$rf/setpoint" '{"mode": "manual", "temp": 21.5}' >/dev/null || true
 call PUT "/cubes/$serial/rooms/$room/setpoint" '{"mode": "manual", "temp": 20}' >/dev/null || true
 call PUT "/cubes/$serial/rooms/$room" '{"name": "Fixture room"}' >/dev/null || true
+# A device move, so that the devices' room_id and the log's room_id and
+# device_id hold values (AP Apartments v1.1, Block 1): the device moves
+# from its room to the next one, and back, which a release that does not
+# take the move leaves out.
+other=$(jq -r '[.. | objects | select(has("room_id")) | .room_id | select(. > 0)] | unique | map(select(. != '"$room"')) | .[0] // empty' <<<"$cubejson")
+[ -n "$other" ] || { echo "store-fixture: the fake Cube has one room; no move" >&2; exit 1; }
+call PUT "/cubes/$serial/devices/$rf" "{\"room_id\": $other}" >/dev/null || true
+call PUT "/cubes/$serial/devices/$rf" "{\"room_id\": $room}" >/dev/null || true
 call POST "/cubes/$serial/backups" '{}' >/dev/null || true
 
 if "$m" user -h 2>&1 | grep -q add; then

@@ -109,9 +109,22 @@ func (o *stepObserver) stepEvent(cmd engine.Command, parent, step int64, state, 
 		ev.Params = p
 		delete(summary, "params")
 	}
-	if cmd.Target != 0 {
+	switch {
+	case cmd.Target != 0:
 		ev.Device = cmd.Target.String()
 		ev.Serial = o.rt.client.Snapshot().Serial(cmd.Target)
+	case cmd.RoomID != 0:
+		ev.room = cmd.RoomID // a room command's step is a room's own event (B3)
+	default:
+		// A room command built without a RoomID (a room setpoint): take the
+		// room from a room-flagged line, not from the command, so that the
+		// queue's Concerns and wake-up keep reading RoomID alone (C4).
+		for _, l := range cmd.Lines {
+			if room := engine.LineRoom(l); room != 0 {
+				ev.room = room
+				break
+			}
+		}
 	}
 	o.rt.emit(ev)
 }

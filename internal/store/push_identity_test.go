@@ -240,7 +240,7 @@ func TestPushIdentityMigrationAdditive(t *testing.T) {
 				t.Fatalf("%v: %s", err, q)
 			}
 		}
-	}, 26, 100)
+	}, nil, 26, 100)
 	s, err := Open(dir, Options{Logger: quiet(), Now: clock})
 	if err != nil {
 		t.Fatal(err)

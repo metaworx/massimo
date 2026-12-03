@@ -208,6 +208,7 @@ var scopeTables = []scopeTable{
 
 	{table: "cubes", scope: ScopeCubes, where: cubeSerials, match: []string{"serial"}},
 	{table: "rooms", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
+	{table: "devices", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
 	{table: "backups", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `)`},
 	{table: "backup_data", scope: ScopeCubes, where: `id IN (SELECT id FROM {db}.backups WHERE cube_id IN (` + cubeIDs + `))`},
 	{table: "commands", scope: ScopeCubes, where: `cube_id IN (` + cubeIDs + `) OR parent_id IN (SELECT id FROM {db}.commands WHERE cube_id IN (` + cubeIDs + `))`},

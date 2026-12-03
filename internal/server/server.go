@@ -578,6 +578,11 @@ type runtime struct {
 	// vwt is the rooms' uids and settings, and each room's virtual wall
 	// thermostat as its last event had it (vwt.go).
 	vwt vwtState
+	// devices is each device's life and room, by radio address, from the
+	// store (SyncDevices), for the log's room_id and device_id; only the
+	// pump writes it, under devicesMu (devices.go).
+	devicesMu sync.Mutex
+	devices   map[string]store.Device
 	// programs holds the week programmes written and not yet confirmed
 	// by the devices' configurations (etag.go).
 	programs pendingPrograms
@@ -740,6 +745,12 @@ type event struct {
 	// audit marks an event only a user with audit sees (the log's
 	// visibility audit).
 	audit bool
+	// room is the Cube's room number of a room's own event (a room
+	// setpoint, configuration, programme, rename or repair), set where
+	// the event is emitted; 0 for a device's or the Cube's own. The log's
+	// room_id is set from it (remember) when the event names no device
+	// (AP Apartments v1.1, Block 1).
+	room uint8
 	// needs are the capabilities a stream's caller must hold to get the
 	// event: for a notification notifications, and the kind's own where
 	// only its holders get it (notifyCaps); none for any other event.
@@ -803,7 +814,20 @@ const logSize = 500
 // never waits for the store.
 func (rt *runtime) remember(ev event) {
 	if id := rt.storeID.Load(); id != 0 && rt.store != nil {
-		rt.store.AddEvent(storedEvent(id, ev))
+		se := storedEvent(id, ev)
+		// The room and the device's life, from the caches the pump keeps
+		// (devices.go, vwt.go): a device's event names its life and its
+		// room, a room's own event its room alone.
+		switch {
+		case ev.Device != "":
+			if d, ok := rt.deviceOf(ev.Device); ok {
+				se.DeviceID = d.ID
+				se.RoomID = d.RoomID
+			}
+		case ev.room != 0:
+			se.RoomID = rt.roomRowID(ev.room)
+		}
+		rt.store.AddEvent(se)
 		return
 	}
 	rt.ring.mu.Lock()
@@ -1165,7 +1189,8 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				s.wakeDiscovery() // it may have taken another address (discovery.go)
 			}
 			if e.Kind == cubelan.EventConnected || e.Kind == cubelan.EventMetadata {
-				s.syncRooms(ctx, rt) // the rooms' uids (vwt.go)
+				s.syncRooms(ctx, rt)   // the rooms' uids (vwt.go)
+				s.syncDevices(ctx, rt) // the devices' lives (devices.go)
 			}
 			if e.Device != 0 && rt.hidden()[e.Device] {
 				continue
@@ -1308,10 +1333,12 @@ func (s *Server) detail(ctx context.Context, rt *runtime, e cubelan.Event, ev *e
 		case e.Greeting:
 			ev.Level, ev.Summary = "debug", listSummary(md, hidden)
 			if len(changes) > 0 {
-				ref.held = append(ref.held, event{Kind: "metadata", Source: "cube", Device: one.Device, Serial: one.Serial, ListChanges: changes, Missed: true, Time: ev.Time})
+				ref.held = append(ref.held, event{Kind: "metadata", Source: "cube", Device: one.Device, Serial: one.Serial,
+					ListChanges: changes, Missed: true, Time: ev.Time, room: metadataRoom(changes)})
 			}
 		case len(changes) > 0:
 			ev.ListChanges, ev.Device, ev.Serial = changes, one.Device, one.Serial
+			ev.room = metadataRoom(changes)
 		default:
 			ev.Level, ev.Summary = "debug", listSummary(md, hidden)
 		}
@@ -1362,6 +1389,17 @@ func sameDevice(changes []listChange) bool {
 		}
 	}
 	return true
+}
+
+// metadataRoom is the room of a metadata change that concerns one room
+// alone (a room added, renamed or deleted), for the log's room_id of a
+// room's own event (AP Apartments v1.1, Block 1); 0 for a device's or
+// for several rooms'.
+func metadataRoom(changes []listChange) uint8 {
+	if len(changes) != 1 || changes[0].Device != "" {
+		return 0
+	}
+	return changes[0].Room
 }
 
 // changedNames lists the names of the changed values, sorted.

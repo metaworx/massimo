@@ -466,6 +466,9 @@ func (s *Server) unconfirmed(rt *runtime, r confirmReport) event {
 	if len(r.devices) == 1 && (r.w.room == 0 || r.w.byConfig) {
 		ev.Device, ev.Serial = r.devices[0].String(), snap.Serial(r.devices[0])
 	}
+	if ev.Device == "" && r.w.room != 0 {
+		ev.room = r.w.room // a room's own event carries its room (B3)
+	}
 	return ev
 }
 

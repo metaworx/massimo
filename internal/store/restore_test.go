@@ -296,7 +296,7 @@ func TestRestoreMissingRefused(t *testing.T) {
 	for _, m := range rep.Missing {
 		names = append(names, m.Table+":"+m.Name)
 	}
-	if !slices.Contains(names, "users:bob") || len(rep.Tables) != 5 {
+	if !slices.Contains(names, "users:bob") || len(rep.Tables) != 6 {
 		t.Fatalf("missing %+v, tables %+v", rep.Missing, rep.Tables)
 	}
 	if rows(t, s, "cubes") != 0 {
@@ -460,5 +460,125 @@ func TestRestoreHistoryAbove(t *testing.T) {
 	}
 	if id := maxID(t, s, "log"); id <= logSeen {
 		t.Errorf("a new line has the id %d, at or below %d", id, logSeen)
+	}
+}
+
+// A cubes restore alone of an older backup: the device moved since is
+// back in its old room, a newer device is removed and its log row's
+// device_id cleared, and every reference still resolves.
+func TestRestoreCubesAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	cube := a.cubes[0]
+	in := []DeviceInput{{Serial: "JEQ0000502", RFAddress: "0a0102", Type: "radiator_thermostat", Name: "Bad", RoomID: 1}}
+	rows, err := a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := rows[0]
+	if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0102",
+		Serial: "JEQ0000502", Data: []byte(`{}`), RoomID: dev.RoomID, DeviceID: dev.ID}); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, a.s)
+	// After the backup: the device moves to room 2, and a second device
+	// appears, each with a log row naming it.
+	in[0].RoomID = 2
+	if _, err := a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", in); err != nil {
+		t.Fatal(err)
+	}
+	in = append(in, DeviceInput{Serial: "JEQ0000503", RFAddress: "0a0103", Type: "radiator_thermostat", Name: "New", RoomID: 1})
+	rows, err = a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var newer Device
+	for _, d := range rows {
+		if d.RFAddress == "0a0103" {
+			newer = d
+		}
+	}
+	if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0103",
+		Serial: "JEQ0000503", Data: []byte(`{}`), RoomID: newer.RoomID, DeviceID: newer.ID}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeCubes}, Serials: []string{"KEQ0000000"}, Source: from})
+	if err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	// The moved device is back in room 1.
+	devs, err := a.s.Devices(ctx, cube.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byRF := map[string]Device{}
+	for _, d := range devs {
+		byRF[d.RFAddress] = d
+	}
+	moved, ok := byRF["0a0102"]
+	if !ok {
+		t.Fatal("the moved device gone")
+	}
+	rooms, err := a.s.Rooms(ctx, cube.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var room1 int64
+	for _, r := range rooms {
+		if r.RoomID == 1 {
+			room1 = r.ID
+		}
+	}
+	if moved.RoomID != room1 {
+		t.Errorf("the moved device's room: %d, want %d", moved.RoomID, room1)
+	}
+	if _, ok := byRF["0a0103"]; ok {
+		t.Error("the newer device stayed")
+	}
+	var fk int
+	if err := a.s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
+		t.Errorf("%d references to missing rows %v", fk, err)
+	}
+	// The newer device's log row lost its device_id; the moved one's kept.
+	var cleared, kept int64
+	if err := a.s.db.QueryRow(`SELECT coalesce(device_id, 0) FROM log WHERE device = '0a0103'`).Scan(&cleared); err != nil || cleared != 0 {
+		t.Errorf("the newer device's row: %d %v", cleared, err)
+	}
+	if err := a.s.db.QueryRow(`SELECT coalesce(device_id, 0) FROM log WHERE device = '0a0102'`).Scan(&kept); err != nil || kept == 0 {
+		t.Errorf("the moved device's row: %d %v", kept, err)
+	}
+}
+
+// A history restore alone keeps the log rows with their room and device
+// references intact, and no reference is left missing.
+func TestRestoreHistoryAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	a := newRestoreBox(t)
+	cube := a.cubes[0]
+	rows, err := a.s.SyncDevices(ctx, cube.ID, "KEQ0000000", []DeviceInput{
+		{Serial: "JEQ0000502", RFAddress: "0a0102", Type: "radiator_thermostat", Name: "Bad", RoomID: 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := rows[0]
+	if err := a.s.InsertEvent(ctx, Event{CubeID: cube.ID, Kind: "state", Source: "device", Level: LevelInfo, Device: "0a0102",
+		Serial: "JEQ0000502", Data: []byte(`{}`), RoomID: dev.RoomID, DeviceID: dev.ID}); err != nil {
+		t.Fatal(err)
+	}
+	from := backupDir(t, a.s)
+	rep, err := a.s.Restore(ctx, RestoreSelection{Scopes: []string{ScopeHistory}, Source: from})
+	if err != nil {
+		t.Fatalf("%v %+v", err, rep)
+	}
+	var fk int
+	if err := a.s.db.QueryRow(`SELECT count(*) FROM pragma_foreign_key_check`).Scan(&fk); err != nil || fk != 0 {
+		t.Errorf("%d references to missing rows %v", fk, err)
+	}
+	var n int
+	if err := a.s.db.QueryRow(`SELECT count(*) FROM log WHERE room_id IS NOT NULL AND device_id IS NOT NULL`).Scan(&n); err != nil || n == 0 {
+		t.Errorf("the log's references: %d %v", n, err)
 	}
 }

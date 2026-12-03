@@ -25,7 +25,7 @@ import (
 // migrates on to the newest version: this binary's reads need every
 // later migration's columns, so a test that read a file at v with them
 // broke at the next migration (AP KeyLife, Block 3).
-func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx context.Context, db *sql.DB), older ...int) string {
+func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx context.Context, db *sql.DB), dropped []string, older ...int) string {
 	t.Helper()
 	ctx := context.Background()
 	clock := fixedClock()
@@ -66,6 +66,9 @@ func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx con
 	}
 	defer db.Close()
 	before := tableRows(t, db)
+	for _, tb := range dropped {
+		delete(before, tb)
+	}
 	if _, err := db.ExecContext(ctx, string(down)); err != nil {
 		t.Fatal(err)
 	}

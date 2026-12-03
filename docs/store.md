@@ -492,6 +492,35 @@ CREATE TABLE rooms (                         -- migration 0017
 );
 CREATE UNIQUE INDEX rooms_room ON rooms (cube_id, room_id) WHERE deleted_at IS NULL;
 
+CREATE TABLE devices (                         -- migration 0106: one row per device life
+    id          INTEGER PRIMARY KEY,
+    uuid        TEXT    NOT NULL UNIQUE,       -- a UUIDv8 of the device's keyed part and its life, the life's id in the API
+    device_key  BLOB    NOT NULL,              -- 8 bytes: HMAC-SHA-256(tenant.id, serial), cut to 60 bits
+    key_tenant  TEXT    NOT NULL DEFAULT '',   -- the tenant.id the key was made with, so a restore onto a box with another one still matches
+    life        INTEGER NOT NULL DEFAULT 0,    -- 0, 1, 2, … on one Cube
+    serial      TEXT    NOT NULL DEFAULT '',   -- the device's serial number, as the Cube reports it
+    rf_address  TEXT    NOT NULL DEFAULT '',   -- the device's radio address, 6 hex digits
+    type        TEXT    NOT NULL DEFAULT '',   -- the device's type, as the Cube reports it
+    cube_name   TEXT    NOT NULL DEFAULT '',   -- the last name the Cube held for it
+    cube_id     INTEGER NOT NULL REFERENCES cubes (id) ON DELETE CASCADE,
+    room_id     INTEGER REFERENCES rooms (id) ON DELETE SET NULL,  -- the room now; NULL: none
+    started_at  TEXT    NOT NULL,              -- the life's first sighting
+    ended_at    TEXT,                          -- the life's end; NULL: live
+    provisional INTEGER NOT NULL DEFAULT 0,    -- 1: a re-pairing not yet answered
+    merged_into INTEGER REFERENCES devices (id) ON DELETE SET NULL, -- Block 2: a provisional life revived into an ended one
+    replaces_id INTEGER REFERENCES devices (id) ON DELETE SET NULL, -- Block 2: a successor with another serial
+    created_at  TEXT    NOT NULL,
+    updated_at  TEXT    NOT NULL,
+    updated_by  INTEGER REFERENCES users (id),
+    version     INTEGER NOT NULL DEFAULT 1,
+    deleted_at  TEXT,
+    origin      TEXT    NOT NULL DEFAULT ''
+);
+CREATE UNIQUE INDEX devices_life ON devices (cube_id, device_key, life) WHERE deleted_at IS NULL;
+CREATE UNIQUE INDEX devices_replaces ON devices (replaces_id) WHERE replaces_id IS NOT NULL AND deleted_at IS NULL;
+CREATE INDEX devices_key ON devices (device_key);
+CREATE UNIQUE INDEX devices_rf ON devices (cube_id, rf_address) WHERE ended_at IS NULL AND merged_into IS NULL AND deleted_at IS NULL;
+
 -- cube_options (migration 0018) went into cubes.proxy_virtual in 0024
 
 CREATE TABLE log (                           -- events until migration 0014, made again by 0009 and 0014
@@ -507,7 +536,9 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     data       TEXT    NOT NULL,                  -- JSON: the event object as GET …/log returns it today
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
-    real_user_id INTEGER REFERENCES users (id)    -- 0024: who started it, the effective user but for an integration's user acting for a linked one
+    real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
+    room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0106: the room of the row, set when the event is emitted; NULL: none
+    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL  -- migration 0106: the device's life the row belongs to; NULL: none
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -522,6 +553,8 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
+-- migration 0106: a page of a room's rows
+CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
 
@@ -909,6 +942,27 @@ Notes on the tables:
   the other columns are the settings of the room's virtual wall thermostat
   (docs/api-v1.md, "The virtual wall thermostat").
   A row has `version`, `deleted_at` and `origin`, as the owned tables do.
+- `devices` (migration 0106) are each device's lives, one row per life, a
+  physical device on one Cube from one pairing to its removal, kept in step
+  with the Cube's metadata as `rooms` are:
+  a first sighting starts life 0, a forget ends it, a name or a room change
+  updates the row, and a re-pairing is a new life. The uuid is a UUIDv8 of
+  60 bits of HMAC-SHA-256(`tenant.id`, serial), 48 of HMAC-SHA-256(`tenant.id`,
+  Cube serial) and a 14-bit life, split around the version and the variant
+  (`internal/store/deviceid.go`): every uuid of one physical device starts
+  with the same 18 characters, the version digit (8) the fifteenth of them.
+  `key_tenant` keeps the `tenant.id` a row's key was made with, so a restore
+  onto a box with another one still matches; the key hides serials from scoped
+  and API-only users, not from holders of `settings`, who can read `tenant.id`.
+  `provisional`, `merged_into` and `replaces_id` are reserved for Block 2
+  (a re-pairing runs on a provisional life until answered; revival marks it
+  `merged_into` the ended life, and never rewrites the log).
+  `log.room_id` and `log.device_id` (migration 0106) name the room and the
+  device's life of each row, set when the event is emitted: a device's event
+  names its life and its room, a room's own event its room alone. They are
+  `ON DELETE SET NULL`, so a restore of one scope leaves the other side.
+  A device of a hidden room has a row too, with no room. A row has `version`,
+  `deleted_at` and `origin`, as the owned tables do.
 - `cubes.proxy_virtual` (docs/proxy.md) was a table of its own,
   `cube_options` (migration 0018), so that a binary built for an earlier version
   read `cubes` as before; migration 0024 made it a column of the Cube's row,
@@ -1316,6 +1370,19 @@ a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
 its copy included (`TestRaiseTimes` with `MASSIMO_STORE_RAISE_ROWS`;
 not measured on a Raspberry Pi yet).
+`0106_devices.sql`, the seventh of `main`'s block,
+after 0105 (AP Apartments v1.1, Block 1),
+adds the `devices` table and `log.room_id` and `log.device_id`,
+additively, keeping `min_reader` 24 (section 5, `devices`):
+a binary for 24 to 105 reads the file and ignores the table and the columns.
+The devices are in restore scope `cubes` beside the rooms, the log's columns
+stay in `history`, which restores alone, and each foreign key is
+`ON DELETE SET NULL` ("Restore by scope", section 7), so a restore of one
+scope leaves the other side: a `cubes` restore of an older backup removes a
+newer life and clears the log rows that named it, their room left intact.
+The down part, `0106_devices.down.sql`, drops the table and the two columns,
+taking the file back to 105;
+it loses the devices' lives and the room and life of every log row, and only that.
 
 Rules:
 
@@ -2836,8 +2903,8 @@ a table added later is placed there, or a restore would leave it out.
 | `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys | – |
 | `users` | the users that are not an integration's, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
-| `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms, Cube backups and their files, and its commands | – |
-| `history` | `audit`, `log`, the commands of no Cube | – |
+| `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices, Cube backups and their files, and its commands | – |
+| `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |
 | the identity, ticked | `node.id`, `tenant.id` | `node.key` |
 | never | the sessions and the push subscriptions on one, `auth_failures`, `backup_pending`, `schema_version`, `server_backups` and `server_backup_copies`, the live catalogue | – |
 

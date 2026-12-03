@@ -757,6 +757,10 @@ func lineRoom(l cube.Message) uint8 {
 	return rc.Target.RoomID
 }
 
+// LineRoom is the room a room-flagged s: line names; 0 for any other
+// line (lineRoom, for the server's log).
+func LineRoom(l cube.Message) uint8 { return lineRoom(l) }
+
 // lineDevice is the device an s: line without the room flag addresses;
 // 0 for any other line.
 func lineDevice(l cube.Message) cube.RFAddress {
