@@ -33,7 +33,7 @@ function Attempt({ a }: { a: FailedSignIn }) {
     <li data-id={a.id}>
       <span id={what} class="failed-sign-in-what">
         <time dateTime={a.time}>{fmtWhen(a.time)}</time>
-        {a.remote && <span class="failed-sign-in-from">{t("signins.from", { address: a.remote })}</span>}
+        {a.remote && <span class="failed-sign-in-address">{t("signins.from", { address: a.remote })}</span>}
       </span>
       <button type="button" {...busyProps("failed-sign-in-mine", sending.busy)} aria-describedby={what} onClick={() => sending.run(() => settleAttempt(a.id))}>
         {t("signins.mine")}
