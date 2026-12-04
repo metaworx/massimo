@@ -417,7 +417,8 @@ CREATE TABLE tokens (
     parent_id      INTEGER,                      -- migration 0025: the key a session was made from; NULL for a sign-in's and for a key
     revoke_hash    TEXT,                         -- migration 0100: SHA-256 of the token's revoke code, hex; NULL where the store never held the secret
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
-    idle_exempt    INTEGER NOT NULL DEFAULT 0    -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    secret_at      TEXT                          -- migration 0106: when an API key last took a new secret; NULL until it takes one
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -1314,6 +1315,20 @@ Its down part, `0105_notifications_capability.down.sql`,
 removes `notifications` from the three,
 the other entries of a list in their order, taking the file back to 104;
 it loses which roles, maxima and switch-offs held it, and only that.
+`0106_token_secret_at.sql`, the seventh of `main`'s block,
+after 0105 (AP KeyLife v1.2, Block 8, D12-A, D16-A), adds `tokens.secret_at`,
+a column `NULL` where not written, additively, keeping `min_reader` 24:
+when an API key last took a new secret (`RekeyToken`),
+from which the idle clock counts as from a use (section 6,
+"The life of a key").
+AP Apartments' branch holds a 0106 too; whoever lands second renumbers.
+A binary for 24 to 105 gives a new secret without the column
+and counts the idle clock from the last use or the making alone,
+so a key that took a new secret and stayed unused since may end there earlier than here,
+as it did before 0106.
+Its down part, `0106_token_secret_at.down.sql`, drops the column,
+taking the file back to 105;
+it loses when each key last took a new secret, and only that.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
@@ -1908,9 +1923,14 @@ and a match is read again inside it.
 An API key unused for the days of the setting `auth.key_idle_days` ends (AP KeyLife v1.0,
 Block 3; AP MobileApp, D75): whole days, 0 or unset for off, the default (D2-A),
 at most 3650, read at each check, so that a change applies at once.
-The idle clock is the key's last use, or its making where it was never used:
-`coalesce(last_used_at, created_at)` at or before the time of the check less
-the limit has ended.
+The idle clock is the latest of the key's last use, its making,
+and its last new secret (`secret_at`, migration 0106; AP KeyLife, D12-A, D16-A),
+since a new secret is handed to whoever will use the key:
+`max(coalesce(last_used_at, created_at), coalesce(secret_at, created_at))`
+at or before the time of the check less the limit has ended,
+each `coalesce`d since SQLite's `max` of several values is `NULL` where one is.
+A new secret writes `secret_at` alone:
+`last_used_at` and `last_used_from` stay what the key's uses were (D16-A).
 A session's use is its key's: where the server writes a session's last use,
 at most once an hour, it writes the key's too, with that use's address,
 so a phone that uses its session keeps its key.
@@ -1990,7 +2010,9 @@ for a secret that may have leaked, a revoke ends a key and the keys it made.
 and the hash of its revoke code with it, the new secret's,
 so the key keeps its row:
 its id, label, making, last use, end date, exclusion, maker and heirs,
-and the new secret's code ends it and its heirs ("A token's revoke code").
+and the new secret's code ends it and its heirs ("A token's revoke code");
+it writes `secret_at` with them, the new secret counting as a use
+for the idle limit (migration 0106; AP KeyLife, D12-A, D16-A).
 The old hash is kept in a revoked row of its own,
 an API key of the key's user and label, made and revoked at that moment,
 with no maker:

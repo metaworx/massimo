@@ -1618,6 +1618,7 @@ An API key unused for the days of the setting `auth.key_idle_days` (GET and PUT
 /api/v1/settings; off by default) ends (AP KeyLife v1.0, Block 3),
 and its session with it: the idle clock is the key's last use,
 a use of its session included, or its making where it was never used,
+or its last new secret where that came later (AP KeyLife, D12-A, D16-A),
 so a phone that signs in by fingerprint and uses its session keeps its key.
 An ended key and its session are refused as ended tokens,
 which do not count toward the lockout (Authentication);
@@ -1724,6 +1725,10 @@ and a retry with its `Idempotency-Key` answering without it and giving no other:
 
 The key keeps its row: its id, label, making, last use, end date,
 exclusion from the idle limit, maker and heirs stay.
+The new secret counts as a use for the idle limit (AP KeyLife, D12-A, D16-A):
+the idle clock starts again from it, and the list's `idle_ends_at`,
+and that of `GET /api/v1/me` for the key, is the limit's days after it,
+while its last use and that use's address stay what the key's uses were.
 Its revoke code is the new secret's (`POST /api/v1/tokens/revoke`),
 which ends the key and its heirs;
 the old secret's code ends nothing (`204`), and the key lives on.

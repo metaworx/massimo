@@ -1881,6 +1881,8 @@ the line keeps it once the toast has gone:
   shown once where a key just made is,
   under **The new secret of key …, shown once:**, and copied as that key is;
   every session of the key ends, and the focus is back on New secret;
+  the new secret counts as a use, so the key's line then says it ends unused
+  the limit's days after it, its last use unchanged (D12-A, D16-A);
   never on a key that ended, the settings file's key,
   the key the page is signed in with or the key its session was made from,
   nor in the app on this device's key,
