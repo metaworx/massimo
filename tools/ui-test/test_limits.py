@@ -19,14 +19,15 @@ days the audit and the finished commands are kept are rows too (Block 6,
 D10-A), the audit's for a holder of audit, each asking before a shorter
 time, each row's question its own. The window contact of the fake Cube's
 greeting is open from the set's start; each test puts the limits back to
-their defaults."""
+their defaults, the window's to the kit's (conftest.py, WINDOW_LIMITS),
+so that no window's time comes in a later test that did not set it."""
 import json
 import sys
 from datetime import datetime, timedelta
 
 import pytest
 
-from conftest import CUBE, api_call
+from conftest import CUBE, WINDOW_LIMITS, api_call
 from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width, sent_requests,
                      settled, show_view, stub_me, taken, undo, wait_held, wait_until)
 from test_maint_updates import settings_change
@@ -105,8 +106,11 @@ def offs(page, sel):
 
 
 def reset():
-    """A cleanup's step: every limit of the card back at its default, a failure said (undo)."""
-    undo("the limits at their defaults", lambda: api_call("PUT", "api/v1/settings", ALL_DEFAULTS), absent=())
+    """A cleanup's step: every limit of the card back at its default, the
+    window's at the kit's (WINDOW_LIMITS, AP SteadyTests, Block 37), a
+    failure said (undo)."""
+    undo("the limits at their defaults, the window's at the kit's",
+         lambda: api_call("PUT", "api/v1/settings", {**ALL_DEFAULTS, **WINDOW_LIMITS}), absent=())
 
 
 def labels(page, steps, days=False):

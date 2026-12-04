@@ -155,6 +155,9 @@ Block 7):
   which the page sends in neither;
   a choice kept in the browser across a reload is read with none on the server
   (`test_icon_choice.py`),
+  the poll a test counts by with it, at 10 s, the operator's (`test_login.py`)
+  and the first owner's page's (`test_first_owner.py`), whose sign-in or start
+  takes the server's (AP SteadyTests v1.6, Block 37),
   the operator's language with it (`test_shell_updates.py`),
   and the owner's first push after another user's 401 with none
   (`test_sign_in_resend.py`).
@@ -636,13 +639,33 @@ the server's and the test's, in order,
   the structure checks' reconnect, twelve minutes after a change,
   and the refresh every six hours stay, and fall outside one test's time.
   What changes is their age:
-  every value's, counted from the set's start (`reads.age`, above);
-  the window contact's window, open from the start (`greeting.txt`),
-  counts as open long five minutes after its set started,
-  and as open too long after ten (`window_warn_after`, `window_alert_after`),
-  so from then on the Cube's problems list MEQ0000001, its panel's pill too.
-  A test that reads a Cube's problems from the server holds whether they list it or not;
-  one that needs none tells `reads`.
+  every value's, counted from the set's start (`reads.age`, above).
+  The window contact's window is open from the start (`greeting.txt`),
+  and with the server's default limits it counted as open long five minutes
+  after its set started, and as open too long after ten,
+  times that came in whichever test ran then:
+  every problem list that names the window drawn again,
+  the Cube's problems listing MEQ0000001 from then on.
+  So the kit gives every test file the longest limits the server takes,
+  24 hours each (`WINDOW_LIMITS`, `window_limits_kept` of `conftest.py`,
+  AP SteadyTests v1.6, Block 37),
+  and no window's time comes within a run:
+  `known_cube` sets them before its note of the server,
+  and again after the file's last test, before its check,
+  as it puts the fake Cube back to its greeting,
+  sending nothing where the server holds them already.
+  That is the narrowest place that covers every test:
+  the page draws the times the server's reads give it (`warn_at`, `alert_at`),
+  and the Cube's problems are the server's,
+  so a hold in the page (`held_timers`) would leave the server's,
+  and the limits set once by `run.sh` would not come back after a file that changed them.
+  A test that checks a warning sets its own times: through the API,
+  as `test_limits.py` does,
+  whose cleanup puts the window's back to the kit's and the others to their
+  defaults, or through the page's reads (`test_rooms.py`'s `window_times`).
+  Planted in `test_unsaved.py`'s count without its clock held,
+  a warning 1 s into the count failed the old kit three runs of three,
+  and passed the new three.
   They take no automatic backup during the run:
   a Cube without a backup gets one a minute after the start,
   whatever `backups.auto_min` and `backups.auto_max` say (`internal/server/backups.go`),

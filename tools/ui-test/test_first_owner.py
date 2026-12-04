@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL
+from conftest import TOKEN, URL, server_holds_settings
 from helpers import NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers, pause_clock, scroll_width, \
     wait_bubble_at, wait_held, wait_until
 from test_connect import FAKE_BRIDGE
@@ -143,7 +143,11 @@ def test_no_poll_behind_the_owner_card(new_context, case, watch, guard):
     closed it, the page's start reads each once, and the poll reads the
     Cubes again at its interval (AP LooseEnds, Block 3). Fails on the page
     before: the start started the poll before the card, which read both at
-    each interval behind it."""
+    each interval behind it. The server holds the poll of 10 s, the
+    browser's, that the test counts by (AP SteadyTests, Block 37): the
+    start takes the server's, which an earlier test's page may have left
+    at another, and no page fixture cleared it before this context."""
+    server_holds_settings(True, poll=10)
     page = start_page(new_context, guard, watch, OPEN, clock=True)
     owner_card(page)
     pause_clock(page)

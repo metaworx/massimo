@@ -560,6 +560,29 @@ def server_left(before):
                            + " (what no API takes back is not counted: conftest.py, LEFT_FOR_GOOD)")
 
 
+# WINDOW_LIMITS are the window limits the kit gives every test file (AP
+# SteadyTests, Block 37): the longest the server takes, so that the open
+# window contact of the fake Cube's greeting, open from its set's start,
+# neither warns nor alerts within a run. With the defaults, 5 and 10 min,
+# its times came in whichever test ran then, every problem list naming
+# the window drawn again in a test that counted the page's drawings
+# (docs/ui-testing.md, section 1, "The server sets").
+WINDOW_LIMITS = {"window_warn_after": "24h", "window_alert_after": "24h"}
+
+
+def window_limits_kept():
+    """Puts the window limits of the worker's server to the kit's
+    (WINDOW_LIMITS) where it holds others: a test that checks a window's
+    warning sets its own, through the API or the page's reads, and this
+    takes them back after its file. A server that holds them already is
+    sent nothing, so that no file but the worker's first, and one after a
+    file that set them, gets the change's line in the log."""
+    have = api_call("GET", "api/v1/settings") or {}
+    if all((have.get(k) or {}).get("set") and (have.get(k) or {}).get("value") == v for k, v in WINDOW_LIMITS.items()):
+        return
+    api_call("PUT", "api/v1/settings", WINDOW_LIMITS)
+
+
 @pytest.fixture(scope="module", autouse=True)
 def known_cube():
     """Each test file starts from the recorded Cube and leaves no write
@@ -575,6 +598,9 @@ def known_cube():
     and after the file's last test the file fails, at that test's
     tear-down, where it shows otherwise, naming what the file left
     (server_left); LEFT_FOR_GOOD lists what is not counted, and why.
+    The window limits are the kit's before the note and again before the
+    check (window_limits_kept, AP SteadyTests, Block 37), as the fake
+    Cube's greeting is, whatever a test of the file set.
     Without the control (UI_TEST_CONTROL_URL) or the token, as against a
     server started by hand, nothing is reset or checked."""
     if not (CONTROL and TOKEN):
@@ -582,9 +608,10 @@ def known_cube():
         return
     writes_shown()
     reset_cube()
+    window_limits_kept()
     found = server_as_found()
     yield
-    cleanup(writes_shown, lambda: server_left(found))
+    cleanup(writes_shown, window_limits_kept, lambda: server_left(found))
 
 
 def address_failures():
