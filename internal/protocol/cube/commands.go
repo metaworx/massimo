@@ -37,6 +37,11 @@ func CmdInclusion(timeout time.Duration) Message {
 	return Message{Type: 'n', Data: fmt.Sprintf("%04x", int(min(timeout, MaxInclusion).Seconds()))}
 }
 
+// CmdConfig asks the Cube for one device's C line, as the original
+// software does after pairing a device ("c:0a010e", docs/cube-protocol.md,
+// "Pairing a device, as the original software does it").
+func CmdConfig(rf RFAddress) Message { return Message{Type: 'c', Data: rf.String()} }
+
 // CmdSetNTP sets the Cube's NTP servers.
 func CmdSetNTP(servers ...string) Message {
 	return Message{Type: 'f', Data: strings.Join(servers, ",")}

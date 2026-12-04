@@ -254,6 +254,7 @@ func TestErrorWatchLastingAcrossRestart(t *testing.T) {
 	clock := testkit.NewClock(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
 	r := startServer(t, resetsOn(clock))
 	fc, ts, s, st := r.fc, r.ts, r.s, r.st
+	fc.KeepErrors(true) // the flags last through the automatic reset
 	const flagged, linked, silent = cube.RFAddress(0x0a010a), cube.RFAddress(0x0a010b), cube.RFAddress(0x0a010c)
 	on := true
 	valve := func(n int) *int { return &n }

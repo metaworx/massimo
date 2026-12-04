@@ -211,6 +211,7 @@ a device or a problem it never has.
 | Go | `fc.OnReceive` and `cubewatch.Lines`, with `fc.SetSilent` | a line written behind a poll the fake's silence holds | "The watcher" |
 | Go | `takeConfig` | a C line a reconnect is to keep, as a Cube's greeting carries what its devices took | "Parallel tests" |
 | Go | `fc.Pause()`, `fc.Resume()` | a Cube that goes and comes back on its address | "Ports" |
+| Go | `fc.KeepErrors(true)` | an error flag that is to last through the server's `r:`, as a device the Cube cannot reach is flagged again at each radiogram: the fake's `r:` clears the flags of the devices it lists otherwise, as a Cube's does | "The kit" |
 | UI | the fake's `-free-slots 50` and `-pair` (`run.sh`) | a Cube's free memory slots; a device that joins pairing | "The server sets"; `tools/ui-test/README.md` |
 | UI | `reads.device(rf, like=…)`; the guard's stubs (`CUBES_STUB`, `FOUND_STUB`, `JOINED_STUB`) | a device, a problem or a found Cube the fixture lacks, told with GETs alone | "What a test tells of a device or a room"; section 2, "How the regions came to pass it" |
 | UI | `AlertsStub(page, alerts)` | the log's open alerts and their settle, as the test tells them: an alert of a kind a person settles, which the server set never has, in place of the server's, which change with the run | "The log's open alerts answered" |
@@ -331,6 +332,12 @@ so that no ticket runs out by itself;
 `r.lateTicket(ticket, what)` redeems one and fails unless it is refused,
 which is then for what the test did.
 A test of a ticket's own end moves the clock past `TicketLifetime`.
+
+The fake Cube's `r:` clears the error flag of each device it lists,
+as a Cube's does (AP SteadyTests, Block 40).
+A test of a flag that lasts through the server's resets says so
+with `fc.KeepErrors(true)`,
+as for a device the Cube cannot reach, which each radiogram flags again.
 
 A test of a day, a window or a timer moves a clock on instead of waiting:
 `testkit.NewClock(at)` stands at `at` until the test's `Add`,

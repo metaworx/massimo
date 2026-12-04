@@ -106,7 +106,7 @@ func (w Writer) WriteMetadata(ctx context.Context, md *cube.Metadata) (engine.Re
 // the write itself succeeded, and the copy catches up on the next
 // connection.
 func (w Writer) Reread(ctx context.Context, rf cube.RFAddress) {
-	w.Queue.Enqueue(engine.Command{ID: w.ID, Lines: []cube.Message{{Type: 'c', Data: rf.String()}}}).Wait(ctx)
+	w.Queue.Enqueue(engine.Command{ID: w.ID, Lines: []cube.Message{cube.CmdConfig(rf)}}).Wait(ctx)
 }
 
 func isMetadataWrite(lines []cube.Message) bool {

@@ -178,6 +178,7 @@ func TestRoomCommandNotConfirmed(t *testing.T) {
 	r := startServer(t, confirming(time.Hour, 0))
 	fc, ts := r.fc, r.ts
 	fc.SetDeaf(0x0a0205, true)
+	fc.KeepErrors(true) // the Cube flags the deaf member again at each radiogram
 	on := true
 	if err := fc.SetState(0x0a0205, fakecube.State{Error: &on}); err != nil {
 		t.Fatal(err)

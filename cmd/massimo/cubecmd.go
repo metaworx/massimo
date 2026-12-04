@@ -85,7 +85,7 @@ func runCube(args []string) error {
 		}
 		drain(true)
 	}
-	conn.Write([]byte("q:\r\n"))
+	conn.Write([]byte(cube.CmdQuit.Wire()))
 	return nil
 }
 
@@ -127,7 +127,7 @@ func lanExchange(addr, line string, want byte) (reply, serial string, err error)
 		return "", "", err
 	}
 	defer conn.Close()
-	defer conn.Write([]byte("q:\r\n"))
+	defer conn.Write([]byte(cube.CmdQuit.Wire()))
 	r := bufio.NewReaderSize(conn, 16<<10)
 	for {
 		conn.SetReadDeadline(time.Now().Add(5 * time.Second))

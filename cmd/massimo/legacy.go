@@ -148,18 +148,18 @@ func derivedLANLine(line string) string {
 	if m := reConfig.FindStringSubmatch(line); m != nil {
 		var v uint32
 		fmt.Sscanf(m[1], "%d", &v)
-		return "c:" + cube.RFAddress(v).String()
+		return cube.CmdConfig(cube.RFAddress(v)).String()
 	}
 	if m := reCall.FindStringSubmatch(line); m != nil {
 		switch m[1] {
 		case "getDeviceList":
-			return "l:"
+			return cube.CmdList.String()
 		case "fetchNewDevices":
 			return "n: (inclusion mode, if not already on)"
 		case "cancelInclusionMode":
-			return "x:"
+			return cube.CmdCancelInclusion.String()
 		case "disconnect":
-			return "q:"
+			return cube.CmdQuit.String()
 		}
 	}
 	return ""

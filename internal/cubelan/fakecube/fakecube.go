@@ -79,6 +79,7 @@ type Server struct {
 	boosts   map[cube.RFAddress]*boost
 	removed  map[cube.RFAddress]bool // taken out with Remove, back with Restore
 	deaf     map[cube.RFAddress]bool // take no command, see SetDeaf
+	keepErrs bool                    // an r: clears no error flag, see KeepErrors
 	held     applyHold               // the apply held, see HoldApply
 	control  *http.Server            // the control's HTTP server, see Control
 	closed   bool                    // Close was called
@@ -897,6 +898,9 @@ func (s *Server) serve(conn net.Conn) {
 			}
 			if d == 0 && m.Type == 's' && s.Apply {
 				s.apply(m)
+			}
+			if d == 0 && m.Type == 'r' {
+				s.resetErrors(m.Data)
 			}
 			reply = fmt.Sprintf("S:%02x,%d,%s\r\n", s.Duty, d, s.freeSlots())
 		case 'f':
