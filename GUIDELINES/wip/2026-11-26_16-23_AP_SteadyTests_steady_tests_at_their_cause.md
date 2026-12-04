@@ -1,4 +1,4 @@
-# AP SteadyTests v1.6: Steady tests at their cause
+# AP SteadyTests v1.7: Steady tests at their cause
 
 ## TL;DR
 
@@ -13,7 +13,8 @@ v1.2 added seven for the flakes of 2026-11-28 and the page defects behind them;
 v1.3 added five for what v1.2's run found outside it;
 v1.4 added a Windows test's child that outlived its window;
 v1.5 added five for the load flakes of 2026-11-29 and AP ServerLimits' two;
-v1.6 adds eleven for the open points of v1.5's completion gate.
+v1.6 added eleven for the open points of v1.5's completion gate;
+v1.7 adds one: local test runs give way to the owner's normal work.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -36,6 +37,7 @@ v1.6 adds eleven for the open points of v1.5's completion gate.
   a bound on the clock → between the test's own moments; a precondition a
   test does not set → set by it; a poll that hides a connection's end → ended
   with it; the emulator's loose ends measured first
+- a local test run at the normal priority → at nice 10
 
 ### Blocks
 
@@ -82,6 +84,7 @@ v1.6 adds eleven for the open points of v1.5's completion gate.
 41. KitNotShipped: `internal/testkit` leaves the shipped paths
 42. PollEndsWithConnection: a pending poll ends when its connection does
 43. EmulatorLooseEnds: SystemUI's kills, the CPUs, the radio's log, two failures
+44. NiceLocal: local test runs at nice 10; CI and the emulator at normal priority
 
 ## Discussion
 
@@ -220,6 +223,16 @@ the others as recommended in the message before it:
   not carried over.
 - **D36-A.** The emulator's open points are Block 43, measured first.
 
+The owner, 2026-12-04, asking whether tests could run at nice 19,
+then `EXEC as recommended` on the evaluation's gate:
+
+- **D37-A.** Local test runs at nice 10, not 19: the make test targets and
+  the UI suite's `run.sh`, with a `TEST_NICE` setting that is 0 where CI is
+  set, and the same rule for an agent's own `go test`; the emulator stays at
+  normal priority. Block 44.
+- **D38-A.** Block 43's run with planted busy loops finishes,
+  and no further run loads the host so.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -284,6 +297,7 @@ the others as recommended in the message before it:
   the gate it answered stated no push (`GATE_WORKFLOW.md` §6).
   The plan's own commits go onto `maint/0.17` and upward, as the owner asked.
   The suites await CI, once the owner has the branches pushed.
+- **v1.7** is built on the local branch of v1.6's blocks, not pushed.
 
 ## Analysis
 
@@ -539,6 +553,18 @@ The runs' NOTEs' "Found outside the plan", each checked still open on `main`,
   fingerprint prompt that stayed in `TapTest` (run 46069980986);
   the README's opening still says the first runs in CI will say how long a run
   takes.
+
+### For Block 44: the priority of a local run
+
+The host has 16 CPUs and runs several sessions' test suites beside the owner's
+work, all at nice 0. The scheduler gives a nice-10 process about a tenth of a
+core against each nice-0 one that competes, a nice-19 process about a
+sixty-fifth, so that on a busy host its waits time out; the kit's scale by the
+load cannot make that up. Tests that compete with each other alone are not
+affected. Nice inside WSL does not reach Windows, which schedules the whole
+virtual machine, nor a Docker container (`make lan-test`, the packages' tests);
+CI's runners have nothing else to run. A starved emulator makes Android kill
+SystemUI (Block 26), so the emulator stays at normal priority.
 
 ## Implementation Plan
 
@@ -1243,6 +1269,22 @@ taken onto its branch in their order.
 - **CHANGELOG:** a fragment where `.github/` changes.
 - **Verification:** `shellcheck`; `go test ./tools/app-emulator/...`.
 
+### Block 44: NiceLocal
+
+- **Goal:** a local test run gives way to the host's normal work.
+- **Changes:** `Makefile`: the test targets that run on the host (`test`,
+  `race`, `test-armv6`, `fuzz`) run at `nice -n $(TEST_NICE)`, 10, and 0
+  where `CI` is set; `tools/ui-test/run.sh` takes the same niceness once for
+  itself and its children and names it in its first line; neither
+  `app-emulator-test` nor the Docker targets; the contract's "Tests": an
+  agent's local `go test` outside `make` runs at `nice -n 10`;
+  `docs/testing.md`, `tools/ui-test/README.md`.
+- **Tests:** `make -n` shows the niceness locally and none with `CI=true`;
+  `TEST_NICE` overrides it; the UI run's processes read their niceness.
+- **CHANGELOG:** a fragment: the `Makefile` is shipped.
+- **Commit:** `build(make): …`
+- **Verification:** `check`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1263,7 +1305,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.4`;
 v1.5: `chore(aps): +SteadyTests v1.5`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.5`;
 v1.6: `chore(aps): +SteadyTests v1.6`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.6`.
+then `merge: maint/0.17 into main, with SteadyTests v1.6`;
+v1.7: `chore(aps): +SteadyTests v1.7`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.7`.
 
 Block 1:
 
@@ -1311,3 +1355,5 @@ Assisted-by: claude-code:claude-opus-5-5
   gate, the others as recommended: Blocks 33 to 43 for its open points,
   D33-A, D34-A, D35-B and D36-A; no push and no pull request, which the gate
   did not state.
+- v1.7 (2026-12-04): from the owner's `EXEC as recommended` on the evaluation
+  of running tests at nice: Block 44, D37-A, and D38-A for Block 43's load.
