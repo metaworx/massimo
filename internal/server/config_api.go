@@ -189,7 +189,7 @@ func (s *Server) writeMetadata(ctx context.Context, rt *runtime, md *cube.Metada
 		return fail(http.StatusBadRequest, "%v", err)
 	}
 	if res.Err != nil {
-		return fail(http.StatusBadGateway, "%v", res.Err)
+		return cubeRefusal(http.StatusBadGateway, res.Err)
 	}
 	return nil
 }
