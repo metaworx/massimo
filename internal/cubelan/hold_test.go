@@ -52,14 +52,16 @@ func TestAHeldConnectionResumes(t *testing.T) {
 	c, srv, logs, evs := heldClient(t, Options{Hold: time.Minute})
 	lines := cubewatch.Lines(srv)
 	at := evs.Mark()
+	before := time.Now()
 	srv.SetSilent(true)
 	testkit.Eventually(t, "the loss", func() bool { return c.Lost() && c.Held() })
+	seen := time.Now()
 	if c.Connected() {
 		t.Error("connected while held")
 	}
-	if u := c.HeldUntil(); u.Before(time.Now().Add(50*time.Second)) || u.After(time.Now().Add(time.Minute)) {
-		t.Errorf("held until %v, want about a minute from now", u)
-	}
+	// The hold began between the silence and the wait's end, and lasts
+	// the minute of Options.Hold from its beginning.
+	testkit.Between(t, "the hold's end", c.HeldUntil(), before, seen, time.Minute)
 	ctx := context.Background()
 	if _, err := c.Send(ctx, cube.CmdList); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("Send while held: %v", err)
@@ -138,8 +140,9 @@ func TestLostSinceAtAHoldAndItsResumption(t *testing.T) {
 	srv.SetSilent(true)
 	changedUntil(t, c, "the hold's beginning", c.Lost)
 	first := c.LostSince()
-	if seen := time.Now(); !c.Held() || first.Before(before) || first.After(seen) {
-		t.Fatalf("held %v, lost since %v, want the hold's beginning, from %v to %v", c.Held(), first, before, seen)
+	testkit.Between(t, "the hold's beginning", first, before, time.Now(), 0)
+	if !c.Held() {
+		t.Fatal("not held at the hold's beginning")
 	}
 
 	srv.SetSilent(false)

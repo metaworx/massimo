@@ -8,6 +8,7 @@ import (
 	"errors"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -104,11 +105,14 @@ func TestRebootRoutes(t *testing.T) {
 	received := cubewatch.Lines(fc)
 	before := received.Mark()
 	headers := map[string]string{"Idempotency-Key": "reboot-1"}
+	sent := time.Now()
 	resp, text := callWith(t, ts, "POST", path, "secret", `{"delay": 0}`, headers)
+	answered := time.Now()
 	var answer rebootAnswer
-	if json.Unmarshal([]byte(text), &answer); resp.StatusCode != 202 || !answer.OK || answer.By != "systemd" || time.Since(answer.At) > 5*time.Second {
+	if json.Unmarshal([]byte(text), &answer); resp.StatusCode != 202 || !answer.OK || answer.By != "systemd" {
 		t.Fatalf("POST as owner: %d %s", resp.StatusCode, text)
 	}
+	testkit.Between(t, "the reboot's time", answer.At, sent, answered, 0)
 	f.called(t)
 	rows := auditRows(t, ts, "secret", "?limit=1")
 	if len(rows) != 1 || rows[0].Action != "server.reboot" {
@@ -160,11 +164,14 @@ func TestRebootDelayAndTakeBack(t *testing.T) {
 		body string
 		want time.Duration
 	}{{"", DefaultRebootDelay}, {"{}", DefaultRebootDelay}, {`{"delay": 3600}`, time.Hour}} {
+		sent := time.Now()
 		code, text := callAPI(t, ts, "POST", path, "secret", c.body)
+		answered := time.Now()
 		var answer rebootAnswer
-		if json.Unmarshal([]byte(text), &answer); code != 202 || answer.At.Sub(time.Now().Add(c.want)).Abs() > 5*time.Second {
+		if json.Unmarshal([]byte(text), &answer); code != 202 {
 			t.Fatalf("POST %q: %d %s", c.body, code, text)
 		}
+		testkit.Between(t, "the reboot's time for "+strconv.Quote(c.body), answer.At, sent, answered, c.want)
 		code, text = callAPI(t, ts, "GET", path, "secret", "")
 		if v := decodeReboot(t, text); code != 200 || v.Available || v.Blocked != rebootWaiting || v.At == nil || !v.At.Equal(answer.At) || v.Begun {
 			t.Fatalf("GET while it waits: %d %s", code, text)

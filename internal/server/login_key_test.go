@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // POST /api/v1/login/key makes a session from the key that calls (AP
@@ -40,16 +41,19 @@ func TestLoginKey(t *testing.T) {
 	}
 	login := func(body string) session {
 		t.Helper()
+		before := time.Now()
 		code, text := callAPI(t, ts, "POST", "/api/v1/login/key", key, body)
+		after := time.Now()
 		if code != 200 {
 			t.Fatalf("login by key: %d %s", code, text)
 		}
 		var sess session
 		json.Unmarshal([]byte(text), &sess)
-		if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.Role.Key != store.RoleOperator || len(sess.Capabilities) != 8 ||
-			sess.ExpiresAt.Before(time.Now().Add(SessionLifetime-time.Minute)) {
+		if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.Role.Key != store.RoleOperator || len(sess.Capabilities) != 8 {
 			t.Fatalf("session %+v", sess)
 		}
+		// The session's end went through the store in milliseconds.
+		testkit.Between(t, "the session's end", sess.ExpiresAt, before.Truncate(time.Millisecond), after, SessionLifetime)
 		return sess
 	}
 	first := login(`{"label":"Massimo/1 (Android 17; SM-X)"}`)

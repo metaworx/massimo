@@ -127,6 +127,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.holdQueue()` and `r.queueHeld()` of `internal/server`'s rig; `testkit.Gate` through `engine.Options.OnHold` for a queue of the test's own | a step within the queue's hold for free memory slots or the duty cycle, which only the hold's own wait would end: a newer write behind a held re-send, a pairing given up behind a held command | "A write's deadline", "A hold the test lets go" |
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
+| Go | `testkit.Between(t, what, got, before, after, d)` | a deadline or a moment the product set, such as a hold's end, a session's end or a reboot's time: checked from `before+d` to `after+d`, the times the test read around the action, never within a margin of `time.Now()` at the check, which a pause of the runner overruns | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
@@ -283,6 +284,7 @@ and its `TestOnlyTestsImportTheKit` fails where another file does.
 | `testkit.Scale(d)` | `d` times the scale: for a deadline the kit does not hold, such as a `select` on a channel |
 | `testkit.TimedOut(d)` | how a wait's failure begins, "timed out after *d* (*the scale*)": for a helper that words its own failure, as `pumpSync` does |
 | `testkit.Ready(t, c)` | waits for the first greeting of a Cube client (`cubelan.Client`, through the interface `testkit.Greeter`, so that the client's own tests take it); fails after 5 s, scaled, naming the Cube's address and whether the client stood connected or lost |
+| `testkit.Between(t, what, got, before, after, d)` | fails unless `got`, a time the product set `d` after a moment of its own, lies from `before+d` to `after+d`, both bounds and the moments in its failure; `d` 0 checks the moment itself |
 | `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
@@ -304,6 +306,19 @@ with `testkit.Ready(t, c)`, never with a `select` of its own on `c.Ready()`
 (AP SteadyTests, Block 34):
 four packages had a copy of that wait and five tests wrote it inline,
 and their failures did not say where the client stood.
+
+A time the product sets, a deadline or the moment of an event,
+is checked between the moments the test saw:
+`testkit.Between(t, "the hold's end", c.HeldUntil(), before, seen, time.Minute)`,
+`before` read before the action and `seen` once the test has seen its effect
+(AP SteadyTests, Block 35).
+A margin around `time.Now()` at the check holds only while the runner
+does not pause between the two:
+`TestAHeldConnectionResumes` wanted the hold's end within 10 s of the check,
+and failed with a pause of 11 s that the bounds now pass.
+A time that went through the store or a format loses its finer part,
+and the test truncates `before` to it:
+the store writes milliseconds, so `before.Truncate(time.Millisecond)`.
 
 A test of a day, a window or a timer moves a clock on instead of waiting:
 `testkit.NewClock(at)` stands at `at` until the test's `Add`,

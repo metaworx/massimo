@@ -857,9 +857,7 @@ func TestLostSinceFromALossToTheNextGreeting(t *testing.T) {
 	srv.Pause()
 	changedUntil(t, c, "the loss", c.Lost)
 	first := c.LostSince()
-	if seen := time.Now(); first.Before(before) || first.After(seen) {
-		t.Fatalf("lost since %v, want the loss's time, from %v to %v", first, before, seen)
-	}
+	testkit.Between(t, "the loss", first, before, time.Now(), 0)
 
 	if err := srv.Resume(); err != nil {
 		t.Fatal(err)

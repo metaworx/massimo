@@ -8,7 +8,8 @@
 // next one of a kind (Watch), a clock the test moves on in place of
 // waiting for the real one (Clock), a gate that holds a wait of the
 // product's until the test lets it go (Gate), the wait for a Cube
-// client's first greeting (Ready), a port the test holds
+// client's first greeting (Ready), a check of a time the product set
+// between the moments the test saw (Between), a port the test holds
 // while it hands its listener on (Listen, ListenPacket), the rule of
 // parallel tests, which a package's guard holds its tests to
 // (ParallelOrListed, Swapping), and a file made once per test binary, of
