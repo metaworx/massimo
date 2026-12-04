@@ -512,8 +512,15 @@ and the app counts that as revoked;
 where the server is not reached, the old secret's revoke code,
 posted at the next contact ("The revoke codes"), ends only the old secret's row,
 and the server answers `204` as it does to every code.
-The key so stays valid, listed under My profile → Sessions and keys,
+After the `401` the key so stays valid,
+listed under My profile → Sessions and keys,
 and is revoked there.
+Where the code waited, the key's id stays noted beside it (`unrevoked`),
+and the next session the app holds there for that user,
+a sign-in with the password among them,
+revokes the key by its id, its new secret with it,
+since the user's list still has it ("The revoke codes");
+until then it is valid, and listed under My profile.
 With a password session held, Turn off revokes the key by its id
 (`DELETE /api/v1/users/{name}/tokens/{id}`), its new secret with it.
 The app's words for this case are AP MobileApp's;
