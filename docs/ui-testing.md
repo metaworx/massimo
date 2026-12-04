@@ -538,6 +538,12 @@ the server's and the test's, in order,
   the focus after a switch's save (`test_admin_updates.py`),
   a pairing's read (`test_cubes.py`) and French's table that does not parse
   (`test_settings.py`).
+  `test_sign_out_late.py`'s and `test_stream.py`'s own `let_go` take it too
+  (AP SteadyTests v1.6, Block 38):
+  the first answers with the test's body, then waits for the drawing and
+  that nothing waits; the second fetches the server's ticket first,
+  which it returns;
+  `test_log_updates.py`'s `Held.let_go` took it already.
   A release with the test's own answer inside `taken` is answered at once,
   and keeps it;
   a release followed by a wait for what its answer drew (`wait_until`,

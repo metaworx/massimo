@@ -17,7 +17,6 @@ from datetime import datetime, timedelta, timezone
 from conftest import TOKEN, URL
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, owner_page, reads_of, replaced, safe_route, show_view, sign_out,
                      taken, wait_held, wait_until)
-from test_login import sign_in
 from test_unsaved import expire
 
 SERIAL = "KEQ0000100"
