@@ -387,7 +387,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		if r.rt == nil {
 			t.Fatalf("startServer: no runtime for %q", o.Cubes[0].Serial)
 		}
-		testkit.Eventually(t, "the cube's connect", r.rt.client.Connected)
+		testkit.Ready(t, r.rt.client)
 		// The greeting's events through the pump: a test that counts the
 		// stream's events or the log's lines, or measures a change against
 		// the greeting, would otherwise meet them.

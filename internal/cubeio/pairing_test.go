@@ -42,7 +42,7 @@ func TestTimedOutPairingIsWithdrawn(t *testing.T) {
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond, DutyWait: time.Millisecond, OnHold: func(engine.Hold) { gate.Pass() }})
 	go c.Run(ctx)
 	go q.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	w := Writer{Client: c, Queue: q}
 	radio := cube.Message{Type: 's', Data: "AARAAAAACgENBms="}
 	// The first radio command reports the duty cycle exhausted; the

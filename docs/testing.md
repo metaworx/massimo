@@ -151,6 +151,7 @@ two reads where one moment is compared.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll` from the mark; `Has`, `HasNot` once the action is over; `Never` with an end | the next line or event after an action: the fake Cube's lines (`cubewatch.Lines`), the server's log (`testkit.LogWatch`), a stream (`testkit.StreamWatch`), a channel (`testkit.ChanWatch`) | "The watcher" |
 | Go | `testkit.Eventually`, `testkit.Within`, `testkit.Never` | a state that is to come, or one that is not to come before an end | "The kit" |
+| Go | `testkit.Ready(t, c)` | a Cube client the test has just started, before its first step: its first greeting, the one wait the tests of `internal/cubelan`, `cubeio`, `proxy`, `backup`, `engine` and `server` take | "The kit" |
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
 | Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
@@ -281,11 +282,12 @@ and its `TestOnlyTestsImportTheKit` fails where another file does.
 | `testkit.Never(t, what, cond, end)` | fails where `cond` holds before `end` does, or where `end` does not come within 5 s, scaled; checks `cond` once more when `end` holds |
 | `testkit.Scale(d)` | `d` times the scale: for a deadline the kit does not hold, such as a `select` on a channel |
 | `testkit.TimedOut(d)` | how a wait's failure begins, "timed out after *d* (*the scale*)": for a helper that words its own failure, as `pumpSync` does |
+| `testkit.Ready(t, c)` | waits for the first greeting of a Cube client (`cubelan.Client`, through the interface `testkit.Greeter`, so that the client's own tests take it); fails after 5 s, scaled, naming the Cube's address and whether the client stood connected or lost |
 | `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
 `what` names what the test waits for, as the failure will read:
-"the second backup", "the cube's connect".
+"the second backup", "the disconnect".
 Like `t.Fatal`, `Eventually` and `Never` are called from the test's own goroutine;
 `Within` fails nothing and may be called from any.
 
@@ -296,6 +298,12 @@ the test says it itself:
 A helper that names what it waits for keeps its name and waits through the kit,
 as `waitConnected` in `internal/server` does:
 the name says what the test needs, the kit how long it waits.
+
+A test that starts a Cube client waits for its first greeting
+with `testkit.Ready(t, c)`, never with a `select` of its own on `c.Ready()`
+(AP SteadyTests, Block 34):
+four packages had a copy of that wait and five tests wrote it inline,
+and their failures did not say where the client stood.
 
 A test of a day, a window or a timer moves a clock on instead of waiting:
 `testkit.NewClock(at)` stands at `at` until the test's `Add`,
