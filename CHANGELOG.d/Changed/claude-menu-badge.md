@@ -1,0 +1,1 @@
+- ☰ shows its sign and the count of the log's alerts in one badge.

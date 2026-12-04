@@ -3,12 +3,13 @@
 """The log's button by the log's open alerts (AP LogAlerts, AP
 OpenAlerts): plain without one, amber with a triangle for a warning, red
 with a cross for an error, also ☰'s log entry, until every one is
-settled; ☰ and the entry count them, "2/5" unseen of open. An unseen
-alert's line is highlighted with its mark and Mark seen, Mark shown as
-seen marks the lines shown, and opening the log marks nothing. Open
-alerts lists them, the seen ones plain, through the other choices; Show
-all alerts shows them all, under this Cube the Cubes choice points to
-the others, and Settle settles one that nothing else settles. GET
+settled; ☰ and the entry count them, "2/5" unseen of open, ☰ in one badge
+after its sign (AP FailedSignIns, D3-A). An unseen alert's line is
+highlighted with its mark and Mark seen, Mark shown as seen marks the
+lines shown, and opening the log marks nothing. Open alerts lists them,
+the seen ones plain, through the other choices; Show all alerts shows
+them all, under this Cube the Cubes choice points to the others, and
+Settle settles one that nothing else settles. GET
 /api/v1/log/alerts is stubbed, with lines of the real log where the log
 shows them, and its settle with AlertsStub."""
 import json
@@ -36,6 +37,29 @@ def alerts_route(page, alerts):
 SIGN_TONE = "document.querySelector('#menu-log svg').getAttribute('class').includes('tone-%s')"
 
 
+# ☰'s badge as it is drawn: how many ☰ has; its parts in their order; the
+# counts on ☰ outside it; whether the sign and the count stand side by side
+# inside it; whether it reaches past ☰'s lower right corner; and whether it
+# stays below the drawings of ☰'s lines and of 🏠 beside ☰.
+BADGE = """() => {
+  const menu = document.querySelector('#nav-menu > summary');
+  const badges = menu.querySelectorAll('.menu-badge');
+  const badge = badges[0];
+  const box = (e) => e.getBoundingClientRect();
+  const b = box(badge), m = box(menu), s = box(badge.querySelector('.mark-sign')), c = box(badge.querySelector('.menu-count'));
+  return {
+    badges: badges.length,
+    parts: [...badge.children].map((e) => ['mark-sign', 'menu-count'].find((n) => e.classList.contains(n)) || e.tagName),
+    outside: [...menu.querySelectorAll('.menu-count')].filter((e) => !badge.contains(e)).length,
+    side: s.right <= c.left && [s, c].every((r) => r.left >= b.left && r.right <= b.right && r.top >= b.top && r.bottom <= b.bottom),
+    corner: b.right > m.right && b.bottom > m.bottom,
+    below: [menu.querySelector(':scope > svg use'), document.querySelector('#view-tiles use')].every((e) => b.top >= box(e).bottom),
+  };
+}"""
+# BADGE of a badge as it should be.
+ONE_BADGE = {"badges": 1, "parts": ["mark-sign", "menu-count"], "outside": 0, "side": True, "corner": True, "below": True}
+
+
 def sign(page, selector):
     """The classes and the symbols of a button's icon."""
     return page.evaluate("""(sel) => {
@@ -45,7 +69,7 @@ def sign(page, selector):
 
 
 def test_log_sign_by_level(page):
-    """No alert: the plain log in ☰'s entry, no mark on ☰. A warning:
+    """No alert: the plain log in ☰'s entry, no badge on ☰. A warning:
     amber with the triangle, the count in the entry's name and ☰'s, ☰ with
     the amber mark. An error: red with the cross."""
     alerts = []
@@ -54,7 +78,7 @@ def test_log_sign_by_level(page):
         page.evaluate("MassimoParts.log.loadAlerts()")
         s = sign(page, "#menu-log")
         assert "tone-" not in s["cls"] and s["uses"] == ["#icon-log"], f"no problem: the plain log ({s})"
-        assert page.locator("#nav-menu > summary .mark-sign").count() == 0, "no mark on ☰"
+        assert page.locator("#nav-menu > summary .menu-badge").count() == 0, "no badge on ☰"
         alerts.append({"id": 900001, "kind": "disconnected", "level": "warn", "cube_serial": "KEQ0000100", "time": "2026-11-14T20:00:00Z"})
         page.evaluate("MassimoParts.log.loadAlerts()")
         # ☰ is a part (AP UiParts, Block 14), drawn after the alerts are read: waited for by what changed
@@ -66,11 +90,6 @@ def test_log_sign_by_level(page):
         assert page.locator("#nav-menu > summary .menu-count").text_content() == "1/1", "☰ counts it, unseen of open"
         assert count in (page.locator("#nav-menu > summary").get_attribute("aria-label") or ""), "in ☰'s name too"
         assert "tone-warn" in (page.locator("#nav-menu > summary .mark-sign").get_attribute("class") or ""), "☰ with the amber mark"
-        mark = page.locator("#nav-menu > summary .mark-sign")
-        disc = mark.evaluate("(e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderRadius]")
-        card = page.evaluate("""() => { const p = document.createElement('div'); p.style.background = 'var(--card)';
-          document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; }""")
-        assert disc == [card, "50%"], f"the mark on a disc of the card's colour, readable on the filled ☰: {disc}, card {card}"
         alerts.append({"id": 900002, "kind": "restart", "level": "error", "time": "2026-11-14T20:01:00Z"})
         page.evaluate("MassimoParts.log.loadAlerts()")
         assert wait_until(page, SIGN_TONE % "bad", 3), "the entry turns red"
@@ -78,6 +97,39 @@ def test_log_sign_by_level(page):
         assert "tone-bad" in s["cls"] and s["uses"] == ["#icon-log-small", "#mark-corner-x"], f"an error: red, the cross ({s})"
     finally:
         page.unroute("**/api/v1/log/alerts*")
+
+
+def test_menu_sign_and_count_share_one_badge(page, case):
+    """☰'s sign and the log's count stand in one badge at its bottom
+    corner, the sign first, and no count on ☰ outside it (AP
+    FailedSignIns, D3-A): on the card's colour with a border, on the
+    filled ☰ too, below the drawings of ☰'s lines and of 🏠 beside it; so
+    a long count, which grows to the left, and neither scrolls the page
+    sideways."""
+    alerts = [{"id": 900201, "kind": "restart", "level": "error", "time": "2026-11-14T20:01:00Z"},
+              {"id": 900200, "kind": "disconnected", "level": "warn", "cube_serial": "KEQ0000100", "time": "2026-11-14T20:00:00Z"}]
+    alerts_route(page, alerts)
+    badge = page.locator("#nav-menu > summary .menu-badge")
+    look = "(e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).borderTopStyle]"
+    try:
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '2/2'", 3), f"☰: {menu_counts(page)}"
+        assert page.evaluate(BADGE) == ONE_BADGE, f"one badge, the sign first: {page.evaluate(BADGE)}"
+        card = page.evaluate("""() => { const p = document.createElement('div'); p.style.background = 'var(--card)';
+          document.body.appendChild(p); const c = getComputedStyle(p).backgroundColor; p.remove(); return c; }""")
+        assert badge.evaluate(look) == [card, "solid"], f"on the card's colour with a border: {badge.evaluate(look)}, card {card}"
+        show_view(page, "log")
+        assert wait_until(page, "document.querySelector('#nav-menu > summary').classList.contains('active')", 3), "☰ filled on the log"
+        assert badge.evaluate(look) == [card, "solid"], f"so on the filled ☰: {badge.evaluate(look)}, card {card}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        alerts.extend({"id": 900300 + n, "kind": "restart", "level": "warn", "time": "2026-11-14T19:00:00Z"} for n in range(118))
+        page.evaluate("MassimoParts.log.loadAlerts()")
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '120/120'", 3), f"☰: {menu_counts(page)}"
+        assert page.evaluate(BADGE) == ONE_BADGE, f"a long count in the badge, below the drawings: {page.evaluate(BADGE)}"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with a long count"
+    finally:
+        page.unroute("**/api/v1/log/alerts*")
+    show_view(page, "tiles")
 
 
 def test_log_marks(page):
@@ -230,7 +282,7 @@ def test_menu_counts_unseen_and_open(page):
     """☰ and its Log entry read "1/2" for one unseen of two open alerts,
     said "1 unseen of 2 open alerts"; "2" once Mark seen took the unseen
     one, said "2 open alerts"; and nothing once both are settled, ☰ then
-    without its mark."""
+    without its badge."""
     cube = page.evaluate("state.serial")
     a = open_alert(2, "proxy_discarded", cube, settle=True)
     b = open_alert(1, "open_setup", "", seen=True, settle=True)
@@ -252,7 +304,7 @@ def test_menu_counts_unseen_and_open(page):
         assert stub.settled == [a["id"], b["id"]], f"both settled: {stub.settled}"
         assert wait_until(page, "!document.querySelector('#nav-menu > summary .menu-count')", 3), f"no count on ☰: {menu_counts(page)}"
         assert menu_counts(page) == {"menu": "", "entry": "", "aria": ""}, f"nor on the entry: {menu_counts(page)}"
-        assert page.locator("#nav-menu > summary .mark-sign").count() == 0, "no mark on ☰"
+        assert page.locator("#nav-menu > summary .menu-badge").count() == 0, "no badge on ☰"
     finally:
         stub.off()
         page.evaluate("MassimoParts.log.loadAlerts()")

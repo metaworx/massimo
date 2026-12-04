@@ -726,10 +726,18 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   where the app does not take the page there, the card shows, as in a browser.
   It is highlighted while one of its pages is shown, as a page button is,
   that page's entry marked current.
-  While the log holds a warning or an error not yet settled or marked seen (see Log),
-  ☰ carries an amber triangle or a red cross at its corner,
-  on a disc of the card's colour, so that it shows on the highlighted ☰ too,
-  and the sheet of its Log entry turns amber or red, both named with the count.
+  While the log holds an open alert,
+  a warning or an error not yet settled (see Log),
+  ☰ carries one badge at its bottom corner (AP FailedSignIns, D3-A):
+  an amber triangle or a red cross, and straight after it the log's count;
+  the sheet of its Log entry turns amber or red, both named with the count.
+  The badge is on the card's colour with a border,
+  so that it shows on the highlighted ☰ too.
+  An unsaved or failed form behind one of ☰'s entries gives ☰ the sign as well,
+  the worse of the two;
+  with no count the badge is the sign alone, on a disc.
+  It hangs below ☰'s lines, and a long count grows to the left,
+  under the icon of the button beside ☰.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
   Closed, it opens at ArrowDown and Alt+ArrowDown too,
@@ -1619,6 +1627,8 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
+On ☰ the count stands in its badge, straight after the sign;
+at the Log entry, after its label.
 The page asks at every poll.
 The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
@@ -4457,14 +4467,16 @@ its entry's name the text key in `data-title`;
 a ☰ entry's disk after its name (`Menu.tsx`,
 the forms of each page in `chrome/pages.ts`:
 System settings' `users roles providers integrations`; Cube settings' `cube`;
-Personal settings' `profile scheme`); ☰'s mark at its corner,
-the worse of the log's,
+Personal settings' `profile scheme`);
+☰'s badge at its bottom corner (`span.menu-badge`,
+there while it holds a mark or a count):
+its mark, the worse of the log's,
 which the log's part (`ui/src/log/alerts.ts`) hands it as
 `MassimoParts.chrome.log(unseen, open, tone)`,
 and the forms' of every entry (`unsavedTone`),
-with ☰'s name and tooltip;
-the log's count, "2/5" or "5" (`LogCount`),
-at ☰'s top corner and at its Log entry's end.
+named in ☰'s name and tooltip,
+then the log's count, "2/5" or "5" (`LogCount`),
+which its Log entry shows at its end too.
 ☰ and the header's page buttons are the chrome's too (AP UiParts Block 14,
 `ui/src/chrome/Menu.tsx`),
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,
