@@ -1,32 +1,34 @@
-# AP KeyLife v1.0: The life of API keys
+# AP KeyLife v1.1: The life of API keys
 
 ## TL;DR
 
-API keys get a life of their own:
+API keys have a life of their own:
 an idle limit the owner sets, an optional end date,
-and New secret on a key's row;
-first the copy of the key just made and the two gaps AP MobileApp found.
+and New secret on a key's row.
+Blocks 1 to 5 are merged;
+v1.1 narrows who loosens a key's life and counts a new secret as a use.
 
-- key shown → the shared copy part and its icon (D1-A)
-- a key ended → its session too, wherever a token is let in
-- a key revoked → the keys it made, recursively; not at an end (D5-A)
-- idle limit → `auth.key_idle_days`, off until set (D2-A);
-  a session's use counts as its key's
-- exclusion → by who manages the user;
-  an integration's key never, the settings file's always (D3-A)
-- end date → at Create key and on the row; never by the key itself (D4-A)
-- New secret → id, label and end kept;
-  the key's session ended unless it is the caller's (MobileApp.D76-A)
-- D6 to D8 → A, as recommended, under PLAN++;
-  the owner's to change before the block that needs it
+- D9-A → a key and a session made from it change nothing of that key's life,
+  and keep no new key from the idle limit
+- D10-A → a later or removed end, New secret on a kept key:
+  who manages the user alone
+- D11-A → heirs stay at a new secret
+- D12-A → a new secret counts as a use
+- D13-A → the app's Turn off after a new secret elsewhere:
+  AP MobileApp's, said in `docs/app.md`
+- built migrations: `0101_token_maker`, `0102_token_idle`
+- open → D15, D16
 
 ### Blocks
 
-1. Copy: the key shown once, drawn with the shared copy part
-2. Gap: a key's sessions end with its end; keys made by keys (D5)
-3. Idle limit: the setting, a key's exclusion, the check
-4. End date: set and moved per key, shown on its row
-5. Re-key: the route and "New secret"
+1. Copy: the key shown once, drawn with the shared copy part (#477, merged)
+2. Gap: a key's sessions end with its end; keys made by keys (#481, merged)
+3. Idle limit: the setting, a key's exclusion, the check (#482, merged)
+4. End date: set and moved per key, shown on its row (#484, merged)
+5. Re-key: the route and "New secret" (#490, merged)
+6. Docs: Turn off after a new secret elsewhere (D13-A)
+7. Who changes a key's life: its holder and its user (D9-A, D10-A, D15)
+8. A new secret counts as a use (D12-A, D16)
 
 ## Discussion
 
@@ -85,6 +87,7 @@ recorded there as "AP KeyLife, a plan of its own to come":
   An end date that renews itself would just be the idle limit again.
   "Itself" means that the bearer of the request is that very key;
   a session is not the key.
+  D9-A, below, narrows this: a session made from the key counts as the key.
 - **D5-A**, narrowed by the owner:
   revoking a key also revokes the keys it made, recursively,
   on a revoke alone, not when a key ends by its end date or the idle limit.
@@ -141,6 +144,70 @@ D8 before Block 2, D6 and D7 before Block 3.
     only a revoke under a user's tokens, `DELETE /api/v1/me/token`
     and a user's removal take heirs.
 
+### At the completion gate and after
+
+The run's completion gate (2026-11-28) raised D9 to D13 from the second readers' findings;
+their options are in the run's NOTE
+(`2026-11-28_00-16_NOTE_KeyLife_v1.0_how_the_run_went.md`).
+
+- **D9-A, what a key's own holder may do to its life** (2026-11-28):
+  a session made from a key counts as the key for its life:
+  its end date, exclusion and new secret are refused from it, as from the key;
+  and `POST …/tokens` with an API key as bearer takes no `idle_exempt`.
+  A leaked key can then neither sign in and lift its own end
+  nor mint a key that never idles out.
+- **D10-A, what the key's user may undo of a manager's choice** (2026-11-28):
+  lifting or removing an end date,
+  and a new secret for a key kept from the idle limit,
+  need who manages the user, as the exclusion does (D7-A);
+  the key's user may still set or shorten an end.
+- **D11-A, a new secret and the key's heirs**,
+  as recommended with `PLAN+` (2026-12-04):
+  heirs stay, as built;
+  Revoke ends a key and its heirs,
+  and New secret's question says how many it made.
+- **D12-A, a new secret and the idle clock**, the same:
+  a new secret counts as a use, since it is handed to whoever will use the key.
+- **D13-A, the app after a browser's new secret for the phone's key**, the same:
+  the app's Turn off says revoked while the key lives with its new secret;
+  the code stays, AP MobileApp's session takes the app's words,
+  and `docs/app.md` says it.
+- **D14-A, what comes next**, the same:
+  this revision builds the above, and the plan stays open.
+
+### Open: the owner's
+
+Blocks 7 and 8 are written for the recommended A;
+a B changes them as its option says.
+
+- **D15.
+  Keep while unused by `PUT`.**
+  D9-A names `POST …/tokens` alone,
+  so a key, or a session made from it, could make a plain key
+  and keep that one from the limit with `PUT …/tokens/{id}`,
+  which D9-A's own words say a leaked key cannot.
+  - **A (recommended).**
+    `PUT` refuses `idle_exempt: true` too,
+    where the bearer is an API key or a session made from one,
+    whatever key it names:
+    a sign-in by password or provider keeps a key from the limit.
+  - **B.**
+    `PUT` as built: D9-A binds the key's own life and `POST` alone.
+- **D16.
+  How a new secret counts as a use (D12-A).**
+  - **A (recommended).**
+    The time the secret was made is a column of its own, `tokens.secret_at`
+    (migration `0106_token_secret_at`),
+    and the idle clock counts from the latest of the key's last use,
+    its making and that time.
+    "Last used" and its address stay what the key's uses were.
+  - **B.**
+    The new secret is written as a use, `last_used_at` now
+    and `last_used_from` the address of who made it, without a migration:
+    the row then shows a use nobody made with the key,
+    and loses its real last use and address,
+    which a leak is looked into by.
+
 ### Decided in the writing
 
 - **A session's use is its key's,** as MobileApp's evaluation found:
@@ -158,7 +225,7 @@ D8 before Block 2, D6 and D7 before Block 3.
   where the bearer is that very key,
   its end date, its exclusion and its secret are refused (`403`).
   It still revokes itself (MobileApp.D80-B),
-  and a session made from it is not the key.
+  and a session made from it is not the key (until D9-A: v1.1, below).
 - **An heir is made by** a `POST …/tokens` whose bearer is an API key (D5-A),
   for whichever user;
   never by a session's, nor by the command line, the bootstrap,
@@ -189,7 +256,9 @@ D8 before Block 2, D6 and D7 before Block 3.
   so that a client still sending it is answered as an ended token
   and not counted as a guess (MobileApp.D64-A).
   A key has one live session at a time (`AddKeySession`),
-  so "the key's sessions" is at most one, ended unless it is the caller's.
+  so "the key's sessions" is at most one,
+  ended unless it is the caller's (until D9-A, which leaves no such caller:
+  v1.1, below).
 - **In the app**, the row of this device's key offers no New secret:
   the phone keeps the old secret, and its kept login would fail at its next use.
   A re-key from a browser makes the app forget that login at the `401`,
@@ -207,9 +276,44 @@ D8 before Block 2, D6 and D7 before Block 3.
   the coordinating session reviews, commits signed and opens the pull requests;
   each block's run goes into a NOTE.
 
+**In v1.1:**
+
+- **A session made from a key is the key, for that key's life**
+  (D9-A): the bearer that is the key,
+  or a session whose key it is (`parent_id`), is refused the key's end date,
+  exclusion and new secret (`403`).
+  It still revokes the key (MobileApp.D80-B).
+- **A new key from the limit**
+  (D9-A, D15-A): `idle_exempt: true` is refused to an API key's bearer and to a
+  session made from one, at `POST …/tokens` and at `PUT …/tokens/{id}` (`403`).
+  D9-A names the key; its session is taken with it,
+  being the same key's holder.
+- **No caller is a session of the key given a new secret** then,
+  so MobileApp.D76-A's "but the caller's own" has no case left:
+  every session of the key ends, and `RekeyToken` loses its `keep`.
+- **Loosening**
+  (D10-A) is judged against the key's end as it stands: a later end,
+  or none where it has one, needs who manages the user (`403`), whoever set it,
+  so that nothing keeps who did.
+  Setting an end on a key without one, or an earlier one,
+  stays the key's user's, as making a key with any end does.
+- **New secret on a key kept from the idle limit** needs who manages the user (`403`).
+- **Against whoever holds a leaked key** none of this is a wall:
+  where its user manages its own user,
+  a session from the key can still make a fresh key, no heir (D5-A),
+  and change what it likes with that.
+  Revoke and the audit answer a leak.
+- **The page:**
+  no Change… on the key the page's session was made from, as on its own;
+  Keep while unused only where the page is signed in by a password or a provider
+  and manages the user; where it does not manage,
+  Change… offers no No end on a key with an end and no later date,
+  and New secret is not offered on a kept key.
+  The server decides; a refusal is said in the message line.
+
 **Names chosen here**, routine and not decisions of the owner's:
-the column `tokens.made_by` and its migration `0100_token_maker`,
-the column `tokens.idle_exempt` and its migration `0101_token_idle`,
+the column `tokens.made_by` and its migration `0101_token_maker`,
+the column `tokens.idle_exempt` and its migration `0102_token_idle`,
 each with its down part (main's next numbers: see the Analysis);
 the setting `auth.key_idle_days` (`store.KeyIdleDaysKey`);
 the routes `PUT /api/v1/users/{name}/tokens/{id}`
@@ -223,6 +327,10 @@ and a token's `EndsAt` and `Ended`; in the page `setKeyIdleDays`,
 `setTokenLife` and `rekeyToken`; the branches `claude/keylife-copy`,
 `claude/keylife-gap`, `claude/keylife-idle`,
 `claude/keylife-end` and `claude/keylife-rekey`, one per block.
+With v1.1: the codes `key_keep_by_key`, `key_end_later` and `new_secret_kept`;
+under D16-A the column `tokens.secret_at` and its migration `0106_token_secret_at`;
+the branches `claude/keylife-turnoff-docs`, `claude/keylife-holder`
+and `claude/keylife-secret-use`.
 
 ### Not in this plan
 
@@ -232,22 +340,24 @@ and a token's `EndsAt` and `Ended`; in the page `setKeyIdleDays`,
   a later plan, where wanted;
 - a renewal (MobileApp.D79-A, D4-A);
 - the app: nothing to build (Analysis, "For Block 5");
+  its words for Turn off after a new secret elsewhere are AP MobileApp's (D13-A);
 - a count of the keys a new limit ends, before it is saved:
   the setting's line says that such keys end at once.
 
 ### Beside other plans
 
-- **AP MobileApp v1.5**, to come (MobileApp.D99-A):
-  its Block 20 changes what every copy says (D97-A)
-  and puts My profile's failures in the toast (D104-A):
-  shared parts that Block 1 and the later blocks use;
-  whichever lands second merges the other's,
-  and Block 1 takes the `Copy` part as it then is.
-- **AP ErrorCodes v1.0** gives every refusal a code, the tokens' in its Block 4:
-  a block of this plan that lands after ErrorCodes' Block 1 gives each refusal
-  it adds a code and its six texts; one before leaves them to ErrorCodes.
-- **AP ServerBackup v1.0**, Block 2, also takes a migration of main's block:
-  whichever comes second takes the next number.
+- **AP MobileApp v1.6**:
+  its Blocks 19 to 21 merged.
+  Block 21's revoke code and `POST /api/v1/tokens/revoke` landed before Blocks 2 to 5,
+  which adapted to them: a revoke by code takes the heirs,
+  and a new secret moves the old code.
+  D13-A leaves the app's words after a new secret elsewhere to its session.
+- **AP ErrorCodes v1.0**:
+  Blocks 2 to 5 got their codes in one step on Block 5's branch;
+  Block 7 gives each refusal it adds its code and six texts.
+- **Migrations:**
+  AP MobileApp took 0100, AP ServerBackup 0103, and `main` holds up to 0105;
+  Block 8 (D16-A) takes the next, 0106, or the one free when it lands.
 
 ## Analysis
 
@@ -365,8 +475,9 @@ The lines are those of that commit.
   main's last is `0026_backup_pending.sql`; since the freeze of 0.17,
   with `maint/0.17` live, main starts its block at 0100 (`docs/store.md`,
   "Two lines of releases"; `nextBlock`, `internal/store/migrate.go:173`),
-  so Block 2's is `0100` and Block 3's `0101`,
-  unless another plan's lands first.
+  so Block 2's was to be `0100` and Block 3's `0101`;
+  AP MobileApp's `0100_token_revoke` landed first,
+  and they are built as `0101_token_maker` and `0102_token_idle`.
   The model is `0025_token_parent.sql` and its down part: additive,
   `min_reader` 24, no foreign key, so that the down part can drop the column.
   Held by `TestMigrationFilesNamed` (`migrate_test.go:155`),
@@ -473,6 +584,53 @@ The lines are those of that commit.
   `POST /api/v1/login/key` and `DELETE /api/v1/me/token`,
   whose answers only gain fields.
 
+### For Block 6: what Turn off reports
+
+- `docs/app.md`, the idle limit's paragraphs under the login by fingerprint,
+  says that a key given a new secret elsewhere refuses the next login
+  and that the key's session ends with the new secret.
+- It says nothing of Turn off before that login:
+  the app posts the revoke code of the secret it holds (`POST /api/v1/tokens/revoke`,
+  AP MobileApp, Block 21),
+  which matches only the revoked row `RekeyToken` keeps for the old secret,
+  so the server answers `204` and the app says revoked,
+  while the key lives with its new secret.
+  With a password session held, the app revokes the key by its id.
+
+### For Block 7: who changes a key's life
+
+- `putToken` (`internal/server/users_api.go`) refuses the bearer that is
+  the very key (`key_life_own_key`);
+  a session whose `ParentID` is the key passes,
+  as `TestPutToken` and `TestKeyEndWho` assert.
+- `rekeyToken` refuses the bearer that is the very key (`new_secret_own_key`)
+  and keeps the caller's session made from the key (`keep`).
+- Only `idle_exempt` asks `mayManage` (`keptFail`);
+  a move of `expires_at` is left to `targetUser`,
+  and `rekeyToken` asks no `mayManage`.
+  `postToken` asks `mayManage` for `idle_exempt`, of any bearer.
+- A page signed in by `POST /api/v1/login/key` is a session whose `key_id` names the key;
+  a page signed in with a pasted token is an `api` token.
+- The page (`src/shared/tokens.tsx`):
+  `changeable` leaves out the page's own key alone, `renewable` its own,
+  the phone's and the session's key;
+  `keeps` (who manages the user) shows Keep while unused at Create key and in Change…,
+  which offers the end date to the user and to who manages it (`profile/Profile.tsx`,
+  `admin/Users.tsx`).
+- The UI suite signs in with the settings file's key, an `api` token:
+  under D15-A a test that keeps a key signs in with a password.
+
+### For Block 8: the idle clock
+
+- The rule `alive` counts the idle limit from
+  `coalesce(last_used_at, created_at)` (`idleAliveT`, `idleAliveK`,
+  `internal/store/tokens.go`), and `lifeRule.apply` the same in Go,
+  held to each other by `TestKeyEndRule`.
+- `RekeyToken` replaces the hash and keeps the key's last use and making,
+  so a key near its idle end stays near it.
+- `main`'s last migration is `0105_notifications_capability`;
+  the next is 0106, additive as 0101 and 0102 (`min_reader` 24).
+
 ## Implementation Plan
 
 Each block is a pull request of its own, stacked in the blocks' order,
@@ -481,8 +639,16 @@ and a `CHANGELOG.d/` fragment, its paths being shipped;
 its run goes into a NOTE (AGENTS.md §5.4).
 Every test is seen failing on its base first.
 
+Blocks 1 to 5 are merged, as built in the run's NOTE.
+Blocks 6 to 8 are v1.1's, each a pull request on the one before;
+where they change what Blocks 2 to 5 built, they hold.
+They run no local `go test` or `make ui-test` (the owner's rule of 2026-11-28):
+CI runs both.
+
 ### Block 1: Copy
 
+- **Built:**
+  merged (metaworx/massimo#477).
 - **Goal:**
   the key just made, shown once, copies as every copyable text does (D1-A);
   Block 5's new secret is shown in the same box.
@@ -530,18 +696,20 @@ Every test is seen failing on its base first.
 
 ### Block 2: Gap
 
+- **Built:**
+  merged (metaworx/massimo#481).
 - **Goal:**
   a session made from a key ends when the key ends,
   wherever a token is let in;
   revoking a key revokes the keys it made, recursively,
   on a revoke alone (D5-A, D8-A).
 - **Changes:**
-  1. `internal/store/migrations/0100_token_maker.sql`, main's next number:
+  1. `internal/store/migrations/0101_token_maker.sql`, main's next number:
      `tokens.made_by INTEGER`, the API key that made it,
      `NULL` for every other token;
      `CREATE INDEX tokens_made_by ON tokens (made_by) WHERE made_by IS NOT NULL`;
      no foreign key; `min_reader` 24, additive.
-     `0100_token_maker.down.sql` drops both and loses which key made a key,
+     `0101_token_maker.down.sql` drops both and loses which key made a key,
      and only that; `store.sql` written again.
   2. `internal/store/tokens.go`:
      - `Token.MadeBy`;
@@ -590,7 +758,7 @@ Every test is seen failing on its base first.
   a key's end ending its session), "POST /api/v1/login, …,
   DELETE /api/v1/me/token" (the heirs), "Users" (a removal's);
   the OpenAPI file (`Token.made_by`, the revokes' answers);
-  `docs/store.md`: `tokens.made_by` in the schema, `0100` among the migrations,
+  `docs/store.md`: `tokens.made_by` in the schema, `0101` among the migrations,
   section 6's "A session from a key" with the key's end,
   and a paragraph "Keys made by keys";
   `docs/ui.md`: the row and the message;
@@ -641,13 +809,15 @@ Every test is seen failing on its base first.
 
 ### Block 3: Idle limit
 
+- **Built:**
+  merged (metaworx/massimo#482).
 - **Goal:**
   an API key unused for the days the owner sets ends (MobileApp.D75's A;
   D2-A, D3-A, D6-A, D7-A), and a session's use counts as its key's.
 - **Changes:**
-  1. `internal/store/migrations/0101_token_idle.sql`:
+  1. `internal/store/migrations/0102_token_idle.sql`:
      `tokens.idle_exempt INTEGER NOT NULL DEFAULT 0`, additive, `min_reader` 24;
-     `0101_token_idle.down.sql` drops it, and the exclusions with it;
+     `0102_token_idle.down.sql` drops it, and the exclusions with it;
      `store.sql` written again.
   2. `internal/store/settings.go`:
      `KeyIdleDaysKey = "auth.key_idle_days"`; `internal/server/settings_api.go`,
@@ -705,7 +875,7 @@ Every test is seen failing on its base first.
   "GET and PUT /api/v1/settings" (`auth.key_idle_days`),
   the capability table's `users` row (`PUT …/users/{name}/tokens/{id}`);
   the OpenAPI file;
-  `docs/store.md`: the settings' keys, `tokens.idle_exempt`, `0101`,
+  `docs/store.md`: the settings' keys, `tokens.idle_exempt`, `0102`,
   and section 6's "The life of a key";
   `docs/ui.md`: System settings → Users, My profile, the `Tokens` row;
   `docs/app.md`: the app's key kept alive by its logins and its session.
@@ -746,6 +916,8 @@ Every test is seen failing on its base first.
 
 ### Block 4: End date
 
+- **Built:**
+  merged (metaworx/massimo#484).
 - **Goal:**
   a key takes an optional end date at Create key and on its row,
   an integration's key included (MobileApp.D75's B; D3-A, D4-A, D6-A).
@@ -799,6 +971,8 @@ Every test is seen failing on its base first.
 
 ### Block 5: Re-key
 
+- **Built:**
+  merged (metaworx/massimo#490).
 - **Goal:**
   "New secret" on a key's row gives the key a new secret,
   shown once, its id and label kept (MobileApp.D76-A, D81-A).
@@ -864,111 +1038,146 @@ Every test is seen failing on its base first.
 - **Verification:**
   as Block 3's.
 
+### Block 6: Docs, Turn off after a new secret
+
+- **Goal:**
+  `docs/app.md` says what the app's Turn off reports after a new secret elsewhere (D13-A).
+- **Changes:**
+  1. `docs/app.md`, beside "So does a key given a new secret elsewhere":
+     Turn off before the next login says revoked,
+     since the code of the secret the phone holds ends only the old secret;
+     the key lives with its new secret and is revoked where it is listed;
+     with a password session held, Turn off revokes the key by its id.
+- **Documents:**
+  `docs/app.md` alone.
+- **Tests:**
+  none, a document.
+- **CHANGELOG:**
+  none, no shipped path.
+- **Branch:**
+  `claude/keylife-turnoff-docs`, from `main`.
+- **Commit:**
+  `docs(app): Turn off after a new secret elsewhere says revoked while the key lives`
+- **Verification:**
+  `GUIDELINES/shared/tools/check`.
+
+### Block 7: Who changes a key's life
+
+- **Goal:**
+  a key and a session made from it change nothing of that key's life
+  and keep no new key from the idle limit (D9-A, D15);
+  only who manages the user moves a key's end later or removes it,
+  or gives a new secret to a key kept from the idle limit (D10-A).
+- **Changes:**
+  1. `internal/server/users_api.go`:
+     one test of the caller, "this key or a session made from it",
+     for `PUT …/tokens/{id}` and `…/rekey`;
+     `idle_exempt: true` refused to an API key's bearer and to a session made from one,
+     at `POST` and, under D15-A, at `PUT`; in `putToken`,
+     an end moved later or removed asks `mayManage`; in `rekeyToken`,
+     a key kept from the idle limit asks `mayManage`; the doc comments say so.
+  2. `internal/server/errcodes_keys.go`:
+     `key_keep_by_key`, `key_end_later` and `new_secret_kept`;
+     the texts of `key_life_own_key` and `new_secret_own_key`
+     name the session made from the key.
+  3. `internal/store/tokens.go`:
+     `RekeyToken` loses `keep` and ends every session of the key.
+  4. The page: `src/shared/tokens.tsx`, `profile/Profile.tsx`,
+     `admin/Users.tsx` as under "In v1.1";
+     every new or changed text in the six `ui/i18n/*.json`,
+     FR, IT, NL and PL machine-translated.
+- **Documents:**
+  `docs/api-v1.md` (Tokens, "Error codes"), the OpenAPI file,
+  `docs/ui.md`, `docs/store.md`,
+  `docs/app.md` (the app's page after a login by fingerprint).
+- **Tests:**
+  server: `TestPutToken` and `TestKeyEndWho` refuse the session made from the key;
+  each refusal of D9-A, D10-A and D15-A with its code,
+  in `TestKeyLifeCodes` and `TestRekeyWho`;
+  store: `TestRekey`, every session of the key ended;
+  UI (`test_users.py`, `test_settings.py`):
+  no Change… on the session's key,
+  no Keep while unused for a key's sign-in,
+  no No end and no New secret on a kept key for who manages nobody,
+  the tests that keep a key signed in by password.
+  `packaging/`, `tools/` and `.github/` searched for a script that keeps a key.
+- **CHANGELOG:**
+  the bullets of `CHANGELOG.d/Added/claude-keylife-end.md`
+  and `claude-keylife-rekey.md` amended (COMMIT.md §5.2: not yet released).
+- **Branch:**
+  `claude/keylife-holder`, on Block 6's.
+- **Commit:**
+  `fix(security:auth): A key's session changes nothing of its life, and its user cannot loosen it`
+- **Verification,** each by its exit code:
+  `make ui`; `gofmt -l .` prints nothing;
+  `go vet` for linux, windows and darwin;
+  `make ui-check`; `go run ./tools/apitypes -check`;
+  `GUIDELINES/shared/tools/changelog.sh check --staged`;
+  `GUIDELINES/shared/tools/check`.
+
+### Block 8: A new secret counts as a use
+
+- **Goal:**
+  New secret restarts the key's idle clock (D12-A, D16).
+- **Changes, under D16-A:**
+  1. `internal/store/migrations/0106_token_secret_at.sql`:
+     `tokens.secret_at TEXT`, `NULL` until a new secret;
+     additive, `min_reader` 24; its down part drops it;
+     `store.sql` written again.
+  2. `internal/store/tokens.go`:
+     `idleAliveT`, `idleAliveK` and `lifeRule.apply` count from the latest
+     of the last use, the making and `secret_at`
+     (SQLite's `max` of several values is `NULL` where one is,
+     so each is `coalesce`d);
+     `RekeyToken` writes it with the new hash;
+     `TestKeyEndRule` holds the two forms to each other.
+  3. The page: nothing; a key's line says when it ends unused already.
+  Under D16-B instead:
+  `RekeyToken` writes `last_used_at` and `last_used_from`, without a migration.
+- **Documents:**
+  `docs/store.md` (the schema, 0106, "The life of a key"),
+  `docs/api-v1.md` (New secret restarts the idle clock),
+  the OpenAPI text of `…/rekey`, `docs/ui.md`.
+- **Tests:**
+  store: a key near its idle end, its session too,
+  lives a whole limit after a new secret;
+  the migration test (`additiveMigration`, 105 to 106);
+  server: `idle_ends_at` after the re-key.
+- **CHANGELOG:**
+  the bullet of `CHANGELOG.d/Added/claude-keylife-rekey.md` amended.
+- **Branch:**
+  `claude/keylife-secret-use`, on Block 7's.
+- **Commit:**
+  `fix(auth): A new secret counts as a use of the key for the idle limit`
+- **Verification:**
+  as Block 7's.
+
 ### Before each pull request
 
-The branch merges the one it stands on, Block 1's `origin/main`;
+The branch merges the one it stands on, Block 6's `origin/main`;
 `GUIDELINES/shared/tools/check` passes;
-the whole UI suite once in one case on the committed tree;
-the pull request's text in commit form, each block's proofs in it.
+the pull request's text in commit form (summary, `Key changes:`, then the rest).
 
 ## Proposed commit message
 
-The plan:
+The revision:
 
 ```
-chore(aps): +KeyLife v1.0
+chore(aps): KeyLife v1.1
 
-AP KeyLife gives an API key a life of its own: an idle limit the owner sets, from which a key may be excluded but an integration's never, an optional end date per key, and New secret on its row, in five blocks and five stacked pull requests. It first closes the two gaps AP MobileApp found: a session made from a key that outlives the key's end, and the keys a leaked key made, which outlive its revoke. Its decisions are AP MobileApp's D75 to D81 and its own D1 to D5, taken at its TL;DR gate; D6-A to D8-A taken as recommended under PLAN++.
+AP KeyLife v1.1 narrows who may loosen a key's life and counts a new secret as a use, in Blocks 6 to 8 after the five merged ones.
 
 Key changes:
-- GUIDELINES/wip/2026-11-27_16-53_AP_KeyLife_the_life_of_api_keys.md added, v1.0: D1 to D5 settled, D6-A to D8-A taken as recommended
+- GUIDELINES/wip/2026-11-27_16-53_AP_KeyLife_the_life_of_api_keys.md: v1.1, D9-A to D14-A, D15 and D16 open, the built migration numbers.
 
-File-revision-v1: GUIDELINES/wip/2026-11-27_16-53_AP_KeyLife_the_life_of_api_keys.md::v1.0::2026-11-27::All::first revision, from the TL;DR gate's decisions
-Assisted-by: claude-code:claude-opus-5-5
+It records D9-A and D10-A, the owner's after the completion gate, and D11-A to D14-A, taken as recommended with PLAN+.
+
+File-revision-v1: GUIDELINES/wip/2026-11-27_16-53_AP_KeyLife_the_life_of_api_keys.md::v1.1::2026-12-04::All::D9-A to D14-A, Blocks 6 to 8, the built migration numbers
+Assisted-by: claude-code:claude-sonnet-5-5
 ```
 
-Block 1:
-
-```
-fix(ui): The key just made copies with the page's copy part and its icon
-
-For AP KeyLife v1.0, Block 1 (D1-A): the API key shown once after Create key is drawn with the shared Copy part, so that a click, Enter or Space on it, or its copy icon, copies it, named "Copy the key" without the key itself.
-
-Key changes:
-- src/shared/tokens.tsx and style.css: the key a Copy with its icon; users.keyCopy in the six i18n files.
-- Tests: test_new_key_shown_once and test_my_profile_lists_and_creates_own_keys copy the key three ways.
-- Docs: docs/ui.md; a Fixed fragment.
-
-Assisted-by: claude-code:claude-opus-5-5
-```
-
-Block 2:
-
-```
-fix(security:auth): A key's session ends with it, and its revoke takes the keys it made
-
-For AP KeyLife v1.0, Block 2 (D5-A, D8-A): a session made from an API key counts only while the key is neither revoked nor past its end, wherever a token is let in, counted or sent to. A key made with an API key as the bearer names its maker in tokens.made_by (migration 0100), and a revoke takes the keys it made, recursively; an end takes none, and a key made by a session is no heir.
-
-Key changes:
-- internal/store: migration 0100 and its down part; one rule for TokenByHash, TokenEnded, Tokens, TokenAlive, AddKeySession and PushSubscriptions; RevokeToken, DeleteUser and the bootstrap's revoke take the heirs.
-- internal/server: postToken records the maker; the revokes answer heirs; stillAdmitted asks TokenAlive.
-- The page: an heir's line, the revoke's message naming the heirs.
-- Tests: TestKeySessions, TestTokenAlive, TestKeyHeirs (store and server), TestLoginKey, the stream's end, the UI's line.
-- Docs: docs/api-v1.md, the OpenAPI file, docs/store.md, docs/ui.md, README.md; a Security fragment.
-
-Assisted-by: claude-code:claude-opus-5-5
-```
-
-Block 3:
-
-```
-feat(auth): API keys unused for the days the owner sets end
-
-For AP KeyLife v1.0, Block 3 (MobileApp.D75; D2-A, D3-A, D6-A, D7-A): the setting auth.key_idle_days, off by default, ends an API key unused for that many days, its session with it; who manages the user may keep a key from it, never an integration's, and the settings file's key is always kept. A session's use counts as its key's.
-
-Key changes:
-- internal/store: migration 0101 (tokens.idle_exempt) and its down part; the idle part of the rule; SetTokenLife; the file's hash from Bootstrap.
-- internal/server: the setting; PUT /api/v1/users/{name}/tokens/{id}, audited as token.update; touch writes a session's key; the token's idle_exempt, idle_ends_at and ended.
-- The page: the setting under System settings → Users; a key's line, Change… and Create key's switch.
-- Tests: TestKeyIdle, TestKeyEndRule, TestPutToken, the setting's bounds, the UI's setting and rows.
-- Docs: docs/api-v1.md, the OpenAPI file, docs/store.md, docs/ui.md, docs/app.md; an Added fragment.
-
-Assisted-by: claude-code:claude-opus-5-5
-```
-
-Block 4:
-
-```
-feat(auth): An API key takes an end date, set at Create key and moved on its row
-
-For AP KeyLife v1.0, Block 4 (MobileApp.D75; D3-A, D4-A, D6-A): POST /api/v1/users/{name}/tokens and PUT …/tokens/{id} take expires_at for an API key, an integration's included; the key itself cannot move it, and the settings file's key takes none.
-
-Key changes:
-- internal/store: KeyOptions.Expires, TokenLife.Expires.
-- internal/server: expires_at in POST and PUT, with the refusals of D3-A and D4-A.
-- The page: Create key's end, a key's line, Change…'s end date.
-- Tests: the end and its move in the store, the API and the page.
-- Docs: docs/api-v1.md, the OpenAPI file, docs/store.md, docs/ui.md, docs/app.md; an Added fragment.
-
-Assisted-by: claude-code:claude-opus-5-5
-```
-
-Block 5:
-
-```
-feat(auth): New secret gives an API key a new secret, its id and label kept
-
-For AP KeyLife v1.0, Block 5 (MobileApp.D76-A, D81-A): POST /api/v1/users/{name}/tokens/{id}/rekey gives a live API key a new secret, shown once, and ends the key's session unless it is the caller's; the old secret is answered as an ended token. The settings file's key and an integration's take none.
-
-Key changes:
-- internal/store: RekeyToken, the old hash kept in a revoked row.
-- internal/server: the route, its refusals, audited as token.rekey; the command keeps no secret.
-- The page: New secret, asked first, the secret in the copy box.
-- Tests: TestRekey (store and server), TestTokenCreationKeepsNoSecret, the UI's New secret.
-- Docs: docs/api-v1.md, the OpenAPI file, docs/store.md, docs/ui.md, docs/app.md; an Added fragment.
-
-Assisted-by: claude-code:claude-opus-5-5
-```
+The blocks' summaries are in the Implementation Plan;
+each block's body cites `AP KeyLife v1.1, Block <n>` and ends with its `Assisted-by` line.
 
 ## Change History
 
@@ -976,3 +1185,8 @@ Assisted-by: claude-code:claude-opus-5-5
   from AP MobileApp v1.4's decisions on My profile's keys (MobileApp.D75 to D81)
   and this plan's TL;DR gate (D1-A to D5-A, D5-A narrowed by the owner);
   D6-A to D8-A taken as recommended under PLAN++, the owner's to change.
+- v1.1 (2026-12-04): D9-A and D10-A, the owner's after the completion gate,
+  and D11-A to D14-A, as recommended with `PLAN+`;
+  Blocks 6 to 8 added, Blocks 1 to 5 marked built;
+  the migration numbers corrected to `0101_token_maker` and `0102_token_idle`;
+  D15 and D16 open.
