@@ -184,9 +184,7 @@ func TestAttachCollectsWhereTheOldKeyWasUsed(t *testing.T) {
 					t.Errorf("the old key %s after the approval: %d %s", what, resp.StatusCode, text)
 				}
 			}
-			if code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+ticket, "", ""); code != 401 {
-				t.Errorf("a ticket the old key took, after the approval: %d %s", code, text)
-			}
+			r.lateTicket(ticket, "a ticket the old key took, after the approval")
 
 			collect := "/api/v1/integrations/requests/" + req.ID + "?code=" + req.Code
 			key := func() string {

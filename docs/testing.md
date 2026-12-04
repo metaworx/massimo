@@ -128,6 +128,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
 | Go | `testkit.Between(t, what, got, before, after, d)` | a deadline or a moment the product set, such as a hold's end, a session's end or a reboot's time: checked from `before+d` to `after+d`, the times the test read around the action, never within a margin of `time.Now()` at the check, which a pause of the runner overruns | "The kit" |
+| Go | `r.tickets`, the clock of the stream tickets that `startServer` holds standing; `r.lateTicket(ticket, what)` of `internal/server`'s rig | a ticket redeemed late that is to be refused for what the test did meanwhile, a revoked key, a new secret, another installation accepted: never for its minute run out | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
@@ -301,9 +302,8 @@ A helper that names what it waits for keeps its name and waits through the kit,
 as `waitConnected` in `internal/server` does:
 the name says what the test needs, the kit how long it waits.
 
-A test that starts a Cube client waits for its first greeting
-with `testkit.Ready(t, c)`, never with a `select` of its own on `c.Ready()`
-(AP SteadyTests, Block 34):
+A test that starts a Cube client waits for its first greeting with `testkit.Ready(t, c)`,
+never with a `select` of its own on `c.Ready()` (AP SteadyTests, Block 34):
 four packages had a copy of that wait and five tests wrote it inline,
 and their failures did not say where the client stood.
 
@@ -319,6 +319,18 @@ and failed with a pause of 11 s that the bounds now pass.
 A time that went through the store or a format loses its finer part,
 and the test truncates `before` to it:
 the store writes milliseconds, so `before.Truncate(time.Millisecond)`.
+
+A refusal an expiry would give too proves nothing (AP SteadyTests, Block 36):
+a stream ticket lives a minute (`TicketLifetime`),
+and a test that took one, revoked its caller and then redeemed it
+got its 401 for the ticket's age once the run between took a minute,
+whether the revocation worked or not.
+`startServer` therefore gives the server's tickets a clock of the rig's,
+`r.tickets`, a `testkit.NewClock` that stands until the test moves it on,
+so that no ticket runs out by itself;
+`r.lateTicket(ticket, what)` redeems one and fails unless it is refused,
+which is then for what the test did.
+A test of a ticket's own end moves the clock past `TicketLifetime`.
 
 A test of a day, a window or a timer moves a clock on instead of waiting:
 `testkit.NewClock(at)` stands at `at` until the test's `Add`,

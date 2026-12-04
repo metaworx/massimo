@@ -37,6 +37,18 @@ func openTicketStream(t *testing.T, ts *httptest.Server, ticket string) *testkit
 	return openStreamAt(t, ts, "?ticket="+ticket, "", nil)
 }
 
+// lateTicket redeems a ticket for KEQ0000100's stream that the test took
+// before what it did since, and fails unless the stream refuses it with
+// 401. The tickets' clock stands (rig.tickets), so the refusal is for
+// what the test did, never for the ticket's age, however long the run
+// took; a stream the ticket opened all the same is closed at its headers.
+func (r *rig) lateTicket(ticket, what string) {
+	r.t.Helper()
+	if resp := send(r.t, "GET", r.ts.URL+"/api/v1/cubes/KEQ0000100/events?ticket="+ticket, ""); resp.StatusCode != 401 {
+		r.t.Errorf("%s: %d, want 401", what, resp.StatusCode)
+	}
+}
+
 // openStreamAt is openStreamWith with the query given, "" for none.
 func openStreamAt(t *testing.T, ts *httptest.Server, query, token string, headers map[string]string) *testkit.Watch[testkit.Event] {
 	t.Helper()
@@ -189,9 +201,7 @@ func TestStreamEndsAtANewSecret(t *testing.T) {
 	}
 	// the streams of the old secret end, by the header and by a ticket
 	r.keepAlive("after the new secret", []eventStream{stays}, []eventStream{byBearer, byTicket})
-	if code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+later, "", ""); code != 401 {
-		t.Errorf("a ticket taken with the old secret, redeemed after the new one: %d %s", code, text)
-	}
+	r.lateTicket(later, "a ticket taken with the old secret, redeemed after the new one")
 	if keys, err := st.Lockout(DefaultAuthFailures, DefaultAuthWindow, DefaultAuthLockout).Keys(t.Context()); err != nil || len(keys) != 0 {
 		t.Errorf("the late ticket counted toward a lockout: %v %v", keys, err)
 	}

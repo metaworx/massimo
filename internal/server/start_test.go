@@ -93,6 +93,11 @@ type rig struct {
 	// gate is where the holds of the server's queues wait while the test
 	// holds it (holdQueue); open otherwise.
 	gate testkit.Gate
+	// tickets is the clock of the server's stream tickets, which stands
+	// until the test moves it on: a ticket the test redeems late is
+	// refused for what the test did meanwhile, never for its age
+	// (lateTicket). docs/testing.md, "The kit".
+	tickets *testkit.Clock
 	// stop stops the server: the gate opened, the API, then Run, whose
 	// end it waits for. It is the cleanup's too, and does nothing the
 	// second time.
@@ -354,6 +359,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		o.Logger, r.log = testkit.LogWatch(c.level)
 	}
 	r.s = New(o)
+	// Before Run and the API, which read the ticket store.
+	r.tickets = testkit.NewClock(time.Now())
+	r.s.tickets = newTicketStore(r.tickets.Now)
 	for _, f := range c.prep {
 		f(r.s)
 	}
