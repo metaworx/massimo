@@ -1176,6 +1176,7 @@
   "mismatch.unlisted": "{device} : dans {cube} selon sa configuration sur le Cube, et absent de la liste des pièces, ce qui peut bloquer les commandes de la pièce.",
   "mismatch.no_config": "{device} : dans {list} dans la liste des pièces, et le Cube n'a pas de configuration pour lui.",
   "mismatch.type": "{device} : un {cubeType} selon sa configuration sur le Cube, un {listType} dans la liste des pièces.",
+  "mismatch.master.none": "{room} : la liste des pièces ne lui donne aucun maître.",
   "mismatch.master.no_device": "{room} : son maître dans la liste des pièces, {device}, n'est pas un appareil du Cube.",
   "mismatch.master.other_room": "{room} : son maître dans la liste des pièces, {device}, est dans {cube} selon sa configuration.",
   "mismatch.master.not_thermostat": "{room} : son maître dans la liste des pièces, {device}, n'est pas un thermostat.",

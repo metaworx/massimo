@@ -1174,6 +1174,7 @@
   "mismatch.unlisted": "{device}: in {cube} by its configuration on the Cube, and not in the room list, which can block the room's commands.",
   "mismatch.no_config": "{device}: in {list} in the room list, and the Cube has no configuration for it.",
   "mismatch.type": "{device}: a {cubeType} by its configuration on the Cube, a {listType} in the room list.",
+  "mismatch.master.none": "{room}: the room list names no master for it.",
   "mismatch.master.no_device": "{room}: its master in the room list, {device}, is no device of the Cube.",
   "mismatch.master.other_room": "{room}: its master in the room list, {device}, is in {cube} by its configuration.",
   "mismatch.master.not_thermostat": "{room}: its master in the room list, {device}, is no thermostat.",
