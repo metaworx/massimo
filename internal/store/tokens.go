@@ -223,11 +223,14 @@ const (
 // (the cutoff ""), or a key whose latest of its last use, its making and
 // its last new secret (secret_at, D12-A, D16-A) is after the cutoff, the
 // time of the check less the limit: SQLite's max of several values is
-// NULL where one is, so each is coalesced with created_at, which is never
-// NULL. Each takes the file's hash and the cutoff twice.
+// NULL where one is, so each of the two that may be NULL is coalesced
+// with created_at, which is never NULL, and created_at is a value of its
+// own, so that a last use and a new secret both before the making (a
+// clock stepped back) count from the making, as lifeRule.apply does.
+// Each takes the file's hash and the cutoff twice.
 const (
-	idleAliveT = `(t.kind <> '` + TokenAPI + `' OR t.idle_exempt <> 0 OR t.hash = ? OR ? = '' OR max(coalesce(t.last_used_at, t.created_at), coalesce(t.secret_at, t.created_at)) > ?)`
-	idleAliveK = `(k.kind <> '` + TokenAPI + `' OR k.idle_exempt <> 0 OR k.hash = ? OR ? = '' OR max(coalesce(k.last_used_at, k.created_at), coalesce(k.secret_at, k.created_at)) > ?)`
+	idleAliveT = `(t.kind <> '` + TokenAPI + `' OR t.idle_exempt <> 0 OR t.hash = ? OR ? = '' OR max(t.created_at, coalesce(t.last_used_at, t.created_at), coalesce(t.secret_at, t.created_at)) > ?)`
+	idleAliveK = `(k.kind <> '` + TokenAPI + `' OR k.idle_exempt <> 0 OR k.hash = ? OR ? = '' OR max(k.created_at, coalesce(k.last_used_at, k.created_at), coalesce(k.secret_at, k.created_at)) > ?)`
 )
 
 // lifeRule is what the rule alive takes at one check (AP KeyLife, Block

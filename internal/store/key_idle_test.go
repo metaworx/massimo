@@ -339,6 +339,8 @@ func TestKeyEndRule(t *testing.T) {
 		{what: "a key never used, a new secret a millisecond after the edge", kind: TokenAPI, days: 7, created: now.Add(-30 * day), secret: cut.Add(ms)},
 		{what: "a key never used, a new secret before the edge", kind: TokenAPI, days: 7, created: now.Add(-30 * day), secret: cut.Add(-day), ended: EndedIdle},
 		{what: "a key used after the edge, a new secret before it", kind: TokenAPI, days: 7, created: now.Add(-30 * day), used: cut.Add(ms), secret: cut.Add(-day)},
+		{what: "a key used and given a new secret before its making, made after the edge (a clock stepped back)", kind: TokenAPI, days: 7, created: cut.Add(ms), used: cut.Add(-2 * day), secret: cut.Add(-day)},
+		{what: "a key used and given a new secret before its making, made at the edge (a clock stepped back)", kind: TokenAPI, days: 7, created: cut, used: cut.Add(-2 * day), secret: cut.Add(-day), ended: EndedIdle},
 		{what: "a key given a new secret after the edge, past its end date", kind: TokenAPI, days: 7, created: now.Add(-30 * day), secret: now.Add(-day), end: now.Add(-time.Hour), ended: EndedExpired},
 	} {
 		if c.days > 0 {

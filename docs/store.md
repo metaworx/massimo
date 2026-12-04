@@ -1926,9 +1926,12 @@ at most 3650, read at each check, so that a change applies at once.
 The idle clock is the latest of the key's last use, its making,
 and its last new secret (`secret_at`, migration 0106; AP KeyLife, D12-A, D16-A),
 since a new secret is handed to whoever will use the key:
-`max(coalesce(last_used_at, created_at), coalesce(secret_at, created_at))`
+`max(created_at, coalesce(last_used_at, created_at), coalesce(secret_at, created_at))`
 at or before the time of the check less the limit has ended,
-each `coalesce`d since SQLite's `max` of several values is `NULL` where one is.
+the two that may be `NULL` `coalesce`d since SQLite's `max` of several values
+is `NULL` where one is,
+and the making a value of its own, so that a last use and a new secret
+both before it (a clock stepped back) count from the making, as in Go.
 A new secret writes `secret_at` alone:
 `last_used_at` and `last_used_from` stay what the key's uses were (D16-A).
 A session's use is its key's: where the server writes a session's last use,
