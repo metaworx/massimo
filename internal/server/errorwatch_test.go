@@ -120,8 +120,11 @@ func TestErrorWatchBack(t *testing.T) {
 	if lines := watchLines(t, ts, rf); len(lines) != 0 || rt.resets.hold(rf, clock.Now()) {
 		t.Fatalf("the aftermath: lines %+v, held %v", lines, rt.resets.hold(rf, clock.Now()))
 	}
-	// The Cube clears the flag after the r: (the fake does not by itself).
-	settleState(t, fc, ts, s, rf, fakecube.State{Error: &off}, "error", false)
+	// The Cube clears the flag at the r:, and so does the fake: the poll
+	// after it reports the flag cleared, maybe before this line runs, so
+	// the state line is looked for from before the reset.
+	logAfter(t, reset, "the flag cleared by the reset", stateChange(rf, "error", false))
+	pumpSync(t, s)
 	if lines := watchLines(t, ts, rf); len(lines) != 0 {
 		t.Fatalf("the flag cleared by the reset: %+v", lines)
 	}

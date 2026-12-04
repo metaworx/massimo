@@ -357,7 +357,10 @@ The fake Cube's `r:` clears the error flag of each device it lists,
 as a Cube's does (AP SteadyTests, Block 40).
 A test of a flag that lasts through the server's resets says so
 with `fc.KeepErrors(true)`,
-as for a device the Cube cannot reach, which each radiogram flags again.
+as for a device the Cube cannot reach, which each radiogram flags again;
+so does any test that reads a flag set with a report of the device,
+since the server resets such a flag at once (TestCubeProblems,
+TestLogAlertsRoute).
 
 A test of a day, a window or a timer moves a clock on instead of waiting:
 `testkit.NewClock(at)` stands at `at` until the test's `Add`,
