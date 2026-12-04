@@ -995,13 +995,16 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `key_end_passed` | 400 | `expires_at` | `POST …/tokens` or `PUT …/tokens/{id}` with an end date not in the future, `expires_at` as the server read it |
 | `end_date_year_one` | 400 | `expires_at` | an `expires_at` that reads as the zero time (`0001-01-01T00:00:00Z`), which would else mean none: a key's or a user's |
+| `key_end_later` | 403 | `user` | `PUT …/tokens/{id}` moving a key's end date later, or removing it, from a caller that does not manage the key's user |
 | `key_keep_forbidden` | 403 | `user` | `idle_exempt` at `POST …/tokens` or `PUT …/tokens/{id}` from a caller that does not manage the key's user |
+| `key_keep_by_key` | 403 | – | `idle_exempt: true` at `POST …/tokens` or `PUT …/tokens/{id}` whose bearer is an API key or a session made from one |
 | `key_life_session` | 400 | `token` | `PUT …/tokens/{id}` of a session, whose life is its own 30 days |
 | `key_life_integration_kept` | 400 | – | `idle_exempt: true` for an integration's key, always held to the idle limit |
-| `key_life_own_key` | 403 | – | `PUT …/tokens/{id}` whose bearer is that very key |
+| `key_life_own_key` | 403 | – | `PUT …/tokens/{id}` whose bearer is that very key or a session made from it |
 | `new_secret_session` | 400 | `token` | `POST …/tokens/{id}/rekey` of a session |
 | `new_secret_integration` | 403 | – | `POST …/tokens/{id}/rekey` of an integration's key |
-| `new_secret_own_key` | 403 | – | `POST …/tokens/{id}/rekey` whose bearer is that very key |
+| `new_secret_own_key` | 403 | – | `POST …/tokens/{id}/rekey` whose bearer is that very key or a session made from it |
+| `new_secret_kept` | 403 | `key`, `user` | `POST …/tokens/{id}/rekey` of a key kept from the idle limit, from a caller that does not manage the key's user |
 | `new_secret_ended` | 409 | `key` | `POST …/tokens/{id}/rekey` of a key that has ended, by its end date or unused |
 
 **A revoke by code** (`POST /api/v1/tokens/revoke`):
@@ -1560,7 +1563,10 @@ absent for every other token.
 an RFC 3339 time in the future, `null` or absent for none,
 one that has passed or is no time `400`, and no key made;
 `"idle_exempt": true` keeps it from the idle limit (below),
-from who manages the user alone (`403` for anyone else);
+from who manages the user alone (`403` for anyone else),
+signed in by a password or a provider:
+an API key as the bearer, or a session made from one,
+is `403` (`key_keep_by_key`, AP KeyLife, D15-A);
 an integration's user gets none (`403`, "Acting for an integration's users"):
 
 ```json
@@ -1633,6 +1639,11 @@ listed to be revoked.
 `false` holds it to it again, for who manages the key's user alone (`users`,
 or `guests` for a guest it reaches, within the rank rule: D7-A),
 the key's own user not, unless it manages itself;
+`true` takes a sign-in by a password or a provider (D15-A):
+an API key as the bearer, or a session made from one,
+whatever key it names, is `403` (`key_keep_by_key`),
+so that a leaked key keeps no key from the limit, nor one it made;
+`false` loosens nothing, and they may send it;
 it answers the key as the list shows it, and is audited as `token.update`,
 its change line from and to.
 A body without `idle_exempt` or `expires_at`, or with another field, is `400`,
@@ -1640,8 +1651,9 @@ a session `400`,
 an integration's key kept from the limit `400` (it is always held to it,
 and its integration registers again once it ended),
 the settings file's key `409`, a token of another user `404`,
-and the bearer that very key `403`: a key changes nothing of its own life,
-and a session made from it is not the key.
+and the bearer that very key, or a session made from it (`key_id`), `403`:
+a key changes nothing of its own life,
+and its session counts as the key (AP KeyLife, D9-A).
 
 An API key may take an end date (AP KeyLife v1.0, Block 4; AP MobileApp, D75),
 at its `POST` or later with `PUT …/tokens/{id}` and
@@ -1655,10 +1667,13 @@ an end is no revoke, so the keys it made live on (D5-A).
 Nothing is written when it ends (D6-A):
 moved later or removed, the key lives again,
 its session with it while the session's own 30 days last.
-The end date is the key's user's to move, signed in or with another of its keys,
-or a session made from the key,
-and that of who manages the user (`users`, or `guests` for a guest it reaches,
-within the rank rule);
+The key's user, signed in or with another of its keys,
+sets an end date on a key without one or moves it earlier;
+who manages the user (`users`, or `guests` for a guest it reaches,
+within the rank rule) also moves it later or removes it,
+judged against the end as it stands, whoever set it,
+and anyone else is `403` (`key_end_later`, D10-A),
+so that a key's user cannot undo an end that who manages it chose;
 an integration's key's that of a holder of `users` or `integrations`,
 on its row in the integration's user's panel;
 the integration registers again once its key ended.
@@ -1671,12 +1686,8 @@ an ended one would lock the owner out,
 since the bootstrap adds it back only where its hash is unknown.
 A key that becomes the settings file's loses its end date at the bootstrap,
 and the file's key never ends by one, whatever its row holds.
-The bearer that very key is `403` (D4-A):
-a request whose bearer is the key never moves that key's end date.
-That alone does not stop the end date from being moved later:
-a session made from the key is not the key and may move it,
-and so may the key's user, signed in or with another of its keys,
-an end date that who manages the user set included.
+The bearer that very key, or a session made from it, is `403` (D4-A, D9-A):
+neither moves that key's end date.
 A user or a key with no right to the user is `403`, as for its other fields.
 The change is audited as `token.update`,
 its change line from and to (`null` for none).
@@ -1708,12 +1719,15 @@ and such a ticket redeemed after the new secret opens none (`401`),
 and a request let in with it just before the new secret
 makes no session (`POST /api/v1/login/key`) and no key (`POST …/tokens`) after it,
 answered `401`;
-the key's session ends, with what it subscribed to push,
-unless it is the caller's own, made from that key,
-which stays; what the key itself subscribed to push goes.
+every session of the key ends, with what it subscribed to push,
+and so does what the key itself subscribed to push.
 The key's user may, signed in or with another of its keys,
-or a session made from the key, and so may who manages the user;
-never the bearer that very key (`403`): a key changes nothing of its own life.
+and so may who manages the user;
+a key kept from the idle limit, who manages the user alone (`403`,
+`new_secret_kept`, D10-A),
+since its user could else hand on a key that a manager chose to keep;
+never the bearer that very key, nor a session made from it (`403`,
+D9-A): a key changes nothing of its own life.
 A session is `400`;
 the settings file's key `409`,
 since the next start would not add the file's token back, its hash being taken;

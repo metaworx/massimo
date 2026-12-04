@@ -736,16 +736,10 @@ func (s *Store) RevokeByCode(ctx context.Context, code string) (Token, []int64, 
 // revokeSessionsOf revokes the live sessions made from the key keyID,
 // and what they subscribed to push.
 func revokeSessionsOf(ctx context.Context, tx execer, keyID int64, now, node string) error {
-	return revokeSessionsBut(ctx, tx, keyID, 0, now, node)
-}
-
-// revokeSessionsBut is revokeSessionsOf but for the session keep, which
-// stays with what it subscribed to push; 0 keeps none.
-func revokeSessionsBut(ctx context.Context, tx execer, keyID, keep int64, now, node string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE parent_id = ? AND deleted_at IS NULL AND id <> ?)`, keyID, keep); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE parent_id = ? AND deleted_at IS NULL)`, keyID); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE parent_id = ? AND deleted_at IS NULL AND id <> ?`, now, node, keyID, keep)
+	_, err := tx.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE parent_id = ? AND deleted_at IS NULL`, now, node, keyID)
 	return err
 }
 
@@ -762,9 +756,10 @@ func revokeSessionsBut(ctx context.Context, tx execer, keyID, keep int64, now, n
 // the old secret is so a token that ended (TokenEnded), not a guess that
 // counts toward the lockout (MobileApp.D64-A); the old secret's revoke
 // code moves onto that row too, so that it matches only a revoked row and
-// ends nothing, as a code taken already. The key's session (a key has one at a time,
-// AddKeySession) is revoked unless it is keep, the caller's own, with
-// what it subscribed to push, and so is what the key itself subscribed:
+// ends nothing, as a code taken already. Every session of the key (a key
+// has one at a time, AddKeySession) is revoked with what it subscribed to
+// push, and so is what the key itself subscribed, since no session made
+// from the key may give it a new secret (AP KeyLife, D9-A):
 // whoever held the old secret holds nothing. ErrNoToken where id is no
 // live API key: none, a session, revoked, past its end date or ended
 // unused; ErrSettingsKey where it is the settings file's key, by the hash
@@ -774,7 +769,7 @@ func revokeSessionsBut(ctx context.Context, tx execer, keyID, keep int64, now, n
 // integration learns by its approval's code alone. A refusal changes
 // nothing. Who may give a key a new secret is the caller's question (the
 // server's).
-func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, error) {
+func (s *Store) RekeyToken(ctx context.Context, id int64) (Token, string, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, "", err
 	}
@@ -831,7 +826,7 @@ func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, 
 		newUUID(), t.UserID, TokenAPI, t.hash, t.Label, now, s.nodeID, now, oldRevoke); err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: the old secret's row: %w", id, err)
 	}
-	if err := revokeSessionsBut(ctx, tx, id, keep, now, s.nodeID); err != nil {
+	if err := revokeSessionsOf(ctx, tx, id, now, s.nodeID); err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
 	}
 	if err := removePushSubscriptions(ctx, tx, 0, id); err != nil {
