@@ -1,4 +1,4 @@
-# AP HeatSource v1.1: The heating unit, bridged
+# AP HeatSource v1.2: The heating unit, bridged
 
 ## TL;DR
 
@@ -12,7 +12,7 @@ options and actions. Massimo shows it on a card and in the header, and sends com
 - Rights: + `units.read`, `units.control`; also through Home Assistant's users
 - Visibility: never back to its source; to other integrations by a flag; to scoped users by apartment
 - Stream: a units stream of its own
-- Runs after AP Apartments' Blocks 5, 6 and 10; Block 9 after its Block 12
+- Runs after AP Apartments' Blocks 5, 6 and 10 - Block 1 before them; Block 9 after its Block 12
 
 ### Blocks
 
@@ -30,7 +30,8 @@ options and actions. Massimo shows it on a card and in the header, and sends com
 ## Discussion
 
 The owner's evaluation ran from 2026-12-02 to 2026-12-03 in six rounds (untracked).
-A second agent reviewed v1.0 (`wip/2026-12-03_13-08_NOTE_HeatSource_v1.0_review_findings.md`, committed, folded in here).
+A second agent reviewed v1.0 (NOTE HeatSource v1.0 "review findings",
+added by "chore(aps): +NOTE HeatSource v1.0" and folded in here).
 What both settled is written out here, so this plan stands alone.
 Values that name hardware are placeholders or HeatNexus entity *kinds*, never serials.
 
@@ -239,7 +240,9 @@ Each migration:
 
 No block sends anything to a real Cube, and none writes to breno.
 
-**Before Block 1:** AP Apartments' Blocks 5, 6 and 10 are merged.
+**Before Block 2:** AP Apartments' Blocks 5, 6 and 10 are merged.
+Block 1 is store-only and uses none of what they add,
+so it runs before them (D5-A); AP Apartments' Block 1 is merged (`0106_devices`).
 **Before Block 9:** AP Apartments' Block 12 is merged, and the NOTE amending its D4-A is folded in there.
 
 **The verification after every block**, beside the block's own checkpoint:
@@ -259,7 +262,8 @@ No block sends anything to a real Cube, and none writes to breno.
 ### Block 1: Units in the store
 
 1. `internal/units`: the description's model, validation and bounds (Design), with no HTTP in it.
-2. A migration:
+2. A migration, `0107`, the next free number;
+   AP Apartments takes the numbers after it, as its plan names them only "at the time of writing":
    - `units`: id, uuid, `integration_id` (FK to `integrations`, `ON DELETE RESTRICT`), `source_key`,
      unique `(integration_id, source_key)`, `kind`, `description` (JSON, as validated, source labels included),
      `state` (JSON), `available`, `updated_at`, and the replication columns;
@@ -274,10 +278,17 @@ No block sends anything to a real Cube, and none writes to breno.
    - mark an integration's units unavailable;
    - write a unit command, and close one.
 
+5. A restore of `integrations` alone leaves units whose integration is gone (finding 9 of
+   [`NOTE HeatSource v1.1: review findings`](2026-12-03_14-45_NOTE_HeatSource_v1.1_review_findings.md)):
+   accepted and documented, with no repair code (D6-A).
+   Rule 2 of `unitVisible` hides such a unit, and H1 keeps units, never deletes them.
+   The migration's header and `docs/store.md` say so.
+
 **Verification:**
 - validation tests: each type, each bound, a duplicate role, unknown languages dropped (H6);
 - store tests: the upsert, a state patch refused against the description, `commands.unit_id` set null when a unit goes;
-- restore tests: `units` alone, `integrations` with `units`, and `units` without `integrations` (refused as missing).
+- restore tests: `units` alone, `integrations` with `units`, and `units` without `integrations` (refused as missing);
+  `integrations` alone keeps the units of an integration it removes.
 
 ### Block 2: Capabilities
 
@@ -531,3 +542,9 @@ Assisted-by: zoo-code:claude-opus-5-5
   - D4-A, units in apartments (new Block 9), a page warning only, and H7's single check for a later filter of controls;
   - the AP Apartments amendment.
   Blocks renumbered: 2→3, 3→5, 4→2, 5→6, 6→7, 7→8, 8→10.
+- **v1.2** (2026-12-03): Folds in NOTE HeatSource v1.1 "block 1 before apartments", the owner's decisions at the gate before Block 1,
+  numbered D5 and D6 here, the NOTE's D1 and D2, since this plan's D1–D4 are taken:
+  D5-A, Block 1 before AP Apartments' Blocks 5, 6 and 10, the gate moved to Block 2, migration `0107`;
+  D6-A, finding 9 of the v1.1 review accepted and documented in Block 1, with a restore test.
+  The v1.0 review is named by its commit, its file being gone (`check-citations.sh`).
+  Findings 1-5, 7 and 8 of the v1.1 review stay open for the blocks they concern.
