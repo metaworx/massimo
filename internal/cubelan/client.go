@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -876,10 +877,16 @@ func (c *Client) emit(e Event) {
 	c.sent.Store(e.seq)
 }
 
-// write sends a line on the client's connection: ErrNotConnected
-// without one, and for one closed after write took it, by a session's
-// end, which takes it away first, by Reconnect or by Rebooting. To the
-// caller both are no connection, as a Send that finds none answers.
+// write sends a line on the client's connection. It answers
+// ErrNotConnected without one, and for a write that fails, then with the
+// cause kept beside it (errors.Is finds both): on a connection closed
+// after write took it, by a session's end, which takes it away first, by
+// Reconnect or by Rebooting; on one the Cube reset, or a broken pipe; on
+// one the kernel gave up on (ETIMEDOUT). To the caller all of these are
+// no connection, as a Send that finds none answers. A write that runs
+// into its own deadline (os.ErrDeadlineExceeded) keeps its error: it
+// says only that the line did not go out in time, and the connection is
+// not known to be gone.
 func (c *Client) write(m cube.Message) error {
 	c.mu.Lock()
 	conn := c.conn
@@ -891,10 +898,10 @@ func (c *Client) write(m cube.Message) error {
 	defer c.writeMu.Unlock()
 	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err := conn.Write([]byte(m.Wire()))
-	if errors.Is(err, net.ErrClosed) {
-		return ErrNotConnected
+	if err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
 	}
-	return err
+	return fmt.Errorf("%w: %w", ErrNotConnected, err)
 }
 
 // replyType says which message type answers a command. Commands without a
