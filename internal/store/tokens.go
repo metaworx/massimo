@@ -59,6 +59,18 @@ var ErrEndPassed = errors.New("store: the end date has passed")
 // a date, and is changed in the file.
 var ErrSettingsKey = errors.New("store: the key is the settings file's MASSIMO_API_TOKEN: its life is the file's")
 
+// ErrEndLater is the error of an API key's end date moved later or
+// removed where the caller asked that it be neither (TokenLife.NoLater,
+// AP KeyLife, D10-A), judged against the end the row holds as it is
+// written.
+var ErrEndLater = errors.New("store: the key's end date would move later or be removed")
+
+// ErrKeyKept is the error of a new secret for an API key kept from the
+// idle limit where the caller asked for a key held to it alone
+// (RekeyToken's kept false, AP KeyLife, D10-A), judged on the row the
+// new secret is written to.
+var ErrKeyKept = errors.New("store: the key is kept from the idle limit")
+
 // Token is one row of tokens, without the hash.
 type Token struct {
 	ID           int64
@@ -766,10 +778,13 @@ func revokeSessionsOf(ctx context.Context, tx execer, keyID int64, now, node str
 // Bootstrap last applied, whose secret is the file's: the next start
 // would not add it back, its hash being taken by the old secret's row
 // (D3-A); ErrIntegrationUser where it is an integration's key, which the
-// integration learns by its approval's code alone. A refusal changes
-// nothing. Who may give a key a new secret is the caller's question (the
-// server's).
-func (s *Store) RekeyToken(ctx context.Context, id int64) (Token, string, error) {
+// integration learns by its approval's code alone; ErrKeyKept where kept
+// is false and the key, as the transaction reads it, is kept from the
+// idle limit (AP KeyLife, D10-A: kept says the caller manages the key's
+// user), so that a key kept by another request after the caller's read
+// is judged. A refusal changes nothing. Who may give a key a new secret
+// is the caller's question (the server's).
+func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, string, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, "", err
 	}
@@ -796,6 +811,9 @@ func (s *Store) RekeyToken(ctx context.Context, id int64) (Token, string, error)
 	}
 	if file := s.settingsHash(); file != "" && t.hash == file {
 		return Token{}, "", fmt.Errorf("%w: key %d", ErrSettingsKey, id)
+	}
+	if t.IdleExempt && !kept {
+		return Token{}, "", fmt.Errorf("%w: key %d", ErrKeyKept, id)
 	}
 	var integration sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT integration_id FROM users WHERE id = ?`, t.UserID).Scan(&integration); err != nil {
@@ -942,6 +960,13 @@ type TokenLife struct {
 	// the store's now sets or moves it, else ErrEndPassed; the zero time
 	// removes it, the key then ending by the idle limit alone.
 	Expires *time.Time
+	// NoLater refuses, ErrEndLater, an Expires that moves the key's end
+	// date later or removes it where the key has one (AP KeyLife,
+	// D10-A): a condition of the write itself, so that an end set by
+	// another request between the caller's read and this write is
+	// judged, not the one the caller read. Setting an end on a key
+	// without one, or an earlier one, stays open.
+	NoLater bool
 }
 
 // SetTokenLife changes the life of the API key id, not revoked, ended or
@@ -952,8 +977,10 @@ type TokenLife struct {
 // settings file's key, by the hash Bootstrap last applied, whose life is
 // the file's (D3-A); ErrIntegrationUser where an integration's key is to
 // be kept from the idle limit; ErrEndPassed where the end date given has
-// passed. A refusal changes nothing. Who may change it is the caller's
-// question (the server's, D4-A, D7-A).
+// passed; ErrEndLater where life.NoLater is set and the end the row holds
+// as it is written would move later or go. A refusal changes nothing. Who
+// may change it is the caller's question (the server's, D4-A, D7-A,
+// D10-A).
 func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Token, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, err
@@ -984,13 +1011,27 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	if life.Expires != nil {
 		expires = nullTime(*life.Expires)
 	}
+	// noLater: no end on the row, or a new end at or before it; times
+	// compare as the text the store writes them in (formatTime).
+	noLater := life.NoLater && life.Expires != nil
 	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
-		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL`,
-		exempt, life.Expires != nil, expires, s.nodeID, id, TokenAPI)
+		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL
+		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))`,
+		exempt, life.Expires != nil, expires, s.nodeID, id, TokenAPI, noLater, expires, expires)
 	if err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		if noLater {
+			// The key there still, its end refused; else gone meanwhile.
+			var live bool
+			if err := s.db.QueryRowContext(ctx, `SELECT count(*) > 0 FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&live); err != nil {
+				return Token{}, fmt.Errorf("store: token %d: %w", id, err)
+			}
+			if live {
+				return Token{}, fmt.Errorf("%w: key %d", ErrEndLater, id)
+			}
+		}
 		return Token{}, fmt.Errorf("%w: key %d", ErrNoToken, id)
 	}
 	r, err := s.rule(ctx, s.now())

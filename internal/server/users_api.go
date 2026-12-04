@@ -1259,11 +1259,14 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The end date is the key's user's or who manages it, as targetUser let
 	// in, an integration's key's a holder of users' or integrations'
-	// (D4-A); a later end, or none, who manages the user's alone (D10-A).
-	if setEnd && laterEnd(tok.ExpiresAt, end) && !a.mayManage(u) {
+	// (D4-A); a later end, or none, who manages the user's alone (D10-A),
+	// judged here on the row read and again by the store on the row it
+	// writes (NoLater), an end set meanwhile included.
+	manages := a.mayManage(u)
+	if setEnd && laterEnd(tok.ExpiresAt, end) && !manages {
 		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name)
 	}
-	life := store.TokenLife{IdleExempt: req.IdleExempt}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages}
 	if setEnd {
 		life.Expires = &end
 	}
@@ -1272,6 +1275,9 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	got, err := st.SetTokenLife(r.Context(), id, life)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
+	}
+	if errors.Is(err, store.ErrEndLater) {
+		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name) // an end set since the check above
 	}
 	if err != nil {
 		return userFail(endFail(err, end))
@@ -1348,7 +1354,8 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if holdsKey(principalOf(r), id) {
 		return refuse(http.StatusForbidden, codeNewSecretOwnKey)
 	}
-	if tok.IdleExempt && !a.mayManage(u) {
+	manages := a.mayManage(u)
+	if tok.IdleExempt && !manages {
 		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name)
 	}
 	if _, live, err := st.TokenAlive(r.Context(), id); err != nil {
@@ -1358,9 +1365,14 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
-	got, secret, err := st.RekeyToken(r.Context(), id)
+	// The store judges the exclusion again on the row it writes: a key
+	// kept since the check above is refused all the same (D10-A).
+	got, secret, err := st.RekeyToken(r.Context(), id, manages)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
+	}
+	if errors.Is(err, store.ErrKeyKept) {
+		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name) // kept since the check above
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		// Ended or revoked since it was read.
@@ -1387,8 +1399,10 @@ func keptFail(u store.User) error {
 // itself as the bearer, or a session made from one (POST
 // /api/v1/login/key, its key_id), and not a sign-in by a password or a
 // provider. Such a holder keeps no key from the idle limit, whatever key
-// it names (AP KeyLife, D9-A, D15-A): a leaked key could else mint, or
-// keep, a key that never idles out.
+// it names (AP KeyLife, D9-A, D15-A): a key could else mint, or keep, a
+// key that never idles out. It binds the bearer alone: a key whose user
+// may set its own password without the current one, add users or link a
+// provider account still reaches such a sign-in (docs/api-v1.md, Tokens).
 func heldByKey(p *principal) bool {
 	return p.named() && (p.token.Kind == store.TokenAPI || p.token.Kind == store.TokenSession && p.token.ParentID != 0)
 }

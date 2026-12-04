@@ -1964,6 +1964,12 @@ Who may move it is the server's question:
 the key's user sets one or moves it earlier, who manages the user also later
 or removes it (D10-A),
 never the key itself as the bearer, nor a session made from it (D4-A, D9-A).
+For a caller that does not manage the user,
+the server asks `SetTokenLife` with `NoLater`,
+a condition of the write itself, so that an end another request set
+between the server's read and the write is judged (`ErrEndLater`);
+`RekeyToken` judges a key kept from the idle limit inside its transaction
+the same way (`ErrKeyKept`, its `kept` false).
 The settings file's key never ends by a date (D3-A):
 the bootstrap clears the end date of the key it takes in as the file's,
 a key made with one and then put into the file among them,

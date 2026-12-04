@@ -98,7 +98,7 @@ func TestRekey(t *testing.T) {
 	// session revoked with what it and the key subscribed to push.
 	clock = t0.Add(2 * day)
 	n := count()
-	got, newSecret, err := s.RekeyToken(ctx, phone.ID)
+	got, newSecret, err := s.RekeyToken(ctx, phone.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestRekey(t *testing.T) {
 		t.Fatal(err)
 	}
 	subscribe(again.ID, "https://push.example.net/later")
-	got2, newer, err := s.RekeyToken(ctx, phone.ID)
+	got2, newer, err := s.RekeyToken(ctx, phone.ID, true)
 	if err != nil || got2.ID != phone.ID {
 		t.Fatalf("a second new secret: %+v %v", got2, err)
 	}
@@ -209,7 +209,7 @@ func TestRekey(t *testing.T) {
 		{"a key ended unused", idle.ID, ErrNoToken},
 		{"an integration's key", integ.ID, ErrIntegrationUser},
 	} {
-		if _, secret, err := s.RekeyToken(ctx, c.id); !errors.Is(err, c.want) || secret != "" {
+		if _, secret, err := s.RekeyToken(ctx, c.id, true); !errors.Is(err, c.want) || secret != "" {
 			t.Errorf("%s: %q %v, want %v", c.what, secret, err, c.want)
 		}
 	}
@@ -264,7 +264,7 @@ func TestRekeySettingsKey(t *testing.T) {
 		return n
 	}
 	n := count()
-	if _, got, err := s.RekeyToken(ctx, key.ID); !errors.Is(err, ErrSettingsKey) || got != "" {
+	if _, got, err := s.RekeyToken(ctx, key.ID, true); !errors.Is(err, ErrSettingsKey) || got != "" {
 		t.Fatalf("the settings file's key given a new secret: %q %v, want ErrSettingsKey", got, err)
 	}
 	for _, c := range []struct{ what, secret string }{{"the file's key", secret}, {"its session", sessionSecret}} {
@@ -278,7 +278,7 @@ func TestRekeySettingsKey(t *testing.T) {
 	if _, err := s.Bootstrap(ctx, "another placeholder token of the file"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RekeyToken(ctx, key.ID); !errors.Is(err, ErrNoToken) {
+	if _, _, err := s.RekeyToken(ctx, key.ID, true); !errors.Is(err, ErrNoToken) {
 		t.Errorf("the file's former key, revoked by the bootstrap, given a new secret: %v, want ErrNoToken", err)
 	}
 }
@@ -308,7 +308,7 @@ func TestRekeyAdmittedBefore(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("the key let in: %v %v", ok, err)
 	}
-	_, newSecret, err := s.RekeyToken(ctx, key.ID)
+	_, newSecret, err := s.RekeyToken(ctx, key.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestRekeyRevokeCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, newSecret, err := s.RekeyToken(ctx, key.ID)
+	got, newSecret, err := s.RekeyToken(ctx, key.ID, true)
 	if err != nil || !got.RevokeKept {
 		t.Fatalf("the new secret: %+v %v", got, err)
 	}
@@ -399,7 +399,7 @@ func TestRekeyRevokeCode(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET revoke_hash = NULL WHERE id = ?`, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, newLegacy, err := s.RekeyToken(ctx, old.ID)
+	got, newLegacy, err := s.RekeyToken(ctx, old.ID, true)
 	if err != nil || !got.RevokeKept {
 		t.Fatalf("the new secret of a key without a code: %+v %v", got, err)
 	}
