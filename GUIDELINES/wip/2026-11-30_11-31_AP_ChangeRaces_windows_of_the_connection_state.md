@@ -1,11 +1,12 @@
-# AP ChangeRaces v1.1: Windows of the connection state
+# AP ChangeRaces v1.2: Windows of the connection state
 
 ## TL;DR
 
 Short windows around the Cube client's connection state, where something
 happens too early, are closed;
 for 0.17, on `maint/0.17`.
-Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left.
+Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left
+and Block 5 what Block 4 left, both in #541.
 
 - proxy's watch: a greeting and a new loss between two reads →
   the first grace runs on, clients closed early → the grace counts from each loss,
@@ -18,8 +19,12 @@ Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left.
 - session's end, the client still holding the connection →
   a `Send` fails with the close's error, a `Reconnect` returns at the late greeting →
   the end takes the connection away first; a greeting on it is dropped (D5)
+- a write that meets a reset or a broken pipe → its raw error →
+  `ErrNotConnected`, the cause kept; its own deadline as before (D6)
+- tests: the late-greeting setup written twice → once; the short timings
+  written out → named in the test kit (D8, D9)
 - each window held open by a test hook: the test fails on the old code
-- Block 1 leaves ProxyOffline's bullet as it is; Blocks 2 to 4, one `Fixed` fragment
+- Block 1 leaves ProxyOffline's bullet as it is; Blocks 2 to 5, one `Fixed` fragment
 
 ### Blocks
 
@@ -27,6 +32,8 @@ Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left.
 2. Reconnect: a Reconnect at a greeting waits for the next one
 3. Session end: no greeting after a connection's end
 4. Detach: the end takes the connection away before it closes it
+5. Write errors and shared setups: a broken write answers not connected,
+   and the tests set up once what they share
 
 ## Discussion
 
@@ -69,6 +76,32 @@ then, 2026-11-30, at the TL;DR gate: "PLAN++ as recommended".
   it stores nothing and closes no channel.
   Rejected: B, `net.ErrClosed` mapped in `write` and the `Reconnect` corner
   carried to ANALYSIS LeftOpen; C, both carried; D, both dropped.
+- **D6-B.** The owner, 2026-12-04, on the points Block 4 left
+  (NOTE ChangeRaces v1.1, "What it left open"): a Send whose write meets a
+  Cube's reset or a broken pipe answers `ErrNotConnected`, the cause kept;
+  a write that runs into its own deadline keeps its error,
+  since the connection is not known to be gone.
+  Rejected: A, carried to ANALYSIS LeftOpen; C, dropped.
+- **D7-A.** The same day: the corners of rare timing are dropped:
+  a reply read but not handled at a session's end,
+  a dropped greeting's lines in the snapshot,
+  a `Reconnect` just before an end reporting its loss one attempt late,
+  a hold begun between a greeting and its event,
+  and a snapshot left in greeting mode until the next session.
+  Rejected: B, carried; C, fixed in a block.
+- **D8-A.** The same day, on "given the history of flaky tests: should they
+  not all use the shared setup?": yes.
+  The late-greeting tests share one setup,
+  whose reply timeout takes the test scale,
+  since it runs connections that must stay up.
+  Rejected: B, the timing unchanged; C, carried.
+- **D9-A.** The short reply timeout and poll interval the tests write out are
+  named once in the test kit, used where written,
+  and described in docs/testing.md; their values stay, but for D8-A.
+  Rejected: B, left to AP SteadyTests; C, dropped.
+- **D10-A.** Dropped: connections compared as interfaces in `greet`,
+  and one test reading `wake`'s length.
+  Rejected: B, fixed.
 - **Verification:** CI runs the suites (the owner's rule of 2026-11-28);
   locally `make ui`, `gofmt -l .`, `go vet` for linux, windows and darwin,
   `GUIDELINES/shared/tools/check` and `commit-msg.sh`.
@@ -163,12 +196,41 @@ A write that took the connection before it was taken away still meets the close;
 A greeting completed before the end took the connection away
 is still reported to `Run` (Block 3, `end.greeted`).
 
+### For Block 5: a broken write, and the tests' setups
+
+`write` returns what `conn.Write` returns, but for a closed connection
+(Block 4).
+A Cube that resets the connection, or a pipe that broke, fails the write with
+the network's error before the reader has ended the session,
+and the API answers a plain failure,
+where `cube_not_connected` is what it is.
+Only the API reads `ErrNotConnected` of a Send
+(`internal/server/config_api.go`, and the error codes passed through),
+so wrapping it changes what the API answers and nothing else.
+A write that runs into its own deadline (`os.ErrDeadlineExceeded`)
+says nothing about the connection, and keeps its error;
+a connection the kernel gave up on (`ETIMEDOUT`) is gone,
+and is wrapped like a reset.
+
+In the tests, the setup of a greeting that comes as its session ends
+(`lateGreeting`) is written a second time in
+`TestAGreetingAsTheSessionEndsAfterALossLeavesItLost`,
+which holds the connection after a loss rather than the first.
+The 50 ms reply timeout of a quick test client is written out in
+`internal/cubelan` (`client_test.go`, `hold_test.go`, `link_linux_test.go`),
+`internal/proxy` (`proxy_test.go`) and `internal/server` (`link_test.go`),
+with a 100 ms poll interval beside most.
+The late-greeting tests run connections that must stay up:
+on a slow runner, two answers later than 50 ms would end one.
+None of that has been seen to fail.
+
 ## Implementation Plan
 
 Blocks 1 to 3: branch `claude/change-races` off `origin/maint/0.17`,
 one pull request for the three blocks, against `maint/0.17` (#534, merged).
 Block 4: branch `claude/change-races-detach` off `origin/maint/0.17`,
-a pull request of its own, against `maint/0.17`.
+a pull request of its own, against `maint/0.17` (#541).
+Block 5: the same branch and pull request, `maint/0.17` merged in first.
 
 ### Block 1: Watch
 
@@ -268,9 +330,41 @@ a pull request of its own, against `maint/0.17`.
 - **Verification:** as for Block 1;
   then the merge of `origin/maint/0.17`, the push and the pull request.
 
+### Block 5: Write errors and shared setups
+
+- **Goal:** a Send whose write meets a broken connection answers
+  `ErrNotConnected` (D6-B), and the tests set up once what they share
+  (D8-A, D9-A).
+- **Changes:**
+  1. `internal/cubelan/client.go`, `write`:
+     every error of `conn.Write` but `os.ErrDeadlineExceeded` answers
+     `ErrNotConnected` with the cause kept
+     (`fmt.Errorf("%w: %w", ErrNotConnected, err)`);
+     Block 4's case of a closed connection is one of them;
+     the comment says why a deadline keeps its error.
+  2. `internal/testkit`: the short reply timeout (50 ms) and poll interval
+     (100 ms) of a quick test Cube client, named once, their comments saying
+     what takes the scale;
+     used where the tests write them out; a test with another interval keeps it.
+  3. `internal/cubelan` tests: `lateGreeting` takes which greeting it holds,
+     the first connection's or the one after a loss,
+     and `TestAGreetingAsTheSessionEndsAfterALossLeavesItLost` uses it;
+     its reply timeout takes the scale.
+- **Tests:** `write` over a connection whose write fails with a reset answers
+  `ErrNotConnected` and the reset (`errors.Is` both);
+  one whose write fails with its deadline keeps it, not `ErrNotConnected`;
+  the late-greeting tests as before, on the one setup.
+- **Docs:** docs/testing.md names the short timings and the setup's scale,
+  and its line on a Cube client's `ReplyTimeout` says so.
+- **Changelog:** `CHANGELOG.d/Fixed/claude-change-races.md` amended where it
+  does not say it yet.
+- **Verification:** as for Block 1;
+  then the push to #541 and its text updated.
+
 ## Proposed commit message
 
-The plan: `chore(aps): +ChangeRaces v1.0`; its revision `chore(aps): +ChangeRaces v1.1`
+The plan: `chore(aps): +ChangeRaces v1.0`;
+its revisions `chore(aps): +ChangeRaces v1.1` and `chore(aps): +ChangeRaces v1.2`
 
 Block 1:
 
@@ -341,6 +435,22 @@ A Send at a session's end failed with the closed connection's error, so the API 
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
+Block 5:
+
+```
+fix(cubelan): A command whose write meets a broken connection answers not connected
+
+AP ChangeRaces v1.2, Block 5 (D6-B, D8-A, D9-A): a Send whose write fails, but for its own deadline, answers ErrNotConnected and keeps the cause, so that the API answers cube_not_connected where the Cube reset the connection; and the tests set up once what they share.
+
+Key changes:
+- internal/cubelan/client.go: write answers ErrNotConnected, the cause kept, for every write error but a deadline
+- internal/testkit: the short reply timeout and poll interval of a quick test Cube client, used where the tests wrote them out; docs/testing.md
+- internal/cubelan tests: the late-greeting tests share one setup, its reply timeout scaled
+- CHANGELOG.d/Fixed/claude-change-races.md amended
+
+Assisted-by: claude-code:claude-sonnet-5-5
+```
+
 ## Change History
 
 - v1.0 (2026-11-30): first revision, from the owner's "fix: … PLAN" of 2026-11-29
@@ -350,3 +460,7 @@ Assisted-by: claude-code:claude-opus-5-5
   from the owner's "PLAN++ D5-A in a new PR" at the completion gate of Blocks 1
   to 3, #534 merged; D5-A taken, the two corners NOTE ChangeRaces v1.0,
   "how the run went", left open.
+- v1.2 (2026-12-04): Block 5, a broken write answered as not connected
+  and the tests' shared setups, from the owner's "D 6:B, 7:A" and the question
+  on 8, answered by an EVAL, then "PLAN++ as recommended";
+  D6-B, D7-A, D8-A, D9-A, D10-A taken.
