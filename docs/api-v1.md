@@ -1642,7 +1642,8 @@ the key's own user not, unless it manages itself;
 `true` takes a sign-in by a password or a provider (D15-A):
 an API key as the bearer, or a session made from one,
 whatever key it names, is `403` (`key_keep_by_key`),
-so that a leaked key keeps no key from the limit, nor one it made;
+so that a key, as the bearer or by a session made from it,
+keeps no key from the limit, nor one it made;
 `false` loosens nothing, and they may send it;
 it answers the key as the list shows it, and is audited as `token.update`,
 its change line from and to.
@@ -1654,6 +1655,21 @@ the settings file's key `409`, a token of another user `404`,
 and the bearer that very key, or a session made from it (`key_id`), `403`:
 a key changes nothing of its own life,
 and its session counts as the key (AP KeyLife, D9-A).
+
+What these rules bind is the key itself and the sessions made from it.
+Another API key of the same user is a bearer of its own,
+one made with this key (`made_by`) among them:
+it may set or shorten this key's end date and give it a new secret
+where the key is held to the idle limit, as the key's user may,
+and where the user manages itself also move the end later,
+remove it, or hold the key to the limit again.
+A key also still reaches a sign-in by a password or a provider,
+and with it what D15-A gives such a sign-in alone,
+where its user may set its own password without the current one
+(a user with no password yet, or one holding `users`:
+`PUT /api/v1/users/{name}`),
+may add users (`users`: `POST /api/v1/users`, `POST …/users/{name}/register`),
+or links a provider account to its user (`POST …/identities/link/{key}`).
 
 An API key may take an end date (AP KeyLife v1.0, Block 4; AP MobileApp, D75),
 at its `POST` or later with `PUT …/tokens/{id}` and
@@ -1727,7 +1743,9 @@ a key kept from the idle limit, who manages the user alone (`403`,
 `new_secret_kept`, D10-A),
 since its user could else hand on a key that a manager chose to keep;
 never the bearer that very key, nor a session made from it (`403`,
-D9-A): a key changes nothing of its own life.
+D9-A): a key changes nothing of its own life,
+which binds the key and its sessions alone, not another key of its user (Tokens,
+above).
 A session is `400`;
 the settings file's key `409`,
 since the next start would not add the file's token back, its hash being taken;

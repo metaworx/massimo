@@ -1082,7 +1082,9 @@ paths:
         never ends, by the limit nor by a date, and is changed in the
         file (D3-A). The bearer that very key, or a session made from it,
         is 403: a key changes nothing of its own life, its end date
-        included (D4-A, D9-A). Audited as token.update.
+        included (D4-A, D9-A); this binds the key and its sessions alone,
+        and another key of the same user, one made with this key
+        included, is a bearer of its own. Audited as token.update.
       parameters:
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
@@ -1179,8 +1181,9 @@ paths:
         next start would not add the file's token back; an integration's
         key 403, since the integration learns its key by its approval's
         code alone; the bearer that very key, or a session made from it,
-        403: a key changes nothing of its own life (D9-A); a key that has
-        ended 409: it takes one once it lives again. The
+        403: a key changes nothing of its own life (D9-A), which binds
+        the key and its sessions alone, not another key of its user; a
+        key that has ended 409: it takes one once it lives again. The
         request has no body. A retry with the same Idempotency-Key
         answers 200 without token and gives no other. Audited as
         token.rekey.
