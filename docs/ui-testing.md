@@ -574,6 +574,9 @@ the server's and the test's, in order,
   and a fill followed by a change event of the test's own,
   `dispatch_event` of `"change"` or a page script's `new Event("change")`
   on the fill's line or its next line of code,
+  or a `dispatch_event` of `"change"` on the same locator expression
+  later in the same function, other statements between,
+  before another fill or a `commit_field` of it (AP SteadyTests v1.6, Block 39),
   a second change for one value, the field's blur sending the browser's own
   (`commit_field`, above).
   Each has its list beside the test, a test file and its count a line:
@@ -590,7 +593,8 @@ the server's and the test's, in order,
   and falls as files move onto the kit.
   The fills followed by a change came with AP SteadyTests v1.4, Block 23:
   11 in 4 files, which went onto `commit_field` in the same commit,
-  so their list is empty (2026-11-29).
+  so their list is empty (2026-11-29);
+  the wider count found none more (2026-12-04).
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:
