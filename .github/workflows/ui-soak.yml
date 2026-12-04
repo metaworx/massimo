@@ -44,9 +44,11 @@ concurrency:
 permissions:
   contents: read
 
-# ci.yml's toolchain, which moves with it.
+# ci.yml's toolchain, which moves with it; and ci.yml's scale, 1 rather
+# than the runner's load (AP SteadyTests, Block 33).
 env:
   GO_VERSION: '1.26'
+  UI_TEST_SCALE: '1'
 
 jobs:
   # In Microsoft's Playwright image, with the pip pin that moves with its

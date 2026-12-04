@@ -129,9 +129,15 @@ with the page's DOM, console and network at every step.
 `UI_TEST_SCALE` stretches every wait of the suite:
 each wait of `helpers.py`, and the page fixture's,
 lasts its seconds times the scale,
-a positive number, 1 where it is not set,
+a positive number,
 as `MASSIMO_TEST_SCALE` does for the Go tests.
-A slow or loaded machine sets more;
+Where it is not set, `run.sh` takes the host's load per core,
+the one-minute load average over the CPUs where that is above 1,
+to the hundredth and at most 8, and 1 otherwise,
+by the Go kit's rule (`docs/testing.md`, "The scale");
+the run's first line names the scale and where it came from,
+and CI sets 1.
+A slow machine sets more;
 `run.sh` refuses a value that is not a positive number.
 Its retry runs at four times the scale given,
 since the trace and the video slow the page as well: a test's set-up,

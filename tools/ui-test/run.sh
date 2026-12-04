@@ -27,8 +27,13 @@
 # retry, whose few tests carry the video and the trace, lists none of
 # its own.
 # UI_TEST_SCALE stretches every wait of the suite (helpers.py, scaled;
-# AP SteadyTests, Block 3): a positive number, 1 where it is not set,
-# passed on to pytest; a value that is not one stops the run. The retry
+# AP SteadyTests, Block 3): a positive number, passed on to pytest; a
+# value that is not one stops the run. Where it is not set, it is the
+# host's load per core, by the Go kit's rule (AP SteadyTests, Block 33):
+# the one-minute load average over the CPUs where that is above 1, to
+# the hundredth and at most 8, and 1 otherwise or where the load cannot
+# be read; the run's first line names the scale and where it came from,
+# and CI sets 1 (.github/workflows/ci.yml, ui-soak.yml). The retry
 # runs at four times it, since the trace slows the page as well: a
 # test's set-up, which loads the page, took up to 3.8 times as long with
 # the trace and the video as without them (2026-11-26).
@@ -115,7 +120,7 @@
 # Environment: UI_TEST_PYTHON (default tools/ui-test/.venv/bin/python
 # when present, else python3), UI_TEST_REQUIRED, UI_TEST_WORKERS (4),
 # UI_TEST_CASES (the cases to run, such as 390-en,390-de; all four),
-# UI_TEST_SCALE (1; the retry four times it), UI_TEST_REPEAT,
+# UI_TEST_SCALE (the host's load's; the retry four times it), UI_TEST_REPEAT,
 # UI_TEST_SHUFFLE, UI_TEST_JUNIT, and
 # set 0's ports: UI_TEST_CUBE_PORT (62919), UI_TEST_API_PORT (8119),
 # UI_TEST_DISCOVERY_PORT (23919), UI_TEST_CONTROL_PORT (the fake Cube's
@@ -152,15 +157,44 @@ workers=${UI_TEST_WORKERS:-4}
 case "$workers" in
 	'' | *[!0-9]* | 0*) echo "ui-test: UI_TEST_WORKERS is a number from 1, not '$workers'" >&2; exit 2 ;;
 esac
+# load_scale prints the scale of the host's load and, after a tab, where
+# it came from, by the Go kit's rule (internal/testkit, loadScale; AP
+# SteadyTests, Block 33): the one-minute load average of $loadavg over
+# the CPUs, where that is above 1, to the hundredth and at most 8; 1
+# otherwise, and where the load cannot be read.
+loadavg=/proc/loadavg
+load_scale() {
+	cpus=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 0)
+	avg=$(cut -d ' ' -f 1 "$loadavg" 2>/dev/null || true)
+	awk -v avg="$avg" -v cpus="$cpus" 'BEGIN {
+		if (avg !~ /^[0-9]+([.][0-9]*)?$/ || cpus !~ /^[0-9]+$/ || cpus < 1) {
+			printf "1\t: UI_TEST_SCALE unset, the host\047s load not read\n"; exit
+		}
+		per = avg / cpus
+		if (per <= 1) { printf "1\t: UI_TEST_SCALE unset, the host\047s load per core %.2f\n", per; exit }
+		if (per >= 8) { printf "8\t from the host\047s load per core, %.2f, at its ceiling\n", per; exit }
+		s = sprintf("%.2f", per); sub(/0+$/, "", s); sub(/[.]$/, "", s)
+		printf "%s\t from the host\047s load per core\n", s
+	}'
+}
 # the scale of every wait, as helpers.py takes it: a positive number,
-# such as 2 or 1.5; the retry's, four times it
-scale=${UI_TEST_SCALE:-1}
+# such as 2 or 1.5, or where it is not set the host's load's; the
+# retry's, four times it
+if [ -n "${UI_TEST_SCALE:-}" ]; then
+	scale=$UI_TEST_SCALE
+	scale_said=" from UI_TEST_SCALE"
+else
+	scale_load=$(load_scale)
+	scale=${scale_load%%"$(printf '\t')"*}
+	scale_said=${scale_load#*"$(printf '\t')"}
+fi
 if ! awk -v s="$scale" 'BEGIN { exit !(s ~ /^([0-9]+[.]?[0-9]*|[.][0-9]+)$/ && s + 0 > 0) }'; then
 	echo "ui-test: UI_TEST_SCALE is a positive number, such as 2 or 1.5, not '$scale'" >&2
 	exit 2
 fi
 retry_scale=$(awk -v s="$scale" 'BEGIN { print s * 4 }')
 export UI_TEST_SCALE="$scale"
+echo "ui-test: scale $scale$scale_said; a retry's, $retry_scale"
 # the first pass's JUnit report, from the caller's directory
 junit=${UI_TEST_JUNIT:-}
 case "$junit" in

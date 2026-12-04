@@ -58,6 +58,13 @@ env:
   # All tests passed's report, and Code result, which takes such a job for
   # no verdict on the code. retry.yml names the same jobs.
   UNRUN_JOBS: '{"Platforms / macOS LaunchDaemon": "platforms", "Platforms / Windows service": "platforms"}'
+  # Every wait of the tests at its own length (AP SteadyTests, Blocks 28
+  # and 33): where neither is set, the Go kit and the UI suite's run.sh
+  # take the host's load per core, and a runner's own load is no reason
+  # to wait longer. make race (2) and make test-armv6 (4) set theirs in
+  # the Makefile, and the UI suite's retry runs at four times this one.
+  MASSIMO_TEST_SCALE: '1'
+  UI_TEST_SCALE: '1'
 
 jobs:
   # What the run tests, the one job every test job waits for

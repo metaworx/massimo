@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.78.0)
+# Massimo — CI Conventions (v1.79.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -909,6 +909,19 @@ which fails on a serial, a MAC or a radio address in the tree that is not a
 placeholder (the contract, "Secrets and identities").
 Where CI differs, and why:
 
+- Every wait of the tests runs at scale 1 (AP SteadyTests, Blocks 28 and 33):
+  `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to `'1'` in its
+  workflow's `env`, for every job, and `ui-soak.yml` sets `UI_TEST_SCALE`.
+  Where neither is set, the Go kit and the UI suite's `run.sh` take the host's
+  load per core, the rule for a local run beside other runs (`docs/testing.md`,
+  "The scale"), and a runner's own load is no reason to wait longer:
+  a test that needs more there is one to fix.
+  Before, the job Vet and test's `go test ./...` set none and took the load.
+  `make race` (2) and `make test-armv6` (4) set theirs in the Makefile,
+  in their recipes' commands, which the workflow's value does not change;
+  the UI retry runs at four times the scale, 4.
+  The Platforms jobs on Windows and macOS set none:
+  the kit reads the load on Linux alone, so theirs is 1 as well.
 - Every job that compiles or tests Go, `build.yml`'s too,
   first runs one shared step, `.github/actions/ui-bundle`,
   right after `actions/setup-go`:

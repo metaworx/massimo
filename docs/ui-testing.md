@@ -1,4 +1,4 @@
-# Testing the web UI (v1.49.0)
+# Testing the web UI (v1.50.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -384,13 +384,23 @@ the server's and the test's, in order,
   and raises the first error once all have run.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the kit lasts its seconds times `UI_TEST_SCALE`,
-  a positive number, 1 where it is not set,
+  a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
   `wait_until`, `settled`, `wait_held`, `scroll_settled`, `Stream.wait`,
   `ApiReads.answered`, `wait_log_live` and the folds' helpers,
   and the page fixture's default timeout and its waits for the tiles and the stream.
   So a call site gives the time a thing takes on an unhurried machine,
   and a slow or loaded runner sets more.
+  Where it is not set, `run.sh` takes the host's load per core,
+  by the Go kit's rule (AP SteadyTests, Block 33; [docs/testing.md](testing.md),
+  "The scale"): the one-minute load average over the CPUs where that is above 1,
+  to the hundredth and at most 8, and 1 otherwise or where it cannot be read;
+  a value given wins,
+  and the run's first line names the scale and where it came from.
+  CI sets 1 (`ci.yml`, `ui-soak.yml`).
+  A run beside other sessions' suites waited at scale 1 before,
+  and a wait that held on an idle host timed out (AP SteadyTests v1.5,
+  Block 32).
   `run.sh` refuses a scale that is not a positive number,
   and its retry, which runs with the trace,
   runs at four times the scale given:

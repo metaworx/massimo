@@ -231,7 +231,7 @@ a port another program takes, the tests running beside it.
 | Go | `awayWait` | a wait for the Cube client to see a fake that closed: the kit's wait, a poll on its way ending with the connection | "Parallel tests" |
 | Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting, within `awayWait` | "Parallel tests" |
 | Go | `movedTo3` of the moving Cube's rig, its client's backoff 50 ms (`cubeOptions`) | a wait for a Cube at its new address: the connections since the move, a refused dial tried again soon | `internal/server/discovery_test.go`, `movingCube` |
-| UI | `UI_TEST_SCALE`; `run.sh`'s retry, at four times the scale, with the trace | a slow or loaded runner; the retry's trace slows the page too | "The scale" |
+| UI | `UI_TEST_SCALE`, where it is not set the host's load per core, named in the run's first line; `run.sh`'s retry, at four times the scale, with the trace | a slow or loaded runner, a local run beside other runs; the retry's trace slows the page too | "The scale" |
 | UI | the run's ports (`UI_TEST_API_PORT`, `UI_TEST_CUBE_PORT`, `UI_TEST_DISCOVERY_PORT`, `UI_TEST_CONTROL_PORT`) | a run beside another, each on ports of its own | `tools/ui-test/README.md` |
 | UI | `HOST_NOISE` of `conftest.py` | a console line of the host's, not the page's: Chromium's `net::ERR_NETWORK_CHANGED` when the host's network changes | "The host's console lines" |
 | App | `run.sh`'s deadline for the emulator's first boot, 420 s times the host's load per core where `APP_EMU_BOOT_TIMEOUT` gives none | the boot and the first setup on a loaded host, where the emulator waits for the host's CPUs and the system kills and starts SystemUI again until one starts in time | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "The first boot's time" |
@@ -420,6 +420,8 @@ from `/proc/loadavg` and `runtime.NumCPU()`;
 | `go test ./...`, `make test` | the host's load per core, 1 to 8 | other runs beside it, on a loaded host |
 | `make race` | 2 | the race detector slows the tests down |
 | `make test-armv6` | 4 | QEMU runs them several times slower than the host |
+| `make ui-test` (`UI_TEST_SCALE`) | the host's load per core, 1 to 8 | the same rule, `tools/ui-test/run.sh`'s; its retry at four times it |
+| CI's jobs | 1, but `make race` and `make test-armv6` | the workflow sets both variables (below) |
 
 - **The load's scale** is the rule of the emulator's first boot
   ([tools/app-emulator/README.md](../tools/app-emulator/README.md),
@@ -446,8 +448,27 @@ from `/proc/loadavg` and `runtime.NumCPU()`;
   timed out after 5s (scale 1: MASSIMO_TEST_SCALE unset, the host's load per core 0.36)
   ```
 
-CI's jobs run the same targets, and so the same scales;
-the job Vet and test's `go test ./...` sets none, and takes its runner's load.
+**The UI suite takes the same rule**
+(AP SteadyTests, Block 33): where `UI_TEST_SCALE` is not set,
+`tools/ui-test/run.sh` reads the one-minute load average over the CPUs (`nproc`)
+the same way, to the hundredth, at most 8, and 1 where it cannot be read,
+and a value given wins.
+The run's first line names the scale, where it came from,
+and its retry's, four times it:
+
+```
+ui-test: scale 2.62 from the host's load per core; a retry's, 10.48
+ui-test: scale 2 from UI_TEST_SCALE; a retry's, 8
+ui-test: scale 1: UI_TEST_SCALE unset, the host's load per core 0.38; a retry's, 4
+```
+
+**CI's runners stay at 1**
+(Block 33): `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to 1 for
+every job, and `ui-soak.yml` sets `UI_TEST_SCALE`,
+so that a runner's own load is no reason to wait longer;
+`make race` and `make test-armv6` set theirs in the Makefile,
+which the workflow's does not change, and the UI retry runs at four times the 1.
+The job Vet and test's `go test ./...` had set none and took its runner's load.
 A wait that holds returns at once, so a larger scale costs time only where a
 test would fail anyway.
 
