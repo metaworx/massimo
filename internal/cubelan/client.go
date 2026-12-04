@@ -69,7 +69,11 @@ type Client struct {
 	mu       sync.Mutex
 	conn     net.Conn
 	connAddr string // the address conn was dialled at
-	pending  *pendingReply
+	// connEnded is set when the reader of conn has ended: nothing more
+	// is read on it, so a command written now waits for a reply that
+	// cannot come. It is cleared with each new conn.
+	connEnded bool
+	pending   *pendingReply
 	// turn, of capacity 1, is held by the Send whose command waits for
 	// its reply, from before the write until Send returns: one command
 	// at a time, as the Cube answers them.
@@ -487,7 +491,7 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 		return ending{}, err
 	}
 	c.mu.Lock()
-	c.conn, c.connAddr = conn, addr
+	c.conn, c.connAddr, c.connEnded = conn, addr, false
 	c.mu.Unlock()
 	readerDone := make(chan struct{}) // closed by the reader as it returns
 	var greeted atomic.Bool           // set by the reader at the greeting's end
@@ -516,11 +520,11 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 		c.setOnline(false)
 		c.endHold()
 		c.mu.Lock()
-		c.conn, c.connAddr = nil, ""
-		if c.pending != nil {
-			close(c.pending.ch)
-			c.pending = nil
-		}
+		c.conn, c.connAddr, c.connEnded = nil, "", false
+		// The reader ended the pending reply at its end, and a Send since
+		// found connEnded set: nothing is left to end, unless the reader's
+		// end changes.
+		c.endPendingLocked()
 		c.mu.Unlock()
 	}()
 
@@ -538,6 +542,17 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			conn.SetReadDeadline(time.Now().Add(c.readDeadline()))
 			m, err := r.Read()
 			if err != nil {
+				// The connection's end ends the reply a command waits
+				// for, the poll's too, so that it fails at once rather
+				// than after its reply timeout: the session loop, which
+				// sends the poll itself, reads readErr only once the poll
+				// has returned. A Send that comes after it fails at once
+				// too (connEnded). Connected stays as it is: the session's
+				// end stores it, after the reader has returned.
+				c.mu.Lock()
+				c.connEnded = true
+				c.endPendingLocked()
+				c.mu.Unlock()
 				readErr <- err
 				return
 			}
@@ -669,6 +684,9 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			switch {
 			case err == nil:
 				missed = 0
+			case errors.Is(err, ErrNotConnected):
+				// The connection ended while the poll waited for its
+				// reply (the reader's end): readErr says how, next.
 			case errors.Is(err, ErrBusy):
 				// Another command waits for its reply, which tells the
 				// same: trySend sent nothing, and nothing is counted. The
@@ -900,7 +918,9 @@ func replies(m cube.Message) int {
 // a time, which matches how the Cube behaves: while another waits for
 // its reply, Send waits for it first, as long as ctx allows. The reply
 // timeout counts from the write. An L or C reply is in the snapshot,
-// its events emitted, when Send returns it.
+// its events emitted, when Send returns it. The connection's end fails
+// a command waiting for its reply, or for its turn, with ErrNotConnected
+// at once, as it does one sent after it.
 func (c *Client) Send(ctx context.Context, m cube.Message) (cube.Message, error) {
 	return c.send(ctx, m, true)
 }
@@ -944,7 +964,7 @@ func (c *Client) send(ctx context.Context, m cube.Message, wait bool) (cube.Mess
 	// holder sets it.
 	p := &pendingReply{want: want, left: replies(m), ch: make(chan cube.Message, 1)}
 	c.mu.Lock()
-	if c.conn == nil || c.held.Load() { // dropped, or held, while this Send waited its turn
+	if c.conn == nil || c.connEnded || c.held.Load() { // dropped, or held, while this Send waited its turn
 		c.mu.Unlock()
 		return cube.Message{}, ErrNotConnected
 	}
@@ -970,12 +990,24 @@ func (c *Client) send(ctx context.Context, m cube.Message, wait bool) (cube.Mess
 	}
 }
 
-// isConnected reports whether a connection is open, its greeting
-// complete or not, and not held (hold.go).
+// isConnected reports whether a connection is open and read, its
+// greeting complete or not, and not held (hold.go).
 func (c *Client) isConnected() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.conn != nil && !c.held.Load()
+	return c.conn != nil && !c.connEnded && !c.held.Load()
+}
+
+// endPendingLocked ends the reply a command waits for, if one does: its
+// Send returns ErrNotConnected. c.mu is held. The channel is closed
+// only by whoever takes pending from c.pending under c.mu, and a reply
+// is put into it only by the reader, after it took it: so it is closed
+// once, and never after a reply.
+func (c *Client) endPendingLocked() {
+	if c.pending != nil {
+		close(c.pending.ch)
+		c.pending = nil
+	}
 }
 
 func (c *Client) clearPending(p *pendingReply) {

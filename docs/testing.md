@@ -228,8 +228,8 @@ a port another program takes, the tests running beside it.
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
-| Go | `awayWait` | a wait for the Cube client to see a fake that closed, on a busy machine | "Parallel tests" |
-| Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting: `awayWait`, a poll on its way at the drop waited out | "Parallel tests" |
+| Go | `awayWait` | a wait for the Cube client to see a fake that closed: the kit's wait, a poll on its way ending with the connection | "Parallel tests" |
+| Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting, within `awayWait` | "Parallel tests" |
 | Go | `movedTo3` of the moving Cube's rig, its client's backoff 50 ms (`cubeOptions`) | a wait for a Cube at its new address: the connections since the move, a refused dial tried again soon | `internal/server/discovery_test.go`, `movingCube` |
 | UI | `UI_TEST_SCALE`; `run.sh`'s retry, at four times the scale, with the trace | a slow or loaded runner; the retry's trace slows the page too | "The scale" |
 | UI | the run's ports (`UI_TEST_API_PORT`, `UI_TEST_CUBE_PORT`, `UI_TEST_DISCOVERY_PORT`, `UI_TEST_CONTROL_PORT`) | a run beside another, each on ports of its own | `tools/ui-test/README.md` |
@@ -1090,12 +1090,12 @@ What the parallel tests share:
 On a busy machine, a step that a quiet one always wins can come second:
 
 - **a wait for the Cube client to see a fake that closed** is `awayWait`,
-  the kit's wait and the client's reply timeout,
-  since a poll the close cut off waits that out first;
+  the kit's wait:
+  a poll on its way at the close ends with the connection,
+  and no longer waits out the client's reply timeout first (AP SteadyTests,
+  Block 42);
 - **a wait for the client's next greeting after the fake dropped it**
-  is `regreeted(t, fc, rt)` (`start_test.go`),
-  since a poll on its way at the drop holds up the reconnect too,
-  as it held `TestBackupWindowsWrittenOnlyAtAChange`'s past the kit's wait:
+  is `regreeted(t, fc, rt)` (`start_test.go`):
   it has `fc` drop its clients, waits `awayWait` until the client of `rt`
   has read a greeting on a connection made after the drop,
   and until the pump has handled it,
