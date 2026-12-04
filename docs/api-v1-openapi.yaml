@@ -469,7 +469,12 @@ paths:
         otherwise; new_box is true where setup is and the store holds no
         configured Cube, room or integration, so that the server may start
         from a backup instead (POST /api/v1/setup/backup), and absent
-        otherwise.
+        otherwise. failed_sign_ins lists, newest first, the failed
+        sign-ins on a regular user's own name since the account was made
+        that nobody has settled yet, which the user may settle (POST
+        /api/v1/log/alerts/{id}/settle); absent where there are none, and
+        through an integration, for an integration's user and outside users
+        mode.
       responses:
         "200":
           description: The caller
@@ -3675,8 +3680,16 @@ paths:
         set them; its battery is one by its level, the battery event at
         low, settled by the next at ok, not by the Cube's flag. A
         wall_reset's counterpart is its room's members agreeing again (a
-        disagree of its room, outcome agree). The audit's lines for a
-        holder of audit only. The alerts the signed-in user marked seen
+        disagree of its room, outcome agree). A failed sign-in
+        (login_failed) is settled by a person's settle alone, of who may
+        settle it, which a later sign-in of the name does not do. The
+        audit's lines for a holder of audit only, but for the failed
+        sign-ins, which are there also for whoever may settle them with
+        users, every one, or with guests, those on the name of a guest it
+        reaches; a failed sign-in carries settle for a caller who may
+        settle it. One on the caller's own name that none of audit, users
+        and guests shows the caller is not listed here but in GET
+        /api/v1/me. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
         A Cube without a row in the store adds nothing, and a Cube removed
         takes its alerts with its row; without a store, none.
@@ -3705,7 +3718,12 @@ paths:
         come (settle in GET /api/v1/log/alerts), is settled for every
         user: the server writes a settled line at info, source system,
         into the log the alert is in, the Cube's or the server's, with who
-        settled it in by and the alert's line and kind in its summary. No
+        settled it in by and the alert's line and kind in its summary. A
+        failed sign-in (login_failed) is settled by a holder of users, any
+        name's; by a holder of guests, one on the name of a guest it
+        reaches; and by the user of that name, signed in and not through
+        an integration, for one since the account was made, also where it
+        is not among their alerts; its settled line is the audit's. No
         body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
@@ -3722,9 +3740,13 @@ paths:
                   ok: {type: boolean}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403":
+          description: "The capability read is missing, or the line is a failed sign-in among the caller's alerts that the caller may not settle (code alert_settle_forbidden)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "404":
-          description: "No open alert of the user's has that id: no such line, one settled already, or an audit's line for a user without audit (code alert_unknown)"
+          description: "No open alert of the user's has that id, nor an open failed sign-in on their own name: no such line, one settled already, or an audit's line that the user does not see (code alert_unknown)"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -3800,7 +3822,8 @@ paths:
         and drift, source device (a thermostat off
         its week programme: outcome not_following, follows or left_auto);
         the server's sign-ins, source server, for a
-        user with audit alone: login, login_failed, locked_out; the LAN
+        user with audit alone: login, login_failed, locked_out, and the
+        settled line of a failed sign-in; the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
         proxy_pairing, proxy_warning. A state
@@ -6145,6 +6168,10 @@ components:
             With login, for a user of auth_version 1: a proof, good once for five minutes, to set the user's own
             record with in PUT /api/v1/users/{name} without the password
         provider: {type: string, description: "After a sign-in through an OpenID Connect provider: the provider's key"}
+        failed_sign_ins:
+          type: array
+          description: "As GET /api/v1/me lists them; absent where there are none"
+          items: {$ref: "#/components/schemas/FailedSignIn"}
     RowUser:
       type: object
       description: >-
@@ -6301,6 +6328,14 @@ components:
       type: array
       description: "The ids of the keys a revoke took with the token, the keys it made and theirs (made_by), oldest first; [] for none"
       items: {type: integer}
+    FailedSignIn:
+      type: object
+      description: A failed sign-in on the user's own name that nobody has settled yet
+      required: [id, time, remote]
+      properties:
+        id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
+        time: {type: string, format: date-time}
+        remote: {type: string, description: The address it came from}
     Me:
       type: object
       properties:
@@ -6319,6 +6354,10 @@ components:
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
         token: {$ref: "#/components/schemas/Token"}
+        failed_sign_ins:
+          type: array
+          description: "The failed sign-ins on a regular user's own name since the account was made that nobody has settled yet, newest first; absent where there are none, through an integration, for an integration's user and outside users mode"
+          items: {$ref: "#/components/schemas/FailedSignIn"}
         integration:
           type: object
           nullable: true
@@ -7097,7 +7136,7 @@ components:
           allOf: [{$ref: "#/components/schemas/FailedRadiogram"}]
         time: {type: string, format: date-time}
         seen: {type: boolean, description: "With seen=true: whether the signed-in user marked it seen; absent without"}
-        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; absent otherwise"}
+        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; of a failed sign-in only where the caller may settle it; absent otherwise"}
         line:
           type: object
           additionalProperties: true

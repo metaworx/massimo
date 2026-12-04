@@ -254,7 +254,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -267,8 +267,8 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `users` | every user: create, role, disable, password, tokens, the identities they sign in with; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
@@ -786,7 +786,8 @@ a request without a store `server_no_store`.
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's (no line of that id, one settled already, or an audit's line for a caller without `audit`) |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
@@ -1078,6 +1079,9 @@ answers a session:
 ```
 
 The token is shown once; the client sends it as the bearer header.
+Where failed sign-ins on the name are open,
+the answer has `failed_sign_ins` too, as `GET /api/v1/me` lists them (below),
+and so has the answer of a sign-in by OPAQUE, through a provider or by a key.
 A session lasts 30 days from its last use;
 its end and its last use are written at most once an hour.
 Case does not matter in the name.
@@ -1211,6 +1215,24 @@ room or integration, and absent otherwise:
 the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
+
+`failed_sign_ins` lists the failed sign-ins on the user's own name
+that nobody has settled yet, newest first,
+each with the `id` of its line in the log,
+its `time` and the address it came from, `remote`:
+
+```json
+"failed_sign_ins": [{"id": 4731, "time": "…", "remote": "192.0.2.10"}]
+```
+
+They are the log's `login_failed` lines of the user's name since the account was made,
+so that a name taken again inherits nothing of a removed user's.
+The user may settle each (`POST /api/v1/log/alerts/{id}/settle`),
+with `audit` or without;
+a later sign-in settles none.
+Only a regular user signed in has them:
+the field is absent where there are none, through an integration,
+for an integration's user and outside users mode.
 
 ### POST /api/v1/login/key
 
@@ -4909,8 +4931,11 @@ by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
 its outcome.
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
-The events only a user with `audit` sees (sign-ins, lockouts)
-are on such a user's pages alone.
+The events only a user with `audit` sees,
+sign-ins, lockouts and a failed sign-in's settle,
+are on such a user's pages alone;
+the log's alerts show a failed sign-in also to who may settle it
+(`GET /api/v1/log/alerts`).
 The page holds the server's own events too, kept once with no Cube,
 in every Cube's log.
 Each event says its `source` and its `level`, and `by` names who started it,
@@ -5029,7 +5054,7 @@ of the same Cube, or of the server for the server's own:
 | `proxy_warning`, a pairing not stopped or not started | `pairing_ended`; `pairing_started` or `proxy_pairing` |
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
-| `login_failed` | a `login` of the same name |
+| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
@@ -5049,6 +5074,19 @@ a write other than a room's setpoint is not sent again,
 a re-send may never come,
 and a room put right within 10 minutes, or a line without a `room`,
 has no agreement that settles it.
+A failed sign-in stays open until someone who may settles it:
+a later sign-in of the same name does not,
+since whoever signs in need not be who failed.
+Who may settle it goes by the name in the line's `user`:
+a holder of `users` any name's, one that is no user's among them;
+a holder of `guests` one on the name of a guest it reaches ("Users", above);
+and the user of that name, signed in and not through an integration,
+one since the account was made.
+It is an alert for a holder of `audit`, and, also without `audit`,
+for whoever may settle it through `users` or `guests`;
+it carries `"settle": true` for a caller who may settle it.
+The ones on a user's own name, where none of these shows them,
+are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
@@ -5088,7 +5126,8 @@ and still set when a setpoint (0x40) fails at 14:00 names the setpoint's,
 and a removal's link (0x21) failing after that names the link's.
 `after` leaves out the alerts up to that id.
 The audit's lines (`login_failed`,
-`locked_out`) are there for a holder of `audit` only.
+`locked_out`) are there for a holder of `audit` only,
+but for the failed sign-ins that a holder of `users` or `guests` may settle (above).
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
 `400` for a bad `after`, `seen` or `lines`;
@@ -5114,9 +5153,16 @@ and in its `summary` the alert's `line` (its id) and `kind`:
 
 That line settles the alert in every user's alerts,
 the marks of none changed.
-`404` (`alert_unknown`) for an id that is no open alert of the caller's:
-no line of that id, an alert settled already, or an audit's line
-for a caller without `audit`;
+A failed sign-in is settled by who may (above),
+a user's own also where it is not among their alerts;
+its `settled` line is the audit's, as its own line is,
+and settles it for every reader, with `audit` or without.
+`404` (`alert_unknown`) for an id that is no open alert of the caller's
+and no open failed sign-in on their own name:
+no line of that id, an alert settled already,
+or an audit's line that the caller does not see;
+`403` (`alert_settle_forbidden`) for a failed sign-in
+among the caller's alerts that the caller may not settle;
 `409` (`alert_settled_otherwise`) for an alert
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
@@ -5222,7 +5268,8 @@ and after the refusals where both stand:
 `the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user;
 `settled`, an alert settled by a person (POST /api/v1/log/alerts/{id}/settle):
 the `line` and its `kind`, with `by`, in the log of the alert's line,
-a Cube's or the server's.
+a Cube's or the server's;
+a failed sign-in's is for a user with `audit` alone, as its line is.
 A Cube's own: `address_changed` (`from`, `to`,
 for a Cube that follows discovery) and `cube_gone` (with `cube`,
 a Cube found before that no longer answers).
@@ -5320,6 +5367,11 @@ and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/set
 The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`).
+A `login_failed` has in `user` the name its sign-in gave,
+which need be no user's:
+the name typed, or, through a provider, the user's name,
+else the account's e-mail or `<provider>:<subject>`,
+and nothing where the sign-in failed before the provider named an account.
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
 the Cube lost for two minutes),

@@ -112,6 +112,7 @@
   "api.noAnswerWrite": "geen antwoord van de server; het is misschien toch uitgevoerd",
 
   "err.address_locked_out": "te veel mislukte pogingen vanaf dit adres: probeer het later opnieuw",
+  "err.alert_settle_forbidden": "de mislukte aanmelding van regel {line} mag je niet afhandelen",
   "err.alert_settled_otherwise": "de regel {line} ({kind}) wordt vanzelf afgehandeld zodra voorbij is wat hij meldt, niet met de hand",
   "err.alert_unknown": "de regel {line} is geen open waarschuwing: misschien is hij al afgehandeld",
   "err.backup_key_file_bad": "de sleutel is niet te lezen: plak de tekst van het sleutelbestand, of een age- of ssh-ed25519-sleutel zonder wachtwoordzin",

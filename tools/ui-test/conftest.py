@@ -489,7 +489,7 @@ def reset_cube():
 LEFT_FOR_GOOD = {
     "the log's lines": "the server keeps every line it logs; no API removes one",
     "the log's warnings": "a warning stays until a later event or a person settles it, a login_failed until a "
-                          "sign-in of the same name (docs/api-v1.md, GET /api/v1/log/alerts); clear_preferences marks every "
+                          "person does (docs/api-v1.md, GET /api/v1/log/alerts); clear_preferences marks every "
                           "one present seen before every page, and the page fixture leaves them out of its page's "
                           "alerts (helpers.alerts_after)",
     "an integration registered, disabled, with its users and its role's count of them": "DELETE …/integrations/{uuid} "
@@ -665,7 +665,7 @@ def clear_preferences():
     does. Then every warning of the log the server holds is marked seen,
     log.seen up to the newest alert's id (AP SteadyTests, Block 11): a
     warning stays until a later event or a person settles it,
-    a refused sign-in's login_failed until a sign-in of the same name,
+    a refused sign-in's login_failed until a person does,
     and one an earlier test left put the amber mark on ☰ for every later
     page of the worker. A warning made once the page has loaded is
     newer, and shows. Since a seen alert stays open and keeps ☰'s count

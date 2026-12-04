@@ -118,6 +118,7 @@
   "api.noAnswerWrite": "brak odpowiedzi serwera; mogło to jednak zostać wykonane",
 
   "err.address_locked_out": "zbyt wiele nieudanych prób z tego adresu: spróbuj ponownie później",
+  "err.alert_settle_forbidden": "nie możesz rozstrzygnąć nieudanego logowania z wiersza {line}",
   "err.alert_settled_otherwise": "wiersz {line} ({kind}) rozstrzyga się sam, gdy minie to, co zgłasza, nie ręcznie",
   "err.alert_unknown": "wiersz {line} nie jest otwartym alertem: może został już rozstrzygnięty",
   "err.backup_key_file_bad": "nie da się odczytać klucza: wklej tekst pliku klucza albo klucz age lub ssh-ed25519 bez hasła",

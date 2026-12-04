@@ -111,6 +111,7 @@
   "api.noAnswerWrite": "no answer from the server; it may have been done all the same",
 
   "err.address_locked_out": "too many failed attempts from this address: try again later",
+  "err.alert_settle_forbidden": "the failed sign-in of line {line} is not yours to settle",
   "err.alert_settled_otherwise": "the line {line} ({kind}) settles by itself once what it says is over, not by hand",
   "err.alert_unknown": "the line {line} is no open alert: it may be settled already",
   "err.backup_key_file_bad": "the key does not read: paste the key file's text, or an age or ssh-ed25519 key without a passphrase",

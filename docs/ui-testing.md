@@ -697,9 +697,9 @@ the server's and the test's, in order,
   and then every warning of the log the server holds is marked seen
   (`PUT /api/v1/me/preferences/log.seen`, `all` the newest alert's id).
   A warning stays until a later event or a person settles it (`docs/api-v1.md`,
-  `GET /api/v1/log/alerts`): a `login_failed` until a sign-in of the same name,
-  which the ten tests that refuse a sign-in on purpose never make (`test_login.py`,
-  `test_oidc.py`, `test_opaque.py`; 1100-en, 2026-11-27).
+  `GET /api/v1/log/alerts`): a `login_failed` until a person settles it,
+  which no test does for the ones the tests that refuse a sign-in on purpose
+  leave (`test_login.py`, `test_oidc.py`, `test_opaque.py`).
   Unseen, it put the amber mark on ☰ for every later page of the worker,
   whose few pixels widened the header,
   and the tests of ☰'s marks and of the header's folding failed on it

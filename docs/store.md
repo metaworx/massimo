@@ -788,7 +788,10 @@ Notes on the tables:
   Migration 0014 (AP OneLog v1.1, Block 4) names a row's command,
   `command_id`, which the command's prune sets to NULL,
   and its `visibility`: `read` for what a user with `read` sees,
-  `audit` for the rows only a user with `audit` sees (sign-ins, lockouts);
+  `audit` for the rows only a user with `audit` sees,
+  sign-ins, lockouts and a failed sign-in's settle among them;
+  the log's alerts show a failed sign-in also to who may settle it,
+  as docs/api-v1.md says under "GET /api/v1/log/alerts";
   a page by command reads `log_command`.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,
   per Cube and then for the server's rows,

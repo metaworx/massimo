@@ -111,6 +111,7 @@
   "api.noAnswerWrite": "keine Antwort vom Server; es wurde vielleicht trotzdem ausgeführt",
 
   "err.address_locked_out": "zu viele fehlgeschlagene Versuche von dieser Adresse: später nochmals versuchen",
+  "err.alert_settle_forbidden": "die fehlgeschlagene Anmeldung der Zeile {line} darfst du nicht erledigen",
   "err.alert_settled_otherwise": "die Zeile {line} ({kind}) erledigt sich von selbst, sobald vorbei ist, was sie meldet, nicht von Hand",
   "err.alert_unknown": "die Zeile {line} ist keine offene Warnung: vielleicht ist sie schon erledigt",
   "err.backup_key_file_bad": "der Schlüssel lässt sich nicht lesen: den Text der Schlüsseldatei einfügen, oder einen age- oder ssh-ed25519-Schlüssel ohne Passphrase",

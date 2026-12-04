@@ -1472,7 +1472,9 @@ still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
-The sign-ins, failed ones and lockouts are lines for those who may see the audit alone.
+The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
+a failed sign-in is also an open alert of a holder of `users` or `guests`
+who may settle it (below).
 A line of a command has a button, **command 42**,
 which opens the command under the line: what was asked and its state, by whom,
 its steps with what the Cube made of them,
@@ -1588,6 +1590,16 @@ a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
+A failed sign-in stays open until someone settles it by hand:
+no later sign-in of its name does,
+since whoever signs in need not be who failed.
+It has **Settle** for who may:
+a holder of `users`, a holder of `guests` on a guest's name,
+and the user of the name (`docs/api-v1.md`, "GET /api/v1/log/alerts").
+It is among the open alerts of those who may see the audit,
+and also, without the audit,
+of a holder of `users` or `guests` who may settle it;
+a user's own are not among their open alerts for being their own.
 An open alert not yet seen is highlighted, a bar and its mark in amber or red,
 with **Mark seen**; a seen one is drawn plain and stays open.
 **Mark shown as seen** beside **Clear** marks the unseen alerts among the lines shown,
