@@ -1,12 +1,12 @@
-# AP ChangeRaces v1.2: Windows of the connection state
+# AP ChangeRaces v1.3: Windows of the connection state
 
 ## TL;DR
 
 Short windows around the Cube client's connection state, where something
 happens too early, are closed;
 for 0.17, on `maint/0.17`.
-Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left
-and Block 5 what Block 4 left, both in #541.
+Blocks 1 to 3 are merged (#534); Block 4 closes the two corners their run left,
+Block 5 what Block 4 left and Block 6 what Block 5 left, all three in #541.
 
 - proxy's watch: a greeting and a new loss between two reads →
   the first grace runs on, clients closed early → the grace counts from each loss,
@@ -23,8 +23,10 @@ and Block 5 what Block 4 left, both in #541.
   `ErrNotConnected`, the cause kept; its own deadline as before (D6)
 - tests: the late-greeting setup written twice → once; the short timings
   written out → named in the test kit (D8, D9)
+- a metadata write, or pairing's start or stop, that meets no connection →
+  502 without a code → `cube_not_connected` (D11)
 - each window held open by a test hook: the test fails on the old code
-- Block 1 leaves ProxyOffline's bullet as it is; Blocks 2 to 5, one `Fixed` fragment
+- Block 1 leaves ProxyOffline's bullet as it is; Blocks 2 to 6, one `Fixed` fragment
 
 ### Blocks
 
@@ -34,6 +36,8 @@ and Block 5 what Block 4 left, both in #541.
 4. Detach: the end takes the connection away before it closes it
 5. Write errors and shared setups: a broken write answers not connected,
    and the tests set up once what they share
+6. Metadata and pairing: their sends that meet no connection answer
+   `cube_not_connected`
 
 ## Discussion
 
@@ -102,6 +106,20 @@ then, 2026-11-30, at the TL;DR gate: "PLAN++ as recommended".
 - **D10-A.** Dropped: connections compared as interfaces in `greet`,
   and one test reading `wake`'s length.
   Rejected: B, fixed.
+- **D11-B.** The owner, 2026-12-04, on the points Block 5 left
+  (NOTE ChangeRaces v1.2, "What it left open"), after an `EVAL`:
+  "PLAN++ D11-B".
+  The metadata write and pairing's start and stop answer `cube_not_connected`
+  where their send meets no connection, as a command's result does;
+  the status and the text as before, and every other kind of error as before.
+  Rejected: A, carried to ANALYSIS LeftOpen; C, dropped with the plan.
+- **D12-D.** The same day: 'send it to "Fix flaky tests" session'.
+  The tests that run a short reply timeout on a slow runner are that
+  session's; sent to it under D11-B's `PLAN++`.
+  Rejected: A, carried to ANALYSIS LeftOpen; B, fixed in a block; C, dropped.
+- **D13-A.** The same day: "keep the items in the run's note and drop them with
+  it's retirement": the client's corners get no fix and are not carried.
+  Rejected: B, carried; C, fixed in a block.
 - **Verification:** CI runs the suites (the owner's rule of 2026-11-28);
   locally `make ui`, `gofmt -l .`, `go vet` for linux, windows and darwin,
   `GUIDELINES/shared/tools/check` and `commit-msg.sh`.
@@ -224,6 +242,22 @@ The late-greeting tests run connections that must stay up:
 on a slow runner, two answers later than 50 ms would end one.
 None of that has been seen to fail.
 
+### For Block 6: the routes outside `commandError`
+
+`writeMetadata` (`internal/server/config_api.go`) and pairing's start and stop
+(`internal/server/pairing_api.go`) answer a send's error as a plain 502 with its
+text, while `commandError` gives `ErrNotConnected` the code
+`cube_not_connected`, in which the page says it in its own language.
+`writeMetadata` is behind every change of the room and device list,
+a repair's last step included.
+The 503 refusals before anything is sent (pairing's start, a removal, a repair,
+a backup, a restore) are no send that failed, and stay as they are here.
+`main` answers all of these with codes since
+"feat(api): Codes for the errors passed through and those stored",
+which `maint/0.17` does not have:
+Block 6 matters for 0.17, and the upward merge of #541 takes `main`'s lines
+where the two meet.
+
 ## Implementation Plan
 
 Blocks 1 to 3: branch `claude/change-races` off `origin/maint/0.17`,
@@ -231,6 +265,7 @@ one pull request for the three blocks, against `maint/0.17` (#534, merged).
 Block 4: branch `claude/change-races-detach` off `origin/maint/0.17`,
 a pull request of its own, against `maint/0.17` (#541).
 Block 5: the same branch and pull request, `maint/0.17` merged in first.
+Block 6: likewise.
 
 ### Block 1: Watch
 
@@ -361,10 +396,31 @@ Block 5: the same branch and pull request, `maint/0.17` merged in first.
 - **Verification:** as for Block 1;
   then the push to #541 and its text updated.
 
+### Block 6: Metadata and pairing
+
+- **Goal:** a metadata write, and pairing's start and stop, whose send meets no
+  connection answer `cube_not_connected` (D11-B).
+- **Changes:**
+  1. `internal/server`: one place gives such a send's error its answer:
+     502 and the error's text as before,
+     with the code `cube_not_connected` where it is `cubelan.ErrNotConnected`.
+     `writeMetadata`, `startPairing` and `stopPairing` use it.
+  2. Nothing else: the other kinds of error, the statuses, the texts and the
+     503 refusals before a send are as before.
+- **Tests:** each of the three, through its route, with a send that meets no
+  connection: 502, the code and the text;
+  an error of another kind keeps no code.
+- **Docs:** `docs/api-v1.md`, where its table of codes does not already cover
+  these answers.
+- **Changelog:** `CHANGELOG.d/Fixed/claude-change-races.md` amended.
+- **Verification:** as for Block 1;
+  then the push to #541 and its text updated.
+
 ## Proposed commit message
 
 The plan: `chore(aps): +ChangeRaces v1.0`;
-its revisions `chore(aps): +ChangeRaces v1.1` and `chore(aps): +ChangeRaces v1.2`
+its revisions `chore(aps): +ChangeRaces v1.1`, `chore(aps): +ChangeRaces v1.2`
+and `chore(aps): +ChangeRaces v1.3`
 
 Block 1:
 
@@ -451,6 +507,21 @@ Key changes:
 Assisted-by: claude-code:claude-sonnet-5-5
 ```
 
+Block 6:
+
+```
+fix(api): A metadata write or pairing without a connection answers cube_not_connected
+
+AP ChangeRaces v1.3, Block 6 (D11-B): the metadata write and pairing's start and stop answer the code cube_not_connected where their send meets no connection, as a command's result does, so that the page says it in its own language.
+
+Key changes:
+- internal/server: one place answers such a send's error, used by writeMetadata, startPairing and stopPairing
+- Tests: each of the three with a send that meets no connection
+- CHANGELOG.d/Fixed/claude-change-races.md amended
+
+Assisted-by: claude-code:claude-sonnet-5-5
+```
+
 ## Change History
 
 - v1.0 (2026-11-30): first revision, from the owner's "fix: … PLAN" of 2026-11-29
@@ -464,3 +535,6 @@ Assisted-by: claude-code:claude-sonnet-5-5
   and the tests' shared setups, from the owner's "D 6:B, 7:A" and the question
   on 8, answered by an EVAL, then "PLAN++ as recommended";
   D6-B, D7-A, D8-A, D9-A, D10-A taken.
+- v1.3 (2026-12-04): Block 6, the metadata write and pairing answered as not
+  connected, from the owner's "PLAN++ D11-B" after an `EVAL` on the points
+  Block 5 left; D11-B, D12-D, D13-A taken.
