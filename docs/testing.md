@@ -37,6 +37,26 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 | Packages | `make deb-test`, `make deb-systemd-test`, `make apt-test`, after `make packages`, with Docker | the Debian package installed and purged in a container, under systemd, and from an apt repository built with a throwaway key | [packaging/README.md](../packaging/README.md), "Debian package", "The apt repository" |
 | On hardware | by hand, at the owner's word | the configuration writes on a real Cube; the Windows service on a real PC; each plan's report in `docs/reports/` | [docs/testing-writes.md](testing-writes.md), [docs/testing-windows.md](testing-windows.md) |
 
+A local run gives way to the host's normal work
+(AP SteadyTests, Block 44, D37-A):
+`make test`, `make race`, `make test-armv6` and `make fuzz` run their tests
+at `nice -n 10`, and `tools/ui-test/run.sh` (`make ui-test`) runs itself,
+its servers, fake Cubes, pytest and Chromium at the same niceness,
+whether make starts it or not, and names it in its first line.
+At 10 a test still gets about a tenth of a core against each busy program;
+at 19 it would get a sixty-fifth, and its waits would time out on a busy host.
+`TEST_NICE=<n>` sets the niceness, and 0 runs without `nice`;
+where `CI` is set, as GitHub sets it, it is 0,
+since a runner has nothing else to run.
+An agent's own `go test` outside make runs at `nice -n 10` as well
+(the contract, "Tests").
+The emulator (`make app-emulator-test`) stays at normal priority,
+since a starved one makes Android kill SystemUI,
+and so do the suites in Docker (`make lan-test`, `make target-test`'s servers,
+the packages' tests), which a niceness does not reach.
+Nice inside WSL does not reach Windows,
+which schedules the whole virtual machine.
+
 A radio write costs duty cycle:
 the plans on hardware send nothing to a real Cube without the owner's go,
 as the contract says ("The Cube").
@@ -454,12 +474,12 @@ from `/proc/loadavg` and `runtime.NumCPU()`;
 the same way, to the hundredth, at most 8, and 1 where it cannot be read,
 and a value given wins.
 The run's first line names the scale, where it came from,
-and its retry's, four times it:
+its retry's, four times it, and the run's niceness ("The suites"):
 
 ```
-ui-test: scale 2.62 from the host's load per core; a retry's, 10.48
-ui-test: scale 2 from UI_TEST_SCALE; a retry's, 8
-ui-test: scale 1: UI_TEST_SCALE unset, the host's load per core 0.38; a retry's, 4
+ui-test: scale 2.62 from the host's load per core; a retry's, 10.48; niceness 10 (TEST_NICE unset)
+ui-test: scale 2 from UI_TEST_SCALE; a retry's, 8; niceness 5 (from TEST_NICE)
+ui-test: scale 1: UI_TEST_SCALE unset, the host's load per core 0.38; a retry's, 4; niceness 0 (TEST_NICE unset, CI set)
 ```
 
 **CI's runners stay at 1**

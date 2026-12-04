@@ -121,13 +121,46 @@
 # when present, else python3), UI_TEST_REQUIRED, UI_TEST_WORKERS (4),
 # UI_TEST_CASES (the cases to run, such as 390-en,390-de; all four),
 # UI_TEST_SCALE (the host's load's; the retry four times it), UI_TEST_REPEAT,
-# UI_TEST_SHUFFLE, UI_TEST_JUNIT, and
+# UI_TEST_SHUFFLE, UI_TEST_JUNIT, TEST_NICE (the run's niceness: 10, 0 where
+# CI is set), and
 # set 0's ports: UI_TEST_CUBE_PORT (62919), UI_TEST_API_PORT (8119),
 # UI_TEST_DISCOVERY_PORT (23919), UI_TEST_CONTROL_PORT (the fake Cube's
 # control, UI_TEST_CUBE_PORT + 100), UI_TEST_DOWN_PORT (the second
 # server's, UI_TEST_API_PORT + 1); set n takes the fake Cube's three
 # ports + n and the servers' two + 2n; KEEP (1 keeps the work directory).
 set -eu
+
+# The run gives way to the host's normal work (AP SteadyTests, Block 44,
+# D37-A): it runs at the niceness TEST_NICE gives, 10 where it is not set
+# and 0 where CI is set, and so do the servers, the fake Cubes, pytest and
+# Chromium it starts. It starts itself again under nice once, where it
+# runs below that niceness, so that make ui-test, which passes its
+# TEST_NICE, adds none of its own, and a run under a higher niceness
+# keeps it; the run's first line names it.
+if [ -n "${TEST_NICE:-}" ]; then
+	nice_want=$TEST_NICE
+	nice_said="from TEST_NICE"
+elif [ -n "${CI:-}" ]; then
+	nice_want=0
+	nice_said="TEST_NICE unset, CI set"
+else
+	nice_want=10
+	nice_said="TEST_NICE unset"
+fi
+case "$nice_want" in
+	[0-9] | 1[0-9]) ;;
+	*) echo "ui-test: TEST_NICE is a niceness from 0 to 19, not '$nice_want'" >&2; exit 2 ;;
+esac
+nice_now=$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ') || nice_now=
+case "$nice_now" in
+	'' | *[!0-9-]*) nice_now=0 ;;
+esac
+if [ "$nice_now" -lt "$nice_want" ] && [ -z "${UI_TEST_RENICED:-}" ]; then
+	UI_TEST_RENICED=1
+	export UI_TEST_RENICED
+	exec nice -n "$((nice_want - nice_now))" "$0" "$@"
+fi
+if [ "$nice_now" -gt "$nice_want" ]; then nice_said="the caller's, above $nice_want"; fi
 
 mode=${1:-smoke}
 [ $# -gt 0 ] && shift
@@ -194,7 +227,7 @@ if ! awk -v s="$scale" 'BEGIN { exit !(s ~ /^([0-9]+[.]?[0-9]*|[.][0-9]+)$/ && s
 fi
 retry_scale=$(awk -v s="$scale" 'BEGIN { print s * 4 }')
 export UI_TEST_SCALE="$scale"
-echo "ui-test: scale $scale$scale_said; a retry's, $retry_scale"
+echo "ui-test: scale $scale$scale_said; a retry's, $retry_scale; niceness $nice_now ($nice_said)"
 # the first pass's JUnit report, from the caller's directory
 junit=${UI_TEST_JUNIT:-}
 case "$junit" in

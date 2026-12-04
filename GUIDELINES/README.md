@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.28.0)
+# Massimo — Project Contract (v1.29.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -240,6 +240,9 @@ the ones an agent trips over most come first:
   that every place of the pattern uses,
   the tests' front page (`docs/testing.md`) names it,
   and a local fix stays only where a sweep finds the pattern once.
+  An agent's local `go test` outside `make` runs at `nice -n 10`,
+  as the Makefile's test targets do (`TEST_NICE`, `docs/testing.md`);
+  the emulator stays at normal priority.
 - **The API.**
   A client needs a token: `MASSIMO_API_TOKEN` is the owner's key,
   every other user has one of their own (`docs/api-v1.md`, "Authentication");
