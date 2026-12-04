@@ -1,4 +1,4 @@
-# AP SteadyTests v1.5: Steady tests at their cause
+# AP SteadyTests v1.6: Steady tests at their cause
 
 ## TL;DR
 
@@ -12,7 +12,8 @@ v1.1 added five for what the run, the soak and other sessions found;
 v1.2 added seven for the flakes of 2026-11-28 and the page defects behind them;
 v1.3 added five for what v1.2's run found outside it;
 v1.4 added a Windows test's child that outlived its window;
-v1.5 adds five for the load flakes of 2026-11-29 and AP ServerLimits' two.
+v1.5 added five for the load flakes of 2026-11-29 and AP ServerLimits' two;
+v1.6 adds eleven for the open points of v1.5's completion gate.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -31,6 +32,10 @@ v1.5 adds five for the load flakes of 2026-11-29 and AP ServerLimits' two.
 - a wait at scale 1 on a loaded host → the kit's scale follows the load;
   a command still counted after its result → the queue clears it first;
   a fixed queue hold → a hold the test lets go; a page timer in a count → held
+- the UI suite's scale → the load's, CI at 1; a copied helper → the kit's;
+  a bound on the clock → between the test's own moments; a precondition a
+  test does not set → set by it; a poll that hides a connection's end → ended
+  with it; the emulator's loose ends measured first
 
 ### Blocks
 
@@ -66,6 +71,17 @@ v1.5 adds five for the load flakes of 2026-11-29 and AP ServerLimits' two.
 30. HeldHold: a queue hold the test lets go, beside the fake's held apply
 31. LoadFound: four tests that failed under load, investigated, then fixed by pattern
 32. PageTimers: a page's own timers held while a test counts; a held request let go
+33. LoadScaleUi: the UI suite's scale follows the load; CI's scales set to 1
+34. ClientReady: one kit helper where four packages copy `ready()`
+35. DeadlineBounds: a deadline checked between the test's own moments
+36. ExpiryProof: a refused ticket cannot pass by having expired
+37. OwnPreconditions: a test sets the window's times and the poll it depends on
+38. KitCopies: local `let_go` copies become the kit's `released`; dead code goes
+39. GuardGap: the fill-then-change guard sees a pair with statements between
+40. FakeProtocol: the fake clears flags at `r:`; `c:` built; six builders tested
+41. KitNotShipped: `internal/testkit` leaves the shipped paths
+42. PollEndsWithConnection: a pending poll ends when its connection does
+43. EmulatorLooseEnds: SystemUI's kills, the CPUs, the radio's log, two failures
 
 ## Discussion
 
@@ -194,6 +210,16 @@ create helpers, so new tests can use them"):
   (Block 32); and one more its run met,
   `test_limits.py::test_the_new_rows_send_their_steps` (Block 32).
 
+The owner, 2026-12-04, `PLAN++ D35-B` on v1.5's completion gate,
+the others as recommended in the message before it:
+
+- **D33-A.** The test-kit points the runs left open become Blocks 33 to 40,
+  a block per pattern.
+- **D34-A.** `internal/testkit/` leaves `project.shipped` (Block 41).
+- **D35-B.** The Cube client's poll that hides a connection's end is Block 42,
+  not carried over.
+- **D36-A.** The emulator's open points are Block 43, measured first.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -241,6 +267,23 @@ create helpers, so new tests can use them"):
   Blocks 28, 30, 31 and 32 taken onto one branch against `main`.
   Locally, only the plant proofs of the touched tests, and what compiles
   or lints; CI runs the suites (the owner, 2026-11-28).
+- **CI's scales (Block 33):** the workflow sets `MASSIMO_TEST_SCALE` and
+  `UI_TEST_SCALE` to 1 where a step sets none: Block 28 meant CI's runners
+  to stay at 1, and "Vet and test" never set it. `make race` (2) and armv6 (4)
+  keep theirs, and the UI retry its factor.
+- **Block 41** exempts `internal/testkit/` alone;
+  `internal/push/pushtest/`, which the same comment of `config.ini` names,
+  stays shipped unless the owner says otherwise.
+- **Block 42** goes against `main`: a delay, not a wrong answer.
+- **Block 43** reverses nothing of AP EmulatorRuns' D5-A;
+  what its measurement says about it goes to the completion gate.
+- **v1.6's builders:** Opus sub-agents, each on a local branch of its own:
+  the Go kit and protocol (34, 35, 36, 40, 41), the UI and CI (33, 37, 38, 39),
+  the client (42), the emulator (43).
+- **Nothing is pushed and no pull request opened** under this `PLAN++`:
+  the gate it answered stated no push (`GATE_WORKFLOW.md` §6).
+  The plan's own commits go onto `maint/0.17` and upward, as the owner asked.
+  The suites await CI, once the owner has the branches pushed.
 
 ## Analysis
 
@@ -451,6 +494,51 @@ its findings, and AP OpenAlerts' and AP ServerLimits' reports:
   builder's reading of the server's log, the PUT the test holds at its route
   reached the server only at the test's cleanup, not let go and answered
   within the test's wait. Unconfirmed; no failure line kept.
+
+### For Blocks 33 to 43: the open points of v1.5's completion gate
+
+The runs' NOTEs' "Found outside the plan", each checked still open on `main`,
+2026-12-04:
+
+- **The UI scale ignores the load** (33): `run.sh` takes `UI_TEST_SCALE` as 1
+  where unset; CI's "Vet and test" runs without `MASSIMO_TEST_SCALE`,
+  so Block 28's load rule applies on a runner it meant to keep at 1.
+- **`ready()` copied** (34): `internal/cubelan`, `cubeio`, `proxy` and `backup`
+  each define it.
+- **A bound on the real clock** (35): `TestAHeldConnectionResumes`
+  (`internal/cubelan/hold_test.go`) wants `HeldUntil()` within 10 s of the
+  `time.Now()` at its check, after a hold whose start it waited for.
+- **A refusal that expiry would also give** (36): a ticket lives a minute
+  (`TicketLifetime`); `linked_removal_test.go`, `integrations_test.go` and
+  `stream_admit_test.go` redeem a late one expecting 401.
+- **A precondition a test does not set** (37): the fake's open window warns and
+  alerts 5 and 10 minutes after the set starts, in whichever test runs then;
+  a poll test of `test_login.py` depends on the server's poll being 10 or
+  absent.
+- **Local copies and dead code** (38): `let_go` in `test_sign_out_late.py`,
+  `test_stream.py` and `test_log_updates.py`; the branch of
+  `switch_saved_at_once` that no caller takes, and `open_main_menu` imported
+  unused (`test_admin_updates.py`).
+- **A guard's gap** (39): the idioms guard's fill-then-change count misses a
+  pair with another statement between.
+- **The fake and the protocol** (40): the fake answers `r:` without clearing
+  the error flags (`acknowledgedOnly`); `internal/cubeio` builds `c:` by hand,
+  against the contract; `CmdQuit`, `CmdGetNTP`, `CmdCancelInclusion`,
+  `CmdSetPortalURL`, `CmdEncrypt` and `CmdDecrypt` have no byte-for-byte test.
+- **The kit listed as shipped** (41): `project.shipped` keeps
+  `internal/testkit/`, which only tests import and whose commits carry no
+  fragment.
+- **A poll that hides the connection's end** (42): the session loop sends its
+  poll itself (`client.go`, `case <-poll`) and reads no `readErr` meanwhile,
+  so a close or a `Reconnect` during a poll redials only after the reply
+  timeout; the pending reply is closed by the session's end, which waits.
+- **The emulator's loose ends** (43): on a starved host, with
+  `hide_error_dialogs=1` (D5-A), the system kills SystemUI again and again;
+  the AVD has 2 CPUs; the radio's log is not in the device log; a SIGSEGV in
+  `ForgetAllTest.forgetAllAsksOnceForTwoServers` (run 46048316851) and a
+  fingerprint prompt that stayed in `TapTest` (run 46069980986);
+  the README's opening still says the first runs in CI will say how long a run
+  takes.
 
 ## Implementation Plan
 
@@ -1040,6 +1128,121 @@ taken onto its branch in their order.
 - **Commit:** `test(ui-test): …`
 - **Verification:** the idioms guard; CI.
 
+### Block 33: LoadScaleUi
+
+- **Goal:** a UI run on a loaded host waits as long as the load needs,
+  and CI's runners wait at 1.
+- **Changes:** `tools/ui-test/run.sh`: where `UI_TEST_SCALE` is unset,
+  the testkit's rule (load per core above 1, at most 8), printed in the run's
+  header; `ci.yml`: both scales 1 for the workflow where a step sets none;
+  `docs/testing.md`, `docs/ui-testing.md`, `GUIDELINES/project/CI.md`.
+- **Tests:** a planted load gives the scale, an explicit value wins; a UI test
+  that fails at scale 1 under a planted delay passes at the load's.
+- **CHANGELOG:** a fragment: `.github/` is shipped.
+- **Verification:** `make actionlint`; the idioms guard.
+
+### Block 34: ClientReady
+
+- **Goal:** one helper waits for a connected client.
+- **Changes:** a kit helper (no import cycle for a package's internal tests);
+  the four copies go; the sweep: other hand-written waits for the connect.
+- **Tests:** the touched packages compile; one proof the helper fails as the
+  copies did.
+- **Verification:** `go vet` ×3.
+
+### Block 35: DeadlineBounds
+
+- **Goal:** a deadline set by the product is checked between the moments the
+  test saw, not within a window of the clock.
+- **Changes:** a kit helper; `TestAHeldConnectionResumes` takes it; the sweep:
+  tests that compare a deadline or an age with `time.Now()` and a margin.
+- **Tests:** a planted pause between the hold and the check: old fails,
+  new passes, 3 runs.
+- **Verification:** `go vet` ×3.
+
+### Block 36: ExpiryProof
+
+- **Goal:** a test that expects a ticket refused cannot pass by its age.
+- **Changes:** the rig holds the tickets' clock, or the test checks the reason;
+  the sweep: other refusals that a deadline would give too.
+- **Tests:** a planted minute before the redeem: old passes though the
+  revocation is broken, new fails it; with the revocation whole, it passes.
+- **Verification:** `go vet` ×3.
+
+### Block 37: OwnPreconditions
+
+- **Goal:** no test meets a window's warning or the server's poll it did not set.
+- **Changes:** the kit sets the window limits for every UI test file, or the
+  window's times where a test needs them; the poll test sets the server's
+  poll with `server_holds_settings`; the sweep for both.
+- **Tests:** a planted window time in a test that counts: old fails,
+  new passes; a planted server poll: old fails, new passes, 3 runs.
+- **Verification:** the idioms guard; the touched tests' plants.
+
+### Block 38: KitCopies
+
+- **Goal:** one kit helper lets a held route go.
+- **Changes:** the three `let_go` copies take `released`, or say why not;
+  the dead branch and the unused import go.
+- **Tests:** the touched tests' plants where behaviour could change.
+- **Verification:** the idioms guard; `py_compile`.
+
+### Block 39: GuardGap
+
+- **Goal:** the guard counts a fill and a synthetic change of the same locator
+  with statements between.
+- **Changes:** `tools/ui-test/idioms/`: the count, its tests, its list.
+- **Tests:** a planted pair with a statement between: old misses, new counts.
+- **Verification:** `go test ./tools/ui-test/idioms/`.
+
+### Block 40: FakeProtocol
+
+- **Goal:** the fake does what the Cube does at `r:`, and every builder is
+  tested byte for byte.
+- **Changes:** the fake clears the listed devices' error flags at `r:` and
+  leaves `acknowledgedOnly`; a `cube.CmdConfig` builder replaces the hand-built
+  `c:`; byte-for-byte tests of the six builders, against captured lines where
+  there are any, else the documented form, saying so.
+- **Tests:** `TestFakeHandlesEveryCommand` checks `r:`'s effect; the protocol's
+  tests.
+- **CHANGELOG:** a fragment where shipped code changes.
+- **Verification:** `go vet` ×3.
+
+### Block 41: KitNotShipped
+
+- **Goal:** the test kit asks for no CHANGELOG fragment.
+- **Changes:** `GUIDELINES/config.ini`'s `project.shipped` and its comment;
+  `AGENTS.md` and `GUIDELINES/README.md` regenerated.
+- **Tests:** `changelog.sh check` on a kit-only commit passes.
+- **Commit:** `chore(config): …`
+- **Verification:** `check`.
+
+### Block 42: PollEndsWithConnection
+
+- **Goal:** a close or a `Reconnect` while a poll waits for its reply redials
+  at once.
+- **Changes:** `internal/cubelan/client.go`: a connection's end ends a pending
+  reply, so that the poll returns and the loop reads it, with no double close;
+  `awayWait` and `regreeted` (Block 31) say where they no longer need the
+  reply timeout, and keep their meaning.
+- **Tests:** the fake silent for a poll, then closed: the old client redials
+  after the reply timeout, the new at once, 3 runs each; the same for
+  `Reconnect`.
+- **CHANGELOG:** a fragment under Fixed.
+- **Verification:** `go vet` ×3; `-race` of the touched tests.
+
+### Block 43: EmulatorLooseEnds
+
+- **Goal:** the emulator's open points measured, and fixed where the
+  measurement shows a fix.
+- **Changes:** first the measurement: SystemUI's kills under load, with 2 and 4
+  CPUs; the two CI failures from their logs and artifacts, where they remain;
+  then the radio's log in the device log, the CPUs if they pay, the README's
+  opening; a failure whose cause is not found is recorded.
+- **Tests:** the measurement's runs.
+- **CHANGELOG:** a fragment where `.github/` changes.
+- **Verification:** `shellcheck`; `go test ./tools/app-emulator/...`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1058,7 +1261,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.3`;
 v1.4: `chore(aps): +SteadyTests v1.4`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.4`;
 v1.5: `chore(aps): +SteadyTests v1.5`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.5`.
+then `merge: maint/0.17 into main, with SteadyTests v1.5`;
+v1.6: `chore(aps): +SteadyTests v1.6`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.6`.
 
 Block 1:
 
@@ -1102,3 +1307,7 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.5 (2026-11-30): from the owner's "all A" on v1.5's TL;DR gate:
   Blocks 28 to 32 for the load flakes of 2026-11-29 and AP ServerLimits'
   D23 and D24; Block 29 into `maint/0.17`, the rest against `main`.
+- v1.6 (2026-12-04): from the owner's `PLAN++ D35-B` after v1.5's completion
+  gate, the others as recommended: Blocks 33 to 43 for its open points,
+  D33-A, D34-A, D35-B and D36-A; no push and no pull request, which the gate
+  did not state.
