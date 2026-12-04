@@ -963,8 +963,9 @@ jobs:
   # It runs where Android app runs (What
   # to test's app and app_done), and All tests passed counts both under the
   # Tested record's app=, which has no room for a word of its own
-  # (GUIDELINES/project/CI.md, section 2). Until it has runs of its own,
-  # its limit is about three times what it is estimated to take.
+  # (GUIDELINES/project/CI.md, section 2). Its 63 passing runs of
+  # 2026-11-28 to 2026-12-04 took 7 to 18 minutes, run.sh's run 6 to 17
+  # (tools/app-emulator/README.md): the limits are about twice the longest.
   emulator:
     name: Android emulator
     needs: changes
