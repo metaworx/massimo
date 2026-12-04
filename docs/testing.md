@@ -188,6 +188,7 @@ a write on its way, a session, a warning, an integration, a setting.
 | UI | `server_as_found`, `server_left`, `LEFT_FOR_GOOD` | each test file leaves the server as it found it, or fails naming what it left | "A test file leaves the server as it found it" |
 | UI | `ended_sessions` | the sessions a test's sign-ins made, ended after it | "A test's sessions ended" |
 | UI | `clear_preferences`, `alerts_after` | before every page: the token's user's preferences gone, the log's warnings seen and left out of the page's alerts | "The warnings seen" |
+| UI | `failed_sign_ins_settled` | after every test: the failed sign-ins the server holds open settled, so that no later page shows their notice | "A test's failed sign-ins settled" |
 | UI | `own_id(what)` | what a test makes on the shared server that no API removes | "An id of the test's own" |
 | UI | `server_holds_settings(holds, token=None, **values)` | a test whose outcome depends on whether the server holds the user's settings | "Whether the server holds the user's settings" |
 | UI | `Reads`: `reads.cube`, `reads.device`, `reads.room`, `reads.change`, `reads.keep` | what a test shows the page, kept through the page's reads and the server's own events | "The page's reads answered"; "What the reads keep"; "What a test tells of a device or a room" |

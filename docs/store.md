@@ -2905,7 +2905,7 @@ A restore, in this order:
      and the identities it brings back may end a link.
    - The audit's and the log's rows take ids above those this store gave,
      as new rows would, so that the newest line a user saw (`log.seen`)
-     hides nothing that comes after.
+     or hid (`signins.hidden`) hides nothing that comes after.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
    - The sealed secrets of the rows taken are opened with the backup's
@@ -3160,7 +3160,10 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   `ui` is poll, expert, clock, language, the mode and the chosen scheme;
   `schemes` the user's own, a list of `massimo-scheme/1` documents;
   `log.seen` the user's marks of the log's alerts (AP LogAlerts,
-  `docs/api-v1.md`, "GET /api/v1/log/alerts").
+  `docs/api-v1.md`, "GET /api/v1/log/alerts");
+  `signins.hidden` up to which line the user hid the failed sign-ins
+  on their name (AP FailedSignIns,
+  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences").
   A write is an audit row and no command.
 - UI: the settings follow the user across browsers;
   under each a switch "only on this device" keeps its value in the browser,

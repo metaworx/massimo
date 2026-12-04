@@ -2165,7 +2165,8 @@ The page keeps these keys, and `notify` (below):
 {
   "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
-  "log.seen": {"all": 4711, "lines": [4720]}
+  "log.seen": {"all": 4711, "lines": [4720]},
+  "signins.hidden": {"all": 4730}
 }
 ```
 
@@ -2173,6 +2174,12 @@ The page keeps these keys, and `notify` (below):
 `all` marks every line up to that id seen, **Mark all as seen**,
 and `lines` up to 500 lines marked one by one, **Mark seen**;
 a document of another form is `400`.
+
+`signins.hidden` is what the user hid in the page's notice of the failed sign-ins
+on their name (**Hide**):
+`all` takes every attempt up to that line of the log off their page alone.
+The server keeps it and reads nothing of it;
+the attempts stay open (`GET /api/v1/me`, `failed_sign_ins`).
 
 `GET /api/v1/me/preferences` is every key the user has, `{}` for none;
 `GET …/{key}` the document, `404` when the key is not set.

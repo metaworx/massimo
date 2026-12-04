@@ -6,7 +6,9 @@ package server
 // The signed-in user's preferences (docs/store.md section 9 (c)): the
 // web UI's settings and colour schemes as a JSON document per key, so
 // that they follow the user across browsers. The page uses ui, schemes,
-// notify and log.seen (logseen.go). Reading one's own needs a signed-in
+// notify, log.seen (logseen.go) and signins.hidden, what the user hid of
+// the failed sign-ins on their name (AP FailedSignIns v1.0, D8-A), which
+// the server keeps and does not read. Reading one's own needs a signed-in
 // user only; writing needs the capability preferences, which a guest has
 // not, so that its settings stay in the browser, and for notify, the
 // rules of what notifies, notifications (AP IntegrationLeftovers, D14-A).

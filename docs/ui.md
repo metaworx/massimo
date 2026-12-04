@@ -752,7 +752,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   A role that may open one of them alone sees its title there, and no button.
 - The page shown is in the address, Rooms without one: `#log`,
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
-  `#profile?key=<id>` marks a key, see My profile), `#cube` (Cube settings),
+  `#profile?key=<id>` marks a key and `#profile?password` opens Change password,
+  see My profile), `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,
@@ -1599,7 +1600,9 @@ and the user of the name (`docs/api-v1.md`, "GET /api/v1/log/alerts").
 It is among the open alerts of those who may see the audit,
 and also, without the audit,
 of a holder of `users` or `guests` who may settle it;
-a user's own are not among their open alerts for being their own.
+a user's own are not among their open alerts for being their own:
+the page tells them of those in a notice (below,
+"Failed sign-ins on one's own name").
 An open alert not yet seen is highlighted, a bar and its mark in amber or red,
 with **Mark seen**; a seen one is drawn plain and stays open.
 **Mark shown as seen** beside **Clear** marks the unseen alerts among the lines shown,
@@ -1698,6 +1701,42 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### Failed sign-ins on one's own name
+
+The page tells a signed-in user of the failed sign-ins on their own name
+that nobody has settled yet (`failed_sign_ins` of `GET /api/v1/me`,
+`docs/api-v1.md`; AP FailedSignIns v1.0, D7-A):
+a notice at the top of every page, edged as the open server's warning is,
+**Failed sign-ins on your name**,
+with each attempt's date and time and the address it came from, newest first.
+The newest five are listed;
+the older ones are counted, "and 2 older",
+and listed as those above are settled.
+It is read with who is in, after a sign-in and at every load of the page;
+an attempt made while the page runs shows at the next.
+
+- **That was me**, each attempt's own (D12-A), settles it for everyone,
+  as the log's **Settle** does;
+  the page takes it off the notice and reads the log's alerts again.
+  The focus goes to the attempt that takes its place,
+  else to the one above, and after the last to ☰.
+  A refusal is said on the message line;
+  an attempt settled elsewhere meanwhile leaves the notice too.
+- **Hide** takes the attempts off this person's page, the counted ones too,
+  the focus going to ☰:
+  they stay open for the admins,
+  and a newer one brings the notice back without them (D8-A).
+  It is kept as the log's marks are:
+  with `preferences` as the preference `signins.hidden`, `{"all": <id>}`,
+  which hides every attempt up to that line of the log,
+  else in the browser's storage for that user's name.
+  No attempt is shown before this has been read,
+  so that a hidden one does not flash.
+  A save the server does not take is said on the message line,
+  and the page keeps the attempts hidden.
+- **Change password** (**Set a password** for a user with keys only), a link,
+  opens Personal settings at My profile with that form open (`#profile?password`).
+
 ## Personal settings
 
 ☰ → **Personal settings** opens the personal settings,
@@ -1741,6 +1780,10 @@ the line keeps it once the toast has gone:
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.
+  Opened at `#profile?password`,
+  as the notice of failed sign-ins links to it (see Log),
+  the form is open and the focus in its first field;
+  the address then reads `#profile`.
   The new password has the rule's line under it,
   and one eye for it and its repetition,
   which is outlined in red while it differs (above, at the sign-in);
@@ -3562,7 +3605,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:

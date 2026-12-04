@@ -94,7 +94,8 @@ export interface MassimoParts {
    * and the notifications' rules, devices, the name typed and a save
    * still waiting (notify/), and the log's lines, the filter typed, its
    * users, the commands' details and every Cube's rooms (log/), and the
-   * sign-in card's choice still waited for and its lines (signin/).
+   * sign-in card's choice still waited for and its lines, with what the
+   * notice of failed sign-ins settled and whose hiding it read (signin/).
    */
   signedOut(): void;
   /** The session's number now, which a plain load takes before its request (app.js, rooms.js, login.js; shared/session.ts). */

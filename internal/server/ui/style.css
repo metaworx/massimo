@@ -2636,6 +2636,25 @@ massimo-week-program { display: contents; }
    configuration's devices tab (config.js renderDeviceForm). */
 .notice.device-unconfirmed { display: flex; gap: 6px; align-items: flex-start; }
 .notice.device-unconfirmed .ni { flex: none; margin-top: 2px; }
+/* The failed sign-ins on the person's own name, at the top of every page
+   (ui/src/signin/FailedSignIns.tsx): a notice edged as the open server's
+   warning is, a line per attempt with That was me after it, in a column
+   where there is room; on a phone the address goes under the time, the
+   button staying beside both. Hide and Change password below. */
+.notice.failed-sign-ins { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
+.failed-sign-ins-list { list-style: none; margin: 6px 0; padding: 0; }
+.failed-sign-ins-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.failed-sign-in-what { display: flex; flex-wrap: wrap; flex: 1 1 11em; max-width: 24em; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.failed-sign-ins-list button { white-space: nowrap; }
+.failed-sign-ins-older { margin: 0 0 8px; }
+.failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* the open server's warning's buttons (ui/src/signin/Banner.tsx): Create the
    owner… and Hide after its text, wrapping under it on a phone */
 .open-banner-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }
