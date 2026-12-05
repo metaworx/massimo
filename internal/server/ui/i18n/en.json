@@ -2009,6 +2009,7 @@
   "passwordAsk.firstText": "This server has no password yet. Set the password of {user}: from then on it confirms every change that gives access.",
   "passwordAsk.noneText": "{user} has no password and no provider account to confirm this change with. A user who manages users can give {user} a password, or on the server's machine: massimo user passwd {user}",
   "passwordAsk.failed": "Not confirmed: {error}",
+  "passwordAsk.wrongOrOld": "Wrong password, or one of the old kind, which this server no longer checks since the password sign-in is off: change your password in My profile first, then make the change again.",
   "login.fingerprintPlain": "Not encrypted here: the login by fingerprint is used only over HTTPS or on the home network. Sign in with your password.",
   "login.fingerprintFailed": "Not signed in by fingerprint: {error}",
   "login.keepFingerprint": "Enable login by fingerprint",

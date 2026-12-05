@@ -2062,6 +2062,7 @@
   "passwordAsk.firstText": "Ten serwer nie ma jeszcze hasła. Ustaw hasło użytkownika {user}: odtąd potwierdza ono każdą zmianę, która daje dostęp.",
   "passwordAsk.noneText": "{user} nie ma ani hasła, ani konta u dostawcy, by potwierdzić tę zmianę. Osoba zarządzająca użytkownikami może nadać {user} hasło, albo na komputerze serwera: massimo user passwd {user}",
   "passwordAsk.failed": "Nie potwierdzono: {error}",
+  "passwordAsk.wrongOrOld": "Nieprawidłowe hasło lub hasło starego rodzaju, którego ten serwer już nie sprawdza, odkąd logowanie hasłem jest wyłączone: najpierw zmień hasło w Mój profil, a potem wprowadź zmianę ponownie.",
   "login.fingerprintPlain": "Tutaj bez szyfrowania: logowanie odciskiem palca działa tylko przez HTTPS lub w sieci domowej. Zaloguj się hasłem.",
   "login.fingerprintFailed": "Nie zalogowano odciskiem palca: {error}",
   "login.keepFingerprint": "Włącz logowanie odciskiem palca",

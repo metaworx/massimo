@@ -2011,6 +2011,7 @@
   "passwordAsk.firstText": "Questo server non ha ancora una password. Imposta quella di {user}: da allora conferma ogni modifica che dà accesso.",
   "passwordAsk.noneText": "{user} non ha né una password né un account presso un provider per confermare questa modifica. Chi gestisce gli utenti può dare una password a {user}, oppure sulla macchina del server: massimo user passwd {user}",
   "passwordAsk.failed": "Non confermato: {error}",
+  "passwordAsk.wrongOrOld": "Password errata, o del vecchio tipo, che questo server non verifica più da quando l'accesso con password è disattivato: cambia prima la password in Il mio profilo, poi ripeti la modifica.",
   "login.fingerprintPlain": "Qui non è cifrato: l'accesso con impronta digitale vale solo in HTTPS o nella rete di casa. Accedi con la tua password.",
   "login.fingerprintFailed": "Accesso con impronta digitale non riuscito: {error}",
   "login.keepFingerprint": "Attiva l'accesso con impronta digitale",

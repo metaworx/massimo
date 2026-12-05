@@ -578,7 +578,15 @@ async function signIn(user, password, purpose) {
   });
   if (done) return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false });
   if (!started.v1) {
-    return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: NO_KE3 }, { auth: false });
+    // With the password sign-in off, a password of version 1 is no longer
+    // checked: the refusal says so (passwordOff), for the password's ask
+    // to name the way out (AP KeyLife v1.3, Block 9).
+    try {
+      return await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: NO_KE3 }, { auth: false });
+    } catch (e) {
+      if (e && typeof e === "object") e.passwordOff = true;
+      throw e;
+    }
   }
   // The password sign-in takes the start over, so that the attempt counts
   // once; a user still of version 1 is upgraded at once, but for a proof.

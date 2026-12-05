@@ -2011,6 +2011,7 @@
   "passwordAsk.firstText": "Ce serveur n'a pas encore de mot de passe. Définissez celui de {user} : il confirmera désormais chaque modification qui donne un accès.",
   "passwordAsk.noneText": "{user} n'a ni mot de passe ni compte chez un fournisseur pour confirmer cette modification. Un utilisateur qui gère les utilisateurs peut donner un mot de passe à {user}, ou sur la machine du serveur : massimo user passwd {user}",
   "passwordAsk.failed": "Non confirmé : {error}",
+  "passwordAsk.wrongOrOld": "Mot de passe incorrect, ou de l'ancien type, que ce serveur ne vérifie plus depuis que la connexion par mot de passe est désactivée : changez d'abord votre mot de passe dans Mon profil, puis refaites la modification.",
   "login.fingerprintPlain": "Non chiffré ici : la connexion par empreinte digitale ne sert qu'en HTTPS ou sur le réseau domestique. Connectez-vous avec votre mot de passe.",
   "login.fingerprintFailed": "Pas de connexion par empreinte digitale : {error}",
   "login.keepFingerprint": "Activer la connexion par empreinte digitale",
