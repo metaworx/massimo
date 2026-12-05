@@ -156,7 +156,7 @@ class MainActivity : AppCompatActivity() {
         val left = KeysLeft(servers, logins, api, log)
         // set by the list's Exit (D91-A): nothing more of this activity's goes to a server
         val exited = AtomicBoolean(false)
-        val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get)
+        val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
         bridge = Bridge(
             host = object : Bridge.Host {
                 override fun open(url: String) = openServer(url)
