@@ -630,7 +630,9 @@ class SessionsTest {
                 }
                 fake.dropLogout = true
                 assertFalse("the logout failed", st.signOut(s, fake.base))
-                assertEquals("no code posted while the failed logout was asked", listOf(emptyList<String>()), during)
+                // the JDK's client asks a POST again once on a connection that dropped, so the logout may be seen twice
+                assertTrue("the logout was asked", during.isNotEmpty())
+                assertTrue("no code posted while the failed logout was asked: $during", during.all { it.isEmpty() })
                 val code = servers.get(s.id)!!.codes().single()
                 assertTrue("the sign-out has answered: its code goes", codes.post(s, fake.base))
                 assertEquals(listOf(code), posted.toList())
