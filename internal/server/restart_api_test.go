@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -46,9 +48,74 @@ func decodeRestart(t *testing.T, text string) restartView {
 }
 
 // sameRefusals reports whether two lists of refusals say the same, each
-// with the same settings.
+// with the same settings, code and params.
 func sameRefusals(a, b []Refusal) bool {
-	return slices.EqualFunc(a, b, func(x, y Refusal) bool { return slices.Equal(x.Settings, y.Settings) && x.Error == y.Error })
+	return slices.EqualFunc(a, b, func(x, y Refusal) bool {
+		return slices.Equal(x.Settings, y.Settings) && x.Error == y.Error && x.Code == y.Code && reflect.DeepEqual(x.Params, y.Params)
+	})
+}
+
+// Every refusal of the start's checks the server knows has a code of its
+// own. NewRefusal keeps a refusal's English text and gives it the code
+// and params of a *StartCheckError, as ParseTrustedProxies' is, else of
+// its cause, as of a settings file the server may not read, and none for
+// an error of no kind known (AP ErrorCauses, D2-A).
+func TestNewRefusal(t *testing.T) {
+	t.Parallel()
+	seen := map[*errCode]bool{}
+	for check := StartLogFormat; check <= StartFileUnusable; check++ {
+		if c := startCheckCodes[check]; c == nil || seen[c] {
+			t.Errorf("the start's refusal %d has no code of its own", check)
+		} else {
+			seen[c] = true
+		}
+	}
+	if len(startCheckCodes) != len(seen) {
+		t.Errorf("%d codes of the start's refusals, %d refusals", len(startCheckCodes), len(seen))
+	}
+	_, proxy := ParseTrustedProxies("127.0.0.1 proxy.example.net")
+	denied := &fs.PathError{Op: "open", Path: "/etc/massimo/env", Err: fs.ErrPermission}
+	for _, c := range []struct {
+		what     string
+		settings []string
+		err      error
+		want     Refusal
+	}{
+		{"a trusted proxy", []string{"MASSIMO_TRUSTED_PROXIES"}, proxy, Refusal{Settings: []string{"MASSIMO_TRUSTED_PROXIES"},
+			Error: `-trusted-proxies or MASSIMO_TRUSTED_PROXIES: "proxy.example.net" is neither an address nor a CIDR`,
+			Code:  "start_trusted_proxy_bad", Params: map[string]any{"variable": "MASSIMO_TRUSTED_PROXIES", "value": "proxy.example.net"}}},
+		{"a settings file not permitted", nil, denied, Refusal{Error: denied.Error(), Code: "permission_denied",
+			Params: map[string]any{"path": "/etc/massimo/env", "detail": denied.Error()}}},
+		{"an error of no kind known", nil, errors.New("/etc/massimo/env:3: expected KEY=VALUE"), Refusal{Error: "/etc/massimo/env:3: expected KEY=VALUE"}},
+	} {
+		if got := NewRefusal(c.settings, c.err); !sameRefusals([]Refusal{got}, []Refusal{c.want}) {
+			t.Errorf("%s: %#v, want %#v", c.what, got, c.want)
+		}
+	}
+}
+
+// GET /api/v1/restart answers each refusal of the next start with its
+// code and params, a nested reason's among them, as they were set: a
+// change of the caller's afterwards changes nothing of them.
+func TestRestartRefusedCodes(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	r := startServer(t, quiet(), withOptions(opts))
+	ts, s := r.ts, r.s
+	const text = "tls: stat MASSIMO_TLS_KEY: no such file or directory"
+	params := func() map[string]any {
+		return map[string]any{"variable": "MASSIMO_TLS_KEY", "reason": map[string]any{"error": text, "code": "file_missing",
+			"params": map[string]any{"path": "MASSIMO_TLS_KEY", "detail": text}}}
+	}
+	given := params()
+	s.SetRefused([]Refusal{{Settings: []string{"MASSIMO_TLS_KEY"}, Error: text, Code: "start_file_unusable", Params: given}})
+	given["variable"] = "changed"
+	given["reason"].(map[string]any)["params"].(map[string]any)["path"] = "changed"
+	want := []Refusal{{Settings: []string{"MASSIMO_TLS_KEY"}, Error: text, Code: "start_file_unusable", Params: params()}}
+	code, body := callAPI(t, ts, "GET", "/api/v1/restart", "secret", "")
+	if v := decodeRestart(t, body); code != 200 || !sameRefusals(v.Refused, want) {
+		t.Fatalf("GET /api/v1/restart: %d %s", code, body)
+	}
 }
 
 // With users, a holder of restart restarts the server once, though the

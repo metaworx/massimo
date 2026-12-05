@@ -6568,6 +6568,17 @@ components:
             The start's own text, which may quote a value, a secret's named by
             its variable; for the file, its error naming the file and the
             line by its number
+        code:
+          type: string
+          description: >-
+            The refusal's code (docs/api-v1.md, "Error codes"), or its
+            error's cause; absent where the server knows neither
+        params:
+          type: object
+          additionalProperties: true
+          description: >-
+            The params of code, by name, a secret's value never among them but
+            its variable's name
     RebootInfo:
       type: object
       required: [available]
