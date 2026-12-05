@@ -490,6 +490,10 @@ has the same three fields beside the result's own:
   `GET /api/v1/restart` and `GET /api/v1/update`,
   has its code and params beside it as `blocked_code` and `blocked_params`:
   the refusal a `POST` meets.
+- So has every field that is a string beside other fields,
+  `check_error` and `source_error` of `GET /api/v1/update`,
+  its code and params beside it as `<field>_code` and `<field>_params`;
+  its `start_error` and `backup` have `code` and `params` beside their `error`.
 - What the next start refuses of the settings,
   `refused` of `GET /api/v1/restart` and `POST /api/v1/reload`,
   has its code and params beside its `error` where the server knows it.
@@ -505,7 +509,9 @@ and `params` holds the values the cause's text names,
 among them always `detail`, the error's English text.
 The code stands beside that text, which stays the error,
 or, where the error stopped what a refusal refuses,
-in the refusal's `reason`.
+in the refusal's `reason`;
+a `500` of `POST /api/v1/update` whose helper could not be asked or started
+keeps its own words as `error`, with the cause's code.
 An error of no cause the server knows keeps no code,
 and a client shows its text.
 
@@ -707,13 +713,18 @@ first why this box starts none from the API, then why not now:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
-| `update_managed` | 403 | – | a package manager updates the server, or apt follows another suite than `MASSIMO_UPDATE_CHANNEL`; `error` says which |
+| `update_managed` | 403 | – | a package manager updates the server, for a cause with no code of its own; `error` says it |
+| `update_managed_by` | 403 | `manager`, `command` | the package manager `manager` updates the server, with `command` |
+| `update_managed_brew` | 403 | `command`, `reason` | Homebrew owns the server, which cannot start `brew`'s update, for `reason`, the error with its code where it has one, `update_no_health_url` among them; `command` updates it |
+| `update_managed_apt_source` | 403 | `source` | apt owns the server, and the apt source the update helper upgrades from, `source`, is missing or names no suite |
+| `update_managed_apt_channel` | 403 | `suite`, `source`, `channel` | apt follows the suite `suite` of `source`, and `MASSIMO_UPDATE_CHANNEL` names another, `channel` |
 | `update_open` | 403 | – | the server is open: it starts no update |
 | `update_from_service` | 403 | – | on Windows, only the installed service starts updates |
 | `update_no_helper` | 403 | – | no update helper is installed |
 | `update_helper_off` | 403 | – | the update helper the package installed is off; `error` says how to turn it on |
 | `update_job_object` | 403 | – | on Windows, the server runs in a job object that would end the update helper with it |
-| `update_no_health_url` | 403 | `listen`, `detail` | on Windows, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `detail`, the reason it cannot be read |
+| `update_no_health_url` | 403 | `listen`, `reason` | on Windows, and in `update_managed_brew`'s `reason` under brew, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `reason`, why it cannot be read: `listen_port_bad`, or the address's cause |
+| `listen_port_bad` | – | – | `update_no_health_url`'s `reason`: the port of the listen address is no number from 1 to 65535 |
 | `update_helper_unstartable` | 403 | – | the server cannot start a helper that outlives it, for a cause `serve` does not name; `error` says it |
 | `update_no_channel` | 403 | – | no update channel is set, and the build has no flavour |
 | `update_dev_build` | 403 | – | a development or modified build, which is updated by hand |
@@ -724,12 +735,13 @@ first why this box starts none from the API, then why not now:
 | `update_not_offered` | 409 | `version`, `offered` | `PUT …/update/answer`: the answer's `version` is not the one offered, `offered` |
 | `update_none_offered` | 409 | `version` | `PUT …/update/answer`: no version is offered |
 | `update_auto_off` | 409 | `setting` | `PUT …/update/answer`, `tonight` or `skip`, while automatic updates are off by the setting `setting` |
-| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, and no release is known |
-| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason` |
+| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, the check's error with its cause's code where it has one, and no release is known |
+| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason`, its error with its cause's code where it has one |
 | `update_starting` | 409 | – | an update is being started already, the server's backup before it running; `error` names its version where it knows it |
 | `update_backup_same_version` | 409 | `version` | `POST …/update/backup` for `version`, the one that runs |
 | `update_backup_no_local_target` | 409 | – | the server's backup before the update failed, so the update did not start: no local target is switched on |
-| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer: `503` where its time ran out |
+| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer, with its code where it has one: `503` where its time ran out |
+| `update_no_local_target` | – | – | `GET /api/v1/update`, the failed `backup`'s `error`: no local target is switched on |
 
 **The server's backups, their targets and keys**
 (see "Server backups"); an error of a job keeps its own words as `error`:
@@ -1081,8 +1093,8 @@ each has `detail`, the error's English text:
 | `tls_name_mismatch` | – | `host`, `detail` | the certificate is not for the name `host` |
 | `tls_expired` | – | `detail` | the certificate's validity has ended |
 | `tls_not_yet_valid` | – | `detail` | the certificate's validity has not begun |
-| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, other than 401 and 403 |
-| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 |
+| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, a 401 or 403 to a request without credentials among them, as GitHub's rate limit answers |
+| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 to a request that carried credentials |
 | `address_in_use` | – | `address`, `detail` | something listens at `address` already |
 | `address_not_permitted` | – | `address`, `detail` | the system does not permit the server to use `address`, as a privileged port |
 | `permission_denied` | – | `path`, `detail` | the system does not permit the server to access the file or directory `path` |
@@ -5818,6 +5830,8 @@ and `released` the signed release where the source has it not yet.
 The source is read with the release check,
 where the release is newer than the running version.
 `source_error` says why the source could not be read,
+with `source_error_code` and `source_error_params` where the server knows its cause
+("Errors"),
 and nothing is available then: apt could not fetch it either.
 After the helper's `up-to-date` ("apt has nothing newer yet")
 for the version an update asked for,
@@ -5826,7 +5840,10 @@ until a check made after that answer finds it in the source,
 or in the signed release on a box without one;
 a newer version is not held.
 The hold is kept in memory: a restart is followed by a check.
-`check_error` says why a check failed.
+`check_error` says why a check failed,
+with `check_error_code` and `check_error_params` where the server knows its cause.
+GitHub is asked without credentials unless `MASSIMO_GITHUB_TOKEN` is set,
+so that its `403` for a rate limit is `http_status`, not `sign_in_refused`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
 absent on a box `massimo install` set up.
@@ -5840,9 +5857,13 @@ a Windows job object that would end the helper with the server (`update_job_obje
 on Windows and under brew, a listen address the helper cannot ask `/healthz` at,
 port 0 or a service name, named by its setting,
 `-listen or MASSIMO_LISTEN: the update helper cannot ask "127.0.0.1:0" for /healthz: bad port`,
-on Windows as `update_no_health_url` with the address and the reason as its params,
-under brew in brackets after the manager's text;
+on Windows as `update_no_health_url` with the address and why as its params,
+under brew in brackets after the manager's text,
+as `update_managed_brew`'s `reason`;
 a development build).
+A package manager's reason has a code of its own as `blocked_code` (`update_managed_by`,
+`update_managed_brew`, `update_managed_apt_source`,
+`update_managed_apt_channel`; "Error codes").
 `helper` is the update helper's last run: `state` is one of `checking`,
 `installing`, `restarting`, `done`, `up-to-date`, `failed`, `rolled-back`,
 with `message` on failure.
@@ -5918,14 +5939,23 @@ absent without a store or with one opened read-only:
 `state` `ready`, where it takes one;
 `no_key`, where no key is set and an update goes on without one;
 or `failed`, where the last update's backup failed,
-and no update has started since, with its `error` and `at`;
+and no update has started since, with its `error`, its `code` and `params`
+where it has them, and `at`;
+the code is the server's own where the error is (`update_no_local_target`,
+a server backup's as in "Error codes"),
+else its cause's;
 the server keeps that in memory,
 and after a restart the next update tries again.
 `starting` is an update being started, until the helper is asked:
 `step` `backup` while the server's backup runs,
 the `version` it asks for and `since`; `can_update` is false meanwhile.
 `start_error` is the last start that failed before the helper was asked,
-its backup's among them, with its `error` and `at`, until an update starts.
+its backup's among them,
+with its `error`, its `code` and `params` where it has them, and `at`,
+until an update starts:
+`update_backup_failed` or `update_backup_no_local_target` for its backup,
+and for a helper that could not be asked or started the code of the cause,
+`update_job_object` among them.
 
 ### POST /api/v1/update
 
@@ -5985,9 +6015,12 @@ and with GET's `blocked` as the error wherever that names a reason;
 when the channel has no release, while an update is running (on Windows also
 in the moment between the start of the helper and its first status) or being started,
 when the package source has the release not yet, or while it is held;
-`500` on Windows when the helper could not be started (the request is withdrawn),
+`500` when the helper could not be asked, its request not written,
+or, on Windows and under brew, could not be started (the request is withdrawn),
+with the cause's code where the server knows it,
 where no backup ran first; after one, GET's `start_error` says it;
-`502` when GitHub or the package source could not be asked.
+`502` when GitHub or the package source could not be asked,
+why as the refusal's `reason`, with its cause's code where the server knows it.
 
 ### POST /api/v1/update/backup
 

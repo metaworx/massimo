@@ -4118,12 +4118,12 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "500":
-          description: The helper could not be asked or started
+          description: "The helper could not be asked or started, with the code of the cause where the server knows it"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "502":
-          description: The release check failed
+          description: "The release check or the package source failed, why as the params' reason, with its cause's code where the server knows it"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6759,11 +6759,15 @@ components:
         latest: {type: string, description: "The version an update would install: the newest signed release the channel takes, of its own flavour or a more stable one; where apt or brew owns the binary, the newest its package source has, never newer than the signed release"}
         released: {type: string, description: "The newest signed release, where the package source has it not yet"}
         source_error: {type: string, description: "Why the package source (apt's index, brew's formula) could not be read; nothing is available then"}
+        source_error_code: {type: string, description: "The code of source_error's cause (docs/api-v1.md, \"Error codes\"); absent for an error of no cause the server knows"}
+        source_error_params: {type: object, additionalProperties: true, description: "The params of source_error_code, by name"}
         held: {type: string, description: "A version the update helper found nothing to install for (up-to-date), held back until a check made after it finds it in the package source"}
         release_url: {type: string, description: "The page of the newest signed release"}
         available: {type: boolean, description: "latest is newer than current, and not held back"}
         checked_at: {type: string, format: date-time}
-        check_error: {type: string}
+        check_error: {type: string, description: "Why the check for a release failed"}
+        check_error_code: {type: string, description: "The code of check_error's cause (docs/api-v1.md, \"Error codes\"); absent for an error of no cause the server knows"}
+        check_error_params: {type: object, additionalProperties: true, description: "The params of check_error_code, by name"}
         can_update: {type: boolean, description: POST would start an update}
         blocked: {type: string, description: "Why an update cannot be started from the API (a package manager owning the binary without a helper of its own, no token, no helper, on Windows and under brew a listen address the helper cannot ask /healthz at, named by its setting, a development build)"}
         blocked_code: {type: string, description: "The code of blocked, the refusal a POST meets now (docs/api-v1.md, \"Error codes\")"}
@@ -6804,6 +6808,8 @@ components:
           properties:
             state: {type: string, enum: [ready, no_key, failed], description: "ready: an update takes one, local and pinned for 30 days; no_key: no key is set, and an update goes on without one; failed: the last update's backup failed, and no update has started since"}
             error: {type: string, description: "Why it failed, for failed"}
+            code: {type: string, description: "The code of error, the server's own or its cause's (docs/api-v1.md, \"Error codes\"); absent for an error without one"}
+            params: {type: object, additionalProperties: true, description: "The params of code, by name"}
             at: {type: string, format: date-time, description: "When it failed, for failed"}
         starting: {$ref: "#/components/schemas/UpdateStarting"}
         start_error:
@@ -6812,6 +6818,8 @@ components:
           required: [error, at]
           properties:
             error: {type: string}
+            code: {type: string, description: "The code of error, the server's own or its cause's (docs/api-v1.md, \"Error codes\"); absent for an error without one"}
+            params: {type: object, additionalProperties: true, description: "The params of code, by name"}
             at: {type: string, format: date-time}
     UpdateStarting:
       type: object

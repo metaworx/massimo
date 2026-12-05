@@ -125,6 +125,10 @@ func TestOf(t *testing.T) {
 			cause.UnexpectedStatus, map[string]any{"status": 404}},
 		{"an HTTP sign-in refused", &cause.HTTPStatus{Code: 401}, cause.SignInRefused, nil},
 		{"an HTTP request forbidden", &cause.HTTPStatus{Code: 403}, cause.SignInRefused, nil},
+		{"an HTTP request without credentials not authorized", &cause.HTTPStatus{Code: 401, Anonymous: true},
+			cause.UnexpectedStatus, map[string]any{"status": 401}},
+		{"an HTTP request without credentials forbidden", &cause.HTTPStatus{Code: 403, Anonymous: true},
+			cause.UnexpectedStatus, map[string]any{"status": 403}},
 
 		{"an authority not trusted", untrusted, cause.TLSUntrusted, nil},
 		{"a handshake with an authority not trusted", handshake, cause.TLSUntrusted, nil},
