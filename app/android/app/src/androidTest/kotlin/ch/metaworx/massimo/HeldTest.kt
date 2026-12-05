@@ -51,6 +51,7 @@ class HeldTest : EmulatorTest() {
         signedIn(t)
         toList()
         val mark = h.mark()
+        val stamp = h.stamp() // the refused requests are judged by their time (Host.refusedSince)
         // a second login by the key while its first session is held: the server ends the first itself (D31-A)
         ready(id)
         // not awaited: the page it opens takes the list's place
@@ -68,8 +69,8 @@ class HeldTest : EmulatorTest() {
         assertTrue("a session the server ended was logged out: $rows", rows.none { it.action == "logout" })
         // a refused logout is a row of the address's refused requests, written once its minute is over
         SystemClock.sleep(REFUSALS_MS)
-        val all = h.since(mark, anyone = true)
-        assertTrue("a refused logout in the audit: $all", all.none { it.action == "logout" && it.result == "refused" })
+        val refused = h.refusedSince(stamp)
+        assertTrue("a refused logout in the audit: $refused", refused.none { it.action == "logout" })
     }
 
     // activity is the activity shown now, by its identity.

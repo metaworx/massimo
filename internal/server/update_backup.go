@@ -16,7 +16,9 @@ package server
 // in the update loop. Its id goes into the update's history and into its
 // line of the log. Without a key there is nothing to encrypt for: the
 // update goes on, and its line says so. A backup that fails stops the
-// update, which GET says until an update starts (start_error, backup);
+// update, which GET says until an update starts (start_error, backup),
+// each with its code and params where the server knows the error (AP
+// ErrorCauses, Block 2);
 // no_backup, Update without a backup, goes on without one and is an
 // audit row of its own, update.no_backup. A new backup before an update
 // takes the pin of an earlier one no update used. POST
@@ -84,8 +86,8 @@ type updateStart struct {
 	// helper was asked, until an update starts; backup is its backup's
 	// error, where it was its backup that failed.
 	failedAt time.Time
-	failed   string
-	backup   string
+	failed   failure
+	backup   failure
 	// runs counts the starts in the background, for the tests.
 	runs sync.WaitGroup
 }
@@ -93,12 +95,15 @@ type updateStart struct {
 // updateBackupView is what GET /api/v1/update says of the backup an
 // update takes first: ready, where it takes one; no_key, where no key is
 // set and an update goes on without one; failed, where the last update's
-// backup failed and no update has started since, with its error and
-// when. It is absent without a store, and with one opened read-only.
+// backup failed and no update has started since, with its error, its
+// code and params where it has them (updateBackupError), and when. It is
+// absent without a store, and with one opened read-only.
 type updateBackupView struct {
-	State string     `json:"state"`
-	Error string     `json:"error,omitempty"`
-	At    *time.Time `json:"at,omitempty"`
+	State  string         `json:"state"`
+	Error  string         `json:"error,omitempty"`
+	Code   string         `json:"code,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+	At     *time.Time     `json:"at,omitempty"`
 }
 
 // updateStartingView is an update being started, as GET /api/v1/update
@@ -111,10 +116,13 @@ type updateStartingView struct {
 }
 
 // updateStartError is the last start that failed before the helper was
-// asked, as GET /api/v1/update says it until an update starts.
+// asked, as GET /api/v1/update says it until an update starts: its
+// error, with its code and params where it has them, and when.
 type updateStartError struct {
-	Error string    `json:"error"`
-	At    time.Time `json:"at"`
+	Error  string         `json:"error"`
+	Code   string         `json:"code,omitempty"`
+	Params map[string]any `json:"params,omitempty"`
+	At     time.Time      `json:"at"`
 }
 
 // claimStart marks an update to version as being started, at its backup;
@@ -158,13 +166,10 @@ func (s *Server) noteStartFailure(err, backup error) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err == nil {
-		u.failedAt, u.failed, u.backup = time.Time{}, "", ""
+		u.failedAt, u.failed, u.backup = time.Time{}, failure{}, failure{}
 		return
 	}
-	u.failedAt, u.failed, u.backup = time.Now(), err.Error(), ""
-	if backup != nil {
-		u.backup = backup.Error()
-	}
+	u.failedAt, u.failed, u.backup = time.Now(), causeFailure(err), updateBackupError(backup)
 }
 
 // startState is the start under way and the last that failed, as GET
@@ -179,7 +184,7 @@ func (s *Server) startState() (*updateStartingView, *updateStartError) {
 		starting = &updateStartingView{Step: u.step, Version: u.version, Since: u.since.UTC()}
 	}
 	if !u.failedAt.IsZero() {
-		failed = &updateStartError{Error: u.failed, At: u.failedAt.UTC()}
+		failed = &updateStartError{Error: u.failed.Error, Code: u.failed.Code, Params: u.failed.Params, At: u.failedAt.UTC()}
 	}
 	return starting, failed
 }
@@ -279,20 +284,43 @@ func (s *Server) backupForUpdate(ctx context.Context, userID int64) (updateBacku
 	return updateBackupTaken{uuid: b.UUID}, nil
 }
 
+// updateBackupError is err, why the backup an update takes first failed,
+// as GET /api/v1/update keeps it and update_backup_failed names it as its
+// reason: its text, with the code of a refusal of the server's own,
+// update_no_local_target where no local target is switched on, else the
+// code of the server backups' error it is (sbCodes), else of its cause
+// (causeFailure), or neither; none of all for nil.
+func updateBackupError(err error) failure {
+	var he *httpError
+	switch {
+	case err == nil || errors.As(err, &he):
+	case errors.Is(err, serverbackup.ErrNoTarget):
+		// the update's backup goes to the local targets alone
+		return failure{Error: err.Error(), Code: codeUpdateNoLocalTarget.name}
+	default:
+		for _, m := range sbCodes {
+			if errors.Is(err, m.sentinel) {
+				return failure{Error: err.Error(), Code: m.code.name}
+			}
+		}
+	}
+	return causeFailure(err)
+}
+
 // updateBackupFailed is the refusal of an update whose backup failed,
 // the update not started: 409 and update_backup_no_local_target where no
 // local target is switched on, else update_backup_failed with err as its
-// reason, 503 where its context ended first, else 500; its text says how
-// to go on without one.
+// reason (updateBackupError), 503 where its context ended first, else
+// 500; its text says how to go on without one.
 func updateBackupFailed(err error) error {
 	msg := fmt.Sprintf("the backup of the server before the update failed, so the update did not start: %v (Update without a backup, no_backup, starts it without one)", err)
 	switch {
 	case errors.Is(err, serverbackup.ErrNoTarget):
 		return refuseSaying(http.StatusConflict, msg, codeUpdateBackupNoLocal)
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return refuseSaying(http.StatusServiceUnavailable, msg, codeUpdateBackupFailed, refusalOf(err))
+		return refuseSaying(http.StatusServiceUnavailable, msg, codeUpdateBackupFailed, reasonOf(updateBackupError(err)))
 	}
-	return refuseSaying(http.StatusInternalServerError, msg, codeUpdateBackupFailed, refusalOf(err))
+	return refuseSaying(http.StatusInternalServerError, msg, codeUpdateBackupFailed, reasonOf(updateBackupError(err)))
 }
 
 // updateBackupState is the backup an update takes first, as GET
@@ -314,8 +342,8 @@ func (s *Server) updateBackupState(ctx context.Context) *updateBackupView {
 	u := &s.updates.start
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if u.backup != "" {
-		return &updateBackupView{State: backupFailed, Error: u.backup, At: timeOrNil(u.failedAt)}
+	if u.backup.Error != "" {
+		return &updateBackupView{State: backupFailed, Error: u.backup.Error, Code: u.backup.Code, Params: u.backup.Params, At: timeOrNil(u.failedAt)}
 	}
 	return &updateBackupView{State: backupReady}
 }

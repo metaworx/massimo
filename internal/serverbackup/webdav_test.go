@@ -24,6 +24,7 @@ import (
 
 	"golang.org/x/net/webdav"
 
+	"go.metaworx.ch/massimo/internal/cause"
 	"go.metaworx.ch/massimo/internal/store"
 )
 
@@ -431,6 +432,9 @@ func TestWebDAVRefusals(t *testing.T) {
 		t.Fatalf("a wrong password: %v", err)
 	}
 	noSecret(t, err)
+	if k, ok := cause.Of(err); !ok || k.Code != cause.SignInRefused {
+		t.Fatalf("a wrong password's cause: %+v %v", k, ok)
+	}
 	if err := wrong.Put(ctx, "a.zip", strings.NewReader("abc"), 3); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("a put with a wrong password: %v", err)
 	}
@@ -450,6 +454,9 @@ func TestWebDAVRefusals(t *testing.T) {
 	err = w.Put(ctx, "a.zip", body, 1<<20)
 	if err == nil || !strings.Contains(err.Error(), "PUT a.zip: 507 Insufficient Storage: the server is full") {
 		t.Fatalf("a full server: %v", err)
+	}
+	if k, ok := cause.Of(err); !ok || k.Code != cause.UnexpectedStatus || k.Params["status"] != http.StatusInsufficientStorage {
+		t.Fatalf("a full server's cause: %+v %v", k, ok)
 	}
 	noSecret(t, err)
 	if n := sent.Load(); n > 64<<10 {
@@ -599,11 +606,24 @@ func TestWebDAVInTheCatalogue(t *testing.T) {
 	if !ok || cp.State != store.CopyFailed || !strings.Contains(cp.Error, "401") {
 		t.Fatalf("a wrong password's copy %+v", cp)
 	}
+	if cp.ErrorCode != cause.SignInRefused || cp.ErrorParams["detail"] != cp.Error {
+		t.Fatalf("a wrong password's code %q %v", cp.ErrorCode, cp.ErrorParams)
+	}
 	noSecret(t, errors.New(cp.Error))
 	if err := c.DeleteCopy(ctx, b.UUID, "nas"); err != nil {
 		t.Fatal(err)
 	}
 	if got := rig.names(t, "/nas"); slices.Contains(got, FileName(mustManifest(t, b))) {
 		t.Fatalf("the copy stayed: %v", got)
+	}
+
+	// A scheduled backup that no target takes keeps its cause's code.
+	if err := c.Store.DeleteServerBackupTarget(ctx, nas.UUID); err != nil {
+		t.Fatal(err)
+	}
+	at.Add(int64(time.Hour))
+	b3, _, err := c.Make(ctx, MakeRequest{Trigger: TriggerScheduled})
+	if err == nil || b3.State != store.ServerBackupFailed || b3.ErrorCode != cause.SignInRefused || b3.ErrorParams["detail"] != b3.Error {
+		t.Fatalf("a backup no target takes: %+v %v", b3, err)
 	}
 }

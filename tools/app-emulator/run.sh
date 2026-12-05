@@ -123,7 +123,8 @@
 # (23941 + 2k and 23942 + 2k), each given replacing that port alone;
 # APP_EMU_LOCK_DIR (the slots' lock files, default /tmp, not TMPDIR, so
 # that runs with other TMPDIRs see them); KEEP (1 keeps the work
-# directory, the AVD in it, about 1.2 GB after a run, with a file kept in
+# directory, the AVD in it, about 1.2 GB after a run on the Google APIs
+# image, with a file kept in
 # it from the start, which a later run leaves alone, and prints its path;
 # AP CleanRuns, D4-A, and the file kept, AP EmulatorRuns, D3-B).
 # JAVA_HOME as Gradle wants it (app/README.md).
@@ -522,7 +523,7 @@ showDeviceFrame=no
 fastboot.forceColdBoot=yes
 image.sysdir.1=system-images/android-$APP_EMU_API/$APP_EMU_TAG/$APP_EMU_ABI/
 tag.id=$APP_EMU_TAG
-tag.display=Google APIs
+tag.display=$APP_EMU_TAG_DISPLAY
 target=android-$APP_EMU_API
 EOF
 
@@ -667,8 +668,9 @@ tally() {
 # was killed before the test began holds none of it. A kill that "depends
 # on provider ... in dying proc ..." went with the process of a provider
 # the app held: Google Play services' font provider, which the WebView
-# holds some 10 s as it starts, and androidx.emoji2 did before AP
-# MobileApp's D120-A (tools/app-emulator/README.md, "The results").
+# held some 10 s as it started, and androidx.emoji2 did before AP
+# MobileApp's D120-A; the image has no such provider since AP MobileApp's
+# D122-A (tools/app-emulator/README.md, "The results").
 deaths() {
 	local lines=()
 	mapfile -t lines < <(grep -E "ActivityManager: Killing [0-9]+:$app_re(\.test)?/|$timer_re|$app_re(\.test)?/u0a[0-9]+\} failed to attach|AndroidRuntime: Process: $app_re|Fatal signal .*massimo|ANR in $app_re|lowmemorykiller: Kill '$app_re" "$out/logcat.txt" 2>/dev/null |

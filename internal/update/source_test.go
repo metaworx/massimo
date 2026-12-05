@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"go.metaworx.ch/massimo/internal/cause"
 )
 
 func TestDebTag(t *testing.T) {
@@ -188,6 +190,23 @@ func TestFormulaNewest(t *testing.T) {
 	t.Cleanup(ts.Close)
 	if got, err := FormulaNewest(t.Context(), ts.Client(), ts.URL+"/massimo-alpha.rb"); err != nil || got != "v0.16.0-alpha.2" {
 		t.Errorf("https: %q, %v", got, err)
+	}
+	// A source's status is known by its cause, a request of no
+	// credentials; a file: source's missing file by its path.
+	missing := ts.URL + "/massimo-none.rb"
+	_, err := FormulaNewest(t.Context(), ts.Client(), missing)
+	if got, ok := cause.Of(err); !ok || err.Error() != "formula: GET "+missing+": 404 Not Found" || got.Code != cause.UnexpectedStatus || got.Params["status"] != 404 {
+		t.Errorf("a missing formula over https: %v, cause %+v", err, got)
+	}
+	forbidden := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	t.Cleanup(forbidden.Close)
+	_, err = FormulaNewest(t.Context(), forbidden.Client(), forbidden.URL+"/massimo.rb")
+	if got, ok := cause.Of(err); !ok || got.Code != cause.UnexpectedStatus || got.Params["status"] != 403 {
+		t.Errorf("a formula forbidden: %v, cause %+v", err, got)
+	}
+	_, err = FormulaNewest(t.Context(), nil, "file:"+slashPath(filepath.Join(dir, "massimo-none.rb")))
+	if got, ok := cause.Of(err); !ok || got.Code != cause.FileMissing {
+		t.Errorf("a missing formula: %v, cause %+v", err, got)
 	}
 }
 

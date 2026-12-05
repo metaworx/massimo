@@ -228,7 +228,7 @@ func fetch(ctx context.Context, hc *http.Client, where string, limit int64) ([]b
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("GET %s: %s", where, resp.Status)
+			return nil, statusError(where, resp)
 		}
 		body = resp.Body
 	default:

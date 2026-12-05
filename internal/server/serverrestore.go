@@ -63,13 +63,19 @@ func (s *Server) restoreOptions(r *http.Request) (serverbackup.RestoreOptions, e
 
 // restoreFail maps an error of a restore to the refusal a page meets,
 // its English text the error's own: a key that does not open the backup
-// or a newer schema 422, then as sbFail, a backup not found 404.
+// or a newer schema 422; a file it cannot put in place 502 with why
+// (sbPlaces); then as sbFail, a backup not found 404.
 func restoreFail(err error) error {
 	switch {
 	case errors.Is(err, serverbackup.ErrWrongKey):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupKeyWrong)
 	case errors.Is(err, serverbackup.ErrNewerSchema):
 		return refuseSaying(http.StatusUnprocessableEntity, err.Error(), codeServerBackupNewerSchema)
+	}
+	if c, params := sbOwnCode(err, sbPlaces); c != nil {
+		he := c.refusal(http.StatusBadGateway)
+		he.msg, he.params = err.Error(), params
+		return he
 	}
 	return sbFail(err)
 }
@@ -127,20 +133,24 @@ func (s *Server) planServerRestore(w http.ResponseWriter, r *http.Request) error
 	}
 	v, _ := s.restartState(r)
 	if why := restartNeeded(o, v); why != "" && p.Refused == "" {
-		p.Refused = why
+		p.Refused, p.RefusedBy = why, restartNeededRefusal(why, v)
 	}
 	id := backupIdentityView{ThisBox: p.ThisBox, Fingerprint: p.Manifest.Node.Fingerprint, Node: p.NodeID}
 	if !p.ThisBox {
 		id.Answers = s.boxAnswers(r.Context(), p.NodeID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	ans := map[string]any{
 		"backup": map[string]any{"uuid": p.Manifest.UUID, "time": p.Manifest.Created, "trigger": p.Manifest.Trigger, "label": p.Manifest.Label,
 			"version": p.Manifest.Version, "schema": p.Manifest.Schema.Version},
 		"identity": id, "migrated": p.Migrated, "scopes": p.Selection.Scopes, "serials": p.Selection.Serials, "cubes": orEmpty(p.Cubes),
 		"env": p.Env, "tls": p.TLS, "env_refused": p.EnvRefused, "tls_refused": p.TLSRefused, "files": orEmpty(p.Files), "report": p.Report,
 		"refused": p.Refused,
-		"restart": map[string]any{"available": v.Available, "by": v.By, "blocked": v.Blocked},
-	})
+		"restart": planRestart(v),
+	}
+	sbBeside(ans, "refused", p.RefusedBy)
+	sbBeside(ans, "env_refused", p.EnvRefusedBy)
+	sbBeside(ans, "tls_refused", p.TLSRefusedBy)
+	writeJSON(w, http.StatusOK, ans)
 	return nil
 }
 
@@ -171,20 +181,21 @@ func (s *Server) boxAnswers(ctx context.Context, node string) *bool {
 }
 
 // serverRestartAnswer is what a restore says of the restart that follows it:
-// started, and by whom, or why not, the server then to be restarted by
-// hand, since its store keeps opaque.key and its node in memory.
+// started, and by whom, or why not, blocked with its code and params, the
+// server then to be restarted by hand, since its store keeps opaque.key
+// and its node in memory.
 type serverRestartAnswer struct {
 	Started bool   `json:"started"`
 	By      string `json:"by,omitempty"`
-	Blocked string `json:"blocked,omitempty"`
+	blocking
 }
 
 // serverRestoreAnswer is the answer of a restore, the restart first.
 type serverRestoreAnswer struct {
 	Restart serverRestartAnswer `json:"restart"`
-	// Error is a failure after the store's commit: a file not put in
-	// place; the server restarts all the same.
-	Error  string `json:"error,omitempty"`
+	// failure is a failure after the store's commit, its error, code and
+	// params: a file not put in place; the server restarts all the same.
+	failure
 	Before string `json:"before_backup,omitempty"`
 	// BeforeTime and At are when the backup taken first was made and
 	// when the store was restored: what the server wrote between them is
@@ -224,7 +235,7 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	// keys this server holds in memory.
 	v, _ := s.restartState(r)
 	if why := restartNeeded(o, v); why != "" {
-		return refuseSaying(http.StatusConflict, why, codeServerRestoreNeedsRestart, v.refusalBody())
+		return restartNeededRefusal(why, v)
 	}
 	// A restore replaces the users, their passwords and keys with the
 	// backup's (AP KeyLife v1.3, Block 10); asked before the restart is
@@ -264,17 +275,17 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	// store's commit included.
 	switch {
 	case !held:
-		ans.Restart.Blocked = v.Blocked
+		ans.Restart.blocking = v.blocking
 	default:
 		if rerr := s.restartNow(r, v); rerr != nil {
-			ans.Restart.Blocked = "starting the restart: " + rerr.Error()
+			ans.Restart.blocking = restartFailed(rerr)
 		} else {
 			ans.Restart.Started, ans.Restart.By = true, v.By
 		}
 	}
 	status := http.StatusOK
 	if err != nil {
-		status, ans.Error = http.StatusInternalServerError, err.Error()
+		status, ans.failure = http.StatusInternalServerError, sbResult(err)
 	}
 	writeJSON(w, status, ans)
 	return nil

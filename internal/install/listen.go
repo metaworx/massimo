@@ -22,6 +22,11 @@ const (
 	HealthDropIn = UnitDir + "/massimo-update.service.d/listen.conf"
 )
 
+// ErrBadPort is a listen address whose port is no number from 1 to
+// 65535, as 0 or a service name is (readListen, wrapped by HealthURL's
+// error and install's own).
+var ErrBadPort = errors.New("bad port")
+
 // splitListen checks a listen address of install's -listen (readListen).
 func splitListen(addr string) (host, port string, err error) {
 	if host, port, err = readListen(addr); err != nil {
@@ -33,14 +38,15 @@ func splitListen(addr string) (host, port string, err error) {
 // readListen reads a listen address: host:port or :port, the port a
 // number from 1 to 65535, so not 0 and no service name; its error says
 // what is wrong and adds no prefix of its own: the caller names the
-// address and the setting.
+// address and the setting. It is ErrBadPort for such a port, else wraps
+// net.SplitHostPort's error.
 func readListen(addr string) (host, port string, err error) {
 	host, port, err = net.SplitHostPort(addr)
 	if err != nil {
-		return "", "", fmt.Errorf("%v (want host:port or :port)", err)
+		return "", "", fmt.Errorf("%w (want host:port or :port)", err)
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-		return "", "", errors.New("bad port")
+		return "", "", ErrBadPort
 	}
 	return host, port, nil
 }

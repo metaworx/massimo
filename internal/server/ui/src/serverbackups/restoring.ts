@@ -18,7 +18,9 @@
  * which names what it replaces, and refuses there with its list; then
  * POST …/{id}/restore, a pinned backup taken first, refused with its
  * list or done, the server's restart followed (shared/restart.ts) and
- * the Cubes the Cube restore could write offered. POST …/{id}/check-key
+ * the Cubes the Cube restore could write offered. A refusal, a file not
+ * put in place and why the server did not restart are said by their
+ * codes in the page's language (refusalText). POST …/{id}/check-key
  * gives the check's verdict. An answer after the dialog was closed or
  * after a sign-out shows nothing, and the plan of a choice changed since
  * it was asked for is dropped: the choice is off while its plan runs.
@@ -57,6 +59,13 @@ export interface KeyCheck {
   files?: { name?: string; role?: string }[];
 }
 
+/** Why a restore is refused, as its plan or its answer says it: the server's English text, and its code and params where it has them (refusalText says it). */
+export interface Refused {
+  error?: string;
+  code?: string;
+  params?: Record<string, unknown>;
+}
+
 /** KEY_FILE_MAX is the largest file read as a key: an age identity is a line, an OpenSSH key a few lines. */
 const KEY_FILE_MAX = 64 * 1024;
 
@@ -87,8 +96,8 @@ export const rs = live({
   tls: false,
   /** The plan of the choice, for the confirmation. */
   chosen: null as ServerRestorePlan | null,
-  /** Why the choice, or every scope at first, would be refused, "" for not. */
-  refused: "",
+  /** Why the choice, or every scope at first, would be refused, null for not. */
+  refused: null as Refused | null,
   /** The refusal is every scope's together, the first plan's, not the choice's. */
   refusedAll: false,
   /** The rows missing that the refusal lists. */
@@ -140,7 +149,7 @@ let choiceSeq = 0;
 function clearDialog(): void {
   Object.assign(rs, {
     key: "", file: null, backup: null, mode: "restore", step: "key", plan: null, scopes: [], identity: false, env: false, tls: false, chosen: null,
-    refused: "", refusedAll: false, missing: [], result: null, verdict: null, said: null, planning: false, running: false, away: false,
+    refused: null, refusedAll: false, missing: [], result: null, verdict: null, said: null, planning: false, running: false, away: false,
   });
 }
 
@@ -249,7 +258,7 @@ function bodyOf(scopes: string[]): ServerRestoreRequest {
 }
 
 /** A request's error, with the answer's status and body. */
-type ApiError = Error & { status?: number; data?: (ServerRestoreResult & { code?: string; report?: ServerRestoreReport }) | null };
+type ApiError = Error & { status?: number; data?: ServerRestoreResult | null };
 
 /** mine says, for a request begun now, whether its answer may still be shown: the same opening of the dialog, the same session. */
 function mine(): () => boolean {
@@ -258,11 +267,21 @@ function mine(): () => boolean {
   return () => at === opening && stillSession(n);
 }
 
-/** refuse shows a refusal in the choice with the rows it lists, all where it is every scope's together. */
-function refuse(text: string, report?: ServerRestoreReport, all = false): void {
-  rs.refused = text;
-  rs.refusedAll = all && !!text;
+/** refuse shows a refusal in the choice with the rows it lists, all where it is every scope's together; null takes it away. */
+function refuse(why: Refused | null, report?: ServerRestoreReport, all = false): void {
+  rs.refused = why;
+  rs.refusedAll = all && !!why;
   rs.missing = report?.missing || [];
+}
+
+/** planRefused is why a plan says its restore would be refused, null for not. */
+function planRefused(p: ServerRestorePlan): Refused | null {
+  return p.refused ? { error: p.refused, code: p.refused_code, params: p.refused_params } : null;
+}
+
+/** blockedText is why a restore's restart cannot go, or did not, in the page's language by its code (refusalText), "" where nothing says. */
+export function blockedText(r?: { blocked?: string; blocked_code?: string; blocked_params?: Record<string, unknown> } | null): string {
+  return refusalText({ error: r?.blocked, code: r?.blocked_code, params: r?.blocked_params });
 }
 
 /**
@@ -280,7 +299,7 @@ export async function openBackup(): Promise<boolean> {
     const p = await api<ServerRestorePlan>("POST", backupPath(b) + "/restore/plan", { key_file: keyText(), scopes: [] });
     if (!still()) return false;
     Object.assign(rs, { plan: p, scopes: [], identity: false, env: false, tls: false, chosen: null });
-    refuse(p.refused || "", p.report, true);
+    refuse(planRefused(p), p.report, true);
     rs.step = "choose";
     return true;
   } catch (e) {
@@ -297,14 +316,14 @@ export function tick(scope: string, on: boolean): void {
   if (on) set.add(scope);
   else set.delete(scope);
   rs.scopes = order.filter((s) => set.has(s));
-  refuse("");
+  refuse(null);
 }
 
 /** tickFile ticks the identity, the env file or the TLS files, or takes it back; the refusal shown goes. */
 export function tickFile(what: "identity" | "env" | "tls", on: boolean): void {
   choiceSeq++;
   rs[what] = on;
-  refuse("");
+  refuse(null);
 }
 
 /** chosenAny reports whether anything is ticked. */
@@ -341,10 +360,10 @@ export async function planChoice(): Promise<boolean> {
     if (!current()) return false;
     rs.chosen = p;
     if (p.refused) {
-      refuse(p.refused, p.report);
+      refuse(planRefused(p), p.report);
       return false;
     }
-    refuse("");
+    refuse(null);
     rs.step = "confirm";
     return true;
   } catch (e) {
@@ -366,7 +385,7 @@ export function backToKey(): void {
   if (rs.planning) return;
   choiceSeq++;
   Object.assign(rs, { said: null, step: "key", plan: null, chosen: null, scopes: [], identity: false, env: false, tls: false });
-  refuse("");
+  refuse(null);
 }
 
 /**
@@ -398,7 +417,7 @@ export async function runRestore(): Promise<void> {
       if (!stillSession(n)) return;
       if (err.status !== 500 || !err.data?.restart) {
         if (err.data?.code && err.data.report) {
-          refuse(err.message, err.data.report);
+          refuse({ error: err.data.error, code: err.data.code, params: err.data.params }, err.data.report);
           rs.step = "choose";
         } else {
           rs.said = { text: t("serverbackup.restore.failed", { error: err.message }), ok: false };
@@ -433,11 +452,11 @@ function awayOutcome(): void {
   let outcome: Outcome;
   if (r) {
     const lines = [t("serverbackup.restore.doneSaid", { what: choiceList().join(", ") })];
-    if (r.error) lines.push(t("serverbackup.restore.error", { error: r.error }));
-    if (!r.restart?.started) lines.push(t("serverbackup.restore.restartBlocked", { blocked: r.restart?.blocked || "" }));
+    if (r.error) lines.push(t("serverbackup.restore.error", { error: refusalText(r) }));
+    if (!r.restart?.started) lines.push(t("serverbackup.restore.restartBlocked", { blocked: blockedText(r.restart) }));
     outcome = { text: lines.join(" "), ok: !r.error && !!r.restart?.started };
   } else {
-    outcome = { text: rs.refused ? t("serverbackup.restore.refused", { error: rs.refused }) : rs.said?.text || "", ok: false };
+    outcome = { text: rs.refused ? t("serverbackup.restore.refused", { error: refusalText(rs.refused) }) : rs.said?.text || "", ok: false };
   }
   Object.assign(restoreRestart, { outcome, keep: true });
   closeRestore();

@@ -329,6 +329,35 @@ def test_restore_refused_with_its_list(page, case, watch):
     show_view(page, "tiles")
 
 
+def test_refusals_in_the_page_language(page, case):
+    """Why every scope together would be refused, and why the env file
+    cannot go back (the plan stubbed), are said by their codes in the
+    page's language (AP ErrorCauses, D3-A), a nested reason by its own."""
+    uuid, _ = made_backup(case)
+    sent = []
+    path, denied = "/etc/massimo/env", "permission denied"
+    stub_plan(page, uuid, sent, env_refused="serverbackup: this server cannot write /etc/massimo/env (permission denied)",
+              env_refused_code="server_restore_unwritable",
+              env_refused_params={"path": path, "reason": {"error": denied, "code": "permission_denied", "params": {"path": path, "detail": denied}}},
+              refused="store: the backup holds no owner", refused_code="server_restore_no_owner")
+    try:
+        open_dialog(page, uuid)
+        page.fill("#sb-restore-key", "AGE-SECRET-KEY-1PLACEHOLDER")
+        page.locator("#sb-restore-open").click()
+        page.locator(".sb-restore-choose").wait_for(timeout=10000)
+        reason = text(page, "err.permission_denied", path=path, detail=denied)
+        said = page.locator("#sb-restore-env-off").inner_text()
+        assert said == text(page, "err.server_restore_unwritable", path=path, reason=reason), f"why the env file is off: {said}"
+        said = page.locator(".sb-restore-refused p.bad").inner_text()
+        assert said == text(page, "serverbackup.restore.refusedAll", error=text(page, "err.server_restore_no_owner")), f"the refusal: {said}"
+        page.keyboard.press("Escape")
+        assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5)
+    finally:
+        page.unroute(PLAN)
+        clean()
+    show_view(page, "tiles")
+
+
 def test_restore_restarts_and_offers_the_cube_restore(page, case, watch):
     """A restore whose server restarts: the outcome lists what it
     restored, the secrets to enter again and the writes in neither

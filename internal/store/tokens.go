@@ -28,7 +28,7 @@ package store
 // secret's hash and revoke code are kept in a revoked row of their own,
 // so that a client still sending the old secret is an ended token and no
 // guess, and the old secret's code ends nothing. A key may be held to a
-// list of addresses and CIDR ranges (allowed_from, migration 0107; AP
+// list of addresses and CIDR ranges (allowed_from, migration 0108; AP
 // KeyLife v1.3, D25-A, D44-A), which a session made from it follows at
 // each request, its key's row read with it; the server checks it.
 
@@ -112,7 +112,7 @@ type Token struct {
 	// CreatedAt, and LastUsedAt stays what the key's uses were.
 	SecretAt time.Time
 	// AllowedFrom is the list of addresses and CIDR ranges the key is let
-	// in from (allowed_from, migration 0107; AP KeyLife v1.3, D25-A,
+	// in from (allowed_from, migration 0108; AP KeyLife v1.3, D25-A,
 	// D44-A), nil for anywhere. For a session made from a key it is the
 	// key's, read with its row by TokenByHash, TokenAlive and
 	// TokenAliveAs, so that a list narrowed holds for the session at

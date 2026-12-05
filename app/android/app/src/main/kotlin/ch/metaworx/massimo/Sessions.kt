@@ -26,6 +26,37 @@ data class Checked(val user: String, val id: Long, val kind: String, val created
 }
 
 /**
+ * Leaving holds the revoke codes of the sessions whose sign-out is running in
+ * this process, from before [Sessions] notes them in `unended` until
+ * their logout has answered (AP MobileApp, D126-A). [Codes] posts none of
+ * them: a code that came between the noting and the logout would end the
+ * session first, and the logout would be refused. Where the logout ends the
+ * session its entry goes; where it fails, the code stays for the next
+ * contact. A count per code, so that two sign-outs of one session at once
+ * hold it until both have answered. Shared by the threads that sign out and
+ * those that post.
+ */
+class Leaving {
+    private val codes = HashMap<String, Int>()
+
+    /** add marks [code] as left by a sign-out that is running. */
+    fun add(code: String) {
+        synchronized(codes) { codes[code] = (codes[code] ?: 0) + 1 }
+    }
+
+    /** remove marks the logout that [add] marked as answered, or as failed. */
+    fun remove(code: String) {
+        synchronized(codes) {
+            val n = (codes[code] ?: return) - 1
+            if (n > 0) codes[code] = n else codes.remove(code)
+        }
+    }
+
+    /** has reports whether a sign-out of the session with [code] is running. */
+    fun has(code: String): Boolean = synchronized(codes) { code in codes }
+}
+
+/**
  * Checks holds what the checks found of the sessions held, by server id,
  * and the key a session `login.fingerprint` made was made from before a
  * check found it: the process's ([MassimoApp]), as the sessions kept in
@@ -35,6 +66,9 @@ data class Checked(val user: String, val id: Long, val kind: String, val created
 class Checks {
     internal val checked = HashMap<String, Checked>()
     internal val made = HashMap<String, Long>()
+
+    /** leaving holds the codes of the sign-outs running (D126-A). */
+    val leaving = Leaving()
 
     /** clear forgets everything checked, as the process's end does: Exit. */
     fun clear() = synchronized(checked) {
@@ -81,6 +115,7 @@ class Sessions(
     // key a session put from a key was made from, till a check finds it.
     private val checked = checks.checked
     private val made = checks.made
+    private val leaving = checks.leaving
 
     /** Ending is the end at the server of a session a [put] replaced, for the caller to run once it has answered. */
     fun interface Ending {
@@ -138,7 +173,10 @@ class Sessions(
      * (`login.fingerprint`), 0 for none: a session made from the same key as
      * the one it replaces is not ended, nor left, since the server ended it
      * when it made the new one (D31-A, D100-A). Without [url] what was held
-     * is replaced alone, and null is returned.
+     * is replaced alone, and null is returned. The Ending marks the replaced
+     * session's code as leaving ([Leaving]) until it has run, so that the
+     * caller MUST run it, once, whatever happens meanwhile (in a `finally`):
+     * one dropped holds its code back for the life of the process.
      */
     fun put(s: Server, token: String?, url: String? = null, keyId: Long = 0): Ending? {
         var wasKey = 0L
@@ -156,8 +194,22 @@ class Sessions(
         }
         if (url == null || token == null || old == null || old == token || was?.kind == KIND_KEY) return null
         if (keyId > 0 && wasKey == keyId) return null // ended by the server with the new one's making
-        leave(s, was)
-        return Ending { if (s.has(url) && end(s, url, old, quietKey = true)) unleave(s, was) }
+        // marked before leave notes it, so that no post reads it unmarked from the store (D126-A)
+        val mark = was?.code?.takeIf(RevokeCode::valid)
+        if (mark != null) leaving.add(mark)
+        try {
+            leave(s, was)
+        } catch (e: Throwable) {
+            if (mark != null) leaving.remove(mark)
+            throw e
+        }
+        return Ending {
+            try {
+                if (s.has(url) && end(s, url, old, quietKey = true)) unleave(s, was)
+            } finally {
+                if (mark != null) leaving.remove(mark)
+            }
+        }
     }
 
     /** user is the user the last check found for the session held for [s], null where none is held or none was checked. */
@@ -282,10 +334,18 @@ class Sessions(
             forget(s.id)
             return SignedOut(false, false)
         }
-        val noted = leave(s, was)
-        forget(s.id)
-        val ended = s.has(url) && end(s, url, token)
-        if (ended) unleave(s, was)
+        // the session's code waits until the logout has answered, marked before
+        // leave notes it, so that no post reads it unmarked from the store (D126-A)
+        val mark = was?.code?.takeIf(RevokeCode::valid)
+        if (mark != null) leaving.add(mark)
+        var noted = false
+        val ended = try {
+            noted = leave(s, was)
+            forget(s.id)
+            (s.has(url) && end(s, url, token)).also { if (it) unleave(s, was) }
+        } finally {
+            if (mark != null) leaving.remove(mark)
+        }
         return SignedOut(ended, !ended && noted && was != null && RevokeCode.valid(was.code))
     }
 
@@ -297,32 +357,51 @@ class Sessions(
      */
     fun signOutAll(servers: List<Server>): Int {
         val held = servers.mapNotNull { s -> held(s)?.let { Triple(s, it, synchronized(checked) { checked[s.id] } ?: heldAsChecked(s)) } }
-        // each left first, taken away once ended, as signOut does
-        held.forEach { (s, _, was) ->
-            leave(s, was)
-            forget(s.id)
+        // each left first, taken away once ended, as signOut does, and its
+        // code waits until its logout has answered, marked before leave
+        // notes it so that no post reads it unmarked from the store (D126-A)
+        val marked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        // a code unmarked by its task, or here by the end of the run: once
+        fun unmark(code: String) {
+            if (marked.remove(code)) leaving.remove(code)
         }
-        if (held.isEmpty()) return 0
-        val pool = Executors.newFixedThreadPool(held.size.coerceAtMost(MAX_PARALLEL))
+        var pool: java.util.concurrent.ExecutorService? = null
         try {
+            held.forEach { (s, _, was) ->
+                val mark = was?.code?.takeIf(RevokeCode::valid)
+                if (mark != null) {
+                    leaving.add(mark)
+                    marked.add(mark)
+                }
+                leave(s, was)
+                forget(s.id)
+            }
+            if (held.isEmpty()) return 0
+            val p = Executors.newFixedThreadPool(held.size.coerceAtMost(MAX_PARALLEL))
+            pool = p
             val ends = held.map { (s, token, was) ->
-                pool.submit(
+                p.submit(
                     Callable {
-                        val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.fp.ifEmpty { null }))
-                        val ended = if (url == null) {
-                            log.warn("sign out: ${s.id} did not answer; its session is not ended there")
-                            false
-                        } else {
-                            end(s, url, token)
+                        try {
+                            val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.fp.ifEmpty { null }))
+                            val ended = if (url == null) {
+                                log.warn("sign out: ${s.id} did not answer; its session is not ended there")
+                                false
+                            } else {
+                                end(s, url, token)
+                            }
+                            if (ended) unleave(s, was)
+                            ended
+                        } finally {
+                            was?.code?.let(::unmark)
                         }
-                        if (ended) unleave(s, was)
-                        ended
                     },
                 )
             }
             return ends.count { runCatching { it.get() }.getOrDefault(false) }
         } finally {
-            pool.shutdown()
+            pool?.shutdown()
+            marked.toList().forEach(::unmark) // any whose task never started
         }
     }
 

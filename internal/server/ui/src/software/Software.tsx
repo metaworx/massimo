@@ -81,9 +81,14 @@ function historyLine(e: UpdateEntry, newest: boolean): string {
   return parts.join(" · ");
 }
 
-/** blockedText is why updates cannot be started from here, in the page's language by its code (refusalText), else the server's words. */
+/** keptText is an error GET /api/v1/update keeps, in the page's language by its code (refusalText), else the server's words. */
+function keptText(error: string | undefined, code: string | undefined, params: Record<string, unknown> | undefined): string {
+  return refusalText({ error, code, params }, "", error || "");
+}
+
+/** blockedText is why updates cannot be started from here (keptText). */
 function blockedText(u: UpdateInfo): string {
-  return refusalText({ error: u.blocked, code: u.blocked_code, params: u.blocked_params }, "", u.blocked || "");
+  return keptText(u.blocked, u.blocked_code, u.blocked_params);
 }
 
 /**
@@ -95,7 +100,8 @@ function blockedText(u: UpdateInfo): string {
  */
 function startLine(u: UpdateInfo): string {
   if (u.starting) return t("update.backingUp", { version: u.starting.version });
-  if (u.start_error && !(u.backup && u.backup.state === "failed")) return t("update.notStarted", { error: u.start_error.error });
+  const failed = u.start_error;
+  if (failed && !(u.backup && u.backup.state === "failed")) return t("update.notStarted", { error: keptText(failed.error, failed.code, failed.params) });
   return u.helper ? t("update.last", { state: helperText(u.helper) }) : "";
 }
 
@@ -108,7 +114,7 @@ function startLine(u: UpdateInfo): string {
 function backupLine(u: UpdateInfo): string {
   const b = u.backup;
   if (!b || !u.available) return "";
-  if (b.state === "failed") return t("update.backup.failed", { error: b.error || "" });
+  if (b.state === "failed") return t("update.backup.failed", { error: keptText(b.error, b.code, b.params) });
   return t(b.state === "no_key" ? "update.backup.noKey" : "update.backup.ready");
 }
 
@@ -125,8 +131,8 @@ function versionLine(u: UpdateInfo): string {
   const parts = [u.channel ? t("update.runningChannel", { version, channel: u.channel }) : t("update.running", { version })];
   // a package manager owns the binary: the Debian package's helper installs through apt
   if (manager) parts.push(t("update.manager", { manager }));
-  if (u.check_error) parts.push(t("update.checkFailed", { error: u.check_error }));
-  else if (u.source_error) parts.push(t("update.sourceFailed", { manager, error: u.source_error }));
+  if (u.check_error) parts.push(t("update.checkFailed", { error: keptText(u.check_error, u.check_error_code, u.check_error_params) }));
+  else if (u.source_error) parts.push(t("update.sourceFailed", { manager, error: keptText(u.source_error, u.source_error_code, u.source_error_params) }));
   else if (!u.channel) parts.push(t("update.noChannel"));
   else if (!u.latest && !u.released) parts.push(t("update.noRelease"));
   else if (u.held) parts.push(t("update.held", { version: u.held }));

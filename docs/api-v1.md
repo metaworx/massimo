@@ -621,10 +621,21 @@ has the same three fields beside the result's own:
   a room configuration's devices, a repair's steps,
   the log's lines and the stream's events,
   and the last failed reboot (`GET /api/v1/reboot`).
+- So do the server's backups: a backup's and a copy's `error`,
+  kept in the store, a job's steps, a target's test,
+  and a restore's answer ("Server backups").
+  Where the error's words are a field beside others,
+  a target added's `scan_error` and a restore plan's `refused`,
+  `env_refused` and `tls_refused`,
+  its code and params stand beside it as `<field>_code` and `<field>_params`.
 - Why an action is refused now, `blocked` of `GET /api/v1/reboot`,
   `GET /api/v1/restart` and `GET /api/v1/update`,
   has its code and params beside it as `blocked_code` and `blocked_params`:
   the refusal a `POST` meets.
+- So has every field that is a string beside other fields,
+  `check_error` and `source_error` of `GET /api/v1/update`,
+  its code and params beside it as `<field>_code` and `<field>_params`;
+  its `start_error` and `backup` have `code` and `params` beside their `error`.
 - What the next start refuses of the settings,
   `refused` of `GET /api/v1/restart` and `POST /api/v1/reload`,
   has its code and params beside its `error` where the server knows it.
@@ -640,7 +651,9 @@ and `params` holds the values the cause's text names,
 among them always `detail`, the error's English text.
 The code stands beside that text, which stays the error,
 or, where the error stopped what a refusal refuses,
-in the refusal's `reason`.
+in the refusal's `reason`;
+a `500` of `POST /api/v1/update` whose helper could not be asked or started
+keeps its own words as `error`, with the cause's code.
 An error of no cause the server knows keeps no code,
 and a client shows its text.
 
@@ -842,13 +855,18 @@ first why this box starts none from the API, then why not now:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
-| `update_managed` | 403 | – | a package manager updates the server, or apt follows another suite than `MASSIMO_UPDATE_CHANNEL`; `error` says which |
+| `update_managed` | 403 | – | a package manager updates the server, for a cause with no code of its own; `error` says it |
+| `update_managed_by` | 403 | `manager`, `command` | the package manager `manager` updates the server, with `command` |
+| `update_managed_brew` | 403 | `command`, `reason` | Homebrew owns the server, which cannot start `brew`'s update, for `reason`, the error with its code where it has one, `update_no_health_url` among them; `command` updates it |
+| `update_managed_apt_source` | 403 | `source` | apt owns the server, and the apt source the update helper upgrades from, `source`, is missing or names no suite |
+| `update_managed_apt_channel` | 403 | `suite`, `source`, `channel` | apt follows the suite `suite` of `source`, and `MASSIMO_UPDATE_CHANNEL` names another, `channel` |
 | `update_open` | 403 | – | the server is open: it starts no update |
 | `update_from_service` | 403 | – | on Windows, only the installed service starts updates |
 | `update_no_helper` | 403 | – | no update helper is installed |
 | `update_helper_off` | 403 | – | the update helper the package installed is off; `error` says how to turn it on |
 | `update_job_object` | 403 | – | on Windows, the server runs in a job object that would end the update helper with it |
-| `update_no_health_url` | 403 | `listen`, `detail` | on Windows, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `detail`, the reason it cannot be read |
+| `update_no_health_url` | 403 | `listen`, `reason` | on Windows, and in `update_managed_brew`'s `reason` under brew, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `reason`, why it cannot be read: `listen_port_bad`, or the address's cause |
+| `listen_port_bad` | – | – | `update_no_health_url`'s `reason`: the port of the listen address is no number from 1 to 65535 |
 | `update_helper_unstartable` | 403 | – | the server cannot start a helper that outlives it, for a cause `serve` does not name; `error` says it |
 | `update_no_channel` | 403 | – | no update channel is set, and the build has no flavour |
 | `update_dev_build` | 403 | – | a development or modified build, which is updated by hand |
@@ -859,12 +877,13 @@ first why this box starts none from the API, then why not now:
 | `update_not_offered` | 409 | `version`, `offered` | `PUT …/update/answer`: the answer's `version` is not the one offered, `offered` |
 | `update_none_offered` | 409 | `version` | `PUT …/update/answer`: no version is offered |
 | `update_auto_off` | 409 | `setting` | `PUT …/update/answer`, `tonight` or `skip`, while automatic updates are off by the setting `setting` |
-| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, and no release is known |
-| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason` |
+| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, the check's error with its cause's code where it has one, and no release is known |
+| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason`, its error with its cause's code where it has one |
 | `update_starting` | 409 | – | an update is being started already, the server's backup before it running; `error` names its version where it knows it |
 | `update_backup_same_version` | 409 | `version` | `POST …/update/backup` for `version`, the one that runs |
 | `update_backup_no_local_target` | 409 | – | the server's backup before the update failed, so the update did not start: no local target is switched on |
-| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer: `503` where its time ran out |
+| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer, with its code where it has one: `503` where its time ran out |
+| `update_no_local_target` | – | – | `GET /api/v1/update`, the failed `backup`'s `error`: no local target is switched on |
 
 **The server's backups, their targets and keys**
 (see "Server backups"); an error of a job keeps its own words as `error`:
@@ -893,7 +912,7 @@ first why this box starts none from the API, then why not now:
 | `backup_target_no_copy` | 404 | – | `POST …/server-backups/{id}/check` of the copy on a target that holds none of the backup, one deleted meanwhile |
 | `backup_target_exists` | 409 | – | a target of that name exists |
 | `backup_target_keeps_file` | 409 | – | the target keeps the file, as an S3 bucket's object lock does |
-| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know |
+| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know; kept too with the error of a job or a test of such a target |
 | `backup_target_name_bad` | 400 | `max` | the name is empty, longer than `max` bytes, or holds a control character |
 | `backup_target_settings_bad` | 400 | `reason` | the kind does not take the target's settings, for `reason` |
 | `backup_target_secret_again` | 400 | – | a change to the settings that say where the secret goes, without the secret |
@@ -931,6 +950,34 @@ first why this box starts none from the API, then why not now:
 
 A restart or an update under way is `restart_under_way` and `update_running`;
 a request without a store `server_no_store`.
+
+**The errors of the server's backups kept with a result** (see "Server backups"):
+a backup's and a copy's `error`, a job's step, a target's test and its scan,
+and a restore's plan and answer, whose codes are these,
+those of the refusals above, or a cause's (below).
+A restore refused before the store changed for a file it cannot put in place
+answers its code with `502`:
+
+| Code | Status | Params | The error |
+|------|--------|--------|-----------|
+| `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
+| `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
+| `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
+| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
+| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
+| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
+| `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
+| `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
+| `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
+| `server_restore_no_node_key` | 502 | – | the identity asked of a backup that holds no `node.key` |
+| `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
+| `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
+| `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
+| `server_restore_no_tls_place` | 502 | `file`, `role` | the server has no place for the backup's TLS file `file`, of the role `role` |
+| `server_restore_unwritable` | 502 | `path`, `reason` | the server cannot write `path`, for `reason`, as an error kept with a result |
+| `server_restore_files_failed` | – | `reason` | after the store's commit, not every file was put in place, for `reason` |
+| `server_restore_restart_failed` | – | `reason` | the restart after a restore did not start, for `reason`: the restore's `restart.blocked` |
 
 **The log and the server's facts**:
 
@@ -1218,8 +1265,8 @@ each has `detail`, the error's English text:
 | `tls_name_mismatch` | – | `host`, `detail` | the certificate is not for the name `host` |
 | `tls_expired` | – | `detail` | the certificate's validity has ended |
 | `tls_not_yet_valid` | – | `detail` | the certificate's validity has not begun |
-| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, other than 401 and 403 |
-| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 |
+| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, a 401 or 403 to a request without credentials among them, as GitHub's rate limit answers |
+| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 to a request that carried credentials |
 | `address_in_use` | – | `address`, `detail` | something listens at `address` already |
 | `address_not_permitted` | – | `address`, `detail` | the system does not permit the server to use `address`, as a privileged port |
 | `permission_denied` | – | `path`, `detail` | the system does not permit the server to access the file or directory `path` |
@@ -6064,6 +6111,8 @@ and `released` the signed release where the source has it not yet.
 The source is read with the release check,
 where the release is newer than the running version.
 `source_error` says why the source could not be read,
+with `source_error_code` and `source_error_params` where the server knows its cause
+("Errors"),
 and nothing is available then: apt could not fetch it either.
 After the helper's `up-to-date` ("apt has nothing newer yet")
 for the version an update asked for,
@@ -6072,7 +6121,10 @@ until a check made after that answer finds it in the source,
 or in the signed release on a box without one;
 a newer version is not held.
 The hold is kept in memory: a restart is followed by a check.
-`check_error` says why a check failed.
+`check_error` says why a check failed,
+with `check_error_code` and `check_error_params` where the server knows its cause.
+GitHub is asked without credentials unless `MASSIMO_GITHUB_TOKEN` is set,
+so that its `403` for a rate limit is `http_status`, not `sign_in_refused`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
 absent on a box `massimo install` set up.
@@ -6086,9 +6138,13 @@ a Windows job object that would end the helper with the server (`update_job_obje
 on Windows and under brew, a listen address the helper cannot ask `/healthz` at,
 port 0 or a service name, named by its setting,
 `-listen or MASSIMO_LISTEN: the update helper cannot ask "127.0.0.1:0" for /healthz: bad port`,
-on Windows as `update_no_health_url` with the address and the reason as its params,
-under brew in brackets after the manager's text;
+on Windows as `update_no_health_url` with the address and why as its params,
+under brew in brackets after the manager's text,
+as `update_managed_brew`'s `reason`;
 a development build).
+A package manager's reason has a code of its own as `blocked_code` (`update_managed_by`,
+`update_managed_brew`, `update_managed_apt_source`,
+`update_managed_apt_channel`; "Error codes").
 `helper` is the update helper's last run: `state` is one of `checking`,
 `installing`, `restarting`, `done`, `up-to-date`, `failed`, `rolled-back`,
 with `message` on failure.
@@ -6164,14 +6220,23 @@ absent without a store or with one opened read-only:
 `state` `ready`, where it takes one;
 `no_key`, where no key is set and an update goes on without one;
 or `failed`, where the last update's backup failed,
-and no update has started since, with its `error` and `at`;
+and no update has started since, with its `error`, its `code` and `params`
+where it has them, and `at`;
+the code is the server's own where the error is (`update_no_local_target`,
+a server backup's as in "Error codes"),
+else its cause's;
 the server keeps that in memory,
 and after a restart the next update tries again.
 `starting` is an update being started, until the helper is asked:
 `step` `backup` while the server's backup runs,
 the `version` it asks for and `since`; `can_update` is false meanwhile.
 `start_error` is the last start that failed before the helper was asked,
-its backup's among them, with its `error` and `at`, until an update starts.
+its backup's among them,
+with its `error`, its `code` and `params` where it has them, and `at`,
+until an update starts:
+`update_backup_failed` or `update_backup_no_local_target` for its backup,
+and for a helper that could not be asked or started the code of the cause,
+`update_job_object` among them.
 
 ### POST /api/v1/update
 
@@ -6231,9 +6296,12 @@ and with GET's `blocked` as the error wherever that names a reason;
 when the channel has no release, while an update is running (on Windows also
 in the moment between the start of the helper and its first status) or being started,
 when the package source has the release not yet, or while it is held;
-`500` on Windows when the helper could not be started (the request is withdrawn),
+`500` when the helper could not be asked, its request not written,
+or, on Windows and under brew, could not be started (the request is withdrawn),
+with the cause's code where the server knows it,
 where no backup ran first; after one, GET's `start_error` says it;
-`502` when GitHub or the package source could not be asked.
+`502` when GitHub or the package source could not be asked,
+why as the refusal's `reason`, with its cause's code where the server knows it.
 
 ### POST /api/v1/update/backup
 
@@ -6527,6 +6595,15 @@ each with its copies, and each target's state:
   `before-restore`, or `uploaded` for a file uploaded,
   whose manifest keeps the trigger it was made with.
   A backup that `failed` is a row too, with its `error`, `tries` and `next_try`.
+  Its `error`, and a failed or missing copy's, have their `code` and `params`
+  beside them where the server knows the error's kind ("Error codes"):
+  one of its own,
+  such as `server_backup_no_key` or `backup_copy_missing_at_scan`,
+  or its cause's,
+  such as `sign_in_refused` for a password a WebDAV server refuses,
+  the English text its `detail`.
+  One of no kind known has its text alone,
+  as has one kept before schema 107.
 - A copy is `there`, `failed` (a copy that did not go through, or that a check
   found changed) or `missing` (gone from the target at its scan).
   `pulled` is a copy put on the local target by hand, kept until it is deleted.
@@ -6534,8 +6611,8 @@ each with its copies, and each target's state:
   `full_path` on this box too, for a holder of `backup.server`,
   who sees the targets' fields, here and in a job's answer.
   To any other reader the `error` of the backup, of a local copy and of a
-  job's step names no directory of the box: each absolute path in it is cut
-  to its last element, `…/massimo-….zip`.
+  job's step names no directory of the box, nor do its `params`:
+  each absolute path in them is cut to its last element, `…/massimo-….zip`.
 - A target is `behind` where its newest copy, or without one its creation,
   is older than two of its periods:
   a day where it takes `every` or `daily` backup, a week for `weekly`,
@@ -6548,6 +6625,8 @@ or where none does to the local ones; `409` without a key.
 Each answer of a job is
 `{"backup": {…}, "steps": [{"step": "copy", "target": "local", "ok": true}, …]}`:
 what it made, copied, pruned, scanned or checked.
+A step that failed has its `error`,
+and its `code` and `params` where it has them.
 A copy that failed is in the backup's copies, and the answer is still `201`.
 
 The schedule:
@@ -6646,7 +6725,9 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 "enabled": true}`,
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
-added to the catalogue by their manifests, read without the key.
+added to the catalogue by their manifests, read without the key,
+or `scan_error`, with `scan_error_code` and `scan_error_params`,
+where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,
 `secret` replaced, `""` removing it, left out kept;
 a change to `config` that gives a field of a `where` another place
@@ -6658,7 +6739,7 @@ and so does any change of an S3 target, whose secret key signs and is never sent
 (docs/store.md, "The catalogue");
 `DELETE` removes the target and its copies from the catalogue,
 the files staying; `POST …/{uuid}/test` reaches and writes to it,
-`{"ok": false, "error": "…"}` where not.
+`{"ok": false, "error": "…", "code": "…", "params": {…}}` where not.
 A target's list (`GET /api/v1/server-backup-targets`) shows its fields,
 never its secret, but whether it has one (`has_secret`)
 and whether that does not open (`secret_lost`), to be entered again.
@@ -6744,7 +6825,10 @@ and so is a backup whose store is newer than this server's: update first.
   asked for or not (`env_refused`, `tls_refused`, empty where it could),
   the `files` the options would put in place (`role`, `to`),
   whether this server can `restart` itself (`available`, `by`, `blocked`),
-  the `report` and, where the restore would be refused, why (`refused`):
+  the `report` and, where the restore would be refused, why (`refused`),
+  each of `refused`,
+  `env_refused` and `tls_refused` with its `_code` and `_params`,
+  and `restart.blocked` with `blocked_code` and `blocked_params`:
   what is missing,
   a place this server cannot write (the systemd unit keeps `/etc/massimo`
   read-only to it),
@@ -6754,13 +6838,15 @@ and so is a backup whose store is newer than this server's: update first.
   renames the files into place,
   and restarts the server as `POST /api/v1/restart` does,
   also where a file failed after the commit: then `500`,
-  with the answer and its `error`.
+  with the answer and its `error`,
+  `code` and `params` (`server_restore_files_failed`).
   What the server wrote between the backup taken first and the commit is in neither:
   the answer names both times, `before_backup_time` and `restored_at`.
   Users and sign-in, or the identity,
   are `409` on a server that cannot restart itself.
   The answer says so first,
-  `{"restart": {"started": true, "by": "systemd"}, …}`, or why not (`blocked`):
+  `{"restart": {"started": true, "by": "systemd"}, …}`,
+  or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
   since it keeps `opaque.key` and its node in memory.
   It names the backup taken first (`before_backup`), the `report`, the `files`,
