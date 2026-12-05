@@ -2831,6 +2831,14 @@ The server's sign, when it says an update is out, opens it at Software update.
   one out on GitHub that the source has not yet, without **Update**,
   reads "v0.16.0-alpha.2 is out; apt has it not yet",
   and a source that cannot be read says why.
+  Every error the section shows,
+  why the release check or the package source failed,
+  why updates cannot be started from here,
+  a package manager's reason among them,
+  why a start failed and why its backup did,
+  is said in the page's language by its code,
+  an error from outside the server by its cause with the English text in brackets,
+  and one without a code in the server's words (`docs/api-v1.md`, "Errors").
   A version the helper found nothing to install for,
   "apt has nothing newer yet",
   is held back without **Update** until a check finds it (`docs/api-v1.md`,
@@ -3918,7 +3926,8 @@ its `nothing` or its `refused` by the preview's `code` and `params`;
 and for an error kept with a step or a run, by its `error`, `code` and `params`:
 a restore that stopped (`backups/`), the last failed reboot and why the reboot
 and the restart are not offered (`maintenance/`, their `blocked_code`),
-why updates cannot be started (`software/`),
+why updates cannot be started, and why a release check, a package source,
+a start or the backup before an update failed (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
 a log line's error and a command's step (`log/`);
 one kept before the codes by its English `error`;

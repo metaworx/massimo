@@ -13,11 +13,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -171,9 +175,11 @@ func TestUpdateTakesABackupFirst(t *testing.T) {
 }
 
 // A backup that fails stops the update: no request, no start, an error
-// line of the update, and GET says it failed; the failed backup leaves
-// no row. no_backup then goes on without one, as an audit row of its
-// own, and the history says it was asked so.
+// line of the update, and GET says it failed, the start's error
+// update_backup_failed with the backup's error as its reason, as backup
+// keeps it (AP ErrorCauses, Block 2); the failed backup leaves no row.
+// no_backup then goes on without one, as an audit row of its own, and the
+// history says it was asked so.
 func TestUpdateStopsWhereItsBackupFails(t *testing.T) {
 	t.Parallel()
 	st := testStore(t, "")
@@ -204,6 +210,16 @@ func TestUpdateStopsWhereItsBackupFails(t *testing.T) {
 		!strings.Contains(got.StartError.Error, "backup of the server before the update failed") || !strings.Contains(got.StartError.Error, "no_backup") {
 		t.Fatalf("the start's error: %+v", got)
 	}
+	reason := map[string]any{"error": v.Error}
+	if v.Code != "" {
+		reason["code"] = v.Code
+	}
+	if len(v.Params) > 0 {
+		reason["params"] = v.Params
+	}
+	if got.StartError.Code != "update_backup_failed" || compactJSON(t, got.StartError.Params) != compactJSON(t, map[string]any{"reason": reason}) {
+		t.Fatalf("the start's error %+v, the backup's %+v", got.StartError, v)
+	}
 	if lines := updateLines(t, st); len(lines) != 2 || lines[0].Level != store.LevelError {
 		t.Fatalf("the update's lines: %+v", lines)
 	}
@@ -230,6 +246,66 @@ func TestUpdateStopsWhereItsBackupFails(t *testing.T) {
 	}
 	if lines := updateLines(t, st); len(lines) != 3 || !strings.Contains(string(lines[0].Data), `"backup_skipped":"asked"`) {
 		t.Fatalf("the update's line: %+v", lines[0])
+	}
+}
+
+// Without a local target switched on the backup fails, said as
+// update_no_local_target, and the update as
+// update_backup_no_local_target, in GET's backup and start_error and in
+// the refusal of the backup alone.
+func TestUpdateBackupWithoutALocalTarget(t *testing.T) {
+	t.Parallel()
+	st := testStore(t, "")
+	addBackupKey(t, st)
+	if _, err := st.AddServerBackupTarget(t.Context(), store.ServerBackupTarget{Name: "local", Kind: serverbackup.KindLocal,
+		Config: map[string]string{"path": "backups"}, Takes: string(serverbackup.TakesEvery)}, 0); err != nil {
+		t.Fatal(err)
+	}
+	b := newBackupBox(t, st, nil)
+	if code, body := callAPI(t, b.ts, "POST", "/api/v1/update", b.anna, "{}"); code != 202 {
+		t.Fatalf("POST: %d %s", code, body)
+	}
+	b.settle()
+	var got struct {
+		Backup     *updateBackupView `json:"backup"`
+		StartError *updateStartError `json:"start_error"`
+	}
+	getJSON(t, b.ts, b.anna, "/api/v1/update", &got)
+	if got.Backup == nil || got.Backup.State != backupFailed || got.Backup.Code != "update_no_local_target" || got.Backup.Params != nil ||
+		!strings.Contains(got.Backup.Error, "no local target is switched on") ||
+		got.StartError == nil || got.StartError.Code != "update_backup_no_local_target" {
+		t.Fatalf("the backup %+v, the start's error %+v", got.Backup, got.StartError)
+	}
+	code, body := callAPI(t, b.ts, "POST", "/api/v1/update/backup", b.anna, `{"to": "v0.1.0-alpha.10"}`)
+	refusedWithCode(t, "the backup alone", code, body, 409, "update_backup_no_local_target", "null")
+}
+
+// The error of the backup an update takes first keeps the code of the
+// server's own for it, else its cause's, else none, beside its text.
+func TestUpdateBackupError(t *testing.T) {
+	t.Parallel()
+	full := fmt.Errorf("serverbackup: no target took the backup: %w", &fs.PathError{Op: "write", Path: "/var/lib/massimo/backups/x", Err: syscall.ENOSPC})
+	for _, c := range []struct {
+		err  error
+		code string
+		more bool // detail is its param
+	}{
+		{full, "no_space", true},
+		{serverbackup.ErrJobRunning, "server_backup_job_running", false},
+		{context.DeadlineExceeded, "server_backup_timed_out", false},
+		{fmt.Errorf("%w: no local target is switched on", serverbackup.ErrNoTarget), "update_no_local_target", false},
+		{errors.New("something else"), "", false},
+	} {
+		want := failure{Error: c.err.Error(), Code: c.code}
+		if c.more {
+			want.Params = map[string]any{"detail": c.err.Error()}
+		}
+		if got := updateBackupError(c.err); !reflect.DeepEqual(got, want) {
+			t.Errorf("updateBackupError(%v) = %+v, want %+v", c.err, got, want)
+		}
+	}
+	if got := updateBackupError(nil); !reflect.DeepEqual(got, failure{}) {
+		t.Errorf("updateBackupError(nil) = %+v", got)
 	}
 }
 

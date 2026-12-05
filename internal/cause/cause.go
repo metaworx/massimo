@@ -64,9 +64,11 @@ const (
 	// TLSNotYetValid is a certificate whose validity has not begun.
 	TLSNotYetValid = "tls_not_yet_valid"
 	// UnexpectedStatus is an HTTP answer of a status, status, that the
-	// client does not take (HTTPStatus), 401 and 403 aside.
+	// client does not take (HTTPStatus), 401 and 403 to a request with
+	// credentials aside.
 	UnexpectedStatus = "http_status"
-	// SignInRefused is an HTTP answer of status 401 or 403.
+	// SignInRefused is an HTTP answer of status 401 or 403 to a request
+	// that carried credentials.
 	SignInRefused = "sign_in_refused"
 	// AddressInUse is an address something listens at already.
 	AddressInUse = "address_in_use"
@@ -120,6 +122,11 @@ type HTTPStatus struct {
 	// Where is what was asked, as "GET https://example.org/index.json";
 	// empty to say the status line alone.
 	Where string
+	// Anonymous says that the request carried no credentials, so that a
+	// 401 or a 403 is no sign-in refused but the status alone: GitHub
+	// answers 403 to a request without a token that its rate limit holds
+	// back.
+	Anonymous bool
 }
 
 // Error is Where, a colon and the status line, or the status line alone.
@@ -177,7 +184,7 @@ func Of(err error) (Cause, bool) {
 func classify(err error) (code, name string, value any) {
 	var status *HTTPStatus
 	if errors.As(err, &status) {
-		if status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden {
+		if (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) && !status.Anonymous {
 			return SignInRefused, "", nil
 		}
 		return UnexpectedStatus, "status", status.Code
