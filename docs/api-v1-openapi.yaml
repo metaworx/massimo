@@ -6637,6 +6637,8 @@ components:
               addr: {type: string}
               listening: {type: boolean}
               error: {type: string, description: The last try's error; absent while it listens.}
+              error_code: {type: string, description: "The code of error's cause (docs/api-v1.md, \"Error codes\"); absent for a cause not known, and while it listens."}
+              error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name."}
               since: {type: string, format: date-time, description: The first failure; absent while it listens.}
               next_try: {type: string, format: date-time, description: When it is tried again; absent while it listens.}
               tries: {type: integer, description: The tries so far; absent while it listens.}
@@ -6662,6 +6664,8 @@ components:
                 trusted: {type: boolean, description: Valid for the host against the system's roots.}
                 checked_at: {type: string, format: date-time}
                 error: {type: string, description: Why the last check failed.}
+                error_code: {type: string, description: "The code of error, its cause's or the server's own (docs/api-v1.md, \"Error codes\"); absent for a cause not known."}
+                error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name."}
     StoreInfo:
       type: object
       required: [file, schema, min_reader, binary, node, tenant, rows]
@@ -6683,6 +6687,8 @@ components:
       properties:
         addr: {type: string}
         error: {type: string, description: The last try's error}
+        error_code: {type: string, description: "The code of error's cause (docs/api-v1.md, \"Error codes\"); absent for a cause not known"}
+        error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name"}
         since: {type: string, format: date-time, description: The first failure}
         next_try: {type: string, format: date-time}
         tries: {type: integer}

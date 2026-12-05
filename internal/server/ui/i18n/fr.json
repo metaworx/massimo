@@ -285,6 +285,7 @@
   "err.provider_not_found": "ce fournisseur de connexion n'existe pas",
   "err.provider_unknown": "il n'y a pas de fournisseur {provider}",
   "err.provider_unreached": "le fournisseur {provider} n'a pas été joint : {reason}",
+  "err.proxy_no_certificate": "le proxy n'a présenté aucun certificat",
   "err.push_link_ended": "le lien de l'utilisateur de l'intégration a pris fin pendant la création de l'abonnement ; abonnez-vous à nouveau",
   "err.push_subscription_unknown": "vous n'avez pas d'abonnement aux notifications {subscription}",
   "err.reboot_begun": "le redémarrage de l'ordinateur a commencé",

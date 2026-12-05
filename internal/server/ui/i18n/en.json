@@ -283,6 +283,7 @@
   "err.provider_not_found": "this sign-in provider does not exist",
   "err.provider_unknown": "there is no provider {provider}",
   "err.provider_unreached": "the provider {provider} was not reached: {reason}",
+  "err.proxy_no_certificate": "the proxy presented no certificate",
   "err.push_link_ended": "the link of the integration's user ended while the subscription was made; subscribe again",
   "err.push_subscription_unknown": "you have no notification subscription {subscription}",
   "err.reboot_begun": "the reboot of the computer has begun",

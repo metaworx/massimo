@@ -1208,6 +1208,13 @@ export interface SystemInfo {
     /** The last try's error; absent while it listens. */
     error?: string;
     /**
+     * The code of error's cause (docs/api-v1.md, "Error codes"); absent for a
+     * cause not known, and while it listens.
+     */
+    error_code?: string;
+    /** The params of error_code, by name. */
+    error_params?: Record<string, unknown>;
+    /**
      * The first failure; absent while it listens.
      * @format date-time
      */
@@ -1245,6 +1252,13 @@ export interface SystemInfo {
       checked_at: string;
       /** Why the last check failed. */
       error?: string;
+      /**
+       * The code of error, its cause's or the server's own (docs/api-v1.md,
+       * "Error codes"); absent for a cause not known.
+       */
+      error_code?: string;
+      /** The params of error_code, by name. */
+      error_params?: Record<string, unknown>;
     };
   };
 }
@@ -1269,6 +1283,13 @@ export interface ProxyFailure {
   addr: string;
   /** The last try's error */
   error: string;
+  /**
+   * The code of error's cause (docs/api-v1.md, "Error codes"); absent for a
+   * cause not known
+   */
+  error_code?: string;
+  /** The params of error_code, by name */
+  error_params?: Record<string, unknown>;
   /**
    * The first failure
    * @format date-time

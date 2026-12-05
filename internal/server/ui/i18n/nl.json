@@ -284,6 +284,7 @@
   "err.provider_not_found": "deze aanmeldprovider bestaat niet",
   "err.provider_unknown": "er is geen provider {provider}",
   "err.provider_unreached": "de provider {provider} was niet bereikbaar: {reason}",
+  "err.proxy_no_certificate": "de proxy heeft geen certificaat aangeboden",
   "err.push_link_ended": "de koppeling van de gebruiker van de integratie eindigde terwijl het abonnement werd gemaakt; abonneer je opnieuw",
   "err.push_subscription_unknown": "je hebt geen meldingsabonnement {subscription}",
   "err.reboot_begun": "de herstart van de computer is begonnen",

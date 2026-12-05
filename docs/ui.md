@@ -2160,14 +2160,20 @@ the interfaces the server listens on, a line each with the name,
 the MAC and the addresses, an asterisk marking the web interface's,
 the Cube proxies' listeners, a line each with the Cube's serial,
 the address and "listening", or a notice for one that does not listen:
-the error, since when, and the next try when the pointer rests on it,
+the error, in the page's language by its cause,
+with its English text in brackets,
+else in English (`refusalText`; AP ErrorCauses),
+since when, and the next try when the pointer rests on it,
 counted in a badge in the page's row while it fails (docs/proxy.md),
 and the address the server sees this browser at (`docs/api-v1.md`,
 "GET /api/v1/system").
 The certificate is the server's own (its source, names and expiry;
 none on plain HTTP), or, where a trusted proxy serves the page, the proxy's,
 "(proxied)": its names, expiry and issuer as the server read it,
-"not trusted" where it is not valid, with the address the proxy serves,
+"not trusted" where it is not valid,
+or, where the reading failed, "not readable" and why,
+said as a listener's error is;
+with the address the proxy serves,
 a link to it in a new window and its copy icon;
 "being read…" while the server reads it,
 which it does within seconds of the first request:
@@ -2362,7 +2368,8 @@ settings forms and have none of it.
   **Serial in discovery replies** and **Show proxy clients the virtual wall
   thermostat of every room** (docs/proxy.md, "Virtual wall thermostats").
   Under the proxy address the panel says where the proxy listens,
-  and for a listener that does not, a notice with the error and since when,
+  and for a listener that does not, a notice with the error,
+  in the page's language as System info says it, and since when,
   the next try when the pointer rests on it:
   the server tries it again until it listens, at most 30 s apart,
   so an address the host takes on later needs no restart (docs/proxy.md);
