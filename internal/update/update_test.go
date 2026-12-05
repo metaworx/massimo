@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +29,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cause"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -900,6 +902,32 @@ func TestNoRetryOfAnAnswer(t *testing.T) {
 	}
 }
 
+// A status the check does not take is known by its cause: a 403 to a
+// request without a token, as GitHub's rate limit answers, the status
+// alone, and one to a request with a token the sign-in refused; the
+// error's text as it was.
+func TestStatusCause(t *testing.T) {
+	pub, _ := testKey(t)
+	list := "/repos/" + Repo + "/releases"
+	for _, tc := range []struct {
+		token, code string
+		params      map[string]any
+	}{
+		{"", cause.UnexpectedStatus, map[string]any{"status": http.StatusForbidden}},
+		{"test-token", cause.SignInRefused, map[string]any{}},
+	} {
+		gh := newFakeGitHub(t)
+		gh.failFirst(list, http.StatusForbidden)
+		c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub, Token: tc.token}
+		_, err := c.Latest(context.Background(), "alpha")
+		want := "GET " + gh.srv.URL + list + "?per_page=100: 403 Forbidden"
+		tc.params["detail"] = want
+		if got, ok := cause.Of(err); !ok || err.Error() != want || got.Code != tc.code || !maps.Equal(got.Params, tc.params) {
+			t.Errorf("token %q: %v, cause %+v; want %q, %s %v", tc.token, err, got, want, tc.code, tc.params)
+		}
+	}
+}
+
 // A wait between attempts ends with the context, and the answer that
 // came is the error.
 func TestRetryWaitEndsWithTheContext(t *testing.T) {
@@ -977,6 +1005,9 @@ func TestNoAnswerGivesUp(t *testing.T) {
 	_, err := c.Latest(context.Background(), "alpha")
 	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("no answer within %v (3 attempts)", answerWait)) || gh.count(list) != 3 {
 		t.Fatalf("got %v after %d requests", err, gh.count(list))
+	}
+	if got, ok := cause.Of(err); !ok || got.Code != cause.TimedOut {
+		t.Errorf("the cause of %v: %+v, want %s", err, got, cause.TimedOut)
 	}
 }
 

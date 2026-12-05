@@ -237,7 +237,9 @@ which lists the cases).
 It needs KVM and the SDK's emulator with the pinned system image,
 says which is missing, and CI's job Android emulator runs it.
 What only a phone shows stays the phone check's:
-a real fingerprint sensor, the phone maker's autofill, the look.
+a real fingerprint sensor, the phone maker's autofill, the look,
+and Google Play services:
+the WebView's font provider, and the app's kill when that provider dies.
 On a phone, by hand, the connect page's smoke test (`ConnectPageTest`) is the
 one that runs, the others skipped without the servers the target passes;
 the orchestrator clears the debug app's data before each test,

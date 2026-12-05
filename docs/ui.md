@@ -370,6 +370,7 @@ and the switches of the old server's identity, with a warning where that server
 still answers on the network, of its settings file and of its certificate files
 where the backup holds them, each switch planned again;
 a refusal of the plan, such as a server that cannot restart itself, is said,
+in the page's language as the restore's errors are (AP ErrorCauses, D3-A),
 and **Start from this backup** is off with it.
 Start from this backup asks first, then restores and follows the restart
 by `/healthz`'s start as Maintenance's restart does;
@@ -2880,6 +2881,14 @@ The server's sign, when it says an update is out, opens it at Software update.
   one out on GitHub that the source has not yet, without **Update**,
   reads "v0.16.0-alpha.2 is out; apt has it not yet",
   and a source that cannot be read says why.
+  Every error the section shows,
+  why the release check or the package source failed,
+  why updates cannot be started from here,
+  a package manager's reason among them,
+  why a start failed and why its backup did,
+  is said in the page's language by its code,
+  an error from outside the server by its cause with the English text in brackets,
+  and one without a code in the server's words (`docs/api-v1.md`, "Errors").
   A version the helper found nothing to install for,
   "apt has nothing newer yet",
   is held back without **Update** until a check finds it (`docs/api-v1.md`,
@@ -3228,6 +3237,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   The card's head says **off** while no key is set,
   counts the backups and the failures, a backup or a copy,
   and says **behind** where a target is.
+  The errors of a backup, a copy, a job's steps, a target's test and scan,
+  and a restore are said in the page's language by their codes (`refusalText`;
+  AP ErrorCauses, D3-A), one without a code in the server's words.
   - **Backups**:
     a fold per backup, newest first, its head when it was made, its size,
     its SHA-256 shortened, which a click copies whole without unfolding,
@@ -3974,9 +3986,12 @@ a restore that stopped (`backups/`), the last failed reboot and why the reboot
 and the restart are not offered (`maintenance/`, their `blocked_code`),
 what the next start refuses of the settings (`maintenance/`,
 a refusal's `code`),
-why updates cannot be started (`software/`),
+why updates cannot be started, and why a release check, a package source,
+a start or the backup before an update failed (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
-a log line's error and a command's step (`log/`);
+a log line's error and a command's step (`log/`),
+and the server backups' errors, stored and live, a restore's refusals
+and errors among them (`serverbackups/`, `signin/FromBackup.tsx`);
 one kept before the codes by its English `error`;
 it is text, set as text, never markup.
 A refusal shows where the user acted, on its tile's or its card's line,

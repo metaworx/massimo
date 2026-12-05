@@ -10,10 +10,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -103,8 +103,9 @@ func TestHelperStarterGuard(t *testing.T) {
 // /healthz at no longer stops the start (AP StartConfiguration,
 // D21-A): serve listens on port 0, and the update API says why updates
 // cannot be started, naming the setting, in GET's blocked and POST's
-// 403, by the code update_no_health_url with the address and the reason
-// (AP BlockedCauses, D4-A). serve runs in the test's process, stopped as
+// 403, by the code update_no_health_url with the address and the reason,
+// install's bad port, listen_port_bad (AP BlockedCauses, D4-A; AP
+// ErrorCauses, D5-A). serve runs in the test's process, stopped as
 // the manager's stop does, with a data directory and a %ProgramData% of
 // its own; nothing asks GitHub.
 func TestUpdateHelperListenKeepsTheStart(t *testing.T) {
@@ -187,13 +188,13 @@ func TestUpdateHelperListenKeepsTheStart(t *testing.T) {
 		}
 		return resp.StatusCode, out
 	}
-	params := map[string]any{"listen": "127.0.0.1:0", "detail": "bad port"}
+	params := map[string]any{"listen": "127.0.0.1:0", "reason": map[string]any{"error": "bad port", "code": "listen_port_bad"}}
 	if code, out := ask(http.MethodGet); code != http.StatusOK || out["can_update"] != false || out["blocked"] != want ||
-		out["blocked_code"] != "update_no_health_url" || !maps.Equal(asMap(out["blocked_params"]), params) {
+		out["blocked_code"] != "update_no_health_url" || !reflect.DeepEqual(asMap(out["blocked_params"]), params) {
 		t.Errorf("GET /api/v1/update: %d %v; want blocked %q, update_no_health_url %v", code, out, want, params)
 	}
 	if code, out := ask(http.MethodPost); code != http.StatusForbidden || out["error"] != want ||
-		out["code"] != "update_no_health_url" || !maps.Equal(asMap(out["params"]), params) {
+		out["code"] != "update_no_health_url" || !reflect.DeepEqual(asMap(out["params"]), params) {
 		t.Errorf("POST /api/v1/update: %d %v; want 403 %q, update_no_health_url %v", code, out, want, params)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "update-request")); !os.IsNotExist(err) {

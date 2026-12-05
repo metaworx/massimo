@@ -296,7 +296,7 @@ func (s *sftpTarget) connect(ctx context.Context) (*sftpConn, error) {
 	if !timer.Stop() {
 		sc.Close()
 		client.Close()
-		return broken(fmt.Errorf("no SFTP session within %s", sftpHandshake))
+		return broken(timeoutError{fmt.Errorf("no SFTP session within %s", sftpHandshake)})
 	}
 	c := &sftpConn{ssh: client, sftp: sc, stop: stop, done: make(chan struct{})}
 	go keepAlive(client, c.done)
@@ -331,7 +331,8 @@ func (s *sftpTarget) fail(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return fmt.Errorf("serverbackup: sftp target %s: %w", s.where, ctx.Err())
 	case strings.Contains(err.Error(), "unable to authenticate"):
-		return fmt.Errorf("serverbackup: sftp target %s: the host refused the target's key; put its public key into %s's authorized_keys: %w", s.where, s.user, err)
+		return fault(ErrKeyRefused, map[string]any{"user": s.user},
+			"serverbackup: sftp target %s: the host refused the target's key; put its public key into %s's authorized_keys: %w", s.where, s.user, err)
 	}
 	return fmt.Errorf("serverbackup: sftp target %s: %w", s.where, err)
 }
