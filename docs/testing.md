@@ -191,6 +191,7 @@ a write on its way, a session, a warning, an integration, a setting.
 | UI | `failed_sign_ins_settled` | after every test: the failed sign-ins the server holds open settled, so that no later page shows their notice | "A test's failed sign-ins settled" |
 | UI | `own_id(what)` | what a test makes on the shared server that no API removes | "An id of the test's own" |
 | UI | `server_holds_settings(holds, token=None, **values)` | a test whose outcome depends on whether the server holds the user's settings | "Whether the server holds the user's settings" |
+| UI | `start_pushed(page)` | two readings of what the server holds compared, or a change that is to be a push of its own: the settings the page's start sends by itself, landed | "Whether the server holds the user's settings" |
 | UI | `Reads`: `reads.cube`, `reads.device`, `reads.room`, `reads.change`, `reads.keep` | what a test shows the page, kept through the page's reads and the server's own events | "The page's reads answered"; "What the reads keep"; "What a test tells of a device or a room" |
 | UI | `isolate_log(page, reads)` | a log of the test's own lines | "A log of the test's own lines" |
 | UI | `stub_me(page, capabilities)` | the page signed in with given capabilities, without a user made on the server | `tools/ui-test/README.md`, "The fixtures" |
