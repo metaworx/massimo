@@ -494,6 +494,9 @@ has the same three fields beside the result's own:
   `check_error` and `source_error` of `GET /api/v1/update`,
   its code and params beside it as `<field>_code` and `<field>_params`;
   its `start_error` and `backup` have `code` and `params` beside their `error`.
+- What the next start refuses of the settings,
+  `refused` of `GET /api/v1/restart` and `POST /api/v1/reload`,
+  has its code and params beside its `error` where the server knows it.
 - One kept before the server gave codes has its `error` alone,
   which a client shows as it is.
 
@@ -815,6 +818,7 @@ a request without a store `server_no_store`.
 | `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
+| `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
 
 **A call through an integration** (see "Acting for an integration's users"),
@@ -1020,14 +1024,54 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `key_end_passed` | 400 | `expires_at` | `POST …/tokens` or `PUT …/tokens/{id}` with an end date not in the future, `expires_at` as the server read it |
 | `end_date_year_one` | 400 | `expires_at` | an `expires_at` that reads as the zero time (`0001-01-01T00:00:00Z`), which would else mean none: a key's or a user's |
+| `key_end_later` | 403 | `user` | `PUT …/tokens/{id}` moving a key's end date later, or removing it, from a caller that does not manage the key's user |
 | `key_keep_forbidden` | 403 | `user` | `idle_exempt` at `POST …/tokens` or `PUT …/tokens/{id}` from a caller that does not manage the key's user |
+| `key_keep_by_key` | 403 | – | `idle_exempt: true` at `POST …/tokens` or `PUT …/tokens/{id}` whose bearer is an API key or a session made from one |
 | `key_life_session` | 400 | `token` | `PUT …/tokens/{id}` of a session, whose life is its own 30 days |
 | `key_life_integration_kept` | 400 | – | `idle_exempt: true` for an integration's key, always held to the idle limit |
-| `key_life_own_key` | 403 | – | `PUT …/tokens/{id}` whose bearer is that very key |
+| `key_life_own_key` | 403 | – | `PUT …/tokens/{id}` whose bearer is that very key or a session made from it |
 | `new_secret_session` | 400 | `token` | `POST …/tokens/{id}/rekey` of a session |
 | `new_secret_integration` | 403 | – | `POST …/tokens/{id}/rekey` of an integration's key |
-| `new_secret_own_key` | 403 | – | `POST …/tokens/{id}/rekey` whose bearer is that very key |
+| `new_secret_own_key` | 403 | – | `POST …/tokens/{id}/rekey` whose bearer is that very key or a session made from it |
+| `new_secret_kept` | 403 | `key`, `user` | `POST …/tokens/{id}/rekey` of a key kept from the idle limit, from a caller that does not manage the key's user |
 | `new_secret_ended` | 409 | `key` | `POST …/tokens/{id}/rekey` of a key that has ended, by its end date or unused |
+
+**What the next start refuses of the settings**
+(`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
+which come with no status of their own.
+`variable` names the setting refused and `value` its value, or the entry of it,
+that the start does not take.
+A secret's value, the path of `MASSIMO_TLS_KEY`,
+is never among the params: it is named by its variable.
+A refusal of the settings file itself that cannot be read has the code of its cause,
+below, where there is one;
+one of another kind,
+as a file that does not parse or a certificate and a key that do not load,
+has no code:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `start_log_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_FORMAT` or `MASSIMO_LOG_FILE_FORMAT` is neither `json` nor `plain` |
+| `start_log_process_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_PROCESS_FORMAT` is none of `json`, `plain` and `none` |
+| `start_log_size_bad` | – | `variable`, `value` | `MASSIMO_LOG_ROTATE_SIZE` or `MASSIMO_LOG_KEEP_MIN` is no size |
+| `start_log_keep_bad` | – | `variable`, `value` | `MASSIMO_LOG_KEEP` is no number of files |
+| `start_log_level_bad` | – | `variable`, `value` | `MASSIMO_LOG_LEVEL` is none of `debug`, `info`, `warn` and `error` |
+| `start_hsts_bad` | – | `variable`, `value` | `MASSIMO_HSTS` is no number of days, 0 or more |
+| `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
+| `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
+| `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
+| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT` or `MASSIMO_ANNOUNCE` is neither on nor off |
+| `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
+| `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
+| `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
+| `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
+| `start_tls_files_missing` | – | – | TLS from files without both `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` |
+| `start_tls_names_missing` | – | – | TLS by ACME without `MASSIMO_TLS_NAMES` |
+| `start_tls_name_address` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is an IP address, which gets no certificate |
+| `start_tls_name_wildcard` | – | `variable`, `value` | `value`, a wildcard name, without `MASSIMO_ACME_DNS_HOOK`, whose DNS-01 challenge it needs |
+| `start_tls_name_not_public` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is no public DNS name |
+| `start_dns_hook_not_executable` | – | `variable`, `value` | `value`, the file of `MASSIMO_ACME_DNS_HOOK`, is not executable (not checked on Windows) |
+| `start_file_unusable` | – | `variable`, `reason` | the file of `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY` or `MASSIMO_ACME_DNS_HOOK` cannot be used; `reason` is its cause, with its code and params |
 
 **A revoke by code** (`POST /api/v1/tokens/revoke`):
 
@@ -1609,7 +1653,10 @@ absent for every other token.
 an RFC 3339 time in the future, `null` or absent for none,
 one that has passed or is no time `400`, and no key made;
 `"idle_exempt": true` keeps it from the idle limit (below),
-from who manages the user alone (`403` for anyone else);
+from who manages the user alone (`403` for anyone else),
+signed in by a password or a provider:
+an API key as the bearer, or a session made from one,
+is `403` (`key_keep_by_key`, AP KeyLife, D15-A);
 an integration's user gets none (`403`, "Acting for an integration's users"):
 
 ```json
@@ -1661,6 +1708,7 @@ An API key unused for the days of the setting `auth.key_idle_days` (GET and PUT
 /api/v1/settings; off by default) ends (AP KeyLife v1.0, Block 3),
 and its session with it: the idle clock is the key's last use,
 a use of its session included, or its making where it was never used,
+or its last new secret where that came later (AP KeyLife, D12-A, D16-A),
 so a phone that signs in by fingerprint and uses its session keeps its key.
 An ended key and its session are refused as ended tokens,
 which do not count toward the lockout (Authentication);
@@ -1682,6 +1730,12 @@ listed to be revoked.
 `false` holds it to it again, for who manages the key's user alone (`users`,
 or `guests` for a guest it reaches, within the rank rule: D7-A),
 the key's own user not, unless it manages itself;
+`true` takes a sign-in by a password or a provider (D15-A):
+an API key as the bearer, or a session made from one,
+whatever key it names, is `403` (`key_keep_by_key`),
+so that a key, as the bearer or by a session made from it,
+keeps no key from the limit, nor one it made;
+`false` loosens nothing, and they may send it;
 it answers the key as the list shows it, and is audited as `token.update`,
 its change line from and to.
 A body without `idle_exempt` or `expires_at`, or with another field, is `400`,
@@ -1689,8 +1743,24 @@ a session `400`,
 an integration's key kept from the limit `400` (it is always held to it,
 and its integration registers again once it ended),
 the settings file's key `409`, a token of another user `404`,
-and the bearer that very key `403`: a key changes nothing of its own life,
-and a session made from it is not the key.
+and the bearer that very key, or a session made from it (`key_id`), `403`:
+a key changes nothing of its own life,
+and its session counts as the key (AP KeyLife, D9-A).
+
+What these rules bind is the key itself and the sessions made from it.
+Another API key of the same user is a bearer of its own,
+one made with this key (`made_by`) among them:
+it may set or shorten this key's end date and give it a new secret
+where the key is held to the idle limit, as the key's user may,
+and where the user manages itself also move the end later,
+remove it, or hold the key to the limit again.
+A key also still reaches a sign-in by a password or a provider,
+and with it what D15-A gives such a sign-in alone,
+where its user may set its own password without the current one
+(a user with no password yet, or one holding `users`:
+`PUT /api/v1/users/{name}`),
+may add users (`users`: `POST /api/v1/users`, `POST …/users/{name}/register`),
+or links a provider account to its user (`POST …/identities/link/{key}`).
 
 An API key may take an end date (AP KeyLife v1.0, Block 4; AP MobileApp, D75),
 at its `POST` or later with `PUT …/tokens/{id}` and
@@ -1704,10 +1774,13 @@ an end is no revoke, so the keys it made live on (D5-A).
 Nothing is written when it ends (D6-A):
 moved later or removed, the key lives again,
 its session with it while the session's own 30 days last.
-The end date is the key's user's to move, signed in or with another of its keys,
-or a session made from the key,
-and that of who manages the user (`users`, or `guests` for a guest it reaches,
-within the rank rule);
+The key's user, signed in or with another of its keys,
+sets an end date on a key without one or moves it earlier;
+who manages the user (`users`, or `guests` for a guest it reaches,
+within the rank rule) also moves it later or removes it,
+judged against the end as it stands, whoever set it,
+and anyone else is `403` (`key_end_later`, D10-A),
+so that a key's user cannot undo an end that who manages it chose;
 an integration's key's that of a holder of `users` or `integrations`,
 on its row in the integration's user's panel;
 the integration registers again once its key ended.
@@ -1720,12 +1793,8 @@ an ended one would lock the owner out,
 since the bootstrap adds it back only where its hash is unknown.
 A key that becomes the settings file's loses its end date at the bootstrap,
 and the file's key never ends by one, whatever its row holds.
-The bearer that very key is `403` (D4-A):
-a request whose bearer is the key never moves that key's end date.
-That alone does not stop the end date from being moved later:
-a session made from the key is not the key and may move it,
-and so may the key's user, signed in or with another of its keys,
-an end date that who manages the user set included.
+The bearer that very key, or a session made from it, is `403` (D4-A, D9-A):
+neither moves that key's end date.
 A user or a key with no right to the user is `403`, as for its other fields.
 The change is audited as `token.update`,
 its change line from and to (`null` for none).
@@ -1746,6 +1815,10 @@ and a retry with its `Idempotency-Key` answering without it and giving no other:
 
 The key keeps its row: its id, label, making, last use, end date,
 exclusion from the idle limit, maker and heirs stay.
+The new secret counts as a use for the idle limit (AP KeyLife, D12-A, D16-A):
+the idle clock starts again from it, and the list's `idle_ends_at`,
+and that of `GET /api/v1/me` for the key, is the limit's days after it,
+while its last use and that use's address stay what the key's uses were.
 Its revoke code is the new secret's (`POST /api/v1/tokens/revoke`),
 which ends the key and its heirs;
 the old secret's code ends nothing (`204`), and the key lives on.
@@ -1757,12 +1830,17 @@ and such a ticket redeemed after the new secret opens none (`401`),
 and a request let in with it just before the new secret
 makes no session (`POST /api/v1/login/key`) and no key (`POST …/tokens`) after it,
 answered `401`;
-the key's session ends, with what it subscribed to push,
-unless it is the caller's own, made from that key,
-which stays; what the key itself subscribed to push goes.
+every session of the key ends, with what it subscribed to push,
+and so does what the key itself subscribed to push.
 The key's user may, signed in or with another of its keys,
-or a session made from the key, and so may who manages the user;
-never the bearer that very key (`403`): a key changes nothing of its own life.
+and so may who manages the user;
+a key kept from the idle limit, who manages the user alone (`403`,
+`new_secret_kept`, D10-A),
+since its user could else hand on a key that a manager chose to keep;
+never the bearer that very key, nor a session made from it (`403`,
+D9-A): a key changes nothing of its own life,
+which binds the key and its sessions alone, not another key of its user (Tokens,
+above).
 A session is `400`;
 the settings file's key `409`,
 since the next start would not add the file's token back, its hash being taken;
@@ -2923,11 +3001,19 @@ Until then it is in `proxy_failing`, not in `proxy_listening`:
 
 ```json
 "proxy_failing": [{"addr": "192.0.2.10:62910",
-  "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+  "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+  "error_code": "address_in_use",
+  "error_params": {"address": "192.0.2.10:62910",
+    "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
   "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T08:02:30+01:00", "tries": 9}]
 ```
 
-`error` is the last try's, `since` the first failure's time,
+`error` is the last try's, in English,
+with `error_code` and `error_params`,
+its cause's code and params (see "Errors"),
+both absent for an error of no cause the server knows,
+as of an address the host does not carry yet;
+`since` is the first failure's time,
 `next_try` when it is tried again, `tries` the tries so far.
 
 `budget` is what the Cube last reported:
@@ -4456,6 +4542,8 @@ The answer is the pairing state:
 
 `409` while pairing already runs, `503` while the Cube is not connected,
 `400` for a bad `seconds`.
+A `POST` or `DELETE` whose command to the Cube fails answers `502`,
+with the code `cube_not_connected` where it met no connection.
 `GET` returns the same state at any time; after the end `active` is false,
 `ended` says when,
 and `paired` keeps the devices of the last pairing until the next one starts:
@@ -5621,7 +5709,10 @@ and that proxy, where the request came through one.
   "cube_proxies": [
     {"serial": "KEQ0000000", "discovery_serial": "LEQ0000000", "addr": "192.168.1.31:62910", "listening": true},
     {"serial": "KEQ0000001", "discovery_serial": "KEQ0000001", "addr": "192.0.2.10:62910", "listening": false,
-     "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+     "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+     "error_code": "address_in_use",
+     "error_params": {"address": "192.0.2.10:62910",
+       "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
      "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T09:53:30+01:00", "tries": 230}
   ],
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
@@ -5674,7 +5765,11 @@ read through a TLS handshake with the proxy at the request's peer address and th
 for that host, best effort, within five seconds:
 at the first proxied request after the server's start, once a day after,
 and again when the proxy's address changes.
-It is absent until the first check has read it; `error` says why one failed.
+It is absent until the first check has read it; `error` says why one failed,
+in English, with `error_code` and `error_params`:
+its cause's (see "Errors"), as `connection_refused` or `timed_out`,
+or `proxy_no_certificate` where the proxy presented none;
+both absent for an error of no cause the server knows.
 `trusted` says whether it is valid for the host against the system's roots,
 `issuer` names who issued it.
 
@@ -5985,7 +6080,8 @@ as the log's `settings_read` says it (POST /api/v1/reload):
 
 ```json
 {"available": true, "by": "systemd", "pending": ["MASSIMO_HSTS"], "refused": [
-  {"settings": ["MASSIMO_HSTS"], "error": "-hsts or MASSIMO_HSTS \"-1\": want a number of days, 0 or more"}
+  {"settings": ["MASSIMO_HSTS"], "error": "-hsts or MASSIMO_HSTS \"-1\": want a number of days, 0 or more",
+   "code": "start_hsts_bad", "params": {"variable": "MASSIMO_HSTS", "value": "-1"}}
 ]}
 ```
 
@@ -6002,6 +6098,9 @@ a secret's (the path of `MASSIMO_TLS_KEY`) named by its variable;
 without `settings` for the file itself,
 one that does not parse or is there but cannot be read,
 its error naming the file and the line by its number, never the line.
+Where the server knows the refusal's kind,
+`code` and `params` say it ("Error codes"),
+and no secret's value is among the params either.
 A read that finds nothing refused clears it,
 and the start has none, since it would have refused it.
 It blocks nothing: the restart is offered all the same,
@@ -6060,7 +6159,8 @@ Needs the capability `restart`, and answers what it found:
 differ from the start and wait for the next one; names, never values.
 A setting the next start would refuse is not refused here:
 `refused` says it, as GET /api/v1/restart does from then on,
-each with its settings and the start's own text, `[]` for none;
+each with its settings and the start's own text,
+and its code and params where it has them, `[]` for none;
 the log's `settings_read` (under GET /api/v1/cubes/{sn}/events) is then at `warn`,
 its `error` those texts after "the next start refuses: ", joined by "; ",
 and a reboot's switch the start would refuse is off.

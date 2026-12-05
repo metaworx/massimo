@@ -8,7 +8,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -96,16 +95,16 @@ func OpenACME(dataDir string, names []string, email, directory string, log *slog
 // reload what its next start would refuse.
 func CheckACMENames(names []string) error {
 	if len(names) == 0 {
-		return errors.New("tls: -tls acme needs the names of -tls-names")
+		return ErrNoNames
 	}
 	for _, n := range names {
 		switch {
 		case net.ParseIP(n) != nil:
-			return fmt.Errorf("tls: Let's Encrypt issues no certificate for an address (%s); use a DNS name", n)
+			return nameError(n, ErrNameAddress, "tls: Let's Encrypt issues no certificate for an address (%s); use a DNS name")
 		case strings.Contains(n, "*"):
-			return fmt.Errorf("tls: a wildcard (%s) needs the DNS-01 challenge (-acme-dns-hook)", n)
+			return nameError(n, ErrNameWildcard, "tls: a wildcard (%s) needs the DNS-01 challenge (-acme-dns-hook)")
 		case !strings.Contains(n, "."):
-			return fmt.Errorf("tls: %q is not a public DNS name", n)
+			return nameError(n, ErrNameNotPublic, "tls: %q is not a public DNS name")
 		}
 	}
 	return nil

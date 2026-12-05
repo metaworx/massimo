@@ -49,7 +49,7 @@ func TestAStaleCubeAfterTheHold(t *testing.T) {
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := New(Options{Addr: addr, PollInterval: 100 * time.Millisecond, ReplyTimeout: 50 * time.Millisecond, Backoff: 10 * time.Millisecond,
+	c := New(Options{Addr: addr, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.QuickReplyTimeout, Backoff: 10 * time.Millisecond,
 		Hold: 200 * time.Millisecond, Logger: logger, Dialer: quickDial})
 	go c.Run(ctx)
 	testkit.Eventually(t, "first greeting", c.Connected)

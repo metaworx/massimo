@@ -71,6 +71,35 @@ func userToken(t *testing.T, st *store.Store, name, role string) string {
 	return secret
 }
 
+// signedIn returns a session of the user name as a sign-in by a password
+// or a provider makes it, made from no key: the bearer that may keep a
+// key from the idle limit, which an API key and a session made from one
+// may not (AP KeyLife, D9-A, D15-A).
+func signedIn(t *testing.T, st *store.Store, name string) string {
+	t.Helper()
+	u, ok, err := st.User(t.Context(), name)
+	if err != nil || !ok {
+		t.Fatalf("user %s: %v %v", name, ok, err)
+	}
+	_, secret, err := st.AddToken(t.Context(), u.ID, store.TokenSession, "Firefox", time.Now().Add(SessionLifetime))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
+// keySession returns a session made from the API key keyID, as
+// POST /api/v1/login/key makes it (its key_id): it counts as the key for
+// that key's life (AP KeyLife, D9-A).
+func keySession(t *testing.T, st *store.Store, keyID int64) string {
+	t.Helper()
+	_, secret, err := st.AddKeySession(t.Context(), keyID, "phone", time.Now().Add(SessionLifetime))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
 // endToken puts a token's end a second into the past, as a key's end
 // date does once it has passed (AP KeyLife, Block 2): TouchToken moves a
 // token's end to the one it is given, with a use at the same moment.

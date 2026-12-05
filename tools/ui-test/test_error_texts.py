@@ -165,6 +165,67 @@ RESTART_REFUSED = {
 FROM_HERE = {"en": "from here", "de": "von hier"}
 
 
+# What the next start refuses of the settings, as GET /api/v1/restart says
+# it: a value refused, with markup in it, a file of the key that is not
+# there, a code of no text, a refusal without a code and the settings
+# file's own, which names no setting.
+KEY_GONE = "tls: stat MASSIMO_TLS_KEY: no such file or directory"
+NOT_LOADED = "tls: failed to find any PEM data in certificate input"
+UNPARSED = "/etc/massimo/env:3: expected KEY=VALUE"
+NEXT_START = [
+    {"settings": ["MASSIMO_HSTS"], "error": '-hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more',
+     "code": "start_hsts_bad", "params": {"variable": "MASSIMO_HSTS", "value": "-1"}},
+    {"settings": ["MASSIMO_TLS", "MASSIMO_TLS_KEY"], "error": KEY_GONE, "code": "start_file_unusable",
+     "params": {"variable": "MASSIMO_TLS_KEY",
+                "reason": {"error": KEY_GONE, "code": "file_missing", "params": {"path": "MASSIMO_TLS_KEY", "detail": KEY_GONE}}}},
+    {"settings": ["MASSIMO_TRUSTED_PROXIES"],
+     "error": '-trusted-proxies or MASSIMO_TRUSTED_PROXIES: "<b>10.0.0.300</b>" is neither an address nor a CIDR',
+     "code": "start_trusted_proxy_bad", "params": {"variable": "MASSIMO_TRUSTED_PROXIES", "value": "<b>10.0.0.300</b>"}},
+    {"settings": ["MASSIMO_LOG_KEEP"], "error": "a refusal of tomorrow", "code": "start_of_tomorrow", "params": {}},
+    {"settings": ["MASSIMO_TLS_CERT"], "error": NOT_LOADED},
+    {"error": UNPARSED},
+]
+# The lines of NEXT_START in the page's language, those without a text of
+# theirs as the server worded them.
+NEXT_START_SAID = {
+    "en": ["MASSIMO_HSTS: MASSIMO_HSTS: “-1” is no number of days; use 0 or more",
+           "MASSIMO_TLS, MASSIMO_TLS_KEY: MASSIMO_TLS_KEY: the file cannot be used: MASSIMO_TLS_KEY does not exist (%s)" % KEY_GONE,
+           "MASSIMO_TRUSTED_PROXIES: MASSIMO_TRUSTED_PROXIES: “<b>10.0.0.300</b>” is neither an IP address nor an address range (CIDR)",
+           "MASSIMO_LOG_KEEP: a refusal of tomorrow",
+           "MASSIMO_TLS_CERT: " + NOT_LOADED,
+           UNPARSED],
+    "de": ["MASSIMO_HSTS: MASSIMO_HSTS: „-1“ ist keine Anzahl von Tagen; 0 oder mehr angeben",
+           "MASSIMO_TLS, MASSIMO_TLS_KEY: MASSIMO_TLS_KEY: die Datei lässt sich nicht verwenden: MASSIMO_TLS_KEY gibt es nicht (%s)" % KEY_GONE,
+           "MASSIMO_TRUSTED_PROXIES: MASSIMO_TRUSTED_PROXIES: „<b>10.0.0.300</b>“ ist weder eine IP-Adresse noch ein Adressbereich (CIDR)",
+           "MASSIMO_LOG_KEEP: a refusal of tomorrow",
+           "MASSIMO_TLS_CERT: " + NOT_LOADED,
+           UNPARSED],
+}
+
+
+def test_next_start_refusals_in_the_page_language(page, case):
+    """What the next start refuses of the settings, GET /api/v1/restart's
+    refused, is said under Maintenance's restart a line each, by its code
+    in the page's language after the settings it names, a file's cause
+    inside it; one of a code without a text, or of none, as the server
+    worded it; all of it as text (AP ErrorCauses, D2-A)."""
+    answer = {"available": True, "by": "systemd", "refused": NEXT_START}
+    try:
+        safe_route(page, RESTART, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+                   if route.request.method == "GET" else route.abort())
+        show_view(page, "tiles")
+        show_view(page, "maint")
+        said = NEXT_START_SAID[case.lang]
+        lines = "[...document.querySelectorAll('#restart-refused .restart-refusal')].map((s) => s.textContent)"
+        wait_until(page, "JSON.stringify(%s) === JSON.stringify(%s)" % (lines, json.dumps(said)), 5)
+        got = page.evaluate("() => " + lines)
+        assert got == said, f"what the next start refuses: {got!r}"
+        assert page.locator("#restart-refused b").count() == 0, "the values are text"
+    finally:
+        page.unroute(RESTART)
+        show_view(page, "tiles")
+
+
 def restart_says(page, code, want):
     """Maintenance's restart text once GET /api/v1/restart answers the
     server's English blocked, NO_MANAGER, with code: once it reads want,
