@@ -1483,11 +1483,14 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_create_is_busy_until_answered(page, case):
     """Create is off with a spinner from its click until the server
     answers, so that a second click or Enter sends nothing: on the Pi 1
     the hashing took 4.6 s and a second click was refused as "user
-    exists". The test holds the POST, then lets it go."""
+    exists". The test holds the POST, then lets it go. The page holds a
+    session of the owner's, its password just entered (fresh_session), so
+    that nothing is asked (AP KeyLife v1.3, Block 10)."""
     name = f"busy-{case.width}-{case.lang}"
     remove_user(name)
     held, posts = [], []
@@ -1517,6 +1520,37 @@ def test_create_is_busy_until_answered(page, case):
     show_view(page, "tiles")
 
 
+def test_a_user_added_with_a_password_is_asked(page, case, watch):
+    """With the suite's key, a user added with a password in System
+    settings → Users' form is a new way in, which the server asks the
+    owner's password for (AP KeyLife v1.3, Block 10): Create opens the
+    page's dialog, naming the owner; the password given, the POST is sent
+    once more, that one alone with the proof, and the user is created with
+    its password, the form closed. The test removes the user."""
+    name = f"asked-{case.width}-{case.lang}"
+    remove_user(name)
+    watch.expected.append(("/api/v1/users", 403))  # the ask is the test's
+    posts = proofs_of(page, "/api/v1/users", "POST")
+    try:
+        show_view(page, "system")
+        page.locator("#user-add").click()
+        form = page.locator("#user-new form")
+        form.locator("input[name=name]").fill(name)
+        page.locator("#user-new-password").fill("qzvtrwkp-41")
+        form.locator("button[type=submit]").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        assert wait_until(page, "!document.querySelector('#user-new form') && document.getElementById('users-msg').classList.contains('ok')", 5), \
+            "the user is created and the form closed"
+        # the record's registration (POST …/register) goes before, without the name
+        sent = [proof for body, proof in posts if body and body.get("name") == name]
+        assert sent == [False, True], f"the POST sent once more, that one alone with the proof: {sent}"
+        user = api_call("GET", "api/v1/users/" + name)
+        assert user["name"] == name and user["has_password"], f"the user created with its password: {user}"
+    finally:
+        remove_user(name)
+    show_view(page, "tiles")
+
+
 def test_role_save_is_off_until_a_change(page, case):
     """A role's Save is off while its name and set are as stored; a
     capability switched turns it on, switched back off again. Nothing
@@ -1535,11 +1569,14 @@ def test_role_save_is_off_until_a_change(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_restart_held_with_update_or_reboot(page, case):
     """In a role's set, and in a new role's form, restart shows on, off
     and with why while update or reboot is on, since each includes it,
     and free again, as stored, with them off; Save sends the set as
-    switched, without what is held alone, and the role is stored so."""
+    switched, without what is held alone, and the role is stored so. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     key = f"inc{case.width}{case.lang}"
     undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
     api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
@@ -1593,11 +1630,16 @@ def name_msg(page, selector):
                          % selector)
 
 
+@pytest.mark.fresh_session
 def test_new_user_name_checked_while_typed(page, case, watch):
     """A new user's name is checked 2 s after the last keystroke and when
     the field is left, with the page's own words; a fixed name clears the
     message at once; a name in use is reported; Create with a bad name
-    sends nothing, and a name the server finds in use is worded alike."""
+    sends nothing, and a name the server finds in use is worded alike. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10):
+    the server asks for a user with a password before it looks for the
+    name."""
     msg = "#user-new-name-msg"
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/api/v1/users") else None)

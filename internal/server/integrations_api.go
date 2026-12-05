@@ -127,6 +127,10 @@ func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrati
 // requests waiting with its Retry-After; a bad installation id, which
 // the integration sends and no page, without a code.
 func integrationFail(err error) error {
+	var he *httpError
+	if errors.As(err, &he) {
+		return err // a refusal of the handler's own change, the password's ask say
+	}
 	switch {
 	case errors.Is(err, store.ErrTooManyRequests):
 		return withRetryAfter(refuseSaying(http.StatusTooManyRequests, err.Error(), codeIntegrationsWaiting), 60)
@@ -258,6 +262,11 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	} else if req.Attach == "" {
 		caps = slices.Clone(integrationCeiling)
 	}
+	// An integration approved gets a key and its rights (AP KeyLife v1.3,
+	// Block 10).
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
 	i, err := st.ApproveIntegration(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID())
 	if err != nil {
 		return integrationFail(err)
@@ -284,6 +293,11 @@ func (s *Server) refuseIntegration(w http.ResponseWriter, r *http.Request) error
 func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
+		return err
+	}
+	// Another installation takes the integration's rights (AP KeyLife v1.3,
+	// Block 10).
+	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
 	i, err := st.AcceptInstance(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
@@ -323,7 +337,36 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	if req.Name != nil && (strings.TrimSpace(*req.Name) == "" || len(*req.Name) > maxDisplayName) {
 		return refuse(http.StatusBadRequest, codeIntegrationNameLength, maxDisplayName)
 	}
+	// A capability added to the maximum, or the integration made active
+	// again, gives rights (AP KeyLife v1.3, Block 10); the name, a
+	// narrower maximum and disabling take them away, unasked. One not found
+	// is the write's 404. Judged on the row read, and again on the row
+	// written, so that a narrower maximum or a disabling made meanwhile is
+	// not undone unasked.
+	gives := func(was store.Integration) bool {
+		return req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
+			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
+	}
+	passed := false
+	if req.MaxCaps != nil || req.State != nil {
+		was, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
+		if err != nil {
+			return integrationFail(err)
+		}
+		if ok && gives(was) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
+	}
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
+		if !passed && gives(*i) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
 		if req.Name != nil {
 			i.DisplayName = strings.TrimSpace(*req.Name)
 		}
@@ -473,6 +516,11 @@ func (s *Server) putIntegrationUser(w http.ResponseWriter, r *http.Request) erro
 			return a.rankFail(u.Role, "integrations")
 		}
 		to = u.ID
+		// The integration's user then acts with the user's role (AP KeyLife
+		// v1.3, Block 10); an unlink takes that away, unasked.
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
 	}
 	id, err := st.LinkIntegrationUser(r.Context(), i.ID, strings.ToLower(r.PathValue("id")), to, principalOf(r).userID())
 	switch {

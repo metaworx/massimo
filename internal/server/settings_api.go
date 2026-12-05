@@ -468,30 +468,53 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if alert < warn {
 		return refuse(http.StatusBadRequest, codeSettingAlertUnderWarning, fmtDuration(alert), fmtDuration(warn))
 	}
-	// The idle limit of API keys gives access, keeping a leaked key alive:
-	// a change asks for the password, and a call through an integration,
-	// which cannot be asked, is refused (asks.go; AP KeyLife, D22-A, D34-A).
-	for _, wr := range writes {
-		if wr.key != store.KeyIdleDaysKey {
-			continue
+	// The idle limit of API keys gives access, keeping a leaked key alive,
+	// and so does the password sign-in turned on (Block 10): a change asks
+	// for the password, once for the request, and a call through an
+	// integration, which cannot be asked, is refused (asks.go; AP KeyLife,
+	// D22-A, D34-A).
+	// Judged again right before the writes where nothing was asked, so
+	// that a change made meanwhile, the switch turned off, say, is not
+	// undone by a write judged on what was read before it.
+	gives := func(wr write) (bool, error) {
+		switch wr.key {
+		case store.KeyIdleDaysKey:
+			was, _, err := st.SettingInt(r.Context(), wr.key)
+			if err != nil {
+				return false, fail(http.StatusInternalServerError, "%v", err)
+			}
+			to := 0
+			if !wr.clear {
+				to = *wr.number
+			}
+			return to != was, nil
+		case store.PasswordLoginKey:
+			return (wr.clear || *wr.on) && !st.PasswordLogin(r.Context()), nil
 		}
-		was, _, err := st.SettingInt(r.Context(), wr.key)
-		if err != nil {
-			return fail(http.StatusInternalServerError, "%v", err)
+		return false, nil
+	}
+	asked := ""
+	ask := func() error {
+		for _, wr := range writes {
+			g, err := gives(wr)
+			if err != nil {
+				return err
+			}
+			if g {
+				asked = wr.key
+				break
+			}
 		}
-		to := 0
-		if !wr.clear {
-			to = *wr.number
-		}
-		if to == was {
-			continue
+		if asked == "" {
+			return nil
 		}
 		if principalOf(r).throughIntegration() {
-			return refuse(http.StatusForbidden, codeSettingNotIntegrations, wr.key)
+			return refuse(http.StatusForbidden, codeSettingNotIntegrations, asked)
 		}
-		if err := s.asks(r, askGive); err != nil {
-			return err
-		}
+		return s.asks(r, askGive)
+	}
+	if err := ask(); err != nil {
+		return err
 	}
 	// auth.keep_open first: its write counts the users again and may be
 	// refused (409), and a refusal then comes before any other key is
@@ -499,6 +522,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	slices.SortStableFunc(writes, func(a, b write) int {
 		return cmp.Compare(btoi(b.key == store.KeepOpenKey), btoi(a.key == store.KeepOpenKey))
 	})
+	if asked == "" {
+		if err := ask(); err != nil {
+			return err
+		}
+	}
 	pruneBackups := false
 	for _, wr := range writes {
 		var from any

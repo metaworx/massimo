@@ -874,7 +874,7 @@ paths:
         The first owner's answer holds open_setup where anything set up
         before it still works, as a rule while the server was open, which
         the log's open_setup line at warn says too.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1266,6 +1266,7 @@ paths:
         the user id at the provider, bound at once; one another identity
         at the provider has is 409.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
       requestBody:
@@ -1426,6 +1427,7 @@ paths:
         provider (subject), which makes it a bound one. One a sign-in used
         is removed and assigned again instead (409).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
@@ -1582,7 +1584,7 @@ paths:
         does, so that the old key stops working, and the request collects
         its key as a new one does. Either way the integration collects its
         key within ten minutes.
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
           application/json:
@@ -1617,7 +1619,7 @@ paths:
       summary: Accept the installation id last seen
       x-capability: integrations
       description: A call that came with another installation id than the accepted one was refused and recorded as pending_instance; this accepts it. The installation accepted before then loses the event streams it opened for the integration's users, each at its next keep-alive; the integration's own stream, without the header, goes on.
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The integration
@@ -1648,7 +1650,7 @@ paths:
     put:
       summary: Change an integration
       x-capability: integrations
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1742,6 +1744,7 @@ paths:
         user. The system user and a user of an integration are refused
         (400); the caller must outrank the user linked to (403).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/integrationUUID"}
         - {name: id, in: path, required: true, schema: {type: string}, description: "The user's id at the integration, 32 hex digits"}
       requestBody:
@@ -1802,6 +1805,7 @@ paths:
         capabilities, cubes, settings, update, restart, reboot, audit,
         auth); viewer where absent.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       requestBody:
         required: true
@@ -1833,6 +1837,7 @@ paths:
         secret too, and "" clears it. The key cannot be changed. A change
         of the issuer, or enabling, checks the issuer as POST does.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1900,7 +1905,7 @@ paths:
     post:
       summary: Create a role
       x-capability: roles
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1927,7 +1932,7 @@ paths:
       summary: Rename a role or change its set
       x-capability: roles
       description: Absent fields stay. owner cannot be changed (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1975,7 +1980,7 @@ paths:
       summary: Disable or enable a role
       x-capability: roles.disable
       description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -2015,6 +2020,7 @@ paths:
       x-capability: capabilities
       description: A disabled capability is denied to every role but owner, whatever the role's set says.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: pair}}
       requestBody:
@@ -4534,6 +4540,8 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/upload:
     post:
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
       summary: Upload a server backup made elsewhere to the local target
       x-capability: backup.server
       description: |
@@ -4728,7 +4736,7 @@ paths:
         restore could write onto each (POST /api/v1/cubes/{sn}/restore).
         The key is held in memory for the request alone, never written,
         and kept by no audit row.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -4844,7 +4852,7 @@ paths:
         target that took a copy is pruned after, as the schedule would. A
         backup made by hand that failed is made again by hand (409). It
         reveals nothing, the file being encrypted.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup and the steps the retry took
@@ -4916,7 +4924,7 @@ paths:
       summary: Pull a server backup from a target to the local target
       x-capability: backup.server
       description: The copy stays on the local target until it is deleted, whatever its retention.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup with its copies
@@ -5104,7 +5112,7 @@ paths:
         than 100 characters, or with a control or an invisible formatting
         character (the zero-width joiner of emoji aside), is refused with
         code server_backup_key_label_bad.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:

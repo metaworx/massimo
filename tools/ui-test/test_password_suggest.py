@@ -549,10 +549,13 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
     reset_ends(page, "me-new", "#me-password-form .form-reset")
 
 
+@pytest.mark.fresh_session
 def test_the_users_forms(page, case):
     """System settings → Users: adding a user, whose suggestion creates it
     with that password, and a user's panel, its one field filled; the
-    panel closed and opened is a new start, the next press five words."""
+    panel closed and opened is a new start, the next press five words.
+    The page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     console = watch_console(page)
     name = f"suggest-{case.width}-{case.lang}"
     remove_user(name)

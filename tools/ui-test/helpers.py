@@ -2039,13 +2039,13 @@ PROOF_HEADER = "X-Massimo-Password-Proof"
 ASK_OPEN = "!!document.querySelector('dialog.password-ask[open]')"
 
 
-def proofs_of(page, path_part):
-    """The PUTs page sends to a path holding path_part, each as (its body,
-    whether it carries a proof of the password), in order, as a list that
-    fills while the page runs."""
+def proofs_of(page, path_part, method="PUT"):
+    """The requests of method (a PUT by default) page sends to a path
+    holding path_part, each as (its body, whether it carries a proof of
+    the password), in order, as a list that fills while the page runs."""
     sent = []
     page.on("request", lambda r: sent.append((r.post_data_json, bool(r.headers.get(PROOF_HEADER.lower()))))
-            if r.method == "PUT" and path_part in r.url else None)
+            if r.method == method and path_part in r.url else None)
     return sent
 
 

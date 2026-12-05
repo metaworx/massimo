@@ -710,6 +710,7 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 	if c.Email != "" && c.verified() {
 		if u, i, ok, err := st.BindIdentity(ctx, p.ID, c.Email, c.Subject); err != nil || ok {
 			if ok {
+				s.noteWayIn(ctx) // a sign-in, not asked: the server's first way in (AP KeyLife v1.3, Block 10)
 				s.log.Info("OpenID Connect identity bound", "provider", p.Key, "user", u.Name)
 			}
 			return u, i.ID, "", err
@@ -752,6 +753,7 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 	if err != nil {
 		return store.User{}, 0, "", err
 	}
+	s.noteWayIn(ctx)
 	s.log.Info("user created by an OpenID Connect sign-in", "provider", p.Key, "user", u.Name, "role", u.Role)
 	return u, i.ID, "", nil
 }
