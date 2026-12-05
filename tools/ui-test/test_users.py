@@ -1130,6 +1130,64 @@ def test_a_keys_addresses(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
+def test_a_keys_switch(page, case):
+    """A key switched to manage users (AP KeyLife v1.3, Block 12; D26-A,
+    D45-A): Create key's switch Manages other users without the password
+    is drawn only while Only from is filled, its line in the warn tone
+    under it; on, Create key sends manages_users true with the list, and
+    the key made shows the badge manages users; Change… has the switch on,
+    and turned off sends manages_users false, the badge gone. The page
+    holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (Block 9)."""
+    prefix = f"ui-test-switch-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    puts, posts = [], []
+    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+    page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        field = panel.locator("#user-key-label-operator-addresses")
+        field.wait_for()
+        switch = panel.locator("#user-key-label-operator-manages")
+        assert switch.count() == 0, "no switch while Only from is empty"
+        field.fill("192.0.2.10")
+        switch.wait_for(state="attached", timeout=3000)
+        row = panel.locator(".field.key-manages-row")
+        assert row.locator(".switch-label").inner_text() == page.evaluate("t('users.keyManages')"), "the switch's label"
+        hint = row.locator(".field-hint.warn-text")
+        assert hint.inner_text() == page.evaluate("t('users.keyManagesHint')"), "its line, in the warn tone"
+        switch.check(force=True)
+        panel.locator("input[name=label]").fill(prefix + "script")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
+            panel.locator(".create-key").click()
+        assert posts == [{"label": prefix + "script", "allowed_from": ["192.0.2.10"], "manages_users": True}], f"Create key sends the switch: {posts}"
+        made = panel.locator(".user-tokens li", has_text=prefix + "script")
+        made.wait_for(timeout=5000)
+        made.locator(".token-manages").wait_for(timeout=5000)
+        assert page.evaluate("t('users.keyManagesBadge')") in made.locator(".token-manages").inner_text(), "the badge manages users"
+        assert wait_until(page, "!document.querySelector('#user-key-label-operator-manages')", 3), "the switch gone with the field emptied"
+
+        made.locator(".change-key").click()
+        form = made.locator("form.token-change")
+        form.wait_for()
+        on = form.locator(".token-manages-switch input")
+        assert on.is_checked(), "Change…: the switch on"
+        on.uncheck(force=True)
+        with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
+            form.locator("button[type=submit]").click()
+        assert puts == [{"manages_users": False}], f"one PUT with the switch off: {puts}"
+        line = f"li[data-id='{made.get_attribute('data-id')}'] .token-manages"
+        assert wait_until(page, "!document.querySelector(%r)" % line, 5), "the badge gone"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
 def test_a_keys_end_line(page, case, reads):
     """A key's line of its end date (AP KeyLife, Block 4; the list
     stubbed): ends … where it has one, beside ends … unless used only

@@ -72,3 +72,10 @@ var (
 	codeKeyFromWider = errorCode("key_from_wider",
 		"allowed_from: a key made by a key held to addresses lies within that key's, and %s does not", "entry")
 )
+
+// The refusal of a key's switch to manage other users without the
+// password (AP KeyLife v1.3, Block 12, D26-A, D45-A): manages_users on a
+// key without a list of addresses, at POST …/tokens or PUT …/tokens/{id},
+// and a list removed while the switch is on.
+var codeKeySwitchNeedsFrom = errorCode("key_switch_needs_from",
+	"manages_users needs allowed_from: only a key held to addresses manages other users without the password")

@@ -65,13 +65,16 @@ export function revokeOwn(name: string, tk: Token): Promise<unknown> {
  * KeyLife, D7-A), sent only where it is true; end, an API time, is its
  * end date (expires_at, Block 4), sent only where there is one; from, the
  * addresses and ranges it is held to (allowed_from, AP KeyLife v1.3,
- * D44-A), sent only where there are some.
+ * D44-A), sent only where there are some; manage, the switch to manage
+ * other users without the password (manages_users, D45-A), sent only
+ * where it is true and there is a list.
  */
-export function createKey(run: Run, name: string, label: string, shown: (key: string) => void, keep = false, end: string | null = null, from: string[] = []): Promise<boolean> {
-  const body: { label: string; idle_exempt?: boolean; expires_at?: string; allowed_from?: string[] } = { label };
+export function createKey(run: Run, name: string, label: string, shown: (key: string) => void, keep = false, end: string | null = null, from: string[] = [], manage = false): Promise<boolean> {
+  const body: { label: string; idle_exempt?: boolean; expires_at?: string; allowed_from?: string[]; manages_users?: boolean } = { label };
   if (keep) body.idle_exempt = true;
   if (end) body.expires_at = end;
   if (from.length) body.allowed_from = from;
+  if (manage && from.length) body.manages_users = true;
   return run(name, async () => {
     const res = await api<{ token: string }>("POST", userPath(name, "/tokens"), body);
     shown(res.token);
@@ -83,12 +86,14 @@ export function createKey(run: Run, name: string, label: string, shown: (key: st
  * field left out keeps the key's: idle_exempt (AP KeyLife, Block 3), and
  * expires_at, its end date, an API time, null for none (Block 4); and
  * allowed_from, the addresses and ranges it is held to, [] for anywhere
- * (AP KeyLife v1.3, D44-A).
+ * (AP KeyLife v1.3, D44-A); and manages_users, the switch to manage
+ * other users without the password (D45-A).
  */
 export interface TokenLife {
   idle_exempt?: boolean;
   expires_at?: string | null;
   allowed_from?: string[];
+  manages_users?: boolean;
 }
 
 /** addressList reads a field of addresses and ranges, separated by commas, semicolons or spaces, as a list; [] for an empty one. */

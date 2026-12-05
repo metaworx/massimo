@@ -1052,7 +1052,10 @@ paths:
         makes none (401, token_wrong). allowed_from holds the key to addresses and CIDR ranges, at most 32
         (400 key_from_bad for an entry that is neither; AP KeyLife v1.3, D25-A, D44-A); a bearer held to
         addresses, a key or a session made from one, gives the key its own list where the body names
-        none, and one within it else (403 key_from_wider).
+        none, and one within it else (403 key_from_wider). manages_users true switches a key held to
+        addresses to manage other users without the password, asked of every bearer, 400
+        key_switch_needs_from without a list; a key made by a switched key does not take it (AP KeyLife
+        v1.3, D26-A, D45-A).
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -1066,6 +1069,7 @@ paths:
                 idle_exempt: {type: boolean, description: "Keeps the key from the idle limit; false by default"}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null or absent for none"}
                 allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; absent or [] for anywhere, or the bearer's list where it is held to one", example: ["192.0.2.10", "2001:db8::/64"]}
+                manages_users: {type: boolean, description: "Switches a key held to addresses to manage other users without the password (AP KeyLife v1.3, D26-A, D45-A); asked; a key without allowed_from is 400 key_switch_needs_from"}
       responses:
         "201":
           description: The key
@@ -1105,8 +1109,11 @@ paths:
         password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3, D18-C,
         D39-A), after the refusals above. allowed_from holds the key to
         addresses and CIDR ranges, [] to none, anywhere (AP KeyLife v1.3,
-        D44-A); its sessions follow it at their next request. Audited as
-        token.update.
+        D44-A); its sessions follow it at their next request. manages_users
+        switches a key held to addresses to manage other users without the
+        password, or off; 400 key_switch_needs_from for the switch on a key
+        without a list and for a list removed while it is on (D26-A,
+        D45-A). Audited as token.update.
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -1123,6 +1130,7 @@ paths:
                 idle_exempt: {type: boolean}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null removes it"}
                 allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; [] for anywhere"}
+                manages_users: {type: boolean, description: "The switch to manage other users without the password, on a key held to addresses alone (AP KeyLife v1.3, D26-A, D45-A)"}
             example: {idle_exempt: true, expires_at: "2026-12-24T18:00:00Z"}
       responses:
         "200":
@@ -6385,6 +6393,7 @@ components:
           items: {type: string}
           description: "The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3, D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32); absent for anywhere. A session made from a key shows its key's in GET /api/v1/me, and none in a user's list"
           example: ["192.0.2.10/32", "2001:db8::/64"]
+        manages_users: {type: boolean, description: "The switch of a key held to addresses by which, used directly, it adds users, sets other users' passwords and gives them roles without the password (AP KeyLife v1.3, D26-A, D45-A); absent for off"}
     NewKey:
       type: object
       description: "An API key with its secret, shown once: made by POST /api/v1/users/{name}/tokens, or given a new secret by POST …/tokens/{id}/rekey (AP KeyLife, Block 5); a retry with the same Idempotency-Key answers without token"
@@ -6396,6 +6405,7 @@ components:
         label: {type: string}
         created_at: {type: string, format: date-time, description: "When the key was made; a new secret keeps it"}
         allowed_from: {type: array, items: {type: string}, description: "The addresses the key is held to, the list a bearer held to addresses gave it included (AP KeyLife v1.3, D44-A); absent for anywhere"}
+        manages_users: {type: boolean, description: "The key's switch to manage other users without the password (AP KeyLife v1.3, D45-A); absent for off"}
     TokenHeirs:
       type: array
       description: "The ids of the keys a revoke took with the token, the keys it made and theirs (made_by), oldest first; [] for none"

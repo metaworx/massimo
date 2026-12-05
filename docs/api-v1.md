@@ -430,11 +430,11 @@ the command line on the box asks nothing either.
 
 | Route | Asks | Never |
 |---|---|---|
-| `POST /api/v1/users` | with a password or a record; without, a session | a key used directly, a user without a password |
-| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's; a role beyond the user's, or an enabled one for a disabled; a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `POST /api/v1/users` | with a password or a record (S); without, a session | a key used directly, a user without a password |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
-| `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true | a key used directly otherwise |
+| `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
 | `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
 | `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
 | `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
@@ -497,6 +497,14 @@ the command line on the box asks nothing either.
   `GET /api/v1/me` says until when it stands (`password_until`).
 - **An API key used directly** is asked at every such change;
   it makes a key unasked, since it could make one by its session as well.
+- **S, a key switched to manage users:** an API key held to addresses
+  whose `manages_users` is on, used directly, passes the asks marked S unasked:
+  a user added with a password, another user's password set,
+  a role beyond the user's given (AP KeyLife v1.3, Block 12, D26-A, D45-A).
+  Everything else still asks it: its own user's password and sign-in,
+  a user enabled, a later end, identities, providers, roles and capabilities,
+  integrations, any key's list, switch, secret and life, and the server's backups;
+  a session made from such a key is asked as any ("Tokens").
 - **The proof** of the password goes with the request in the header
   `X-Massimo-Password-Proof`, on any route and method:
   the one `POST /api/v1/login/start` with `"purpose": "proof"` answers,
@@ -1159,6 +1167,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `key_address_refused` | 403 | `address` | a key held to a list of addresses, or its session, used from an address in none of them or forwarded through a peer that is no trusted proxy; `address` as the server read it |
 | `key_from_bad` | 400 | `entry` | an `allowed_from` entry at `POST …/tokens` or `PUT …/tokens/{id}` that is neither an address nor a CIDR range without a zone |
 | `key_from_wider` | 403 | `entry` | `POST …/tokens` by a key held to a list, or its session, naming an `allowed_from` entry not within that list |
+| `key_switch_needs_from` | 400 | – | `manages_users: true` at `POST …/tokens` or `PUT …/tokens/{id}` for a key without `allowed_from`, or `allowed_from: []` while the switch is on |
 
 **What the next start refuses of the settings**
 (`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
@@ -1804,7 +1813,8 @@ an RFC 3339 time in the future, `null` or absent for none,
 one that has passed or is no time `400`, and no key made;
 `"idle_exempt": true` keeps it from the idle limit (below),
 from who manages the user alone (`403` for anyone else);
-`"allowed_from"` holds it to a list of addresses and ranges (below);
+`"allowed_from"` holds it to a list of addresses and ranges (below),
+and `"manages_users": true` switches such a key to manage users (below);
 an integration's user gets none (`403`, "Acting for an integration's users").
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
@@ -1883,7 +1893,7 @@ or `guests` for a guest it reaches, within the rank rule: D7-A),
 the key's own user not, unless it manages itself;
 it answers the key as the list shows it, and is audited as `token.update`,
 its change line from and to.
-A body without `idle_exempt`, `expires_at` or `allowed_from`,
+A body without `idle_exempt`, `expires_at`, `allowed_from` or `manages_users`,
 or with another field, is `400`,
 a session `400`,
 an integration's key kept from the limit `400` (it is always held to it,
@@ -1903,8 +1913,7 @@ every other change that gives access asks the same ("The password asked again").
 What it leaves open is what D22-A leaves free:
 a key used directly makes a key, and a user without a password or an account
 at a provider, unasked (D21-A), the keys so made going with the key's revoke;
-and where AP KeyLife's Block 12 lands, a key switched to manage users
-passes the rows its table marks.
+and a key switched to manage users (below) passes the rows its table marks S.
 
 An API key may take an end date (AP KeyLife v1.0, Block 4; AP MobileApp, D75),
 at its `POST` or later with `PUT …/tokens/{id}` and
@@ -1987,6 +1996,32 @@ so the list must name it;
 an address that DHCP hands out anew locks the key out until the list follows it;
 an IPv6 host often changes its address within its /64, which the list then names;
 and it is not meant for the phone app's key, which moves between networks.
+
+A key held to addresses may carry a switch by which, used directly,
+it manages other users without the password
+(AP KeyLife v1.3, Block 12; D26-A, D45-A): `"manages_users": true`
+at its `POST` or with `PUT …/tokens/{id}`, `false` turning it off;
+the list shows it as the key's `manages_users`, absent for off.
+So switched, the key adds users with a password,
+sets other users' passwords and gives them roles beyond their own unasked,
+the rows marked S in "The password asked again";
+its user's rights and the rank rule still bound it as any caller.
+Everything else stays the password's:
+its own user's password and sign-in, a user enabled again, a later end,
+identities, sign-in providers, roles and capabilities, integrations,
+any key's list, switch, secret and life, and the server's backups.
+A session made from the key is asked as any,
+and a key the key makes does not take the switch.
+Setting it asks for the password, at `POST` as at `PUT`, of every bearer;
+a key without `allowed_from` takes no switch,
+and a list removed while it is on is refused,
+both `400` `key_switch_needs_from`, judged on the key as it is written.
+Whoever controls an allowed address can use the key
+to make a sign-in that works from anywhere:
+a password set for a user it may manage, or a user it adds.
+So give a script its own user with a narrow role,
+such as one with `guests` alone, which manages nothing but guests,
+rather than switching a key of an owner's.
 
 `POST …/tokens/{id}/rekey`, with no body, gives a live API key a new secret
 (AP KeyLife v1.0, Block 5; AP MobileApp, D76-A, D81-A),
