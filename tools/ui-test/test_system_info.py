@@ -275,6 +275,50 @@ def test_system_info_cube_proxies(page, case):
     show_view(page, "tiles")
 
 
+IN_USE = "listen tcp 192.0.2.10:62910: bind: address already in use"
+DIAL = "dial tcp 192.0.2.40:443: connect: connection refused"
+HELD_SAID = {"en": "The proxy does not listen on 192.0.2.10:62910: the address 192.0.2.10:62910 is in use already (%s). "
+                   "It is tried again until it does." % IN_USE,
+             "de": "Der Proxy horcht nicht auf 192.0.2.10:62910: die Adresse 192.0.2.10:62910 ist schon belegt (%s). "
+                   "Er wird erneut versucht, bis er horcht." % IN_USE}
+REFUSED_SAID = {"en": "not readable: 192.0.2.40:443 refused the connection (%s)" % DIAL,
+                "de": "nicht lesbar: 192.0.2.40:443 hat die Verbindung abgelehnt (%s)" % DIAL}
+NONE_SAID = {"en": "not readable: the proxy presented no certificate",
+             "de": "nicht lesbar: der Proxy hat kein Zertifikat vorgelegt"}
+
+
+def test_system_info_proxy_errors_by_their_cause(page, case):
+    """A Cube proxy's listener that does not listen, and a reverse proxy's
+    certificate that was not read, each with the code of its error
+    (error_code, error_params): said in the page's language, the English
+    error in brackets as the cause's detail, in the page's own frames; a
+    proxy that presented no certificate by the server's own code."""
+    held = dict(FAILING, error=IN_USE, error_code="address_in_use", error_params={"address": "192.0.2.10:62910", "detail": IN_USE})
+    unread = {"trusted": False, "checked_at": "2026-11-13T09:50:02+01:00", "error": DIAL, "error_code": "connection_refused",
+              "error_params": {"address": "192.0.2.40:443", "detail": DIAL}}
+    proxy = {"proto": "https", "host": "massimo.example.net", "port": 443, "certificate": unread}
+    box = dict(BOX, cube_proxies=[held], proxy=proxy)
+    box.pop("tls")
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    try:
+        show_view(page, "info")
+        assert wait_until(page, "document.querySelectorAll('#info-proxies .sys-proxy .notice').length === 1", 5), "the listener's notice"
+        notice = page.locator("#info-proxies .sys-proxy .notice").inner_text()
+        assert HELD_SAID[case.lang] in notice, f"the listener's error by its cause ({notice!r})"
+        cert = tls_lines(page)[0]
+        assert cert == REFUSED_SAID[case.lang] + " " + PROXIED[case.lang], f"why the certificate was not read, by its cause ({cert!r})"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the errors by their causes"
+        show_view(page, "tiles")
+        proxy["certificate"] = {"trusted": False, "checked_at": "2026-11-13T09:50:02+01:00",
+                                "error": "the proxy presented no certificate", "error_code": "proxy_no_certificate"}
+        show_view(page, "info")
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%s)" % json.dumps(NONE_SAID[case.lang]), 5), \
+            "no certificate presented, by the server's own code"
+    finally:
+        page.unroute("**/api/v1/system")
+        show_view(page, "tiles")
+
+
 CREDITS = "**/ui/credits.json"
 CREDITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "credits", "credits.json")
 GO_MOD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "go.mod")

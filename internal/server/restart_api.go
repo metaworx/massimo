@@ -61,10 +61,15 @@ type restartView struct {
 // the start reads, by name, and the start's own text, which may quote a
 // value, a secret's named by its variable; no settings where the file
 // itself does not parse, or is there but cannot be read, the text then
-// naming the file and the line by its number.
+// naming the file and the line by its number. Code and Params, where the
+// refusal is of a kind the server knows (NewRefusal), are as an error
+// answer's, which a page says in its language, no secret's value among
+// them either.
 type Refusal struct {
-	Settings []string `json:"settings,omitempty"`
-	Error    string   `json:"error"`
+	Settings []string       `json:"settings,omitempty"`
+	Error    string         `json:"error"`
+	Code     string         `json:"code,omitempty"`
+	Params   map[string]any `json:"params,omitempty"`
 }
 
 // ReloadResult is what reading the settings file again found: the
@@ -156,7 +161,23 @@ func (s *Server) refusedAtNextStart() []Refusal {
 func cloneRefusals(refused []Refusal) []Refusal {
 	var out []Refusal
 	for _, f := range refused {
-		out = append(out, Refusal{Settings: slices.Clone(f.Settings), Error: f.Error})
+		out = append(out, Refusal{Settings: slices.Clone(f.Settings), Error: f.Error, Code: f.Code, Params: cloneParams(f.Params)})
+	}
+	return out
+}
+
+// cloneParams is a copy of a refusal's params that shares no map with
+// them, a nested reason's among them; nil for nil.
+func cloneParams(params map[string]any) map[string]any {
+	if params == nil {
+		return nil
+	}
+	out := make(map[string]any, len(params))
+	for name, v := range params {
+		if m, ok := v.(map[string]any); ok {
+			v = cloneParams(m)
+		}
+		out[name] = v
 	}
 	return out
 }

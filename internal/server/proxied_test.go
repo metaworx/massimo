@@ -64,14 +64,15 @@ func TestForwardedTarget(t *testing.T) {
 
 // The proxy's certificate, read through a handshake with the proxy: any
 // certificate, the one the handshake refuses too, and whether it is valid
-// for the host, a name or an address, against the roots given.
+// for the host, a name or an address, against the roots given; where the
+// proxy cannot be reached, why, with the code and params of its cause.
 func TestReadProxyCert(t *testing.T) {
 	t.Parallel()
 	ts := httptest.NewTLSServer(http.NotFoundHandler())
 	defer ts.Close()
 	addr := ts.Listener.Addr().String()
 	got := readProxyCert(context.Background(), addr, "example.com", x509.NewCertPool())
-	if got.Error != "" || got.Trusted || got.NotAfter.IsZero() || got.Fingerprint == "" || got.Source != "proxy" {
+	if got.Error != "" || got.ErrorCode != "" || got.Trusted || got.NotAfter.IsZero() || got.Fingerprint == "" || got.Source != "proxy" {
 		t.Fatalf("against no roots: %+v", got)
 	}
 	found := false
@@ -98,8 +99,20 @@ func TestReadProxyCert(t *testing.T) {
 	}
 	closed := ln.Addr().String()
 	ln.Close()
-	if got := readProxyCert(context.Background(), closed, "example.com", nil); got.Error == "" || got.CheckedAt.IsZero() {
+	if got := readProxyCert(context.Background(), closed, "example.com", nil); got.Error == "" || got.CheckedAt.IsZero() || got.Trusted ||
+		got.ErrorCode != "connection_refused" || got.ErrorParams["address"] != closed || got.ErrorParams["detail"] != got.Error {
 		t.Fatalf("a closed port: %+v", got)
+	}
+}
+
+// A proxy that presents no certificate: the server's own error, with a
+// code of its own and no params, and nothing trusted.
+func TestProxyPresentsNoCertificate(t *testing.T) {
+	t.Parallel()
+	c := proxyCert{Trusted: true}
+	c.describe(nil)
+	if c.Error != "the proxy presented no certificate" || c.ErrorCode != "proxy_no_certificate" || c.ErrorParams != nil || c.Trusted {
+		t.Fatalf("no certificate: %+v", c)
 	}
 }
 

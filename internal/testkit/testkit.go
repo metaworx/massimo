@@ -10,8 +10,10 @@
 // product's until the test lets it go (Gate), a port the test holds
 // while it hands its listener on (Listen, ListenPacket), the rule of
 // parallel tests, which a package's guard holds its tests to
-// (ParallelOrListed, Swapping), and a file made once per test binary, of
-// which each test writes a copy (FileTemplate, WriteNew). Of its
+// (ParallelOrListed, Swapping), a file made once per test binary, of
+// which each test writes a copy (FileTemplate, WriteNew), and the short
+// timings of a quick test Cube client (QuickReplyTimeout,
+// QuickPollInterval). Of its
 // subpackages, cubewatch watches the lines a fake Cube receives, and
 // storekit opens a copy of a store the migrations made once per test
 // binary.
@@ -49,6 +51,23 @@ const Wait = 5 * time.Second
 // otherwise: often enough to go on soon after it holds, seldom enough
 // that a condition asking the server's API does not load a busy runner.
 const Tick = 10 * time.Millisecond
+
+// QuickReplyTimeout is the reply timeout of a quick test Cube client
+// (cubelan.Options.ReplyTimeout), so short that a fake that answers
+// nothing is soon lost. It is a deadline for the fake's answers too.
+// Where a test only waits it out against a silent fake, it keeps its
+// length: the test checks the loss it brings. Where a setup runs
+// connections that must stay up, it takes the scale
+// (Scale(QuickReplyTimeout)), since two answers a slow runner delays
+// past it end a connection.
+const QuickReplyTimeout = 50 * time.Millisecond
+
+// QuickPollInterval is the poll interval of a quick test Cube client
+// (cubelan.Options.PollInterval, or the server's option of that name),
+// so short that the two polls whose silence loses the Cube soon come. It
+// is the client's own pace and no wait of the test's, so it takes no
+// scale.
+const QuickPollInterval = 100 * time.Millisecond
 
 // ScaleVar is the environment variable that scales every wait.
 const ScaleVar = "MASSIMO_TEST_SCALE"

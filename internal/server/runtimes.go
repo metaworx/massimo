@@ -44,7 +44,7 @@ type proxyRun struct {
 	done   chan struct{}
 
 	listening bool
-	err       string    // the last failure while not listening
+	err       failure   // the last failure while not listening, with its cause (causeFailure)
 	since     time.Time // the first failure of those since it last listened
 	next      time.Time // the next try
 	tries     int       // the failed tries since it last listened
@@ -401,7 +401,7 @@ func (s *Server) proxyUp(pr *proxyRun) {
 	}
 	s.proxyMu.Lock()
 	tries := pr.tries
-	pr.listening, pr.err, pr.since, pr.next, pr.tries = true, "", time.Time{}, time.Time{}, 0
+	pr.listening, pr.err, pr.since, pr.next, pr.tries = true, failure{}, time.Time{}, time.Time{}, 0
 	s.proxyMu.Unlock()
 	attrs := []any{"addr", pr.pl.Addr, "serial", pr.rt.cubeSerial(), "discovery", discovery, "discovery_serial", pr.pl.DiscoverySerial}
 	if tries > 0 {
@@ -433,14 +433,14 @@ func (s *Server) serveProxy(ctx context.Context, pr *proxyRun, ln net.Listener) 
 // differs from the last, at Debug a failure that repeats the last.
 func (s *Server) proxyFailed(pr *proxyRun, msg string, err error, wait time.Duration) {
 	now := time.Now()
-	text := err.Error()
+	f := causeFailure(err)
 	s.proxyMu.Lock()
-	repeat := pr.tries > 0 && pr.err == text
+	repeat := pr.tries > 0 && pr.err.Error == f.Error
 	if pr.tries == 0 {
 		pr.since = now
 	}
 	pr.tries++
-	pr.err, pr.next = text, now.Add(wait)
+	pr.err, pr.next = f, now.Add(wait)
 	tries := pr.tries
 	s.proxyMu.Unlock()
 	if repeat {
@@ -492,14 +492,17 @@ func (s *Server) proxyListening(rt *runtime) []string {
 }
 
 // proxyFailure is a proxy listener that does not listen, as a Cube in
-// the API shows it: its address, the last error, since when it fails,
-// when it is tried next, and the tries so far.
+// the API shows it: its address, the last error, with the code and
+// params of its cause where that is known (causeFailure), since when it
+// fails, when it is tried next, and the tries so far.
 type proxyFailure struct {
-	Addr    string    `json:"addr"`
-	Error   string    `json:"error"`
-	Since   time.Time `json:"since"`
-	NextTry time.Time `json:"next_try"`
-	Tries   int       `json:"tries"`
+	Addr        string         `json:"addr"`
+	Error       string         `json:"error"`
+	ErrorCode   string         `json:"error_code,omitempty"`
+	ErrorParams map[string]any `json:"error_params,omitempty"`
+	Since       time.Time      `json:"since"`
+	NextTry     time.Time      `json:"next_try"`
+	Tries       int            `json:"tries"`
 }
 
 // proxyStatus is a proxy listener as GET /api/v1/system shows it: its
@@ -510,13 +513,15 @@ type proxyStatus struct {
 	// DiscoverySerial is the serial the listener answers discovery with:
 	// the Cube's proxy serial where one is set, else the Cube's own; ""
 	// where it answers no discovery (only one on the Cube port does).
-	DiscoverySerial string     `json:"discovery_serial,omitempty"`
-	Addr            string     `json:"addr"`
-	Listening       bool       `json:"listening"`
-	Error           string     `json:"error,omitempty"`
-	Since           *time.Time `json:"since,omitempty"`
-	NextTry         *time.Time `json:"next_try,omitempty"`
-	Tries           int        `json:"tries,omitempty"`
+	DiscoverySerial string         `json:"discovery_serial,omitempty"`
+	Addr            string         `json:"addr"`
+	Listening       bool           `json:"listening"`
+	Error           string         `json:"error,omitempty"`
+	ErrorCode       string         `json:"error_code,omitempty"`
+	ErrorParams     map[string]any `json:"error_params,omitempty"`
+	Since           *time.Time     `json:"since,omitempty"`
+	NextTry         *time.Time     `json:"next_try,omitempty"`
+	Tries           int            `json:"tries,omitempty"`
 }
 
 // failure returns a slot's failure, with s.proxyMu held; false while it
@@ -525,7 +530,8 @@ func (pr *proxyRun) failure() (proxyFailure, bool) {
 	if pr.listening || pr.tries == 0 {
 		return proxyFailure{}, false
 	}
-	return proxyFailure{Addr: pr.pl.Addr, Error: pr.err, Since: pr.since, NextTry: pr.next, Tries: pr.tries}, true
+	return proxyFailure{Addr: pr.pl.Addr, Error: pr.err.Error, ErrorCode: pr.err.Code, ErrorParams: pr.err.Params,
+		Since: pr.since, NextTry: pr.next, Tries: pr.tries}, true
 }
 
 // proxyFailing returns a runtime's proxy listeners that do not listen.
@@ -552,7 +558,8 @@ func (s *Server) proxyStatuses() []proxyStatus {
 			st.DiscoverySerial = cmp.Or(pr.pl.DiscoverySerial, st.Serial)
 		}
 		if f, ok := pr.failure(); ok {
-			st.Error, st.Since, st.NextTry, st.Tries = f.Error, &f.Since, &f.NextTry, f.Tries
+			st.Error, st.ErrorCode, st.ErrorParams = f.Error, f.ErrorCode, f.ErrorParams
+			st.Since, st.NextTry, st.Tries = &f.Since, &f.NextTry, f.Tries
 		}
 		out = append(out, st)
 	}
