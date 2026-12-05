@@ -6,26 +6,48 @@
  *
  * The sign-in as parts (AP UiParts, Block 14): the card into the
  * skeleton's #login-dialog, with the first owner's form in it on a server
- * without users (AP FirstOwner), and the open server's warning into
- * #open-banner-slot, each drawn once as parts.js loads, before any
- * sign-in is asked for, and from then on by their signals: who is in
- * (shared/me.ts, state.me underneath, which login.js applyCaps writes at
- * every read of it), and what askLogin and the plain code
- * hand over through MassimoParts.signIn.
+ * without users (AP FirstOwner), the notice of the failed sign-ins on the
+ * person's own name into #failed-sign-ins-slot (AP FailedSignIns), and the
+ * open server's warning into #open-banner-slot, each drawn once as
+ * parts.js loads, before any sign-in is asked for, and from then on by
+ * their signals: who is in (shared/me.ts, state.me underneath, which
+ * login.js applyCaps writes at every read of it), and what askLogin and
+ * the plain code hand over through MassimoParts.signIn.
  */
 
+import { effect, untracked } from "@preact/signals";
 import type { LoginProvider } from "../api";
+import { minuteNow } from "../shared/data";
+import { me } from "../shared/me";
 import { register, mounter } from "../shared/region";
 import { readApp } from "../shared/app";
 import { Banner } from "./Banner";
 import { Card } from "./Card";
+import { forgetFailed, readHidden } from "./failed";
+import { FailedSignIns } from "./FailedSignIns";
 import { asksOwner, card, closed, forgetCard, open, settled, toSignIn, type Way } from "./store";
 
 mounter("login-dialog", () => <Card />)();
+mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
 mounter("open-banner-slot", () => <Banner />)();
 
-/** signedOut forgets what the card holds of the last opening (MassimoParts.signedOut, index.ts): a choice it waits for, its lines. */
-export const signedOut = forgetCard;
+// Where who is in lists failed sign-ins, up to which line the person hid
+// them is read at once, before any is drawn, and again at each minute of
+// the page while it could not be read (failed.ts, which reads it once).
+effect(() => {
+  void minuteNow.value;
+  if (me.value?.failed_sign_ins?.length) untracked(() => { readHidden(); });
+});
+
+/**
+ * signedOut forgets what the card holds of the last opening, a choice it
+ * waits for and its lines, and what the notice of the failed sign-ins
+ * kept of the user who was (MassimoParts.signedOut, index.ts).
+ */
+export function signedOut(): void {
+  forgetCard();
+  forgetFailed();
+}
 
 /** The functions the plain code calls, MassimoParts.signIn. */
 const signIn = register("signIn", {

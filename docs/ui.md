@@ -726,10 +726,18 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   where the app does not take the page there, the card shows, as in a browser.
   It is highlighted while one of its pages is shown, as a page button is,
   that page's entry marked current.
-  While the log holds a warning or an error not yet settled or marked seen (see Log),
-  ☰ carries an amber triangle or a red cross at its corner,
-  on a disc of the card's colour, so that it shows on the highlighted ☰ too,
-  and the sheet of its Log entry turns amber or red, both named with the count.
+  While the log holds an open alert,
+  a warning or an error not yet settled (see Log),
+  ☰ carries one badge at its bottom corner (AP FailedSignIns, D3-A):
+  an amber triangle or a red cross, and straight after it the log's count;
+  the sheet of its Log entry turns amber or red, both named with the count.
+  The badge is on the card's colour with a border,
+  so that it shows on the highlighted ☰ too.
+  An unsaved or failed form behind one of ☰'s entries gives ☰ the sign as well,
+  the worse of the two;
+  with no count the badge is the sign alone, on a disc.
+  It hangs below ☰'s lines, and a long count grows to the left,
+  under the icon of the button beside ☰.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
   Closed, it opens at ArrowDown and Alt+ArrowDown too,
@@ -752,7 +760,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   A role that may open one of them alone sees its title there, and no button.
 - The page shown is in the address, Rooms without one: `#log`,
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
-  `#profile?key=<id>` marks a key, see My profile), `#cube` (Cube settings),
+  `#profile?key=<id>` marks a key and `#profile?password` opens Change password,
+  see My profile), `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,
@@ -1472,7 +1481,9 @@ still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
-The sign-ins, failed ones and lockouts are lines for those who may see the audit alone.
+The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
+a failed sign-in is also an open alert of a holder of `users` or `guests`
+who may settle it (below).
 A line of a command has a button, **command 42**,
 which opens the command under the line: what was asked and its state, by whom,
 its steps with what the Cube made of them,
@@ -1588,6 +1599,18 @@ a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
+A failed sign-in stays open until someone settles it by hand:
+no later sign-in of its name does,
+since whoever signs in need not be who failed.
+It has **Settle** for who may:
+a holder of `users`, a holder of `guests` on a guest's name,
+and the user of the name (`docs/api-v1.md`, "GET /api/v1/log/alerts").
+It is among the open alerts of those who may see the audit,
+and also, without the audit,
+of a holder of `users` or `guests` who may settle it;
+a user's own are not among their open alerts for being their own:
+the page tells them of those in a notice (below,
+"Failed sign-ins on one's own name").
 An open alert not yet seen is highlighted, a bar and its mark in amber or red,
 with **Mark seen**; a seen one is drawn plain and stays open.
 **Mark shown as seen** beside **Clear** marks the unseen alerts among the lines shown,
@@ -1604,6 +1627,8 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
+On ☰ the count stands in its badge, straight after the sign;
+at the Log entry, after its label.
 The page asks at every poll.
 The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
@@ -1686,6 +1711,42 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### Failed sign-ins on one's own name
+
+The page tells a signed-in user of the failed sign-ins on their own name
+that nobody has settled yet (`failed_sign_ins` of `GET /api/v1/me`,
+`docs/api-v1.md`; AP FailedSignIns v1.0, D7-A):
+a notice at the top of every page, edged as the open server's warning is,
+**Failed sign-ins on your name**,
+with each attempt's date and time and the address it came from, newest first.
+The newest five are listed;
+the older ones are counted, "and 2 older",
+and listed as those above are settled.
+It is read with who is in, after a sign-in and at every load of the page;
+an attempt made while the page runs shows at the next.
+
+- **That was me**, each attempt's own (D12-A), settles it for everyone,
+  as the log's **Settle** does;
+  the page takes it off the notice and reads the log's alerts again.
+  The focus goes to the attempt that takes its place,
+  else to the one above, and after the last to ☰.
+  A refusal is said on the message line;
+  an attempt settled elsewhere meanwhile leaves the notice too.
+- **Hide** takes the attempts off this person's page, the counted ones too,
+  the focus going to ☰:
+  they stay open for the admins,
+  and a newer one brings the notice back without them (D8-A).
+  It is kept as the log's marks are:
+  with `preferences` as the preference `signins.hidden`, `{"all": <id>}`,
+  which hides every attempt up to that line of the log,
+  else in the browser's storage for that user's name.
+  No attempt is shown before this has been read,
+  so that a hidden one does not flash.
+  A save the server does not take is said on the message line,
+  and the page keeps the attempts hidden.
+- **Change password** (**Set a password** for a user with keys only), a link,
+  opens Personal settings at My profile with that form open (`#profile?password`).
+
 ## Personal settings
 
 ☰ → **Personal settings** opens the personal settings,
@@ -1729,6 +1790,10 @@ the line keeps it once the toast has gone:
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.
+  Opened at `#profile?password`,
+  as the notice of failed sign-ins links to it (see Log),
+  the form is open and the focus in its first field;
+  the address then reads `#profile`.
   The new password has the rule's line under it,
   and one eye for it and its repetition,
   which is outlined in red while it differs (above, at the sign-in);
@@ -3550,7 +3615,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
@@ -4402,14 +4467,16 @@ its entry's name the text key in `data-title`;
 a ☰ entry's disk after its name (`Menu.tsx`,
 the forms of each page in `chrome/pages.ts`:
 System settings' `users roles providers integrations`; Cube settings' `cube`;
-Personal settings' `profile scheme`); ☰'s mark at its corner,
-the worse of the log's,
+Personal settings' `profile scheme`);
+☰'s badge at its bottom corner (`span.menu-badge`,
+there while it holds a mark or a count):
+its mark, the worse of the log's,
 which the log's part (`ui/src/log/alerts.ts`) hands it as
 `MassimoParts.chrome.log(unseen, open, tone)`,
 and the forms' of every entry (`unsavedTone`),
-with ☰'s name and tooltip;
-the log's count, "2/5" or "5" (`LogCount`),
-at ☰'s top corner and at its Log entry's end.
+named in ☰'s name and tooltip,
+then the log's count, "2/5" or "5" (`LogCount`),
+which its Log entry shows at its end too.
 ☰ and the header's page buttons are the chrome's too (AP UiParts Block 14,
 `ui/src/chrome/Menu.tsx`),
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,

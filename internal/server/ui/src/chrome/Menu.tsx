@@ -27,7 +27,9 @@
  * (shared/forms.ts), and its name and tooltip say both. ☰ and its Log
  * entry count the log's open alerts, "2/5" while 2 of 5 are unseen, "5"
  * once all are seen, nothing once none is open, said "2 unseen of 5 open
- * alerts" (AP OpenAlerts, D9-A). The entry of the
+ * alerts" (AP OpenAlerts, D9-A). ☰ shows its mark and its count in one
+ * badge at its bottom corner, the mark first, the mark alone while nothing
+ * is counted (AP FailedSignIns, D3-A). The entry of the
  * page shown is current, and ☰ filled while one of its pages is shown;
  * a choice closes ☰ (dropdown of components.js), the arrow keys move
  * between its entries shown, and ArrowDown and Alt+ArrowDown open it
@@ -88,6 +90,8 @@ function Menu({ view }: { view: string }) {
   const forms = unsavedTone(keys);
   const tone = worse(log.tone, forms);
   const words = logWords(log.unseen, log.open);
+  // ☰'s badge: its mark, the worse of the log's and the forms', then the log's count (AP FailedSignIns, D3-A)
+  const badge = !!tone || log.open > 0;
   const extra = [words, forms ? t("problem.unsaved") : ""].filter(Boolean);
   const label = [t("nav.more"), ...extra].join(", ");
   const title = [t("nav.moreTitle"), ...extra].join(" · ");
@@ -111,10 +115,12 @@ function Menu({ view }: { view: string }) {
       arrows={MENU_BUTTONS} summary={
         <>
           <Icon symbol="icon-menu" cls="ni" />
-          <span class="menu-mark">
-            {tone && <Mark state={tone} blink="log-sign-menu" />}
-            <LogCount {...log} />
-          </span>
+          {badge && (
+            <span class="menu-badge">
+              {tone && <Mark state={tone} blink="log-sign-menu" />}
+              <LogCount {...log} />
+            </span>
+          )}
         </>
       }>
       <VersionRow id="version-short" copy />

@@ -2184,42 +2184,39 @@ massimo-week-program { display: contents; }
 .log-check-all p { margin: 0; }
 .menu-items button > .ni.sign.tone-warn { color: var(--warn-mark); }
 .menu-items button > .ni.sign.tone-bad { color: var(--bad); }
-/* the log's mark on ☰, the worse of it and the unsaved settings'
-   (ui/src/chrome/, its span.menu-mark in #nav-menu-mark), at its corner
-   on a disc of the card's colour, so that amber and red read on the
-   filled ☰ too (D172-A) */
+/* ☰'s badge (ui/src/chrome/Menu.tsx, its span.menu-badge, AP
+   FailedSignIns, D3-A): the mark, the worse of the log's and the unsaved
+   settings', then the log's count, at ☰'s bottom corner on the card's
+   colour with a border, so that amber and red read on the filled ☰ too
+   (D172-A); a disc where the mark is alone. It hangs below ☰'s lines, and
+   a long count grows to the left, under the icon of the button beside ☰ */
 #nav-menu > summary { position: relative; }
-#nav-menu > summary .menu-mark { display: contents; }
-#nav-menu > summary .menu-mark > .mark-sign {
+#nav-menu > summary .menu-badge {
   position: absolute;
   right: -5px;
-  bottom: -5px;
-  width: 18px;
-  height: 18px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
-  stroke-width: 2.6;
-}
-/* the log's open alerts counted (ui/src/chrome/Menu.tsx LogCount, AP
-   OpenAlerts, D9-A): "2/5" unseen of open, "5" once all are seen, in the
-   worst open alert's tone; on ☰ at its top corner, on a pill of the card's
-   colour as the mark below it, in the Log entry at the item's right end */
-.menu-count { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
-.menu-count.tone-warn { color: var(--warn); }
-.menu-count.tone-bad { color: var(--bad); }
-#nav-menu > summary .menu-mark > .menu-count {
-  position: absolute;
-  right: -5px;
-  top: -6px;
+  bottom: -8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: max-content;
   min-width: 18px;
-  padding: 2px 4px;
+  height: 18px;
+  padding: 0 2px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--card);
-  text-align: center;
+  color: var(--fg);
 }
+#nav-menu > summary .menu-badge > .mark-sign { flex: none; width: 12px; height: 12px; stroke-width: 2.6; }
+#nav-menu > summary .menu-badge > .menu-count { padding-right: 3px; }
+/* the log's open alerts counted (ui/src/chrome/Menu.tsx LogCount, AP
+   OpenAlerts, D9-A): "2/5" unseen of open, "5" once all are seen, in the
+   worst open alert's tone; on ☰ in its badge after the mark, in the Log
+   entry at the item's right end */
+.menu-count { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.menu-count.tone-warn { color: var(--warn); }
+.menu-count.tone-bad { color: var(--bad); }
 .menu-items button > .menu-count { margin-left: auto; padding-left: 8px; }
 /* a menu item's disk where a page it leads to has settings unsaved
    (ui/src/chrome/ ItemMark), at the item's right end */
@@ -2636,6 +2633,25 @@ massimo-week-program { display: contents; }
    configuration's devices tab (config.js renderDeviceForm). */
 .notice.device-unconfirmed { display: flex; gap: 6px; align-items: flex-start; }
 .notice.device-unconfirmed .ni { flex: none; margin-top: 2px; }
+/* The failed sign-ins on the person's own name, at the top of every page
+   (ui/src/signin/FailedSignIns.tsx): a notice edged as the open server's
+   warning is, a line per attempt with That was me after it, in a column
+   where there is room; on a phone the address goes under the time, the
+   button staying beside both. Hide and Change password below. */
+.notice.failed-sign-ins { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
+.failed-sign-ins-list { list-style: none; margin: 6px 0; padding: 0; }
+.failed-sign-ins-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.failed-sign-in-what { display: flex; flex-wrap: wrap; flex: 1 1 11em; max-width: 24em; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.failed-sign-ins-list button { white-space: nowrap; }
+.failed-sign-ins-older { margin: 0 0 8px; }
+.failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* the open server's warning's buttons (ui/src/signin/Banner.tsx): Create the
    owner… and Hide after its text, wrapping under it on a phone */
 .open-banner-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }

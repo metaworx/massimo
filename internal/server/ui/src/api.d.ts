@@ -519,6 +519,8 @@ export interface Session {
   upgrade?: string;
   /** After a sign-in through an OpenID Connect provider: the provider's key */
   provider?: string;
+  /** As GET /api/v1/me lists them; absent where there are none */
+  failed_sign_ins?: FailedSignIn[];
 }
 
 /**
@@ -764,6 +766,18 @@ export interface NewKey {
  */
 export type TokenHeirs = number[];
 
+/** A failed sign-in on the user's own name that nobody has settled yet */
+export interface FailedSignIn {
+  /**
+   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   */
+  id: number;
+  /** @format date-time */
+  time: string;
+  /** The address it came from */
+  remote: string;
+}
+
 export interface Me {
   /** How the server authenticates */
   mode?: "users" | "open" | "token" | "none";
@@ -787,6 +801,12 @@ export interface Me {
    */
   new_box?: boolean;
   token?: Token;
+  /**
+   * The failed sign-ins on a regular user's own name since the account was made
+   * that nobody has settled yet, newest first; absent where there are none,
+   * through an integration, for an integration's user and outside users mode
+   */
+  failed_sign_ins?: FailedSignIn[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -2075,7 +2095,8 @@ export interface LogAlert {
   /**
    * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
    * kind that no later event and no end settles, or a command, an unconfirmed
-   * write or a wall_reset, beside its counterpart; absent otherwise
+   * write or a wall_reset, beside its counterpart; of a failed sign-in only
+   * where the caller may settle it; absent otherwise
    */
   settle?: boolean;
   /**
