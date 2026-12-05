@@ -414,15 +414,69 @@ and it will be removed in a later release.
 ### The password asked again
 
 A change that gives access asks for the password of the caller's user;
-a change that takes access away never does (AP KeyLife v1.3).
-Asked are a change of an API key (`POST`, `PUT` and `…/rekey` of
-`/api/v1/users/{name}/tokens`), one's own password or account at a provider
-(`PUT /api/v1/users/{own}` with a password,
-`POST …/identities/link/pending/{code}`),
-and the idle limit of the keys (`auth.key_idle_days`, a value other than the stored one).
-What is never asked: a revoke, a sign-out, a key's removal,
-reads, and the calls an open server and a server without a store answer;
+a change that takes access away never does (AP KeyLife v1.3, D22-A).
+The table names every write route of the people, the sign-ins and the server's
+backups, with what of it asks and what never does;
+a test holds it to the server's own table (`askRoutes`, `internal/server/asks.go`)
+and to the routes registered.
+Reads never ask, nor do the calls an open server and a server without a store answer;
 the command line on the box asks nothing either.
+
+| Route | Asks | Never |
+|---|---|---|
+| `POST /api/v1/users` | with a password or a record; without, a session | a key used directly, a user without a password |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's; a role beyond the user's; a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `DELETE /api/v1/users/{name}` | – | always |
+| `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
+| `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true | a key used directly otherwise |
+| `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
+| `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
+| `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
+| `POST /api/v1/users/{name}/identities` | always | – |
+| `PUT /api/v1/users/{name}/identities/{id}` | always | – |
+| `DELETE /api/v1/users/{name}/identities/{id}` | – | always |
+| `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
+| `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
+| `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
+| `POST /api/v1/providers` | always | – |
+| `PUT /api/v1/providers/{key}` | unless its one field is enabled false | disabling |
+| `DELETE /api/v1/providers/{key}` | – | always |
+| `POST /api/v1/roles` | always | – |
+| `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
+| `DELETE /api/v1/roles/{key}` | – | always |
+| `PUT /api/v1/roles/{key}/disabled` | false | true |
+| `PUT /api/v1/capabilities/{key}` | enabling | disabling |
+| `POST /api/v1/integrations/{uuid}/approve` | always | – |
+| `POST /api/v1/integrations/{uuid}/refuse` | – | always |
+| `POST /api/v1/integrations/{uuid}/accept-instance` | always | – |
+| `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled | the name; a narrower maximum; disabling |
+| `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
+| `DELETE /api/v1/integrations/{uuid}` | – | always |
+| `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
+| `POST /api/v1/server-backups` | – | always |
+| `POST /api/v1/server-backups/upload` | always | – |
+| `PUT /api/v1/server-backups/{id}/pin` | – | always |
+| `POST /api/v1/server-backups/{id}/check` | – | always |
+| `DELETE /api/v1/server-backups/{id}` | – | always |
+| `PUT /api/v1/server-backups/{id}/copies/{target}` | – | always |
+| `DELETE /api/v1/server-backups/{id}/copies/{target}` | – | always |
+| `POST /api/v1/server-backups/{id}/copies/{target}/pull` | always | – |
+| `POST /api/v1/server-backup-targets` | – | always |
+| `PUT /api/v1/server-backup-targets/{uuid}` | – | always |
+| `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
+| `POST /api/v1/server-backup-targets/{uuid}/test` | – | always |
+| `POST /api/v1/server-backup-keys` | always | – |
+| `POST /api/v1/server-backup-keys/{uuid}/confirm` | – | always |
+| `PUT /api/v1/server-backup-keys/{uuid}` | – | always |
+| `DELETE /api/v1/server-backup-keys/{uuid}` | – | always |
+| `POST /api/v1/server-backups/{id}/restore/plan` | – | always |
+| `POST /api/v1/server-backups/{id}/restore` | always | the plan |
+| `POST /api/v1/server-backups/{id}/check-key` | – | always |
+| `POST /api/v1/setup/backup` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/list` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/fetch` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
 
 - **A session** is not asked within 5 minutes after a password was entered on it:
   a sign-in by a password (OPAQUE included) or through a provider marks the
@@ -459,11 +513,17 @@ the command line on the box asks nothing either.
 - **The first way in:** while the server has never had a password
   or an account at a provider (the setting `auth.way_in`, which the first one
   latches, a removed user's password counting too),
-  one's own password and a link confirmed ask nothing,
-  so that the first password is set with the settings file's key.
+  a password, one's own or another's, a user added with one,
+  an account at a provider assigned or a link confirmed, and a provider added or changed
+  ask nothing, so that the first password is set with the settings file's key,
+  or a server of providers alone gets its first account;
+  a sign-in through a provider that binds an account or makes a user latches it too.
 - **An integration's calls,** with its key or for one of its users,
   are never asked, it having no password to give;
-  `auth.key_idle_days` is then refused (`403 setting_not_integrations`).
+  a change of `auth.key_idle_days`, and `auth.password_login` turned on,
+  are then refused (`403 setting_not_integrations`).
+- **One ask a request:** a request that gives access in several ways,
+  a role and an end date of a user say, asks once, a proof being good once.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
@@ -1458,6 +1518,10 @@ The session's token so never sits in a URL, a history or a proxy's log.
 
 ### Users: /api/v1/users and /api/v1/users/{name}
 
+A user added with a password, another's password set, a role beyond the user's,
+a disabled user enabled and an end moved later or removed ask for the password
+("The password asked again"); a user added without one asks a session alone.
+
 `GET` and `POST /api/v1/users`; `GET`, `PUT` and `DELETE /api/v1/users/{name}`.
 The users of the store (docs/store.md section 6), each with one role.
 The routes need `users`;
@@ -1737,12 +1801,13 @@ a refusal of the rules above comes before the ask.
 What binding a key and its sessions covers:
 a key, and a session made from it, changes a key's life,
 its own included, and gives one a new secret, with the password alone,
-and sets its own user's password or confirms a link to a provider with it too.
-What it leaves open: a key used directly makes a key, and a user without
-a password or an account at a provider, unasked (D21-A, D22-A), and the
-changes Block 10 of AP KeyLife v1.3 asks for are not asked yet:
-users added, their roles, passwords set for another user, identities,
-providers, roles and capabilities, integrations, and the server's backups.
+and sets its own user's password or confirms a link to a provider with it too;
+every other change that gives access asks the same ("The password asked again").
+What it leaves open is what D22-A leaves free:
+a key used directly makes a key, and a user without a password or an account
+at a provider, unasked (D21-A), the keys so made going with the key's revoke;
+and where AP KeyLife's Block 12 lands, a key switched to manage users
+passes the rows its table marks.
 
 An API key may take an end date (AP KeyLife v1.0, Block 4; AP MobileApp, D75),
 at its `POST` or later with `PUT …/tokens/{id}` and
@@ -1839,6 +1904,9 @@ at its next use, as a revoked one does (docs/app.md).
 
 ### Identities: /api/v1/users/{name}/identities
 
+An account assigned or changed asks for the password ("The password asked again"),
+but while the server has never had a way in; a removal never does.
+
 `GET` and `POST /api/v1/users/{name}/identities`;
 `DELETE /api/v1/users/{name}/identities/{id}`.
 A user's identities at the OpenID Connect providers
@@ -1896,6 +1964,10 @@ an unknown, used or old code is `404`, and a restart drops it.
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
+A role added, a capability added to one and a role enabled again ask for the password
+("The password asked again");
+a name, a capability taken away, disabling and a removal never do.
+
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
 `PUT /api/v1/roles/{key}/disabled`.
 A role is a set of capabilities (Authentication).
@@ -1933,6 +2005,9 @@ until it is enabled again.
 
 ### Capabilities: /api/v1/capabilities
 
+A capability enabled again asks for the password ("The password asked again");
+disabling one never does.
+
 `GET /api/v1/capabilities`; `PUT /api/v1/capabilities/{key}`.
 `GET` lists every capability in the order of the table under Authentication,
 with whether it is disabled; `PUT …/{key}` with `{"disabled": true}` disables
@@ -1942,6 +2017,11 @@ or `update` on a box the owner updates by hand), and `false` enables it again.
 Both need `capabilities`, which only `owner` has by default.
 
 ### Integrations: /api/v1/integrations
+
+An approval, an installation accepted, a capability added to the maximum, an integration
+made active again and its user linked to a Massimo user ask for the password
+("The password asked again"); a refusal, a narrower maximum, disabling, an unlink
+and a removal never do.
 
 An integration, Home Assistant first,
 is a program that acts for users of its own:
@@ -2214,6 +2294,10 @@ and for one of its users `id`, `name`,
 (`integration`, its uuid, `id`, `name` and `display`, its chain).
 
 ### Providers: /api/v1/providers
+
+A provider added or changed asks for the password ("The password asked again"),
+but while the server has never had a way in;
+switching one off (`{"enabled": false}` alone) and a removal never do.
 
 `GET` and `POST /api/v1/providers`; `PUT` and `DELETE /api/v1/providers/{key}`.
 The OpenID Connect providers users sign in through
@@ -3085,6 +3169,10 @@ is not in the store and answers `409` to `PUT` and `DELETE`; `serve -addr`
 runs without a store, so these routes answer `503` there.
 
 ### GET and PUT /api/v1/settings
+
+A change of `auth.key_idle_days`, and `auth.password_login` turned on,
+ask for the password ("The password asked again"), and are refused through an integration
+(`403 setting_not_integrations`).
 
 The server's settings in the store:
 
@@ -6218,6 +6306,9 @@ such as `MASSIMO_API_TOKEN_OLD`.
 `503` when the server has no store, or does not show its settings.
 
 ### Server backups
+
+An upload, a pull, a restore and a backup key added ask for the password
+("The password asked again"): each brings, or reads, the users and their password records.
 
 The server's own backups (docs/store.md, "Server backups"):
 the whole store and the files beside it, encrypted for the owner's keys,

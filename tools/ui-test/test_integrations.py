@@ -12,9 +12,11 @@ import json
 import ssl
 import urllib.request
 
+import pytest
+
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page, reads_of, released, safe_route,
-                     scroll_width, show_view, taken, undo, wait_held, wait_until)
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page,
+                     proofs_of, reads_of, released, safe_route, scroll_width, show_view, taken, undo, wait_held, wait_until)
 from test_admin_updates import out, stub_integrations
 from test_login import sign_in
 
@@ -35,6 +37,7 @@ def raw_call(method, path, body=None, headers=None):
         return resp.status, json.loads(text) if text else None
 
 
+@pytest.mark.fresh_session
 def test_register_and_link(page, case):
     """The request shows its code, a switch for notifications on among
     those of its maximum (AP IntegrationLeftovers, Block 4); Approve with
@@ -44,7 +47,10 @@ def test_register_and_link(page, case):
     names it. After Approve the panel waits for the key and follows its
     collection; an approval expired shows Register (v1.1, Block 8); the
     Users head counts the integration's two users at once, without
-    System settings shown again (AP AccessEnds, D10)."""
+    System settings shown again (AP AccessEnds, D10). The page holds a
+    session of the owner's, its password just entered (fresh_session),
+    so that neither Approve nor Link is asked (AP KeyLife v1.3, Block
+    10)."""
     # of this run's own: its next repeat on the server would join this one's integration, disabled
     instance, subject = own_id(f"{case.width}{case.lang}"), own_id(f"a1{case.width}{case.lang}")
     status, req = raw_call("POST", "api/v1/integrations/requests",
@@ -114,6 +120,40 @@ def test_register_and_link(page, case):
         cleanup(lambda: undo("the integration user's link",
                              lambda: api_call("PUT", f"api/v1/integrations/{uuid}/users/{subject}", {"user": None})),
                 lambda: _end(uuid))
+
+
+@pytest.mark.cases("1100-en", "390-de")
+def test_an_approval_asks_for_the_password(page, case, watch):
+    """With the suite's key, a pasted key, Approve of a request is refused
+    403 password_needed, and the page asks for the owner's password in
+    its dialog; given, the approval is sent once more, the one that
+    carries the proof, with the same body, and the integration is
+    approved (AP KeyLife v1.3, Block 10). Two cases alone: each run makes
+    a registration request, of which the server takes ten from one
+    address in ten minutes, and the suite's cases share it."""
+    # of this run's own: its next repeat on the server would join this one's integration, disabled
+    instance = own_id(f"ask{case.width}{case.lang}")
+    status, req = raw_call("POST", "api/v1/integrations/requests",
+                           {"kind": "homeassistant", "name": f"Asked {case.width} {case.lang}", "instance_id": instance,
+                            "url": "http://192.0.2.23:8123", "version": "2026.11.1"})
+    assert status == 201 and req["code"], "the request is taken"
+    uuid = req["id"]
+    watch.expected.append((f"/api/v1/integrations/{uuid}/approve", 403))  # the ask is the test's
+    posts = proofs_of(page, f"/integrations/{uuid}/approve", "POST")
+    try:
+        show_view(page, "system")
+        panel = page.locator(f".integration-request[data-uuid='{uuid}']")
+        panel.wait_for()
+        panel.locator(".approve-integration").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        page.locator(f".integration-panel[data-uuid='{uuid}']").wait_for()
+        assert [proved for _, proved in posts] == [False, True], f"the approval sent once more, the last with the proof: {posts}"
+        assert posts[0][0] == posts[1][0], f"with the same body: {posts}"
+        got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
+        assert got["state"] == "active", f"approved: {got}"
+    finally:
+        _end(uuid)
+    show_view(page, "tiles")
 
 
 def _rename(page, case, uuid, subject):

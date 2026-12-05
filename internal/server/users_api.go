@@ -708,6 +708,19 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	// A user with a password is a way in for whoever knows it, asked of
+	// every bearer, the server's first way in excepted; one without, a
+	// session's alone, a key used directly making it freely (AP KeyLife
+	// v1.3, Block 10, D21-A, D22-A). The open server is never asked.
+	wayIn := password != "" || req.Record != nil
+	if wayIn {
+		err = s.asksWayIn(r, askGive)
+	} else {
+		err = s.asks(r, askMake)
+	}
+	if err != nil {
+		return err
+	}
 	switch {
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
@@ -729,6 +742,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return passwordFail(err)
+	}
+	if wayIn {
+		s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 	}
 	auditSubject(r, userSubject(created))
 	out := userCreated{userView: s.viewUserOf(r, st, nil, created)}
@@ -809,7 +825,9 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 // proof or a right current_password proves it already (D35-A), and but
 // while the server has never had a way in (D36-A), so that a user with
 // keys alone, or a holder of users, no longer sets its own password
-// unasked. A password set notes the server's first way in.
+// unasked. Another's password, a role beyond the user's, the user
+// enabled again and a later end ask too (Block 10); what takes access
+// away does not. A password set notes the server's first way in.
 func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -871,6 +889,20 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	end, setEnd, err := req.expiresAt()
+	if err != nil {
+		return err
+	}
+	// What gives access asks (AP KeyLife v1.3, Blocks 9 and 10, D22-A): a
+	// role beyond the user's, the user enabled again, its end later or
+	// removed; and a password, one's own or another's, the server's first
+	// way in excepted (D36-A). A display name, a narrower role, disabling,
+	// an earlier end and a password removed take access away, unasked. A
+	// request asks once, a proof being good once.
+	gives := req.Role != nil && roleBeyond(roles, *req.Role, u.Role) ||
+		req.Disabled != nil && !*req.Disabled && u.Disabled ||
+		setEnd && laterEnd(u.ExpiresAt, end)
+	asked := false
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
 		// user, not someone at an unlocked browser; a user that has one
@@ -882,6 +914,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}
 			s.provedOwn(r)
+			asked = true
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
 			if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
 				if errors.Is(err, store.ErrBadPassword) {
@@ -890,16 +923,19 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 				return passwordFail(err)
 			}
 			s.provedOwn(r)
-		case req.Record != nil || *req.Password != "":
-			// One's own password removed takes a way in away, unasked (D22-A).
-			if err := s.asksWayIn(r, askGive); err != nil {
-				return err
-			}
+			asked = true
 		}
 	}
-	end, setEnd, err := req.expiresAt()
-	if err != nil {
-		return err
+	if !asked {
+		switch {
+		case gives:
+			err = s.asks(r, askGive)
+		case setsPassword && (req.Record != nil || *req.Password != ""):
+			err = s.asksWayIn(r, askGive)
+		}
+		if err != nil {
+			return err
+		}
 	}
 	var by int64
 	if p.named() {

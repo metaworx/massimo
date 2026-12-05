@@ -23,6 +23,8 @@ five characters, are test_login.py's)."""
 import json
 import os
 
+import pytest
+
 from conftest import TOKEN, api_call
 from helpers import OPERATOR_PASSWORD, frames, show_view, wait_until
 from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
@@ -342,12 +344,15 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
     check_profile(page, "operator")
 
 
+@pytest.mark.fresh_session
 def test_adding_a_user(page, case):
     """Add a user: its password's line; a refusal by Enter, then by Create
     with the focus elsewhere, which puts it in the field; eight characters
     create the user, its creation the only one sent, so that the refusals
     before it sent nothing; an empty password is a user with keys only,
-    not checked."""
+    not checked. The page holds a session of the owner's, its password
+    just entered (fresh_session), so that nothing is asked (AP KeyLife
+    v1.3, Block 10)."""
     names = [f"rule-{case.width}-{case.lang}", f"rule-keys-{case.width}-{case.lang}"]
     for n in names:
         remove_user(n)
@@ -385,12 +390,15 @@ def test_adding_a_user(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_users_panel(page, case):
     """A user's panel: its new password's line; a refusal by Enter, then by
     Save with the focus elsewhere, which puts it in the field; eight
     characters saved, the only PUT sent, so that the refusals before it
     sent nothing; an empty field leaves the password unchanged and is not
-    checked."""
+    checked. The page holds a session of the owner's, its password just
+    entered (fresh_session), so that nothing is asked (AP KeyLife v1.3,
+    Block 10)."""
     name = f"rule-panel-{case.width}-{case.lang}"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})

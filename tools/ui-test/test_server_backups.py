@@ -31,6 +31,8 @@ import os
 import urllib.error
 from pathlib import Path
 
+import pytest
+
 from conftest import api_call
 from helpers import VIEWER, named_buttons, safe_route, show_view, wait_until
 
@@ -111,12 +113,16 @@ def test_no_key(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
     """A post-quantum key made: its secret part shown once, as text and as
     a file to save, the key pending until its last six are typed back, a
     wrong six refused; confirmed, the secret part goes and the schedule
     shows; a classic key pasted beside it is refused with why, and not
-    added. The server's refusals, a 422 and a 409, are on purpose."""
+    added. The server's refusals, a 422 and a 409, are on purpose. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that the keys added are not asked (AP KeyLife
+    v1.3, Block 10)."""
     watch.expected += [("/confirm", 422), ("/server-backup-keys", 409)]
     clean()
     classic = api_call("POST", KEYS, {"label": "tmp", "make": "classic"})
@@ -193,11 +199,14 @@ def make_key(page, label):
     return next(k["uuid"] for k in api_call("GET", KEYS) if k["label"] == label)
 
 
+@pytest.mark.fresh_session
 def test_made_key_shown_once(page, case, watch):
     """A key made's secret part is shown that once: another page shown, or
     the card folded, takes it away, the key still waiting for its
     confirmation; a confirmation the server no longer takes (404, its hour
-    over) reads the keys again and says why."""
+    over) reads the keys again and says why. The page holds a session of
+    the owner's, its password just entered (fresh_session), so that the
+    keys made are not asked (AP KeyLife v1.3, Block 10)."""
     watch.expected.append(("/confirm", 404))
     clean()
     try:

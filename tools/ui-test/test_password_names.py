@@ -14,6 +14,8 @@ the server; the hosts of cases.json give the page's hostWord Go's
 answers. Test_password_rule.py holds the rule's cases and its length."""
 import json
 
+import pytest
+
 from conftest import URL, api_call
 from helpers import OPERATOR_PASSWORD, frames, show_view, wait_until
 from test_first_owner import OPEN, owner_card, start_page, stub_creation
@@ -158,12 +160,15 @@ def test_my_profile_refuses_the_users_name(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_adding_a_user_follows_its_names(page, case):
     """Add a user: the password typed first; the name typed after it, then
     the display name, each changes the line without a key in the
     password; Create refused while it holds the display name, nothing
     sent; the display name taken away, Create adds the user with its
-    password. Fails on the page before: the names refused nothing."""
+    password. Fails on the page before: the names refused nothing. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     name = f"dora-{case.width}-{case.lang}"
     remove_user(name)
     show_view(page, "system")

@@ -2102,7 +2102,15 @@ on a page signed in by a pasted key (AP KeyLife v1.3, Block 9;
 docs/api-v1.md, "The password asked again"):
 a change of a key under My profile or in a user's panel,
 one's own password, a link to a provider confirmed,
-and the idle limit under System settings.
+and the idle limit under System settings;
+and from Block 10 every other change that gives access, wherever its form is drawn:
+a user added with a password, another's password, a role beyond the user's,
+a user enabled again or its end moved later in its panel;
+an account assigned, a provider added or changed, a role added or widened,
+a role or a capability enabled again;
+an integration approved, accepted, widened, made active or its user linked;
+the password sign-in turned on;
+a server backup uploaded, pulled or restored, and a backup key added.
 The server refuses it with `403 password_needed`, and the page opens the
 dialog **Confirm with your password**, which says the user's name and,
 by how that user can answer:

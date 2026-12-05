@@ -468,26 +468,35 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if alert < warn {
 		return refuse(http.StatusBadRequest, codeSettingAlertUnderWarning, fmtDuration(alert), fmtDuration(warn))
 	}
-	// The idle limit of API keys gives access, keeping a leaked key alive:
-	// a change asks for the password, and a call through an integration,
-	// which cannot be asked, is refused (asks.go; AP KeyLife, D22-A, D34-A).
+	// The idle limit of API keys gives access, keeping a leaked key alive,
+	// and so does the password sign-in turned on (Block 10): a change asks
+	// for the password, once for the request, and a call through an
+	// integration, which cannot be asked, is refused (asks.go; AP KeyLife,
+	// D22-A, D34-A).
+	asked := ""
 	for _, wr := range writes {
-		if wr.key != store.KeyIdleDaysKey {
-			continue
+		switch wr.key {
+		case store.KeyIdleDaysKey:
+			was, _, err := st.SettingInt(r.Context(), wr.key)
+			if err != nil {
+				return fail(http.StatusInternalServerError, "%v", err)
+			}
+			to := 0
+			if !wr.clear {
+				to = *wr.number
+			}
+			if to != was && asked == "" {
+				asked = wr.key
+			}
+		case store.PasswordLoginKey:
+			if (wr.clear || *wr.on) && !st.PasswordLogin(r.Context()) && asked == "" {
+				asked = wr.key
+			}
 		}
-		was, _, err := st.SettingInt(r.Context(), wr.key)
-		if err != nil {
-			return fail(http.StatusInternalServerError, "%v", err)
-		}
-		to := 0
-		if !wr.clear {
-			to = *wr.number
-		}
-		if to == was {
-			continue
-		}
+	}
+	if asked != "" {
 		if principalOf(r).throughIntegration() {
-			return refuse(http.StatusForbidden, codeSettingNotIntegrations, wr.key)
+			return refuse(http.StatusForbidden, codeSettingNotIntegrations, asked)
 		}
 		if err := s.asks(r, askGive); err != nil {
 			return err

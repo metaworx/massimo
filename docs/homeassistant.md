@@ -68,6 +68,11 @@ What Massimo provides for it, and for every other integration:
   ```bash
   massimo user add homeassistant -role integration
   ```
+  An integration that registers itself waits under System settings → Integrations;
+  approving it, accepting a new installation of it, widening its maximum
+  and linking its users to Massimo users ask for your password again
+  where you have not entered it in the last 5 minutes
+  ([api-v1.md](api-v1.md), "The password asked again").
 - **The event stream with ids** (api-v1.md, "GET …/events"):
   pushed changes, and after a reconnection the events since the last one read,
   or `resync` where the server no longer holds them.

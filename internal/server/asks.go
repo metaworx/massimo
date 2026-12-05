@@ -20,6 +20,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -187,6 +188,26 @@ func (s *Server) asksWayIn(r *http.Request, k askKind) error {
 	return s.asks(r, k)
 }
 
+// roleBeyond reports whether giving a user the role to in place of was
+// gives it more (AP KeyLife v1.3, Block 10): the owner, which holds
+// every capability, or a capability was's role does not hold. A role
+// not found counts as beyond; the store refuses it after.
+func roleBeyond(roles []store.Role, to, was string) bool {
+	switch {
+	case to == was || was == store.RoleOwner:
+		return false
+	case to == store.RoleOwner:
+		return true
+	}
+	old := roleOf(roles, was)
+	for _, c := range roleOf(roles, to).Capabilities {
+		if !slices.Contains(old.Capabilities, c) {
+			return true
+		}
+	}
+	return false
+}
+
 // provedOwn marks the caller's session where it proved its own password
 // in the request's body (D35-A): the proof or the current password of
 // PUT /api/v1/users/{own}, one entry, as the header's proof is.
@@ -239,4 +260,75 @@ func (s *Server) forgetPasswordMark(w http.ResponseWriter, r *http.Request) erro
 	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// askRoute is a write route of the people, the sign-ins and the server's
+// backups, with what of it asks for the password and what never does:
+// the table of docs/api-v1.md, "The password asked again", in words, a
+// test holding the two and the routes registered to each other (AP
+// KeyLife v1.3, Block 10, D22-A, D33-A).
+type askRoute struct {
+	route string // the method and the pattern, as api( registers it
+	asks  string // what asks, "–" for nothing
+	never string // what never asks, "–" for nothing
+}
+
+// askRoutes is every write route registered with users, passwords,
+// guests, roles, roles.disable, capabilities, auth, integrations,
+// settings, backup.server or owner, and every write route of the users
+// and their identities, in the order of docs/api-v1.md's table.
+var askRoutes = []askRoute{
+	{"POST /api/v1/users", "with a password or a record; without, a session", "a key used directly, a user without a password"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's; a role beyond the user's; a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"DELETE /api/v1/users/{name}", "–", "always"},
+	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
+	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true", "a key used directly otherwise"},
+	{"PUT /api/v1/users/{name}/tokens/{id}", "always", "–"},
+	{"POST /api/v1/users/{name}/tokens/{id}/rekey", "always", "–"},
+	{"DELETE /api/v1/users/{name}/tokens/{id}", "–", "always"},
+	{"POST /api/v1/users/{name}/identities", "always", "–"},
+	{"PUT /api/v1/users/{name}/identities/{id}", "always", "–"},
+	{"DELETE /api/v1/users/{name}/identities/{id}", "–", "always"},
+	{"POST /api/v1/users/{name}/identities/link/{key}", "–", "always: the confirmation asks"},
+	{"POST /api/v1/users/{name}/identities/link/pending/{code}", "always", "–"},
+	{"DELETE /api/v1/users/{name}/identities/link/pending/{code}", "–", "always"},
+	{"POST /api/v1/providers", "always", "–"},
+	{"PUT /api/v1/providers/{key}", "unless its one field is enabled false", "disabling"},
+	{"DELETE /api/v1/providers/{key}", "–", "always"},
+	{"POST /api/v1/roles", "always", "–"},
+	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
+	{"DELETE /api/v1/roles/{key}", "–", "always"},
+	{"PUT /api/v1/roles/{key}/disabled", "false", "true"},
+	{"PUT /api/v1/capabilities/{key}", "enabling", "disabling"},
+	{"POST /api/v1/integrations/{uuid}/approve", "always", "–"},
+	{"POST /api/v1/integrations/{uuid}/refuse", "–", "always"},
+	{"POST /api/v1/integrations/{uuid}/accept-instance", "always", "–"},
+	{"PUT /api/v1/integrations/{uuid}", "a capability added to max_caps; state active from disabled", "the name; a narrower maximum; disabling"},
+	{"PUT /api/v1/integrations/{uuid}/users/{id}", "a user linked", "null"},
+	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
+	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
+	{"POST /api/v1/server-backups", "–", "always"},
+	{"POST /api/v1/server-backups/upload", "always", "–"},
+	{"PUT /api/v1/server-backups/{id}/pin", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/check", "–", "always"},
+	{"DELETE /api/v1/server-backups/{id}", "–", "always"},
+	{"PUT /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
+	{"DELETE /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/copies/{target}/pull", "always", "–"},
+	{"POST /api/v1/server-backup-targets", "–", "always"},
+	{"PUT /api/v1/server-backup-targets/{uuid}", "–", "always"},
+	{"DELETE /api/v1/server-backup-targets/{uuid}", "–", "always"},
+	{"POST /api/v1/server-backup-targets/{uuid}/test", "–", "always"},
+	{"POST /api/v1/server-backup-keys", "always", "–"},
+	{"POST /api/v1/server-backup-keys/{uuid}/confirm", "–", "always"},
+	{"PUT /api/v1/server-backup-keys/{uuid}", "–", "always"},
+	{"DELETE /api/v1/server-backup-keys/{uuid}", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/restore/plan", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/restore", "always", "the plan"},
+	{"POST /api/v1/server-backups/{id}/check-key", "–", "always"},
+	{"POST /api/v1/setup/backup", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/list", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/fetch", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/plan", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/restore", "–", "always: the open server alone"},
 }

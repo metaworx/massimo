@@ -924,11 +924,15 @@ def test_integrations_may_ask_keeps_the_focus(page, case, watch):
 
 
 @pytest.mark.clock
+@pytest.mark.fresh_session
 def test_an_identitys_change(page, case, provider):
     """A2, A3: an identity at an enabled provider, its Change typed and
     left: the pill names it; saved with another e-mail, the form closes;
     changed again and the identity removed, nothing names it any more:
-    no pill, no mark on ☰, nothing for the leaving dialog."""
+    no pill, no mark on ☰, nothing for the leaving dialog. The page holds
+    a session of the owner's, its password just entered (fresh_session),
+    so that the change of the identity is not asked (AP KeyLife v1.3,
+    Block 10)."""
     from test_oidc import CLIENT_ID, SECRET
     user, key = f"idc-{case.width}-{case.lang}", f"idc{case.width}{case.lang}"
     undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))

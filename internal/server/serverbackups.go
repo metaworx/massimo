@@ -731,6 +731,11 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	// A backup uploaded waits to be restored with its users: asked before
+	// the body is read (AP KeyLife v1.3, Block 10).
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp(st.Dir(), ".serverbackup-upload-*")
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -934,6 +939,13 @@ func (s *Server) pullServerBackup(w http.ResponseWriter, r *http.Request) error 
 func (s *Server) copyServerBackup(w http.ResponseWriter, r *http.Request, pull bool) error {
 	if _, err := s.sbStore(); err != nil {
 		return err
+	}
+	if pull {
+		// A backup pulled waits to be restored with its users (AP KeyLife
+		// v1.3, Block 10); a push sends one away, unasked.
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
 	}
 	by := principalOf(r).userID()
 	var b store.ServerBackup
@@ -1401,6 +1413,11 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		made, rec = &k, k.Recipient
 	default:
 		return fail(http.StatusBadRequest, `give "recipient", a public key, or "make": "pq" or "classic"`)
+	}
+	// A backup key reads every later backup, its password records among it
+	// (AP KeyLife v1.3, Block 10).
+	if err := s.asks(r, askGive); err != nil {
+		return err
 	}
 	rec.Label = req.Label
 	if rec.Label == "" {
