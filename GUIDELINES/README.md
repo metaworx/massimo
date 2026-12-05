@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.29.0)
+# Massimo — Project Contract (v1.30.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -115,6 +115,7 @@ not this block:
 - `:!packaging/site/privacy.html`
 - `:!*_test.go`
 - `:!internal/testkit/**`
+- `:!internal/push/pushtest/**`
 - `:!**/testdata/**`
 - `:!packaging/apt/test.sh`
 - `:!packaging/deb/test.sh`
