@@ -10,8 +10,9 @@ import re
 import pytest
 
 from conftest import URL, address_failures, api_call
-from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard, hold, icon_after_last_line, named_buttons,
-                     held_timers, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width, show_view, sign_out, stub_me, undo, unhold, wait_held, wait_until)
+from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard,
+                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width,
+                     show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until)
 
 
 def test_users_and_roles(page, case):
@@ -356,7 +357,7 @@ def test_profile_of_an_integrations_user(page, case, reads):
     try:
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         show_view(page, "profile")
         page.locator("#profile-identities button[data-provider]").first.wait_for()
         assert page.locator("#me-password").count() == 1, "the regular owner: the password offered"
@@ -364,7 +365,7 @@ def test_profile_of_an_integrations_user(page, case, reads):
         reads.change("**/api/v1/me", as_integration)
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         show_view(page, "profile")
         said = page.locator("#me-no-sign-in")
         said.wait_for()
@@ -380,7 +381,7 @@ def test_profile_of_an_integrations_user(page, case, reads):
         reads.clear("**/api/v1/login/providers")
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
     show_view(page, "tiles")
 
 
@@ -398,7 +399,7 @@ def test_profile_failure_in_the_toast(page, case, watch):
     try:
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens .user-tokens li[data-id='{other['id']}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         with held_timers(page, "toast"):
             row.locator(".revoke-token").click()
             assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden')", 5), "the toast shows"
@@ -502,7 +503,7 @@ def test_a_key_session_names_its_key(page, case):
         panel.wait_for()
         panel.locator("summary").click()
         row = panel.locator(".user-tokens li", has_text=prefix + "session")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         named = row.locator(".token-key")
         assert named.is_visible() and prefix + "phone" in named.inner_text(), "the session names the key that made it"
         assert panel.locator(".user-tokens li[data-id='%d'] .token-key" % key["id"]).is_hidden(), "the key itself names none"
@@ -538,7 +539,7 @@ def test_a_key_made_by_a_key_names_its_maker(page, case):
         panel.wait_for()
         panel.locator("summary").click()
         heir_row = panel.locator(f".user-tokens li[data-id='{heir['id']}']")
-        heir_row.wait_for(timeout=5000)
+        heir_row.wait_for()
         maker_row = panel.locator(f".user-tokens li[data-id='{maker['id']}']")
         assert heir_row.locator(".token-maker").inner_text() == MADE_BY[case.lang].format(label=prefix + "maker"), "the heir names its maker by its label"
         assert maker_row.locator(".token-maker").inner_text() == MADE_BY[case.lang].format(label="#%d" % file_key), "the maker names its own by its id"
@@ -570,7 +571,7 @@ def test_token_rows_show_their_ids(page, case):
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
         panel.locator("summary").click()
-        panel.locator(f".user-tokens li[data-id='{key['id']}']").wait_for(timeout=5000)
+        panel.locator(f".user-tokens li[data-id='{key['id']}']").wait_for()
         ids = "(sel) => [...document.querySelectorAll(sel)].map((li) => [li.dataset.id, (li.querySelector('.token-id') || {}).textContent])"
         rows = page.evaluate(ids, ".user-panel[data-name='operator'] .user-tokens li[data-id]")
         assert rows and all(text == TOKEN_ID[case.lang].format(id=i) for i, text in rows), f"every row its id: {rows}"
@@ -587,7 +588,7 @@ def test_token_rows_show_their_ids(page, case):
             assert scroll_width(page) <= case.width, f"no horizontal scroll in {lang}"
         page.evaluate("async (l) => { await changeLanguage(l); applyLanguage(); }", case.lang)
         show_view(page, "profile")
-        page.locator("#profile-tokens li[data-id]").first.wait_for(timeout=5000)
+        page.locator("#profile-tokens li[data-id]").first.wait_for()
         mine = page.evaluate(ids, "#profile-tokens li[data-id]")
         assert mine and all(text == TOKEN_ID[case.lang].format(id=i) for i, text in mine), f"My profile's rows their ids: {mine}"
     finally:
@@ -621,8 +622,8 @@ def test_settings_file_key_has_no_revoke(page, case):
             if where == "My profile":
                 show_view(page, "profile")
             row = page.locator(f"{rows} li[data-id='{file_key}']")
-            row.wait_for(timeout=5000)
-            page.locator(f"{rows} li[data-id='{other['id']}']").wait_for(timeout=5000)
+            row.wait_for()
+            page.locator(f"{rows} li[data-id='{other['id']}']").wait_for()
             assert row.locator(".revoke-token").count() == 0, f"{where}: no Revoke on the settings file's key"
             assert row.locator(".new-secret").count() == 0, f"{where}: no New secret on the settings file's key (AP KeyLife, Block 5)"
             assert page.locator(f"{rows} li[data-id='{other['id']}'] .new-secret").count() == 1, f"{where}: another key offers New secret"
@@ -719,7 +720,7 @@ def test_a_keys_life_line(page, case, reads):
         panel.wait_for()
         panel.locator("summary").click()
         row = lambda what: panel.locator(f".user-tokens li[data-id='{keys[what]['id']}']")
-        row("ended").wait_for(timeout=5000)
+        row("ended").wait_for()
         want = page.evaluate("""([future, past]) => {
           const at = """ + WHEN + """;
           return { ends: t('users.idleEnds', { date: at(future) }), kept: t('users.idleKept'), ended: t('users.ended'), since: t('users.endedIdle', { date: at(past) }) };
@@ -773,7 +774,7 @@ def test_keep_while_unused(new_context, case, watch, guard):
         panel.wait_for()
         panel.locator("summary").click()
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         change = row.locator(".change-key")
         assert change.is_visible() and change.get_attribute("aria-label") == page.evaluate("(l) => t('users.changeKeyLabel', { label: l })", prefix + "plain"), \
             "Change…, named by the key"
@@ -807,7 +808,7 @@ def test_keep_while_unused(new_context, case, watch, guard):
             panel.locator(".create-key").click()
         assert posts == [{"label": prefix + "made kept", "idle_exempt": True}], f"the switch sends idle_exempt: {posts}"
         made = panel.locator(".user-tokens li", has_text=prefix + "made kept")
-        made.wait_for(timeout=5000)
+        made.wait_for()
         assert made.locator(".token-life").inner_text() == kept, "the key made is kept"
         assert not panel.locator("label.switch.key-keep input").is_checked(), "the switch off again for the next key"
         assert page.locator(".key-sign-in").count() == 0, "no line of a key's sign-in for a password's"
@@ -817,7 +818,7 @@ def test_keep_while_unused(new_context, case, watch, guard):
         file_key = api_call("GET", "api/v1/me")["token"]["id"]
         owner = page.locator(".user-panel[data-name='owner']")
         owner.locator("summary").click()
-        owner.locator(f".user-tokens li[data-id='{file_key}']").wait_for(timeout=5000)
+        owner.locator(f".user-tokens li[data-id='{file_key}']").wait_for()
         assert owner.locator(f".user-tokens li[data-id='{file_key}'] .change-key").count() == 0, "none on the settings file's key"
     finally:
         revoke_keys(prefix)
@@ -886,7 +887,7 @@ def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
         show_view(page, "profile")
         held = f"#profile-tokens li[data-id='{made['id']}']"
         row = page.locator(held)
-        row.wait_for(timeout=5000)
+        row.wait_for()
         row.locator(".change-key").click()
         form = row.locator("form.token-change")
         form.wait_for()
@@ -924,13 +925,12 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         ctx = new_context()
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         sign_in(page, name, "pass-word-kv-71")
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         assert row.locator(".revoke-token").count() == 1, "its Revoke"
         assert row.locator(".new-secret").count() == 1, "New secret on its own key (AP KeyLife, Block 5)"
         assert page.locator("#profile-tokens .create-key").count() == 1, "Create key"
@@ -944,7 +944,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         form.locator(".token-end-input").fill("2031-02-03T12:30")
         with page.expect_response(lambda r: r.request.method == "PUT" and f"/users/{name}/tokens/" in r.url and r.status == 200):
             form.locator("button[type=submit]").click()
-        row.locator(".token-end").wait_for(timeout=5000)
+        row.locator(".token-end").wait_for()
         # a key with an end date: no No end, no date after it (D10-A)
         drow = page.locator(f"#profile-tokens li[data-id='{dated['id']}']")
         drow.locator(".change-key").click()
@@ -1002,7 +1002,7 @@ def test_a_keys_end_date(page, case, watch):
         first = iso("2031-02-03T12:30")
         assert posts == [{"label": prefix + "dated", "expires_at": first}], f"Create key sends expires_at: {posts}"
         made = panel.locator(".user-tokens li", has_text=prefix + "dated")
-        made.wait_for(timeout=5000)
+        made.wait_for()
         assert made.locator(".token-end").inner_text() == ends(first), "the key made says when it ends"
         assert wait_until(page, "document.querySelector('#user-key-label-operator-end').value === ''", 3), "the field empty again"
         panel.locator("input[name=label]").fill(prefix + "plain")
@@ -1218,7 +1218,7 @@ def test_a_keys_end_line(page, case, reads):
         panel.wait_for()
         panel.locator("summary").click()
         row = lambda what: panel.locator(f".user-tokens li[data-id='{keys[what]['id']}']")
-        row("expired").wait_for(timeout=5000)
+        row("expired").wait_for()
         want = page.evaluate("""([end, sooner, past]) => {
           const at = """ + WHEN + """;
           return { ends: t('users.keyEnds', { date: at(end) }), idle: t('users.idleEnds', { date: at(sooner) }), kept: t('users.idleKept'),
@@ -1311,7 +1311,7 @@ def test_a_half_typed_end_is_refused(page, case):
         panel.wait_for()
         panel.locator("summary").click()
         row = panel.locator(f".user-tokens li[data-id='{dated['id']}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         row.locator(".change-key").click()
         form = row.locator("form.token-change")
         form.wait_for()
@@ -1378,9 +1378,9 @@ def test_new_secret(page, case):
         panel.wait_for()
         panel.locator("summary").click()
         row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         session = panel.locator(".user-tokens li", has_text=session_label)
-        session.wait_for(timeout=5000)
+        session.wait_for()
         assert session.locator(".new-secret").count() == 0, "a session has no New secret"
         assert page.locator(button).inner_text() == page.evaluate("t('users.newSecret')"), "New secret"
         assert page.locator(button).get_attribute("aria-label") == page.evaluate("(l) => t('users.newSecretLabel', { label: l })", prefix + "phone"), \
@@ -1390,7 +1390,7 @@ def test_new_secret(page, case):
         page.locator(button).click()
         box = row.locator(".confirm-box")
         box.wait_for()
-        panel.locator(f".user-tokens li[data-id='{heir['id']}']").wait_for(timeout=5000)
+        panel.locator(f".user-tokens li[data-id='{heir['id']}']").wait_for()
         asked = page.evaluate("(l) => t('users.newSecretAskHeirs', { label: l, n: 1 })", prefix + "phone")
         assert "{n}" not in asked and "(1 " in asked, f"the question's text: {asked!r}"
         assert box.locator(".confirm-text").inner_text() == asked, "the question names the one key made with the key, which stays"
@@ -1469,7 +1469,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         panel.wait_for()
         panel.locator("summary").click()
         button = f".user-panel[data-name='operator'] .user-tokens li[data-id='{key['id']}'] .revoke-token"
-        page.locator(button).wait_for(timeout=5000)
+        page.locator(button).wait_for()
         hold(page, path, "DELETE", held, sent)
         page.locator(button).click()
         assert wait_held(page, held), "the revoke is sent"
@@ -1856,7 +1856,6 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
         ctx = new_context()
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         sign_in(page, name, "mgr-pass-1")
@@ -1917,7 +1916,6 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         ctx = new_context()
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         sign_in(page, name, "holder-pass-1")

@@ -8,11 +8,7 @@ inside the list and the window at 390 px too, where they wrap in the
 list's 240 px as a long badge does; in the log, the level's line with
 the level before in a short word, and the device's flag as the battery
 warning; in the notification settings and a notification's toast."""
-import time
-
-from playwright.sync_api import Error as PlaywrightError
-
-from helpers import isolate_log, scroll_width, show_view, wait_log_live, wait_until
+from helpers import isolate_log, look_ms, open_details, scroll_width, settled, show_view, wait_log_live, wait_until
 from test_new_batteries import Device
 
 WORDS = {
@@ -69,18 +65,14 @@ def assert_badge(page, case, problems, words, where):
     is opened again until the badge shows in an open list, and measured
     in that look (FIT)."""
     flag = problems.locator(".problems-list .flag", has_text=words).first
-    end = time.time() + 5
-    while True:
-        try:
-            if not problems.evaluate("(d) => d.open", timeout=1000):
-                problems.locator(":scope > summary").click(timeout=1000)
-            flag.wait_for(state="visible", timeout=1000)
-            fit = flag.evaluate(FIT, timeout=1000)
-            if fit["open"]:
-                break
-        except PlaywrightError:
-            pass
-        assert time.time() < end, f"{where}: the list open with its badge"
+
+    def look():
+        open_details(problems)
+        flag.wait_for(state="visible", timeout=look_ms())
+        return flag.evaluate(FIT, timeout=look_ms())
+
+    ok, fit = settled(page, look, lambda f: f["open"])
+    assert ok, f"{where}: the list open with its badge ({fit})"
     assert fit["words"] == words, f"{where}: the badge says {fit['words']!r}, want {words!r}"
     assert fit["left"] >= fit["listLeft"] - 0.5 and fit["right"] <= fit["listRight"] + 0.5, f"{where}: inside its list ({fit})"
     assert fit["left"] >= 0 and fit["right"] <= fit["vw"] + 0.5, f"{where}: inside the window ({fit})"

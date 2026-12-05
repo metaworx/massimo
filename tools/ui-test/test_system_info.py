@@ -17,7 +17,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, show_view, sign_out, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until
 from test_login import sign_in
 from test_sign_out_late import nothing_waits
 
@@ -162,12 +162,14 @@ UNREAD = {"en": "could not be read", "de": "konnte nicht gelesen werden"}
 
 def run_reads(page, asked, n, seconds=5):
     """The page's clock moved on, one reading's pace (2 s) at a time,
-    until asked has n entries."""
-    end = time.time() + seconds
-    while len(asked) < n and time.time() < end:
-        page.clock.run_for(2000)
-        page.wait_for_timeout(50)
-    return len(asked) >= n
+    until asked has n entries, for seconds (scaled)."""
+    def look():
+        if len(asked) < n:
+            page.clock.run_for(2000)
+        return len(asked)
+
+    came, _ = settled(page, look, lambda got: got >= n, seconds)
+    return came
 
 
 @pytest.mark.clock

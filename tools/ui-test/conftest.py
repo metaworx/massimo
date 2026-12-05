@@ -33,9 +33,13 @@ so a test that changes the server's store puts it back; the settings the page
 keeps on the server for the token's user are removed before every page,
 and every warning of the log there is marked seen (clear_preferences)
 and left out of the page's reads of the alerts (helpers.alerts_after).
-The page fixture's default timeout and its waits, as every wait of
-helpers.py, last their seconds times UI_TEST_SCALE (helpers.scaled),
-which run.sh passes on and raises for its retry.
+Every page of the suite's contexts has the default timeout of
+helpers.PAGE_SECONDS from its start (new_context, helpers.page_defaults),
+which a wait of Playwright's takes that states no other; that default,
+the longer waits a test states in seconds, a request of the test's own
+(api_call, api_open) and every wait of helpers.py last their seconds
+times UI_TEST_SCALE (helpers.scaled), which run.sh passes on and raises
+for its retry.
 
 UI_TEST_REPEAT=<n>, a whole number from 1, runs every collected test n
 times, its ids ending in 1of<n> to <n>of<n>; UI_TEST_SHUFFLE=<seed>, a
@@ -128,8 +132,8 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, ApiReads, Stream, alerts_after, cleanup, reads_of, report_to,  # noqa: E402
-                     scaled, scroll_width, undo, used_ticket_first, wait_started, wait_until)
+from helpers import (OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults,  # noqa: E402
+                     reads_of, report_to, scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -365,31 +369,55 @@ def browser_context_args(browser_context_args, case):
 
 
 @pytest.fixture
+def new_context(new_context):
+    """pytest-playwright's new_context, whose contexts, the context
+    fixture's among them, give every page of theirs the suite's default
+    timeout and count its reads from its start (helpers.page_defaults)."""
+    def made(**kwargs):
+        context = new_context(**kwargs)
+        page_defaults(context)
+        return context
+    return made
+
+
+@pytest.fixture
 def watch():
     return Watch()
 
 
-def _api_request(method, path, body, headers, timeout):
-    """The request of api_call and of password_proof, its answer's JSON,
-    None for none."""
+# How long a request of the test's own may take to be answered, before
+# the scale.
+API_SECONDS = 5
+
+
+def api_open(req, seconds=API_SECONDS):
+    """urllib's urlopen of a request of the test's own, to the server's API
+    or to the fake Cube's control, the server's certificate not checked,
+    answered within seconds, scaled (helpers.scaled)."""
     tls = ssl.create_default_context()
     tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
+    return urllib.request.urlopen(req, timeout=scaled(seconds), context=tls)
+
+
+def _api_request(method, path, body, headers, seconds):
+    """The request of api_call and of password_proof, answered within
+    seconds, scaled (api_open); its answer's JSON, None for none."""
     headers = dict(headers)
     data = None
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(URL.rstrip("/") + "/" + path.lstrip("/"), method=method, headers=headers, data=data)
-    with urllib.request.urlopen(req, timeout=timeout, context=tls) as resp:
+    with api_open(req, seconds) as resp:
         text = resp.read()
     return json.loads(text) if text else None
 
 
-def password_proof(user, password, timeout=5):
+def password_proof(user, password, seconds=API_SECONDS):
     """A proof of user's password (POST /api/v1/login with the purpose
     proof), good once, for X-Massimo-Password-Proof (docs/api-v1.md, "The
-    password asked again")."""
-    return _api_request("POST", "api/v1/login", {"user": user, "password": password, "purpose": "proof"}, {}, timeout)["proof"]
+    password asked again"), answered within seconds, scaled."""
+    return _api_request("POST", "api/v1/login", {"user": user, "password": password, "purpose": "proof"}, {}, seconds)["proof"]
 
 
 def _asked_user(err):
@@ -409,10 +437,10 @@ def _asked_user(err):
     return (answer.get("params") or {}).get("user"), again
 
 
-def api_call(method, path, body=None, token=None, timeout=5, password=None):
+def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=None):
     """A request to the server's API from the test itself, with the test
-    token unless another is given, answered within timeout seconds; the
-    answer's JSON, None for none. A change the server asks the password
+    token unless another is given, answered within seconds, scaled
+    (api_open); the answer's JSON, None for none. A change the server asks the password
     for (403 password_needed, AP KeyLife v1.3, Block 9) is sent once more
     with a proof of it: password, or the owner's, OWNER_PASSWORD, for the
     test token; a token of another's without password, or password "",
@@ -421,13 +449,13 @@ def api_call(method, path, body=None, token=None, timeout=5, password=None):
     if password is None and not token:
         password = OWNER_PASSWORD
     try:
-        return _api_request(method, path, body, headers, timeout)
+        return _api_request(method, path, body, headers, seconds)
     except urllib.error.HTTPError as e:
         user, again = _asked_user(e)
         if user is None or not password:
             raise again from None
-    headers[PROOF_HEADER] = password_proof(user, password, timeout)
-    return _api_request(method, path, body, headers, timeout)
+    headers[PROOF_HEADER] = password_proof(user, password, seconds)
+    return _api_request(method, path, body, headers, seconds)
 
 
 # The fake Cube's control of the worker's set (massimo fakecube -control),
@@ -491,7 +519,7 @@ def writes_shown():
         return
     limit = scaled(SHOWN_SECONDS)
     try:
-        api_call("POST", f"api/v1/cubes/{CUBE}/refresh", {}, timeout=limit)
+        api_call("POST", f"api/v1/cubes/{CUBE}/refresh", {}, seconds=SHOWN_SECONDS)
     except (OSError, ValueError) as e:  # urllib's errors, a timeout among them
         raise RuntimeError(f"the refresh to show the writes on their way before the fake Cube's reset failed ({e}): "
                            f"{'; '.join(left)}") from e
@@ -513,7 +541,7 @@ def reset_cube():
     what it waited for and what it saw."""
     before = newest_connected()
     req = urllib.request.Request(CONTROL.rstrip("/") + "/reset", method="POST")
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with api_open(req) as resp:
         if resp.status != 204:
             raise RuntimeError(f"the fake Cube's reset (POST {CONTROL}/reset) answered {resp.status}")
     limit = scaled(RESET_SECONDS)
@@ -868,8 +896,7 @@ def page(context, case, watch, request):
     clock, under Playwright's clock. helpers.PAGE_KIT is in it before
     its own scripts, for the fixture stream, isolate_log and
     wait_log_live; what a route of safe_route's raises goes to the
-    guard. Its default timeout and its waits take UI_TEST_SCALE
-    (helpers.scaled). Marked fresh_session, it holds a session of the
+    guard. Marked fresh_session, it holds a session of the
     token's user signed in by its password (OWNER_PASSWORD) in place of
     the token, so that its changes that give access are not asked for
     the password for five minutes (AP KeyLife v1.3, D41-A); the session
@@ -885,7 +912,6 @@ def page(context, case, watch, request):
         context.clock.install()
     page = context.new_page()
     report_to(page, watch.problems)
-    page.set_default_timeout(scaled(5) * 1000)
     used = request.node.get_closest_marker("used_ticket") is not None
     if used:
         page.route("**/events/ticket", used_ticket_first(watch.refused))
@@ -906,9 +932,8 @@ def page(context, case, watch, request):
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     if floor:
         alerts_after(page, floor, URL)
-    api = ApiReads(page)
     page.goto(URL)
-    wait_started(page, api)
+    wait_rooms(page)
     if not used and not wait_until(page, "state.eventsOpen", 10):
         raise RuntimeError("the event stream did not open")
     return page

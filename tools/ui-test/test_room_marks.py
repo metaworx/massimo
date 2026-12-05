@@ -1925,11 +1925,11 @@ def test_the_house_holds_the_line(page, case, reads):
         page.locator("#house-rooms .check-all input").check()
         page.locator("#house-panel button[type=submit]").click()
         assert wait_held(page, held), "the House sends"
-        for _ in range(40):
+        def answered_all():
             answer_all(page, held, PENDING)
-            if busy_state(page, "#house-panel button[type=submit]")[1] is False and not held:
-                break
-            page.wait_for_timeout(200)
+            return busy_state(page, "#house-panel button[type=submit]")[1] is False and not held
+
+        settled(page, answered_all, bool, 8)
         assert busy_state(page, "#house-panel button[type=submit]")[1] is False, "every room answered"
         assert (awaiting(page, rid) or {}).get("mode") == "auto", "the House's write waits for the room's thermostats"
         told.set({a["rf"]: {"setpoint": 17, "mode": "auto"}})

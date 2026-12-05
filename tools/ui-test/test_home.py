@@ -44,7 +44,6 @@ def test_a_cube_not_connected_says_why_rooms_are_empty(context, case, watch, gua
         context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     page = context.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(DOWN_URL)
     assert wait_until(page, NOTICE_SHOWN, 10), "the notice shows"

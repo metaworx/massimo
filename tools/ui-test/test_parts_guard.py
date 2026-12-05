@@ -54,8 +54,8 @@ import pytest
 
 from test_to_top import long_page
 from test_users import INTEGRATION_USERS
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines, open_main_menu, reads_of,
-                     safe_route, scrolled_to, show_view, stub_log_command, wait_until)
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines, open_main_menu,
+                     reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until)
 
 # The cases the guard runs in (D176-D); in the others its tests are
 # deselected at collection (D9-A).
@@ -639,7 +639,7 @@ def backups_question(page):
     """Cube settings, a kept backup's Delete asking in its row (run.sh took one by hand)."""
     backups_cube(page)
     row = page.locator("#cube-backup-body .backup-row").first
-    row.wait_for(timeout=10000)
+    row.wait_for(timeout=scaled_ms(10))
     row.locator(".backup-actions button").last.click()
     row.locator(".confirm-box").wait_for()
 
@@ -783,7 +783,7 @@ def server_backups(page):
     constant(page, "**/api/v1/server-backup-keys", SB_KEYS_STUB)
     show_view(page, "maint")
     fold = page.locator(f".sb-backup[data-uuid='{SB_BACKUP}']")
-    fold.wait_for(timeout=10000)
+    fold.wait_for(timeout=scaled_ms(10))
     fold.locator(":scope > summary").click()
     page.locator(f".sb-target[data-uuid='{SB_TARGET}'] > summary").click()
     page.locator(f".sb-target[data-uuid='{SB_TARGET}'] form input[name=name]").wait_for(state="visible")
@@ -801,7 +801,7 @@ def server_backup_menu(page):
     constant(page, "**/api/v1/server-backup-keys", SB_KEYS_STUB)
     show_view(page, "maint")
     fold = page.locator(f".sb-backup[data-uuid='{SB_BACKUP}']")
-    fold.wait_for(timeout=10000)
+    fold.wait_for(timeout=scaled_ms(10))
     if fold.get_attribute("open") is None:  # the view before may have left it open
         fold.locator(":scope > summary .panel-name").click()
     fold.locator(f".sb-copy[data-target='{SB_TARGET}'] .sb-copy-sum").click()
@@ -1278,15 +1278,10 @@ GUARD_JS = r"""() => {
     inflight++;
     return realFetch.apply(this, args).finally(() => { inflight--; });
   };
-  // settled says whether they did within 5 s; a round that did not fails with that as its reason
-  async function settled() {
-    for (let quiet = 0, n = 0; n < 100; n++) {
-      await new Promise((done) => setTimeout(done, 50));
-      quiet = inflight ? 0 : quiet + 1;
-      if (quiet >= 2) return true;
-    }
-    return false;
-  }
+  // settled says whether they did within settleMs, the round's settle; a round that did not fails with that as its reason
+  const quietFor = """ + QUIET_JS + r""";
+  let settleMs = 0;
+  const settled = () => quietFor(() => inflight, 2, settleMs);
   async function run(source) {
     if (source.startsWith("the page shown again: ")) {
       // what showing the page again does: the viewshown event its loaders take (MassimoParts.pages.showView)
@@ -1349,7 +1344,8 @@ GUARD_JS = r"""() => {
       return holdables(roots, exclude).length;
     },
     // round is the guard around one data source.
-    async round({ roots, exclude, focus, source }) {
+    async round({ roots, exclude, focus, source, settle }) {
+      settleMs = settle;
       if (state.pollTimer) { // the timer's own poll would come at any time
         clearInterval(state.pollTimer);
         state.pollTimer = null;
@@ -1371,7 +1367,10 @@ GUARD_JS = r"""() => {
       }
       const ran = await run(source);
       await frames();
-      if (ran === false) out.push({ check: "settled", path: "the page's requests", detail: "still under way after 5 s: the round would check a page that still reads" });
+      if (ran === false) {
+        out.push({ check: "settled", path: "the page's requests",
+          detail: "still under way after " + settle / 1000 + " s: the round would check a page that still reads" });
+      }
       check(out, "", marked, open, typed, focused);
       const active = document.activeElement;
       if (active && active !== document.body && marked.some((m) => m.el === active)) {
@@ -1432,7 +1431,7 @@ def guard_view(page, writes, region, view):
         page.evaluate(GUARD_JS)
         writes.rounds = True
         try:
-            res = page.evaluate("(a) => window.__guard.round(a)", {**args, "source": source})
+            res = page.evaluate("(a) => window.__guard.round(a)", {**args, "source": source, "settle": scaled_ms(5)})
         finally:
             writes.rounds = False
         held.append(f"{source}: {res['marked']} held, {res['typed']} typed, {res['open']} open, focus {res['focused'] or 'none'}")

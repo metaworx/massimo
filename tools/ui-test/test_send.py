@@ -9,7 +9,7 @@ what the Cube has.
 Every write is held at its route and then answered with a stub, so
 nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
-from helpers import assert_busy, busy_state, hold, scroll_settled, unhold, wait_held, wait_until
+from helpers import assert_busy, busy_state, hold, scroll_settled, settled, unhold, wait_held, wait_until
 
 TILE = ".room:has(.mode-auto:not(.hidden))"
 OK = '{"ok": true, "devices": []}'
@@ -221,11 +221,11 @@ def test_house_send_turns_and_needs_a_room(page, case):
         send.click(force=True)
         page.wait_for_timeout(300)
         assert len(sent) == 1, f"one PUT at a time, the second click sending nothing: {sent}"
-        for _ in range(20):
+        def answered_all():
             answer(held)
-            if busy_state(page, "#house-panel button[type=submit]")[1] is False:
-                break
-            page.wait_for_timeout(200)
+            return busy_state(page, "#house-panel button[type=submit]")[1]
+
+        settled(page, answered_all, lambda busy: busy is False)
         assert busy_state(page, "#house-panel button[type=submit]") == [False, False, None], "Send is back once every room answered"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)

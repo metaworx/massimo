@@ -54,10 +54,33 @@ var (
 	commitRE = regexp.MustCompile(`\bcommit_field\(`)
 	// changeArgRE is the event "change" as an argument.
 	changeArgRE = regexp.MustCompile(`^["']change["']$`)
+	// timeoutRE is a time stated as a number, or numbers multiplied: a
+	// call's timeout=, or a page's or a context's default
+	// (set_default_timeout, set_default_navigation_timeout), Playwright's in
+	// milliseconds; its group is the number.
+	timeoutRE = regexp.MustCompile(`(?:\btimeout\s*=\s*|\bset_default(?:_navigation)?_timeout\(\s*)(` + product + `)`)
+	// urlopenRE is a timeout stated as a number in urllib's urlopen, which
+	// takes seconds, among its arguments, over one level of brackets and the
+	// lines they take; its group is the number.
+	urlopenRE = regexp.MustCompile(`\burlopen\((?:[^()]|\([^()]*\))*?\btimeout\s*=\s*(` + product + `)`)
+	// deadlineRE is a wait written on the host's clock: a name set to
+	// time.time() or time.monotonic() and a time more, or a while that runs
+	// while less than a time has passed since.
+	deadlineRE = regexp.MustCompile(`\b\w+\s*=\s*time\.(?:time|monotonic)\(\)\s*\+|\bwhile\b[^\n#]*\btime\.(?:time|monotonic)\(\)\s*-`)
 	// defRE is a function's definition, with its indentation.
 	defRE      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
-	listLineRE = regexp.MustCompile(`^(test_\w+\.py)\s+([0-9]+)$`)
+	listLineRE = regexp.MustCompile(`^(\w+\.py)\s+([0-9]+)$`)
 )
+
+// number is a number as Python writes it, and product numbers multiplied.
+const (
+	number  = `[0-9][0-9_]*(?:\.[0-9]*)?`
+	product = number + `(?:\s*\*\s*` + number + `)*`
+)
+
+// longWait is the time in milliseconds from which a number is a wait: a
+// shorter one is a window within a step.
+const longWait = 1000
 
 // mutators are the methods that change an array in place.
 var mutators = map[string]bool{"push": true, "pop": true, "shift": true, "unshift": true, "splice": true, "sort": true,
@@ -71,6 +94,38 @@ type idiom struct {
 	instead string                     // what a test does instead
 	find    func(text string) []string // its uses in a file's text
 	named   bool                       // whether a failure names the uses found
+	kit     bool                       // whether it is counted in the kit's files too, every .py of the suite
+}
+
+// literalTimeouts is find for a timeout stated as a number of longWait
+// milliseconds or more (timeoutRE, urlopenRE), each as written, once.
+func literalTimeouts(text string) []string {
+	var out []string
+	// count takes a match whose number counts unit milliseconds each.
+	count := func(m []int, unit float64) {
+		ms := unit
+		for _, f := range strings.Split(text[m[2]:m[3]], "*") {
+			n, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(f), "_", ""), 64)
+			if err != nil {
+				return
+			}
+			ms *= n
+		}
+		if ms >= longWait {
+			out = append(out, strings.Join(strings.Fields(text[m[0]:m[1]]), " "))
+		}
+	}
+	seconds := map[int]bool{} // where urlopen's numbers begin
+	for _, m := range urlopenRE.FindAllStringSubmatchIndex(text, -1) {
+		seconds[m[2]] = true
+		count(m, 1000)
+	}
+	for _, m := range timeoutRE.FindAllStringSubmatchIndex(text, -1) {
+		if !seconds[m[2]] {
+			count(m, 1)
+		}
+	}
+	return out
 }
 
 // matches is find for a regular expression: each match, as matched.
@@ -351,26 +406,36 @@ func kitNames(t *testing.T) map[string]bool {
 // idioms are the old idioms, each with its list.
 func idioms(t *testing.T) []idiom {
 	return []idiom{
-		{"wait_for_timeout( calls", "wait_for_timeout.txt",
-			"a fixed pause outlasts nothing on a slow runner and waits for nothing in particular: " +
+		{what: "wait_for_timeout( calls", list: "wait_for_timeout.txt",
+			instead: "a fixed pause outlasts nothing on a slow runner and waits for nothing in particular: " +
 				"wait for what the test checks, with wait_until, settled, Stream.wait, wait_held or answered of helpers.py",
-			matches(fixedWaitRE), false},
-		{"plain .route( calls", "page_route.txt",
-			"a plain route handler races the page that closes with a request on its way: " +
+			find: matches(fixedWaitRE)},
+		{what: "plain .route( calls", list: "page_route.txt",
+			instead: "a plain route handler races the page that closes with a request on its way: " +
 				"route with safe_route of helpers.py, or tell the page's own reads through Reads",
-			matches(plainRouteRE), false},
-		{"local definitions of a name helpers.py defines", "kit_names.txt",
-			"a local copy of a helper of the kit drifts from it: " +
+			find: matches(plainRouteRE)},
+		{what: "local definitions of a name helpers.py defines", list: "kit_names.txt",
+			instead: "a local copy of a helper of the kit drifts from it: " +
 				"import the name from helpers.py, and a helper several files need goes there under its own name",
-			localKitDefs(kitNames(t)), true},
-		{"writes of the page's state", "state_writes.txt",
-			"data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
+			find: localKitDefs(kitNames(t)), named: true},
+		{what: "writes of the page's state", list: "state_writes.txt",
+			instead: "data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
 				"through Reads of helpers.py (reads.cube, reads.device, reads.room, reads.change), or the fake Cube",
-			stateWrites, true},
-		{"fills followed by a synthetic change", "fill_change.txt",
-			"a change the test sends after a fill is a second one for the same value, since the field's blur sends its own, " +
+			find: stateWrites, named: true},
+		{what: "fills followed by a synthetic change", list: "fill_change.txt",
+			instead: "a change the test sends after a fill is a second one for the same value, since the field's blur sends its own, " +
 				"and the page saves or pushes twice: type and commit it with commit_field of helpers.py",
-			filledThenChanged, true},
+			find: filledThenChanged, named: true},
+		{what: "literal timeouts of 1000 ms or more", list: "literal_timeout.txt",
+			instead: "a number does not follow UI_TEST_SCALE, nor so the host's load: leave it out where the page's default, " +
+				"scaled, covers it (helpers.PAGE_SECONDS), state a longer one with scaled_ms and a look's with look_ms or " +
+				"open_details, wait for the page's start with wait_rooms, and send a request of the test's own with " +
+				"api_call or api_open of conftest.py",
+			find: literalTimeouts, named: true, kit: true},
+		{what: "deadlines of a test's own", list: "deadline.txt",
+			instead: "a wait written on the host's clock states a time no scale reaches and waits in its own way: " +
+				"wait with wait_until, settled, wait_held, Stream.wait or answered of helpers.py",
+			find: matches(deadlineRE), named: true},
 	}
 }
 
@@ -400,11 +465,13 @@ func readList(t *testing.T, name string) map[string]int {
 	return out
 }
 
-// testFiles are the suite's test files, by name, with their text.
-func testFiles(t *testing.T) map[string]string {
-	paths, err := filepath.Glob(filepath.Join(suite, "test_*.py"))
+// suiteFiles are the suite's files that pattern names, by name, with
+// their text: its test files (test_*.py), or every Python file of it, the
+// kit's among them (*.py).
+func suiteFiles(t *testing.T, pattern string) map[string]string {
+	paths, err := filepath.Glob(filepath.Join(suite, pattern))
 	if err != nil || len(paths) == 0 {
-		t.Fatalf("no test file in %s: %v", suite, err)
+		t.Fatalf("no %s in %s: %v", pattern, suite, err)
 	}
 	out := map[string]string{}
 	for _, p := range paths {
@@ -452,12 +519,17 @@ func check(files map[string]string, id idiom, listed map[string]int) []string {
 	return out
 }
 
-// No test file of the UI suite holds more of an old idiom than its list
-// says, and none holds fewer: a list falls with the commit that lowered
-// the count, and never rises.
+// No test file of the UI suite, nor for an idiom of the kit's files any
+// Python file of it, holds more of an old idiom than its list says, and
+// none holds fewer: a list falls with the commit that lowered the count,
+// and never rises.
 func TestOldIdioms(t *testing.T) {
-	files := testFiles(t)
+	tests, all := suiteFiles(t, "test_*.py"), suiteFiles(t, "*.py")
 	for _, id := range idioms(t) {
+		files := tests
+		if id.kit {
+			files = all
+		}
 		listed := readList(t, id.list)
 		for _, problem := range check(files, id, listed) {
 			t.Error(problem)
@@ -518,6 +590,22 @@ func TestFind(t *testing.T) {
 		{filledThenChanged, "def t(page):\n    box.fill(\"1\")\n    frames(page)\n    box.fill(\"2\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 1},
 		{filledThenChanged, "def t(page):\n    box.dispatch_event(\"change\")\n    frames(page)\n    box.fill(\"2\")\n    frames(page)\n", 0},
 		{filledThenChanged, "def t(page):\n    x = page.locator(\"a(b)\").fill(\")\")\n    frames(page)\n    page.locator(\"a(b)\").dispatch_event(\"change\")\n", 1},
+		// a time stated as a number, of 1000 ms or more
+		{literalTimeouts, `page.wait_for_selector(".room", timeout=10000); row.wait_for(timeout = 5_000)`, 2},
+		{literalTimeouts, `x.wait_for(timeout=1000); y.wait_for(timeout=5 * 1000); z.click(timeout=1500.5)`, 3},
+		{literalTimeouts, `page.set_default_timeout(5000); ctx.set_default_navigation_timeout(30000)`, 2},
+		{literalTimeouts, `urllib.request.urlopen(req, timeout=5, context=tls); urlopen(Request(u), timeout=1)`, 2},
+		{literalTimeouts, "with urllib.request.urlopen(req,\n        context=tls,\n        timeout=60) as resp:\n", 1},
+		{literalTimeouts, `urllib.request.urlopen(req, timeout=5000)`, 1},
+		{literalTimeouts, `urlopen(req, timeout=scaled(10)); x.wait_for(timeout=999); urlopen(req, timeout=0.5)`, 0},
+		{literalTimeouts, `x.wait_for(timeout=scaled_ms(10)); y.click(timeout=look_ms()); z.wait_for(timeout=limit)`, 0},
+		{literalTimeouts, `page.set_default_timeout(scaled_ms(5)); launch_timeout=5000; if timeout == 5000:`, 0},
+		// a wait written on the host's clock
+		{matches(deadlineRE), "end = time.time() + 5\nwhile time.time() < end:\n    pass\n", 1},
+		{matches(deadlineRE), `deadline = time.monotonic() + scaled(5); end=time.time()+seconds`, 2},
+		{matches(deadlineRE), "while time.monotonic() - began < 5:\n", 1},
+		{matches(deadlineRE), `began = time.monotonic(); took = time.monotonic() - began`, 0},
+		{matches(deadlineRE), `{"exp": int(time.time()) + 300}; at = time.strftime(F, time.gmtime(time.time() + 180))`, 0},
 	} {
 		if got := len(c.find(c.text)); got != c.want {
 			t.Errorf("%q: found %d, want %d", c.text, got, c.want)
@@ -529,7 +617,7 @@ func TestFind(t *testing.T) {
 // instead and the section; a fall asks for the list to be lowered; a
 // file gone asks for its line to go.
 func TestCheck(t *testing.T) {
-	id := idiom{"wait_for_timeout( calls", "wait_for_timeout.txt", "wait for what the test checks", matches(fixedWaitRE), false}
+	id := idiom{what: "wait_for_timeout( calls", list: "wait_for_timeout.txt", instead: "wait for what the test checks", find: matches(fixedWaitRE)}
 	files := map[string]string{
 		"test_a.py": "page.wait_for_timeout(1)\npage.wait_for_timeout(2)\n",
 		"test_b.py": "page.wait_for_timeout(1)\n",

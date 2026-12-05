@@ -22,7 +22,7 @@ first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
-from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, show_view, wait_until
+from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, show_view, wait_rooms, wait_until
 from test_connect import server_page
 from test_first_owner import OPEN, owner_card, start_page
 from test_login import sign_in
@@ -81,7 +81,6 @@ def fresh_page(new_context, guard, watch):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     page.locator("#login-dialog[open]").wait_for()
@@ -171,7 +170,7 @@ def test_the_sign_in_password_eye(new_context, case, watch, guard):
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     eye.click()
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "signed in"
 
 
@@ -402,7 +401,6 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     held, hold = [], [True]
 

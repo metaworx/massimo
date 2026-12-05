@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from helpers import VIEWER, frames, safe_route, show_view, update_json, wait_held, wait_until
+from helpers import VIEWER, frames, safe_route, scaled_ms, show_view, update_json, wait_held, wait_until
 
 
 def test_busy_while_the_helper_installs(page):
@@ -727,7 +727,7 @@ def test_install_now_asks_in_the_banner_while_refused(page):
         page.locator("#update-ask .confirm-yes").click()
         assert wait_held(page, puts), "Install now sent: %r" % puts
         assert puts == [{"version": "v0.0.2-test", "answer": "now"}], "Install now answered: %r" % puts
-        page.locator("#update-ask").wait_for(state="hidden", timeout=10000)  # at the following's first read, 3 s on
+        page.locator("#update-ask").wait_for(state="hidden", timeout=scaled_ms(10))  # at the following's first read, 3 s on
     finally:
         unroute_ask(page)
         page.unroute("**/api/v1/restart")

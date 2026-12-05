@@ -1,4 +1,4 @@
-# Testing the web UI (v1.51.1)
+# Testing the web UI (v1.52.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -402,12 +402,40 @@ the server's and the test's, in order,
   `cleanup(*steps)` runs every step of a cleanup, one that fails among them,
   and raises the first error once all have run.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
-  each wait of the kit lasts its seconds times `UI_TEST_SCALE`,
+  each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
-  `wait_until`, `settled`, `wait_held`, `scroll_settled`, `Stream.wait`,
-  `ApiReads.answered`, `wait_log_live` and the folds' helpers,
-  and the page fixture's default timeout and its waits for the tiles and the stream.
+  the kit's `wait_until`, `settled`, `wait_held`, `scroll_settled`,
+  `Stream.wait`, `ApiReads.answered`, `wait_log_live`, the folds' helpers and
+  the page fixture's waits for the tiles and the stream,
+  and every Playwright call and request of a test's own (AP SteadyTests v1.9,
+  Block 46, D41-A):
+  - a call that states no time takes the page's default,
+    5 s (`PAGE_SECONDS`) scaled: an action's element, a locator's `wait_for`,
+    `wait_for_selector`, `expect_request`, `expect_response`,
+    `goto` and `reload`.
+    `page_defaults(context)` gives it to every page of a context at the page's start,
+    popups among them, and counts its reads (`ApiReads`);
+    `new_context` of `conftest.py` does so for every context of the suite,
+    the page fixture's among them.
+    It is the page's default, not the context's,
+    which `route.fetch` would take too and so keeps Playwright's 30 s;
+  - a longer wait states its seconds, `timeout=scaled_ms(10)`,
+    and a call within a look of `settled` takes `look_ms()`, 1 s scaled,
+    so that an element drawn anew meanwhile fails that look rather than
+    waiting out the page's default (`open_details` opens a list within such a look);
+  - the page's start after a load, a reload or a sign-in of a test's own is
+    `wait_rooms(page)` ("The page's start");
+  - a request of a test's own to the server or the fake Cube's control goes
+    through `api_call` or `api_open` of `conftest.py`, 5 s scaled where it
+    states no seconds;
+  - a loop of a test's own is one of the kit's waits: `settled` for a look,
+    one that answers the held routes or moves the page's clock on among them,
+    `wait_held` for requests;
+  - a page script that gives up takes its time from the test (`scaled_ms`),
+    as `QUIET_JS`, `toggle_fold`, `POLL_ENDS` (`test_log.py`) and `SHOWN_FOR`
+    (`test_copy.py`) do.
+
   So a call site gives the time a thing takes on an unhurried machine,
   and a slow or loaded runner sets more.
   Where it is not set, `run.sh` takes the host's load per core,
@@ -426,12 +454,24 @@ the server's and the test's, in order,
   with the trace, a test's set-up took up to 3.8 times as long (2026-11-26).
   A window that waits for nothing to come is not scaled:
   `ApiReads.answered`'s quiet time, `scroll_settled`'s still frames,
-  a fixed `wait_for_timeout`.
-  A test's own loop ends at `scaled(seconds)`,
-  as `wait_count`, `back` and `wait_reads` do;
-  a `timeout=` handed to Playwright is not scaled by itself.
-- **The page's start** (`wait_started`, AP SteadyTests, Block 3):
-  the page fixture and `owner_page` wait 30 s (scaled) for the room tiles,
+  a fixed `wait_for_timeout`, the looks for something that must not come;
+  nor a delay that a test plants,
+  nor a time of the page under test that a test sets.
+  The idioms guard counts a literal timeout of 1000 ms or more and a deadline
+  of a test's own on the host's clock ("The old idioms counted").
+  Before Block 46 a `timeout=` handed to Playwright took no scale:
+  162 lines of 36 files of the suite stated `timeout=10000`,
+  and a slow runner at scale 2 waited 10 s at them as an idle one did.
+  With the page's request for what changed between two backups
+  (`test_backups_of_a_cube_not_served`) sent 12 s late at scale 2,
+  the old test failed three runs of three at its 10 s,
+  and again in the retry at scale 8;
+  the new one passed three of three (1100-en, 2026-12-05).
+- **The page's start** (`wait_started`, `wait_rooms`, AP SteadyTests, Block 3):
+  the page fixture and `owner_page`,
+  and a test with `wait_rooms(page)` after a load,
+  a reload or a sign-in of its own (v1.9, Block 46),
+  wait 30 s (scaled) for the room tiles,
   longer than the page's own limit of a read (`API_WAIT_MS`, 20 s):
   a read the server answers late is the page's to give up,
   and the page then says so on its message line.
@@ -461,7 +501,7 @@ the server's and the test's, in order,
   of four reads chained 150 ms after each other's answer,
   they returned after none and after one,
   the new wait after all four (three runs each, 1100-en, 2026-11-26).
-  It reads the `ApiReads` the page fixture and `owner_page` make before the page's start
+  It reads the `ApiReads` that `page_defaults` makes for every page at its start
   (`api_reads`), measures its quiet time from the test,
   so that a page under a paused clock is waited for too,
   and fails naming the reads still open;
@@ -612,9 +652,19 @@ the server's and the test's, in order,
   before another fill or a `commit_field` of it (AP SteadyTests v1.6, Block 39),
   a second change for one value, the field's blur sending the browser's own
   (`commit_field`, above).
-  Each has its list beside the test, a test file and its count a line:
+  Two more count a wait that takes no scale ("The scale";
+  AP SteadyTests v1.9, Block 46):
+  a literal timeout of 1000 ms or more, a `timeout=` or a
+  `set_default_timeout` in milliseconds or `urlopen`'s in seconds,
+  in every Python file of the suite, the kit's among them,
+  and a deadline of a test file's own on the host's clock,
+  a name set to `time.time()` or `time.monotonic()` and a time more,
+  or a `while` that runs while less than a time has passed since.
+  Each has its list beside the test, a file and its count a line:
   `wait_for_timeout.txt`, `page_route.txt`,
-  `kit_names.txt` and `fill_change.txt`.
+  `kit_names.txt`, `fill_change.txt`,
+  `literal_timeout.txt` and `deadline.txt`, the last two empty,
+  `literal_timeout.txt` saying what stays unscaled on purpose.
   A count may fall and may not rise.
   Above its listed one, none listed being 0, the test fails,
   naming what to use instead and this section; below it, the test fails too,
@@ -628,6 +678,14 @@ the server's and the test's, in order,
   11 in 4 files, which went onto `commit_field` in the same commit,
   so their list is empty (2026-11-29);
   the wider count found none more (2026-12-04).
+  The waits that take no scale came with v1.9, Block 46:
+  the suite had 306 literal timeouts in 44 files,
+  its pages' default of 5 s among them,
+  and 12 deadlines in 8 test files;
+  all went onto the kit in the same commit,
+  and with them the loops that counted their looks, such as
+  `for _ in range(25)` with a pause,
+  and the times that page scripts gave up after (2026-12-05).
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:

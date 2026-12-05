@@ -15,8 +15,8 @@ import urllib.request
 
 import pytest
 
-from conftest import URL, api_call
-from helpers import (answered, api_reads, frames, named_buttons, own_id, owner_page, safe_route, scaled, scroll_width, settled, sign_out, taken,
+from conftest import URL, api_call, api_open
+from helpers import (answered, api_reads, frames, named_buttons, own_id, owner_page, safe_route, scroll_width, settled, sign_out, taken,
                      undo, wait_started, wait_until)
 from test_login import sign_in
 
@@ -59,7 +59,7 @@ def password_sign_in(name, password):
     req = urllib.request.Request(URL.rstrip("/") + "/api/v1/login", method="POST", headers={"Content-Type": "application/json"},
                                  data=json.dumps({"user": name, "password": password, "label": "ui-test"}).encode())
     try:
-        with urllib.request.urlopen(req, timeout=scaled(10)) as resp:
+        with api_open(req, 10) as resp:
             return resp.status, json.loads(resp.read())
     except urllib.error.HTTPError as e:
         return e.code, None
@@ -134,7 +134,6 @@ def test_the_notice_lists_ones_attempts(new_context, case, watch, guard):
         fail_sign_ins(name, 2)
         page = new_context().new_page()
         guard.page = page
-        page.set_default_timeout(scaled(5) * 1000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         sign_in(page, name, PASSWORD)

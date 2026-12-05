@@ -19,10 +19,7 @@ SECOND = "KEQ0000800"
 
 @pytest.mark.used_ticket
 def test_new_ticket_after_a_401(page, watch):
-    for _ in range(25):  # the first stream request follows the ticket's
-        if watch.streams:
-            break
-        page.wait_for_timeout(200)
+    wait_held(page, watch.streams)  # the first stream request follows the ticket's
     streams, refused = watch.streams, watch.refused
     assert len(refused) == 1 and streams and streams[0].endswith("ticket=" + USED), "the first stream request had the used ticket"
     assert wait_until(page, "state.eventsOpen", 10), "event stream open again after a 401"

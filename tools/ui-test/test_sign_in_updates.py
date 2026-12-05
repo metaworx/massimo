@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
-from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, same_box, sign_out, wait_held, wait_until
+from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, same_box, sign_out, wait_held, wait_rooms, wait_until
 from test_connect import server_page
 from test_login import status_with
 
@@ -36,7 +36,7 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
     without users, which opens the card on the running page, and the
     server's own answer once the owner is made."""
     page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     posts = []
     stage = {"open": True}
 
@@ -96,7 +96,6 @@ def open_card(new_context, guard, watch):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in's card"
@@ -139,7 +138,7 @@ def test_the_card_keeps_what_is_typed(new_context, case, watch, guard):
     assert page.locator("#login-error").inner_text() == said, "the refusal stays said"
     assert page.locator("#login-ways .login-way[data-way='password']").get_attribute("aria-pressed") == "true", "the way stays chosen"
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
 
 
 def test_the_fields_are_emptied_at_an_opening_and_after_a_success(new_context, case, watch, guard):
@@ -152,7 +151,7 @@ def test_the_fields_are_emptied_at_an_opening_and_after_a_success(new_context, c
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("!document.getElementById('login-dialog').open"), "signed in"
     assert wait_until(page, "document.getElementById('login-password').value === ''", 5), "the password emptied after the sign-in"
     assert page.locator("#login-user").input_value() == "operator", "the name kept until the next opening"
@@ -273,7 +272,7 @@ def test_the_fingerprint_keeps_the_card_working(new_context, case, watch, guard)
         assert not page.evaluate("document.querySelector('#login-form button[type=submit]').classList.contains('busy')") and starts == [], \
             f"a submit of the password's form starts nothing: {starts}"
         page.evaluate("() => { window.__letFingerGo(); }")
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert page.evaluate("[state.token, window.__fakeBridge.token]") == [fsession, fsession], "in with the fingerprint's session, the page's and the app's"
         assert status_with(fsession) == 200, "which is live at the server"
         assert page.evaluate(OFF_NOW, WORKING_OFF[:2]) == WORKING_OFF[:2], "the card's Sign in on again"
@@ -302,7 +301,7 @@ def test_a_late_fingerprint_makes_no_token(new_context, case, watch, guard):
         page.locator("#login-user").fill("operator")
         page.locator("#login-password").fill(OPERATOR_PASSWORD)
         page.locator("#login-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert page.evaluate("state.me.token.kind") == "session", "in with the password"
 
         # a refusal let go in a later opening
@@ -362,7 +361,6 @@ def card_in(new_context, guard, watch, kept, **touch):
     else:
         page = ctx().new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in's card"

@@ -17,7 +17,7 @@ draw the signs again."""
 import json
 
 from conftest import server_holds_settings
-from helpers import settled, show_view, wait_until
+from helpers import settled, show_view, wait_rooms, wait_until
 from test_room_more import open_list
 
 # Chooses the drawings in the page's settings and draws what shows them
@@ -157,7 +157,7 @@ def test_the_choice_in_my_settings(page, case, reads):
     # the push of the choices comes first, the defaults the page's start pushed not among them
     server_holds_settings(False)
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("[state.settings.iconWindow, state.settings.iconRadio]") == ["paned", "tower"], "kept across a reload"
     show_view(page, "prefs")
     page.locator("input[data-device-only='iconWindow']").evaluate("(i) => i.closest('label').click()")

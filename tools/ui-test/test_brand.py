@@ -7,7 +7,7 @@ every element marked for it; and the word, which a screen reader reads,
 in view where the sprite never comes."""
 import base64
 
-from helpers import scroll_width, wait_until
+from helpers import scroll_width, wait_rooms, wait_until
 
 ORANGE = (0xED, 0x6E, 0x21)  # the hands, in light and dark alike
 LIGHT_M, DARK_M = "rgb(31, 99, 198)", "rgb(91, 149, 236)"
@@ -87,7 +87,7 @@ def test_word_without_the_sprite(page, case):
     page.route("**/ui/brand/brand.svg", lambda route: route.fulfill(
         status=200, content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"></svg>'))
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     h1 = page.locator(".top h1.brand-name")
     page.wait_for_timeout(300)
     assert colour_count(page, h1, ORANGE) == 0, "no drawing without the sprite"

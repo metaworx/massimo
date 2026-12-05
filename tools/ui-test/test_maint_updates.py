@@ -11,12 +11,11 @@ server while it is away ends at a sign-out, and an answer that comes
 after one shows nothing. GET /api/v1/update is stubbed; nothing is
 installed, restarted or rebooted."""
 import json
-import time
 
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, scaled, show_view, taken, unhold, update_json,
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, show_view, taken, unhold, update_json,
                      wait_bubble_at, wait_held, wait_until)
 from test_admin_updates import across
 from test_unsaved import expire
@@ -72,11 +71,9 @@ def as_next_user(page):
 def wait_reads(page, reads, n, seconds=5):
     """Waits until reads has n entries, for seconds (scaled), and the
     last answer has been drawn."""
-    end = time.time() + scaled(seconds)
-    while len(reads) < n and time.time() < end:
-        page.wait_for_timeout(50)
+    came = wait_held(page, reads, seconds, n)
     frames(page)
-    return len(reads) >= n
+    return came
 
 
 def select_text(page, selector):
@@ -158,9 +155,7 @@ def test_a_second_channel_during_the_first_ones_check(page, case):
         sel.select_option("beta")
         assert wait_held(page, checks), "beta's release check"
         sel.select_option("stable")
-        end = time.time() + 5
-        while len(checks) < 2 and time.time() < end:
-            page.wait_for_timeout(50)
+        wait_held(page, checks, n=2)
         assert puts == [{"update.channel": "beta"}, {"update.channel": "stable"}], f"both PUTs, in their order ({puts})"
         assert len(checks) == 2, f"stable's release check ({len(checks)})"
         checks[1].fallback()
@@ -423,10 +418,7 @@ def test_an_update_from_another_browser_is_followed_with_its_grace(page, case):
         after["event"] = True
         send(page, "update", {"from": "v0.0.0-test", "to": "v0.0.1-test", "channel": "alpha"})
         assert wait_until(page, "document.getElementById('update-btn').classList.contains('busy')", 2), "followed from the event"
-        end = time.time() + 12
-        while len(asked) < n + 2 and time.time() < end:
-            page.wait_for_timeout(100)
-        assert len(asked) >= n + 2, f"read twice, 3 s apart ({len(asked) - n})"
+        assert wait_held(page, asked, 12, n + 2), f"read twice, 3 s apart ({len(asked) - n})"
         frames(page)
         assert software_busy(page), "still followed after a first read that found the helper up to date"
     finally:
@@ -451,9 +443,7 @@ def test_the_channels_own_change_event_reads_nothing_behind_its_back(page, case)
         sel.select_option("beta")
         assert wait_held(page, checks), "beta's check"
         sel.select_option("stable")
-        end = time.time() + 5
-        while len(checks) < 2 and time.time() < end:
-            page.wait_for_timeout(50)
+        wait_held(page, checks, n=2)
         n = len(reads)
         send(page, "change", {"action": "settings.update", "set": {"update.channel": "beta"}})
         answered(page, held=checks)

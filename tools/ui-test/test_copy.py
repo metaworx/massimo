@@ -6,7 +6,7 @@ needs, where the browser gives it no clipboard, which gives the focus back
 where it was. And the bubble that says "Copied" (components.js
 showBubble): above its control, below it at the window's top, at the
 window's foot without one, said once for a screen reader."""
-from helpers import BUBBLE_STATUS, bubble, bubble_at, held_timers, scaled, wait_bubble_at, wait_bubble_foot, wait_until
+from helpers import BUBBLE_STATUS, bubble, bubble_at, held_timers, scaled, scaled_ms, wait_bubble_at, wait_bubble_foot, wait_until
 
 DONE = {"en": "Copied", "de": "Kopiert"}
 
@@ -128,8 +128,8 @@ SAYS_DUE = "() => new Promise((done) => setTimeout(done, 50))"
 
 # The time from a bubble shown at the test's button with showBubble's
 # own time, 1.4 s, to its going, in ms; null where it is still there
-# after 10 s.
-SHOWN_FOR = """() => new Promise((done) => {
+# after the milliseconds given.
+SHOWN_FOR = """(ms) => new Promise((done) => {
   const t0 = performance.now();
   showBubble('Short', document.getElementById('test-bubble-at'));
   const b = document.getElementById('bubble');
@@ -139,7 +139,7 @@ SHOWN_FOR = """() => new Promise((done) => {
     done(performance.now() - t0);
   });
   o.observe(b, { attributes: true });
-  setTimeout(() => { o.disconnect(); done(null); }, 10000);
+  setTimeout(() => { o.disconnect(); done(null); }, ms);
 })"""
 
 AT = "#test-bubble-at"
@@ -174,7 +174,7 @@ def test_bubble_at_a_control(page, case):
         }}""")
         assert bubble_at(page, AT, "Second") == "above", f"the newer bubble in the place of the one shown: {bubble(page)}"
         assert page.evaluate("document.querySelectorAll('.bubble').length") == 1, "the one element"
-        took = page.evaluate(SHOWN_FOR)
+        took = page.evaluate(SHOWN_FOR, scaled_ms(10))
         assert took is not None and 1390 <= took <= 1400 + 1000 * scaled(1), f"gone at its time, 1.4 s: {took} ms"
         page.evaluate(f"showBubble('Gone with it', document.querySelector({AT!r}), {{ ms: 60000 }})")
         assert bubble(page), "shown"

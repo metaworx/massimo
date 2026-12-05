@@ -20,7 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import URL, api_call
-from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, show_view, undo, wait_held, wait_until
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms, show_view, undo,
+                     wait_held, wait_rooms, wait_until)
 
 CLIENT_ID = "massimo-ui-test"
 SECRET = "ui-test-secret"
@@ -136,7 +137,7 @@ def test_sign_in_through_a_provider(page, case, new_context, provider):
 
         # its user's identity, in System settings → Users
         page.goto(URL)  # the providers read again for the users' panels
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         show_view(page, "system")
         user_panel = page.locator(f".user-panel[data-name='{user}']")
         user_panel.locator("summary").click()
@@ -196,15 +197,14 @@ def sign_in_through(new_context, key, user, name):
     ctx = new_context()
     try:
         other = ctx.new_page()
-        other.set_default_timeout(5000)
         other.goto(URL)
         assert wait_until(other, "document.getElementById('login-dialog').open", 5), "the sign-in card"
         button = other.locator(f"#login-providers button[data-provider='{key}']")
         button.wait_for(state="visible")
         assert name in button.inner_text(), "the button names the provider"
-        with other.expect_navigation(url=back_at_page, timeout=10000):
+        with other.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
             button.click()
-        other.wait_for_selector(".room", timeout=10000)
+        wait_rooms(other)
         assert other.evaluate("state.me && state.me.user && state.me.user.name") == user, "signed in as the user"
         assert "#oidc" not in other.url, "the code is gone from the address"
     finally:
@@ -223,7 +223,7 @@ def test_assign_by_user_id(page, case, new_context, provider):
     api_call("POST", "api/v1/providers", {"key": key, "name": "By id", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
     try:
         page.goto(URL)  # the providers read again for the users' panels
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         show_view(page, "system")
         user_panel = page.locator(f".user-panel[data-name='{user}']")
         user_panel.locator("summary").click()
@@ -261,10 +261,9 @@ def test_a_refused_account(new_context, case, guard, provider):
     try:
         ctx = new_context()
         page = ctx.new_page()
-        page.set_default_timeout(5000)
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in card"
-        with page.expect_navigation(url=back_at_page, timeout=10000):
+        with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
             page.locator(f"#login-providers button[data-provider='{key}']").click()
         assert wait_until(page, "!document.getElementById('login-providers-error').classList.contains('hidden')", 10), \
             "the card says why, under the providers' buttons"
@@ -297,7 +296,6 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
     try:
         page = new_context().new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         held = []
         # a navigation to the provider answered with no content, so that the page stays for the test's end
@@ -316,7 +314,7 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
         page.locator("#login-user").fill("operator")
         page.locator("#login-password").fill(OPERATOR_PASSWORD)
         page.locator("#login-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "state.eventsOpen", 10), "signed in with the password, the page started"
         released(page, held.pop())
         assert wait_until(page, f"!({busy})", 5), "the start answered"
@@ -374,7 +372,6 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
     try:
         page = new_context().new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         stopped = []
 
@@ -417,17 +414,17 @@ def test_link_from_my_profile(page, case, provider):
     api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
     try:
         page.goto(URL)  # the providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         show_view(page, "profile")
         button = page.locator(f"#profile-identities button[data-provider='{key}']")
         button.wait_for(state="visible")
         assert button.inner_text() == page.evaluate(f"t('profile.link', {{name: {name!r}}})"), "Link names the provider"
         named_buttons(page, "My profile with linked accounts")
-        with page.expect_navigation(url=back_at_page, timeout=10000):
+        with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
             button.click()
         # back in My profile: the account shown before it is stored
         confirm = page.locator("#profile-identities .link-confirm")
-        confirm.wait_for(state="visible", timeout=10000)
+        confirm.wait_for(state="visible", timeout=scaled_ms(10))
         assert page.evaluate("MassimoParts.pages.shown()") == "me", "the personal page"
         assert page.evaluate("location.hash") == "#profile", "at My profile"
         assert provider.email in confirm.inner_text(), "the account's e-mail"
@@ -449,9 +446,9 @@ def test_link_from_my_profile(page, case, provider):
         again = page.locator(f"#profile-identities button[data-provider='{key}']")
         assert again.inner_text() == page.evaluate(f"t('profile.linkAgain', {{name: {name!r}}})"), "Link again"
         # again, cancelled: nothing stored
-        with page.expect_navigation(url=back_at_page, timeout=10000):
+        with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
             again.click()
-        confirm.wait_for(state="visible", timeout=10000)
+        confirm.wait_for(state="visible", timeout=scaled_ms(10))
         confirm.locator(".cancel-link").click()
         assert wait_until(page, "document.getElementById('profile-msg').textContent === t('profile.linkCancelled')", 5), "nothing was linked"
         assert confirm.count() == 0, "the confirmation is gone"
@@ -471,7 +468,7 @@ def test_groups_admitted(page, new_context, case, provider):
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "subject": "sub-" + provider.email})
     try:
         page.goto(URL)
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         show_view(page, "system")
         panel = page.locator(f".provider-panel[data-key='{key}']")
         panel.locator("summary").click()
@@ -480,10 +477,9 @@ def test_groups_admitted(page, new_context, case, provider):
 
         ctx = new_context()
         other = ctx.new_page()
-        other.set_default_timeout(5000)
         other.goto(URL)
         assert wait_until(other, "document.getElementById('login-dialog').open", 5), "the sign-in card"
-        with other.expect_navigation(url=back_at_page, timeout=10000):
+        with other.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
             other.locator(f"#login-providers button[data-provider='{key}']").click()
         assert wait_until(other, "!document.getElementById('login-providers-error').classList.contains('hidden')", 10), "the card says why"
         assert other.evaluate("document.getElementById('login-providers-error').textContent") == other.evaluate("t('login.oidcError.group')"), \
