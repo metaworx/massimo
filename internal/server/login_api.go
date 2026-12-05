@@ -110,9 +110,10 @@ type tokenView struct {
 	// D7-A), the settings file's always (D3-A); absent for one held to it
 	// and for a session.
 	IdleExempt bool `json:"idle_exempt,omitempty"`
-	// IdleEndsAt is when an API key ends unused, its last use or its
-	// making plus the setting auth.key_idle_days; absent where the limit
-	// is off, the key kept from it, and for a session. Each use moves it.
+	// IdleEndsAt is when an API key ends unused, the latest of its last
+	// use, its making and its last new secret (AP KeyLife, D12-A) plus the
+	// setting auth.key_idle_days; absent where the limit is off, the key
+	// kept from it, and for a session. Each use, and a new secret, moves it.
 	IdleEndsAt *time.Time `json:"idle_ends_at,omitempty"`
 	// Ended says why an API key has ended, listed to be revoked: idle,
 	// unused past the limit, or expired, past its end date; absent while
@@ -151,6 +152,20 @@ type meView struct {
 	// then what the chain leaves.
 	Integration *meIntegration `json:"integration"`
 	ActsFor     *meActsFor     `json:"acts_for,omitempty"`
+	// FailedSignIns are the failed sign-ins on the person's own name,
+	// since the account was made, that nobody has settled yet, newest
+	// first (AP FailedSignIns v1.0, D5-B, D11-A): a regular user's,
+	// signed in and not through an integration; absent for anyone else
+	// and where there are none.
+	FailedSignIns []failedSignIn `json:"failed_sign_ins,omitempty"`
+}
+
+// failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
+// lists it.
+type failedSignIn struct {
+	ID     int64     `json:"id"` // its line in the log, which settles it (settleLogAlert)
+	Time   time.Time `json:"time"`
+	Remote string    `json:"remote"` // the address it came from
 }
 
 func optTime(t time.Time) *time.Time {
@@ -401,6 +416,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		return err
 	}
 	answer := map[string]any{"token": secret, "expires_at": tok.ExpiresAt, "user": me.User, "role": me.Role, "capabilities": me.Capabilities}
+	if len(me.FailedSignIns) > 0 {
+		answer["failed_sign_ins"] = me.FailedSignIns
+	}
 	maps.Copy(answer, extra)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
@@ -674,6 +692,15 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 		if f := p.actsFor; f != nil {
 			me.ActsFor = &meActsFor{ID: f.Subject, Name: f.Name, Level: f.LastLevel, Linked: f.Linked(), SystemGenerated: f.SystemGenerated}
 		}
+	}
+	// A sign-in answers with them too, and does not fail over the log:
+	// where it cannot be read, the answer goes without them.
+	own, err := s.ownFailedSignIns(ctx, st, p)
+	if err != nil {
+		s.log.Warn("api: the failed sign-ins on a user's name not read", "user", p.user.Name, "error", err)
+	}
+	for _, a := range own {
+		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
 	}
 	return me, nil
 }

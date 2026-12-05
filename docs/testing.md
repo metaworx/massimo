@@ -211,6 +211,7 @@ a write on its way, a session, a warning, an integration, a setting.
 | UI | `server_as_found`, `server_left`, `LEFT_FOR_GOOD` | each test file leaves the server as it found it, or fails naming what it left | "A test file leaves the server as it found it" |
 | UI | `ended_sessions` | the sessions a test's sign-ins made, ended after it | "A test's sessions ended" |
 | UI | `clear_preferences`, `alerts_after` | before every page: the token's user's preferences gone, the log's warnings seen and left out of the page's alerts | "The warnings seen" |
+| UI | `failed_sign_ins_settled` | after every test: the failed sign-ins the server holds open settled, so that no later page shows their notice | "A test's failed sign-ins settled" |
 | UI | `own_id(what)` | what a test makes on the shared server that no API removes | "An id of the test's own" |
 | UI | `server_holds_settings(holds, token=None, **values)` | a test whose outcome depends on whether the server holds the user's settings | "Whether the server holds the user's settings" |
 | UI | `Reads`: `reads.cube`, `reads.device`, `reads.room`, `reads.change`, `reads.keep` | what a test shows the page, kept through the page's reads and the server's own events | "The page's reads answered"; "What the reads keep"; "What a test tells of a device or a room" |
@@ -565,10 +566,18 @@ it is given to the call the test checks alone:
 `TestDownloadOutlastsTheClientTimeout` reads the release with a client without one,
 and only its download gets the client's 250 ms, which it outlasts;
 the release's first answers took longer than that once on Windows.
-A Cube client's `ReplyTimeout` is a deadline for the fake's answers too,
-but the tests that shorten it wait it out where the fake is silent,
-and check the loss it brings against the poll's interval, which is not scaled:
-they keep the length they give.
+A Cube client's `ReplyTimeout` is a deadline for the fake's answers too.
+The short timings of a quick test client are named in the kit:
+`testkit.QuickReplyTimeout`, 50 ms,
+and `testkit.QuickPollInterval`, 100 ms.
+The tests that shorten the timeout to wait it out against a silent fake,
+and check the loss it brings against the poll's interval, which is not scaled,
+keep the length they give.
+The setup of a greeting that comes as its session ends,
+`lateGreeting` in `internal/cubelan`'s tests,
+also runs connections that must stay up,
+and two answers a slow runner delays past the timeout would end one:
+its client takes `testkit.Scale(testkit.QuickReplyTimeout)`.
 
 A test that waits longer than it needs to shows in CI:
 the jobs Vet and test, Race and Test (armv6, QEMU)
@@ -1313,4 +1322,5 @@ and the free-port helper stays there, its comment saying why:
   where no fake Cube stands for it,
   is a listener opened and closed: `deadAddr` in `internal/env`,
   `dead` in `cmd/massimo`'s `options_test.go`,
-  `closed` in `internal/server`'s `proxied_test.go`.
+  `closed` in `internal/server`'s `proxied_test.go`,
+  `refusedDial` in `internal/cause`'s `cause_test.go`.

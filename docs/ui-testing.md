@@ -1,4 +1,4 @@
-# Testing the web UI (v1.50.0)
+# Testing the web UI (v1.51.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -735,14 +735,14 @@ the server's and the test's, in order,
   Block 11):
   before every page of the page fixture the token's user's preferences go,
   its settings of the page, its schemes,
-  its notification rules and its marks of the log,
+  its notification rules, its marks of the log,
+  what it hid of failed sign-ins,
   so that a test starts from the defaults as a fresh browser does,
   and then every warning of the log the server holds is marked seen
   (`PUT /api/v1/me/preferences/log.seen`, `all` the newest alert's id).
   A warning stays until a later event or a person settles it (`docs/api-v1.md`,
-  `GET /api/v1/log/alerts`): a `login_failed` until a sign-in of the same name,
-  which the ten tests that refuse a sign-in on purpose never make (`test_login.py`,
-  `test_oidc.py`, `test_opaque.py`; 1100-en, 2026-11-27).
+  `GET /api/v1/log/alerts`): a `login_failed` until a person settles it,
+  which the kit does after every test (below).
   Unseen, it put the amber mark on ☰ for every later page of the worker,
   whose few pixels widened the header,
   and the tests of ☰'s marks and of the header's folding failed on it
@@ -756,6 +756,27 @@ the server's and the test's, in order,
   A warning a test makes once its page has loaded is newer, and shows;
   a test that reads the log's alerts answers them itself (`alerts_route`,
   `AlertsStub`), with ids above the server's, and its route answers first.
+- **A test's failed sign-ins settled** (`failed_sign_ins_settled`,
+  `settle_failed_sign_ins`, `conftest.py`, AP FailedSignIns v1.0, Block 2):
+  a refused sign-in stays open until a person settles it,
+  and the page tells the user of the name of it,
+  in a notice at the top of every page (`docs/ui.md`,
+  "Failed sign-ins on one's own name").
+  The tests that refuse a sign-in on purpose do it on the operator's name too
+  (`test_login.py`, `test_sign_in_updates.py`, `test_password_eye.py`),
+  so every later page of the worker signed in as the operator
+  would start with that notice over its rooms.
+  After every test, with a token, every failed sign-in the server holds open,
+  seen or not, is settled by that token (`POST /api/v1/log/alerts/{id}/settle`),
+  whoever's name it is on.
+  Within a test its own attempts stay:
+  a test that signs in after a wrong password meets the notice,
+  and one that wants attempts to look at makes them
+  on a user of its own (`test_failed_sign_ins.py`).
+  `failed_checks_forgotten` asks for the fixture,
+  so that it is torn down after that one:
+  its requests with the token, which forget the address's failed checks,
+  hide none from that check.
 - **An id of the test's own** (`own_id(what)` of `helpers.py`, AP SteadyTests,
   Block 11): 32 hex digits, new at each call,
   `what` hex-encoded first (at most 8 bytes, for a reader of the server's log),
@@ -871,6 +892,7 @@ users, roles, capabilities, providers, integrations, backups, the log,
 software update, maintenance, system info, my settings, appearance,
 notifications, my profile, the page's chrome, the sign-in dialog,
 the first owner's form in it with its step that keeps the server open,
+the notice of failed sign-ins on one's own name (AP FailedSignIns),
 the open server's warning and Users on a server without users (AP FirstOwner),
 and ↑.
 Each has the CSS selectors of its containers,

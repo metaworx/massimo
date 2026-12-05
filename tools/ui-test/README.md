@@ -263,6 +263,10 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   the test's context gets those arguments on top of the case's viewport and locale,
   `timezone_id` for a page in a zone of the test's own (`test_room_updates.py`,
   in `Europe/Zurich`);
+- `failed_sign_ins_settled` (autouse): after every test,
+  the failed sign-ins the server holds open are settled with the token,
+  so that the notice of a wrong password one test typed
+  stands over no later page of that user (`docs/ui-testing.md`, section 1);
 - `failed_checks_forgotten` (autouse): after a test that opened a context
   without the token (`new_context`), one request with the token forgets the
   failed token checks its pages counted against 127.0.0.1;
@@ -718,6 +722,21 @@ hence `failed_checks_forgotten`.
   Playwright's clock, and then says that no answer came;
   every row of the sessions and keys shows its id, inside its list at
   390 px in six languages, and so do My profile's.
+- `test_failed_sign_ins.py`, the notice of the failed sign-ins on one's own name
+  (AP FailedSignIns v1.0, Block 2), each test on a user of its own:
+  after a sign-in it lists each attempt with its time and address,
+  over the rooms, and goes at a sign-out;
+  of seven the newest five are listed and two counted,
+  **That was me** settles one,
+  the next older one appearing and the focus in its place,
+  and one settled elsewhere meanwhile is refused, said, and goes too;
+  **Hide** hides those shown, kept as the preference `signins.hidden`
+  for a viewer and in the browser for a guest:
+  loaded anew no notice shows, not even for a moment,
+  and a newer attempt shows alone;
+  a **Hide** the server does not take is said on the message line;
+  a user without attempts has no notice;
+  **Change password** opens My profile with the focus in the current password.
 - `test_login.py`, in a fresh browser context without the stored token:
   the sign-in dialog opens in the middle of the window, its title centred,
   refuses a wrong password, signs in as the operator,

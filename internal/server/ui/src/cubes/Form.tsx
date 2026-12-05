@@ -40,12 +40,13 @@ function Differs({ c, d }: { c: Cube; d: FileDifference }) {
   );
 }
 
-/** ProxyState says under the proxy address where the Cube's proxy listens, and for a listener that does not, why and since when. */
+/** ProxyState says under the proxy address where the Cube's proxy listens, and for a listener that does not, why, in the page's language (refusalText), and since when. */
 function ProxyState({ c }: { c: Cube }) {
   return (
     <div class="cube-proxy-state">
       {(c.proxy_failing || []).map((f) => (
-        <Notice key={f.addr} text={t("proxy.notListening", { addr: f.addr, error: f.error })} since={f.since} next={f.next_try} />
+        <Notice key={f.addr} text={t("proxy.notListening", { addr: f.addr, error: refusalText({ error: f.error, code: f.error_code, params: f.error_params }) })}
+          since={f.since} next={f.next_try} />
       ))}
       {(c.proxy_listening || []).length > 0 && (
         <p class="muted small cube-listening">{t("cubes.listening", { addr: (c.proxy_listening || []).join(", ") })}</p>

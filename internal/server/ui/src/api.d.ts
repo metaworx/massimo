@@ -519,6 +519,8 @@ export interface Session {
   upgrade?: string;
   /** After a sign-in through an OpenID Connect provider: the provider's key */
   provider?: string;
+  /** As GET /api/v1/me lists them; absent where there are none */
+  failed_sign_ins?: FailedSignIn[];
 }
 
 /**
@@ -723,9 +725,10 @@ export interface Token {
   idle_exempt?: boolean;
   /**
    * When an API key ends unused: its last use, its session's included, or its
-   * making where it was never used, plus the limit's days. Absent where the
-   * limit is off, the key kept from it, and for a session; in the past for a
-   * key that ended so
+   * making where it was never used, or its last new secret where that came
+   * later (AP KeyLife, D12-A), plus the limit's days. Absent where the limit is
+   * off, the key kept from it, and for a session; in the past for a key that
+   * ended so
    * @format date-time
    */
   idle_ends_at?: string;
@@ -764,6 +767,18 @@ export interface NewKey {
  */
 export type TokenHeirs = number[];
 
+/** A failed sign-in on the user's own name that nobody has settled yet */
+export interface FailedSignIn {
+  /**
+   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   */
+  id: number;
+  /** @format date-time */
+  time: string;
+  /** The address it came from */
+  remote: string;
+}
+
 export interface Me {
   /** How the server authenticates */
   mode?: "users" | "open" | "token" | "none";
@@ -787,6 +802,12 @@ export interface Me {
    */
   new_box?: boolean;
   token?: Token;
+  /**
+   * The failed sign-ins on a regular user's own name since the account was made
+   * that nobody has settled yet, newest first; absent where there are none,
+   * through an integration, for an integration's user and outside users mode
+   */
+  failed_sign_ins?: FailedSignIn[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -1080,6 +1101,16 @@ export interface Refusal {
    * number
    */
   error: string;
+  /**
+   * The refusal's code (docs/api-v1.md, "Error codes"), or its error's cause;
+   * absent where the server knows neither
+   */
+  code?: string;
+  /**
+   * The params of code, by name, a secret's value never among them but its
+   * variable's name
+   */
+  params?: Record<string, unknown>;
 }
 
 export interface RebootInfo {
@@ -1188,6 +1219,13 @@ export interface SystemInfo {
     /** The last try's error; absent while it listens. */
     error?: string;
     /**
+     * The code of error's cause (docs/api-v1.md, "Error codes"); absent for a
+     * cause not known, and while it listens.
+     */
+    error_code?: string;
+    /** The params of error_code, by name. */
+    error_params?: Record<string, unknown>;
+    /**
      * The first failure; absent while it listens.
      * @format date-time
      */
@@ -1225,6 +1263,13 @@ export interface SystemInfo {
       checked_at: string;
       /** Why the last check failed. */
       error?: string;
+      /**
+       * The code of error, its cause's or the server's own (docs/api-v1.md,
+       * "Error codes"); absent for a cause not known.
+       */
+      error_code?: string;
+      /** The params of error_code, by name. */
+      error_params?: Record<string, unknown>;
     };
   };
 }
@@ -1249,6 +1294,13 @@ export interface ProxyFailure {
   addr: string;
   /** The last try's error */
   error: string;
+  /**
+   * The code of error's cause (docs/api-v1.md, "Error codes"); absent for a
+   * cause not known
+   */
+  error_code?: string;
+  /** The params of error_code, by name */
+  error_params?: Record<string, unknown>;
   /**
    * The first failure
    * @format date-time
@@ -2007,7 +2059,7 @@ export interface Mismatch {
   cube_type?: DeviceType;
   list_type?: DeviceType;
   /** A master's finding */
-  why?: "no_device" | "other_room" | "not_thermostat";
+  why?: "none" | "no_device" | "other_room" | "not_thermostat";
   /**
    * When the server first found it
    * @format date-time
@@ -2075,7 +2127,8 @@ export interface LogAlert {
   /**
    * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
    * kind that no later event and no end settles, or a command, an unconfirmed
-   * write or a wall_reset, beside its counterpart; absent otherwise
+   * write or a wall_reset, beside its counterpart; of a failed sign-in only
+   * where the caller may settle it; absent otherwise
    */
   settle?: boolean;
   /**

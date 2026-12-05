@@ -29,6 +29,9 @@ func TestKeyLifeCodes(t *testing.T) {
 	}
 	annaKey, annaSecret, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "Loxone"})
 	annaOther, _, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "phone"})
+	annaDated, _, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "tablet", Expires: time.Now().Add(48 * time.Hour)})
+	annaKept, _, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "Home", IdleExempt: true})
+	annaKeySession := keySession(t, st, annaKey.ID)
 	ended, _, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "old"})
 	endToken(t, st, ended.ID)
 	_, sessionSecret, _ := st.AddToken(ctx, anna.ID, store.TokenSession, "Firefox", time.Now().Add(SessionLifetime))
@@ -66,12 +69,24 @@ func TestKeyLifeCodes(t *testing.T) {
 			400, "key_life_integration_kept", nil, nil},
 		{"PUT, the key itself", "PUT", tokens + id(annaKey.ID), annaSecret, `{"expires_at":null}`,
 			403, "key_life_own_key", nil, nil},
+		{"PUT, a session made from the key", "PUT", tokens + id(annaKey.ID), annaKeySession, `{"expires_at":null}`,
+			403, "key_life_own_key", nil, nil},
+		{"POST, kept by a key", "POST", "/api/v1/users/anna/tokens", "secret", `{"label":"x","idle_exempt":true}`,
+			403, "key_keep_by_key", nil, nil},
+		{"PUT, kept by a key", "PUT", tokens + id(annaOther.ID), "secret", `{"idle_exempt":true}`,
+			403, "key_keep_by_key", nil, nil},
+		{"PUT, a later end by who manages nobody", "PUT", tokens + id(annaDated.ID), sessionSecret, `{"expires_at":null}`,
+			403, "key_end_later", map[string]any{"user": "anna"}, []any{"anna"}},
 		{"rekey, a session", "POST", tokens + id(session.ID) + "/rekey", "secret", "",
 			400, "new_secret_session", map[string]any{"token": float64(session.ID)}, []any{session.ID}},
 		{"rekey, an integration's key", "POST", "/api/v1/users/" + i.UUID + ":/tokens/" + id(integ[0].ID) + "/rekey", "secret", "",
 			403, "new_secret_integration", nil, nil},
 		{"rekey, the key itself", "POST", tokens + id(annaKey.ID) + "/rekey", annaSecret, "",
 			403, "new_secret_own_key", nil, nil},
+		{"rekey, a session made from the key", "POST", tokens + id(annaKey.ID) + "/rekey", annaKeySession, "",
+			403, "new_secret_own_key", nil, nil},
+		{"rekey, a kept key by who manages nobody", "POST", tokens + id(annaKept.ID) + "/rekey", sessionSecret, "",
+			403, "new_secret_kept", map[string]any{"key": float64(annaKept.ID), "user": "anna"}, []any{annaKept.ID, "anna"}},
 		{"rekey, a key that has ended", "POST", tokens + id(ended.ID) + "/rekey", "secret", "",
 			409, "new_secret_ended", map[string]any{"key": float64(ended.ID)}, []any{ended.ID}},
 	} {

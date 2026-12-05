@@ -58,7 +58,7 @@ export const restart = live({
   text: null as Say | null,
   /** The settings file's settings that wait for the next start. */
   pending: [] as string[],
-  /** What the next start refuses, as the server's last read of the settings file found it: each setting, or the file itself, with the start's text. */
+  /** What the next start refuses, as the server's last read of the settings file found it: each setting, or the file itself, with the start's text and its code where it has one. */
   refused: [] as Refusal[],
   /** The settings file and when it was last read. */
   file: null as Say | null,

@@ -100,11 +100,11 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case):
 
 def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     """The operator's display name typed and the form left: the section's
-    pill shows the disk naming the user, ☰ the amber mark and its System
-    settings the disk; the pill's item opens the panel, closed meanwhile,
-    with the focus in the form. A save that fails turns all three red, and
-    a warning of the log beside it leaves ☰ red; Reset clears them, and
-    the log's warning alone leaves ☰ amber."""
+    pill shows the disk naming the user, ☰ the amber mark, alone on its
+    badge's disc, and its System settings the disk; the pill's item opens
+    the panel, closed meanwhile, with the focus in the form. A save that
+    fails turns all three red, and a warning of the log beside it leaves ☰
+    red; Reset clears them, and the log's warning alone leaves ☰ amber."""
     alerts = []
     alerts_route(page, alerts)
     page.evaluate("MassimoParts.log.loadAlerts()")
@@ -119,6 +119,8 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     menu = "#nav-menu > summary .mark-sign"
     item = "#menu-system .menu-unsaved"
     assert "tone-warn" in (page.locator(menu).get_attribute("class") or ""), "☰ amber"
+    disc = page.locator("#nav-menu > summary .menu-badge").evaluate("(b) => [b.children.length, b.offsetWidth, b.offsetHeight]")
+    assert disc == [1, 18, 18], f"nothing counted: the badge the sign's disc: {disc}"
     assert "tone-warn" in (page.locator(item).get_attribute("class") or ""), "System settings with the disk"
     assert page.evaluate("t('problem.unsaved')") in (page.locator("#nav-menu > summary").get_attribute("aria-label") or ""), "said in ☰'s name"
     panel.locator("> summary").click()

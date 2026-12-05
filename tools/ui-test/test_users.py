@@ -11,7 +11,7 @@ import pytest
 
 from conftest import URL, address_failures, api_call
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard, hold, icon_after_last_line, named_buttons,
-                     held_timers, open_fold, own_id, safe_route, scroll_width, show_view, sign_out, stub_me, undo, wait_held, wait_until)
+                     held_timers, open_fold, own_id, owner_page, safe_route, scroll_width, show_view, sign_out, stub_me, undo, wait_held, wait_until)
 
 
 def test_users_and_roles(page, case):
@@ -424,6 +424,21 @@ def revoke_keys(prefix):
             api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
 
 
+# The password of the owners the key tests make, who sign in by it.
+KEEPER_PASSWORD = "pass-word-kp-83"
+
+
+def keeper(name):
+    """An owner of the test's own, name, made anew with a password, and the
+    token of a session it signs in with by that password (POST
+    /api/v1/login): made from no key, the bearer that keeps a key from the
+    idle limit, which the suite's token, an API key, and a session made
+    from a key no longer are (AP KeyLife, D15-A). The test removes it."""
+    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+    api_call("POST", "api/v1/users", {"name": name, "role": "owner", "password": KEEPER_PASSWORD})
+    return api_call("POST", "api/v1/login", {"user": name, "password": KEEPER_PASSWORD, "label": "ui-test"})["token"]
+
+
 def test_new_key_shown_once(page, case):
     """In an open user panel, Create key shows the new key, which the
     server shows only once, lists every token once, and sends one POST
@@ -728,23 +743,27 @@ def test_a_keys_life_line(page, case, reads):
     show_view(page, "tiles")
 
 
-def test_keep_while_unused(page, case):
-    """For who manages the user, the owner of the operator (AP KeyLife,
-    Block 3, D7-A): a key's Change… opens a small form, the focus on its
-    switch Keep while unused, which shows the key's state, Save off until
-    it is changed; Cancel sends nothing and gives the focus back to
-    Change…; Save sends one PUT with idle_exempt, the line follows and the
-    focus is back on Change…. Create key's switch sends idle_exempt, and
-    the key made says it is kept. No Change… on the settings file's key,
-    in the owner's panel nor in My profile, where it is this device."""
+def test_keep_while_unused(new_context, case, watch, guard):
+    """For who manages the user, an owner of the operator signed in by its
+    password (AP KeyLife, Block 3, D7-A; D15-A, a page signed in by a key
+    keeping none: test_a_key_sign_in_keeps_no_key): a key's Change… opens
+    a small form, the focus on its switch Keep while unused, which shows
+    the key's state, Save off until it is changed; Cancel sends nothing
+    and gives the focus back to Change…; Save sends one PUT with
+    idle_exempt, the line follows and the focus is back on Change….
+    Create key's switch sends idle_exempt, and the key made says it is
+    kept. No line of a key's sign-in anywhere. No Change… on the settings
+    file's key in the owner's panel."""
+    name = f"keeper-{case.width}-{case.lang}"
     prefix = f"ui-test-keep-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     plain = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "plain"})
     puts, posts = [], []
-    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
-    page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
     focused = "document.activeElement && document.activeElement.matches(%r)"
     try:
+        page = owner_page(new_context, guard, watch, URL, keeper(name))
+        page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+        page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
@@ -787,32 +806,165 @@ def test_keep_while_unused(page, case):
         made.wait_for(timeout=5000)
         assert made.locator(".token-life").inner_text() == kept, "the key made is kept"
         assert not panel.locator("label.switch.key-keep input").is_checked(), "the switch off again for the next key"
+        assert page.locator(".key-sign-in").count() == 0, "no line of a key's sign-in for a password's"
         named_buttons(page, "System settings → Users, a key's Change…")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
-        # the settings file's key: no Change…, in the owner's panel and in My profile
+        # the settings file's key: no Change… in the owner's panel
         file_key = api_call("GET", "api/v1/me")["token"]["id"]
         owner = page.locator(".user-panel[data-name='owner']")
         owner.locator("summary").click()
         owner.locator(f".user-tokens li[data-id='{file_key}']").wait_for(timeout=5000)
         assert owner.locator(f".user-tokens li[data-id='{file_key}'] .change-key").count() == 0, "none on the settings file's key"
-        show_view(page, "profile")
-        page.locator(f"#profile-tokens li[data-id='{file_key}']").wait_for(timeout=5000)
-        assert page.locator(f"#profile-tokens li[data-id='{file_key}'] .change-key").count() == 0, "none in My profile on this device's key"
     finally:
         revoke_keys(prefix)
+        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+
+
+def test_a_key_sign_in_keeps_no_key(page, case):
+    """A page signed in by a key, the suite's (AP KeyLife, D15-A): Create
+    key's Keep while unused is drawn off and cannot be turned on, with the
+    line "Sign in with your password or provider to turn this on." under
+    it, in the warn tone, the switch described by it; a key's Change…
+    draws it the same; on a key kept while unused it is on and can be
+    turned off, which sends idle_exempt false and is taken, loosening
+    nothing. Fails on the page before: the switch could be turned on, and
+    no line said why the server refuses it."""
+    name = f"keepkey-{case.width}-{case.lang}"
+    prefix = f"ui-test-keepkey-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    plain = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "plain"})
+    puts = []
+    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+    try:
+        kept = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "kept", "idle_exempt": True}, token=keeper(name))
+        line = page.evaluate("t('users.keepNeedsSignIn')")
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        panel.locator(f".user-tokens li[data-id='{kept['id']}']").wait_for(timeout=5000)
+        # Create key
+        create = panel.locator("label.switch.key-keep input")
+        assert create.is_disabled() and not create.is_checked(), "Create key's switch off, not to be turned on"
+        note = panel.locator("#user-key-label-operator-keep-sign-in")
+        assert note.is_visible() and note.inner_text().strip() == line, f"its line: {note.inner_text()!r}"
+        assert "warn-text" in (note.get_attribute("class") or "") and note.get_attribute("role") == "note", "in the warn tone, a note"
+        assert create.get_attribute("aria-describedby") == "user-key-label-operator-keep-sign-in", "the switch described by its line"
+        # Change… of a key held to the limit: the switch off, not to be turned on
+        row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
+        row.locator(".change-key").click()
+        form = row.locator("form.token-change")
+        form.wait_for()
+        switch = form.locator("input[name=idle_exempt]")
+        assert switch.is_disabled() and not switch.is_checked(), "Change…'s switch off, not to be turned on"
+        note = form.locator(".key-sign-in")
+        assert note.inner_text().strip() == line, f"its line: {note.inner_text()!r}"
+        assert switch.get_attribute("aria-describedby") == note.get_attribute("id"), "the switch described by its line"
+        assert wait_until(page, FOCUSED % f"li[data-id='{plain['id']}'] .token-end-input", 3), "the focus on the form's first control on"
+        form.locator(".form-cancel").click()
+        # Change… of a kept key: on, turned off, taken
+        row = panel.locator(f".user-tokens li[data-id='{kept['id']}']")
+        row.locator(".change-key").click()
+        form = row.locator("form.token-change")
+        form.wait_for()
+        switch = form.locator("input[name=idle_exempt]")
+        assert switch.is_enabled() and switch.is_checked(), "on, and to be turned off"
+        assert form.locator(".key-sign-in").inner_text().strip() == line, "its line all the same"
+        form.locator("label.switch .slider").click()
+        with page.expect_response(lambda r: r.request.method == "PUT" and "/users/operator/tokens/" in r.url and r.status == 200):
+            form.locator("button[type=submit]").click()
+        assert puts == [{"idle_exempt": False}], f"one PUT with idle_exempt false: {puts}"
+        stored = [tk for tk in api_call("GET", "api/v1/users/operator/tokens") or [] if tk["id"] == kept["id"]]
+        assert stored and not stored[0].get("idle_exempt"), f"held to the limit again: {stored}"
+        named_buttons(page, "System settings → Users, Keep while unused for a key's sign-in")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        revoke_keys(prefix)
+        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
     show_view(page, "tiles")
+
+
+@pytest.mark.parametrize("how", ["session", "key"])
+def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
+    """On the key a page is signed in with, pasted (key), or its session
+    was made from, as the app's login by fingerprint makes it (session; AP
+    KeyLife, D9-A, v1.2): My profile draws Change…, and in place of its
+    form the line "Sign in with your password or provider to change this
+    key." in the warn tone, with Close, which takes the focus, is
+    described by the line and gives the focus back to Change…; nothing is
+    sent. Another key of the user's opens its form, Keep while unused off
+    with its own line. The same user signed in by its password gets the
+    form on that key and no line. Fails on the page before: no Change…
+    on the pasted key, and the session's key opened the form."""
+    name = f"holder-{case.width}-{case.lang}-{how}"
+    try:
+        password = keeper(name)
+        made = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "phone"})
+        other = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "laptop"})
+        token = made["token"] if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=made["token"])["token"]
+        page = owner_page(new_context, guard, watch, URL, token)
+        puts = []
+        page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" and "/tokens/" in r.url else None)
+        show_view(page, "profile")
+        held = f"#profile-tokens li[data-id='{made['id']}']"
+        row = page.locator(held)
+        row.wait_for(timeout=5000)
+        assert row.locator(".change-key").count() == 1, "Change… on the key the page holds"
+        row.locator(".change-key").click()
+        box = row.locator(".token-held")
+        box.wait_for()
+        assert row.locator("form.token-change").count() == 0, "no form"
+        note = box.locator(".key-sign-in")
+        assert note.inner_text().strip() == page.evaluate("t('users.keyNeedsSignIn')"), f"its line: {note.inner_text()!r}"
+        assert "warn-text" in (note.get_attribute("class") or "") and note.get_attribute("role") == "note", "in the warn tone, a note"
+        close = box.locator(".form-cancel")
+        assert close.inner_text().strip() == page.evaluate("t('action.close')"), "Close"
+        assert wait_until(page, FOCUSED % f"{held} .token-held .form-cancel", 3), "the focus on Close"
+        assert close.get_attribute("aria-describedby") == note.get_attribute("id"), "Close described by the line"
+        named_buttons(page, "My profile, Change… on the key the page holds")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        close.click()
+        assert wait_until(page, "!document.querySelector(%r)" % f"{held} .token-held", 3), "Close takes the line away"
+        assert wait_until(page, FOCUSED % f"{held} .change-key", 3), "the focus back on Change…"
+        # another key of the user's: the form, Keep while unused off with its line
+        orow = page.locator(f"#profile-tokens li[data-id='{other['id']}']")
+        orow.locator(".change-key").click()
+        form = orow.locator("form.token-change")
+        form.wait_for()
+        assert form.locator("input[name=idle_exempt]").is_disabled(), "Keep while unused not to be turned on"
+        assert form.locator(".key-sign-in").inner_text().strip() == page.evaluate("t('users.keepNeedsSignIn')"), "with its line"
+        form.locator(".form-cancel").click()
+        assert puts == [], f"nothing sent: {puts}"
+        # the user signed in by its password: the form on that key, and no line
+        page = owner_page(new_context, guard, watch, URL, password)
+        show_view(page, "profile")
+        row = page.locator(held)
+        row.wait_for(timeout=5000)
+        row.locator(".change-key").click()
+        row.locator("form.token-change").wait_for()
+        assert row.locator("form.token-change input[name=idle_exempt]").is_enabled(), "Keep while unused to be turned on"
+        assert page.locator(".key-sign-in").count() == 0, "no line for a password's sign-in"
+        assert page.locator("#profile-tokens label.switch.key-keep input").is_enabled(), "Create key's switch on offer"
+    finally:
+        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
 def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
     """A user who manages nobody, a viewer, keeps the idle limit on its own
     keys (AP KeyLife, D7-A): My profile lists its key with Revoke, but
     offers no Keep while unused, at Create key nor in Change…, which has
-    the key's end date alone, the user's own to move (Block 4, D4-A)."""
+    the key's end date alone, the user's own to move (Block 4, D4-A); on
+    a key with an end date Change… offers no No end and no date after it,
+    and a key kept while unused, by who manages the viewer, offers no New
+    secret (D10-A)."""
     from test_login import sign_in
     name = f"idle-{case.width}-{case.lang}"
+    owner = f"idle-owner-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "pass-word-kv-71"})
     try:
         key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a key of the viewer's"})
+        dated = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a dated key", "expires_at": "2031-02-03T11:30:00Z"})
+        kept = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a kept key", "idle_exempt": True}, token=keeper(owner))
         ctx = new_context()
         page = ctx.new_page()
         guard.page = page
@@ -837,9 +989,23 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         with page.expect_response(lambda r: r.request.method == "PUT" and f"/users/{name}/tokens/" in r.url and r.status == 200):
             form.locator("button[type=submit]").click()
         row.locator(".token-end").wait_for(timeout=5000)
+        # a key with an end date: no No end, no date after it (D10-A)
+        drow = page.locator(f"#profile-tokens li[data-id='{dated['id']}']")
+        drow.locator(".change-key").click()
+        dform = drow.locator("form.token-change")
+        dform.wait_for()
+        end = dform.locator(".token-end-input")
+        assert dform.locator(".token-no-end").count() == 0, "no No end on a key with an end date"
+        assert end.get_attribute("max") == end.input_value() != "", "no date after its end"
+        dform.locator(".form-cancel").click()
+        # a key kept while unused: no New secret (D10-A)
+        krow = page.locator(f"#profile-tokens li[data-id='{kept['id']}']")
+        assert krow.locator(".new-secret").count() == 0, "no New secret on a kept key"
+        assert row.locator(".new-secret").count() == 1, "New secret on a key held to the limit"
         sign_out(page)
     finally:
         api_call("DELETE", "api/v1/users/" + name)
+        undo(f"the user {owner}", lambda: api_call("DELETE", "api/v1/users/" + owner))
 
 
 def test_a_keys_end_date(page, case, watch):

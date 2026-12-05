@@ -10,12 +10,14 @@
  * profile.js read it, and after each change made here. Who is in is
  * the signal me of shared/me.ts, state.me underneath. The card's address,
  * #profile?key=<id>, may name an API key, which is marked (store.ts
- * markKey): the pages' store hands this part what follows the "?" as it
- * reads the address, before the page is shown (shared/pages.ts
- * readCardAddress). In the app, the app's status is read again as the
- * page is shown, for its key of this device (shared/app.ts), and a key
- * marked that the last sign-in revoked is marked no more, a toast saying
- * so (AP MobileApp, D67-A). No plain script calls it.
+ * markKey), and #profile?password opens Change password with the focus in
+ * it (askPassword), as the notice of failed sign-ins links to it: the
+ * pages' store hands this part what follows the "?" as it reads the
+ * address, before the page is shown (shared/pages.ts readCardAddress). In
+ * the app, the app's status is read again as the page is shown, for its
+ * key of this device (shared/app.ts), and a key marked that the last
+ * sign-in revoked is marked no more, a toast saying so (AP MobileApp,
+ * D67-A). No plain script calls it.
  */
 
 import { readApp, signInRevoked } from "../shared/app";
@@ -23,17 +25,19 @@ import { me, profileOf } from "../shared/me";
 import { mounter } from "../shared/region";
 import { ProfileCard } from "./Profile";
 import { loadProfile, profileMsg } from "./send";
-import { forgetProfile, markKey, pageShown, profile } from "./store";
+import { askPassword, forgetProfile, markKey, pageShown, profile } from "./store";
 import { onView, readCardAddress } from "../shared/pages";
 
 const mount = mounter("profile-sec", () => <ProfileCard />);
 mount();
 
 // the key the card's address names, #profile?key=<id>, a whole number of at
-// most 15 digits, marked; another address, or an id that is none, marks none
+// most 15 digits, marked; another address, or an id that is none, marks none;
+// #profile?password opens Change password
 readCardAddress("profile", (q) => {
   const id = q?.get("key") || "";
   markKey(/^[1-9][0-9]{0,14}$/.test(id) ? Number(id) : null);
+  if (q?.has("password")) askPassword();
 });
 
 /** signedOut forgets what My profile kept of the user who was signed in (MassimoParts.signedOut, index.ts). */

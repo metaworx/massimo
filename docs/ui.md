@@ -726,10 +726,18 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   where the app does not take the page there, the card shows, as in a browser.
   It is highlighted while one of its pages is shown, as a page button is,
   that page's entry marked current.
-  While the log holds a warning or an error not yet settled or marked seen (see Log),
-  ☰ carries an amber triangle or a red cross at its corner,
-  on a disc of the card's colour, so that it shows on the highlighted ☰ too,
-  and the sheet of its Log entry turns amber or red, both named with the count.
+  While the log holds an open alert,
+  a warning or an error not yet settled (see Log),
+  ☰ carries one badge at its bottom corner (AP FailedSignIns, D3-A):
+  an amber triangle or a red cross, and straight after it the log's count;
+  the sheet of its Log entry turns amber or red, both named with the count.
+  The badge is on the card's colour with a border,
+  so that it shows on the highlighted ☰ too.
+  An unsaved or failed form behind one of ☰'s entries gives ☰ the sign as well,
+  the worse of the two;
+  with no count the badge is the sign alone, on a disc.
+  It hangs below ☰'s lines, and a long count grows to the left,
+  under the icon of the button beside ☰.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
   Closed, it opens at ArrowDown and Alt+ArrowDown too,
@@ -752,7 +760,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   A role that may open one of them alone sees its title there, and no button.
 - The page shown is in the address, Rooms without one: `#log`,
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
-  `#profile?key=<id>` marks a key, see My profile), `#cube` (Cube settings),
+  `#profile?key=<id>` marks a key and `#profile?password` opens Change password,
+  see My profile), `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,
@@ -939,8 +948,8 @@ Every room has a tile:
   a device the room list does not have whose configuration puts it in the room,
   which can block the room's commands;
   a device the room list has and the Cube does not; another type on each side;
-  the room's master in the room list that is no device of the Cube,
-  in another room, or no thermostat;
+  the room's master in the room list that is missing,
+  no device of the Cube, in another room, or no thermostat;
   and a thermostat whose week programme or temperatures differ from the rest of the room.
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
@@ -1472,7 +1481,9 @@ still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
-The sign-ins, failed ones and lockouts are lines for those who may see the audit alone.
+The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
+a failed sign-in is also an open alert of a holder of `users` or `guests`
+who may settle it (below).
 A line of a command has a button, **command 42**,
 which opens the command under the line: what was asked and its state, by whom,
 its steps with what the Cube made of them,
@@ -1588,6 +1599,18 @@ a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
+A failed sign-in stays open until someone settles it by hand:
+no later sign-in of its name does,
+since whoever signs in need not be who failed.
+It has **Settle** for who may:
+a holder of `users`, a holder of `guests` on a guest's name,
+and the user of the name (`docs/api-v1.md`, "GET /api/v1/log/alerts").
+It is among the open alerts of those who may see the audit,
+and also, without the audit,
+of a holder of `users` or `guests` who may settle it;
+a user's own are not among their open alerts for being their own:
+the page tells them of those in a notice (below,
+"Failed sign-ins on one's own name").
 An open alert not yet seen is highlighted, a bar and its mark in amber or red,
 with **Mark seen**; a seen one is drawn plain and stays open.
 **Mark shown as seen** beside **Clear** marks the unseen alerts among the lines shown,
@@ -1604,6 +1627,8 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
+On ☰ the count stands in its badge, straight after the sign;
+at the Log entry, after its label.
 The page asks at every poll.
 The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
@@ -1686,6 +1711,42 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### Failed sign-ins on one's own name
+
+The page tells a signed-in user of the failed sign-ins on their own name
+that nobody has settled yet (`failed_sign_ins` of `GET /api/v1/me`,
+`docs/api-v1.md`; AP FailedSignIns v1.0, D7-A):
+a notice at the top of every page, edged as the open server's warning is,
+**Failed sign-ins on your name**,
+with each attempt's date and time and the address it came from, newest first.
+The newest five are listed;
+the older ones are counted, "and 2 older",
+and listed as those above are settled.
+It is read with who is in, after a sign-in and at every load of the page;
+an attempt made while the page runs shows at the next.
+
+- **That was me**, each attempt's own (D12-A), settles it for everyone,
+  as the log's **Settle** does;
+  the page takes it off the notice and reads the log's alerts again.
+  The focus goes to the attempt that takes its place,
+  else to the one above, and after the last to ☰.
+  A refusal is said on the message line;
+  an attempt settled elsewhere meanwhile leaves the notice too.
+- **Hide** takes the attempts off this person's page, the counted ones too,
+  the focus going to ☰:
+  they stay open for the admins,
+  and a newer one brings the notice back without them (D8-A).
+  It is kept as the log's marks are:
+  with `preferences` as the preference `signins.hidden`, `{"all": <id>}`,
+  which hides every attempt up to that line of the log,
+  else in the browser's storage for that user's name.
+  No attempt is shown before this has been read,
+  so that a hidden one does not flash.
+  A save the server does not take is said on the message line,
+  and the page keeps the attempts hidden.
+- **Change password** (**Set a password** for a user with keys only), a link,
+  opens Personal settings at My profile with that form open (`#profile?password`).
+
 ## Personal settings
 
 ☰ → **Personal settings** opens the personal settings,
@@ -1729,6 +1790,10 @@ the line keeps it once the toast has gone:
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.
+  Opened at `#profile?password`,
+  as the notice of failed sign-ins links to it (see Log),
+  the form is open and the focus in its first field;
+  the address then reads `#profile`.
   The new password has the rule's line under it,
   and one eye for it and its repetition,
   which is outlined in red while it differs (above, at the sign-in);
@@ -1769,15 +1834,32 @@ the line keeps it once the toast has gone:
   as an owner, or `guests` where it is a guest itself;
   D7-A) a key's row has **Change…**,
   a small form with the switch **Keep while unused**, **Save** and **Cancel**,
-  but not on the settings file's key nor on the key the page is signed in with,
+  but not on the settings file's key,
   and **Create key** has the same switch;
   one who manages nobody keeps the limit on its keys,
-  and sees the switch nowhere; a key with an end date (AP KeyLife,
+  and sees the switch nowhere;
+  a page signed in by a key keeps no key from the limit (AP KeyLife, D15-A),
+  a key pasted or the session the app's login by fingerprint makes:
+  the switch is drawn off and cannot be turned on,
+  with **Sign in with your password or provider to turn this on.** under it,
+  in the warn tone, a line and not a tooltip,
+  which the switch names as its description;
+  where a key is kept, the switch can be turned off;
+  **Change…** on the key the page is signed in with,
+  or the key its session was made from,
+  shows **Sign in with your password or provider to change this key.**
+  in place of its form, in the same tone,
+  with **Close**, which takes the focus (D9-A);
+  a key with an end date (AP KeyLife,
   Block 4) says **ends …** on its line,
   and one past it **Ended** and **ended …**, listed to be revoked;
   **Create key** has the field **Ends**, a date and time, empty for no end date,
   and a key's **Change…** has it too, with **No end**, which empties it:
-  every user moves its own keys' end dates, one who manages nobody too (D4-A),
+  every user sets or shortens its own keys' end dates,
+  one who manages nobody too (D4-A),
+  and one who manages its own user also moves them later or removes them;
+  for one who does not, Change… offers no No end on a key with an end date,
+  and its field takes no date after it, the server refusing a later one (D10-A);
   the switch Keep while unused beside it only for one who manages its own user;
   Save sends what changed, an end emptied as none,
   and a time that has passed is refused, the message line saying so;
@@ -1785,9 +1867,10 @@ the line keeps it once the toast has gone:
   Save and Create key then send nothing,
   the message line says that the date is not complete and the focus goes back
   into the field;
-  never on the settings file's key nor on the key the page is signed in with;
+  never on the settings file's key;
   a live key's row has **New secret** (AP KeyLife, Block 5; MobileApp.D76-A),
-  for every user on its own keys,
+  for every user on its own keys, a key kept while unused for one who manages
+  its own user alone (D10-A),
   which asks first in place of the row's buttons, "A new secret for …:
   whatever holds the key now is refused.
   Keys made with it stay; Revoke ends a key and the keys made with it.
@@ -1797,7 +1880,9 @@ the line keeps it once the toast has gone:
   at **New secret** the key gets a new secret, its id and label kept,
   shown once where a key just made is,
   under **The new secret of key …, shown once:**, and copied as that key is;
-  the key's session ends, and the focus is back on New secret;
+  every session of the key ends, and the focus is back on New secret;
+  the new secret counts as a use, so the key's line then says it ends unused
+  the limit's days after it, its last use unchanged (D12-A, D16-A);
   never on a key that ended, the settings file's key,
   the key the page is signed in with or the key its session was made from,
   nor in the app on this device's key,
@@ -2095,14 +2180,20 @@ the interfaces the server listens on, a line each with the name,
 the MAC and the addresses, an asterisk marking the web interface's,
 the Cube proxies' listeners, a line each with the Cube's serial,
 the address and "listening", or a notice for one that does not listen:
-the error, since when, and the next try when the pointer rests on it,
+the error, in the page's language by its cause,
+with its English text in brackets,
+else in English (`refusalText`; AP ErrorCauses),
+since when, and the next try when the pointer rests on it,
 counted in a badge in the page's row while it fails (docs/proxy.md),
 and the address the server sees this browser at (`docs/api-v1.md`,
 "GET /api/v1/system").
 The certificate is the server's own (its source, names and expiry;
 none on plain HTTP), or, where a trusted proxy serves the page, the proxy's,
 "(proxied)": its names, expiry and issuer as the server read it,
-"not trusted" where it is not valid, with the address the proxy serves,
+"not trusted" where it is not valid,
+or, where the reading failed, "not readable" and why,
+said as a listener's error is;
+with the address the proxy serves,
 a link to it in a new window and its copy icon;
 "being read…" while the server reads it,
 which it does within seconds of the first request:
@@ -2297,7 +2388,8 @@ settings forms and have none of it.
   **Serial in discovery replies** and **Show proxy clients the virtual wall
   thermostat of every room** (docs/proxy.md, "Virtual wall thermostats").
   Under the proxy address the panel says where the proxy listens,
-  and for a listener that does not, a notice with the error and since when,
+  and for a listener that does not, a notice with the error,
+  in the page's language as System info says it, and since when,
   the next try when the pointer rests on it:
   the server tries it again until it listens, at most 30 s apart,
   so an address the host takes on later needs no restart (docs/proxy.md);
@@ -2465,9 +2557,16 @@ settings forms and have none of it.
   and in one's own panel for one who manages nobody; with **Save**,
   off until a field is changed, and **Cancel**,
   the focus on the form's first field as it opens and back on Change… as it closes,
-  never on the settings file's key or the key the page is signed in with;
+  never on the settings file's key;
+  on the key the page is signed in with, or the key its session was made from,
+  the line in place of the form, as under My profile;
+  a page signed in by a key draws the switch off with its line,
+  as under My profile (D15-A);
+  where the page does not manage the user,
+  no No end on a key with an end date, nor a date after it (D10-A);
   a live key's row has **New secret** for who manages the user and in one's own
   panel (AP KeyLife, Block 5), asked first, as under My profile,
+  on a key kept while unused for who manages the user alone (D10-A),
   never on an integration's key, a key that ended, the settings file's key,
   the key the page is signed in with, the key its session was made from,
   nor in the app on the phone's key; and **Create key**,
@@ -2853,9 +2952,12 @@ The server's sign, when it says an update is out, opens it at Software update.
   Under them, where the server's last read of the settings file found
   that the next start refuses something, the card says so,
   edged in the warning's colour, with a line each:
-  the settings that changed, by name, and the start's own text,
-  which may quote a value, a secret's named by its variable,
-  or the file's error alone,
+  the settings that changed, by name,
+  and the refusal's text in the page's language by its code (`refusalText`;
+  AP ErrorCauses, D2-A),
+  the start's own English text where it has none;
+  either may quote a value, a secret's named by its variable.
+  The file's refusal stands alone, without a setting,
   where it does not parse or cannot be read (`docs/api-v1.md`,
   "GET /api/v1/restart, POST /api/v1/restart").
   It stands there, beside what waits for the next start and above the reboot,
@@ -3550,7 +3652,7 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
 | Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
@@ -3853,6 +3955,8 @@ its `nothing` or its `refused` by the preview's `code` and `params`;
 and for an error kept with a step or a run, by its `error`, `code` and `params`:
 a restore that stopped (`backups/`), the last failed reboot and why the reboot
 and the restart are not offered (`maintenance/`, their `blocked_code`),
+what the next start refuses of the settings (`maintenance/`,
+a refusal's `code`),
 why updates cannot be started (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
 a log line's error and a command's step (`log/`);
@@ -4009,7 +4113,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Brand`, `BrandName` | `brand.tsx` | Massimo's logo and small mark from the sprite (`brandMarks` of `components.js`, which draws them over the skeleton's `data-brand`), of which the place's style shows one, hidden from screen readers: ☰'s first row; `BrandName`, the big name under the logo, the first owner's form and the sign-in's card | |
 | `page`, `isShown`, `showView`, `onView`, `mayShow`, `setAddress`, `definePages`, `pagesPart` | `pages.ts` | the page of the main area shown, a signal: a drawing that reads `page.value` follows it, `isShown` asks at that moment and follows nothing (a handler, a reader, a timer), so that no request is sent again at a change of page; showing a page puts it into the address, as a new entry of the history or in place of the current one, and brings each page back at the scroll it was left at; `onView` runs at each showing, on the `viewshown` event, told the page it was shown in place of, null where it was shown already (Rooms' poll, `homeShown` of `app.js`); `mayShow` says who may open which, reading who is in; a page with an address of its own (the log's, `ui/src/log/index.tsx`) hands it over with `ownAddress`, a card's region what the card's address holds after its `?` with `readCardAddress` (My profile's key to mark), told of every address read, null for another, before the page is shown; the page's chrome hands over the pages at the start (`definePages`, `chrome/pages.ts`), the log puts its choices into the address in place (`setAddress`), and the plain code calls these as `MassimoParts.pages` (`pagesPart`) | `view`, `address`, `card`; `view`, `fn(left)`; `card`, `read(q)` |
 | `userPath`, `Run`, `loadTokens`, `revokeToken`, `revokeOwn`, `createKey`, `setTokenLife`, `rekeyToken`, `loadIdentities`, `addIdentity`, `changeIdentity`, `removeIdentity` | `account.ts` | what a user's sessions, keys and identities read and send (`…/users/{name}/tokens`, `…/identities`), for System settings → Users and My profile alike; a change through the caller's runner (`Run`), which reloads what it shows and says how it went in its own line, a text or one made from the answer once it came (a revoke's, which names the keys that went with it, `heirs`); a key made, or a key's new secret (`rekeyToken`, AP KeyLife, Block 5), handed to the caller alone before it reads again; Revoke of the token in use signs out | `name`, `rest`; `run`, `name`, and what each sends |
-| `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile): each with its id and Revoke, a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so in Revoke's place, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key and the key just made, shown once by the read that follows and kept in the part's own state alone, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); a key's line of its life under the idle limit and of its end date (`KeyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, the focus on the form's first field as it opens and back on Change… as it closes) on any API key but the settings file's and the one the page is signed in with, an integration's key's with the end alone, and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`) in place of the row's buttons, the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on it as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key; the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `help` (the group's ⓘ after Create key, My profile's), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list with Revoke, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A) |
+| `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile): each with its id and Revoke, a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so in Revoke's place, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key and the key just made, shown once by the read that follows and kept in the part's own state alone, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); a key's line of its life under the idle limit and of its end date (`KeyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, the focus on the form's first field as it opens and back on Change… as it closes) on any API key but the settings file's, an integration's key's with the end alone, where `manages` is not set no No end on a key with an end date and no date after it (`max`, AP KeyLife, D10-A); a page signed in by a key (`byKeyOf` of `me.ts`, D15-A) draws Keep while unused off and not to be turned on where it is off, at Create key and in Change…, with its line under it (`SignInLine`, warn tone, the switch's `aria-describedby`), and Change… on the key the page is signed in with or its session was made from opens `KeyHeld`, that line's sibling with Close, in place of the form (D9-A), and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`) in place of the row's buttons, the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on it as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key, nor where `manages` is not set of a key kept while unused (D10-A); the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `help` (the group's ⓘ after Create key, My profile's), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list with Revoke, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A), `manages` (the caller manages the user, who may move an end later or remove it and give a kept key a new secret: D10-A; `keeps` where not given) |
 | `Identities`, `Changes` | `identities.tsx` | a user's identities at the sign-in providers (a user's panel, My profile): each with what the provider said and Remove; with `changes`, Change of one no sign-in used, a settings form kept by its key, the forms of identities gone or made unchangeable forgotten, and all of them where the box goes off; with `assign`, Assign; `after` what follows the list once read (My profile's Link buttons); `quiet` draws nothing while the list is empty and the caller offers nothing after it (`offer`: My profile's Link buttons, none in the app, where the rows are still named from every provider) | `u`, `off`, `open`, `reads`, `providers` (the enabled ones), `run`, `say`, `title`, `none`, `cls`, `changes` (`key(id)`, `under`, `ui(key)`, `forget(key)`, `show(key)`: the caller's forms and how one is brought into sight), `assign`, `after(list)`, `quiet`, `offer` |
 | `FileButton` | `file.tsx` | a button that opens the browser's choice of a file of the types it accepts, the same file again too | `id` (the button's), `cls`, `label`, `accept`, `off`, `inputId` and `inputLabel` (the input's id and its name in the page's language: the Appearance card's Import…), `onFile(file)` |
 | `saveResponse`, `saveText` | `save.ts` | a file the browser saves: an answer of `apiRaw` under the name its `Content-Disposition` gives (a Cube's backup, the server's), and a text the page holds (a key made for the server's backups), through `downloadBlob` of `components.js` | `resp`, `fallback`, `still` (whether the file is still wanted once it has come: the session it was asked in); `name`, `text` |
@@ -4402,14 +4506,16 @@ its entry's name the text key in `data-title`;
 a ☰ entry's disk after its name (`Menu.tsx`,
 the forms of each page in `chrome/pages.ts`:
 System settings' `users roles providers integrations`; Cube settings' `cube`;
-Personal settings' `profile scheme`); ☰'s mark at its corner,
-the worse of the log's,
+Personal settings' `profile scheme`);
+☰'s badge at its bottom corner (`span.menu-badge`,
+there while it holds a mark or a count):
+its mark, the worse of the log's,
 which the log's part (`ui/src/log/alerts.ts`) hands it as
 `MassimoParts.chrome.log(unseen, open, tone)`,
 and the forms' of every entry (`unsavedTone`),
-with ☰'s name and tooltip;
-the log's count, "2/5" or "5" (`LogCount`),
-at ☰'s top corner and at its Log entry's end.
+named in ☰'s name and tooltip,
+then the log's count, "2/5" or "5" (`LogCount`),
+which its Log entry shows at its end too.
 ☰ and the header's page buttons are the chrome's too (AP UiParts Block 14,
 `ui/src/chrome/Menu.tsx`),
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,

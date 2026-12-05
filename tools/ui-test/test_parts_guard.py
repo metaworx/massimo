@@ -331,6 +331,23 @@ def open_banner(page):
     page.locator("#open-banner-create").focus()
 
 
+def told_failed_sign_ins(me):
+    """GET /api/v1/me as the server answers it, with two failed sign-ins
+    on the user's name."""
+    return dict(me, failed_sign_ins=[{"id": 990102, "time": "2026-11-15T10:01:00Z", "remote": "192.0.2.10"},
+                                     {"id": 990101, "time": "2026-11-15T10:00:00Z", "remote": "192.0.2.11"}])
+
+
+def failed_sign_ins_notice(page):
+    """The notice of the failed sign-ins on the token's user's name (AP
+    FailedSignIns v1.0), two told (told_failed_sign_ins), which who is in
+    read again (loadMe(), one of SOURCES) tells too."""
+    reads_of(page).change("**/api/v1/me", told_failed_sign_ins)
+    on_rooms(page)
+    page.evaluate("() => { loadMe(); }")
+    page.locator("#failed-sign-ins li button").first.wait_for(state="visible")
+
+
 def users_open_server(page):
     """System settings → Users on an open server kept open (AP FirstOwner,
     Block 4): the section of its own instead of the list, the focus on
@@ -932,6 +949,12 @@ REGIONS = (
     # language applied again are its sources.
     Region("open-banner", ("#open-banner",), (View("the warning on a server kept open, the focus on Create the owner…", open_banner,
                                                     "#open-banner-create"),), sources=("applyLanguage()",)),
+    # The notice of the failed sign-ins on one's own name (AP FailedSignIns
+    # v1.0), drawn from who is in and the person's hiding: who is in read
+    # again (one of SOURCES) and the language applied again are its sources.
+    Region("failed-sign-ins", ("#failed-sign-ins",), (View("two failed sign-ins on the user's name, the focus on That was me",
+                                                          failed_sign_ins_notice, "#failed-sign-ins li button"),),
+           sources=("applyLanguage()",)),
     Region("home-notice", ("#home-notice",), (View("on the second server, its Cube not connected", home_notice),)),
     Region("rooms", ("#rooms",), (
         View("a tile's ⋯ menu open", rooms_menu),

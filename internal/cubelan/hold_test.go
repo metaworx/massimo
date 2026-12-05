@@ -31,9 +31,9 @@ func heldClient(t *testing.T, opts Options) (*Client, *fakecube.Server, *testkit
 	t.Cleanup(cancel)
 	opts.Addr = addr
 	if opts.PollInterval == 0 {
-		opts.PollInterval = 100 * time.Millisecond
+		opts.PollInterval = testkit.QuickPollInterval
 	}
-	opts.ReplyTimeout = 50 * time.Millisecond
+	opts.ReplyTimeout = testkit.QuickReplyTimeout
 	opts.Backoff = 10 * time.Millisecond
 	opts.Logger = logger
 	c := New(opts)

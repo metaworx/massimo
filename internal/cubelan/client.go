@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -107,7 +108,9 @@ type Client struct {
 	inclusion inclusion
 	// held is set while a lost connection is held open (hold.go).
 	held atomic.Bool
-	// heardMu guards what discovery heard (Heard) and the hold's end.
+	// heardMu guards what discovery heard (Heard) and the hold's end. A
+	// greeting takes it under mu (greet, endReboot); nothing takes mu
+	// under it.
 	heardMu     sync.Mutex
 	lastHeard   time.Time // discovery last heard the Cube at its address
 	heardInHold time.Time // first heard since the hold began
@@ -496,36 +499,42 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 	readerDone := make(chan struct{}) // closed by the reader as it returns
 	var greeted atomic.Bool           // set by the reader at the greeting's end
 	defer func() {
-		// The end closes the connection first, which ends the reader's
-		// Read, and waits for the reader to return before it stores
-		// Connected false: a line read before the close, such as the L
-		// of a session that ends as its greeting completes, is handled
-		// before the end, and nothing the reader does makes the client
-		// look connected after it. The reader blocks on nothing the end
-		// releases after the wait: a reply goes into its Send's channel,
-		// which has room for it, an event drops the oldest where nobody
-		// reads them, and the greeting's c.mu is free, since the end
-		// takes it only after the wait.
+		// The end first takes the connection away from the client, in
+		// one section of c.mu: from then on a Send answers
+		// ErrNotConnected, the one waiting for its reply too (its
+		// channel closed, where the reader's end has not closed it
+		// already), a Reconnect waits for the next greeting rather than
+		// closing this connection and taking this greeting's channel,
+		// and a greeting the reader reads on it completes nothing
+		// (greet). A reply the reader took before the section goes to
+		// its Send, and the end finds no pending reply to close; one it
+		// reads after finds no Send waiting and goes into the snapshot
+		// as a line of the Cube's own.
+		c.mu.Lock()
+		c.conn, c.connAddr = nil, ""
+		c.endPendingLocked()
+		c.mu.Unlock()
+		// Then it closes the connection, which ends the reader's Read,
+		// and waits for the reader to return before it stores Connected
+		// false: nothing the reader does makes the client look
+		// connected after the end. The reader blocks on nothing the end
+		// releases after the wait: a reply goes into its Send's
+		// channel, which has room for it, an event drops the oldest
+		// where nobody reads them, and c.mu is not held by the end.
 		conn.Close()
 		<-readerDone
 		if greeted.Load() {
-			// A greeting the reader completed while the end waited is
-			// one too: it stored Connected true and cleared Lost, and
-			// Run, told of it, reports the loss after it as after any
-			// greeting, Lost with a new time included. Told nothing, Run
-			// would take the session for an attempt that failed, and
+			// A greeting the reader completed before the end took the
+			// connection away, as the session's loop returned, is one
+			// too: it stored Connected true and cleared Lost, and Run,
+			// told of it, reports the loss after it as after any
+			// greeting, Lost with a new time included. Told nothing,
+			// Run would take the session for an attempt that failed, and
 			// after an earlier loss leave Lost cleared, the Cube gone.
 			end.greeted = true
 		}
 		c.setOnline(false)
 		c.endHold()
-		c.mu.Lock()
-		c.conn, c.connAddr, c.connEnded = nil, "", false
-		// The reader ended the pending reply at its end, and a Send since
-		// found connEnded set: nothing is left to end, unless the reader's
-		// end changes.
-		c.endPendingLocked()
-		c.mu.Unlock()
 	}()
 
 	// The greeting ends with the L message; it replaces what the
@@ -538,6 +547,7 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 	got := make(chan struct{}, 1) // a line was read: ends a hold
 	go func() {
 		defer close(readerDone)
+		dropped := false // a greeting found the connection taken away
 		for {
 			conn.SetReadDeadline(time.Now().Add(c.readDeadline()))
 			m, err := r.Read()
@@ -563,27 +573,16 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			case got <- struct{}{}:
 			default:
 			}
-			if m.Type == 'L' && !greeted.Load() {
-				greeted.Store(true)
-				c.endReboot() // before online: Link says rebooting first
-				// Connected and Lost are stored, and the greeted channel
-				// swapped, in one section of c.mu, under which reconnect
-				// reads the channel: a Reconnect by a caller that saw
-				// Connected true, or woke at Changed, waits for the swap
-				// and takes the next greeting's channel. With this one it
-				// would return at this greeting, while the connection it
-				// closed is dialled again. Ready, closed after the swap,
-				// tells the same. The lock order is c.mu, then changeMu
-				// (setOnline, setLost); nothing takes c.mu under changeMu.
-				c.mu.Lock()
-				c.setOnline(true)
-				if c.atGreeting != nil {
-					c.atGreeting()
-				}
-				c.setLost(false)
-				close(c.greeted)
-				c.greeted = make(chan struct{})
-				c.mu.Unlock()
+			greeting := m.Type == 'L' && !greeted.Load() && !dropped
+			if greeting && !c.greet(conn, &greeted) {
+				// The session's end took the connection away first: the
+				// greeting is of a connection that is gone. The snapshot
+				// has its lines, which are the Cube's own; nothing else
+				// is told of it, and the session is not greeted.
+				dropped, greeting = true, false
+				c.log.Debug("cube greeting after the connection's end, dropped", "addr", c.Address())
+			}
+			if greeting {
 				c.once.Do(func() { close(c.ready) })
 				ev := Event{Kind: EventConnected, Cause: CauseReconnect}
 				switch {
@@ -685,8 +684,10 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			case err == nil:
 				missed = 0
 			case errors.Is(err, ErrNotConnected):
-				// The connection ended while the poll waited for its
-				// reply (the reader's end): readErr says how, next.
+				// The connection ended under the poll, while it waited
+				// for its reply (the reader's end) or before its line
+				// went out (a write on a broken connection, write):
+				// readErr says how, next.
 			case errors.Is(err, ErrBusy):
 				// Another command waits for its reply, which tells the
 				// same: trySend sent nothing, and nothing is counted. The
@@ -718,6 +719,42 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			}
 		}
 	}
+}
+
+// greet completes the greeting of conn, whose L line the reader has
+// handled, and reports whether it did. It does so in one section of
+// c.mu, where it first checks that conn is still the client's: a
+// session's end takes its connection away (c.conn nil) before it closes
+// it, and a greeting read meanwhile completes nothing, its session's
+// greeted left false, its reboot's wait not ended, Connected and Lost
+// as they were. Otherwise it ends a reboot's wait, stores Connected and
+// Lost and swaps the greeted channel, under which reconnect reads the
+// channel: a Reconnect by a caller that saw Connected true, or woke at
+// Changed, waits for the swap and takes the next greeting's channel.
+// With this one it would return at this greeting, while the connection
+// it closed is dialled again. Ready, closed after the swap, tells the
+// same. It marks the session greeted last, so that the session's loop,
+// which begins a hold only on a greeted connection, begins none before
+// Connected is stored, and a loop that returns meanwhile finds it
+// marked once the end has waited for the reader. The lock order is
+// c.mu, then heardMu (endReboot) or changeMu (setOnline, setLost);
+// nothing takes c.mu under either.
+func (c *Client) greet(conn net.Conn, greeted *atomic.Bool) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.conn != conn {
+		return false
+	}
+	c.endReboot() // before online: Link says rebooting first
+	c.setOnline(true)
+	if c.atGreeting != nil {
+		c.atGreeting()
+	}
+	c.setLost(false)
+	close(c.greeted)
+	c.greeted = make(chan struct{})
+	greeted.Store(true)
+	return true
 }
 
 // readDeadline is generous: the Cube is silent between polls, and with
@@ -866,6 +903,16 @@ func (c *Client) emit(e Event) {
 	c.sent.Store(e.seq)
 }
 
+// write sends a line on the client's connection. It answers
+// ErrNotConnected without one, and for a write that fails, then with the
+// cause kept beside it (errors.Is finds both): on a connection closed
+// after write took it, by a session's end, which takes it away first, by
+// Reconnect or by Rebooting; on one the Cube reset, or a broken pipe; on
+// one the kernel gave up on (ETIMEDOUT). To the caller all of these are
+// no connection, as a Send that finds none answers. A write that runs
+// into its own deadline (os.ErrDeadlineExceeded) keeps its error: it
+// says only that the line did not go out in time, and the connection is
+// not known to be gone.
 func (c *Client) write(m cube.Message) error {
 	c.mu.Lock()
 	conn := c.conn
@@ -877,7 +924,10 @@ func (c *Client) write(m cube.Message) error {
 	defer c.writeMu.Unlock()
 	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	_, err := conn.Write([]byte(m.Wire()))
-	return err
+	if err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrNotConnected, err)
 }
 
 // replyType says which message type answers a command. Commands without a

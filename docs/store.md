@@ -417,7 +417,8 @@ CREATE TABLE tokens (
     parent_id      INTEGER,                      -- migration 0025: the key a session was made from; NULL for a sign-in's and for a key
     revoke_hash    TEXT,                         -- migration 0100: SHA-256 of the token's revoke code, hex; NULL where the store never held the secret
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
-    idle_exempt    INTEGER NOT NULL DEFAULT 0    -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    secret_at      TEXT                          -- migration 0106: when an API key last took a new secret; NULL until it takes one
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -788,7 +789,10 @@ Notes on the tables:
   Migration 0014 (AP OneLog v1.1, Block 4) names a row's command,
   `command_id`, which the command's prune sets to NULL,
   and its `visibility`: `read` for what a user with `read` sees,
-  `audit` for the rows only a user with `audit` sees (sign-ins, lockouts);
+  `audit` for the rows only a user with `audit` sees,
+  sign-ins, lockouts and a failed sign-in's settle among them;
+  the log's alerts show a failed sign-in also to who may settle it,
+  as docs/api-v1.md says under "GET /api/v1/log/alerts";
   a page by command reads `log_command`.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,
   per Cube and then for the server's rows,
@@ -1311,6 +1315,20 @@ Its down part, `0105_notifications_capability.down.sql`,
 removes `notifications` from the three,
 the other entries of a list in their order, taking the file back to 104;
 it loses which roles, maxima and switch-offs held it, and only that.
+`0106_token_secret_at.sql`, the seventh of `main`'s block,
+after 0105 (AP KeyLife v1.2, Block 8, D12-A, D16-A), adds `tokens.secret_at`,
+a column `NULL` where not written, additively, keeping `min_reader` 24:
+when an API key last took a new secret (`RekeyToken`),
+from which the idle clock counts as from a use (section 6,
+"The life of a key").
+AP Apartments' branch holds a 0106 too; whoever lands second renumbers.
+A binary for 24 to 105 gives a new secret without the column
+and counts the idle clock from the last use or the making alone,
+so a key that took a new secret and stayed unused since may end there earlier than here,
+as it did before 0106.
+Its down part, `0106_token_secret_at.down.sql`, drops the column,
+taking the file back to 105;
+it loses when each key last took a new secret, and only that.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
@@ -1905,9 +1923,17 @@ and a match is read again inside it.
 An API key unused for the days of the setting `auth.key_idle_days` ends (AP KeyLife v1.0,
 Block 3; AP MobileApp, D75): whole days, 0 or unset for off, the default (D2-A),
 at most 3650, read at each check, so that a change applies at once.
-The idle clock is the key's last use, or its making where it was never used:
-`coalesce(last_used_at, created_at)` at or before the time of the check less
-the limit has ended.
+The idle clock is the latest of the key's last use, its making,
+and its last new secret (`secret_at`, migration 0106; AP KeyLife, D12-A, D16-A),
+since a new secret is handed to whoever will use the key:
+`max(created_at, coalesce(last_used_at, created_at), coalesce(secret_at, created_at))`
+at or before the time of the check less the limit has ended,
+the two that may be `NULL` `coalesce`d since SQLite's `max` of several values
+is `NULL` where one is,
+and the making a value of its own, so that a last use and a new secret
+both before it (a clock stepped back) count from the making, as in Go.
+A new secret writes `secret_at` alone:
+`last_used_at` and `last_used_from` stay what the key's uses were (D16-A).
 A session's use is its key's: where the server writes a session's last use,
 at most once an hour, it writes the key's too, with that use's address,
 so a phone that uses its session keeps its key.
@@ -1958,7 +1984,15 @@ and a revoke still reaches the key, by its id or by its code, its heirs with it
 The end is a state read at each check, as the idle end is (D6-A):
 the date moved later, or removed, brings the key back, its session with it.
 Who may move it is the server's question:
-the key's user or who manages it, never the key itself as the bearer (D4-A).
+the key's user sets one or moves it earlier, who manages the user also later
+or removes it (D10-A),
+never the key itself as the bearer, nor a session made from it (D4-A, D9-A).
+For a caller that does not manage the user,
+the server asks `SetTokenLife` with `NoLater`,
+a condition of the write itself, so that an end another request set
+between the server's read and the write is judged (`ErrEndLater`);
+`RekeyToken` judges a key kept from the idle limit inside its transaction
+the same way (`ErrKeyKept`, its `kept` false).
 The settings file's key never ends by a date (D3-A):
 the bootstrap clears the end date of the key it takes in as the file's,
 a key made with one and then put into the file among them,
@@ -1979,7 +2013,9 @@ for a secret that may have leaked, a revoke ends a key and the keys it made.
 and the hash of its revoke code with it, the new secret's,
 so the key keeps its row:
 its id, label, making, last use, end date, exclusion, maker and heirs,
-and the new secret's code ends it and its heirs ("A token's revoke code").
+and the new secret's code ends it and its heirs ("A token's revoke code");
+it writes `secret_at` with them, the new secret counting as a use
+for the idle limit (migration 0106; AP KeyLife, D12-A, D16-A).
 The old hash is kept in a revoked row of its own,
 an API key of the key's user and label, made and revoked at that moment,
 with no maker:
@@ -1992,8 +2028,9 @@ moves onto that row, after the key's row took the new one,
 the column being unique:
 the old secret's code then matches a revoked row alone and ends nothing,
 as a code taken already does, and the key lives on.
-The key's session (a key has one at a time, `AddKeySession`) is revoked
-with what it subscribed to push, unless it is the caller's own (`keep`),
+Every session of the key (a key has one at a time, `AddKeySession`) is revoked
+with what it subscribed to push,
+since no session made from the key may give it a new secret (AP KeyLife, D9-A),
 and what the key itself subscribed goes too:
 whoever held the old secret holds no session and no subscription.
 What a request let in with the old secret does next is held to that secret,
@@ -2902,7 +2939,7 @@ A restore, in this order:
      and the identities it brings back may end a link.
    - The audit's and the log's rows take ids above those this store gave,
      as new rows would, so that the newest line a user saw (`log.seen`)
-     hides nothing that comes after.
+     or hid (`signins.hidden`) hides nothing that comes after.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
    - The sealed secrets of the rows taken are opened with the backup's
@@ -3157,7 +3194,10 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   `ui` is poll, expert, clock, language, the mode and the chosen scheme;
   `schemes` the user's own, a list of `massimo-scheme/1` documents;
   `log.seen` the user's marks of the log's alerts (AP LogAlerts,
-  `docs/api-v1.md`, "GET /api/v1/log/alerts").
+  `docs/api-v1.md`, "GET /api/v1/log/alerts");
+  `signins.hidden` up to which line the user hid the failed sign-ins
+  on their name (AP FailedSignIns,
+  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences").
   A write is an audit row and no command.
 - UI: the settings follow the user across browsers;
   under each a switch "only on this device" keeps its value in the browser,

@@ -16,18 +16,21 @@ package main
 // there but cannot be read, changes nothing, and its settings_read is a
 // warning too (unreadable). The server keeps what each read found the
 // next start refuses, which GET /api/v1/restart and POST /api/v1/reload
-// answer (Server.SetRefused): a read that finds nothing clears it, and
-// one that finds otherwise than the last writes its settings_read,
-// though no setting changed, so that the log's sign agrees. A read that
-// finds notes on the file, lines it set aside (env.Note), says them as a
-// warning on serve's log, and its settings_read is a warning of them
-// too, after what the next start refuses; they are not refusals, and
-// GET /api/v1/restart does not name them (AP StartConfiguration, D3-B).
+// answer (Server.SetRefused), each with its code and params where the
+// server knows it (server.NewRefusal): a read that finds nothing clears
+// it, and one that finds otherwise than the last writes its
+// settings_read, though no setting changed, so that the log's sign
+// agrees. A read that finds notes on the file, lines it set aside
+// (env.Note), says them as a warning on serve's log, and its
+// settings_read is a warning of them too, after what the next start
+// refuses; they are not refusals, and GET /api/v1/restart does not name
+// them (AP StartConfiguration, D3-B).
 
 import (
 	"context"
 	"log/slog"
 	"os"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -281,7 +284,7 @@ func (r *settingsReloader) unreadable(ctx context.Context, why string, err error
 		r.log.Warn("settings file not read again", "file", r.path, "why", why, "error", err)
 		return
 	}
-	refused := []server.Refusal{{Error: err.Error()}}
+	refused := []server.Refusal{server.NewRefusal(nil, err)}
 	r.srv.SetSettingsRead(time.Now())
 	r.srv.SetRefused(refused)
 	r.lastRefused, r.lastNotes = refused, nil
@@ -292,10 +295,10 @@ func (r *settingsReloader) unreadable(ctx context.Context, why string, err error
 // refused is what the next start refuses of the settings now, an empty
 // list for nothing: the start's checks that refuse (startRefusals), in
 // its order, each with the variables it reads that differ from the
-// start, and its error. A check runs where one of the variables it reads
-// differs from the start and no flag fixed it, and reads a fixed flag's
-// value where it has one, as the next start will (AP ReloadChecks,
-// D2-A): an unchanged MASSIMO_TLS_HTTP is refused once MASSIMO_TLS
+// start, its error, and its code and params (apiRefusal). A check runs
+// where one of the variables it reads differs from the start and no flag
+// fixed it, and reads a fixed flag's value where it has one, as the next
+// start will (AP ReloadChecks, D2-A): an unchanged MASSIMO_TLS_HTTP is refused once MASSIMO_TLS
 // changes from acme, and the refusal names MASSIMO_TLS. env.ReloadFile
 // keeps a value the process environment set, which therefore never
 // differs: the start took it and takes it again. A secret's value, the
@@ -316,15 +319,43 @@ func (r *settingsReloader) refused() []server.Refusal {
 	get := settingOf(r.fixed)
 	out := []server.Refusal{}
 	for _, f := range startRefusals(get, os.Environ(), differs) {
-		out = append(out, server.Refusal{Settings: f.vars, Error: hideSecrets(f.err.Error(), get)})
+		out = append(out, apiRefusal(f, get))
 	}
 	return out
 }
 
-// sameRefusal reports whether two refusals name the same settings and
-// say the same.
+// apiRefusal is f, a refusal of a check of the start's whose settings
+// get reads, as the server keeps it for the API: the settings it names,
+// the check's text, and its code and params (server.NewRefusal), a
+// secret in any of them named by its variable (hideSecrets).
+func apiRefusal(f checkRefusal, get func(string) string) server.Refusal {
+	r := server.NewRefusal(f.vars, f.err)
+	r.Error = hideSecrets(r.Error, get)
+	hideParams(r.Params, func(text string) string { return hideSecrets(text, get) })
+	return r
+}
+
+// hideParams puts hide's text in place of every text of a refusal's
+// params that may quote a setting's value, those of a nested reason
+// among them: not the variable a refusal names, nor a reason's code,
+// which quote none.
+func hideParams(params map[string]any, hide func(string) string) {
+	for name, v := range params {
+		switch v := v.(type) {
+		case string:
+			if name != "variable" && name != "code" {
+				params[name] = hide(v)
+			}
+		case map[string]any:
+			hideParams(v, hide)
+		}
+	}
+}
+
+// sameRefusal reports whether two refusals name the same settings, say
+// the same and have the same code and params.
 func sameRefusal(a, b server.Refusal) bool {
-	return slices.Equal(a.Settings, b.Settings) && a.Error == b.Error
+	return slices.Equal(a.Settings, b.Settings) && a.Error == b.Error && a.Code == b.Code && reflect.DeepEqual(a.Params, b.Params)
 }
 
 // hideSecrets names a secret the start's checks read by its variable

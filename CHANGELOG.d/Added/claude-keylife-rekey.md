@@ -1,2 +1,3 @@
-- New secret on an API key's row gives the key a new secret, shown once,
-  its id and label kept; what held the old one is refused.
+- New secret on an API key's row gives it a new secret, shown once, its
+  id kept and its idle clock started again; what held the old one is
+  refused; a kept key takes one only from who manages its user.

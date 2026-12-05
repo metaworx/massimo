@@ -87,6 +87,11 @@ massimo.db beside UI_TEST_SERVE_LOG, has none counted against an address,
 or the test errors at teardown. A sign-in a test makes leaves a session
 on the server where its context closes without a sign-out: after every
 test the sessions it made are ended (the autouse fixture ended_sessions).
+A refused sign-in stays open in the server's log until a person settles
+it, and the page tells its user of it: after every test the failed
+sign-ins the server holds open are settled (the autouse fixture
+failed_sign_ins_settled), so that no later page signed in as that user
+shows their notice.
 
 The guard (autouse) fails a test on any console error, page error or a
 horizontal scroll left at its end; the refused stream of a used_ticket
@@ -489,9 +494,9 @@ def reset_cube():
 LEFT_FOR_GOOD = {
     "the log's lines": "the server keeps every line it logs; no API removes one",
     "the log's warnings": "a warning stays until a later event or a person settles it, a login_failed until a "
-                          "sign-in of the same name (docs/api-v1.md, GET /api/v1/log/alerts); clear_preferences marks every "
-                          "one present seen before every page, and the page fixture leaves them out of its page's "
-                          "alerts (helpers.alerts_after)",
+                          "person does (docs/api-v1.md, GET /api/v1/log/alerts), as failed_sign_ins_settled does after every test; "
+                          "clear_preferences marks every one present seen before every page, and the page fixture leaves "
+                          "them out of its page's alerts (helpers.alerts_after)",
     "an integration registered, disabled, with its users and its role's count of them": "DELETE …/integrations/{uuid} "
                           "revokes its key and disables it, its users, links and maximum kept for a request from the same "
                           "installation, and no route removes them: a test registers it with an installation of its own "
@@ -628,8 +633,34 @@ def address_failures():
         db.close()
 
 
+def settle_failed_sign_ins():
+    """Settles, with the token, every failed sign-in the set's server
+    holds open, the ones marked seen too (POST
+    /api/v1/log/alerts/{id}/settle, undo)."""
+    alerts = (api_call("GET", "api/v1/log/alerts?seen=true") or {}).get("alerts") or []
+    cleanup(*[lambda line=a["id"]: undo(f"the failed sign-in of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
+              for a in alerts if a.get("kind") == "login_failed"])
+
+
 @pytest.fixture(autouse=True)
-def failed_checks_forgotten(request):
+def failed_sign_ins_settled():
+    """After every test, the failed sign-ins the server holds open are
+    settled (settle_failed_sign_ins; AP FailedSignIns v1.0, Block 2): a
+    failed sign-in stays open until a person settles it, and the page
+    tells its user of it, so that one a test provoked, a wrong password
+    of the operator's say, would put the notice at the top of every
+    later page signed in as that user on the worker. Set up before
+    failed_checks_forgotten, which asks for it, this is torn down after
+    it, so that its requests with the token, which forget the address's
+    failed checks, hide none from that fixture's check. Without the
+    token, nothing."""
+    yield
+    if TOKEN:
+        settle_failed_sign_ins()
+
+
+@pytest.fixture(autouse=True)
+def failed_checks_forgotten(request, failed_sign_ins_settled):
     """After a test that opened a context without the token (new_context),
     whose page's requests each counted a failed token check against the
     address, a request with the token forgets them; then, after every
@@ -687,21 +718,22 @@ def ended_sessions():
 def clear_preferences():
     """The token's user keeps the page's settings on the server, and the
     four cases share the server: its preferences are removed before
-    every page, its notification rules and its marks of the log among
-    them, so that a test starts from the defaults as a fresh browser
-    does. Then every warning of the log the server holds is marked seen,
-    log.seen up to the newest alert's id (AP SteadyTests, Block 11): a
-    warning stays until a later event or a person settles it,
-    a refused sign-in's login_failed until a sign-in of the same name,
-    and one an earlier test left put the amber mark on ☰ for every later
-    page of the worker. A warning made once the page has loaded is
-    newer, and shows. Since a seen alert stays open and keeps ☰'s count
+    every page, its notification rules, its marks of the log and its
+    hiding of failed sign-ins among them, so that a test starts from the
+    defaults as a fresh browser does. Then every warning of the log the
+    server holds is marked seen, log.seen up to the newest alert's id (AP
+    SteadyTests, Block 11): a warning stays until a later event or a
+    person settles it (a refused sign-in's login_failed until a person
+    does, which failed_sign_ins_settled does after every test), and one
+    an earlier test left put the amber mark on ☰ for every later page of
+    the worker. A warning made once the page has loaded is newer, and
+    shows. Since a seen alert stays open and keeps ☰'s count
     and mark (AP OpenAlerts, D2-B), it returns the newest alert's id, 0
     for none, below which the page fixture leaves the alerts out of its
     page's reads (helpers.alerts_after)."""
     if not TOKEN:
         return 0
-    for key in ("ui", "schemes", "notify", "log.seen"):
+    for key in ("ui", "schemes", "notify", "log.seen", "signins.hidden"):
         api_call("DELETE", "api/v1/me/preferences/" + key)
     alerts = (api_call("GET", "api/v1/log/alerts") or {}).get("alerts") or []
     if not alerts:
