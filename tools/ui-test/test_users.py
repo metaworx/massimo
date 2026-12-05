@@ -1666,7 +1666,7 @@ def test_a_user_added_with_a_password_is_asked(page, case, watch):
         page.locator("#user-add").click()
         form = page.locator("#user-new form")
         form.locator("input[name=name]").fill(name)
-        form.locator("input[name=password]").fill("asked-pass-1")
+        page.locator("#user-new-password").fill("qzvtrwkp-41")
         form.locator("button[type=submit]").click()
         answer_ask(page, "owner", OWNER_PASSWORD)
         assert wait_until(page, "!document.querySelector('#user-new form') && document.getElementById('users-msg').classList.contains('ok')", 5), \

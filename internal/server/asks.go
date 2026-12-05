@@ -339,7 +339,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
 	{"DELETE /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
 	{"POST /api/v1/server-backups/{id}/copies/{target}/pull", "always", "–"},
-	{"POST /api/v1/server-backups/{id}/retry", "a failed copy on the local target, put again from another", "a copy to another target; a backup made again"},
+	{"POST /api/v1/server-backups/{id}/retry", "a failed copy on a local target where none on a local target is there, put again from another", "a copy from one on a local target; a copy to another target; a backup made again"},
 	{"POST /api/v1/server-backup-targets", "–", "always"},
 	{"PUT /api/v1/server-backup-targets/{uuid}", "–", "always"},
 	{"DELETE /api/v1/server-backup-targets/{uuid}", "–", "always"},

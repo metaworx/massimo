@@ -593,10 +593,15 @@ def test_a_key_only_from_the_request(page, case, reads):
         assert page.evaluate("t('integrations.keyFrom')") in panel.inner_text(), "under Key only from"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
+        # The panel closed and the view left while the stubs still answer:
+        # an open panel's details read after its stub went would reach the
+        # server, which knows no such integration (404).
+        if page.locator(f".integration-panel[data-uuid='{GUARD_IG}'][open]").count():
+            page.locator(f".integration-panel[data-uuid='{GUARD_IG}'] > summary").click()
+        show_view(page, "tiles")
+        reads.clear("**/api/v1/integrations")
         page.unroute(approve, approved)
         page.unroute(f"**/api/v1/integrations/{GUARD_IG}", details)
-        reads.clear("**/api/v1/integrations")
-        show_view(page, "tiles")
 
 
 def _record_opens(page):
