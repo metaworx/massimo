@@ -414,6 +414,7 @@ It waits through the suite's kit, never with a loop or a latch of its own:
 | `page.eval(js, what)` | one script and its answer within 15 s: a step, not a wait |
 | `Wait.until(what) { cond }` | checks `cond` every 250 ms until it holds; fails after 30 s, naming `what`: a thing outside the page, such as the activity made anew |
 | `Wait.within { cond }` | the same, failing nothing, and says whether it held, for a caller whose failure says what it saw: the app's tasks gone, the audit's revoke by code (`Host.revokedByCode`) |
+| `Host.stamp()` and `Host.refusedSince(stamp)` | not a wait but a window: the server's clock before a step, and the rows of refused requests that began after it, judged by their time (`stamp` waits a second so that the setup's refusals are before it, and a row that began before the stamp and ended after it fails the test naming it; a row names only its first request's action); the server writes an address's refused requests as one row when their minute ends, so its id comes after later steps and `since(mark)` would blame a refusal of the setup on the step (AP MobileApp, D126-A); every test that reads refused rows takes it, after a sleep past the minute (`HeldTest`) |
 | `Rig.device.wait(Until…, ms)` | UiAutomator's own, for the system's window: the prompt (`Prompt`), a dialog |
 
 `page` is `Page(sc)`, over the test's `ActivityScenario`:
