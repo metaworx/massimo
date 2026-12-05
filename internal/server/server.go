@@ -55,6 +55,7 @@
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
+//	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
@@ -389,6 +390,14 @@ type Options struct {
 	// time.Local.
 	serverBackupClock notify.Clock
 	serverBackupZone  *time.Location
+	// asksOff keeps the password's asks off (asks.go; AP KeyLife, D40-A):
+	// for the tests that predate the asks alone, which storeOptions
+	// builds. Nothing outside the package sets it: no flag, setting or
+	// variable reaches it, and every server serve builds asks.
+	asksOff bool
+	// askClock is the clock of the password's marks and of the proofs the
+	// asks redeem (asks.go), for the tests; nil is the real one.
+	askClock func() time.Time
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -439,6 +448,7 @@ type Server struct {
 	integrationRequests requestLimit
 	integFound          foundIntegrations // integrations_found.go
 	logins              opaqueLogins      // the sign-ins by OPAQUE started, and the proofs given
+	marks               passwordMarks     // when a password was last entered on each session (asks.go)
 	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
 	tickets             *ticketStore
 	refusals            *refusalAudit // nil without a store
@@ -941,6 +951,11 @@ func New(opts Options) *Server {
 			s.log.Error("store: bootstrap failed", "error", err)
 		} else if res.OwnerCreated {
 			s.tellOpenSetup(context.Background(), store.BootstrapUser, store.RoleOwner)
+		}
+		// A store that already has a way in is latched at the start, so a
+		// password removed later does not make the next one free (AP KeyLife, D36-A).
+		if _, err := opts.Store.WayInEver(context.Background()); err != nil {
+			s.log.Error("store: way in not read", "error", err)
 		}
 		s.DropKeepOpen(context.Background())
 		s.warnIntegrationUsersOnly(context.Background())
@@ -1578,6 +1593,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/logout", "any", s.logout)
 	api("DELETE /api/v1/me/token", "any", s.deleteMyToken)
+	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
 	api("GET /api/v1/audit", "audit", s.getAudit)

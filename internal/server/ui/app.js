@@ -536,14 +536,42 @@ function lateNotSent() {
   return err;
 }
 
+// PROOF_HEADER carries a proof of the password with a request the server
+// asked it of (AP KeyLife v1.3, Block 9, D28-A; asks.go's ProofHeader).
+const PROOF_HEADER = "X-Massimo-Password-Proof";
+
+// askedAgain answers a refusal password_needed, err: the page's dialog
+// asks for the password (MassimoParts.askPassword, shared/passwordask.tsx),
+// and its proof sends the request once more through again, which adds it
+// as PROOF_HEADER; Cancel, and a way the dialog cannot answer at once (a
+// provider's sign-in, after which the change is made again), throw the
+// refusal, said in the page's language (AP KeyLife v1.3, D30-A, D37-A).
+async function askedAgain(err, again) {
+  const ask = window.MassimoParts && MassimoParts.askPassword;
+  const answer = ask ? await ask(err.params || {}) : null;
+  if (!answer || !answer.proof) throw err;
+  return again(answer.proof);
+}
+
+// passwordAsked reports whether a refusal is the password's ask, which a request
+// that carried no proof yet answers through the dialog (askedAgain).
+function passwordAsked(e, proof) {
+  return e.status === 403 && e.code === "password_needed" && !proof;
+}
+
 // api is apiRequest with the token, asking for a sign-in on a 401: a read
 // is sent again once one is in, a write fails at once (sentAgain); a 401
 // of an earlier sign-in asks for none (earlierSignIn); headers are added
-// to the request's own.
+// to the request's own. A 403 password_needed asks for the password in
+// the page's dialog and sends the request once more with its proof
+// (askedAgain).
 async function api(method, path, body, headers) {
   try {
     return await apiRequest(method, path, body, { headers });
   } catch (e) {
+    if (passwordAsked(e, headers && headers[PROOF_HEADER])) {
+      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }));
+    }
     if (e.status !== 401) throw e;
     if (earlierSignIn(e.sentWith)) {
       if (!sentAgain(method, path)) throw lateNotSent();
@@ -558,21 +586,23 @@ async function api(method, path, body, headers) {
 
 // apiRaw is api for what is not JSON, a backup file: body goes as it is,
 // with contentType, and the answer is the Response; an error is thrown
-// as api throws it, a write that met a 401 not sent again.
-async function apiRaw(method, path, body, contentType) {
+// as api throws it, a write that met a 401 not sent again, and a 403
+// password_needed asked as api asks it, proof its once more's.
+async function apiRaw(method, path, body, contentType, proof) {
   const headers = {};
   const sentWith = state.token;
   if (sentWith) headers.Authorization = "Bearer " + sentWith;
   if (body !== undefined) headers["Content-Type"] = contentType || "application/octet-stream";
+  if (proof) headers[PROOF_HEADER] = proof;
   const resp = await fetch(path, { method, headers, body });
   if (resp.status === 401) {
     if (earlierSignIn(sentWith || "")) {
       if (!sentAgain(method, path)) throw lateNotSent();
-      return apiRaw(method, path, body, contentType);
+      return apiRaw(method, path, body, contentType, proof);
     }
     dropToken(sentWith);
     if (!sentAgain(method, path)) throw notSent();
-    if (await askLogin()) return apiRaw(method, path, body, contentType); // login.js
+    if (await askLogin()) return apiRaw(method, path, body, contentType, proof); // login.js
     throw new Error(t("api.badToken"));
   }
   if (!resp.ok) {
@@ -582,7 +612,9 @@ async function apiRaw(method, path, body, contentType) {
     } catch (e) {
       // not JSON: the status says it
     }
-    throw refusalError(resp, data, path);
+    const err = refusalError(resp, data, path);
+    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p));
+    throw err;
   }
   return resp;
 }

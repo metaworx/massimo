@@ -155,7 +155,7 @@ PAGES = {
     "me": None,                                     # the personal page, ☰'s, at its top
     "cube-choice": None,                            # the Cube choice open over the rooms
     "pile-list": None,                              # the pile's list open: Refresh now with the reads' times, the problems
-    "profile": "#profile",                          # My profile, the owner's with keys only
+    "profile": "#profile",                          # My profile, the owner's, with its password (run.sh)
     "prefs": "#prefs",                              # My settings
     "notify": "#notify",                            # Notifications, this browser not notified
     "appearance": "#prefs .appearance",

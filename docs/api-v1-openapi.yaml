@@ -51,6 +51,9 @@ paths:
         users (create the first owner with POST /api/v1/users) or
         without a store (the API token). 403 while auth.password_login
         is off in /api/v1/settings: the users sign in by OPAQUE alone.
+        With the purpose proof it answers {proof, expires_at} in place of
+        a session and makes none: a proof of the password for the header
+        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A).
       security: []
       requestBody:
         required: true
@@ -451,6 +454,20 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/password-mark:
+    delete:
+      summary: Forget that a password was entered on the caller's session
+      x-capability: any
+      description: |
+        The caller's session's next change that gives access asks for the
+        password (docs/api-v1.md, "The password asked again"); the web UI
+        sends it in the app as the app leaves the screen. A key has nothing
+        to forget, 204 as well. Audited as password.forget.
+      responses:
+        "204":
+          description: Forgotten
+        "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/me:
     get:
@@ -915,7 +932,7 @@ paths:
         contains neither the user's names nor the server's, nor massimo or
         maxcube, or it is 400 and nothing of the request is written; a
         record is not checked.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1026,13 +1043,14 @@ paths:
         in the future (one that has passed is 400 and makes no key), null or absent none (AP KeyLife,
         Block 4); unused for the days of the setting auth.key_idle_days it ends, unless idle_exempt keeps
         it from that limit, which only who manages the user may set (403 for anyone else, the key's own
-        user among them; AP KeyLife, D7-A), signed in by a password or a provider: an API key as the
-        bearer, or a session made from one, is 403 (key_keep_by_key, D15-A). A retry with the same
+        user among them; AP KeyLife, D7-A). A session not marked is asked for the password (403
+        password_needed), and a key kept so of every bearer, an API key too (AP KeyLife v1.3, D21-A;
+        X-Massimo-Password-Proof). A retry with the same
         Idempotency-Key answers 201 without token. An integration's user gets
         none (403): it acts through its integration alone. With an API key as the bearer, the new key names
         it (made_by) and goes with its revoke; a bearer key revoked or ended after the request was let in
         makes none (401, token_wrong).
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1064,10 +1082,7 @@ paths:
         idle_exempt keeps the key from the idle limit (true) or holds it
         to it again (false), for who manages the key's user alone (AP
         KeyLife, D7-A); a key that ended unused lives again once kept
-        from it (D6-A). true takes a sign-in by a password or a provider:
-        an API key as the bearer, or a session made from one, whatever
-        key it names, is 403 (key_keep_by_key, D15-A); false loosens
-        nothing. expires_at sets or moves the key's end date, a time in
+        from it (D6-A). expires_at sets or moves the key's end date, a time in
         the future (one that has passed is 400 and changes nothing), and
         null removes it (Block 4): the key's user sets one on a key
         without one or moves it earlier, and who manages the user also
@@ -1080,12 +1095,13 @@ paths:
         integration's key kept from the limit: it is always held to it.
         The settings file's key (from_settings in the list) is 409: it
         never ends, by the limit nor by a date, and is changed in the
-        file (D3-A). The bearer that very key, or a session made from it,
-        is 403: a key changes nothing of its own life, its end date
-        included (D4-A, D9-A); this binds the key and its sessions alone,
-        and another key of the same user, one made with this key
-        included, is a bearer of its own. Audited as token.update.
+        file (D3-A). Every change asks for the password of every bearer,
+        the key itself and a session made from it among them, which so
+        change that key's life with the password alone (403
+        password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3, D18-C,
+        D39-A), after the refusals above. Audited as token.update.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The token's id from the list, schema: {type: integer}}
@@ -1183,14 +1199,14 @@ paths:
         settings file's key (from_settings in the list) 409, since the
         next start would not add the file's token back; an integration's
         key 403, since the integration learns its key by its approval's
-        code alone; the bearer that very key, or a session made from it,
-        403: a key changes nothing of its own life (D9-A), which binds
-        the key and its sessions alone, not another key of its user; a
-        key that has ended 409: it takes one once it lives again. The
+        code alone; a key that has ended 409: it takes one once it lives again. The
         request has no body. A retry with the same Idempotency-Key
-        answers 200 without token and gives no other. Audited as
-        token.rekey.
+        answers 200 without token and gives no other. It asks for the
+        password of every bearer, the key itself among them (403
+        password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3,
+        D39-A). Audited as token.rekey.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The key's id from the list, schema: {type: integer}}
@@ -1355,6 +1371,7 @@ paths:
         Links the account to the user, replacing the user's other
         identities at the provider; the code is spent.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -3998,7 +4015,7 @@ paths:
         capability audit as well as settings: without it the request is
         refused, 403 capability_required_to_set, before any of its keys is
         written.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -5610,6 +5627,20 @@ components:
       in: query
       description: "Groups to leave alone, comma separated: names, settings, programs, clock"
       schema: {type: string, example: "names,clock"}
+    passwordProof:
+      name: X-Massimo-Password-Proof
+      in: header
+      required: false
+      description: >-
+        A proof of the password of the caller's user, from POST
+        /api/v1/login/start with the purpose proof, or POST /api/v1/login
+        with it, good once for five minutes: where the change gives access
+        and the caller is asked (403 password_needed), it lets the change
+        through, and marks a session as having just entered the password
+        (docs/api-v1.md, "The password asked again"). A wrong, used, old or
+        another user's proof is 403 password_proof_wrong. A retry with the
+        same Idempotency-Key replays a 403: send the proof with a new key.
+      schema: {type: string}
     idempotencyKey:
       name: Idempotency-Key
       in: header
@@ -6027,6 +6058,7 @@ components:
         user: {type: string, description: The login name; case does not matter}
         password: {type: string}
         label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+        purpose: {type: string, enum: [proof], description: "A proof of the password, {proof, expires_at}, in place of a session, for X-Massimo-Password-Proof (docs/api-v1.md, \"The password asked again\")"}
         login:
           type: string
           description: >-
@@ -6367,6 +6399,8 @@ components:
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
+        password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
+        first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array

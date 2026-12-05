@@ -368,10 +368,13 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
         api_call("DELETE", f"api/v1/providers/{key}")
 
 
+@pytest.mark.fresh_session
 def test_link_from_my_profile(page, case, provider):
-    """The signed-in user links its own account in My profile (AP Oidc
-    v1.1, Block 7): Link goes to the provider and back to My profile,
-    which says so and lists the account with what the provider said."""
+    """The signed-in user links its own account in My profile (AP Oidc v1.1,
+    Block 7): Link goes to the provider and back to My profile, which says
+    so and lists the account with what the provider said. The page holds a
+    session of the owner's, its password just entered (fresh_session), so
+    that nothing is asked (AP KeyLife v1.3, Block 9)."""
     key = f"link-{case.width}-{case.lang}"
     name = "Link " + case.lang
     api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})

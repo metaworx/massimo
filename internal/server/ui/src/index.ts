@@ -53,6 +53,7 @@ import { closePopups } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
 import { hostWord, passwordProblem } from "./shared/password";
+import { askPassword, closeAsk } from "./shared/passwordask";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
 
@@ -74,7 +75,7 @@ export interface MassimoParts {
   clock: { hold(kinds: ClockKind[]): boolean; release(): boolean };
   /**
    * A sign-out, or another user's sign-in after a 401 (login.js
-   * forgetSession): the open popup closed, a tip or a room's SET list
+   * forgetSession): the open popup closed, the password's ask answered none (shared/passwordask.tsx), a tip or a room's SET list
    * with what is typed in it (shared/popup.ts), every form's drafts and
    * marks forgotten (shared/forms.ts), every box of repairs
    * (shared/repair.tsx), and
@@ -115,6 +116,8 @@ export interface MassimoParts {
   hostWord: typeof hostWord;
   /** A suggested password (shared/suggest.ts): five words of EFF's list or twenty characters, drawn again where the rule given refuses it; the UI test draws a thousand. */
   suggestPassword: typeof suggestPassword;
+  /** The password asked again before a change that gives access (shared/passwordask.tsx): the dialog for a refusal password_needed's params, answering its proof, null for none (app.js api, apiRaw). */
+  askPassword: typeof askPassword;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
@@ -159,6 +162,7 @@ register("passwordProblem", passwordProblem);
 register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
+register("askPassword", askPassword);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);
@@ -171,6 +175,7 @@ register("stillSession", stillSession);
 register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped
   closePopups();
+  closeAsk();
   forgetForms("");
   forgetRepairs();
   cubesSignedOut();

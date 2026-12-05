@@ -802,9 +802,14 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 // putUser handles PUT /api/v1/users/{name}: the display name, the
 // role, disabled, the end date and the password, of version 1 or 2. A
 // user changes its own display name and password, the latter with
-// current_password or a proof from a sign-in by OPAQUE, a user with keys
-// only its first one without; a password set by someone else ends the
-// user's sessions.
+// current_password or a proof from a sign-in by OPAQUE where it has one
+// and does not hold users; a password set by someone else ends the
+// user's sessions. One's own password asks for the password (asks.go; AP
+// KeyLife v1.3, Block 9), whatever the caller holds, unless the body's
+// proof or a right current_password proves it already (D35-A), and but
+// while the server has never had a way in (D36-A), so that a user with
+// keys alone, or a holder of users, no longer sets its own password
+// unasked. A password set notes the server's first way in.
 func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -866,20 +871,49 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if setsPassword && a.self && !a.all && u.HasPassword {
+	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
-		// user, not someone at an unlocked browser. A user with keys
-		// only has none, and sets its first one as itself: its key could
-		// as well make another key.
-		if req.Proof != "" {
-			if !s.logins.redeemProof(req.Proof, u.ID, time.Now()) {
+		// user, not someone at an unlocked browser; a user that has one
+		// and does not hold users gives it always. Given, it is the ask's
+		// proof too (D35-A); else the change asks (D17-A, D36-A).
+		// A proof in the body or in ProofHeader stands for the current
+		// password, the header's as every asked change takes it.
+		proof := req.Proof
+		if proof == "" && req.CurrentPassword == "" {
+			proof = r.Header.Get(ProofHeader)
+		}
+		switch {
+		case proof != "":
+			at, ok := s.logins.redeemProofAt(proof, u.ID, s.askNow())
+			if !ok {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}
-		} else if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
-			if errors.Is(err, store.ErrBadPassword) {
-				return refuse(http.StatusForbidden, codePasswordCurrentWrong)
+			s.provedOwn(r, at)
+		case req.CurrentPassword != "" || !a.all && u.HasPassword:
+			// A guess of the current password counts as a failed sign-in
+			// does, for the address and the user, so that a bearer cannot
+			// guess it here past the lockout.
+			ip := s.clientIP(r)
+			addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
+			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+				return err
 			}
-			return passwordFail(err)
+			if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
+				if errors.Is(err, store.ErrBadPassword) {
+					s.limiter.fail(ctx, userKey)
+					if s.limiter.fail(ctx, addrKey) {
+						s.logLockout(ip, "logins")
+					}
+					return refuse(http.StatusForbidden, codePasswordCurrentWrong)
+				}
+				return passwordFail(err)
+			}
+			s.provedOwn(r, s.askNow())
+		case req.Record != nil || *req.Password != "":
+			// One's own password removed takes a way in away, unasked (D22-A).
+			if err := s.asksWayIn(r, askGive); err != nil {
+				return err
+			}
 		}
 	}
 	end, setEnd, err := req.expiresAt()
@@ -936,6 +970,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {
 				return userFail(err)
 			}
+		}
+		if req.Record != nil || *req.Password != "" {
+			s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 		}
 		s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
 		if u, _, err = st.User(ctx, u.Name); err != nil {
@@ -1064,10 +1101,11 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 // key made by a session of any kind, one made from a key by
 // POST /api/v1/login/key among them, names none. idle_exempt true keeps
 // the key from the idle limit, for who manages its user alone (AP
-// KeyLife, D7-A; keptFail), signed in by a password or a provider: an API
-// key as the bearer, or a session made from one, is 403 (D9-A, D15-A;
-// heldByKey); expires_at, an RFC 3339 time in the future, gives it an end
-// date, null or absent none (Block 4; endFail).
+// KeyLife, D7-A; keptFail); expires_at, an RFC 3339 time in the future,
+// gives it an end date, null or absent none (Block 4; endFail). A session
+// is asked for the password, a key used directly makes a key freely
+// (D21-A), and idle_exempt true asks every bearer (asks.go; D9-A, D15-A,
+// D39-A), after the checks and before the key is made.
 func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1100,8 +1138,12 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if req.IdleExempt && !a.mayManage(u) {
 		return keptFail(u)
 	}
-	if req.IdleExempt && heldByKey(p) {
-		return refuse(http.StatusForbidden, codeKeyKeepByKey)
+	ask := askMake
+	if req.IdleExempt {
+		ask = askGive
+	}
+	if err := s.asks(r, ask); err != nil {
+		return err
 	}
 	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end}
 	if p.named() && p.token.Kind == store.TokenAPI {
@@ -1171,6 +1213,7 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
+	s.marks.forget(id) // a session's mark goes with it (asks.go)
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }
@@ -1180,20 +1223,18 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 // {"expires_at": "<RFC 3339>"|null} (Block 4), answered with the key's
 // view; a field left out keeps what the key has, and a body of none is
 // 400. A session is 400; the settings file's key 409, its life being the
-// file's (D3-A); the bearer that very key, or a session made from it,
-// 403, since a key changes nothing of its own life (D4-A, D9-A;
-// holdsKey); idle_exempt from a caller that does not manage the key's
+// file's (D3-A); idle_exempt from a caller that does not manage the key's
 // user 403 (D7-A, keptFail), true for an integration's key 400 (AP
-// MobileApp, D75), and true from an API key, or a session made from one,
-// whatever key it names, 403, so that a key keeps no key from the limit,
-// one it made itself among them (D15-A; heldByKey), false loosening
-// nothing; expires_at from the key's user or who manages it, as
+// MobileApp, D75); expires_at from the key's user or who manages it, as
 // targetUser lets in, an integration's key's from a holder of users or
 // integrations, a time that has passed 400 (endFail), null removing the
 // end date; an end moved later, or removed where the key has one, from
 // who manages the user alone, 403, judged against the end as it stands,
-// whoever set it (D10-A; laterEnd); another user's token 404. Audited as
-// token.update, its change line from and to.
+// whoever set it (D10-A; laterEnd); another user's token 404. Every
+// change asks for the password, a shorter end too, the key itself and a
+// session made from it among the callers (asks.go; D18-C, D39-A), after
+// those checks and before the write. Audited as token.update, its change
+// line from and to.
 func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1240,21 +1281,13 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if held && id == file.ID {
 		return refuse(http.StatusConflict, codeTokenSettingsKey)
 	}
-	p := principalOf(r)
-	if holdsKey(p, id) {
-		return refuse(http.StatusForbidden, codeKeyLifeOwnKey)
-	}
-	// Each field's own rule; the exclusion is who manages the user's alone,
-	// and keeping a key from the limit a password's or a provider's sign-in.
+	// Each field's own rule; the exclusion is who manages the user's alone.
 	if req.IdleExempt != nil {
 		if !a.mayManage(u) {
 			return keptFail(u)
 		}
 		if *req.IdleExempt && u.IntegrationID != 0 {
 			return refuse(http.StatusBadRequest, codeKeyLifeIntegrationKept)
-		}
-		if *req.IdleExempt && heldByKey(p) {
-			return refuse(http.StatusForbidden, codeKeyKeepByKey)
 		}
 	}
 	// The end date is the key's user's or who manages it, as targetUser let
@@ -1265,6 +1298,14 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	manages := a.mayManage(u)
 	if setEnd && laterEnd(tok.ExpiresAt, end) && !manages {
 		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name)
+	}
+	// An end that has passed is refused before the ask, as the store
+	// refuses it (ErrEndPassed), so that a proof is not spent on it (D32-A).
+	if setEnd && st.EndPassed(end) {
+		return refuse(http.StatusBadRequest, codeKeyEndPassed, end.UTC().Format(time.RFC3339))
+	}
+	if err := s.asks(r, askGive); err != nil {
+		return err
 	}
 	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages}
 	if setEnd {
@@ -1312,9 +1353,10 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 // a key a manager chose to keep. A session is 400; the settings file's
 // key 409, since the next start would not add the file's token back, its
 // hash being taken; an integration's key 403, the integration learning
-// its key by its approval's code alone; the bearer that very key, or a
-// session made from it, 403, a key changing nothing of its own life
-// (D4-A, D9-A; holdsKey); an ended key 409; another user's token 404.
+// its key by its approval's code alone; an ended key 409; another user's
+// token 404. It asks for the password, the key itself and a session made
+// from it among the callers (asks.go; D39-A), after those checks and
+// before the new secret is made.
 // The command keeps the answer without token (withoutSecrets), and a
 // retry with its Idempotency-Key answers without it and gives no other.
 // Audited as token.rekey, with a change line and an Info line.
@@ -1351,9 +1393,6 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if u.IntegrationID != 0 {
 		return refuse(http.StatusForbidden, codeNewSecretIntegration)
 	}
-	if holdsKey(principalOf(r), id) {
-		return refuse(http.StatusForbidden, codeNewSecretOwnKey)
-	}
 	manages := a.mayManage(u)
 	if tok.IdleExempt && !manages {
 		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name)
@@ -1362,6 +1401,9 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	} else if !live {
 		return refuse(http.StatusConflict, codeNewSecretEnded, id)
+	}
+	if err := s.asks(r, askGive); err != nil {
+		return err
 	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
@@ -1393,26 +1435,6 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 // who manages nobody keeps it on its own keys.
 func keptFail(u store.User) error {
 	return refuse(http.StatusForbidden, codeKeyKeepForbidden, u.Name)
-}
-
-// heldByKey reports whether principal p holds an API key: the key
-// itself as the bearer, or a session made from one (POST
-// /api/v1/login/key, its key_id), and not a sign-in by a password or a
-// provider. Such a holder keeps no key from the idle limit, whatever key
-// it names (AP KeyLife, D9-A, D15-A): a key could else mint, or keep, a
-// key that never idles out. It binds the bearer alone: a key whose user
-// may set its own password without the current one, add users or link a
-// provider account still reaches such a sign-in (docs/api-v1.md, Tokens).
-func heldByKey(p *principal) bool {
-	return p.named() && (p.token.Kind == store.TokenAPI || p.token.Kind == store.TokenSession && p.token.ParentID != 0)
-}
-
-// holdsKey reports whether principal p is the API key id, or a session
-// made from it: either changes nothing of that key's life, its end date,
-// its exclusion and its secret (AP KeyLife, D4-A, D9-A), and both still
-// revoke it (MobileApp.D80-B).
-func holdsKey(p *principal, id int64) bool {
-	return p.named() && (p.token.ID == id || p.token.Kind == store.TokenSession && p.token.ParentID == id)
 }
 
 // laterEnd reports whether end, an API key's end date asked for (the zero

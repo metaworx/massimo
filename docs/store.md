@@ -1703,8 +1703,12 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   added to the owner's keys with the same label,
   and one that was removed from the file is revoked,
   with the keys it made ("Keys made by keys", below; AP KeyLife, D8-A).
-  The file stays the way to recover an owner who lost the password:
-  put a token into the file, log in with it, set a password.
+  The file's key sets the server's first password unasked;
+  once the server has had a password or a provider's account (`auth.way_in`,
+  below), a change that gives access made with it asks for the owner's password,
+  as with every key (docs/api-v1.md, "The password asked again").
+  An owner who lost the password is given a new one on the box,
+  `massimo user passwd <name>`.
   The API does not revoke the file's key,
   nor remove the user that holds it (`409`; docs/api-v1.md, "Users:
   /api/v1/users and /api/v1/users/{name}" and "Tokens:
@@ -2050,6 +2054,23 @@ takes none (`ErrSettingsKey`, as for `SetTokenLife`; the API's `409`):
 the next start would not add the file's key back,
 its hash being taken by the old secret's row.
 Who may is the server's question, as for the end date.
+
+### The password asked again
+
+A change that gives access asks for the password of the caller's user
+(AP KeyLife v1.3; docs/api-v1.md, "The password asked again").
+When a password was last entered on a session is kept in the server's memory,
+not in the store: a restart forgets every mark, and a session is then asked
+at its next such change.
+The setting `auth.way_in`, which the API does not take, latches that the server
+has had a way in, a password or an account at a sign-in provider (D36-A):
+until it does, one's own password and a link to a provider are set unasked,
+so that the first one comes from the settings file's key.
+The API's first password or identity writes it,
+and a check that finds a user with a password or an OPAQUE record,
+removed ones included, or an identity at a provider, writes it too,
+as the start does once for a store from before it;
+nothing clears it.
 
 ### The sign-in by OPAQUE
 
