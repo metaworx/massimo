@@ -257,6 +257,7 @@ a port another program takes, the tests running beside it.
 | UI | `HOST_NOISE` of `conftest.py` | a console line of the host's, not the page's: Chromium's `net::ERR_NETWORK_CHANGED` when the host's network changes | "The host's console lines" |
 | App | `run.sh`'s deadline for the emulator's first boot, 420 s times the host's load per core where `APP_EMU_BOOT_TIMEOUT` gives none | the boot and the first setup on a loaded host, where the emulator waits for the host's CPUs and the system kills and starts SystemUI again until one starts in time | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "The first boot's time" |
 | App | `Page(sc)`'s `waitFor` and `run`; `Wait.until`, `Wait.within` | an answer the app's main thread gives late, held up as at the WebView's first start: each try asked again within 30 s, never a loop or a latch of the test's own | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "How a test waits" |
+| App | `Host.stamp()`, `Host.refusedSince(stamp)` | rows of refused requests, which the server writes once their minute is over, so that a row's id comes after the later steps and is blamed on one: judged by the time of the first refused request, from the server's clock before the step; a row that straddles the stamp fails the test, and a row names only its first request's action | [tools/app-emulator/README.md](../tools/app-emulator/README.md), "How a test waits" |
 
 ### The guards and the soak
 
