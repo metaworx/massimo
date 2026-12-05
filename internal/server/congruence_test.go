@@ -385,8 +385,8 @@ func TestMismatchLineCases(t *testing.T) {
 }
 
 // A room master in the metadata that is a device of another room, no
-// device of the Cube, or no thermostat; a room without a thermostat is
-// not looked at.
+// device of the Cube, or no thermostat, and a room whose metadata names
+// none (address 000000); a room without a thermostat is not looked at.
 func TestMismatchRoomMaster(t *testing.T) {
 	t.Parallel()
 	f := loadFixtureLines(t)
@@ -395,6 +395,7 @@ func TestMismatchRoomMaster(t *testing.T) {
 	f.addConfig(0x0a0a03, 0x0a0a03, 6, "MEQ0000203")
 	f.list(0x0a0a03, cube.DeviceShutterContact, 6, "MEQ0000203", "Window")
 	f.master(3, 0x0a0109) // room 2's radiator thermostat
+	f.master(4, 0)        // none named
 	f.master(5, 0x0a0a04) // no device
 	f.master(6, 0x0a0a03) // the window contact
 	f.md.Rooms = append(f.md.Rooms, cube.RoomMeta{ID: 7, Name: "Empty", RFAddress: 0x0a0a05})
@@ -402,7 +403,7 @@ func TestMismatchRoomMaster(t *testing.T) {
 	for _, want := range []struct {
 		device, why string
 		room        float64
-	}{{"0a0109", "other_room", 3}, {"0a0a04", "no_device", 5}, {"0a0a03", "not_thermostat", 6}} {
+	}{{"0a0109", "other_room", 3}, {"", "none", 4}, {"0a0a04", "no_device", 5}, {"0a0a03", "not_thermostat", 6}} {
 		ev := c.event(t, view.MismatchMaster, want.device, "found")
 		if ev == nil || ev.Level != "warn" || ev.Summary["why"] != want.why || ev.Summary["room"] != want.room {
 			t.Fatalf("master %s: %+v", want.device, ev)

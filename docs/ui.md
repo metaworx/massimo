@@ -840,8 +840,8 @@ Every room has a tile:
   a device the room list does not have whose configuration puts it in the room,
   which can block the room's commands;
   a device the room list has and the Cube does not; another type on each side;
-  the room's master in the room list that is no device of the Cube,
-  in another room, or no thermostat;
+  the room's master in the room list that is missing,
+  no device of the Cube, in another room, or no thermostat;
   and a thermostat whose week programme or temperatures differ from the rest of the room.
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
