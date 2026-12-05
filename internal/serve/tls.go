@@ -60,6 +60,22 @@ func TLSMode(mode, certPath, keyPath string) string {
 	return mode
 }
 
+// The refusals CheckTLS words itself, so that a reload can say each by a
+// code (cmd/massimo).
+var (
+	// ErrTLSHTTPWithoutACME is the HTTP-01 port set without TLS by acme.
+	ErrTLSHTTPWithoutACME = errors.New("-tls-http goes with -tls acme")
+	// ErrDNSHookWithoutACME is the DNS hook set without TLS by acme.
+	ErrDNSHookWithoutACME = errors.New("-acme-dns-hook goes with -tls acme")
+	// ErrTLSHTTPWithDNSHook is the HTTP-01 port set beside the DNS hook.
+	ErrTLSHTTPWithDNSHook = errors.New("-tls-http is for the HTTP-01 challenge; with -acme-dns-hook the DNS-01 challenge needs no port")
+	// ErrTLSFilesMissing is TLS from files without a certificate or a
+	// key.
+	ErrTLSFilesMissing = errors.New("-tls files needs -tls-cert and -tls-key (" + env.TLSCert + " and " + env.TLSKey + ")")
+	// ErrTLSMode is a mode of TLS that is none, which its error names.
+	ErrTLSMode = errors.New("want off, files, self-signed or acme")
+)
+
 // CheckTLS is what serve's start refuses of o before it makes the
 // certificate source: the flags that go together, the mode, the files'
 // pair, which it loads, and the names and hook of acme. It creates no
@@ -69,20 +85,20 @@ func TLSMode(mode, certPath, keyPath string) string {
 func CheckTLS(o TLS) error {
 	m := TLSMode(o.Mode, o.Cert, o.Key)
 	if o.HTTP != "" && m != "acme" {
-		return errors.New("-tls-http goes with -tls acme")
+		return ErrTLSHTTPWithoutACME
 	}
 	if o.DNSHook != "" && m != "acme" {
-		return errors.New("-acme-dns-hook goes with -tls acme")
+		return ErrDNSHookWithoutACME
 	}
 	if o.DNSHook != "" && o.HTTP != "" {
-		return errors.New("-tls-http is for the HTTP-01 challenge; with -acme-dns-hook the DNS-01 challenge needs no port")
+		return ErrTLSHTTPWithDNSHook
 	}
 	switch m {
 	case "off", "self-signed":
 		return nil
 	case "files":
 		if o.Cert == "" || o.Key == "" {
-			return errors.New("-tls files needs -tls-cert and -tls-key (" + env.TLSCert + " and " + env.TLSKey + ")")
+			return ErrTLSFilesMissing
 		}
 		_, err := certs.OpenFiles(o.Cert, o.Key, nil)
 		return err
@@ -92,7 +108,7 @@ func CheckTLS(o TLS) error {
 		}
 		return certs.CheckACMENames(certs.ParseNames(o.Names))
 	}
-	return fmt.Errorf("-tls or %s %q: want off, files, self-signed or acme", env.TLS, m)
+	return fmt.Errorf("-tls or %s %q: %w", env.TLS, m, ErrTLSMode)
 }
 
 // tlsSource is the certificate source o names, nil for off; listen is

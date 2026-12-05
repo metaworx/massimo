@@ -123,14 +123,14 @@ func OpenDNS01(dataDir string, names []string, email, directory, hook string, lo
 // refuse.
 func CheckDNS01(names []string, hook string) error {
 	if len(names) == 0 {
-		return errors.New("tls: -tls acme needs the names of -tls-names")
+		return ErrNoNames
 	}
 	for _, n := range names {
 		if net.ParseIP(n) != nil {
-			return fmt.Errorf("tls: no certificate for an address (%s); use a DNS name", n)
+			return nameError(n, ErrNameAddress, "tls: no certificate for an address (%s); use a DNS name")
 		}
 		if !strings.Contains(n, ".") {
-			return fmt.Errorf("tls: %q is not a public DNS name", n)
+			return nameError(n, ErrNameNotPublic, "tls: %q is not a public DNS name")
 		}
 	}
 	if hook == "" {
@@ -139,7 +139,7 @@ func CheckDNS01(names []string, hook string) error {
 	if fi, err := os.Stat(hook); err != nil {
 		return fmt.Errorf("tls: -acme-dns-hook: %w", err)
 	} else if runtime.GOOS != "windows" && fi.Mode()&0o111 == 0 {
-		return fmt.Errorf("tls: -acme-dns-hook %s is not executable", hook)
+		return fmt.Errorf("tls: -acme-dns-hook %s %w", hook, ErrHookNotExecutable)
 	}
 	return nil
 }

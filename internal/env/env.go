@@ -270,18 +270,33 @@ func Known(k string) bool {
 }
 
 // ParseList reads a comma, semicolon or space separated list of radio
-// addresses; name is the variable, for the error message.
+// addresses; name is the variable, for the error message: an entry that
+// is no radio address is a *ListError.
 func ParseList(name, value string) ([]cube.RFAddress, error) {
 	var out []cube.RFAddress
 	for _, f := range strings.FieldsFunc(value, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == ';' }) {
 		rf, err := cube.ParseRFAddress(f)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
+			return nil, &ListError{Variable: name, Entry: f, Err: err}
 		}
 		out = append(out, rf)
 	}
 	return out, nil
 }
+
+// ListError is an entry of a list of radio addresses that is none
+// (ParseList): Variable, the list's variable, Entry, the entry as the
+// list has it, and Err, why it is no radio address.
+type ListError struct {
+	Variable, Entry string
+	Err             error
+}
+
+// Error is the variable, a colon and Err's text.
+func (e *ListError) Error() string { return e.Variable + ": " + e.Err.Error() }
+
+// Unwrap is Err.
+func (e *ListError) Unwrap() error { return e.Err }
 
 // HiddenList returns the devices listed as hidden for the Cube sn in
 // MASSIMO_CUBE_<SN>_IGNORE, else MASSIMO_CUBE_IGNORE.

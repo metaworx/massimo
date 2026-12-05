@@ -1,3 +1,3 @@
-- A refresh of the Cube's state asked for as the Cube greets waits for
-  its own greeting, and a greeting read as the connection ends no
-  longer leaves a lost Cube looking connected.
+- A refresh asked for as the Cube greets waits for its own greeting; as
+  a connection ends or breaks, no greeting makes a lost Cube look online,
+  and commands, room and name changes and pairing fail as not connected.
