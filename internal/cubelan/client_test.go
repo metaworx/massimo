@@ -1183,11 +1183,13 @@ var errNoMoreDials = errors.New("the test's dialer: no more connections")
 // greeting's L (beforeApply), before the greeting completes, until the
 // client closes the connection, while the session ends at its two
 // unanswered polls; at the close, atClose runs in the reader, still held.
-// Short polls end the session soon; no hold, which a session ending
-// before its greeting would not begin anyway. The reply timeout takes
-// the scale (v1.2, Block 5, D8-A): the connection before the loss and the
-// one a Reconnect brings must stay up, and two answers a slow runner
-// delays past it would end one.
+// Short polls end the session at its two unanswered ones; no hold, which
+// a session ending before its greeting would not begin anyway. The reply
+// timeout is that of a connection that must stay up
+// (testkit.LiveReplyTimeout; AP ChangeRaces v1.2, Block 5, D8-A; AP
+// SteadyTests, Block 48): the connection before the loss and the one a
+// Reconnect brings must, and two answers a slow runner delays past a
+// short timeout would end one.
 type lateGreeting struct {
 	c    *Client
 	srv  *fakecube.Server
@@ -1229,7 +1231,7 @@ func newLateGreeting(t *testing.T, atClose func(*Client), later func() error) *l
 		return s, nil
 	}
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
-	c := New(Options{Addr: addr, Dialer: dial, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.Scale(testkit.QuickReplyTimeout),
+	c := New(Options{Addr: addr, Dialer: dial, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.LiveReplyTimeout(),
 		Backoff: 10 * time.Millisecond, Hold: -1, Logger: logger})
 	// Once armed, the first L is the greeting's to hold, on the latest
 	// connection dialled, since Run dials no other before its session has
@@ -1580,7 +1582,7 @@ func TestOneMissedPollKeepsTheConnection(t *testing.T) {
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := New(Options{Addr: addr, PollInterval: 200 * time.Millisecond, ReplyTimeout: testkit.QuickReplyTimeout, Backoff: 10 * time.Millisecond, Logger: logger})
+	c := New(Options{Addr: addr, PollInterval: 200 * time.Millisecond, ReplyTimeout: testkit.LiveReplyTimeout(), Backoff: 10 * time.Millisecond, Logger: logger})
 	evs := events(t, c)
 	go c.Run(ctx)
 	evs.Await(t, 0, "first greeting", kind(EventConnected))

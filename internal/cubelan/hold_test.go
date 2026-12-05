@@ -19,10 +19,11 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-// heldClient starts a client against a fake with short polls, so that
-// two missed polls begin a hold quickly, and waits for its greeting; it
-// returns the watches of the client's log, Debug included, and of its
-// events.
+// heldClient starts a client against a fake with short polls and the
+// reply timeout of a connection that must stay up, as the held one must
+// once the fake speaks again, so that two missed polls begin a hold, and
+// waits for its greeting; it returns the watches of the client's log,
+// Debug included, and of its events.
 func heldClient(t *testing.T, opts Options) (*Client, *fakecube.Server, *testkit.Watch[testkit.Record], *testkit.Watch[Event]) {
 	t.Helper()
 	srv, addr := startFake(t)
@@ -33,7 +34,7 @@ func heldClient(t *testing.T, opts Options) (*Client, *fakecube.Server, *testkit
 	if opts.PollInterval == 0 {
 		opts.PollInterval = testkit.QuickPollInterval
 	}
-	opts.ReplyTimeout = testkit.QuickReplyTimeout
+	opts.ReplyTimeout = testkit.LiveReplyTimeout()
 	opts.Backoff = 10 * time.Millisecond
 	opts.Logger = logger
 	c := New(opts)

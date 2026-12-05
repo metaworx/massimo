@@ -153,6 +153,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
 | Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
+| Go | `testkit.LiveReplyTimeout()` | the reply timeout of a test's Cube client whose connection must stay up, a held one that is to resume among them: never the short `testkit.QuickReplyTimeout`, which only a test waiting it out against a silent fake takes | "The scale" |
 | UI | `held_timers(page, *kinds)` | a state the page takes back on a timer of its own: "Copied", the toast, the settings' push | "A timed state held" |
 | UI | `held_poll(page)` | a measure of what the page does by itself, which its poll would change | "The poll held" |
 | UI | `held_timers(page, *CLOCK)`, the parts' clock (`MassimoParts.clock`) | a count of what the page draws by itself, which the page's minute or an open window's warning or alert time would draw again, at a moment the test does not choose | "A timed state held" |
@@ -581,14 +582,25 @@ A Cube client's `ReplyTimeout` is a deadline for the fake's answers too.
 The short timings of a quick test client are named in the kit:
 `testkit.QuickReplyTimeout`, 50 ms,
 and `testkit.QuickPollInterval`, 100 ms.
-The tests that shorten the timeout to wait it out against a silent fake,
+The short timeout is for a test that waits it out against a silent fake
+and goes on without that connection,
+as `TestAStaleCubeAfterTheHold` does.
+A test that gives a length of its own, to wait it out so
 and check the loss it brings against the poll's interval, which is not scaled,
-keep the length they give.
-The setup of a greeting that comes as its session ends,
-`lateGreeting` in `internal/cubelan`'s tests,
-also runs connections that must stay up,
-and two answers a slow runner delays past the timeout would end one:
-its client takes `testkit.Scale(testkit.QuickReplyTimeout)`.
+keeps that length.
+
+A client whose connection must stay up takes `testkit.LiveReplyTimeout()`,
+a second, scaled (AP SteadyTests, Block 48):
+one that the test uses, or checks, once the fake speaks.
+In `internal/cubelan`'s tests that is the held client that is to resume (`heldClient`),
+the client of a greeting that comes as its session ends (`lateGreeting`)
+and the one a single missed poll is to leave up (`TestOneMissedPollKeepsTheConnection`);
+the tests of a held Cube in `internal/proxy` and `internal/server` take it too.
+With 50 ms, two answers a slow runner delays past it end such a connection,
+or count a held one lost once more,
+and a command's late answer fails its `Send`.
+A loss that such a test waits for comes after two polls unanswered for a second each,
+well within the kit's wait of 5 s; both take the scale.
 
 A test that waits longer than it needs to shows in CI:
 the jobs Vet and test, Race and Test (armv6, QEMU)
