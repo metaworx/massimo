@@ -4,6 +4,9 @@
 // Package pushtest is a push service for the tests: it checks each
 // message's VAPID token as a push service does, reads the message as its
 // subscriber (RFC 8291), and answers with the statuses it is given.
+//
+// Only test files import the package, as the test kit's
+// TestOnlyTestsImportTheKit checks, so no binary links it.
 package pushtest
 
 import (

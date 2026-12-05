@@ -274,7 +274,7 @@ the soak finds a flaky test that the runs of its pull request did not.
 |-------|-------|---------------|---------|
 | UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
-| Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit; each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
+| Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
 ## How a Go test waits
@@ -305,6 +305,9 @@ A test waits for the thing it checks, never for a fixed time.
 
 `internal/testkit` holds the waits; only test files import it,
 and its `TestOnlyTestsImportTheKit` fails where another file does.
+The guard holds the fake push receiver, `internal/push/pushtest`, alike:
+neither is shipped (`GUIDELINES/config.ini`, `project.shipped`),
+and a package taken out of the shipped paths so joins its list, `testOnly`.
 
 | Call | What it does |
 |------|--------------|
