@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -16,10 +17,11 @@ import (
 // key without a list takes none, and a list removed while it is on is
 // refused, both 400 key_switch_needs_from; the switched key, used
 // directly, adds a user with a password, sets another's password and
-// gives a role beyond the user's unasked, the rank rule still refusing;
-// its own user's password, a user enabled, an identity and a key's list
-// are asked; its session is asked; a key it makes has no switch; and a
-// key held to addresses without the switch is asked as any.
+// OPAQUE record and gives a role beyond the user's unasked, the rank rule
+// and the owner's role still refusing; its own user's password, a user
+// enabled, an identity and a key's list are asked; its session is asked;
+// a key it makes has no switch; a key held to addresses without the
+// switch is asked as any; and a new secret keeps the list and the switch.
 func TestKeySwitch(t *testing.T) {
 	t.Parallel()
 	c := newAskClock()
@@ -76,8 +78,14 @@ func TestKeySwitch(t *testing.T) {
 			t.Errorf("%s by the switched key: %d %q, want it done unasked", k.what, code, answer)
 		}
 	}
+	rec := opaqueRecord(t, ts, sw, "anna", "copper-lane-8")
+	if code, answer := askedWith(t, ts, "PUT", "/api/v1/users/anna", sw, `{"record":"`+rec+`"}`, ""); code >= 300 {
+		t.Errorf("another's OPAQUE record by the switched key: %d %q, want it done unasked", code, answer)
+	}
 	code, answer = askedWith(t, ts, "PUT", "/api/v1/users/neo", sw, `{"role":"operator"}`, "")
 	wantAsk(t, "a role beyond the key's user's by the switched key", code, answer, 403, "role_beyond_yours")
+	code, answer = askedWith(t, ts, "PUT", "/api/v1/users/neo", sw, `{"role":"owner"}`, "")
+	wantAsk(t, "the role owner by the switched key", code, answer, 403, "role_owner_only")
 
 	// What stays the password's.
 	for _, k := range []struct{ what, method, path, body string }{
@@ -139,4 +147,17 @@ func TestKeySwitch(t *testing.T) {
 	}
 	code, answer = askedWith(t, ts, "PUT", "/api/v1/users/anna", heldSecret, `{"password":"copper-lane-6"}`, "")
 	wantAsk(t, "another's password by the key once switched", code, answer, 200, "")
+
+	// A new secret keeps the list and the switch.
+	resp, text = callWith(t, ts, "POST", heldPath+"/rekey", session, "", map[string]string{ProofHeader: proofFor(t, r.s, maria.ID)})
+	var rekeyed struct {
+		Token        string   `json:"token"`
+		AllowedFrom  []string `json:"allowed_from"`
+		ManagesUsers bool     `json:"manages_users"`
+	}
+	if json.Unmarshal([]byte(text), &rekeyed); resp.StatusCode != 200 || !rekeyed.ManagesUsers || !slices.Equal(rekeyed.AllowedFrom, []string{"127.0.0.1/32"}) {
+		t.Fatalf("a new secret of the switched key: %d %s, want its list and switch", resp.StatusCode, text)
+	}
+	code, answer = askedWith(t, ts, "PUT", "/api/v1/users/anna", rekeyed.Token, `{"password":"copper-lane-9"}`, "")
+	wantAsk(t, "another's password by the new secret", code, answer, 200, "")
 }

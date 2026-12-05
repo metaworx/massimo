@@ -2016,6 +2016,9 @@ So switched, the key adds users with a password,
 sets other users' passwords and gives them roles beyond their own unasked,
 the rows marked S in "The password asked again";
 its user's rights and the rank rule still bound it as any caller.
+The switch stays on through later changes of its user's role:
+a user given a wider role, owner included, has a switched key that does more
+until the switch is turned off or the key revoked.
 Everything else stays the password's:
 its own user's password and sign-in, a user enabled again, a later end,
 identities, sign-in providers, roles and capabilities, integrations,

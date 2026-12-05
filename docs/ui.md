@@ -1870,7 +1870,9 @@ the line keeps it once the toast has gone:
   off by default, its line in the warn tone under it:
   "Whoever controls an allowed address can make with this key a sign-in that
   works from anywhere. Give a script its own user with a narrow role.";
-  a key so switched shows the badge **manages users** on its line;
+  a key so switched shows the badge **manages users** on its line,
+  and keeps the switch when its user's role changes later, to owner too,
+  doing then what that role may;
   setting it asks for the password, and the server refuses it on a key
   without a list, the message line saying why;
   a live key's row has **New secret** (AP KeyLife, Block 5; MobileApp.D76-A),
