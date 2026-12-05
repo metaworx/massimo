@@ -538,6 +538,7 @@ A session signed in with the password is not asked for 5 minutes after it;
 the page forgets that as the app leaves the screen (`visibilitychange` to
 hidden, `DELETE /api/v1/me/password-mark` with `keepalive`), so that the
 next change asks again, whoever picks the phone up.
+A move inside the app (to the list of servers, after `pagehide`) keeps it.
 Store login (`keep`, and the page's `login.keep`) makes its key with the
 session the app holds (`POST /api/v1/users/{name}/tokens`), which sends no
 password's proof: more than 5 minutes after the session's sign-in with the
