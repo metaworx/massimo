@@ -110,9 +110,10 @@ type tokenView struct {
 	// D7-A), the settings file's always (D3-A); absent for one held to it
 	// and for a session.
 	IdleExempt bool `json:"idle_exempt,omitempty"`
-	// IdleEndsAt is when an API key ends unused, its last use or its
-	// making plus the setting auth.key_idle_days; absent where the limit
-	// is off, the key kept from it, and for a session. Each use moves it.
+	// IdleEndsAt is when an API key ends unused, the latest of its last
+	// use, its making and its last new secret (AP KeyLife, D12-A) plus the
+	// setting auth.key_idle_days; absent where the limit is off, the key
+	// kept from it, and for a session. Each use, and a new secret, moves it.
 	IdleEndsAt *time.Time `json:"idle_ends_at,omitempty"`
 	// Ended says why an API key has ended, listed to be revoked: idle,
 	// unused past the limit, or expired, past its end date; absent while

@@ -101,6 +101,11 @@ type Token struct {
 	// migration 0102; AP KeyLife, D7-A): it does not end however long it
 	// stays unused. An integration's key never has it.
 	IdleExempt bool
+	// SecretAt is when the key last took a new secret (secret_at,
+	// migration 0106; AP KeyLife, D12-A, D16-A), zero until it takes one:
+	// the idle clock counts from the latest of it, LastUsedAt and
+	// CreatedAt, and LastUsedAt stays what the key's uses were.
+	SecretAt time.Time
 
 	// SettingsKey, IdleEndsAt, EndsAt and Ended are the token's life under
 	// the rule alive at the check that read it (lifeRule.apply): Tokens,
@@ -181,7 +186,7 @@ func NewSecret() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-const tokenColumns = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.hash`
+const tokenColumns = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash`
 
 // tokenJoins joins a token t to its user u and to the key k a session was
 // made from, for the rule alive.
@@ -215,12 +220,17 @@ const (
 // and the key k a session was made from (AP KeyLife, Block 3): a token
 // other than an API key, a key kept from the limit (idle_exempt), the
 // settings file's key (its hash, D3-A), any token while the limit is off
-// (the cutoff ""), or a key last used, or made where it was never used,
-// after the cutoff, the time of the check less the limit. Each takes the
-// file's hash and the cutoff twice.
+// (the cutoff ""), or a key whose latest of its last use, its making and
+// its last new secret (secret_at, D12-A, D16-A) is after the cutoff, the
+// time of the check less the limit: SQLite's max of several values is
+// NULL where one is, so each of the two that may be NULL is coalesced
+// with created_at, which is never NULL, and created_at is a value of its
+// own, so that a last use and a new secret both before the making (a
+// clock stepped back) count from the making, as lifeRule.apply does.
+// Each takes the file's hash and the cutoff twice.
 const (
-	idleAliveT = `(t.kind <> '` + TokenAPI + `' OR t.idle_exempt <> 0 OR t.hash = ? OR ? = '' OR coalesce(t.last_used_at, t.created_at) > ?)`
-	idleAliveK = `(k.kind <> '` + TokenAPI + `' OR k.idle_exempt <> 0 OR k.hash = ? OR ? = '' OR coalesce(k.last_used_at, k.created_at) > ?)`
+	idleAliveT = `(t.kind <> '` + TokenAPI + `' OR t.idle_exempt <> 0 OR t.hash = ? OR ? = '' OR max(t.created_at, coalesce(t.last_used_at, t.created_at), coalesce(t.secret_at, t.created_at)) > ?)`
+	idleAliveK = `(k.kind <> '` + TokenAPI + `' OR k.idle_exempt <> 0 OR k.hash = ? OR ? = '' OR max(k.created_at, coalesce(k.last_used_at, k.created_at), coalesce(k.secret_at, k.created_at)) > ?)`
 )
 
 // lifeRule is what the rule alive takes at one check (AP KeyLife, Block
@@ -271,9 +281,12 @@ func (r lifeRule) apply(t *Token) {
 	t.SettingsKey = r.file != "" && t.hash == r.file
 	t.IdleEndsAt = time.Time{}
 	if t.Kind == TokenAPI && !t.IdleExempt && !t.SettingsKey && r.idle > 0 {
-		from := t.LastUsedAt
-		if from.IsZero() {
-			from = t.CreatedAt
+		from := t.CreatedAt // the latest of the making, the last use and the last new secret
+		if t.LastUsedAt.After(from) {
+			from = t.LastUsedAt
+		}
+		if t.SecretAt.After(from) {
+			from = t.SecretAt
 		}
 		t.IdleEndsAt = from.Add(r.idle)
 	}
@@ -299,13 +312,14 @@ func (r lifeRule) apply(t *Token) {
 
 func scanToken(row scanner) (Token, error) {
 	var t Token
-	var created, expires, used, deleted sql.NullString
+	var created, expires, used, deleted, secretAt sql.NullString
 	var parent, madeBy sql.NullInt64
 	if err := row.Scan(&t.ID, &t.UUID, &t.UserID, &t.Kind, &t.Label, &created, &expires, &used, &t.LastUsedFrom, &deleted, &t.Version, &parent, &madeBy,
-		&t.RevokeKept, &t.IdleExempt, &t.hash); err != nil {
+		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash); err != nil {
 		return Token{}, err
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.DeletedAt = parseTime(created), parseTime(expires), parseTime(used), parseTime(deleted)
+	t.SecretAt = parseTime(secretAt)
 	t.ParentID, t.MadeBy = parent.Int64, madeBy.Int64
 	return t, nil
 }
@@ -759,9 +773,10 @@ func revokeSessionsOf(ctx context.Context, tx execer, keyID int64, now, node str
 // with its life under the rule alive and the secret, shown once and never
 // stored (AP KeyLife, Block 5; MobileApp.D76-A). The key keeps its row,
 // so its id, label, end date, exclusion from the idle limit, maker and
-// heirs stay, and so do its last use and its making, which the idle clock
-// counts from; its hash and the hash of its revoke code are replaced in
-// one transaction, the new secret's code then ending the key and its
+// heirs stay, and so do its last use and its making; secret_at is written
+// now, so that the idle clock, which counts from the latest of the three,
+// starts again (AP KeyLife, D12-A, D16-A); its hash and the hash of its
+// revoke code are replaced in one transaction, the new secret's code then ending the key and its
 // heirs (RevokeByCode). The old hash is kept in a revoked row of its own,
 // an API key of the key's user and label, made and revoked now, since the
 // hash is unique and a revoked row keeps its hash: a client still sending
@@ -832,8 +847,10 @@ func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, str
 	// The key's row first: revoke_hash is unique where it is not NULL
 	// (tokens_revoke), so the old code is free for the revoked row once
 	// the new secret's has replaced it.
-	res, err := tx.ExecContext(ctx, `UPDATE tokens SET hash = ?, revoke_hash = ?, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`,
-		HashToken(secret), revokeHashOf(secret), s.nodeID, id)
+	// secret_at with it: the new secret counts as a use for the idle
+	// limit, the last use and its address kept (AP KeyLife, D12-A, D16-A).
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET hash = ?, revoke_hash = ?, secret_at = ?, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`,
+		HashToken(secret), revokeHashOf(secret), now, s.nodeID, id)
 	if err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
 	}
@@ -857,6 +874,7 @@ func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, str
 	// after the commit, whose failure would answer an error for a key
 	// whose new secret nobody then knows.
 	t.hash, t.Version, t.RevokeKept = HashToken(secret), t.Version+1, true
+	t.SecretAt = parseTime(sql.NullString{String: now, Valid: true})
 	r.apply(&t)
 	return t, secret, nil
 }

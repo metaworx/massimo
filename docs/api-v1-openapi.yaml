@@ -1169,7 +1169,10 @@ paths:
         A live API key gets a new secret, shown once in token, as POST
         …/tokens shows a new key (AP KeyLife, Block 5; AP MobileApp,
         D76-A, D81-A): its id, label, end date, exclusion from the idle
-        limit, maker and heirs stay. Whatever holds the old secret is
+        limit, maker and heirs stay. The new secret counts as a use for
+        the idle limit (D12-A, D16-A): the idle clock starts again from
+        it, and idle_ends_at in the list is the limit's days after it,
+        while last_used_at and last_used_from stay. Whatever holds the old secret is
         refused: the old secret is answered 401 as a token that ended,
         which counts toward no lockout, and every session of the key
         ends. Its revoke code is the new secret's (POST
@@ -6320,7 +6323,7 @@ components:
         from_settings: {type: boolean, description: "In a user's token list, true on the key that is the settings file's MASSIMO_API_TOKEN, which is changed or removed there and not revoked through the API; absent on any other"}
         made_by: {type: integer, description: "The API key that made this key, as the bearer of its POST /api/v1/users/{name}/tokens (AP KeyLife, D5-A); absent for a key made by a session, the command line, the bootstrap or an integration's approval, and for a session. A revoke of that key revokes this one"}
         idle_exempt: {type: boolean, description: "An API key kept from the idle limit (the setting auth.key_idle_days; AP KeyLife, D7-A), the settings file's always; absent for one held to it and for a session"}
-        idle_ends_at: {type: string, format: date-time, description: "When an API key ends unused: its last use, its session's included, or its making where it was never used, plus the limit's days. Absent where the limit is off, the key kept from it, and for a session; in the past for a key that ended so"}
+        idle_ends_at: {type: string, format: date-time, description: "When an API key ends unused: its last use, its session's included, or its making where it was never used, or its last new secret where that came later (AP KeyLife, D12-A), plus the limit's days. Absent where the limit is off, the key kept from it, and for a session; in the past for a key that ended so"}
         ended:
           type: string
           enum: [idle, expired]
