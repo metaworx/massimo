@@ -1,4 +1,4 @@
-# AP SteadyTests v1.9: Steady tests at their cause
+# AP SteadyTests v1.10: Steady tests at their cause
 
 ## TL;DR
 
@@ -16,7 +16,8 @@ v1.5 added five for the load flakes of 2026-11-29 and AP ServerLimits' two;
 v1.6 added eleven for the open points of v1.5's completion gate;
 v1.7 added one: local test runs give way to the owner's normal work;
 v1.8 added three for the open points of v1.7's completion gate;
-v1.9 adds three for what the soak and another session found since.
+v1.9 adds three for what the soak and another session found since;
+v1.10 adds three for the open points of v1.9's completion gate.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -46,6 +47,9 @@ v1.9 adds three for what the soak and another session found since.
 - a 50 ms reply wait on a live connection → a kit value for it;
   the restore dialog's soak failures → their cause;
   a switch pressed before its setting is read → disabled until then
+- a log test that takes another test's line → its own lines;
+  a settings form drawn after a poll → investigated, then fixed;
+  an unguarded test-only package and two unscaled test windows → guarded, scaled
 
 ### Blocks
 
@@ -99,6 +103,9 @@ v1.9 adds three for what the soak and another session found since.
 48. LiveReplies: a test connection that must stay up waits longer than 50 ms
 49. RestorePlan: the restore dialog's test fails in the soak no more
 50. SwitchesAfterValue: no switch can be pressed before its setting is read
+51. LogOwnLine: the log's tests hold their own lines, not the server's newest
+52. VwtDraws: the virtual WT settings test fails by a late drawing no more
+53. GuardAndScale: `pushtest`'s imports guarded; two test windows scaled
 
 ## Discussion
 
@@ -278,14 +285,29 @@ The same day, with #541 on `main`,
   and the kit aborts a held write at cleanup.
   Block 50.
 
-Open, for the completion gate of v1.9:
+The owner, 2026-12-05, `EXEC D48-A`:
 
-- **D48.** The emulator's refused logout
-  (`HeldTest.aSessionTheServerEndedIsNotLoggedOut`, on `main`, 2026-12-05):
-  - **A (recommended).** To AP MobileApp, as D39-A:
-    the app's race, and the test's reading of refused requests.
-  - **B.** A block of this plan for both.
-  - **C.** Recorded only.
+- **D48-A.** The emulator's refused logout
+  (`HeldTest.aSessionTheServerEndedIsNotLoggedOut`, on `main`, 2026-12-05)
+  went to AP MobileApp, which built it as its D126-A (#560).
+
+The owner, 2026-12-06, on v1.9's completion gate:
+`EXEC D49-A D50-A`, `EXEC clear` and `PLAN++`;
+D51 and D52 were not named and are taken as recommended.
+
+- **D49-A.** Block 49's fixes go into a pull request of their own
+  against `main` now.
+- **D50-A.** The log test's fix goes into that pull request, as Block 51.
+- **D51-A.** The virtual WT settings test that the soak failed once is
+  investigated and fixed (Block 52).
+- **D52-A.** The findings of v1.9's run NOTE as proposed there:
+  1 to 3 are Block 53;
+  5 is settled where the commits are gathered;
+  11 in the upward merge once Block 50 has merged;
+  15 with 14, in Block 51;
+  6, 7, 8, 10, 12 and 13 go to the fifth revision of the analysis of
+  left-open items;
+  4 and 9 are dropped.
 
 ### Decided in the writing
 
@@ -352,6 +374,13 @@ Open, for the completion gate of v1.9:
   The plan's own commits go onto `maint/0.17` and upward, as the owner asked.
   The suites await CI, once the owner has the branches pushed.
 - **v1.7** is built on the local branch of v1.6's blocks, not pushed.
+- **v1.10's pull requests:** Blocks 49 and 51 in one against `main`
+  (`claude/steady-restore`), which waits for neither of the others;
+  Blocks 45 to 48, 52 and 53 in the second one,
+  once Blocks 33 to 44 have merged.
+- **v1.10's builders:** Opus sub-agents, each on a branch of its own:
+  the pull request of Blocks 49 and 51, Block 52, Block 53.
+- **v1.10's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -690,6 +719,39 @@ in the audit, 30 of 31 tests passing.
   so the setup's refusal counts against the step under test.
 - It was not reproduced, and the server logs no refused request.
   The code is on `main` alone.
+
+### For Blocks 51 to 53: the open points of v1.9's completion gate
+
+- **Another test's line** (51):
+  `test_log.py::test_log_names_devices_once_the_rooms_come` takes the newest
+  state line of the server's shared log,
+  and `test_pairing.py::test_put_into_a_room_from_devices_without_a_room`
+  leaves one that names a device it then removes.
+  With the order of the soak of run 47560522937 it fails 3 runs of 3,
+  on `main` too.
+  `test_log_filters` expects only state or config lines for the first room's
+  RT or WT, a weaker form of the same assumption.
+- **A drawing after the poll** (52):
+  the soak of run 47571812688, on the branch of Blocks 33 to 44,
+  failed `test_unsaved.py::test_vwt_settings_kept_and_the_disk_opens_them`
+  once of 3 at 1100-en, and the retry passed:
+  the form's name was drawn twice and its method once in the second after the
+  poll, with one `config` event of the server's on the stream meanwhile.
+  Block 32 fixed this test's earlier failure, where no event had come.
+  The cause is not investigated,
+  and whether Blocks 33 to 44 have a part in it is not known.
+- **A guard and two windows** (53):
+  nothing guards that only test files import `internal/push/pushtest`,
+  which Block 47 takes out of the shipped paths
+  (`TestOnlyTestsImportTheKit` covers `internal/testkit` alone);
+  `TestAStaleCubeAfterTheHold` (`internal/cubelan/link_linux_test.go`)
+  uses an unscaled 200 ms hold, then waits for the held state and reads it again;
+  `TestReachedAfterTheContextEnds` (`internal/server/config_api_test.go`)
+  gives the queue an unscaled 50 ms context to write its line in.
+
+The same soak failed `test_dialog_plans_the_restore` in all four cases,
+a timeout and then HTTP 502, as Block 49 describes;
+its branch does not carry Block 49's fix.
 
 ## Implementation Plan
 
@@ -1497,6 +1559,57 @@ taken onto its branch in their order.
   once the owner has merged it, `maint/0.17` is merged upward into `main`
   and `main` into the first pull request's branch.
 
+### Block 51: LogOwnLine
+
+- **Goal:** the log's tests pass whatever lines earlier test files left
+  in the server's log.
+- **Changes:** `tools/ui-test/test_log.py`:
+  the names test holds a state line of its own,
+  with the kit's `StubLog`, `log_event` and `isolate_log`;
+  `test_log_filters` no longer depends on which lines the server holds
+  for the first room's RT or WT;
+  each other test that takes the server's newest line alike.
+- **Tests:** the other test's line planted, or the soak's order:
+  the old tests fail and the new ones pass, 3 runs.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commit:** `test(ui-test): …`
+- **Verification:** the plant; CI.
+  It goes with Block 49 into a pull request against `main`.
+
+### Block 52: VwtDraws
+
+- **Goal:** `test_vwt_settings_kept_and_the_disk_opens_them` passes in the soak.
+- **Changes:** the cause first, from the soak's log:
+  where the `config` event after the poll comes from,
+  and why the form draws on it;
+  then the fix at the cause: a kit helper where it is a pattern,
+  with each other test that has it.
+- **Tests:** a plant that reproduces the failure:
+  old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment only where shipped code changes.
+- **Commit:** `test(ui-test): …`, or `fix(ui): …` where the page draws
+  without a cause.
+- **Verification:** the plant; CI.
+  A cause that needs a product decision stops the block, with a gate.
+  Second pull request.
+
+### Block 53: GuardAndScale
+
+- **Goal:** only test files import `internal/push/pushtest`,
+  and the two tests' windows follow the scale.
+- **Changes:** the guard of the kit's imports covers `pushtest` too;
+  `TestAStaleCubeAfterTheHold`'s hold is scaled,
+  and its check made on the state its wait saw;
+  `TestReachedAfterTheContextEnds`'s context and the fake's delay are scaled
+  alike;
+  each other test with an unscaled window of the same kind;
+  `docs/testing.md`.
+- **Tests:** for each a plant, old against new, 3 runs.
+- **CHANGELOG:** none: the guard and tests are not shipped.
+- **Commit:** `test(…): …`
+- **Verification:** `go vet`; the plants; CI.
+  Second pull request, on Block 47.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1522,7 +1635,11 @@ v1.7: `chore(aps): +SteadyTests v1.7`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.7`;
 v1.8 and v1.9: `chore(aps): +SteadyTests v1.8`
 and `chore(aps): +SteadyTests v1.9`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.9`.
+then `merge: maint/0.17 into main, with SteadyTests v1.9`;
+v1.10: `chore(aps): +SteadyTests v1.10`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.10`;
+the analysis of left-open items: `chore(aps): +ANALYSIS LeftOpen`,
+likewise.
 
 Block 1:
 
@@ -1580,3 +1697,7 @@ Assisted-by: claude-code:claude-opus-5-5
   Blocks 48 to 50 for AP ChangeRaces' short waits, the restore dialog's
   soak failures and the switches pressed before their value;
   D48, the emulator's refused logout, open.
+- v1.10 (2026-12-06): from the owner's `EXEC D49-A D50-A`, `EXEC clear`
+  and `PLAN++` on v1.9's completion gate:
+  Blocks 51 to 53, D49-A and D50-A, D51-A and D52-A as recommended;
+  D48-A recorded.
