@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import USED, safe_route, wait_held, wait_until
+from helpers import USED, released, safe_route, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -54,13 +54,14 @@ def test_stream_handlers_catch_their_reloads(page, watch):
     assert not uncaught, f"the reloads' failures are caught: {uncaught}"
 
 
-def let_go(route):
+def let_go(page, route):
     """Lets a held request of a ticket go to the server, answers it with
-    the server's answer, and returns its ticket."""
+    the server's answer, waited for until the page has taken it
+    (released), and returns its ticket: fetched first, since the test
+    needs the ticket the page got."""
     answer = route.fetch()
-    ticket = answer.json()["ticket"]
-    route.fulfill(response=answer)
-    return ticket
+    released(page, route, response=answer)
+    return answer.json()["ticket"]
 
 
 def test_a_ticket_across_a_cube_switch(page, watch):
@@ -95,10 +96,10 @@ def test_a_ticket_across_a_cube_switch(page, watch):
         page.evaluate("(s) => { selectCube(s); }", SECOND)
         assert wait_held(page, rooms), "the second Cube shown, its rooms asked for and held"
         since = len(watch.streams)
-        let_go(tickets[0])
+        let_go(page, tickets[0])
         assert wait_held(page, tickets, n=2), f"a ticket asked for again, the streams opened: {watch.streams[since:]}"
         assert SECOND in tickets[1].request.url, f"for the Cube shown: {tickets[1].request.url}"
-        own = let_go(tickets[1])
+        own = let_go(page, tickets[1])
         assert wait_until(page, "state.eventsOpen", 5), "the stream open"
         opened = watch.streams[since:]
         assert opened and all(f"/cubes/{SECOND}/events?" in u and "ticket=" + own in u for u in opened), \

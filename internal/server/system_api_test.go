@@ -168,12 +168,14 @@ func TestGetSystemInterfaces(t *testing.T) {
 		t.Fatalf("before the API's address is known: %d %+v", code, v.Interfaces)
 	}
 	s.SetAPIAddr(&net.TCPAddr{Port: 8099})
+	asked := time.Now()
 	if code := getJSON(t, ts, "secret", "/api/v1/system", &v); code != 200 || v.APIPort != 8099 || len(v.Interfaces) != 1 ||
 		v.Interfaces[0].MAC != "02:00:00:00:00:01" || !v.Interfaces[0].Addresses[0].API {
 		t.Fatalf("%d %d %+v", code, v.APIPort, v.Interfaces)
 	}
-	if d := time.Since(v.Now); d < -time.Minute || d > time.Minute || v.TimeZone == "" {
-		t.Fatalf("the clock %v in %q", v.Now, v.TimeZone)
+	testkit.Between(t, "the server's clock", v.Now, asked, time.Now(), 0)
+	if v.TimeZone == "" {
+		t.Fatalf("the clock %v in no zone", v.Now)
 	}
 }
 

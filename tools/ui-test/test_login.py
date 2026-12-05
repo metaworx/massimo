@@ -10,11 +10,12 @@ import urllib.error
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from conftest import TOKEN, URL, api_call
+from conftest import TOKEN, URL, api_call, server_holds_settings
 from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, css_hidden, frames, named_buttons,
                      open_main_menu, open_personal_page, pause_clock, released, scroll_settled, show_view, sign_out, taken, wait_held,
                      wait_until)
 from test_connect import server_page
+from test_preferences import operator_key
 
 
 def test_sign_in_and_out(new_context, case, watch, guard):
@@ -145,7 +146,15 @@ def test_no_poll_behind_the_sign_in_card(new_context, case, watch, guard):
     once the operator has signed in, the page's start reads each once, and
     the poll reads the Cubes again at its interval (AP LooseEnds, Block 3).
     Fails on the page before: the start started the poll before the card,
-    which read both at each interval behind it."""
+    which read both at each interval behind it. The operator's settings on
+    the server hold the poll of 10 s, the browser's, that the test counts
+    by (AP SteadyTests, Block 37): the sign-in takes the server's, which
+    an earlier test may have left at another."""
+    op, op_id = operator_key()
+    try:
+        server_holds_settings(True, token=op, poll=10)
+    finally:
+        api_call("DELETE", f"api/v1/users/operator/tokens/{op_id}")
     ctx = new_context()
     ctx.clock.install()
     page = ctx.new_page()

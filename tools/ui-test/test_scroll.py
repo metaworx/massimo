@@ -18,7 +18,6 @@ test has sent a command, the fake answering every command with 49 of its
 50 slots free and a Cube saying its slots only then; it goes when the
 server reconnects for the budget, two minutes after the last write, and
 the greeting says all 50 free, at a moment no test chooses."""
-import pytest
 from conftest import clear_preferences
 from helpers import frames, scroll_settled, wait_until
 from test_first_owner import start_page

@@ -1,8 +1,12 @@
 # The UI suite's test files' fills followed by a synthetic change, a
 # .fill( whose line or next line of code dispatches a change event
-# itself (idioms_test.go; AP SteadyTests v1.4, Block 23): a test file and
-# its count a line. The field's blur sends the browser's own change for
-# the same value, and the page saves or pushes it twice; a test types and
-# commits a value with commit_field of helpers.py (docs/ui-testing.md,
-# section 1). The sweep that brought the guard took all 11 such pairs of
-# 4 files onto it, so the list is empty, and a count may not rise.
+# itself, or whose locator expression gets a dispatch_event of "change"
+# later in the same function, before another fill or a commit_field of
+# it (idioms_test.go; AP SteadyTests v1.4, Block 23, and v1.6, Block 39):
+# a test file and its count a line. The field's blur sends the browser's
+# own change for the same value, and the page saves or pushes it twice; a
+# test types and commits a value with commit_field of helpers.py
+# (docs/ui-testing.md, section 1). The sweep that brought the guard took
+# all 11 such pairs of 4 files onto it, and the wider count of Block 39
+# found none more, since the suite dispatches no change of its own now,
+# so the list is empty, and a count may not rise.

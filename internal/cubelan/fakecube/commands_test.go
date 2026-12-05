@@ -61,7 +61,6 @@ var acknowledgedOnly = map[string]string{
 	"d:":     "the fake has no portal key: it answers D: with the data it was given",
 	"z:":     "the fake's devices take every command at once: it has no radio wakeups to show",
 	"v:":     "a Cube keeps its daylight-saving rules in its own C line; the fake keeps the greeting's, and its H line's clock",
-	"r:":     "a Cube clears the devices' error flags (docs/cube-protocol.md); the fake does not yet, and keeps those its control and a refused 0x23 set",
 	"s:0x20": "a device's links are the one datum no line of a Cube shows (docs/cube-protocol.md): nothing to change",
 	"s:0x21": "a device's links are the one datum no line of a Cube shows (docs/cube-protocol.md): nothing to change",
 }
@@ -437,13 +436,40 @@ func commandCases() []commandCase {
 		{builder: "CmdWakeup", build: one(cube.CmdWakeup(30, cube.WakeupRoom, "02"))},
 		{builder: "CmdSetTimeZone", build: oneOrError(cube.CmdSetTimeZone(winter, summer))},
 		{builder: "CmdSetTime", build: oneOrError(cube.CmdSetTime(winter, summer, time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)))},
+		// Two devices flagged, the r: listing one: it clears that one's
+		// flag and keeps its byte 4, the other stays flagged, as on a
+		// Cube (docs/cube-protocol.md, "Lessons from the hardware days").
 		{builder: "CmdResetError", build: one(cube.CmdResetError(0x0a0204)),
 			setup: func(t *testing.T, s *Server) {
 				flagged := true
-				if err := s.SetState(0x0a0204, State{Error: &flagged}); err != nil {
-					t.Fatal(err)
+				for _, rf := range []cube.RFAddress{0x0a0204, 0x0a0201} {
+					if err := s.SetState(rf, State{Error: &flagged}); err != nil {
+						t.Fatal(err)
+					}
 				}
+				s.mu.Lock()
+				s.editEntryLocked(0x0a0204, func(e []byte, _ cube.DeviceType) { e[lFailed] = cube.RFRemoveGroup })
+				s.mu.Unlock()
+			},
+			carried: func(r *commandRun, ex exchange) string {
+				if !ex.answered(1, 'S') {
+					return fmt.Sprintf("r: answered %s", ex)
+				}
+				states := r.c.states()
+				if states[0x0a0204].Error || !states[0x0a0201].Error {
+					return fmt.Sprintf("after r: of 0a0204: error %v for it, %v for 0a0201 it does not list; want false and true", states[0x0a0204].Error, states[0x0a0201].Error)
+				}
+				if l := r.send(cube.CmdList); !l.answered(1, 'L') || entryOf(r.t, l.replies[0], 0x0a0204)[lFailed] != cube.RFRemoveGroup {
+					return "after r: the L entry's byte 4 lost the type of the radiogram that failed"
+				}
+				return ""
 			}},
+		{builder: "CmdConfig", build: one(cube.CmdConfig(0x0a0204)), carried: func(r *commandRun, ex exchange) string {
+			if !ex.answered(1, 'C') || !strings.HasPrefix(ex.replies[0].Data, "0a0204,") {
+				return fmt.Sprintf("c: answered %s, not the device's C line", ex)
+			}
+			return ""
+		}},
 		{builder: "CmdSetTemperature", build: oneOrError(cube.CmdSetTemperature(room2, 22.5, cube.ModeManual, cube.Until{})), carried: func(r *commandRun, ex exchange) string {
 			if !ex.answered(1, 'S') {
 				return fmt.Sprintf("s: answered %s", ex)

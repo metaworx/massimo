@@ -31,7 +31,6 @@ gives twenty characters, which need none; a suggestion that comes after
 the card has opened anew fills nothing."""
 import json
 import os
-import re
 
 import pytest
 

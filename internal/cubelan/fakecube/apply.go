@@ -32,6 +32,11 @@ import (
 // that failed. A 0x23 of group 0 to a device in no room changes nothing,
 // which the Cube was not seen to do.
 //
+// An r: it acknowledges clears the error flag of each device it lists,
+// with or without Apply, since it is the Cube's bookkeeping and not a
+// radiogram (resetErrors); KeepErrors keeps them, for a device the Cube
+// cannot reach.
+//
 // The fake applies a command to every thermostat it addresses, as the
 // devices take it: a room command to each thermostat whose C line names
 // the room, a direct one to the device alone.
@@ -425,6 +430,43 @@ func entries(raw []byte) [][]byte {
 		i = end
 	}
 	return out
+}
+
+// resetErrors carries out an r: the fake acknowledged: each device it
+// lists loses its communication error (lError), and byte 4 keeps the
+// type of the radiogram that failed, as on a Cube (firmware 1.1.3;
+// docs/cube-protocol.md, "Verified on hardware" and "Lessons from the
+// hardware days"): the device list after
+// an r: had the flag cleared and the byte kept. An r: is the Cube's
+// bookkeeping, not a radiogram, so Apply, ApplyAfter, a hold and a deaf
+// device change nothing of it. The hardware showed the flag cleared in
+// the next device list, 2 to 13 s after the r:; that it is cleared at
+// once, as the fake does, is not confirmed.
+func (s *Server) resetErrors(data string) {
+	addrs, err := cube.ParseResetError(data)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.keepErrs {
+		return
+	}
+	for _, rf := range addrs {
+		s.editEntryLocked(rf, func(e []byte, _ cube.DeviceType) { e[lFlags1] &^= lError })
+	}
+}
+
+// KeepErrors makes an r: clear no error flag (true), as for devices the
+// Cube flags again at once: ones it cannot reach, whose next radiogram
+// fails too, which sets the flag again (docs/cube-protocol.md, "Lessons
+// from the hardware days"). A test of an error that lasts through the
+// server's resets sets it, rather than fail each radiogram itself;
+// false lets r: clear the flags again (resetErrors). A Reset keeps it.
+func (s *Server) KeepErrors(keep bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keepErrs = keep
 }
 
 // editEntryLocked changes rf's entry in the L line the fake answers with.

@@ -54,11 +54,7 @@ func setupVirtual(t *testing.T) (*fakecube.Server, *cube.Reader, net.Conn, []cub
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Scale(5 * time.Second)):
-		t.Fatal("client not ready")
-	}
+	testkit.Ready(t, c)
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
 	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second, Virtual: virtualsOfRooms})

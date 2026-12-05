@@ -42,11 +42,7 @@ func setup(t *testing.T, opts Options, patch ...func([]cube.Message) []cube.Mess
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Scale(5 * time.Second)):
-		t.Fatal("client not ready")
-	}
+	testkit.Ready(t, c)
 	if opts.Gap == 0 {
 		opts.Gap = time.Millisecond
 	}

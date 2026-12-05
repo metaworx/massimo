@@ -1039,6 +1039,9 @@ while a device refuses one naming another room and is flagged with it,
 as the test Cube showed (docs/cube-protocol.md);
 the device list and the C lines then show the change,
 also in a new connection's greeting.
+An `r:` clears the communication error of the devices it lists,
+with or without `-apply`, and keeps the type of the radiogram that failed,
+as the Cube does (docs/cube-protocol.md).
 `-apply-after 30s` applies each command that long after the S reply,
 as a device confirms it after its wakeup,
 and `-apply=false` acknowledges only, as the fake did before.

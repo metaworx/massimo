@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A login answers a session that works until it is logged out; wrong
@@ -29,6 +30,7 @@ func TestLogin(t *testing.T) {
 	st.AddUser(ctx, store.User{Name: "nopw", Role: store.RoleViewer}, "", 0)
 	before := time.Now()
 	code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"Anna","password":"pw","label":"test browser"}`)
+	after := time.Now()
 	if code != 200 {
 		t.Fatalf("login: %d %s", code, text)
 	}
@@ -40,10 +42,12 @@ func TestLogin(t *testing.T) {
 		Capabilities []string  `json:"capabilities"`
 	}
 	json.Unmarshal([]byte(text), &sess)
-	if len(sess.Token) != 64 || sess.ExpiresAt.Before(before.Add(SessionLifetime-time.Minute)) || sess.User.Name != "anna" || sess.User.DisplayName != "Anna" || sess.Role.Key != store.RoleOperator ||
+	if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.User.DisplayName != "Anna" || sess.Role.Key != store.RoleOperator ||
 		strings.Join(sess.Capabilities, ",") != "backup,configure,discover,lock,notifications,preferences,read,setpoint" || sess.User.LastLoginAt == nil {
 		t.Fatalf("session %+v", sess)
 	}
+	// The session's end went through the store in milliseconds.
+	testkit.Between(t, "the session's end", sess.ExpiresAt, before.Truncate(time.Millisecond), after, SessionLifetime)
 	if code, _ := callAPI(t, ts, "GET", "/api/v1/cubes", sess.Token, ""); code != 200 {
 		t.Fatalf("session on a route: %d", code)
 	}

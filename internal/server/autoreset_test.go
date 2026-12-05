@@ -34,15 +34,17 @@ func resetOf(rf cube.RFAddress) func(cube.Message) bool {
 // Block 4, D102-B), with an error_reset at info; its next report the
 // same day is not, one a day later is, and a server started anew over
 // the same store reads the last reset from the log and sends none. A
-// device with the link error alone is never reset. Block 6's hold is
-// left out: the fake Cube's r: does not clear the flag, so it would be
-// back at every report after the first (TestErrorWatchBack).
+// device with the link error alone is never reset. The fake keeps the
+// flag through r: (KeepErrors), as for a device the Cube cannot reach,
+// so it is back at every report after the first; Block 6's hold is left
+// out, which would hold the resets then (TestErrorWatchBack).
 func TestAutoReset(t *testing.T) {
 	t.Parallel()
 	clock := testkit.NewClock(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
 	noHold := beforeRun(func(s *Server) { s.runtimes()[0].resets.hold = nil })
 	r := startServer(t, resetsOn(clock), noHold)
 	fc, ts, s, st, received := r.fc, r.ts, r.s, r.st, r.lines
+	fc.KeepErrors(true)
 
 	const rf = cube.RFAddress(0x0a010d) // room 6
 	on := true

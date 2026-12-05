@@ -33,11 +33,7 @@ func TestQueueCommandWaitsForAPollInFlight(t *testing.T) {
 	defer cancel()
 	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: 5 * time.Second})
 	go c.Run(ctx)
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Scale(5 * time.Second)):
-		t.Fatal("client not ready")
-	}
+	testkit.Ready(t, c)
 	q := NewQueue(c, Options{Gap: time.Millisecond})
 	go q.Run(ctx)
 

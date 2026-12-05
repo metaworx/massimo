@@ -16,7 +16,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, open_main_menu, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
+from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
                      show_view, sign_out, taken, undo, wait_held, wait_until)
 from test_log_alerts import alerts_route
 from test_login import sign_in
@@ -782,10 +782,11 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
     show_view(page, "tiles")
 
 
-def switch_saved_at_once(page, switch, pattern, then_refused):
+def switch_saved_at_once(page, switch, pattern):
     """A switch saved at once, its PUT held: Space shows the user's position
     while it runs and keeps the focus on the switch; a second Space sends
-    nothing and changes nothing shown; refused, the stored position again."""
+    nothing and changes nothing shown; refused, the stored position again,
+    the focus still on the switch."""
     held, sent = [], []
     hold(page, pattern, "PUT", held, sent)
     try:
@@ -800,11 +801,8 @@ def switch_saved_at_once(page, switch, pattern, then_refused):
         page.keyboard.press("Space")
         frames(page)
         assert box.is_checked() != was and len(sent) == 1, f"a second press sends nothing and changes nothing shown: {len(sent)}"
-        if then_refused:
-            held[0].fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
-            assert wait_until(page, f"document.activeElement && document.activeElement.checked === {str(was).lower()}", 5), "refused: as stored"
-        else:
-            released(page, held[0])
+        held[0].fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
+        assert wait_until(page, f"document.activeElement && document.activeElement.checked === {str(was).lower()}", 5), "refused: as stored"
         assert box.evaluate("(e) => e === document.activeElement"), "the focus still on the switch"
     finally:
         page.unroute(pattern)
@@ -817,7 +815,7 @@ def test_a_capability_switch_keeps_the_focus(page, case, watch):
     show_view(page, "system")
     cap = page.locator("#caps-list .switch").first
     cap.wait_for()
-    switch_saved_at_once(page, cap, "**/api/v1/capabilities/*", True)
+    switch_saved_at_once(page, cap, "**/api/v1/capabilities/*")
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -918,7 +916,7 @@ def test_integrations_may_ask_keeps_the_focus(page, case, watch):
     show_view(page, "system")
     asks = page.locator("#sys-integrations-body .switch").first
     asks.wait_for()
-    switch_saved_at_once(page, asks, "**/api/v1/settings", True)
+    switch_saved_at_once(page, asks, "**/api/v1/settings")
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -988,7 +986,7 @@ def stub_integrations(page):
     return [GUARD_IG, GUARD_REQ]
 
 
-def made_integrations(case, n=1, approve=True):
+def made_integrations(case, n=1):
     """Requests the test makes, the first approved; their uuids. Each has
     an installation of its own (own_id): an integration revoked at the
     end stays, disabled, and a request from its installation, the next
@@ -1002,8 +1000,7 @@ def made_integrations(case, n=1, approve=True):
                                 "url": "http://192.0.2.33:8123", "version": "2026.11.1"})
         assert status == 201, "the request is taken"
         made.append((req["id"], req["code"]))
-    if approve:
-        api_call("POST", f"api/v1/integrations/{made[0][0]}/approve", {"max_caps": ["read"]})
+    api_call("POST", f"api/v1/integrations/{made[0][0]}/approve", {"max_caps": ["read"]})
     return made
 
 

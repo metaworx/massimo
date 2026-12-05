@@ -2,12 +2,13 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // Package idioms holds the guard of the UI tests' old idioms (AP
-// SteadyTests, Blocks 4, 6 and 23): per test file of tools/ui-test, its
-// fixed pauses (wait_for_timeout), its plain routes (page.route, not
+// SteadyTests, Blocks 4, 6, 23 and 39): per test file of tools/ui-test,
+// its fixed pauses (wait_for_timeout), its plain routes (page.route, not
 // helpers.py's safe_route), its own definitions of a name helpers.py
 // defines, its page scripts' writes of the page's state (state.<field>),
 // and its fills followed by a change event of its own (not helpers.py's
-// commit_field), each counted against its list in this directory. A
+// commit_field), on the next line or on the same locator later in the
+// function, each counted against its list in this directory. A
 // list may only fall: a count above its listed one fails `go test`, and
 // so does a count below it, until the commit that lowered it lowers the
 // list too (docs/ui-testing.md, section 1). It has no code of its own;

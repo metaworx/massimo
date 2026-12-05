@@ -129,9 +129,15 @@ with the page's DOM, console and network at every step.
 `UI_TEST_SCALE` stretches every wait of the suite:
 each wait of `helpers.py`, and the page fixture's,
 lasts its seconds times the scale,
-a positive number, 1 where it is not set,
+a positive number,
 as `MASSIMO_TEST_SCALE` does for the Go tests.
-A slow or loaded machine sets more;
+Where it is not set, `run.sh` takes the host's load per core,
+the one-minute load average over the CPUs where that is above 1,
+to the hundredth and at most 8, and 1 otherwise,
+by the Go kit's rule (`docs/testing.md`, "The scale");
+the run's first line names the scale and where it came from,
+and CI sets 1.
+A slow machine sets more;
 `run.sh` refuses a value that is not a positive number.
 Its retry runs at four times the scale given,
 since the trace and the video slow the page as well: a test's set-up,
@@ -139,6 +145,17 @@ which loads the page, took up to 3.8 times as long with them as without,
 a test's call twice as long at the median (1100-en, three files, 2026-11-26).
 A window that waits for nothing to come is not scaled (`docs/ui-testing.md`,
 section 1, "The scale").
+
+`TEST_NICE` is the run's niceness, so that a local run gives way to the
+host's normal work (`docs/testing.md`, "The suites"):
+10 where it is not set, 0 where `CI` is set, as GitHub sets it,
+and 0 runs at normal priority.
+`run.sh` takes it itself, whether `make ui-test` starts it or not:
+where it runs below that niceness it starts itself again under `nice`, once,
+and its servers, fake Cubes, pytest and Chromium inherit it;
+it keeps a higher niceness it was started with,
+and the run's first line names the niceness and where it came from
+(`niceness 10 (TEST_NICE unset)`).
 
 `UI_TEST_REPEAT=<n>` runs every test n times,
 each repeat a test of its own, its id ending in `1of<n>` to `<n>of<n>`

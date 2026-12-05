@@ -45,22 +45,19 @@ func recorded(t testing.TB) []cube.Message {
 }
 
 // awayWait is how long a test waits for the Cube client to see that a
-// fake Cube closed: the kit's wait, and the client's reply timeout (10 s,
-// cubelan.Options.ReplyTimeout), which a poll the close cut off waits
-// out before the client sees the connection gone. The more often the
-// client polls and the busier the machine, the likelier a poll is on
-// its way at the close.
-var awayWait = testkit.For(testkit.Wait + 10*time.Second)
+// fake Cube closed: the kit's wait. A poll on its way at the close ends
+// with the connection, and waits out no reply timeout first (AP
+// SteadyTests, Block 42); before that fix the wait added the client's
+// reply timeout of 10 s.
+var awayWait = testkit.For(testkit.Wait)
 
 // regreeted has fc drop its clients' connections, as a Cube that closes
 // them does, and waits until the Cube client of rt has read fc's next
 // greeting, on a connection made after the drop, and the pump has
 // handled it: the greeting's lines in the snapshot, its log lines kept.
-// It waits awayWait, since a poll on its way at the drop waits out the
-// client's reply timeout before the client sees the connection gone,
-// and only then dials again, after its backoff: on a loaded runner the
-// fake's answer to a poll is late often enough (AP SteadyTests,
-// Block 31).
+// It waits awayWait: the client dials again after its backoff, a poll on
+// its way at the drop included, which ends with the connection (AP
+// SteadyTests, Blocks 31 and 42).
 func regreeted(t *testing.T, fc *fakecube.Server, rt *runtime) {
 	t.Helper()
 	n := fc.Connections()
@@ -93,6 +90,11 @@ type rig struct {
 	// gate is where the holds of the server's queues wait while the test
 	// holds it (holdQueue); open otherwise.
 	gate testkit.Gate
+	// tickets is the clock of the server's stream tickets, which stands
+	// until the test moves it on: a ticket the test redeems late is
+	// refused for what the test did meanwhile, never for its age
+	// (lateTicket). docs/testing.md, "The kit".
+	tickets *testkit.Clock
 	// stop stops the server: the gate opened, the API, then Run, whose
 	// end it waits for. It is the cleanup's too, and does nothing the
 	// second time.
@@ -354,6 +356,9 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		o.Logger, r.log = testkit.LogWatch(c.level)
 	}
 	r.s = New(o)
+	// Before Run and the API, which read the ticket store.
+	r.tickets = testkit.NewClock(time.Now())
+	r.s.tickets = newTicketStore(r.tickets.Now)
 	for _, f := range c.prep {
 		f(r.s)
 	}
@@ -387,7 +392,7 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 		if r.rt == nil {
 			t.Fatalf("startServer: no runtime for %q", o.Cubes[0].Serial)
 		}
-		testkit.Eventually(t, "the cube's connect", r.rt.client.Connected)
+		testkit.Ready(t, r.rt.client)
 		// The greeting's events through the pump: a test that counts the
 		// stream's events or the log's lines, or measures a change against
 		// the greeting, would otherwise meet them.

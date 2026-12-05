@@ -419,6 +419,33 @@ func TestCommandExamples(t *testing.T) {
 	}
 }
 
+// The commands no captured line of testdata holds, byte for byte on the
+// wire, CR LF included, each against the form docs/cube-protocol.md
+// records, its doc naming the form and the section: documented forms,
+// not lines captured from a Cube or the original software. f: without
+// data, which reads the NTP servers, is recorded nowhere in the
+// document, so its case checks the builder's own form.
+func TestDocumentedCommands(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, doc string
+		got       Message
+		want      string
+	}{
+		{"quit", "`q:`, LAN commands verified against the original software (1.4.6)", CmdQuit, "q:\r\n"},
+		{"get ntp", "not recorded; the builder's form", CmdGetNTP, "f:\r\n"},
+		{"cancel inclusion", "`x:`, Pairing a device, as the original software does it", CmdCancelInclusion, "x:\r\n"},
+		{"set portal url", "`u:<url>`, Local commands involved", CmdSetPortalURL("http://192.0.2.10:8080"), "u:http://192.0.2.10:8080\r\n"},
+		{"encrypt", "`e:AAAA…AAA=` of 32 zero bytes, Recovering the IV from a Cube", CmdEncrypt(make([]byte, 32)), "e:" + strings.Repeat("A", 43) + "=\r\n"},
+		{"decrypt", "`d:<base64>`, Local commands involved", CmdDecrypt([]byte("massimo")), "d:bWFzc2ltbw==\r\n"},
+		{"config", "`c:0a010e`, Pairing a device, as the original software does it", CmdConfig(0x0a010e), "c:0a010e\r\n"},
+	} {
+		if got := c.got.Wire(); got != c.want {
+			t.Errorf("%s (docs/cube-protocol.md: %s): got %q want %q", c.name, c.doc, got, c.want)
+		}
+	}
+}
+
 func TestSetDayProgramCaptured(t *testing.T) {
 	// Two day programs written by the original software; programs with
 	// fewer than 7 points are padded with the last point.

@@ -316,13 +316,29 @@ credits: ui
 build: ui
 	go build -ldflags "$(LDFLAGS)" -o massimo $(PKG)
 
+# The niceness the test targets that run on the host run at (test, race,
+# test-armv6, fuzz, and ui-test and ui-screenshots through
+# tools/ui-test/run.sh, which takes it itself), so that a local run gives
+# way to the host's normal work: 10, where a test still gets about a
+# tenth of a core against each busy program, which 19 would starve into
+# timeouts; 0 where CI is set (GitHub sets CI=true), since a runner has
+# nothing else to run. TEST_NICE=<n> sets it, and 0 runs no nice. The
+# emulator (app-emulator-test) stays at normal priority, since a starved
+# one makes Android kill SystemUI, and so do the targets whose tests run
+# in Docker, where a niceness does not reach (lan-test, deb-test,
+# deb-systemd-test, apt-test), or against servers in Docker that would
+# keep theirs (target-test) (AP SteadyTests, Block 44,
+# D37-A; docs/testing.md, "The suites").
+TEST_NICE ?= $(if $(CI),0,10)
+NICE = $(if $(filter-out 0,$(TEST_NICE)),nice -n $(TEST_NICE))
+
 # Every package's tests, as the contract's gate runs them: with
 # MASSIMO_ENV_FILE=/dev/null, as race and test-armv6 have it, so that a
 # test that reads the settings file reads neither a .env where it runs,
 # its package's directory, nor the file the caller's environment names,
 # the checkout's real hardware (AP SteadyTests, Block 24).
 test: ui
-	MASSIMO_ENV_FILE=/dev/null go test ./...
+	MASSIMO_ENV_FILE=/dev/null $(NICE) go test ./...
 
 vet: ui
 	go vet ./...
@@ -353,7 +369,7 @@ RACEPKGS = ./internal/server ./internal/store ./internal/cubelan ./internal/prox
 RACEGCFLAGS ?= modernc.org/...=-d=checkptr=0
 
 race: ui
-	MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=2 go test -race -count=1 -timeout 30m $(if $(RACEGCFLAGS),'-gcflags=$(RACEGCFLAGS)') $(TESTFLAGS) $(RACEPKGS)
+	MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=2 $(NICE) go test -race -count=1 -timeout 30m $(if $(RACEGCFLAGS),'-gcflags=$(RACEGCFLAGS)') $(TESTFLAGS) $(RACEPKGS)
 
 # Every package's tests on 32-bit ARM, the armv6 binary that the armhf
 # package ships, run by QEMU as the Raspberry Pi 1's core (ARM1176) with
@@ -369,7 +385,7 @@ race: ui
 QEMU_ARM ?= qemu-arm -cpu arm1176
 
 test-armv6: ui
-	GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=4 go test -short -count=1 -timeout 30m $(TESTFLAGS) -exec '$(QEMU_ARM)' ./...
+	GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=4 $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS) -exec '$(QEMU_ARM)' ./...
 
 # The fuzz targets (Fuzz* in the packages that parse untrusted bytes:
 # the Cube's and LAN clients' lines, uploaded backups, stored hashes),
@@ -382,17 +398,17 @@ FUZZTIME ?= 10s
 FUZZPKGS = ./internal/protocol/cube ./internal/backup ./internal/store
 
 fuzz: ui
-	FUZZTIME=$(FUZZTIME) tools/fuzz/run.sh $(FUZZPKGS)
+	FUZZTIME=$(FUZZTIME) $(NICE) tools/fuzz/run.sh $(FUZZPKGS)
 
 # Web UI smoke test with Playwright against the fake Cube; skipped when
 # Playwright for Python is not installed (tools/ui-test/README.md).
 ui-test: ui
-	tools/ui-test/run.sh
+	TEST_NICE=$(TEST_NICE) tools/ui-test/run.sh
 
 # The web UI's screenshot set into docs/screenshots/, from the same
 # start-up as ui-test; retaken at every change of the UI.
 ui-screenshots: ui
-	tools/ui-test/run.sh screenshots
+	TEST_NICE=$(TEST_NICE) tools/ui-test/run.sh screenshots
 
 # The web UI's brand files into internal/server/ui/brand/, and the Android
 # app's icon into app/android/app/src/main/res-brand/: the ui and android
