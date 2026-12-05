@@ -15,8 +15,8 @@ import (
 // loss and until the hold's end, and connected again once it resumes.
 func TestAHeldCubeIsListedAsHeld(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, withOptions(Options{PollInterval: 100 * time.Millisecond, CubeHold: time.Minute,
-		cubeOptions: func(o *cubelan.Options) { o.ReplyTimeout = 50 * time.Millisecond }}))
+	r := startServer(t, withOptions(Options{PollInterval: testkit.QuickPollInterval, CubeHold: time.Minute,
+		cubeOptions: func(o *cubelan.Options) { o.ReplyTimeout = testkit.QuickReplyTimeout }}))
 	fc, ts := r.fc, r.ts
 	link := func() map[string]any {
 		var cubes []map[string]any
