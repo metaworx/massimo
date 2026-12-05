@@ -1548,6 +1548,7 @@
   "mismatch.unlisted": "{device}: laut seiner Konfiguration im Cube in {cube} und nicht in der Raumliste, was die Befehle an den Raum blockieren kann.",
   "mismatch.no_config": "{device}: in der Raumliste in {list}, und der Cube hat keine Konfiguration dafür.",
   "mismatch.type": "{device}: laut seiner Konfiguration im Cube ein {cubeType}, in der Raumliste ein {listType}.",
+  "mismatch.master.none": "{room}: die Raumliste nennt keinen Master für den Raum.",
   "mismatch.master.no_device": "{room}: sein Master in der Raumliste, {device}, ist kein Gerät des Cubes.",
   "mismatch.master.other_room": "{room}: sein Master in der Raumliste, {device}, ist laut seiner Konfiguration in {cube}.",
   "mismatch.master.not_thermostat": "{room}: sein Master in der Raumliste, {device}, ist kein Thermostat.",

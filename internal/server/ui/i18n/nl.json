@@ -1549,6 +1549,7 @@
   "mismatch.unlisted": "{device}: in {cube} volgens zijn configuratie op de Cube en niet in de kamerlijst, wat de opdrachten aan de kamer kan blokkeren.",
   "mismatch.no_config": "{device}: in {list} in de kamerlijst, en de Cube heeft er geen configuratie voor.",
   "mismatch.type": "{device}: een {cubeType} volgens zijn configuratie op de Cube, een {listType} in de kamerlijst.",
+  "mismatch.master.none": "{room}: de kamerlijst noemt er geen master voor.",
   "mismatch.master.no_device": "{room}: zijn master in de kamerlijst, {device}, is geen apparaat van de Cube.",
   "mismatch.master.other_room": "{room}: zijn master in de kamerlijst, {device}, is volgens zijn configuratie in {cube}.",
   "mismatch.master.not_thermostat": "{room}: zijn master in de kamerlijst, {device}, is geen thermostaat.",

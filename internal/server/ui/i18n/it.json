@@ -1550,6 +1550,7 @@
   "mismatch.unlisted": "{device}: in {cube} secondo la sua configurazione nel Cube e non nell'elenco delle stanze, il che può bloccare i comandi della stanza.",
   "mismatch.no_config": "{device}: in {list} nell'elenco delle stanze, e il Cube non ha una configurazione per esso.",
   "mismatch.type": "{device}: un {cubeType} secondo la sua configurazione nel Cube, un {listType} nell'elenco delle stanze.",
+  "mismatch.master.none": "{room}: l'elenco delle stanze non le assegna alcun master.",
   "mismatch.master.no_device": "{room}: il suo master nell'elenco delle stanze, {device}, non è un dispositivo del Cube.",
   "mismatch.master.other_room": "{room}: il suo master nell'elenco delle stanze, {device}, è in {cube} secondo la sua configurazione.",
   "mismatch.master.not_thermostat": "{room}: il suo master nell'elenco delle stanze, {device}, non è un termostato.",
