@@ -1843,20 +1843,22 @@ func TestCopyTakesANewerSetpoint(t *testing.T) {
 
 // A link command whose wait ends with the request's context while the
 // queue still sends it has an unknown fate (cubeio.Reached): the Cube
-// answers its 0x22 a while after it came.
+// answers its 0x22 a while after it came. The queue must write the line
+// within the context, and the fake answer after it: both are scaled
+// alike, so that a slow runner keeps their order.
 func TestReachedAfterTheContextEnds(t *testing.T) {
 	t.Parallel()
 	r := startNewcomer(t, 0, nil, func(fc *fakecube.Server) {
 		fc.DiscardIf = func(m cube.Message) bool {
 			if rc, err := cube.ParseRadioCommand(m.Data); m.Type == 's' && err == nil && rc.Command == cube.RFSetGroupAddress {
-				time.Sleep(300 * time.Millisecond)
+				time.Sleep(testkit.Scale(300 * time.Millisecond))
 			}
 			return false
 		}
 	})
 	cmd := engine.Command{Key: "link-late", Lines: []cube.Message{cube.CmdSetGroup(newcomer, 1, false)}}
 	from := r.lines.Mark()
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), testkit.Scale(50*time.Millisecond))
 	defer cancel()
 	res := r.rt.writer().Do(ctx, cmd)
 	if !errors.Is(res.Err, context.DeadlineExceeded) || !cubeio.Reached(cmd, res) {

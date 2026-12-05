@@ -551,6 +551,12 @@ What does not take the scale:
   as in `TestAStaleCubeAfterTheHold` and `TestAHoldEndsAtItsTime`.
   What the wait saw is checked as it saw it, not read again after it,
   when the window may be over by then.
+  So does a context within which the product must act before it ends,
+  such as the queue writing a line or a fake's first answer coming
+  (`TestReachedAfterTheContextEnds`, `TestRetryWaitEndsWithTheContext`);
+  a fake's delay that is to outlast such a context is scaled alike,
+  so that the two keep their order at every scale.
+  A context the product is to wait out, as a lock refused at its end, is not.
 
 **A product timer a test waits out** - a wait for an answer that never comes,
 a window that runs to its end - is shortened through an option:
