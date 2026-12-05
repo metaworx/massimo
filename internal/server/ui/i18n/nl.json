@@ -2253,7 +2253,7 @@
   "users.keyNoEnd": "Geen einde",
   "users.keyEndBad": "De einddatum is onvolledig: vul hem aan, of maak hem leeg voor geen einde.",
   "users.onlyFrom": "Alleen vanaf",
-  "users.onlyFromHint": "Adressen of bereiken zoals 192.0.2.10 of 192.0.2.0/24, gescheiden door komma's of spaties; leeg voor overal. Achter een reverse proxy alleen waar de server die vertrouwt (-trusted-proxies).",
+  "users.onlyFromHint": "Adressen of bereiken zoals 192.0.2.10 of 192.0.2.0/24, gescheiden door komma's of spaties; leeg voor overal. Achter een reverse proxy alleen waar de server die vertrouwt (-trusted-proxies). Sleutels die deze sleutel eerder maakte, houden de lijst waarmee ze zijn gemaakt.",
   "users.keyOnlyFrom": "alleen vanaf {list}",
   "users.keyManages": "Beheert andere gebruikers zonder het wachtwoord",
   "users.keyManagesHint": "Wie een toegestaan adres beheert, kan met deze sleutel een aanmelding maken die overal werkt. Geef een script een eigen gebruiker met een beperkte rol.",

@@ -48,8 +48,19 @@ since the token and the sessions travel in the clear between the two.
 An API key held to a list of addresses (`allowed_from`, docs/api-v1.md, "Tokens")
 is checked against the client as the server reads it here.
 Behind a proxy in `-trusted-proxies` the list names the clients,
-such as `192.0.2.10` for a script that calls through the proxy;
-behind a proxy that is not in it, every request it forwards with a header
+such as `192.0.2.10` for a script that calls through the proxy,
+and should not name the proxy:
+a request whose headers do not name a client reads as the proxy's own.
+A proxy in `-trusted-proxies` must write `X-Forwarded-For` itself,
+appending the client it saw as the samples below do;
+one that writes `X-Real-IP` alone and passes on the `X-Forwarded-For`
+a client sent lets the client pick its address.
+For a key held to a list the server therefore refuses a request
+whose `X-Real-IP` names another client than the one read from `X-Forwarded-For`,
+unless that `X-Real-IP` is a trusted proxy itself (a chain of proxies):
+`403` `key_address_refused`, logged as a warning that names both.
+The lockout, the audit and the log go on reading the client as above.
+Behind a proxy that is not in it, every request it forwards with a header
 is refused for such a key (`403` `key_address_refused`),
 and one that adds no header, as a plain port forward,
 is the proxy's own address, which the list must then name.

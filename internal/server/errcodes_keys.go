@@ -59,8 +59,9 @@ var (
 )
 
 // A key held to addresses (AP KeyLife v1.3, Block 11, D25-A, D44-A): a
-// request from none of them, or forwarded through a peer that is no
-// trusted proxy (auth.go, keyFromRefused); an entry of allowed_from that
+// request from none of them, forwarded through a peer that is no trusted
+// proxy, or through a trusted proxy whose X-Real-IP names another client
+// than its X-Forwarded-For (auth.go, keyFromRefused); an entry of allowed_from that
 // is neither an address nor a range; and a key made by a key held to
 // addresses, or by a session made from one, with a list beyond that
 // key's, at POST …/tokens.

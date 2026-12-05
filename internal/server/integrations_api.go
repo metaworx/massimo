@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -270,29 +269,17 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	} else if req.Attach == "" {
 		caps = slices.Clone(integrationCeiling)
 	}
-	// The key held to the address the request came from, where the
-	// approval says so (AP KeyLife v1.3, D25-A, D44-A); a request not
-	// found is the store's to refuse below.
-	var keyFrom []netip.Prefix
-	if req.KeyFromRequest {
-		pending, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
-		if err != nil {
-			return integrationFail(err)
-		}
-		if ok {
-			p, read := readPrefix(pending.RequestRemote)
-			if !read {
-				return fail(http.StatusBadRequest, "key_from_request: the address the request came from is not known")
-			}
-			keyFrom = []netip.Prefix{p}
-		}
-	}
 	// An integration approved gets a key and its rights (AP KeyLife v1.3,
 	// Block 10).
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	i, err := st.ApproveIntegrationFrom(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID(), keyFrom)
+	// key_from_request: the store reads the request's address in the
+	// approval's transaction (AP KeyLife v1.3, D25-A, D44-A).
+	i, err := st.ApproveIntegrationFrom(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID(), req.KeyFromRequest)
+	if errors.Is(err, store.ErrRequestFromUnknown) {
+		return fail(http.StatusBadRequest, "%v", err)
+	}
 	if err != nil {
 		return integrationFail(err)
 	}

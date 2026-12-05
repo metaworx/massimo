@@ -221,8 +221,9 @@ The errors say which: `401` is a missing, wrong, revoked or expired token,
 An API key held to a list of addresses, or a session made from it,
 used from an address in none of them,
 or through a forwarding peer that is not of `-trusted-proxies`,
-is `403` with `key_address_refused` before anything else is looked at,
-counted toward no lockout, its use not written
+is `403` with `key_address_refused` once the token is found
+(the address's lockout is checked before that),
+before its user is read, counted toward no lockout, its use not written
 (AP KeyLife v1.3, D25-A; "Tokens").
 
 A write that another site's page sent is refused in every mode,
@@ -1164,7 +1165,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `new_secret_integration` | 403 | – | `POST …/tokens/{id}/rekey` of an integration's key |
 | `new_secret_kept` | 403 | `key`, `user` | `POST …/tokens/{id}/rekey` of a key kept from the idle limit, from a caller that does not manage the key's user |
 | `new_secret_ended` | 409 | `key` | `POST …/tokens/{id}/rekey` of a key that has ended, by its end date or unused |
-| `key_address_refused` | 403 | `address` | a key held to a list of addresses, or its session, used from an address in none of them or forwarded through a peer that is no trusted proxy; `address` as the server read it |
+| `key_address_refused` | 403 | `address` | a key held to a list of addresses, or its session, used from an address in none of them, forwarded through a peer that is no trusted proxy, or through a trusted proxy whose `X-Real-IP` names another client than its `X-Forwarded-For`; `address` as the server read it |
 | `key_from_bad` | 400 | `entry` | an `allowed_from` entry at `POST …/tokens` or `PUT …/tokens/{id}` that is neither an address nor a CIDR range without a zone |
 | `key_from_wider` | 403 | `entry` | `POST …/tokens` by a key held to a list, or its session, naming an `allowed_from` entry not within that list |
 | `key_switch_needs_from` | 400 | – | `manages_users: true` at `POST …/tokens` or `PUT …/tokens/{id}` for a key without `allowed_from`, or `allowed_from: []` while the switch is on |
@@ -1970,13 +1971,20 @@ which counts toward no lockout and writes no use,
 logged as a warning with the key's id and the address;
 and so is a request forwarded (`X-Forwarded-For`, `Forwarded`)
 through a peer that is no trusted proxy, wherever it came from,
-as the open server's check of the local network refuses one.
+as the open server's check of the local network refuses one,
+and a request through a trusted proxy whose `X-Real-IP` names another client
+than its `X-Forwarded-For`, that client being no trusted proxy itself:
+a proxy that writes `X-Real-IP` alone and passes the client's own `X-Forwarded-For` on
+lets the client pick its address, so the key takes neither
+(docs/reverse-proxy.md).
 A session made from the key (`POST /api/v1/login/key`) is held to the key's list,
 as it stands at each request: a list narrowed refuses it at once.
 A key made by a key held to a list, or by its session, takes that list
 where its `POST` names none, and one it names must lie within it
-(`403` `key_from_wider`), so that no key a limited key makes is let in
-from further; the keys so made keep their own list afterwards,
+(`403` `key_from_wider`), so that no key a limited key makes at its `POST`
+is let in from further;
+a later `PUT` of its `allowed_from`, which asks for the password, may widen it.
+The keys so made keep their own list afterwards,
 a later change of the maker's not reaching them.
 An event stream opened by a key held to a list ends at its next keep-alive
 once its address is no longer in the list,
@@ -1995,6 +2003,8 @@ a proxy or port forward that adds no header is itself the address the server see
 so the list must name it;
 an address that DHCP hands out anew locks the key out until the list follows it;
 an IPv6 host often changes its address within its /64, which the list then names;
+the push deliveries of the key's user's subscriptions go where they were registered,
+not held by the list;
 and it is not meant for the phone app's key, which moves between networks.
 
 A key held to addresses may carry a switch by which, used directly,

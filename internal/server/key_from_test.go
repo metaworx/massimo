@@ -5,6 +5,8 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -204,6 +206,130 @@ func TestKeyFromBehindProxy(t *testing.T) {
 	}
 }
 
+// Behind trusted proxies a key held to addresses takes the client the
+// proxies name only where their headers agree (AP KeyLife v1.3, Block 11,
+// D25-A): a proxy that writes X-Real-IP alone and passes the client's own
+// X-Forwarded-For on is refused, also with a list naming the proxy and an
+// X-Forwarded-For entry that is no address, while clientIP, which the
+// lockout and the audit read, is as before; the nginx pair of
+// docs/reverse-proxy.md is let in, and so is a chain whose X-Real-IP is a
+// trusted hop; an IPv4-mapped peer is read as IPv4; Forwarded alone names
+// no client.
+func TestKeyFromForwarded(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	opts.TrustedProxies = prefixes(t, "192.0.2.1", "192.0.2.2")
+	s := startServer(t, quiet(), withOptions(opts)).s
+	client := store.Token{ID: 7, AllowedFrom: prefixes(t, "198.51.100.7")}
+	proxy := store.Token{ID: 8, AllowedFrom: prefixes(t, "192.0.2.1")}
+	for _, c := range []struct {
+		what    string
+		tok     store.Token
+		peer    string
+		headers map[string]string
+		ip      string // clientIP, as before
+		ok      bool
+	}{
+		{"X-Real-IP alone, the client's X-Forwarded-For passed on", client, "192.0.2.1:4000",
+			map[string]string{"X-Real-IP": "203.0.113.9", "X-Forwarded-For": "198.51.100.7"}, "198.51.100.7", false},
+		{"a list naming the proxy, an X-Forwarded-For entry that is no address", proxy, "192.0.2.1:4000",
+			map[string]string{"X-Real-IP": "203.0.113.9", "X-Forwarded-For": "not an address"}, "192.0.2.1", false},
+		{"the nginx pair, a client's own X-Forwarded-For before it", client, "192.0.2.1:4000",
+			map[string]string{"X-Real-IP": "198.51.100.7", "X-Forwarded-For": "203.0.113.5, 198.51.100.7"}, "198.51.100.7", true},
+		{"a chain whose X-Real-IP is a trusted hop", client, "192.0.2.1:4000",
+			map[string]string{"X-Real-IP": "192.0.2.2", "X-Forwarded-For": "198.51.100.7, 192.0.2.2"}, "198.51.100.7", true},
+		{"X-Real-IP alone, no X-Forwarded-For", client, "192.0.2.1:4000",
+			map[string]string{"X-Real-IP": "198.51.100.7"}, "198.51.100.7", true},
+		{"an IPv4-mapped peer", client, "[::ffff:198.51.100.7]:4000", nil, "198.51.100.7", true},
+		{"an IPv4-mapped peer not in the list", proxy, "[::ffff:198.51.100.7]:4000", nil, "198.51.100.7", false},
+		{"Forwarded alone through a trusted proxy", client, "192.0.2.1:4000",
+			map[string]string{"Forwarded": "for=198.51.100.7"}, "192.0.2.1", false},
+		{"Forwarded through a peer that is no trusted proxy", client, "198.51.100.7:4000",
+			map[string]string{"Forwarded": "for=198.51.100.7"}, "198.51.100.7", false},
+	} {
+		r := httptest.NewRequest("GET", "/api/v1/me", nil)
+		r.RemoteAddr = c.peer
+		for k, v := range c.headers {
+			r.Header.Set(k, v)
+		}
+		if ip := s.clientIP(r); ip != c.ip {
+			t.Errorf("%s: clientIP %s, want %s", c.what, ip, c.ip)
+		}
+		err := s.keyFromRefused(c.tok, s.fromOf(r))
+		var refused *forbiddenError
+		if c.ok && err != nil || !c.ok && (!errors.As(err, &refused) || refused.he.code != codeKeyAddressRefused) {
+			t.Errorf("%s: %v, want let in %v", c.what, err, c.ok)
+		}
+	}
+}
+
+// A key held to addresses holds its streams to them too (AP KeyLife v1.3,
+// Block 11, D44-A): a stream opened by the header, by a ticket and by the
+// deprecated ?token= ends at the keep-alive after its list is narrowed past
+// the stream's address, another key's goes on; ?token= of a key held
+// elsewhere opens none; and a new secret keeps the key's list.
+func TestKeyFromStream(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	r := startServer(t, quiet(), withOptions(opts))
+	ts, st := r.ts, opts.Store
+	ctx := t.Context()
+	r.keepAliveByTest()
+	anna, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOperator}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	here, hereSecret := heldKey(t, st, anna.ID, "here", "127.0.0.1")
+	_, plain := heldKey(t, st, anna.ID, "plain")
+	_, awaySecret := heldKey(t, st, anna.ID, "away", "192.0.2.0/24")
+
+	events := "/api/v1/cubes/KEQ0000100/events?token="
+	noBearer := map[string]string{"Authorization": ""}
+	if resp, text := callWith(t, ts, "GET", events+awaySecret, "", "", noBearer); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+		t.Errorf("?token= of a key held elsewhere: %d %s", resp.StatusCode, text)
+	}
+	byHeader := openStream(t, ts, hereSecret)
+	byTicket := openTicketStream(t, ts, ticketFor(t, ts, hereSecret, "KEQ0000100"))
+	byQuery := openStreamAt(t, ts, "?token="+hereSecret, "", nil)
+	stays := openStream(t, ts, plain)
+	r.keepAlive("a key held to the peer's address", []eventStream{byHeader, byTicket, byQuery, stays}, nil)
+	narrowed := prefixes(t, "192.0.2.1")
+	if _, err := st.SetTokenLife(ctx, here.ID, store.TokenLife{AllowedFrom: &narrowed}); err != nil {
+		t.Fatal(err)
+	}
+	r.keepAlive("its list narrowed past the peer", []eventStream{stays}, []eventStream{byHeader, byTicket, byQuery})
+
+	// A new secret keeps the list: refused here, as the old one was.
+	path := "/api/v1/users/anna/tokens/" + strconv.FormatInt(here.ID, 10) + "/rekey"
+	code, text := callAPI(t, ts, "POST", path, "secret", "")
+	var rekeyed struct {
+		Token       string   `json:"token"`
+		AllowedFrom []string `json:"allowed_from"`
+	}
+	if json.Unmarshal([]byte(text), &rekeyed); code != 200 || !slices.Equal(rekeyed.AllowedFrom, []string{"192.0.2.1/32"}) {
+		t.Fatalf("a new secret: %d %s, want the list kept", code, text)
+	}
+	if row, _, err := st.Token(ctx, here.ID); err != nil || !slices.Equal(prefixStrings(row.AllowedFrom), []string{"192.0.2.1/32"}) {
+		t.Errorf("the key's list after a new secret: %v %v", row.AllowedFrom, err)
+	}
+	if code, text := callAPI(t, ts, "GET", "/api/v1/me", rekeyed.Token, ""); code != 403 || answerCode(text) != "key_address_refused" {
+		t.Errorf("the new secret from outside the list: %d %s", code, text)
+	}
+}
+
+// -trusted-proxies reads an address with a zone without it, as before
+// AP KeyLife v1.3; a key's list refuses one (TestKeyFromAddress).
+func TestTrustedProxyZone(t *testing.T) {
+	t.Parallel()
+	got, err := ParseTrustedProxies("fe80::1%eth0, 192.0.2.1")
+	if err != nil || len(got) != 2 || got[0] != netip.MustParsePrefix("fe80::1/128") {
+		t.Errorf("a zoned trusted proxy: %v %v", got, err)
+	}
+	if _, err := parseAllowedFrom([]string{"fe80::1%eth0"}); err == nil {
+		t.Error("a zoned address in a key's list read")
+	}
+}
+
 // An integration's approval with key_from_request holds the key it
 // collects to the address its request came from (AP KeyLife v1.3, Block
 // 11, D25-A, D44-A): the view says key_from, the key is refused from any
@@ -242,9 +368,44 @@ func TestIntegrationKeyFrom(t *testing.T) {
 	if code, text := callAPI(t, ts, "POST", "/api/v1/integrations/"+unknown.UUID+"/approve", "secret", `{"key_from_request":true}`); code != 400 {
 		t.Errorf("a request whose address is not known: %d %s", code, text)
 	}
+	if still, ok, err := st.IntegrationByUUID(ctx, unknown.UUID); err != nil || !ok || still.State != store.IntegrationPending {
+		t.Errorf("the request whose address is not known, after the refusal: %+v %v %v, want still pending", still.State, ok, err)
+	}
 	code, text = callAPI(t, ts, "POST", "/api/v1/integrations/"+unknown.UUID+"/approve", "secret", `{}`)
 	var plain integrationView
 	if json.Unmarshal([]byte(text), &plain); code != 200 || plain.KeyFrom != nil {
 		t.Errorf("an approval without key_from_request: %d %s", code, text)
+	}
+
+	// An integration's key held to the peer: a ticket taken there; its
+	// list narrowed past the peer, it is refused acting for a user, and
+	// the ticket opens no stream.
+	const near = "cccccccc0123456789abcdef01234567"
+	local, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Near", InstanceID: near, Remote: "127.0.0.1"}, "MNPQRS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, ts, "POST", "/api/v1/integrations/"+local.UUID+"/approve", "secret", `{"max_caps":["read"],"key_from_request":true}`); code != 200 {
+		t.Fatalf("the approval held to the peer: %d %s", code, text)
+	}
+	nearKey, _, err := st.CollectIntegrationKey(ctx, local.UUID, "MNPQRS")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticket := ticketFor(t, ts, nearKey, "KEQ0000100")
+	nearTok, _, err := st.TokenByHash(ctx, store.HashToken(nearKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	narrowed := prefixes(t, "192.0.2.60")
+	if _, err := st.SetTokenLife(ctx, nearTok.ID, store.TokenLife{AllowedFrom: &narrowed}); err != nil {
+		t.Fatal(err)
+	}
+	if resp, text := callWith(t, ts, "GET", "/api/v1/me", nearKey, "", asFrom(haAnna, LevelControl, near)); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+		t.Errorf("the integration's key acting for a user from outside its list: %d %s", resp.StatusCode, text)
+	}
+	redeem := map[string]string{"Authorization": ""}
+	if resp, text := callWith(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+ticket, "", "", redeem); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+		t.Errorf("the integration's ticket redeemed from outside its list: %d %s", resp.StatusCode, text)
 	}
 }

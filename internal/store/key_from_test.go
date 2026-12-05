@@ -6,6 +6,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/netip"
 	"slices"
 	"testing"
@@ -129,15 +130,31 @@ func TestKeyFrom(t *testing.T) {
 		t.Errorf("an unreadable entry dropped from the list: %v", got.AllowedFrom)
 	}
 
-	// An integration's approval holds the key it collects to key_from.
-	req, err := s.AddIntegrationRequest(ctx, haRequest(instanceA), "K7Q2PX")
+	// An integration's approval holds the key it collects to the address
+	// its request came from, read from the request's row; where that does
+	// not read, it is refused and nothing is approved.
+	asked := haRequest(instanceA)
+	asked.Remote = "192.0.2.50"
+	req, err := s.AddIntegrationRequest(ctx, asked, "K7Q2PX")
 	if err != nil {
 		t.Fatal(err)
 	}
 	from := []netip.Prefix{netip.MustParsePrefix("192.0.2.50/32")}
-	approved, err := s.ApproveIntegrationFrom(ctx, req.UUID, []string{"read"}, "", anna.ID, from)
+	approved, err := s.ApproveIntegrationFrom(ctx, req.UUID, []string{"read"}, "", anna.ID, true)
 	if err != nil || !slices.Equal(approved.KeyFrom, from) {
 		t.Fatalf("an approval held to an address: %+v %v", approved.KeyFrom, err)
+	}
+	unknown := haRequest(instanceB)
+	unknown.Remote = ""
+	other, err := s.AddIntegrationRequest(ctx, unknown, "M3R8TW")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ApproveIntegrationFrom(ctx, other.UUID, []string{"read"}, "", anna.ID, true); !errors.Is(err, ErrRequestFromUnknown) {
+		t.Errorf("an approval held to a request's unknown address: %v, want ErrRequestFromUnknown", err)
+	}
+	if still, ok, err := s.IntegrationByUUID(ctx, other.UUID); err != nil || !ok || still.State != IntegrationPending {
+		t.Errorf("the request refused so: %+v %v %v, want still pending", still.State, ok, err)
 	}
 	secret, _, err := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX")
 	if err != nil {

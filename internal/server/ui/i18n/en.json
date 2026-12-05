@@ -2252,7 +2252,7 @@
   "users.keyNoEnd": "No end",
   "users.keyEndBad": "The end date is not complete: complete it, or empty it for no end.",
   "users.onlyFrom": "Only from",
-  "users.onlyFromHint": "Addresses or ranges such as 192.0.2.10 or 192.0.2.0/24, separated by commas or spaces; empty for anywhere. Behind a reverse proxy, only where the server trusts it (-trusted-proxies).",
+  "users.onlyFromHint": "Addresses or ranges such as 192.0.2.10 or 192.0.2.0/24, separated by commas or spaces; empty for anywhere. Behind a reverse proxy, only where the server trusts it (-trusted-proxies). Keys this key made earlier keep the list they were made with.",
   "users.keyOnlyFrom": "only from {list}",
   "users.keyManages": "Manages other users without the password",
   "users.keyManagesHint": "Whoever controls an allowed address can make with this key a sign-in that works from anywhere. Give a script its own user with a narrow role.",
