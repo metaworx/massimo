@@ -154,7 +154,7 @@ function RequestPanel({ r }: { r: Integration }) {
           options={[["", t("integrations.attachNone")], ...earlier.map((i): [string, string] => [i.uuid, i.name + " (" + i.uuid.slice(0, 8) + ")"])]}
           value={attach} onChange={(v) => { setAttach(v); max.set(maxOf(v)); }} />
         {r.request_remote && (
-          <Switch id={"integration-key-from-" + r.uuid} name="key_from_request" cls="integration-key-from" rowCls="integration-key-from-row" label={t("integrations.keyFromRequest", { address: r.request_remote })}
+          <Switch id={"integration-key-from-" + r.uuid} name="key_from_request" cls="integration-key-from-switch" rowCls="integration-key-from-row" label={t("integrations.keyFromRequest", { address: r.request_remote })}
             checked={keyFrom} onChange={setKeyFrom}>
             <p class="muted small field-hint">{t("integrations.keyFromRequestHint")}</p>
           </Switch>

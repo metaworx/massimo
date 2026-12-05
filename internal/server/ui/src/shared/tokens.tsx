@@ -112,7 +112,7 @@ function KeyLife({ tk }: { tk: Token }) {
 /** OnlyFrom is an API key's line of the addresses it is held to (AP KeyLife v1.3, D44-A); nothing for a key let in from anywhere. */
 function OnlyFrom({ tk }: { tk: Token }) {
   if (tk.kind !== "api" || !tk.allowed_from?.length) return null;
-  return <span class="muted small token-from">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>;
+  return <span class="muted small token-from-line">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>;
 }
 
 /** sameList is how two fields of addresses compare: their entries in order, whatever separates them. */
@@ -206,7 +206,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
         </Field>
       )}
       {ends && (
-        <TextField label={t("users.onlyFrom")} id={id + "-from"} cls="token-from-field" inputCls="token-from-input" name="allowed_from" maxLength={2000}
+        <TextField label={t("users.onlyFrom")} id={id + "-addresses"} cls="token-from-field" inputCls="token-from-input" name="allowed_from" maxLength={2000}
           hint={t("users.onlyFromHint")} draft={from} />
       )}
       <FormFooter submit={t("action.save")} busy={busy.busy} off={!changed} cancel={done} />
@@ -473,7 +473,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
           <Field label={t("users.keyEndsField")} id={labelId + "-end"} cls="key-end" hint={t("users.keyEndsHint")} hintId={labelId + "-end-hint"}>
             <DateTime id={labelId + "-end"} cls="field-control" step={60} value={end} set={setEnd} inputRef={endRef} />
           </Field>
-          <TextField label={t("users.onlyFrom")} id={labelId + "-from"} cls="key-from" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
+          <TextField label={t("users.onlyFrom")} id={labelId + "-addresses"} cls="key-addresses" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
             value={from} set={setFrom} />
           <div class="actions">
             <span class="actions-right">

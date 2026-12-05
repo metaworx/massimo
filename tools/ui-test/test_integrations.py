@@ -583,7 +583,7 @@ def test_a_key_only_from_the_request(page, case, reads):
         only.check(force=True)
         body = approve_sends()
         assert body.get("key_from_request") is True, f"Approve with it on sends key_from_request: {body}"
-        assert page.locator(f".integration-request[data-uuid='{unknown['uuid']}'] .integration-key-from").count() == 0, \
+        assert page.locator(f".integration-request[data-uuid='{unknown['uuid']}'] .integration-key-from-switch").count() == 0, \
             "no switch where the request's address is not known"
 
         panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
