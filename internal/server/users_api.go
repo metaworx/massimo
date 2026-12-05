@@ -1349,7 +1349,7 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	// An end that has passed is refused before the ask, as the store
 	// refuses it (ErrEndPassed), so that a proof is not spent on it (D32-A).
-	if setEnd && !end.IsZero() && !end.After(time.Now()) {
+	if setEnd && st.EndPassed(end) {
 		return refuse(http.StatusBadRequest, codeKeyEndPassed, end.UTC().Format(time.RFC3339))
 	}
 	if err := s.asks(r, askGive); err != nil {
