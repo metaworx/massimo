@@ -407,3 +407,54 @@ func TestIdleSettingAsks(t *testing.T) {
 		t.Errorf("an open server: %d %s", code, text)
 	}
 }
+
+// One's own password is guarded as a sign-in is (AP KeyLife v1.3, Block
+// 9; D35-A): a wrong current password counts towards the lockout, so
+// that a holder of users' bearer cannot guess it past the limit, the
+// right one then refused 429 too; a proof in ProofHeader stands for the
+// current password of a user without users; a proof marks a session
+// from when it was issued, not from its use.
+func TestOwnPasswordGuards(t *testing.T) {
+	t.Parallel()
+	c := newAskClock()
+	opts := askingOptions(t, t.TempDir(), "secret")
+	opts.askClock, opts.AuthFailures = c.now, 3
+	r := startServer(t, quiet(), withOptions(opts))
+	ts := r.ts
+	own := "/api/v1/users/" + store.BootstrapUser
+	if code, text := callAPI(t, ts, "PUT", own, "secret", `{"password":"pw-first-0001"}`); code != 200 {
+		t.Fatalf("the first password: %d %s", code, text)
+	}
+	for n := range 3 {
+		code, answer := askedWith(t, ts, "PUT", own, "secret", `{"password":"pw-guess-0002","current_password":"pw-wrong-000`+strconv.Itoa(n)+`"}`, "")
+		wantAsk(t, "a wrong current password", code, answer, 403, "password_current_wrong")
+	}
+	if code, text := callAPI(t, ts, "PUT", own, "secret", `{"password":"pw-guess-0002","current_password":"pw-first-0001"}`); code != 429 {
+		t.Errorf("the right one after the limit: %d %s", code, text)
+	}
+
+	// a user without users: the header's proof for the current password
+	c2 := newAskClock()
+	r2, opts2 := askedServer(t, "secret", c2)
+	anna, err := opts2.Store.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess := passwordSignIn(t, r2.ts, "anna", "placeholder-pass-1")
+	code, answer := askedWith(t, r2.ts, "PUT", "/api/v1/users/anna", sess, `{"password":"placeholder-pass-2"}`, proofFor(t, r2.s, anna.ID))
+	wantAsk(t, "one's own password with the header's proof", code, answer, 200, "")
+
+	// the mark runs from the proof's issue
+	c2.step(passwordFresh)
+	proof := proofFor(t, r2.s, anna.ID)
+	c2.step(passwordFresh - time.Minute)
+	newKey := func(proof string) (int, string) {
+		t.Helper()
+		return askedWith(t, r2.ts, "POST", "/api/v1/users/anna/tokens", sess, `{"label":"x"}`, proof)
+	}
+	code, answer = newKey(proof)
+	wantAsk(t, "a proof 4 minutes old", code, answer, 201, "")
+	c2.step(2 * time.Minute)
+	code, answer = newKey("")
+	wantAsk(t, "6 minutes after the proof's issue", code, answer, 403, "password_needed")
+}
