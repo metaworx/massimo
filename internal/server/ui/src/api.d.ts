@@ -1392,6 +1392,13 @@ export interface UpdateInfo {
    */
   source_error?: string;
   /**
+   * The code of source_error's cause (docs/api-v1.md, "Error codes"); absent
+   * for an error of no cause the server knows
+   */
+  source_error_code?: string;
+  /** The params of source_error_code, by name */
+  source_error_params?: Record<string, unknown>;
+  /**
    * A version the update helper found nothing to install for (up-to-date), held
    * back until a check made after it finds it in the package source
    */
@@ -1402,7 +1409,15 @@ export interface UpdateInfo {
   available: boolean;
   /** @format date-time */
   checked_at: string;
+  /** Why the check for a release failed */
   check_error?: string;
+  /**
+   * The code of check_error's cause (docs/api-v1.md, "Error codes"); absent for
+   * an error of no cause the server knows
+   */
+  check_error_code?: string;
+  /** The params of check_error_code, by name */
+  check_error_params?: Record<string, unknown>;
   /** POST would start an update */
   can_update: boolean;
   /**
@@ -1475,6 +1490,13 @@ export interface UpdateInfo {
     /** Why it failed, for failed */
     error?: string;
     /**
+     * The code of error, the server's own or its cause's (docs/api-v1.md,
+     * "Error codes"); absent for an error without one
+     */
+    code?: string;
+    /** The params of code, by name */
+    params?: Record<string, unknown>;
+    /**
      * When it failed, for failed
      * @format date-time
      */
@@ -1487,6 +1509,13 @@ export interface UpdateInfo {
    */
   start_error?: {
     error: string;
+    /**
+     * The code of error, the server's own or its cause's (docs/api-v1.md,
+     * "Error codes"); absent for an error without one
+     */
+    code?: string;
+    /** The params of code, by name */
+    params?: Record<string, unknown>;
     /** @format date-time */
     at: string;
   };

@@ -12,9 +12,14 @@ package server
 // (errcodes_cubes.go), so that the two cannot drift apart; a cause with
 // a variable part, the listen address the update helper cannot ask, is
 // an error of its own type, HealthURLError, whose parts are its code's
-// params.
+// params. The causes a package manager gives for the update
+// (UpdateOptions.Managed, AP ErrorCauses, D5-A) are such types too:
+// ManagedError, BrewManagedError, AptSourceError and AptChannelError.
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // The restart's causes, as cmd/massimo finds them (restartBy and, on
 // Windows, the restart helper).
@@ -97,14 +102,92 @@ func (e *HealthURLError) Is(target error) bool { return target == ErrUpdateNoHea
 // Unwrap is Err.
 func (e *HealthURLError) Unwrap() error { return e.Err }
 
-// detail is the reason the address could not be read: the error Err
-// wraps, as install.HealthURL's does, else Err's own text.
-func (e *HealthURLError) detail() string {
-	if e.Err == nil {
-		return ""
-	}
+// why is the error that says why the address could not be read: the one
+// Err wraps, as install.HealthURL's does, else Err itself; nil without
+// Err.
+func (e *HealthURLError) why() error {
 	if r := errors.Unwrap(e.Err); r != nil {
+		return r
+	}
+	return e.Err
+}
+
+// detail is why's text, as updateNoHealthURL names it; empty without
+// one.
+func (e *HealthURLError) detail() string {
+	if r := e.why(); r != nil {
 		return r.Error()
 	}
-	return e.Err.Error()
+	return ""
+}
+
+// The package manager's causes, as cmd/massimo finds them where one
+// owns the binary (packagedUpdate, serveBrewUpdate): the manager and its
+// command; brew's, with why the server starts no helper of its own; and
+// apt's source missing, or following another channel than the variable
+// names. Each text is one constant, its error's and, but for
+// managedByNoCommand, its code's English (errcodes_update.go).
+const (
+	updateManagedBy    = "managed by %s: %s"
+	updateManagedBrew  = "managed by brew: %s (%s)"
+	updateAptSource    = "the update helper upgrades from the apt source %s, which is missing (packaging/README.md, \"The apt repository\")"
+	updateAptChannel   = "apt follows the suite %s of %s; MASSIMO_UPDATE_CHANNEL=%s is not used on a box apt updates"
+	managedByNoCommand = "managed by %s"
+)
+
+// ManagedError is the update's cause where a package manager owns the
+// binary and the web UI installs nothing through it: Manager, apt, dnf
+// or brew, and Command, what upgrades massimo there. Its text is the one
+// install.Manager gives, "managed by apt: sudo apt update && …".
+type ManagedError struct {
+	Manager, Command string
+}
+
+// Error is "managed by <manager>: <command>", or "managed by <manager>"
+// where there is no command.
+func (e *ManagedError) Error() string {
+	if e.Command == "" {
+		return fmt.Sprintf(managedByNoCommand, e.Manager)
+	}
+	return fmt.Sprintf(updateManagedBy, e.Manager, e.Command)
+}
+
+// BrewManagedError is the update's cause where Homebrew owns massimo and
+// the server cannot start brew's helper: Command upgrades massimo there,
+// and Err says why, a *HealthURLError among them.
+type BrewManagedError struct {
+	Command string
+	Err     error
+}
+
+// Error is the manager's text with Err's in brackets.
+func (e *BrewManagedError) Error() string {
+	return fmt.Sprintf("%s (%v)", &ManagedError{Manager: "brew", Command: e.Command}, e.Err)
+}
+
+// Unwrap is Err.
+func (e *BrewManagedError) Unwrap() error { return e.Err }
+
+// AptSourceError is the update's cause where apt owns massimo and the
+// apt source the update helper upgrades from, Source, is missing or
+// names no suite: Command upgrades massimo there by hand.
+type AptSourceError struct {
+	Command, Source string
+}
+
+// Error is the manager's text and that Source is missing.
+func (e *AptSourceError) Error() string {
+	return fmt.Sprintf("%s; "+updateAptSource, &ManagedError{Manager: "apt", Command: e.Command}, e.Source)
+}
+
+// AptChannelError is the update's cause where apt follows the suite
+// Suite of the apt source Source, and MASSIMO_UPDATE_CHANNEL names
+// another channel, Channel, which apt ignores.
+type AptChannelError struct {
+	Suite, Source, Channel string
+}
+
+// Error says which suite apt follows and which channel it ignores.
+func (e *AptChannelError) Error() string {
+	return fmt.Sprintf(updateAptChannel, e.Suite, e.Source, e.Channel)
 }
