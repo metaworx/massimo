@@ -33,7 +33,7 @@ import { useLook } from "../shared/look";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
 import { fmtWhen } from "../shared/time";
 import {
-  backToChoice, backToKey, choiceList, chosenAny, closeRestore, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
+  backToChoice, backToKey, blockedText, choiceList, chosenAny, closeRestore, cubeName, forgetKeyFile, hasKey, openBackup, planChoice, readKeyFile, restoreRestart, rs,
   runCheck, runRestore, SCOPES, tick, tickFile, toCubeRestore,
 } from "./restoring";
 
@@ -54,7 +54,7 @@ function Refusal() {
   if (!rs.refused) return null;
   return (
     <div class="sb-restore-refused" role="alert">
-      <p class="small bad">{t(rs.refusedAll ? "serverbackup.restore.refusedAll" : "serverbackup.restore.refused", { error: rs.refused })}</p>
+      <p class="small bad">{t(rs.refusedAll ? "serverbackup.restore.refusedAll" : "serverbackup.restore.refused", { error: refusalText(rs.refused) })}</p>
       {rs.missing.length > 0 && (
         <>
           <p class="small">{t("serverbackup.restore.missing")}</p>
@@ -182,13 +182,21 @@ function ChooseStep({ focus }: { focus: Ref<HTMLElement> }) {
           {p.env && (
             <Switch id="sb-restore-env" name="env" label={t("serverbackup.restore.env")} checked={rs.env} disabled={!!p.env_refused || planning} rowCls="sb-restore-scope"
               onChange={(on) => tickFile("env", on)}>
-              {p.env_refused && <p id="sb-restore-env-off" class="muted small field-hint sb-restore-off sb-restore-line">{p.env_refused}</p>}
+              {p.env_refused && (
+                <p id="sb-restore-env-off" class="muted small field-hint sb-restore-off sb-restore-line">
+                  {refusalText({ error: p.env_refused, code: p.env_refused_code, params: p.env_refused_params })}
+                </p>
+              )}
             </Switch>
           )}
           {tls > 0 && (
             <Switch id="sb-restore-tls" name="tls" label={t("serverbackup.restore.tls", { n: tls })} checked={rs.tls} disabled={!!p.tls_refused || planning}
               rowCls="sb-restore-scope" onChange={(on) => tickFile("tls", on)}>
-              {p.tls_refused && <p id="sb-restore-tls-off" class="muted small field-hint sb-restore-off sb-restore-line">{p.tls_refused}</p>}
+              {p.tls_refused && (
+                <p id="sb-restore-tls-off" class="muted small field-hint sb-restore-off sb-restore-line">
+                  {refusalText({ error: p.tls_refused, code: p.tls_refused_code, params: p.tls_refused_params })}
+                </p>
+              )}
             </Switch>
           )}
           {(p.env || tls > 0) && <p class="muted small">{t("serverbackup.restore.filesText")}</p>}
@@ -217,7 +225,7 @@ function ConfirmStep({ focus }: { focus: Ref<HTMLElement> }) {
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
       {rs.identity && <Notice role="note" text={t("serverbackup.restore.identityWarn")} />}
       <p class="small">{t("serverbackup.restore.backupFirst")}</p>
-      <p class="small">{restarts ? t("serverbackup.restore.restarts") : t("serverbackup.restore.restartByHand", { blocked: p.restart?.blocked || "" })}</p>
+      <p class="small">{restarts ? t("serverbackup.restore.restarts") : t("serverbackup.restore.restartByHand", { blocked: blockedText(p.restart) })}</p>
       <ResultLine id="sb-restore-msg" cls="small cubes-msg" role="alert" res={rs.said} />
       <div class="actions">
         <button type="button" class="form-cancel" disabled={rs.running} onClick={backToChoice}>{t("serverbackup.restore.back")}</button>
@@ -233,7 +241,7 @@ function RestartLine() {
   const r = rs.result;
   if (!r) return null;
   if (!r.restart?.started) {
-    return <p id="sb-restore-restart" class="small cubes-msg bad" role="status">{t("serverbackup.restore.restartBlocked", { blocked: r.restart?.blocked || "" })}</p>;
+    return <p id="sb-restore-restart" class="small cubes-msg bad" role="status">{t("serverbackup.restore.restartBlocked", { blocked: blockedText(r.restart) })}</p>;
   }
   const said = restoreRestart.text;
   return <p id="sb-restore-restart" class={"small cubes-msg" + (restoreRestart.on ? "" : restoreRestart.ok ? " ok" : " bad")} role="status">{said ? said() : ""}</p>;
@@ -250,7 +258,7 @@ function DoneStep({ focus }: { focus: Ref<HTMLElement> }) {
     <div class="sb-restore-step sb-restore-done">
       <h4 ref={focus as Ref<HTMLHeadingElement>} tabIndex={-1} class="sb-restore-h">{t("serverbackup.restore.doneTitle")}</h4>
       <ul class="small sb-restore-what">{choiceList().map((w, i) => <li key={i}>{w}</li>)}</ul>
-      {r.error && <p id="sb-restore-error" class="small bad">{t("serverbackup.restore.error", { error: r.error })}</p>}
+      {r.error && <p id="sb-restore-error" class="small bad">{t("serverbackup.restore.error", { error: refusalText(r) })}</p>}
       {lost > 0 && <Notice role="note" text={tn("serverbackup.restore.secretsLost", lost)} />}
       {r.before_backup_time && r.restored_at && (
         <p class="muted small sb-restore-gap">{t("serverbackup.restore.gap", { before: fmtWhen(r.before_backup_time), at: fmtWhen(r.restored_at) })}</p>

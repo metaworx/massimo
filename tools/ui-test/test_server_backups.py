@@ -569,11 +569,63 @@ def test_backup_row_menus(page, case):
         assert button.locator(".sb-copy-word").inner_text() == text(page, "serverbackup.copy.missing"), "its word"
         button.click()
         error = mine.locator(".sb-copy-error")
-        assert error.is_visible() and error.inner_text() == "not on the target at its check", f"the error in its menu, no path in it: {error.inner_text()}"
+        want = text(page, "err.backup_copy_missing_at_check")
+        assert error.is_visible() and error.inner_text() == want, f"the error in its menu, no path in it: {error.inner_text()}"
         assert mine.locator(".sb-copy-sum-text").count() == 0, "no SHA-256 of a copy that is not there"
         page.keyboard.press("Escape")
     finally:
         clean()
+    show_view(page, "tiles")
+
+
+def test_errors_in_the_page_language(page, case):
+    """The errors of a failed backup, of a copy and of a target's test (the
+    lists and the test stubbed) are said by their codes in the page's
+    language (AP ErrorCauses, D3-A), a cause with the server's words as its
+    detail."""
+    target = "00000000-0000-7000-8000-0000000000e1"
+    failed, made = "00000000-0000-7000-8000-0000000000e2", "00000000-0000-7000-8000-0000000000e3"
+    refused = "serverbackup: no target took the backup: serverbackup: webdav cloud.example.com: PROPFIND /dav/: 401 Unauthorized"
+    state = {"uuid": target, "name": "Here", "kind": "local", "takes": "every", "enabled": True, "last_success": None, "behind": False}
+    copy = {"target": target, "target_name": "Here", "path": "massimo-x.zip", "state": "missing", "pulled": False,
+            "pushed_at": "2026-11-26T03:30:00Z", "checked_at": "2026-11-27T03:30:00Z", "tries": 0, "next_try": None,
+            "error": "not on the target at its check", "code": "backup_copy_missing_at_check"}
+    listed = {"backups": [
+        {"uuid": failed, "time": "2026-11-27T03:30:00Z", "trigger": "scheduled", "state": "failed", "size": 0, "this_box": True,
+         "pinned_until": None, "tries": 4, "next_try": None, "copies": [], "error": refused, "code": "sign_in_refused", "params": {"detail": refused}},
+        {"uuid": made, "time": "2026-11-26T03:30:00Z", "trigger": "scheduled", "state": "made", "size": 3407872, "this_box": True,
+         "pinned_until": None, "tries": 0, "next_try": None, "copies": [copy]}],
+        "targets": [state], "keys": 1, "time": "03:30", "next_run": "2026-11-28T03:30:00Z"}
+    full = dict(state, config={"path": "backups"}, has_secret=False, retention={"daily": 7},
+                created_at="2026-11-01T03:30:00Z", updated_at="2026-11-01T03:30:00Z")
+    tested = {"ok": False, "error": "serverbackup: target Here: its secret does not open (opaque.key changed); enter it again",
+              "code": "backup_target_secret_lost", "params": {"target": "Here"}}
+    routes = [(f"**/{BACKUPS}", listed), (f"**/{TARGETS}", [full]), (f"**/{TARGETS}/{target}/test", tested)]
+    handlers = [(pattern, safe_route(page, pattern, lambda route, body=body: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(body)))) for pattern, body in routes]
+    try:
+        shown_maint(page)
+        fold = page.locator(f".sb-backup[data-uuid='{failed}']")
+        fold.wait_for(timeout=10000)
+        fold.locator(":scope > summary .panel-name").click()
+        said = fold.locator(".sb-backup-error").inner_text()
+        assert said == text(page, "err.sign_in_refused", detail=refused), f"the backup's error: {said}"
+        fold = page.locator(f".sb-backup[data-uuid='{made}']")
+        fold.locator(":scope > summary .panel-name").click()
+        row = fold.locator(f".sb-copy[data-target='{target}']")
+        row.locator(".sb-copy-sum").click()
+        said = row.locator(".sb-copy-error").inner_text()
+        assert said == text(page, "err.backup_copy_missing_at_check"), f"the copy's error: {said}"
+        page.keyboard.press("Escape")
+        panel = page.locator(f".sb-target[data-uuid='{target}']")
+        panel.locator(":scope > summary").click()
+        panel.locator(".sb-target-test").click()
+        want = text(page, "serverbackup.target.fails", name="Here", error=text(page, "err.backup_target_secret_lost", target="Here"))
+        assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{target}'] .sb-target-msg\")?.textContent === {want!r}", 10), \
+            panel.locator(".sb-target-msg").inner_text()
+    finally:
+        for pattern, handler in handlers:
+            page.unroute(pattern, handler)
     show_view(page, "tiles")
 
 

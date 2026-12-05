@@ -480,7 +480,7 @@ func (c *smbConn) do(f func() error) error {
 	err := f()
 	timer.Stop()
 	if err != nil && c.stalled.Load() {
-		return fmt.Errorf("no answer within %s: %w", c.timeout, err)
+		return timeoutError{fmt.Errorf("no answer within %s: %w", c.timeout, err)}
 	}
 	return err
 }

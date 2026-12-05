@@ -16,7 +16,8 @@
  * pasted or made, confirmed by its last six characters, named anew, or
  * removed (the owner's). Each action is this page's own request: it
  * reads again what it changed, and says how it went in the line of its
- * place, a job's steps that failed among it, a target saved, tested or
+ * place, a job's steps that failed among it, each error by its code in
+ * the page's language (refusalText), a target saved, tested or
  * trusted well clearing the line under the targets; an event of the
  * stream that a job of the server sent reads the list again while
  * Maintenance is shown, but not
@@ -49,18 +50,22 @@ interface HostKeyAnswer {
   pinned_host_key?: string;
 }
 
-/** The answer of a target added: the target, the backups found on it, the files skipped, why it could not be read, and the host's key to trust. */
+/** The answer of a target added: the target, the backups found on it, the files skipped, why it could not be read, with its code and params, and the host's key to trust. */
 interface TargetAdded extends HostKeyAnswer {
   target: ServerBackupTarget;
   found?: number;
   skipped?: string[];
   scan_error?: string;
+  scan_error_code?: string;
+  scan_error_params?: Record<string, unknown>;
 }
 
-/** The answer of a target's test: whether it works, why not, and the host's key to trust. */
+/** The answer of a target's test: whether it works, why not, with the error's code and params, and the host's key to trust. */
 interface TargetTested extends HostKeyAnswer {
   ok: boolean;
   error?: string;
+  code?: string;
+  params?: Record<string, unknown>;
 }
 
 /** hostOf is the host's key an answer names, met at the host and port of config, the one reached; null where it names none. */
@@ -190,7 +195,7 @@ async function act<T>(set: (res: Outcome | null) => void, reload: () => Promise<
 function stepsSaid(steps: ServerBackupStep[] | undefined, ok: string): Outcome {
   const bad = (steps || []).filter((s) => s.ok === false);
   if (!bad.length) return { text: ok, ok: true };
-  const lines = bad.map((s) => (s.target ? t("serverbackup.stepFailed", { target: s.target, error: s.error || "" }) : s.error || ""));
+  const lines = bad.map((s) => (s.target ? t("serverbackup.stepFailed", { target: s.target, error: refusalText(s) }) : refusalText(s)));
   return { text: [ok, ...lines].join(" "), ok: false };
 }
 
@@ -261,7 +266,7 @@ export function verify(b: ServerBackup, c: ServerBackupCopy, name: string): Prom
   return act(sayBackup(b), reloadJob, () => api<ServerBackupResult>("POST", backupPath(b) + "/check", { target: c.target || "" }), (r) => {
     const step = (r.steps || []).find((s) => s.step === "check" && s.target === name);
     if (!step) return { text: t("serverbackup.verifyNone", { target: name }), ok: false };
-    if (!step.ok) return { text: t("serverbackup.verifyFailed", { target: name, error: step.error || "" }), ok: false };
+    if (!step.ok) return { text: t("serverbackup.verifyFailed", { target: name, error: refusalText(step) }), ok: false };
     return { text: t("serverbackup.verified", { target: name }), ok: true };
   }, "serverbackup.failedAction");
 }
@@ -329,7 +334,10 @@ export function addTarget(body: Record<string, unknown>): Promise<boolean> {
       ui.open = true;
       ui.host = hostOf(r, r.target.config);
     }
-    if (r.scan_error) return { text: t("serverbackup.target.scanFailed", { name, error: r.scan_error }), ok: false };
+    if (r.scan_error) {
+      const error = refusalText({ error: r.scan_error, code: r.scan_error_code, params: r.scan_error_params });
+      return { text: t("serverbackup.target.scanFailed", { name, error }), ok: false };
+    }
     return { text: r.found ? t("serverbackup.target.addedFound", { name, n: r.found }) : t("serverbackup.target.added", { name }), ok: true };
   }, "serverbackup.target.failed");
 }
@@ -374,7 +382,7 @@ export function testTarget(tg: ServerBackupTarget): Promise<boolean> {
   targetUI.of(uuid).host = null;
   return act(sayTarget(uuid), async () => undefined, () => api<TargetTested>("POST", targetPath(tg) + "/test"), (r) => {
     targetUI.of(uuid).host = hostOf(r, tg.config);
-    return r.ok ? { text: t("serverbackup.target.works", { name }), ok: true } : { text: t("serverbackup.target.fails", { name, error: r.error || "" }), ok: false };
+    return r.ok ? { text: t("serverbackup.target.works", { name }), ok: true } : { text: t("serverbackup.target.fails", { name, error: refusalText(r) }), ok: false };
   }, "serverbackup.target.failed");
 }
 
