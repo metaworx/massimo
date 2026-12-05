@@ -547,6 +547,58 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         show_view(page, "tiles")
 
 
+def test_a_key_only_from_the_request(page, case, reads):
+    """A request whose address is known shows the switch "Take its key only
+    from <address>", off, with its line; Approve with it off sends no
+    key_from_request, with it on sends key_from_request true (AP KeyLife
+    v1.3, Block 11; D44-A); a request whose address is not known has no
+    such switch; an integration whose key is held to addresses says so in
+    its panel. Stubbed (test_parts_guard.py's), so that nothing is
+    registered."""
+    from test_parts_guard import GUARD_IG, GUARD_REQ, IG_STUB, REQ_STUB
+    unknown = dict(REQ_STUB, uuid="c" * 32, name="Unknown address", request_remote="")
+    reads.change("**/api/v1/integrations", lambda body: [REQ_STUB, unknown, dict(IG_STUB, key_from=["192.0.2.30/32"])])
+    details = safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(dict(IG_STUB, key_from=["192.0.2.30/32"], users=[]))))
+    approve = f"**/api/v1/integrations/{GUARD_REQ}/approve"
+    approved = safe_route(page, approve, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(IG_STUB)))
+    sel = f".integration-request[data-uuid='{GUARD_REQ}']"
+
+    def approve_sends():
+        """What Approve sends."""
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
+            page.locator(f"{sel} .approve-integration").click()
+        return asked.value.post_data_json
+
+    try:
+        show_view(page, "tiles")
+        show_view(page, "system")
+        page.locator(sel).wait_for()
+        only = page.locator(f"#integration-key-from-{GUARD_REQ}")
+        want = page.evaluate("(a) => t('integrations.keyFromRequest', { address: a })", REQ_STUB["request_remote"])
+        assert page.locator(sel).get_by_role("checkbox", name=want, exact=True).count() == 1, "the switch names the request's address"
+        assert page.locator(f"{sel} .integration-key-from-row .field-hint").inner_text() == page.evaluate("t('integrations.keyFromRequestHint')"), "its line"
+        assert not only.is_checked(), "off"
+        assert "key_from_request" not in approve_sends(), "Approve with it off sends none"
+        only.check(force=True)
+        body = approve_sends()
+        assert body.get("key_from_request") is True, f"Approve with it on sends key_from_request: {body}"
+        assert page.locator(f".integration-request[data-uuid='{unknown['uuid']}'] .integration-key-from").count() == 0, \
+            "no switch where the request's address is not known"
+
+        panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
+        panel.locator("summary").click()
+        assert wait_until(page, "(document.querySelector(%r) || {}).textContent?.includes('192.0.2.30/32')" % f".integration-panel[data-uuid='{GUARD_IG}']", 5), \
+            "the integration's panel names the addresses its key is held to"
+        assert page.evaluate("t('integrations.keyFrom')") in panel.inner_text(), "under Key only from"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        page.unroute(approve, approved)
+        page.unroute(f"**/api/v1/integrations/{GUARD_IG}", details)
+        reads.clear("**/api/v1/integrations")
+        show_view(page, "tiles")
+
+
 def _record_opens(page):
     """window.open recorded instead of opening a tab."""
     page.evaluate("() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; }")

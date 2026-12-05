@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -1122,7 +1123,12 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 // gives it an end date, null or absent none (Block 4; endFail). A session
 // is asked for the password, a key used directly makes a key freely
 // (D21-A), and idle_exempt true asks every bearer (asks.go; D9-A, D15-A,
-// D39-A), after the checks and before the key is made.
+// D39-A), after the checks and before the key is made. allowed_from, a
+// list of addresses and CIDR ranges (parseAllowedFrom), holds the key to
+// them (AP KeyLife v1.3, D25-A, D44-A); a bearer held to a list, a key or
+// a session made from one, gives the key its list where the body names
+// none, and one within it else (403 key_from_wider), so that a key held
+// to addresses makes no key that is not.
 func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1133,9 +1139,10 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req struct {
-		Label      string          `json:"label"`
-		IdleExempt bool            `json:"idle_exempt"`
-		ExpiresAt  json.RawMessage `json:"expires_at"`
+		Label       string          `json:"label"`
+		IdleExempt  bool            `json:"idle_exempt"`
+		ExpiresAt   json.RawMessage `json:"expires_at"`
+		AllowedFrom []string        `json:"allowed_from"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
@@ -1148,12 +1155,26 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	from, err := parseAllowedFrom(req.AllowedFrom)
+	if err != nil {
+		return err
+	}
 	if err := noWayIn(u); err != nil {
 		return err
 	}
 	p := principalOf(r)
 	if req.IdleExempt && !a.mayManage(u) {
 		return keptFail(u)
+	}
+	// A bearer held to addresses, a key or a session made from one, makes
+	// keys held to them: its list where the body names none, one within it
+	// else (D44-A).
+	if bearer := p.token.AllowedFrom; p.named() && len(bearer) > 0 {
+		if len(from) == 0 {
+			from = bearer
+		} else if bad, ok := prefixesWithin(from, bearer); !ok {
+			return refuse(http.StatusForbidden, codeKeyFromWider, bad.String())
+		}
 	}
 	ask := askMake
 	if req.IdleExempt {
@@ -1162,7 +1183,7 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, ask); err != nil {
 		return err
 	}
-	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end}
+	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from}
 	if p.named() && p.token.Kind == store.TokenAPI {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
@@ -1189,10 +1210,25 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if !tok.ExpiresAt.IsZero() {
 		line = append(line, "expires_at", tok.ExpiresAt)
 	}
+	if len(tok.AllowedFrom) > 0 {
+		line = append(line, "allowed_from", strings.Join(prefixStrings(tok.AllowedFrom), ","))
+	}
 	s.log.Info("api key created", line...)
-	v := viewToken(tok)
-	writeJSON(w, http.StatusCreated, map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt})
+	writeJSON(w, http.StatusCreated, newKeyAnswer(secret, viewToken(tok)))
 	return nil
+}
+
+// newKeyAnswer is the answer that shows a key's secret once, POST
+// …/tokens' and …/rekey's: {"token", "id", "kind", "label", "created_at"},
+// and the key's allowed_from where it is held to addresses (AP KeyLife
+// v1.3, D44-A), so that a client sees the list a key held to addresses
+// gave the key it made.
+func newKeyAnswer(secret string, v tokenView) map[string]any {
+	out := map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt}
+	if len(v.AllowedFrom) > 0 {
+		out["allowed_from"] = v.AllowedFrom
+	}
+	return out
 }
 
 // deleteToken handles DELETE /api/v1/users/{name}/tokens/{id}: the
@@ -1250,8 +1286,10 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 // whoever set it (D10-A; laterEnd); another user's token 404. Every
 // change asks for the password, a shorter end too, the key itself and a
 // session made from it among the callers (asks.go; D18-C, D39-A), after
-// those checks and before the write. Audited as token.update, its change
-// line from and to.
+// those checks and before the write. {"allowed_from": [...]} holds the
+// key to a list of addresses and CIDR ranges, [] to none, anywhere (AP
+// KeyLife v1.3, D44-A), its sessions following it at once. Audited as
+// token.update, its change line from and to.
 func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1266,20 +1304,29 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "bad token id %q", r.PathValue("id"))
 	}
 	var req struct {
-		IdleExempt *bool           `json:"idle_exempt"`
-		ExpiresAt  json.RawMessage `json:"expires_at"`
+		IdleExempt  *bool           `json:"idle_exempt"`
+		ExpiresAt   json.RawMessage `json:"expires_at"`
+		AllowedFrom *[]string       `json:"allowed_from"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return fail(http.StatusBadRequest, "bad body: %v (want {\"idle_exempt\": true} or false, {\"expires_at\": \"2026-12-24T18:00:00Z\"} or null)", err)
+		return fail(http.StatusBadRequest, "bad body: %v (want {\"idle_exempt\": true} or false, {\"expires_at\": \"2026-12-24T18:00:00Z\"} or null, {\"allowed_from\": [\"192.0.2.0/24\"]} or [])", err)
 	}
 	end, setEnd, err := expiresOf(req.ExpiresAt)
 	if err != nil {
 		return err
 	}
-	if req.IdleExempt == nil && !setEnd {
-		return fail(http.StatusBadRequest, "nothing to change: want idle_exempt or expires_at")
+	var from *[]netip.Prefix
+	if req.AllowedFrom != nil {
+		l, err := parseAllowedFrom(*req.AllowedFrom)
+		if err != nil {
+			return err
+		}
+		from = &l
+	}
+	if req.IdleExempt == nil && !setEnd && from == nil {
+		return fail(http.StatusBadRequest, "nothing to change: want idle_exempt, expires_at or allowed_from")
 	}
 	tok, ok, err := st.Token(r.Context(), id)
 	if err != nil {
@@ -1319,7 +1366,7 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from}
 	if setEnd {
 		life.Expires = &end
 	}
@@ -1346,6 +1393,15 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 			line = append(line, "expires_at", "none")
 		} else {
 			line = append(line, "expires_at", got.ExpiresAt)
+		}
+	}
+	if from != nil {
+		was, is := prefixStrings(tok.AllowedFrom), prefixStrings(got.AllowedFrom)
+		auditChange(r, "allowed_from", was, is)
+		if len(is) == 0 {
+			line = append(line, "allowed_from", "anywhere")
+		} else {
+			line = append(line, "allowed_from", strings.Join(is, ","))
 		}
 	}
 	s.log.Info("token changed", line...)
@@ -1436,8 +1492,7 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("api key given a new secret", "user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r))
-	v := viewToken(got)
-	writeJSON(w, http.StatusOK, map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt})
+	writeJSON(w, http.StatusOK, newKeyAnswer(secret, viewToken(got)))
 	return nil
 }
 

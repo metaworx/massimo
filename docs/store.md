@@ -418,7 +418,8 @@ CREATE TABLE tokens (
     revoke_hash    TEXT,                         -- migration 0100: SHA-256 of the token's revoke code, hex; NULL where the store never held the secret
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
     idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
-    secret_at      TEXT                          -- migration 0106: when an API key last took a new secret; NULL until it takes one
+    secret_at      TEXT,                         -- migration 0106: when an API key last took a new secret; NULL until it takes one
+    allowed_from   TEXT                          -- migration 0107: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -618,7 +619,8 @@ CREATE TABLE integrations (                     -- migration 0021
     request_expires_at TEXT,                          -- 0024, request_expires before
     request_remote   TEXT    NOT NULL DEFAULT '',
     key_issued_at    TEXT,
-    merged_into      INTEGER REFERENCES integrations (id)  -- a request approved as an earlier integration
+    merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
+    key_from         TEXT                             -- migration 0107: the ranges its key is held to; NULL for anywhere
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
     -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
     -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
@@ -1334,6 +1336,21 @@ a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
 its copy included (`TestRaiseTimes` with `MASSIMO_STORE_RAISE_ROWS`;
 not measured on a Raspberry Pi yet).
+`0107_token_from.sql`, after 0106 (AP KeyLife v1.3, Block 11, D25-A, D44-A),
+adds `tokens.allowed_from` and `integrations.key_from`,
+columns `NULL` where not written, additively, keeping `min_reader` 24:
+the addresses and CIDR ranges an API key is held to,
+each as `netip.Prefix.String` writes it, joined by commas,
+and those an integration's approval gives the key it collects;
+a session made from a key is held to its key's list, read at each request;
+an entry that does not read lets no address in.
+The plan named it 0108 (D47-A); the runner allows no gap, so it is 0107.
+A binary for 24 to 106 ignores the columns and lets such a key in from anywhere,
+so a rollback to one loosens every key held to addresses
+until a binary of 107 runs again.
+Its down part, `0107_token_from.down.sql`, drops both columns,
+taking the file back to 106;
+it loses which keys and integrations were held to addresses, and only that.
 
 Rules:
 

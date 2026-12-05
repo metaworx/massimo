@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- min_reader: 24
+--
+-- An API key held to the addresses it is used from (AP KeyLife v1.3,
+-- Block 11, D25-A, D44-A; docs/store.md section 6, "The life of a key"):
+-- tokens.allowed_from is the key's list of addresses and CIDR ranges,
+-- each as Go's netip.Prefix writes it, an address as a range of its whole
+-- length, joined by commas; NULL for anywhere, as every key was before,
+-- and for every session, which follows its key's list at each request.
+-- integrations.key_from is the list an approval holds the integration's
+-- key to, given to the key it collects; NULL for none. The plan named
+-- 0108, leaving 0107 to AP HeatSource; the numbers rise by one without a
+-- gap (loadMigrations), so this takes the next free one after
+-- 0106_token_secret_at, and whoever lands second renumbers. Additive,
+-- columns NULL where not written: a binary for 24 to 106 reads the file
+-- and lets every key in from anywhere, its list not read, so going back
+-- to such a binary loosens what this one holds. No index: the list is
+-- read on a token's row the server has found, never searched.
+ALTER TABLE tokens ADD COLUMN allowed_from TEXT;
+ALTER TABLE integrations ADD COLUMN key_from TEXT;

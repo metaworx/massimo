@@ -120,6 +120,12 @@ type tokenView struct {
 	// it lives (D6-A). It lives again where the limit is raised or turned
 	// off, or the key kept from it.
 	Ended string `json:"ended,omitempty"`
+	// AllowedFrom are the addresses and CIDR ranges an API key is let in
+	// from (AP KeyLife v1.3, D25-A, D44-A), each as Go's netip.Prefix
+	// writes it, an address as a range of its whole length; absent for
+	// anywhere. A session made from a key shows its key's in GET
+	// /api/v1/me, and none in a user's list.
+	AllowedFrom []string `json:"allowed_from,omitempty"`
 }
 
 // meView is the answer of GET /api/v1/me.
@@ -193,7 +199,7 @@ func viewUser(u store.User, invitedBy string) userView {
 // (store.Token.EndsAt): from Tokens, TokenByHash or SetTokenLife.
 func viewToken(t store.Token) tokenView {
 	v := tokenView{ID: t.ID, Kind: t.Kind, Label: t.Label, CreatedAt: t.CreatedAt, ExpiresAt: optTime(t.ExpiresAt), LastUsedAt: optTime(t.LastUsedAt), LastUsedFrom: t.LastUsedFrom, KeyID: t.ParentID, MadeBy: t.MadeBy,
-		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt)}
+		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt), AllowedFrom: prefixStrings(t.AllowedFrom)}
 	if t.Ended == store.EndedIdle || t.Ended == store.EndedExpired {
 		v.Ended = t.Ended
 	}

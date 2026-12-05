@@ -57,13 +57,18 @@
  * (shared/passwordask.tsx), which api() opens, so that Keep while unused
  * and Change… are offered on every key as they are on a session's page.
  * The server decides; a refusal is said in the message line.
+ * A key may be held to addresses (AP KeyLife v1.3, D25-A, D44-A): Create
+ * key's field Only from, addresses or ranges separated by commas or
+ * spaces, empty for anywhere; a key's line "only from …"; and Change…'s
+ * field Only from, emptied for anywhere, for the callers that move its
+ * end date.
  * Moved from System settings' users (AP UiParts, Block 13), its texts
  * the users.… keys both places use.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Token, User } from "../api";
-import { createKey, loadTokens, rekeyToken, revokeOwn, revokeToken, setTokenLife, type Run, type TokenLife } from "./account";
+import { addressList, createKey, loadTokens, rekeyToken, revokeOwn, revokeToken, setTokenLife, type Run, type TokenLife } from "./account";
 import { app, appKeyId, signInRevoked } from "./app";
 import { Age, Badge } from "./badge";
 import { hid } from "./cls";
@@ -103,6 +108,15 @@ function KeyLife({ tk }: { tk: Token }) {
     : null;
   return end || idle ? <>{end}{idle}</> : null;
 }
+
+/** OnlyFrom is an API key's line of the addresses it is held to (AP KeyLife v1.3, D44-A); nothing for a key let in from anywhere. */
+function OnlyFrom({ tk }: { tk: Token }) {
+  if (tk.kind !== "api" || !tk.allowed_from?.length) return null;
+  return <span class="muted small token-from">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>;
+}
+
+/** sameList is how two fields of addresses compare: their entries in order, whatever separates them. */
+const sameList = (v: string) => addressList(v).join(",");
 
 /**
  * halfTyped says whether a date field holds a date half typed: its value
@@ -145,6 +159,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
   useLang();
   const keep = useDraft(!!tk.idle_exempt);
   const end = useDraft(localOf(tk.expires_at));
+  const from = useDraft((tk.allowed_from || []).join(", "), sameList);
   const endRef = useRef<HTMLInputElement>(null);
   const busy = useBusy();
   const form = useRef<HTMLFormElement>(null);
@@ -152,7 +167,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
   useLayoutEffect(() => {
     form.current?.querySelector<HTMLInputElement>("input:not([disabled])")?.focus();
   }, []);
-  const changed = (keeps && keep.changed) || (ends && end.changed);
+  const changed = (keeps && keep.changed) || (ends && (end.changed || from.changed));
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (busy.busy) return;
@@ -165,6 +180,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
     const life: TokenLife = {};
     if (keeps && keep.changed) life.idle_exempt = keep.value;
     if (ends && end.changed) life.expires_at = isoOf(end.value);
+    if (ends && from.changed) life.allowed_from = addressList(from.value);
     busy.run(() => setTokenLife(run, u.name, tk, life)).then((ok) => {
       if (ok) done();
     });
@@ -188,6 +204,10 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
             {loosens && <button type="button" class="token-no-end" onClick={noEnd}>{t("users.keyNoEnd")}</button>}
           </span>
         </Field>
+      )}
+      {ends && (
+        <TextField label={t("users.onlyFrom")} id={id + "-from"} cls="token-from-field" inputCls="token-from-input" name="allowed_from" maxLength={2000}
+          hint={t("users.onlyFromHint")} draft={from} />
       )}
       <FormFooter submit={t("action.save")} busy={busy.busy} off={!changed} cancel={done} />
     </form>
@@ -279,6 +299,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
         {tk.last_used_at ? <>{t("users.lastUsed", { from: tk.last_used_from || "?" }) + " "}<Age at={tk.last_used_at} plain /></> : t("users.neverUsed")}
       </span>
       <KeyLife tk={tk} />
+      <OnlyFrom tk={tk} />
       {tk.from_settings
         ? <span class="muted small token-settings">{t("users.fromSettings")}</span>
         : (
@@ -370,6 +391,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
   const [label, setLabel] = useState("");
   const [keep, setKeep] = useState(false);
   const [end, setEnd] = useState("");
+  const [from, setFrom] = useState("");
   const endRef = useRef<HTMLInputElement>(null);
   const ul = useRef<HTMLUListElement>(null);
   // read when its place opens and at every change of the caller's counter while it is open; the key just made shown by this read alone
@@ -420,10 +442,11 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
       endRef.current?.focus();
       return;
     }
-    if (await createKey(run, u.name, l, (key) => { made.current = key ? { key, id: null } : null; }, keeps && keep, isoOf(end))) {
+    if (await createKey(run, u.name, l, (key) => { made.current = key ? { key, id: null } : null; }, keeps && keep, isoOf(end), addressList(from))) {
       setLabel("");
       setKeep(false);
       setEnd("");
+      setFrom("");
     }
   };
   return (
@@ -450,6 +473,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
           <Field label={t("users.keyEndsField")} id={labelId + "-end"} cls="key-end" hint={t("users.keyEndsHint")} hintId={labelId + "-end-hint"}>
             <DateTime id={labelId + "-end"} cls="field-control" step={60} value={end} set={setEnd} inputRef={endRef} />
           </Field>
+          <TextField label={t("users.onlyFrom")} id={labelId + "-from"} cls="key-from" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
+            value={from} set={setFrom} />
           <div class="actions">
             <span class="actions-right">
               <BusyButton cls="create-key" label={t("users.createKey")} run={make} />

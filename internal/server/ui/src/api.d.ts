@@ -745,6 +745,13 @@ export interface Token {
    * back
    */
   ended?: "idle" | "expired";
+  /**
+   * The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3,
+   * D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32);
+   * absent for anywhere. A session made from a key shows its key's in GET
+   * /api/v1/me, and none in a user's list
+   */
+  allowed_from?: string[];
 }
 
 /**
@@ -764,6 +771,11 @@ export interface NewKey {
    * @format date-time
    */
   created_at: string;
+  /**
+   * The addresses the key is held to, the list a bearer held to addresses gave
+   * it included (AP KeyLife v1.3, D44-A); absent for anywhere
+   */
+  allowed_from?: string[];
 }
 
 /**
@@ -2453,6 +2465,11 @@ export interface Integration {
   request_remote?: string;
   /** @format date-time */
   key_issued_at?: string;
+  /**
+   * The addresses its approval held its key to (key_from_request; AP KeyLife
+   * v1.3, D25-A), absent for anywhere
+   */
+  key_from?: string[];
   /** @format date-time */
   created_at: string;
   /** The last look at the LAN saw its installation id */

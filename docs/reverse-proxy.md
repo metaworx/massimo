@@ -45,6 +45,15 @@ A proxy on another host gets the server's `-listen` on a LAN address,
 and the firewall limits that port to the proxy,
 since the token and the sessions travel in the clear between the two.
 
+An API key held to a list of addresses (`allowed_from`, docs/api-v1.md, "Tokens")
+is checked against the client as the server reads it here.
+Behind a proxy in `-trusted-proxies` the list names the clients,
+such as `192.0.2.10` for a script that calls through the proxy;
+behind a proxy that is not in it, every request it forwards with a header
+is refused for such a key (`403` `key_address_refused`),
+and one that adds no header, as a plain port forward,
+is the proxy's own address, which the list must then name.
+
 ## A path prefix
 
 Every URL of the web UI is relative to the page,

@@ -503,6 +503,12 @@ the phone keeps the old secret,
 which the server answers `401` as a token that ended,
 so the next login by fingerprint is refused and the app forgets the kept login;
 the key's session, made by an earlier login, ends with the new secret.
+A key held to a list of addresses (`allowed_from`, AP KeyLife v1.3, Block 11)
+is not meant for the phone's key, which moves between networks:
+the app makes its key without one, and a list set on it in a browser
+refuses the login by fingerprint from every other address (`403`
+`key_address_refused`), which the app does not take for a revoked key
+and so keeps the login, for the next try from an allowed address.
 Turn off before that login says the key was revoked while it lives on
 with its new secret (AP KeyLife, D13-A):
 without a session held, the app revokes the key with the old secret it holds
