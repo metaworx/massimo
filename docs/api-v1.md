@@ -497,6 +497,9 @@ has the same three fields beside the result's own:
   `GET /api/v1/restart` and `GET /api/v1/update`,
   has its code and params beside it as `blocked_code` and `blocked_params`:
   the refusal a `POST` meets.
+- What the next start refuses of the settings,
+  `refused` of `GET /api/v1/restart` and `POST /api/v1/reload`,
+  has its code and params beside its `error` where the server knows it.
 - One kept before the server gave codes has its `error` alone,
   which a client shows as it is.
 
@@ -838,6 +841,7 @@ answers its code with `502`:
 | `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
+| `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
 
 **A call through an integration** (see "Acting for an integration's users"),
@@ -1054,6 +1058,43 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `new_secret_own_key` | 403 | – | `POST …/tokens/{id}/rekey` whose bearer is that very key or a session made from it |
 | `new_secret_kept` | 403 | `key`, `user` | `POST …/tokens/{id}/rekey` of a key kept from the idle limit, from a caller that does not manage the key's user |
 | `new_secret_ended` | 409 | `key` | `POST …/tokens/{id}/rekey` of a key that has ended, by its end date or unused |
+
+**What the next start refuses of the settings**
+(`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
+which come with no status of their own.
+`variable` names the setting refused and `value` its value, or the entry of it,
+that the start does not take.
+A secret's value, the path of `MASSIMO_TLS_KEY`,
+is never among the params: it is named by its variable.
+A refusal of the settings file itself that cannot be read has the code of its cause,
+below, where there is one;
+one of another kind,
+as a file that does not parse or a certificate and a key that do not load,
+has no code:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `start_log_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_FORMAT` or `MASSIMO_LOG_FILE_FORMAT` is neither `json` nor `plain` |
+| `start_log_process_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_PROCESS_FORMAT` is none of `json`, `plain` and `none` |
+| `start_log_size_bad` | – | `variable`, `value` | `MASSIMO_LOG_ROTATE_SIZE` or `MASSIMO_LOG_KEEP_MIN` is no size |
+| `start_log_keep_bad` | – | `variable`, `value` | `MASSIMO_LOG_KEEP` is no number of files |
+| `start_log_level_bad` | – | `variable`, `value` | `MASSIMO_LOG_LEVEL` is none of `debug`, `info`, `warn` and `error` |
+| `start_hsts_bad` | – | `variable`, `value` | `MASSIMO_HSTS` is no number of days, 0 or more |
+| `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
+| `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
+| `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
+| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT` or `MASSIMO_ANNOUNCE` is neither on nor off |
+| `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
+| `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
+| `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
+| `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
+| `start_tls_files_missing` | – | – | TLS from files without both `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` |
+| `start_tls_names_missing` | – | – | TLS by ACME without `MASSIMO_TLS_NAMES` |
+| `start_tls_name_address` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is an IP address, which gets no certificate |
+| `start_tls_name_wildcard` | – | `variable`, `value` | `value`, a wildcard name, without `MASSIMO_ACME_DNS_HOOK`, whose DNS-01 challenge it needs |
+| `start_tls_name_not_public` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is no public DNS name |
+| `start_dns_hook_not_executable` | – | `variable`, `value` | `value`, the file of `MASSIMO_ACME_DNS_HOOK`, is not executable (not checked on Windows) |
+| `start_file_unusable` | – | `variable`, `reason` | the file of `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY` or `MASSIMO_ACME_DNS_HOOK` cannot be used; `reason` is its cause, with its code and params |
 
 **A revoke by code** (`POST /api/v1/tokens/revoke`):
 
@@ -2983,11 +3024,19 @@ Until then it is in `proxy_failing`, not in `proxy_listening`:
 
 ```json
 "proxy_failing": [{"addr": "192.0.2.10:62910",
-  "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+  "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+  "error_code": "address_in_use",
+  "error_params": {"address": "192.0.2.10:62910",
+    "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
   "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T08:02:30+01:00", "tries": 9}]
 ```
 
-`error` is the last try's, `since` the first failure's time,
+`error` is the last try's, in English,
+with `error_code` and `error_params`,
+its cause's code and params (see "Errors"),
+both absent for an error of no cause the server knows,
+as of an address the host does not carry yet;
+`since` is the first failure's time,
 `next_try` when it is tried again, `tries` the tries so far.
 
 `budget` is what the Cube last reported:
@@ -5683,7 +5732,10 @@ and that proxy, where the request came through one.
   "cube_proxies": [
     {"serial": "KEQ0000000", "discovery_serial": "LEQ0000000", "addr": "192.168.1.31:62910", "listening": true},
     {"serial": "KEQ0000001", "discovery_serial": "KEQ0000001", "addr": "192.0.2.10:62910", "listening": false,
-     "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+     "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+     "error_code": "address_in_use",
+     "error_params": {"address": "192.0.2.10:62910",
+       "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
      "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T09:53:30+01:00", "tries": 230}
   ],
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
@@ -5736,7 +5788,11 @@ read through a TLS handshake with the proxy at the request's peer address and th
 for that host, best effort, within five seconds:
 at the first proxied request after the server's start, once a day after,
 and again when the proxy's address changes.
-It is absent until the first check has read it; `error` says why one failed.
+It is absent until the first check has read it; `error` says why one failed,
+in English, with `error_code` and `error_params`:
+its cause's (see "Errors"), as `connection_refused` or `timed_out`,
+or `proxy_no_certificate` where the proxy presented none;
+both absent for an error of no cause the server knows.
 `trusted` says whether it is valid for the host against the system's roots,
 `issuer` names who issued it.
 
@@ -6026,7 +6082,8 @@ as the log's `settings_read` says it (POST /api/v1/reload):
 
 ```json
 {"available": true, "by": "systemd", "pending": ["MASSIMO_HSTS"], "refused": [
-  {"settings": ["MASSIMO_HSTS"], "error": "-hsts or MASSIMO_HSTS \"-1\": want a number of days, 0 or more"}
+  {"settings": ["MASSIMO_HSTS"], "error": "-hsts or MASSIMO_HSTS \"-1\": want a number of days, 0 or more",
+   "code": "start_hsts_bad", "params": {"variable": "MASSIMO_HSTS", "value": "-1"}}
 ]}
 ```
 
@@ -6043,6 +6100,9 @@ a secret's (the path of `MASSIMO_TLS_KEY`) named by its variable;
 without `settings` for the file itself,
 one that does not parse or is there but cannot be read,
 its error naming the file and the line by its number, never the line.
+Where the server knows the refusal's kind,
+`code` and `params` say it ("Error codes"),
+and no secret's value is among the params either.
 A read that finds nothing refused clears it,
 and the start has none, since it would have refused it.
 It blocks nothing: the restart is offered all the same,
@@ -6101,7 +6161,8 @@ Needs the capability `restart`, and answers what it found:
 differ from the start and wait for the next one; names, never values.
 A setting the next start would refuse is not refused here:
 `refused` says it, as GET /api/v1/restart does from then on,
-each with its settings and the start's own text, `[]` for none;
+each with its settings and the start's own text,
+and its code and params where it has them, `[]` for none;
 the log's `settings_read` (under GET /api/v1/cubes/{sn}/events) is then at `warn`,
 its `error` those texts after "the next start refuses: ", joined by "; ",
 and a reboot's switch the start would refuse is off.

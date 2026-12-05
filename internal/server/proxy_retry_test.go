@@ -7,6 +7,8 @@ import (
 	"errors"
 	"log/slog"
 	"net"
+	goruntime "runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +31,24 @@ func cubeListening(t *testing.T, s *Server) []string {
 	}
 	t.Fatal("no runtime for KEQ0000100")
 	return nil
+}
+
+// wantHeldPort checks a listener that does not listen at addr, whose
+// port the test holds, as the API shows it, f: its error_code and
+// error_params those of the error's cause, address_in_use at addr with
+// the error's own text as detail. Windows may answer a held port as one
+// the process is not permitted to use, address_not_permitted.
+func wantHeldPort(t *testing.T, what, addr string, f map[string]any) {
+	t.Helper()
+	codes := []string{"address_in_use"}
+	if goruntime.GOOS == "windows" {
+		codes = append(codes, "address_not_permitted")
+	}
+	code, _ := f["error_code"].(string)
+	params, _ := f["error_params"].(map[string]any)
+	if !slices.Contains(codes, code) || params["address"] != addr || params["detail"] != f["error"] {
+		t.Errorf("%s: %v, want an error_code of %v at %s with the error as its detail", what, f, codes, addr)
+	}
 }
 
 // A proxy address whose port is taken is tried again, and listens once
@@ -71,10 +91,11 @@ func TestProxyRetriedUntilThePortIsFree(t *testing.T) {
 }
 
 // A proxy address the host does not carry yet is tried again until the
-// host has it; a new error is logged at Error again. The listen counts
-// the tries since its error changed, so that the test waits for tries
-// made after the change: the slot's count can reach any number before
-// it, 5 ms apart.
+// host has it; a new error is logged at Error again. An error of no
+// cause the server knows, as these of the test, keeps no code. The
+// listen counts the tries since its error changed, so that the test
+// waits for tries made after the change: the slot's count can reach any
+// number before it, 5 ms apart.
 func TestProxyRetriedUntilTheAddressIsThere(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
@@ -114,8 +135,8 @@ func TestProxyRetriedUntilTheAddressIsThere(t *testing.T) {
 	s.proxyMu.Lock()
 	pr := *s.proxies[0]
 	s.proxyMu.Unlock()
-	if pr.listening || !strings.Contains(pr.err, "already in use") || pr.since.IsZero() || !pr.next.After(pr.since) {
-		t.Fatalf("slot while failing: listening %v, err %q, since %v, next %v", pr.listening, pr.err, pr.since, pr.next)
+	if pr.listening || !strings.Contains(pr.err.Error, "already in use") || pr.err.Code != "" || pr.since.IsZero() || !pr.next.After(pr.since) {
+		t.Fatalf("slot while failing: listening %v, err %+v, since %v, next %v", pr.listening, pr.err, pr.since, pr.next)
 	}
 	mu.Lock()
 	failWith = nil
@@ -127,8 +148,8 @@ func TestProxyRetriedUntilTheAddressIsThere(t *testing.T) {
 	}
 	s.proxyMu.Lock()
 	defer s.proxyMu.Unlock()
-	if p := s.proxies[0]; p.err != "" || p.tries != 0 || !p.since.IsZero() {
-		t.Errorf("slot after listening: err %q, tries %d, since %v", p.err, p.tries, p.since)
+	if p := s.proxies[0]; p.err.Error != "" || p.err.Code != "" || p.tries != 0 || !p.since.IsZero() {
+		t.Errorf("slot after listening: err %+v, tries %d, since %v", p.err, p.tries, p.since)
 	}
 }
 
@@ -192,7 +213,8 @@ func TestProxyFlagListenerRetried(t *testing.T) {
 
 // The API shows a listener that does not listen: the Cube's
 // proxy_failing, from the PUT's answer on, and System Info's
-// cube_proxies; both clear once it listens.
+// cube_proxies, each with the code and params of the error's cause, the
+// port held by the test being in use; both clear once it listens.
 func TestProxyFailingInTheAPI(t *testing.T) {
 	t.Parallel()
 	ports := &heldPorts{}
@@ -213,6 +235,13 @@ func TestProxyFailingInTheAPI(t *testing.T) {
 	if tries, _ := f["tries"].(float64); f["addr"] != addr || f["error"] == "" || f["since"] == nil || f["next_try"] == nil || tries < 1 {
 		t.Fatalf("proxy_failing[0] %v", f)
 	}
+	wantHeldPort(t, "proxy_failing[0]", addr, f)
+	_, raw := do(t, ts, "GET", "/api/v1/system", "")
+	listeners, _ := raw["cube_proxies"].([]any)
+	if len(listeners) != 1 {
+		t.Fatalf("cube_proxies %v", raw["cube_proxies"])
+	}
+	wantHeldPort(t, "cube_proxies[0]", addr, listeners[0].(map[string]any))
 	var sys systemView
 	getJSON(t, ts, "", "/api/v1/system", &sys)
 	if len(sys.CubeProxies) != 1 {
@@ -229,7 +258,7 @@ func TestProxyFailingInTheAPI(t *testing.T) {
 	}
 	sys = systemView{}
 	getJSON(t, ts, "", "/api/v1/system", &sys)
-	if p := sys.CubeProxies[0]; !p.Listening || p.Error != "" || p.Since != nil || p.NextTry != nil || p.Tries != 0 {
+	if p := sys.CubeProxies[0]; !p.Listening || p.Error != "" || p.ErrorCode != "" || p.ErrorParams != nil || p.Since != nil || p.NextTry != nil || p.Tries != 0 {
 		t.Errorf("cube_proxies[0] once listening %+v", p)
 	}
 }

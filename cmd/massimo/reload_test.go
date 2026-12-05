@@ -423,6 +423,9 @@ func TestReloadWarnsOfARefusedSetting(t *testing.T) {
 	}
 	for _, c := range cases {
 		refused := reload(r, c.what, c.text, c.want)
+		if len(refused) != 1 || refused[0].Code == "" {
+			t.Fatalf("%s: the API's refusals %+v, want one with its code", c.what, refused)
+		}
 		var set []string // the settings of the text, which the start had none of, all read by the check
 		for _, line := range strings.Fields(c.text) {
 			k, _, _ := strings.Cut(line, "=")
@@ -457,8 +460,11 @@ func TestReloadWarnsOfARefusedSetting(t *testing.T) {
 	certFile, keyFile := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "missing-key.pem")
 	os.WriteFile(certFile, []byte("not read: the key is missing\n"), 0o600)
 	_, keyErr := os.Stat(keyFile)
-	reload(r, "a key that is not there", env.TLS+"=files\n"+env.TLSCert+"="+certFile+"\n"+env.TLSKey+"="+keyFile+"\n",
+	noKey := reload(r, "a key that is not there", env.TLS+"=files\n"+env.TLSCert+"="+certFile+"\n"+env.TLSKey+"="+keyFile+"\n",
 		"tls: "+strings.ReplaceAll(keyErr.Error(), keyFile, env.TLSKey))
+	if len(noKey) != 1 || noKey[0].Code != "start_file_unusable" || noKey[0].Params["variable"] != env.TLSKey || namesPath(t, noKey, keyFile) {
+		t.Fatalf("a key that is not there: %+v, want start_file_unusable of %s without its path", noKey, env.TLSKey)
+	}
 	refusedAtStart("a key that is not there", nil, "tls: "+keyErr.Error())
 	w.HasNot(t, 0, "the key's path in the log", testkit.Contains(keyFile))
 	// A short path, which the variable's name holds itself, is named once.
@@ -735,7 +741,10 @@ func TestReloadWarnsAsTheBoxChanges(t *testing.T) {
 	hook := filepath.Join(dir, "hook.sh")
 	_, missing := os.Stat(hook)
 	text := env.TLS + "=acme\n" + env.TLSNames + "=*.example.net\n" + env.ACMEDNSHook + "=" + hook + "\n"
-	refused := []server.Refusal{{Settings: []string{env.ACMEDNSHook, env.TLS, env.TLSNames}, Error: "tls: -acme-dns-hook: " + missing.Error()}}
+	missingText := "tls: -acme-dns-hook: " + missing.Error()
+	refused := []server.Refusal{{Settings: []string{env.ACMEDNSHook, env.TLS, env.TLSNames}, Error: missingText, Code: "start_file_unusable",
+		Params: map[string]any{"variable": env.ACMEDNSHook, "reason": map[string]any{"error": missingText, "code": "file_missing",
+			"params": map[string]any{"path": hook, "detail": missingText}}}}}
 	reads := 0 // the settings_read lines written
 	// save writes the file, the line before it a comment, and has the
 	// watcher read it; then the newest settings_read, the sign and GET
@@ -895,7 +904,8 @@ func TestReloadTellsTheNotes(t *testing.T) {
 	var answer server.ReloadResult
 	api("POST", "/api/v1/reload", &answer)
 	reads++
-	refused := []server.Refusal{{Settings: []string{env.HSTS}, Error: hsts}}
+	refused := []server.Refusal{{Settings: []string{env.HSTS}, Error: hsts, Code: "start_hsts_bad",
+		Params: map[string]any{"variable": env.HSTS, "value": "-1"}}}
 	if !slices.EqualFunc(answer.Refused, refused, sameRefusal) {
 		t.Fatalf("a note and a refusal: the reload's refused %+v, want the refusal alone", answer.Refused)
 	}
