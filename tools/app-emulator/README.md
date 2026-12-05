@@ -36,7 +36,7 @@ the first one on a machine also fetches the test libraries.
   and the emulator and the image that `pins.sh` names:
 
   ```bash
-  sdkmanager emulator "system-images;android-34;google_apis;x86_64"
+  sdkmanager emulator "system-images;android-34;default;x86_64"
   ```
 
   `sdkmanager` installs the newest revision of each,
@@ -46,12 +46,13 @@ the first one on a machine also fetches the test libraries.
   from Google's SDK repository,
   each archive held to the size and the SHA-1 the repository gives;
   it needs the SDK's licence accepted (`sdkmanager --licenses`) and accepts none itself.
-  The two downloads are about 350 MB and 1.6 GB,
-  some 5 GB once unpacked.
+  The two downloads are about 350 MB and 720 MB,
+  some 3 GB once unpacked.
 - **JDK 17** for Gradle, `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`
   where another is the default.
 - **Room in `TMPDIR`** (`/tmp` where it is not set) for the run's AVD,
-  about 1.2 GB after a run, its data partition able to grow to 4 GB:
+  about 1.2 GB after a run on the Google APIs image,
+  its data partition able to grow to 4 GB:
   where `/tmp` is a tmpfs, that is memory, and `TMPDIR` names another place.
 - **The host's tools**:
   Go, `curl` and `openssl` for the servers;
@@ -275,7 +276,8 @@ two runs at once want a host with cores to spare.
 
 `APP_EMU_BOOT_TIMEOUT` counts from the builds' end
 until the boot and the first setup have ended, as step 4 waits for them.
-Where its time goes was measured for AP SteadyTests (D25-A, 2026-11-29):
+Where its time goes was measured for AP SteadyTests (D25-A, 2026-11-29),
+on the Google APIs image, before AP MobileApp's D122-A:
 in CI from `run.sh`'s lines in the 196 runs of the job since 2026-11-25
 and from the device's log of 13 passing runs and the failed one;
 on a 16-core workstation at a load of 25 to 54,
@@ -539,19 +541,15 @@ in dying proc com.google.android.gms.persistent",
 Google Play services' font provider.
 Two parts of the app took fonts from it as it started:
 androidx.emoji2, which appcompat brings, the emoji font,
-and the WebView, Google Sans in three weights and the emoji font
-(`name=Google Sans&weight=400&besteffort=false` in that process's `FontLog` lines).
+and the WebView, Google Sans in three weights and the emoji font.
 The manifest removes emoji2's initializer (AP MobileApp, D120-A),
 and `ManifestTest`, a JVM test, checks the merged manifest;
 no setting of the app's turns the WebView's off.
-On 2026-11-28, with the initializer removed,
-the app held a stable connection to the provider for some 10 s from its WebView's start,
-and none after,
-and lived through a crash of the process then.
-On a busy host that process died every 30 to 60 s,
-for "bg anr" or "timeout publishing content providers",
-and a whole run still lost one test so, 2 s after its WebView's fonts;
-it passed when run again.
+The suite's image has no Google Play services (AP MobileApp, D122-A),
+so there is no such provider on the emulator,
+and the WebView's fetch finds none to hold:
+this kill cannot come from it there.
+On a phone with Play services it remains, which the app cannot prevent.
 Another provider in such a line is found in the merged manifest
 (`app/build/outputs/logs/manifest-merger-*-report.txt` names each entry's library)
 or in the providing process's log.
@@ -563,11 +561,15 @@ and a step that fails names the script it ran, never its text.
 
 ## Pins
 
-`pins.sh` pins the image, Android 14 with Google's APIs on x86_64,
+`pins.sh` pins the image,
+Android 14 without Google Play services (the `default` tag, AOSP) on x86_64,
 by its revision, and the emulator by its version,
 each with its archive's address,
 size and SHA-1 as Google's SDK repository lists them (`repository2-3.xml`,
-`sys-img/google_apis/sys-img2-3.xml`).
+`sys-img/android/sys-img2-3.xml`).
+The repository lists the image as revision 4,
+but the archive's own `source.properties` says 2,
+which `sdk.sh` compares (`APP_EMU_IMAGE_PROPS_REVISION`).
 A pin moves by a decision, its values together;
 `TestPinsHoldTogether` (`scripts_test.go`) checks that they fit.
 A move of the image also rechecks the three texts that `setup_ended` looks for,
@@ -576,7 +578,13 @@ they are Android 14 SystemUI's dump wording (above, "What it does", step 4).
 
 The image's WebView is the one it was built with, and it never updates,
 as the image has no Play Store:
-Chrome 113 in revision 14 (`com.google.android.webview` 113.0.5672.136).
+the AOSP build, `com.android.webview`.
+It is most likely Chromium 113.0.5672.136,
+as in the Google APIs image's revision 14:
+the image's `build.prop` names build UE1A.230829.036.A1,
+of the `android14-release` branch, which held that version.
+The device log's `cr_WVCFactoryProvider: Loaded version=` line,
+in `results/logcat.txt`, confirms it.
 Page code that needs a newer Chrome fails here first,
 where a phone's updated WebView passes it.
 

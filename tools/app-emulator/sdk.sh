@@ -59,8 +59,8 @@ check() {
 	if [ ! -f "$image_dir/system.img" ]; then
 		echo "app-emulator: the SDK has no system image $image_pkg ($image_dir): sdkmanager \"$image_pkg\", or tools/app-emulator/sdk.sh fetch" >&2
 		missing=1
-	elif [ "$i" != "$APP_EMU_IMAGE_REVISION" ]; then
-		echo "app-emulator: warning: the system image is revision ${i:-unknown}, the pin $APP_EMU_IMAGE_REVISION (tools/app-emulator/pins.sh)" >&2
+	elif [ "$i" != "$APP_EMU_IMAGE_PROPS_REVISION" ]; then
+		echo "app-emulator: warning: the system image says revision ${i:-unknown}, the pin is the repository's revision $APP_EMU_IMAGE_REVISION, which says $APP_EMU_IMAGE_PROPS_REVISION (tools/app-emulator/pins.sh)" >&2
 	fi
 	[ "$missing" = 0 ] || exit 1
 	echo "app-emulator: the emulator $e and $image_pkg revision $i, in $sdk"
@@ -118,7 +118,7 @@ fetch() {
 	if [ "$(revision "$sdk/emulator")" != "$APP_EMU_EMULATOR_REVISION" ]; then
 		get "$APP_EMU_EMULATOR_URL" "$APP_EMU_EMULATOR_SIZE" "$APP_EMU_EMULATOR_SHA1" "$sdk/emulator"
 	fi
-	if [ "$(revision "$image_dir")" != "$APP_EMU_IMAGE_REVISION" ]; then
+	if [ "$(revision "$image_dir")" != "$APP_EMU_IMAGE_PROPS_REVISION" ]; then
 		get "$APP_EMU_IMAGE_URL" "$APP_EMU_IMAGE_SIZE" "$APP_EMU_IMAGE_SHA1" "$image_dir"
 	fi
 	if [ -n "${ANDROID_HOME:-}" ] && [ "$sdk" != "$ANDROID_HOME" ]; then

@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.79.0)
+# Massimo — CI Conventions (v1.79.1)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -834,7 +834,7 @@ GitHub's Linux runners have KVM,
 and a udev rule gives the runner's user `/dev/kvm`,
 which the emulator needs for an x86_64 image.
 The emulator and its system image are pinned in `tools/app-emulator/pins.sh`,
-Android 14 with Google's APIs:
+Android 14's AOSP image, without Google Play services (AP MobileApp, D122-A):
 `tools/app-emulator/sdk.sh fetch` fetches the two archives into a directory
 of the run's (`APP_EMU_SDK`), held to the size and the SHA-1 Google's SDK
 repository gives, as sdkmanager checks them,
