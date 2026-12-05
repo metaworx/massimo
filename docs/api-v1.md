@@ -803,6 +803,7 @@ a request without a store `server_no_store`.
 | `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
+| `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
 
 **A call through an integration** (see "Acting for an integration's users"),
@@ -2948,11 +2949,19 @@ Until then it is in `proxy_failing`, not in `proxy_listening`:
 
 ```json
 "proxy_failing": [{"addr": "192.0.2.10:62910",
-  "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+  "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+  "error_code": "address_in_use",
+  "error_params": {"address": "192.0.2.10:62910",
+    "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
   "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T08:02:30+01:00", "tries": 9}]
 ```
 
-`error` is the last try's, `since` the first failure's time,
+`error` is the last try's, in English,
+with `error_code` and `error_params`,
+its cause's code and params (see "Errors"),
+both absent for an error of no cause the server knows,
+as of an address the host does not carry yet;
+`since` is the first failure's time,
 `next_try` when it is tried again, `tries` the tries so far.
 
 `budget` is what the Cube last reported:
@@ -5648,7 +5657,10 @@ and that proxy, where the request came through one.
   "cube_proxies": [
     {"serial": "KEQ0000000", "discovery_serial": "LEQ0000000", "addr": "192.168.1.31:62910", "listening": true},
     {"serial": "KEQ0000001", "discovery_serial": "KEQ0000001", "addr": "192.0.2.10:62910", "listening": false,
-     "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+     "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+     "error_code": "address_in_use",
+     "error_params": {"address": "192.0.2.10:62910",
+       "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
      "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T09:53:30+01:00", "tries": 230}
   ],
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
@@ -5701,7 +5713,11 @@ read through a TLS handshake with the proxy at the request's peer address and th
 for that host, best effort, within five seconds:
 at the first proxied request after the server's start, once a day after,
 and again when the proxy's address changes.
-It is absent until the first check has read it; `error` says why one failed.
+It is absent until the first check has read it; `error` says why one failed,
+in English, with `error_code` and `error_params`:
+its cause's (see "Errors"), as `connection_refused` or `timed_out`,
+or `proxy_no_certificate` where the proxy presented none;
+both absent for an error of no cause the server knows.
 `trusted` says whether it is valid for the host against the system's roots,
 `issuer` names who issued it.
 
