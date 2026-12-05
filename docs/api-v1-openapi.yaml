@@ -4947,6 +4947,8 @@ paths:
                   found: {type: integer}
                   skipped: {type: array, items: {type: string}}
                   scan_error: {type: string}
+                  scan_error_code: {type: string, description: "The code of scan_error, where it has one (docs/api-v1.md, \"Error codes\")"}
+                  scan_error_params: {type: object, additionalProperties: true, description: "The params of scan_error_code, by name"}
                   host_key: {type: string, description: "An SFTP host's key, SHA256:…, where the scan stopped at it: to compare with the host's and confirm as the target's host_key"}
                   pinned_host_key: {type: string, description: The host_key confirmed, where the host's differs from it}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -5033,7 +5035,9 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
-                  error: {type: string}
+                  error: {type: string, description: Why the test did not pass}
+                  code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\")"}
+                  params: {type: object, additionalProperties: true, description: "The params of code, by name"}
                   host_key: {type: string, description: "An SFTP host's key, SHA256:…, not confirmed or not the one confirmed: to compare with the host's and confirm as the target's host_key"}
                   pinned_host_key: {type: string, description: The host_key confirmed, where the host's differs from it}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -7452,7 +7456,9 @@ components:
         step: {type: string, enum: [make, copy, prune, scan, check, pull, upload]}
         target: {type: string, description: The target's name}
         ok: {type: boolean}
-        error: {type: string}
+        error: {type: string, description: Why the step failed}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\")"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         removed: {type: integer, description: What a prune removed}
         added: {type: integer, description: What a scan added}
     ServerBackup:
@@ -7472,6 +7478,8 @@ components:
         manifest: {type: object, additionalProperties: true, description: 'manifest.json, plain and signed (docs/store.md, "Server backups")'}
         pinned_until: {type: string, format: date-time, nullable: true}
         error: {type: string, description: A failed one's last error}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\"); an error kept before the server gave codes has none"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         tries: {type: integer}
         next_try: {type: string, format: date-time, nullable: true}
         copies: {type: array, items: {$ref: "#/components/schemas/ServerBackupCopy"}}
@@ -7486,7 +7494,9 @@ components:
         pulled: {type: boolean, description: 'Put there by hand, kept until deleted'}
         pushed_at: {type: string, format: date-time, nullable: true}
         checked_at: {type: string, format: date-time, nullable: true}
-        error: {type: string}
+        error: {type: string, description: Why a copy failed or is missing}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\"); an error kept before the server gave codes has none"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         tries: {type: integer}
         next_try: {type: string, format: date-time, nullable: true}
     ServerBackupTargetState:
@@ -7648,7 +7658,11 @@ components:
         env: {type: boolean, description: The backup holds an env file}
         tls: {type: integer, description: The TLS files it holds}
         env_refused: {type: string, description: 'Why the env file could not be put in place on this server, asked for or not; empty where it could or the backup holds none'}
+        env_refused_code: {type: string, description: "The code of env_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        env_refused_params: {type: object, additionalProperties: true, description: "The params of env_refused_code, by name"}
         tls_refused: {type: string, description: 'Why the TLS files could not be put in place on this server, asked for or not; empty where they could or the backup holds none'}
+        tls_refused_code: {type: string, description: "The code of tls_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        tls_refused_params: {type: object, additionalProperties: true, description: "The params of tls_refused_code, by name"}
         files: {type: array, items: {$ref: "#/components/schemas/ServerRestoreFile"}}
         restart:
           type: object
@@ -7656,8 +7670,12 @@ components:
             available: {type: boolean, description: This server can restart itself}
             by: {type: string}
             blocked: {type: string}
+            blocked_code: {type: string, description: "The code of blocked, where it has one (docs/api-v1.md, \"Error codes\")"}
+            blocked_params: {type: object, additionalProperties: true, description: "The params of blocked_code, by name"}
         report: {$ref: "#/components/schemas/ServerRestoreReport"}
         refused: {type: string, description: 'Why the restore would be refused: rows missing, a place this server cannot write, or no restart for users or the identity; empty for not'}
+        refused_code: {type: string, description: "The code of refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        refused_params: {type: object, additionalProperties: true, description: "The params of refused_code, by name"}
     ServerRestoreResult:
       type: object
       properties:
@@ -7667,7 +7685,11 @@ components:
             started: {type: boolean}
             by: {type: string}
             blocked: {type: string, description: Why the server did not restart; restart it by hand}
+            blocked_code: {type: string, description: "The code of blocked, where it has one (docs/api-v1.md, \"Error codes\")"}
+            blocked_params: {type: object, additionalProperties: true, description: "The params of blocked_code, by name"}
         error: {type: string, description: 'A failure after the store''s commit, a file not put in place; the server restarts all the same'}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\")"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         before_backup: {type: string, description: The pinned local backup taken first}
         before_backup_time: {type: string, format: date-time, description: 'When it was made: what the server wrote from then until restored_at is in neither'}
         restored_at: {type: string, format: date-time}

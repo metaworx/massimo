@@ -246,6 +246,10 @@ def test_refusals_and_back(new_context, case, watch, guard):
     page.locator("#new-box-open").click()
     page.locator("#new-box-refused").wait_for(state="visible")
     assert page.locator("#new-box-start").is_disabled(), "Start off with the plan's refusal"
+    answers["plan"] = dict(PLAN, refused="store: the backup holds no owner", refused_code="server_restore_no_owner")
+    page.locator("#new-box-open").click()
+    assert wait_until(page, "document.getElementById('new-box-refused')?.textContent === t('err.server_restore_no_owner')", 5), \
+        "the refusal in the page's language, by its code"
     answers["plan"] = PLAN
     answers["restore"] = (409, {"error": "an update is running"})
     page.locator("#new-box-open").click()

@@ -140,6 +140,12 @@ type RestorePlan struct {
 	// the restore would be refused, "" for not.
 	Report  store.RestoreReport `json:"report"`
 	Refused string              `json:"refused,omitempty"`
+	// RefusedBy, EnvRefusedBy and TLSRefusedBy are the errors whose
+	// words Refused, EnvRefused and TLSRefused are, nil where they say
+	// nothing, for the code a page says each by.
+	RefusedBy    error `json:"-"`
+	EnvRefusedBy error `json:"-"`
+	TLSRefusedBy error `json:"-"`
 }
 
 // Restored is what a restore did.
@@ -306,7 +312,7 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 	if o.Identity {
 		f, ok := ob.file(RoleNodeKey)
 		if !ok {
-			return nil, errors.New("serverbackup: the backup holds no node.key to take")
+			return nil, ErrNoNodeKey
 		}
 		out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: store.KeyPath(dataDir)})
 	}
@@ -314,9 +320,9 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 		f, ok := ob.file(RoleEnv)
 		switch {
 		case !ok:
-			return nil, errors.New("serverbackup: the backup holds no env file")
+			return nil, ErrNoEnvFile
 		case !envTarget(c.EnvFile):
-			return nil, errors.New("serverbackup: this server reads no env file to restore it into; start it with one (MASSIMO_ENV_FILE)")
+			return nil, ErrNoEnvPlace
 		}
 		out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: c.EnvFile})
 	}
@@ -337,18 +343,20 @@ func (c *Catalogue) placeFiles(ob *openedBackup, sel Selection, o RestoreOptions
 				to = filepath.Join(o.TLSPlace.ACMEDir, acmeName(f))
 			}
 			if to == "" {
-				return nil, fmt.Errorf("serverbackup: this server has no place for the TLS file %s (%s)", f.Name, f.Role)
+				return nil, fault(ErrNoTLSPlace, map[string]any{"file": f.Name, "role": string(f.Role)},
+					"serverbackup: this server has no place for the TLS file %s (%s)", f.Name, f.Role)
 			}
 			out = append(out, PlannedFile{Role: f.Role, Name: f.Name, To: to})
 		}
 		if n == 0 {
-			return nil, errors.New("serverbackup: the backup holds no TLS files")
+			return nil, ErrNoTLSFiles
 		}
 	}
 	for _, f := range out {
 		if err := writable(filepath.Dir(f.To)); err != nil {
-			return nil, fmt.Errorf("serverbackup: this server cannot write %s (%v); a service's protection keeps such a place read-only to it "+
-				"(the systemd unit's ProtectSystem): put the file in place by hand, from massimo store decrypt", f.To, err)
+			return nil, fault(ErrUnwritable, map[string]any{"path": f.To, "reason": err},
+				"serverbackup: this server cannot write %s (%v); a service's protection keeps such a place read-only to it "+
+					"(the systemd unit's ProtectSystem): put the file in place by hand, from massimo store decrypt", f.To, err)
 		}
 	}
 	return out, nil
@@ -438,22 +446,22 @@ func (c *Catalogue) Plan(ctx context.Context, o RestoreOptions) (RestorePlan, er
 	}
 	if p.Env {
 		if _, err := c.placeFiles(ob, Selection{}, RestoreOptions{Env: true}); err != nil {
-			p.EnvRefused = err.Error()
+			p.EnvRefused, p.EnvRefusedBy = err.Error(), err
 		}
 	}
 	if p.TLS > 0 {
 		if _, err := c.placeFiles(ob, Selection{}, RestoreOptions{TLS: true, TLSPlace: o.TLSPlace}); err != nil {
-			p.TLSRefused = err.Error()
+			p.TLSRefused, p.TLSRefusedBy = err.Error(), err
 		}
 	}
 	if p.Files, err = c.placeFiles(ob, sel, o); err != nil {
-		p.Refused = err.Error()
+		p.Refused, p.RefusedBy = err.Error(), err
 		return p, nil
 	}
 	p.Report, err = c.Store.Restore(ctx, storeSelection(sel, o, ob.dir, true))
 	switch {
 	case errors.Is(err, store.ErrRestoreMissing), errors.Is(err, store.ErrRestoreNoOwner):
-		p.Refused = err.Error()
+		p.Refused, p.RefusedBy = err.Error(), err
 	case err != nil:
 		return p, fmt.Errorf("serverbackup: %w", err)
 	}
@@ -536,7 +544,8 @@ func (c *Catalogue) Restore(ctx context.Context, o RestoreOptions) (Restored, er
 	}
 	c.log().Info("server restored from a backup", "backup", ob.m.UUID, "scopes", strings.Join(ss.Scopes, ","), "files", len(res.Files))
 	if len(failed) > 0 {
-		return res, fmt.Errorf("serverbackup: the store is restored, but not every file: %w", errors.Join(failed...))
+		why := errors.Join(failed...)
+		return res, fault(ErrFilesNotPlaced, map[string]any{"reason": why}, "serverbackup: the store is restored, but not every file: %w", why)
 	}
 	return res, nil
 }

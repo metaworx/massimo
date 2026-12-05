@@ -686,9 +686,11 @@ CREATE TABLE server_backups (                   -- migration 0103
     manifest     TEXT    NOT NULL DEFAULT '',   -- manifest.json as signed
     signature    TEXT    NOT NULL DEFAULT '',   -- manifest.sig
     pinned_until TEXT,
-    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's
+    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's, in English
     tries        INTEGER NOT NULL DEFAULT 0,
-    next_try     TEXT
+    next_try     TEXT,
+    error_code   TEXT    NOT NULL DEFAULT '',   -- migration 0106: error's code, '' for none
+    error_params TEXT    NOT NULL DEFAULT '{}'  -- JSON object: the values the code's text names
 );
 
 CREATE TABLE server_backup_copies (             -- migration 0103
@@ -699,9 +701,11 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     pulled     INTEGER NOT NULL DEFAULT 0,      -- pulled by hand: kept until deleted
     pushed_at  TEXT,
     checked_at TEXT,
-    error      TEXT    NOT NULL DEFAULT '',
+    error      TEXT    NOT NULL DEFAULT '',     -- in English
     tries      INTEGER NOT NULL DEFAULT 0,
     next_try   TEXT,
+    error_code   TEXT  NOT NULL DEFAULT '',     -- migration 0106, as server_backups'
+    error_params TEXT  NOT NULL DEFAULT '{}',
     PRIMARY KEY (backup_id, target_id)
 );
 ```
@@ -880,6 +884,15 @@ Notes on the tables:
   They are this server's: not replicated, without `version`,
   `deleted_at` or `origin`, deleted rather than marked,
   and never replaced by a restore.
+  A backup's and a copy's `error` keeps its English text,
+  which `massimo store backups` and the log show;
+  `error_code` and `error_params` (migration 0106, AP ErrorCauses, D3-A)
+  keep its code and the values the code's text names,
+  which the API gives as `code` and `params` and the page says in its language
+  (docs/api-v1.md, "Error codes"):
+  one of the catalogue's own (`internal/serverbackup`, `faults.go`),
+  or its cause's (`internal/cause`).
+  A row without an `error` has no code, whatever the columns hold.
   A target's `secret` is sealed as a provider's client secret is (section 6,
   "Sign-in through OpenID Connect"), its `uuid` the additional data.
   A key made by the server is kept pending with a hash of its identity's last six
@@ -1314,6 +1327,25 @@ Its down part, `0105_notifications_capability.down.sql`,
 removes `notifications` from the three,
 the other entries of a list in their order, taking the file back to 104;
 it loses which roles, maxima and switch-offs held it, and only that.
+`0106_server_backup_errors.sql`, the seventh of `main`'s block,
+after 0105 (AP ErrorCauses v1.0, Block 3, D3-A),
+adds `error_code`, defaulted to `''`, and `error_params`, defaulted to `'{}'`,
+to `server_backups` and to `server_backup_copies`,
+additively, keeping `min_reader` 24:
+the code of a backup's or a copy's `error` and the values its text names (section 5,
+`server_backups`), `error` keeping the English text.
+A row of before has its text alone.
+A binary for 24 to 105 writes its rows without the columns;
+its change of a row's error leaves the code and the params of the error before
+beside the new text, until a binary of 106 or later writes the row again,
+and a row whose error it takes away has no code,
+whatever the columns hold, since a row without an error has none.
+A raise of `min_reader` would make every rollback to such a binary a downgrade
+and keep no more than that out.
+Its down part, `0106_server_backup_errors.down.sql`, drops the columns,
+taking the file back to 105;
+it loses the codes and the params, and only that:
+the errors' texts stay.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,

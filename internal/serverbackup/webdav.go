@@ -34,6 +34,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/cause"
 )
 
 // KindWebDAV is the WebDAV target's kind.
@@ -350,7 +352,7 @@ func (w *WebDAV) mkcol(ctx context.Context, u *url.URL, depth int) error {
 	if code == http.StatusConflict {
 		parent := u.ResolveReference(&url.URL{Path: ".."})
 		if parent.Path == u.Path || depth >= davMaxDepth {
-			return fmt.Errorf("serverbackup: webdav %s: MKCOL %s: %s", w.base.Host, u.Path, statusText(code))
+			return w.answered("MKCOL", u.Path, code, "")
 		}
 		if err := w.mkcol(ctx, parent, depth+1); err != nil {
 			return err
@@ -363,7 +365,7 @@ func (w *WebDAV) mkcol(ctx context.Context, u *url.URL, depth int) error {
 	case http.StatusCreated, http.StatusMethodNotAllowed:
 		return nil
 	}
-	return fmt.Errorf("serverbackup: webdav %s: MKCOL %s: %s%s", w.base.Host, u.Path, statusText(code), hint(code))
+	return w.answered("MKCOL", u.Path, code, hint(code))
 }
 
 // mkcolOnce sends one MKCOL and returns the status it was answered.
@@ -570,16 +572,15 @@ func (w *WebDAV) refused(method, name string, resp *http.Response) error {
 			why = fmt.Sprintf(": the server sends us to %s; put that address in the target", loc)
 		}
 	}
-	return fmt.Errorf("serverbackup: webdav %s: %s %s: %s%s", w.base.Host, method, name, statusText(resp.StatusCode), why)
+	return w.answered(method, name, resp.StatusCode, why)
 }
 
-// statusText is a status as its code and Go's text for it, not the
-// server's.
-func statusText(code int) string {
-	if t := http.StatusText(code); t != "" {
-		return strconv.Itoa(code) + " " + t
-	}
-	return strconv.Itoa(code)
+// answered is the error of an answer of the status code that method on
+// name does not take, why after it: its status as the code and Go's text
+// for it, not the server's (cause.HTTPStatus), which a page says in its
+// language (internal/cause).
+func (w *WebDAV) answered(method, name string, code int, why string) error {
+	return fmt.Errorf("%w%s", &cause.HTTPStatus{Code: code, Where: fmt.Sprintf("serverbackup: webdav %s: %s %s", w.base.Host, method, name)}, why)
 }
 
 // hint says what a status means for a target, where that helps.
@@ -845,7 +846,7 @@ type stallTimer struct {
 func watch(ctx context.Context, d time.Duration) (context.Context, *stallTimer, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	st := &stallTimer{d: d}
-	st.t = time.AfterFunc(d, func() { cancel(fmt.Errorf("%w for %v", errStalled, d)) })
+	st.t = time.AfterFunc(d, func() { cancel(timeoutError{fmt.Errorf("%w for %v", errStalled, d)}) })
 	return ctx, st, func() {
 		st.t.Stop()
 		cancel(context.Canceled)

@@ -36,6 +36,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"go.metaworx.ch/massimo/internal/cause"
 )
 
 // KindS3 is the S3 target's kind.
@@ -605,7 +607,7 @@ func (s *S3) do(ctx context.Context, c s3Call) (*http.Response, error) {
 		u.Host, u.Path = s.bucket+"."+s.host, "/"+c.key
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
-	timer := time.AfterFunc(s.stall, func() { cancel(fmt.Errorf("%w: nothing moved for %v", errS3Stalled, s.stall)) })
+	timer := time.AfterFunc(s.stall, func() { cancel(timeoutError{fmt.Errorf("%w: nothing moved for %v", errS3Stalled, s.stall)}) })
 	poke := func() { timer.Reset(s.stall) }
 	stop := func() { timer.Stop(); cancel(nil) }
 	var body io.Reader = http.NoBody
@@ -741,6 +743,10 @@ func (e *s3Error) Error() string {
 	}
 	return b.String()
 }
+
+// Unwrap is the answer's status (cause.HTTPStatus), which a page says in
+// its language (internal/cause).
+func (e *s3Error) Unwrap() error { return &cause.HTTPStatus{Code: e.Status} }
 
 // Is matches ErrRetained for a retained DELETE, fs.ErrNotExist for a 404.
 func (e *s3Error) Is(target error) bool {

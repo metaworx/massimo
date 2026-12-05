@@ -486,6 +486,13 @@ has the same three fields beside the result's own:
   a room configuration's devices, a repair's steps,
   the log's lines and the stream's events,
   and the last failed reboot (`GET /api/v1/reboot`).
+- So do the server's backups: a backup's and a copy's `error`,
+  kept in the store, a job's steps, a target's test,
+  and a restore's answer ("Server backups").
+  Where the error's words are a field beside others,
+  a target added's `scan_error` and a restore plan's `refused`,
+  `env_refused` and `tls_refused`,
+  its code and params stand beside it as `<field>_code` and `<field>_params`.
 - Why an action is refused now, `blocked` of `GET /api/v1/reboot`,
   `GET /api/v1/restart` and `GET /api/v1/update`,
   has its code and params beside it as `blocked_code` and `blocked_params`:
@@ -755,7 +762,7 @@ first why this box starts none from the API, then why not now:
 | `backup_target_no_copy` | 404 | – | `POST …/server-backups/{id}/check` of the copy on a target that holds none of the backup, one deleted meanwhile |
 | `backup_target_exists` | 409 | – | a target of that name exists |
 | `backup_target_keeps_file` | 409 | – | the target keeps the file, as an S3 bucket's object lock does |
-| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know |
+| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know; kept too with the error of a job or a test of such a target |
 | `backup_target_name_bad` | 400 | `max` | the name is empty, longer than `max` bytes, or holds a control character |
 | `backup_target_settings_bad` | 400 | `reason` | the kind does not take the target's settings, for `reason` |
 | `backup_target_secret_again` | 400 | – | a change to the settings that say where the secret goes, without the secret |
@@ -793,6 +800,34 @@ first why this box starts none from the API, then why not now:
 
 A restart or an update under way is `restart_under_way` and `update_running`;
 a request without a store `server_no_store`.
+
+**The errors of the server's backups kept with a result** (see "Server backups"):
+a backup's and a copy's `error`, a job's step, a target's test and its scan,
+and a restore's plan and answer, whose codes are these,
+those of the refusals above, or a cause's (below).
+A restore refused before the store changed for a file it cannot put in place
+answers its code with `502`:
+
+| Code | Status | Params | The error |
+|------|--------|--------|-----------|
+| `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
+| `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
+| `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
+| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
+| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
+| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
+| `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
+| `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
+| `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
+| `server_restore_no_node_key` | 502 | – | the identity asked of a backup that holds no `node.key` |
+| `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
+| `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
+| `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
+| `server_restore_no_tls_place` | 502 | `file`, `role` | the server has no place for the backup's TLS file `file`, of the role `role` |
+| `server_restore_unwritable` | 502 | `path`, `reason` | the server cannot write `path`, for `reason`, as an error kept with a result |
+| `server_restore_files_failed` | – | `reason` | after the store's commit, not every file was put in place, for `reason` |
+| `server_restore_restart_failed` | – | `reason` | the restart after a restore did not start, for `reason`: the restore's `restart.blocked` |
 
 **The log and the server's facts**:
 
@@ -6176,6 +6211,15 @@ each with its copies, and each target's state:
   `before-restore`, or `uploaded` for a file uploaded,
   whose manifest keeps the trigger it was made with.
   A backup that `failed` is a row too, with its `error`, `tries` and `next_try`.
+  Its `error`, and a failed or missing copy's, have their `code` and `params`
+  beside them where the server knows the error's kind ("Error codes"):
+  one of its own,
+  such as `server_backup_no_key` or `backup_copy_missing_at_scan`,
+  or its cause's,
+  such as `sign_in_refused` for a password a WebDAV server refuses,
+  the English text its `detail`.
+  One of no kind known has its text alone,
+  as has one kept before schema 106.
 - A copy is `there`, `failed` (a copy that did not go through, or that a check
   found changed) or `missing` (gone from the target at its scan).
   `pulled` is a copy put on the local target by hand, kept until it is deleted.
@@ -6183,8 +6227,8 @@ each with its copies, and each target's state:
   `full_path` on this box too, for a holder of `backup.server`,
   who sees the targets' fields, here and in a job's answer.
   To any other reader the `error` of the backup, of a local copy and of a
-  job's step names no directory of the box: each absolute path in it is cut
-  to its last element, `…/massimo-….zip`.
+  job's step names no directory of the box, nor do its `params`:
+  each absolute path in them is cut to its last element, `…/massimo-….zip`.
 - A target is `behind` where its newest copy, or without one its creation,
   is older than two of its periods:
   a day where it takes `every` or `daily` backup, a week for `weekly`,
@@ -6197,6 +6241,8 @@ or where none does to the local ones; `409` without a key.
 Each answer of a job is
 `{"backup": {…}, "steps": [{"step": "copy", "target": "local", "ok": true}, …]}`:
 what it made, copied, pruned, scanned or checked.
+A step that failed has its `error`,
+and its `code` and `params` where it has them.
 A copy that failed is in the backup's copies, and the answer is still `201`.
 
 The schedule:
@@ -6295,7 +6341,9 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 "enabled": true}`,
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
-added to the catalogue by their manifests, read without the key.
+added to the catalogue by their manifests, read without the key,
+or `scan_error`, with `scan_error_code` and `scan_error_params`,
+where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,
 `secret` replaced, `""` removing it, left out kept;
 a change to `config` that gives a field of a `where` another place
@@ -6307,7 +6355,7 @@ and so does any change of an S3 target, whose secret key signs and is never sent
 (docs/store.md, "The catalogue");
 `DELETE` removes the target and its copies from the catalogue,
 the files staying; `POST …/{uuid}/test` reaches and writes to it,
-`{"ok": false, "error": "…"}` where not.
+`{"ok": false, "error": "…", "code": "…", "params": {…}}` where not.
 A target's list (`GET /api/v1/server-backup-targets`) shows its fields,
 never its secret, but whether it has one (`has_secret`)
 and whether that does not open (`secret_lost`), to be entered again.
@@ -6393,7 +6441,10 @@ and so is a backup whose store is newer than this server's: update first.
   asked for or not (`env_refused`, `tls_refused`, empty where it could),
   the `files` the options would put in place (`role`, `to`),
   whether this server can `restart` itself (`available`, `by`, `blocked`),
-  the `report` and, where the restore would be refused, why (`refused`):
+  the `report` and, where the restore would be refused, why (`refused`),
+  each of `refused`,
+  `env_refused` and `tls_refused` with its `_code` and `_params`,
+  and `restart.blocked` with `blocked_code` and `blocked_params`:
   what is missing,
   a place this server cannot write (the systemd unit keeps `/etc/massimo`
   read-only to it),
@@ -6403,13 +6454,15 @@ and so is a backup whose store is newer than this server's: update first.
   renames the files into place,
   and restarts the server as `POST /api/v1/restart` does,
   also where a file failed after the commit: then `500`,
-  with the answer and its `error`.
+  with the answer and its `error`,
+  `code` and `params` (`server_restore_files_failed`).
   What the server wrote between the backup taken first and the commit is in neither:
   the answer names both times, `before_backup_time` and `restored_at`.
   Users and sign-in, or the identity,
   are `409` on a server that cannot restart itself.
   The answer says so first,
-  `{"restart": {"started": true, "by": "systemd"}, …}`, or why not (`blocked`):
+  `{"restart": {"started": true, "by": "systemd"}, …}`,
+  or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
   since it keeps `opaque.key` and its node in memory.
   It names the backup taken first (`before_backup`), the `report`, the `files`,
