@@ -1,4 +1,4 @@
-# AP SteadyTests v1.7: Steady tests at their cause
+# AP SteadyTests v1.8: Steady tests at their cause
 
 ## TL;DR
 
@@ -14,7 +14,8 @@ v1.3 added five for what v1.2's run found outside it;
 v1.4 added a Windows test's child that outlived its window;
 v1.5 added five for the load flakes of 2026-11-29 and AP ServerLimits' two;
 v1.6 added eleven for the open points of v1.5's completion gate;
-v1.7 adds one: local test runs give way to the owner's normal work.
+v1.7 added one: local test runs give way to the owner's normal work;
+v1.8 adds three for the open points of v1.7's completion gate.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -38,6 +39,9 @@ v1.7 adds one: local test runs give way to the owner's normal work.
   test does not set → set by it; a poll that hides a connection's end → ended
   with it; the emulator's loose ends measured first
 - a local test run at the normal priority → at nice 10
+- a lost fingerprint enrollment passed → fails every run;
+  a literal UI wait → a scaled kit wait, the rest counted;
+  `internal/push/pushtest/` leaves the shipped paths
 
 ### Blocks
 
@@ -85,6 +89,9 @@ v1.7 adds one: local test runs give way to the owner's normal work.
 42. PollEndsWithConnection: a pending poll ends when its connection does
 43. EmulatorLooseEnds: SystemUI's kills, the CPUs, the radio's log, two failures
 44. NiceLocal: local test runs at nice 10; CI and the emulator at normal priority
+45. EnrollStrict: a fingerprint enrollment that did not run fails every run
+46. ScaledWaits: the UI tests' literal waits scaled by the kit; the rest counted
+47. PushKitNotShipped: `internal/push/pushtest/` leaves the shipped paths
 
 ## Discussion
 
@@ -232,6 +239,24 @@ then `EXEC as recommended` on the evaluation's gate:
   normal priority. Block 44.
 - **D38-A.** Block 43's run with planted busy loops finishes,
   and no further run loads the host so.
+
+The owner, 2026-12-04, `EXEC as recommended` on v1.7's completion gate:
+
+- **Blocks 33 to 44** are pushed as one pull request against `main`.
+- **D39-A.** The two emulator failures whose causes are in the app
+  went to AP MobileApp.
+- **D40-A.** A lost enrollment fails an emulator run, strict or not (Block 45).
+- **D41-A.** The UI waits left unscaled since v1.0 are Block 46.
+- **D42-A.** The protocol lines built by hand and the unrecorded bare `f:` read
+  went to the third revision of the analysis of left-open items.
+- **D43-A.** `internal/push/pushtest/` leaves `project.shipped` (Block 47).
+
+Open, for the plan gate of v1.8:
+
+- **D44.** Where Blocks 45 to 47 go:
+  - **A (recommended).** A second pull request against `main`,
+    once Blocks 33 to 44 have merged.
+  - **B.** Onto the first pull request's branch while it is open.
 
 ### Decided in the writing
 
@@ -565,6 +590,21 @@ affected. Nice inside WSL does not reach Windows, which schedules the whole
 virtual machine, nor a Docker container (`make lan-test`, the packages' tests);
 CI's runners have nothing else to run. A starved emulator makes Android kill
 SystemUI (Block 26), so the emulator stays at normal priority.
+
+### For Blocks 45 to 47: the open points of v1.7's run
+
+Counted on `claude/steady-v16`, the branch of Blocks 33 to 44:
+
+- **A lost enrollment that passes** (45): `run.sh` judges the enrollment's
+  results strictly only where `APP_EMU_STRICT` or `CI` says so; on a loaded
+  host the enrollment can end with "No test results", which Gradle passes,
+  and the suite then runs with no finger enrolled.
+- **Literal waits** (46): `timeout=10000` in 162 lines of 36 UI test files,
+  243 literal timeouts of 1000 ms or more in all, 21 hand-written loops on
+  `time.time() +`, and `conftest.py`'s `api_call` at 5 s: none follows
+  `UI_TEST_SCALE`, so none follows the load (Block 33).
+- **A test-only package listed as shipped** (47): `internal/push/pushtest/`,
+  which only tests import, stayed shipped beside Block 41's exemption.
 
 ## Implementation Plan
 
@@ -1285,6 +1325,43 @@ taken onto its branch in their order.
 - **Commit:** `build(make): …`
 - **Verification:** `check`.
 
+### Block 45: EnrollStrict
+
+- **Goal:** a run whose fingerprint enrollment did not run fails,
+  whether strict or not.
+- **Changes:** `tools/app-emulator/run.sh`: the enrollment's tally always
+  strict; the suite's as before; `tools/app-emulator/README.md`.
+- **Tests:** an enrollment planted without results: the old non-strict run
+  goes on to the suite, the new one stops with the message; `shellcheck`.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commit:** `test(app-emulator): …`
+- **Verification:** `go test ./tools/app-emulator/...`.
+
+### Block 46: ScaledWaits
+
+- **Goal:** a UI test's wait follows `UI_TEST_SCALE`.
+- **Changes:** the kit's default timeout and the page's and expectations'
+  waits scaled (a context default where it covers them), so that the literal
+  `timeout=` values go; the hand-written loops take the kit's waits;
+  `api_call`'s timeout scaled; the idioms guard counts a literal timeout of
+  1000 ms or more and a `time.time() +` loop, its lists at what is left and
+  why; `docs/ui-testing.md` section 1, `docs/testing.md`.
+- **Tests:** a planted slow answer past 10 s at scale 2: old fails, new
+  passes, 3 runs; the guard fails on a planted literal timeout.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commits:** `test(ui-test): …`, the guard with the kit's change.
+- **Verification:** the idioms guard; the plants; CI runs the suite.
+
+### Block 47: PushKitNotShipped
+
+- **Goal:** `internal/push/pushtest/` asks for no CHANGELOG fragment.
+- **Changes:** `GUIDELINES/config.ini`'s `project.shipped` and its comment;
+  the contract's version, `AGENTS.md` and `GUIDELINES/README.md` regenerated.
+- **Tests:** `changelog.sh check --staged --strict` on a change of the package
+  alone asks for no bullet.
+- **Commit:** `chore(config): …`
+- **Verification:** `check`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1357,3 +1434,6 @@ Assisted-by: claude-code:claude-opus-5-5
   did not state.
 - v1.7 (2026-12-04): from the owner's `EXEC as recommended` on the evaluation
   of running tests at nice: Block 44, D37-A, and D38-A for Block 43's load.
+- v1.8 (2026-12-04): from the owner's `EXEC as recommended` on v1.7's
+  completion gate: Blocks 45 to 47 for its open points, D39-A to D43-A;
+  D44 open.
