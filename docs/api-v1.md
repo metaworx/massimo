@@ -4516,6 +4516,8 @@ The answer is the pairing state:
 
 `409` while pairing already runs, `503` while the Cube is not connected,
 `400` for a bad `seconds`.
+A `POST` or `DELETE` whose command to the Cube fails answers `502`,
+with the code `cube_not_connected` where it met no connection.
 `GET` returns the same state at any time; after the end `active` is false,
 `ended` says when,
 and `paired` keeps the devices of the last pairing until the next one starts:
