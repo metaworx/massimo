@@ -157,11 +157,12 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
-		if !s.logins.redeemProof(proof, p.user.ID, now) {
+		at, ok := s.logins.redeemProofAt(proof, p.user.ID, now)
+		if !ok {
 			return refuse(http.StatusForbidden, codePasswordProofWrong)
 		}
 		if session {
-			s.marks.mark(p.token.ID, now)
+			s.marks.mark(p.token.ID, at)
 		}
 		return nil
 	}
@@ -188,11 +189,12 @@ func (s *Server) asksWayIn(r *http.Request, k askKind) error {
 }
 
 // provedOwn marks the caller's session where it proved its own password
-// in the request's body (D35-A): the proof or the current password of
-// PUT /api/v1/users/{own}, one entry, as the header's proof is.
-func (s *Server) provedOwn(r *http.Request) {
+// (D35-A): the proof or the current password of PUT /api/v1/users/{own},
+// one entry, as the header's proof is, from at, when the password was
+// entered: a proof's issue, the request's moment for the current password.
+func (s *Server) provedOwn(r *http.Request, at time.Time) {
 	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
-		s.marks.mark(p.token.ID, s.askNow())
+		s.marks.mark(p.token.ID, at)
 	}
 }
 

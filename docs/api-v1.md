@@ -426,7 +426,8 @@ the command line on the box asks nothing either.
 
 - **A session** is not asked within 5 minutes after a password was entered on it:
   a sign-in by a password (OPAQUE included) or through a provider marks the
-  session it makes, and a proof sent with one of its requests marks it again.
+  session it makes, and a proof sent with one of its requests marks it again,
+  from when the proof was issued, its password entered, not from its use.
   A session made from a key (`POST /api/v1/login/key`) starts unmarked.
   The mark is kept in memory: a restart forgets every mark,
   a sign-out and a revoke end the session's,
@@ -443,7 +444,9 @@ the command line on the box asks nothing either.
   It is spent at the ask, even where the write then fails;
   one that is wrong, used, too old or another user's is `403 password_proof_wrong`.
   `PUT /api/v1/users/{own}` takes its body's `proof` or a right `current_password`
-  as the ask's proof as well.
+  as the ask's proof as well, and the header's proof in place of `current_password`;
+  a wrong `current_password` counts as a failed sign-in towards the lockout,
+  of the address and of the user (`429 address_locked_out`, `user_locked_out`).
 - **The refusal** is `403` with the code `password_needed`
   and the params `user`, the caller's user, and `way`, how it can answer:
   `password`, with its password;

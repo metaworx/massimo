@@ -876,20 +876,39 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 		// user, not someone at an unlocked browser; a user that has one
 		// and does not hold users gives it always. Given, it is the ask's
 		// proof too (D35-A); else the change asks (D17-A, D36-A).
+		// A proof in the body or in ProofHeader stands for the current
+		// password, the header's as every asked change takes it.
+		proof := req.Proof
+		if proof == "" && req.CurrentPassword == "" {
+			proof = r.Header.Get(ProofHeader)
+		}
 		switch {
-		case req.Proof != "":
-			if !s.logins.redeemProof(req.Proof, u.ID, s.askNow()) {
+		case proof != "":
+			at, ok := s.logins.redeemProofAt(proof, u.ID, s.askNow())
+			if !ok {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}
-			s.provedOwn(r)
+			s.provedOwn(r, at)
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
+			// A guess of the current password counts as a failed sign-in
+			// does, for the address and the user, so that a bearer cannot
+			// guess it here past the lockout.
+			ip := s.clientIP(r)
+			addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
+			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+				return err
+			}
 			if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
 				if errors.Is(err, store.ErrBadPassword) {
+					s.limiter.fail(ctx, userKey)
+					if s.limiter.fail(ctx, addrKey) {
+						s.logLockout(ip, "logins")
+					}
 					return refuse(http.StatusForbidden, codePasswordCurrentWrong)
 				}
 				return passwordFail(err)
 			}
-			s.provedOwn(r)
+			s.provedOwn(r, s.askNow())
 		case req.Record != nil || *req.Password != "":
 			// One's own password removed takes a way in away, unasked (D22-A).
 			if err := s.asksWayIn(r, askGive); err != nil {
