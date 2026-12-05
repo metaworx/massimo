@@ -42,7 +42,7 @@ from test_first_owner import OPEN, mismatch_said_once, owner_card, start_page, s
 from test_login import sign_in
 from test_password_eye import STATE, eye_of, fresh_page, reopen, say_reveal
 from test_password_rule import REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, line, words
-from test_users import remove_user
+from test_users import keys_only_page, remove_user
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "words-en.txt")
 I18N = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "i18n")
@@ -491,44 +491,47 @@ def test_the_shown_line_ends_as_the_card_closes(new_context, case, watch, guard)
     assert page.locator("#setup-password-shown").count() == 0, "opened again: no shown line before a press"
 
 
-def test_my_profiles_set_a_password(page, case):
-    """My profile of a user with keys only (the test's owner): Set a
-    password, the fields controlled; the suggestion is saved, registered as
-    suggested, and hidden at the submit, the shown line gone with the save,
-    which is a new start: the next press gives five words again (AP
+def test_my_profiles_set_a_password(new_context, case, watch, guard):
+    """My profile of a user with keys only (test_users.keys_only_page): Set
+    a password, the fields controlled; the suggestion is saved, registered
+    as suggested, and hidden at the submit, the shown line gone with the
+    save, which is a new start: the next press gives five words again (AP
     AccessEnds, D50-A; the PUT stubbed, so that the user stays as it
     was)."""
-    console = watch_console(page)
-    show_view(page, "profile")
-    open_fold(page, "#me-password")
-    page.locator("#me-new").wait_for(state="visible")
-    check_suggest(page, case, "me-new", "me-again", console)
-    edited(page, "me-new")
-    v = press(page, "me-new")
-    if dice_of(page, "me-new").get_attribute("aria-label") != words(page, NEXT["chars"]):
-        v = press(page, "me-new", v)  # so that, but for the save, the next press would give twenty characters
-    says_next(page, "me-new", "chars", "before the save")
-    put = []
-
-    def user(route):
-        if route.request.method != "PUT":
-            return route.continue_()
-        put.append(json.loads(route.request.post_data or "{}"))
-        route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/users/owner", user)
-    page.evaluate(STUB_REGISTER)
+    name = f"suggestkeys-{case.width}-{case.lang}"
     try:
-        page.locator("#me-password-form button[type=submit]").click()
-        assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
-        assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
-        assert page.evaluate(STATE, "me-new")["type"] == "password", "hidden at the submit"
-        assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
-        says_next(page, "me-new", "words", "after the save, a new start")
+        page = keys_only_page(new_context, guard, watch, name)
+        console = watch_console(page)
+        show_view(page, "profile")
+        open_fold(page, "#me-password")
+        page.locator("#me-new").wait_for(state="visible")
+        check_suggest(page, case, "me-new", "me-again", console)
+        edited(page, "me-new")
+        v = press(page, "me-new")
+        if dice_of(page, "me-new").get_attribute("aria-label") != words(page, NEXT["chars"]):
+            v = press(page, "me-new", v)  # so that, but for the save, the next press would give twenty characters
+        says_next(page, "me-new", "chars", "before the save")
+        put = []
+
+        def user(route):
+            if route.request.method != "PUT":
+                return route.continue_()
+            put.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(status=200, content_type="application/json", body="{}")
+        page.route(f"**/api/v1/users/{name}", user)
+        page.evaluate(STUB_REGISTER)
+        try:
+            page.locator("#me-password-form button[type=submit]").click()
+            assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
+            assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
+            assert page.evaluate(STATE, "me-new")["type"] == "password", "hidden at the submit"
+            assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
+            says_next(page, "me-new", "words", "after the save, a new start")
+        finally:
+            page.evaluate(REAL_REGISTER)
+            page.unroute(f"**/api/v1/users/{name}")
     finally:
-        page.evaluate(REAL_REGISTER)
-        page.unroute("**/api/v1/users/owner")
-    toggle_fold(page, "#me-password")
-    show_view(page, "tiles")
+        remove_user(name)
 
 
 def test_my_profiles_change_password(new_context, case, watch, guard):

@@ -293,7 +293,7 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	s.cleared(ctx, p)
-	proof, end := s.logins.issueProof(u.ID, now)
+	proof, end := s.logins.issueProof(u.ID, s.askNow())
 	if proof == "" {
 		return passwordBusy(store.ErrBusy)
 	}

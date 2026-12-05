@@ -301,6 +301,11 @@ export interface Login {
   /** Names the session under the user's tokens; the User-Agent when absent */
   label?: string;
   /**
+   * A proof of the password, {proof, expires_at}, in place of a session, for
+   * X-Massimo-Password-Proof (docs/api-v1.md, "The password asked again")
+   */
+  purpose?: "proof";
+  /**
    * A sign-in by OPAQUE for the name, started from this address, that the
    * client could not finish: this request takes it over, so that the attempt
    * counts once, and answers upgrade for a user still of auth_version 1
@@ -801,6 +806,18 @@ export interface Me {
    * server may start from a backup (POST /api/v1/setup/backup)
    */
   new_box?: boolean;
+  /**
+   * Until when the caller's session is taken as having just entered a password,
+   * so that a change that gives access does not ask for it; absent for none and
+   * for a key
+   * @format date-time
+   */
+  password_until?: string;
+  /**
+   * The server has never had a password or an account at a sign-in provider:
+   * one's own first password is set unasked
+   */
+  first_password?: boolean;
   token?: Token;
   /**
    * The failed sign-ins on a regular user's own name since the account was made

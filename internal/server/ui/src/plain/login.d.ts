@@ -73,8 +73,8 @@ declare global {
   function endSession(token: string, kept?: boolean): void;
   /** The bridge's answer to the last token setToken handed it, a sign-in's ({revoked}, contract version 5); null in a browser, before any, and where the bridge failed. */
   function tokenAnswer(): Promise<unknown>;
-  /** Signs in by OPAQUE, without a token and without the dialog: the session, its token among it; the answer's error is thrown. */
-  function signIn(user: string, password: string): Promise<{ token: string }>;
+  /** Signs in by OPAQUE, without a token and without the dialog: the session, its token among it, or with the purpose "proof" a proof of the password for the password's asks (AP KeyLife, D31-A); the answer's error is thrown. */
+  function signIn(user: string, password: string, purpose?: "proof"): Promise<{ token: string; proof?: string }>;
   /** Signs out as Sign out does: the page's dialog first where settings are unsaved, then a session ends and the page forgets who was in. */
   function logout(): Promise<void>;
   /** Reads who the page is signed in as again and applies it. */

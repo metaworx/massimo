@@ -931,7 +931,18 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 
 // confirmPendingLink handles POST /api/v1/users/{name}/identities/link/pending/{code}:
 // the link stored, replacing the user's other identities at the provider.
+// A link is a way in: the confirm asks for the password but while the
+// server has never had one (asks.go; AP KeyLife, Block 9, D36-A), and
+// notes the server's first way in.
 func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) error {
+	// the link looked at, then asked, and taken only then: an ask keeps it
+	// waiting under its code for the request sent again with the proof
+	if _, _, err := s.pendingLink(r, false); err != nil {
+		return err
+	}
+	if err := s.asksWayIn(r, askGive); err != nil {
+		return err
+	}
 	u, p, err := s.pendingLink(r, true)
 	if err != nil {
 		return err
@@ -943,6 +954,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return providerFail(err)
 	}
+	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewIdentity(i))

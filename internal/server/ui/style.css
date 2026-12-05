@@ -954,6 +954,13 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .sb-restore-dialog h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-restore-dialog p, .sb-restore-dialog .notice { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-restore-dialog .field > label:not(.switch), .sb-restore-dialog label.switch { margin-bottom: 0; }
+/* the password asked again (shared/passwordask.tsx, AP KeyLife v1.3):
+   its words, the field or the providers' buttons, a failure's line,
+   which keeps no place while empty */
+.password-ask h3 { margin: 0 0 8px; }
+.password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.password-ask .password-ask-error:empty { display: none; }
+.password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
 .sb-restore-dialog textarea { resize: vertical; min-height: 5.5em; word-break: break-all; }
 .sb-restore-h { margin: 4px 0 8px; font-size: 1rem; }
 .sb-restore-h.ok { color: var(--ok); }
@@ -2442,10 +2449,6 @@ massimo-week-program { display: contents; }
    phone's width (AP KeyLife, Block 4) */
 .user-tokens li .token-change .token-end-field { flex: 1 1 100%; }
 .user-tokens li .token-change .token-end-field .inline { flex-wrap: wrap; justify-content: flex-end; }
-/* the warn line under Keep while unused, and in place of Change…'s form,
-   for a page signed in by a key, on a line of its own (AP KeyLife, D15-A) */
-.key-sign-in { flex-basis: 100%; margin: 0; }
-.key-sign-in > .mark-sign { width: 1em; height: 1em; vertical-align: -0.12em; stroke-width: 2.3; }
 /* New secret's question on a line of its own under the row, in place of
    its buttons (AP KeyLife, Block 5) */
 .user-tokens li .confirm-box { flex-basis: 100%; }

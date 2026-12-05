@@ -468,6 +468,31 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if alert < warn {
 		return refuse(http.StatusBadRequest, codeSettingAlertUnderWarning, fmtDuration(alert), fmtDuration(warn))
 	}
+	// The idle limit of API keys gives access, keeping a leaked key alive:
+	// a change asks for the password, and a call through an integration,
+	// which cannot be asked, is refused (asks.go; AP KeyLife, D22-A, D34-A).
+	for _, wr := range writes {
+		if wr.key != store.KeyIdleDaysKey {
+			continue
+		}
+		was, _, err := st.SettingInt(r.Context(), wr.key)
+		if err != nil {
+			return fail(http.StatusInternalServerError, "%v", err)
+		}
+		to := 0
+		if !wr.clear {
+			to = *wr.number
+		}
+		if to == was {
+			continue
+		}
+		if principalOf(r).throughIntegration() {
+			return refuse(http.StatusForbidden, codeSettingNotIntegrations, wr.key)
+		}
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
+	}
 	// auth.keep_open first: its write counts the users again and may be
 	// refused (409), and a refusal then comes before any other key is
 	// written or audited.

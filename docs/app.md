@@ -529,14 +529,23 @@ The page in the app offers no New secret on this device's key (the status' `key_
 nor on the key its session was made from,
 since the phone would keep the old secret: nothing to build in the app.
 A page signed in by the login by fingerprint holds a session made from the key,
-which changes nothing of that key's life (AP KeyLife, D9-A)
-and keeps no key from the idle limit (D15-A):
-under My profile, Change… on the phone's key shows
-"Sign in with your password or provider to change this key." in place of its form,
-and Keep while unused is drawn off with
-"Sign in with your password or provider to turn this on." under it.
-The way there in the app is the server's row in the app's list,
-"Sign in with password or key", with the password.
+which no password was entered on:
+a change that gives access, of a key or of one's own password among them,
+asks for the password in the page's dialog, every time,
+since a proof marks the session for 5 minutes (AP KeyLife v1.3, Block 9;
+docs/api-v1.md, "The password asked again").
+A session signed in with the password is not asked for 5 minutes after it;
+the page forgets that as the app leaves the screen (`visibilitychange` to
+hidden, `DELETE /api/v1/me/password-mark` with `keepalive`), so that the
+next change asks again, whoever picks the phone up.
+Store login (`keep`, and the page's `login.keep`) makes its key with the
+session the app holds (`POST /api/v1/users/{name}/tokens`), which sends no
+password's proof: more than 5 minutes after the session's sign-in with the
+password, or once the app left the screen, the key is refused with
+`403 password_needed`, never `401`, and the app says
+"The server did not answer as expected:" with the refusal's English text
+after it (AP KeyLife v1.3, D30-A); signed in with the password again,
+Store login then makes its key.
 
 - **Enabling.**
   The sign-in form asks `login.status()` when it is drawn,

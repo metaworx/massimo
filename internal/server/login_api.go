@@ -146,6 +146,15 @@ type meView struct {
 	NewBox bool `json:"new_box,omitempty"`
 	// Token is the one the caller presented.
 	Token *tokenView `json:"token,omitempty"`
+	// PasswordUntil is until when a change that gives access is not asked
+	// for the password on the caller's session, a password having been
+	// entered on it (asks.go; AP KeyLife, D29-A); absent for none, and for
+	// an API key, which is asked at every such change.
+	PasswordUntil *time.Time `json:"password_until,omitempty"`
+	// FirstPassword says that the server has never had a password or a
+	// provider's account: the first one is set without being asked (AP
+	// KeyLife, D23-A, D36-A). Only for a user of the store.
+	FirstPassword bool `json:"first_password,omitempty"`
 	// Integration is the registered integration whose key it is, null
 	// for any other key; ActsFor the integration's user a call with
 	// X-MassimoHA-On-Behalf-Of acts for (onbehalf.go). Capabilities is
@@ -255,6 +264,10 @@ type loginRequest struct {
 	// that the attempt, counted at the start, counts once, and a user
 	// still of version 1 gets a proof to upgrade with.
 	Login string `json:"login,omitempty"`
+	// Purpose "proof" answers a proof of the password in place of a
+	// session, as the sign-in by OPAQUE does with it: for the password
+	// asked again (asks.go; AP KeyLife, D31-A), with or without Login.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // loginMode refuses a sign-in where there are no users to sign in as.
@@ -272,7 +285,10 @@ func (s *Server) loginMode(ctx context.Context) error {
 // password. A wrong pair counts against the address and the name; an
 // address signs in once at a time. With login, the sign-in by OPAQUE it
 // follows has counted the attempt and holds the address; a user still of
-// version 1 is answered a proof, upgrade, for its record.
+// version 1 is answered a proof, upgrade, for its record. With the
+// purpose proof it answers {"proof", "expires_at"}, a proof of the
+// password for the asks (asks.go; AP KeyLife, D31-A), and makes no
+// session, its failures counted and cleared as a sign-in's.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -281,6 +297,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.User == "" || req.Password == "" {
 		return fail(http.StatusBadRequest, "body must have \"user\" and \"password\"")
+	}
+	if req.Purpose != "" && req.Purpose != purposeProof {
+		return fail(http.StatusBadRequest, "purpose: want %q or none", purposeProof)
 	}
 	st := s.opts.Store
 	name := store.NormalName(req.User)
@@ -335,6 +354,20 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	u, ok, err := st.User(ctx, name)
 	if err != nil || !ok {
 		return fail(http.StatusInternalServerError, "user %s: %v", name, err)
+	}
+	if req.Purpose == purposeProof {
+		if started == nil {
+			s.limiter.succeed(ctx, userKey)
+			s.limiter.succeed(ctx, addrKey)
+		} else {
+			s.cleared(ctx, started)
+		}
+		proof, end := s.logins.issueProof(u.ID, s.askNow())
+		if proof == "" {
+			return passwordBusy(store.ErrBusy)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"proof": proof, "expires_at": end})
+		return nil
 	}
 	if started == nil {
 		return s.openSession(w, r, u, req.Label, nil, userKey, addrKey)
@@ -398,6 +431,12 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	}
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
+	}
+	if key.ID == 0 {
+		// A sign-in by a password, OPAQUE's included, or by a provider is
+		// a password entered on the session; a key's session starts
+		// unmarked (asks.go; AP KeyLife, D29-A).
+		s.marks.mark(tok.ID, s.askNow())
 	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		s.log.Warn("api: session not touched", "error", err)
@@ -477,6 +516,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.opts.Store.RevokeToken(r.Context(), p.token.ID); err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	s.marks.forget(p.token.ID)
 	s.log.Info("api: logout", "user", p.user.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
@@ -530,6 +570,7 @@ func (s *Server) deleteMyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
+	s.marks.forget(p.token.ID)
 	s.revoked(w, r, p.token, p.user, heirs, "user", s.logUserName(r.Context(), p.user), "token", p.token.ID, "kind", p.token.Kind, "by", "itself", "remote", s.clientIP(r))
 	return nil
 }
@@ -681,6 +722,14 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	// The role's set with what it includes, as every check takes it
 	// (principal.has).
 	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled}, heldCaps(setOf(caps), setOf(off)), &tok
+	if p.token.Kind == store.TokenSession {
+		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
+			me.PasswordUntil = &until
+		}
+	}
+	if ever, err := st.WayInEver(ctx); err == nil {
+		me.FirstPassword = !ever
+	}
 	if p.integration != nil || p.user.IntegrationID != 0 {
 		// What the chain leaves, or for an integration's user's own key
 		// the role integration and the maximum (principalFor), with what
