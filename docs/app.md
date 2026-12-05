@@ -91,7 +91,8 @@ What the page shows:
 - **App settings**, from the ☰, with ×: **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
-  system" (`settings`);
+  system" (`settings`),
+  disabled until that call has answered or failed;
 - **what a server's ☰ asked for**:
   the page loaded with `#settings=<id>` opens that server's settings at its
   start and takes the fragment from the address,

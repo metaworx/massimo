@@ -1055,6 +1055,27 @@ def test_connect_certificate(new_context, case, watch, guard):
     dlg.wait_for(state="hidden")
 
 
+def test_connect_appearance_waits_for_the_app(new_context, case, watch, guard):
+    """App settings opened before the app has answered what it keeps: the
+    appearance is disabled until then, then shows the app's, enabled (AP
+    SteadyTests v1.9, D47-A); an app that fails to answer leaves it enabled,
+    as the system. Fails on the page before, where it was enabled at once,
+    as the system."""
+    page = open_connect(new_context, guard, watch, {"holdSettings": True, "settings": {"appearance": "dark"}})
+    assert wait_until(page, "!!window.__fakeBridge.answerSettings", 3), "the page asks for the app's settings"
+    menu_entry(page, "menu-app").click()
+    select = page.locator("#app-appearance")
+    select.wait_for(state="visible")
+    assert select.is_disabled(), "disabled until the app has answered"
+    page.evaluate("window.__fakeBridge.answerSettings()")
+    assert wait_until(page, "!document.getElementById('app-appearance').disabled", 3), "enabled once it has"
+    assert select.input_value() == "dark", "with the app's appearance"
+    failing = open_connect(new_context, guard, watch, {"settings": "error:the phone said no"})
+    menu_entry(failing, "menu-app").click()
+    assert wait_until(failing, "!document.getElementById('app-appearance').disabled", 3), "no answer to wait for: enabled"
+    assert failing.locator("#app-appearance").input_value() == "system", "as the system"
+
+
 def test_connect_app_settings(new_context, case, watch, guard):
     """App settings, from the ☰ (AP MobileApp, D53-A): the appearance the
     app keeps, as the system at first; another is saved in the app and

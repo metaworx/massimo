@@ -16,7 +16,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, open_main_menu, owner_page, pause_clock, reads_of, replaced, safe_route, show_view, sign_out, undo, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, open_main_menu, owner_page, pause_clock, reads_of, replaced, safe_route, settled, show_view, sign_out, undo, unhold, wait_held, wait_until
 from test_log_alerts import alerts_route
 from test_login import sign_in
 from test_oidc import provider  # noqa: F401, the fixture
@@ -310,7 +310,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
         assert wait_until(page, "document.getElementById('roles-msg').classList.contains('bad')", 5), "the roles' line says it failed"
         assert switch.locator("input").is_enabled() and switch.locator("input").is_checked() == was, "shown as stored"
     finally:
-        page.unroute("**/api/v1/capabilities/*")
+        unhold(page, "**/api/v1/capabilities/*", held)
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -779,13 +779,15 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
 
 
 def switch_saved_at_once(page, switch, pattern, then_refused):
-    """A switch saved at once, its PUT held: Space shows the user's position
-    while it runs and keeps the focus on the switch; a second Space sends
-    nothing and changes nothing shown; refused, the stored position again."""
+    """A switch saved at once, enabled once its setting is read, its PUT
+    held: Space shows the user's position while it runs and keeps the focus
+    on the switch; a second Space sends nothing and changes nothing shown;
+    refused, the stored position again."""
     held, sent = [], []
     hold(page, pattern, "PUT", held, sent)
     try:
         box = switch.locator("input")
+        assert settled(page, box.is_enabled, bool)[0], "the switch enabled, its setting read"
         was = box.is_checked()
         box.focus()
         page.keyboard.press("Space")
@@ -803,7 +805,7 @@ def switch_saved_at_once(page, switch, pattern, then_refused):
             held[0].continue_()
         assert box.evaluate("(e) => e === document.activeElement"), "the focus still on the switch"
     finally:
-        page.unroute(pattern)
+        unhold(page, pattern, held)
 
 
 def test_a_capability_switch_keeps_the_focus(page, case, watch):
@@ -841,7 +843,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
         assert wait_until(page, "(() => { const s = document.querySelectorAll('#caps-list .switch input'); return s[0].checked === %s && s[1].checked === %s; })()"
                           % (str(was[0]).lower(), str(was[1]).lower()), 5), "refused: both as stored"
     finally:
-        page.unroute("**/api/v1/capabilities/*")
+        unhold(page, "**/api/v1/capabilities/*", held)
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -916,6 +918,73 @@ def test_integrations_may_ask_keeps_the_focus(page, case, watch):
     asks.wait_for()
     switch_saved_at_once(page, asks, "**/api/v1/settings", True)
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
+    show_view(page, "tiles")
+
+
+def test_a_held_write_stops_at_the_cleanup(page, case):
+    """unhold, the kit's cleanup of a route that held writes (AP
+    SteadyTests v1.9, D47-A): a write the test did not answer is aborted
+    and stores nothing, where page.unroute alone lets it through to the
+    server; one the test answered is passed over."""
+    pattern, key = "**/api/v1/settings", "integrations.requests"
+    send = "() => { window.__puts = window.__puts || []; api('PUT', 'api/v1/settings', {'%s': false}).then(() => window.__puts.push('taken'), () => window.__puts.push('failed')); }" % key
+    api_call("PUT", "api/v1/settings", {key: None})
+    held, sent = [], []
+    try:
+        hold(page, pattern, "PUT", held, sent)
+        try:
+            page.evaluate(send)
+            page.evaluate(send)
+            assert wait_held(page, held, n=2), "both writes held"
+            held[0].fulfill(status=200, content_type="application/json", body="{}")
+        finally:
+            unhold(page, pattern, held)
+        assert wait_until(page, "(window.__puts || []).slice().sort().join() === 'failed,taken'", 5), "the one answered taken, the other aborted"
+        assert api_call("GET", "api/v1/settings")[key].get("value") != "false", "nothing stored"
+    finally:
+        api_call("PUT", "api/v1/settings", {key: None})
+
+
+@pytest.mark.parametrize("view, controls", [
+    ("system", {"integration-requests": "integrations.requests", "password-login": "auth.password_login",
+                "password-reveal": "auth.password_reveal"}),
+    ("maint", {"announce-mode": "announce", "interval-poll": "poll_interval", "interval-refresh": "refresh_interval",
+               "interval-discover": "discover_interval", "interval-duty": "duty_wait"}),
+])
+def test_a_setting_saved_at_once_waits_for_its_read(page, case, view, controls):
+    """AP SteadyTests v1.9, D47-A: a setting saved at once whose stored
+    value is read after its control is drawn is disabled until a read has
+    given it: whether integrations may ask, the password sign-in and the
+    password fields' eye; the announcement and the Cube intervals. Every
+    read of the settings is held while the controls are looked at; read,
+    each is enabled but where a flag of the server decides. Fails on the
+    page before, where each was enabled with a position that was not
+    read."""
+    held = []
+    ids = list(controls)
+    disabled = "(ids) => ids.map((id) => { const e = document.getElementById(id); return e && e.disabled; })"
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    try:
+        show_view(page, view)
+        assert wait_held(page, held), "the settings asked for"
+        for i in ids:
+            page.locator("#" + i).wait_for(state="attached")
+        frames(page)
+        assert page.evaluate(disabled, ids) == [True] * len(ids), f"drawn, their settings not read: each disabled ({ids})"
+        for route in held:
+            route.continue_()
+    finally:
+        page.unroute("**/api/v1/settings")  # lets a read held since through
+    stored = api_call("GET", "api/v1/settings")
+    fixed = [bool(stored.get(key, {}).get("fixed_by")) for key in controls.values()]
+    assert settled(page, lambda: page.evaluate(disabled, ids), lambda got: got == fixed)[0], \
+        f"read: each enabled but where a flag decides ({dict(zip(ids, fixed))})"
+    if view == "system":
+        for i, key in controls.items():
+            assert page.locator("#" + i).is_checked() == (stored.get(key, {}).get("value") != "false"), f"{i} shows {key} as stored"
+    else:
+        assert page.locator("#announce-mode").input_value() == (stored["announce"].get("value") or "auto"), "the announcement as stored"
+        assert all(page.locator("#" + i).input_value() for i in ids[1:]), "each interval shows its value"
     show_view(page, "tiles")
 
 
@@ -1140,7 +1209,7 @@ def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, 
         frames(page)
         assert page.locator(".restore-plan").count() == 0, "no plan"
     finally:
-        page.unroute("**/restore/plan*")
+        unhold(page, "**/restore/plan*", plans)
         drop_backup(bid)
 
 

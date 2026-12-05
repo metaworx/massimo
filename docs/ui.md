@@ -2017,6 +2017,12 @@ A switch saved at once (the password sign-in, a capability for every role,
 whether integrations may ask, an integration's **Enabled**) shows the position
 chosen while its request runs and stays where the focus is; a second change
 meanwhile sends nothing; refused, it shows what is stored again.
+A switch or a list saved at once whose stored value is read after it is drawn
+(**Password sign-in**, **Show password button**,
+**Integrations may ask to be registered**, **Announce on the LAN**,
+the Cube intervals) is disabled until a read has given it,
+so that nothing is changed from a position the server did not give;
+where the read fails it stays disabled until the page is shown again.
 A form that adds an item, the switches saved at once and a restore are no
 settings forms and have none of it.
 
@@ -2793,7 +2799,8 @@ after a rule, **Remove server** on a line of its own,
 with a line saying what it does, which turns a kept login off first,
 or signs out first, its question and its message naming a key or a session left.
 **App settings** hold the **Appearance**, as the phone, light or dark,
-for that page and for every server's page set to "as the system".
+for that page and for every server's page set to "as the system";
+it is disabled until the app has answered what it keeps.
 A browser that opens that page sees a line saying it is the app's.
 A server's page in the app is this page,
 except that the app keeps its session in place of the browser,
@@ -3267,7 +3274,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `Question` | `question.tsx` | a question in the page, No and Yes, Escape for No, the focus on No as it is drawn (`confirmBox`) | `text`, `yes`, `no`, `onYes` (its request's promise), `onNo`, `boxRef` (`useAsk`'s `box`) |
 | `useAsk` | `question.tsx` | a row that asks in its own place, the focus back on its button in the drawing's own turn, as `confirmInPlace` gave it at once (a layout effect); with `held`, whether it asks is a store's live state, which the store takes back where what it asked about changed and at a sign-out (a part drawn once for the page's life: Software update, Maintenance); a question the store takes back while the focus is in its box (`box`, handed to the `Question`'s `boxRef`, judged as the drawing that takes it away begins) gives it back to the button, or to the row where the button cannot take it, in the same turn; `done(false)` gives it to nothing, as before | `held` (`{ asking }`); gives `asking`, `ask`, `done`, `ref`, `row` (the row of the caller's, which holds the focus with `tabindex` -1 until it leaves, where the button cannot), `box` |
 | `useBusy`, `busyProps` | `question.tsx` | a button's request under way: busy, off, `aria-busy` (`whileBusy`, `setBusy`); with an epoch, a request belongs to the epoch it ran in, the button ready again in a later one (the sign-in card's opening) | `useBusy(epoch)`, `run(fn)`; `busyProps(cls, busy, off)` |
-| `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (the password sign-in, a capability for every role, whether integrations may ask, an integration's Enabled) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (a capability for every role, an integration's Enabled; for one read after it is drawn, `useSetOnceRead`) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetOnceRead` | `question.tsx` | `useSetAtOnce` for a setting whose stored value is read after its control is drawn: unread until a read has given it, the control disabled meanwhile (the password sign-in, the password fields' eye, whether integrations may ask, the announcement, the Cube intervals) | `stored` (null until read), `blank` (what the control shows meanwhile); gives what `useSetAtOnce` gives and `unread` |
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `burstReader` | `burst.ts` | one read for a burst of the stream's events: a read in flight and at most one more after it, which reads what the events meanwhile asked for, none asked for in the session before (the parts that follow the server while shown) | `read(what)`, the reads by name; gives `ask(...what)` |
 | `session`, `stillSession`, `newSession` | `session.ts` | the session's number, raised by `MassimoParts.signedOut` before anything is forgotten: a store takes it before an await and drops the answer, its message and its next timer where it changed; `actionRunner`'s `bound` does so for a runner, and a plain load takes it as `MassimoParts.session()` | –; `n`; – |

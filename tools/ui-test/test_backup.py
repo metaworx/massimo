@@ -18,7 +18,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import assert_busy, busy_state, hold, named_buttons, safe_route, show_view, wait_held, wait_until
+from helpers import assert_busy, busy_state, hold, named_buttons, safe_route, show_view, unhold, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000200"
@@ -165,7 +165,7 @@ def test_back_up_now_turns_until_answered(page, case):
         assert busy_state(page, take) == [False, False, None], "and on"
         assert came.count("POST") == 1 and len(sent) == 1, f"and none sent while the first waited or once it was answered: {came}"
     finally:
-        page.unroute("**/backups")
+        unhold(page, "**/backups", held)
     show_view(page, "tiles")
 
 

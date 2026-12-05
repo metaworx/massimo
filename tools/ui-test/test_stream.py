@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import USED, safe_route, wait_held, wait_until
+from helpers import USED, safe_route, unhold, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -105,11 +105,11 @@ def test_a_ticket_across_a_cube_switch(page, watch):
             f"the shown Cube's stream opened with its own ticket alone: {opened}"
     finally:
         if held:
-            page.unroute("**/events/ticket", routed)
+            unhold(page, "**/events/ticket", tickets, routed)
             page.unroute("**/api/v1/cubes/%s/rooms?devices=all" % SECOND, rooms_routed)
-            for route in tickets + rooms:
+            for route in rooms:
                 try:
-                    route.fallback()  # to the server, where the test has not let it go
+                    route.fallback()  # a read, to the server, where the test has not let it go
                 except Error:
                     pass  # answered already
         page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)

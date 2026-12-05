@@ -6,9 +6,10 @@
  *
  * Maintenance → Maintenance as a part, built once and updated in place,
  * in the owner's order: the announcement on the LAN and the Cube
- * intervals, each saved at once and kept on while it saves, so that the
- * focus stays on it (with settings), and under the refresh's Refresh
- * now, every Cube read again at once (with restart); the settings file
+ * intervals, each disabled until the settings are read, saved at once and
+ * kept on while it saves, so that the focus stays on it (with settings),
+ * and under the refresh's Refresh now, every Cube read again at once
+ * (with restart); the settings file
  * read again and the server's restart, which asks in place of its
  * button, with the settings that wait for the next start and what that
  * start refuses, which blocks nothing (with restart); the computer's
@@ -25,7 +26,7 @@ import type { Setting } from "../api";
 import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { NumberField, Select } from "../shared/field";
-import { BusyButton, busyProps, Question, useAsk, useSetAtOnce } from "../shared/question";
+import { BusyButton, busyProps, Question, useAsk, useSetOnceRead } from "../shared/question";
 import {
   cancelReboot, INTERVALS, type Interval, intervalWaits, announceWaits, parseGoDuration, reboot, REBOOT_DELAY_MAX, rebootAsk, rebootDelay, refreshNow, reloadSettings, restart, restartAsk, runReboot, runRefreshNow, runRestart, saveInterval, setAnnounce, settings, waiting,
 } from "./store";
@@ -55,7 +56,7 @@ function intervalLabel(sec: number): string {
 function Announce() {
   useLook();
   const v = settings.announce;
-  const choice = useSetAtOnce(v ? v.value || "auto" : "auto");
+  const choice = useSetOnceRead(v ? v.value || "auto" : null, "auto");
   let text = "";
   if (v) {
     const now = t(v.in_effect === "on" ? "maint.announceNowOn" : "maint.announceNowOff");
@@ -63,7 +64,7 @@ function Announce() {
   }
   return (
     <div class="announce-row needs-settings">
-      <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={choice.value} disabled={!!(v && v.fixed_by)}
+      <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={choice.value} disabled={choice.unread || !!v?.fixed_by}
         options={[["auto", t("maint.announceAuto")], ["on", t("maint.announceOn")], ["off", t("maint.announceOff")]]}
         onChange={(x) => choice.set(x, setAnnounce)} />
       <p id="announce-text" class="muted small field-hint">{text}</p>
@@ -91,11 +92,11 @@ function IntervalRow({ iv }: { iv: Interval }) {
   useLook();
   const v = settings.intervals[iv.key] || null;
   const value = v ? parseGoDuration(v.value) : NaN;
-  const choice = useSetAtOnce(v ? String(value) : "");
+  const choice = useSetOnceRead(v ? String(value) : null, "");
   const steps = !v ? [] : isNaN(value) || iv.steps.includes(value) ? iv.steps : [...iv.steps, value].sort((a, b) => a - b);
   return (
     <div class="interval-row needs-settings">
-      <Select label={t(iv.title)} id={iv.id} labelCls="action-title" value={choice.value} disabled={!!(v && v.fixed_by)}
+      <Select label={t(iv.title)} id={iv.id} labelCls="action-title" value={choice.value} disabled={choice.unread || !!v?.fixed_by}
         options={steps.map((sec): [string, string] => [String(sec), intervalLabel(sec)])}
         onChange={(x) => choice.set(x, (s) => saveInterval(iv, Number(s)))} />
       <p id={iv.id + "-text"} class="muted small field-hint">{v ? stateLine(iv, v) : ""}</p>
