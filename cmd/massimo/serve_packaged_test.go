@@ -6,6 +6,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,7 +20,8 @@ import (
 
 // TestPackagedUpdate: the button goes through apt only with the massimo
 // source and its suite as the channel, and while the helper is on; brew
-// keeps its reason.
+// keeps its reason. Each reason is a cause of its own with its parts, its
+// text as before (AP ErrorCauses, D5-A).
 func TestPackagedUpdate(t *testing.T) {
 	t.Parallel()
 	apt := install.Manager{Name: "apt", Command: "sudo apt update && sudo apt install massimo"}
@@ -27,15 +29,21 @@ func TestPackagedUpdate(t *testing.T) {
 	root := t.TempDir()
 
 	upd := server.UpdateOptions{Channel: "main"}
-	packagedUpdate(&upd, install.Manager{Name: "brew", Command: "brew upgrade massimo-alpha"}, root, env(nil))
-	if upd.Managed != "managed by brew: brew upgrade massimo-alpha" || upd.Manager != "" || upd.Helper != nil {
-		t.Fatalf("brew: %+v", upd)
+	brew := install.Manager{Name: "brew", Command: "brew upgrade massimo-alpha"}
+	packagedUpdate(&upd, brew, root, env(nil))
+	var by *server.ManagedError
+	if !errors.As(upd.Managed, &by) || *by != (server.ManagedError{Manager: "brew", Command: brew.Command}) ||
+		upd.Managed.Error() != brew.String() || upd.Manager != "" || upd.Helper != nil {
+		t.Fatalf("brew: %v, %+v", upd.Managed, upd)
 	}
 
 	upd = server.UpdateOptions{Channel: "alpha"}
 	packagedUpdate(&upd, apt, root, env(nil))
-	if !strings.Contains(upd.Managed, install.AptSource+", which is missing") || upd.Manager != "apt" {
-		t.Fatalf("no source: %+v", upd)
+	var missing *server.AptSourceError
+	text := apt.String() + "; the update helper upgrades from the apt source " + install.AptSource + `, which is missing (packaging/README.md, "The apt repository")`
+	if !errors.As(upd.Managed, &missing) || *missing != (server.AptSourceError{Command: apt.Command, Source: install.AptSource}) ||
+		upd.Managed.Error() != text || upd.Manager != "apt" {
+		t.Fatalf("no source: %v, %+v; want %q", upd.Managed, upd, text)
 	}
 
 	source := filepath.Join(root, install.AptSource)
@@ -43,21 +51,24 @@ func TestPackagedUpdate(t *testing.T) {
 	os.WriteFile(source, []byte("Types: deb\nURIs: https://massimo.example.invalid/apt\nSuites: alpha\nComponents: main\n"), 0o644)
 	upd = server.UpdateOptions{Channel: "main"}
 	packagedUpdate(&upd, apt, root, env(map[string]string{"MASSIMO_UPDATE_CHANNEL": "main"}))
-	if !strings.Contains(upd.Managed, "apt follows the suite alpha") || !strings.Contains(upd.Managed, "MASSIMO_UPDATE_CHANNEL=main") {
-		t.Fatalf("another channel: %+v", upd)
+	var ignored *server.AptChannelError
+	text = "apt follows the suite alpha of " + install.AptSource + "; MASSIMO_UPDATE_CHANNEL=main is not used on a box apt updates"
+	if !errors.As(upd.Managed, &ignored) || *ignored != (server.AptChannelError{Suite: "alpha", Source: install.AptSource, Channel: "main"}) ||
+		upd.Managed.Error() != text {
+		t.Fatalf("another channel: %v, %+v; want %q", upd.Managed, upd, text)
 	}
 
 	// The build's own channel gives way to the suite.
 	upd = server.UpdateOptions{Channel: "main"}
 	packagedUpdate(&upd, apt, root, env(map[string]string{"MASSIMO_UPDATE_CHANNEL": "alpha"}))
-	if upd.Managed != "" || upd.Manager != "apt" || upd.Channel != "alpha" || upd.Helper == nil {
+	if upd.Managed != nil || upd.Manager != "apt" || upd.Channel != "alpha" || upd.Helper == nil {
 		t.Fatalf("apt: %+v", upd)
 	}
 	// Without the variable the channel is the suite, read at each check:
 	// the update helper switches it.
 	upd = server.UpdateOptions{}
 	packagedUpdate(&upd, apt, root, env(nil))
-	if upd.Managed != "" || upd.Channel != "" || upd.Suite == nil || upd.Suite() != "alpha" {
+	if upd.Managed != nil || upd.Channel != "" || upd.Suite == nil || upd.Suite() != "alpha" {
 		t.Fatalf("apt without the variable: %+v", upd)
 	}
 	os.WriteFile(source, []byte("Types: deb\nURIs: https://massimo.example.invalid/apt\nSuites: devel\nComponents: main\n"), 0o644)

@@ -91,16 +91,20 @@ func TestServerBackupSFTPTarget(t *testing.T) {
 	if !strings.HasPrefix(key, "ssh-ed25519 AAAA") || target["has_secret"] != true || v["host_key"] != fp || v["pinned_host_key"] != nil {
 		t.Fatalf("added %v", v)
 	}
-	if !strings.Contains(v["scan_error"].(string), "not confirmed") {
-		t.Fatalf("scan %v", v["scan_error"])
+	if p, _ := v["scan_error_params"].(map[string]any); !strings.Contains(v["scan_error"].(string), "not confirmed") ||
+		v["scan_error_code"] != "backup_target_host_key_unconfirmed" || p["key"] != fp {
+		t.Fatalf("scan %v %v %v", v["scan_error"], v["scan_error_code"], p)
 	}
 	id := target["uuid"].(string)
-	if v := call("POST", "/api/v1/server-backup-targets/"+id+"/test", "", 200); v["ok"] != false || v["host_key"] != fp || v["pinned_host_key"] != nil {
+	if v := call("POST", "/api/v1/server-backup-targets/"+id+"/test", "", 200); v["ok"] != false || v["host_key"] != fp || v["pinned_host_key"] != nil ||
+		v["code"] != "backup_target_host_key_unconfirmed" {
 		t.Fatalf("test %v", v)
 	}
 	other := "SHA256:" + strings.Repeat("A", 43)
 	call("PUT", "/api/v1/server-backup-targets/"+id, `{"config":`+config(other)+`}`, 200)
-	if v := call("POST", "/api/v1/server-backup-targets/"+id+"/test", "", 200); v["ok"] != false || v["host_key"] != fp || v["pinned_host_key"] != other || !strings.Contains(v["error"].(string), "refused") {
+	v = call("POST", "/api/v1/server-backup-targets/"+id+"/test", "", 200)
+	if p, _ := v["params"].(map[string]any); v["ok"] != false || v["host_key"] != fp || v["pinned_host_key"] != other || !strings.Contains(v["error"].(string), "refused") ||
+		v["code"] != "backup_target_host_key_changed" || p["pinned"] != other {
 		t.Fatalf("test of a changed key %v", v)
 	}
 	if v := call("PUT", "/api/v1/server-backup-targets/"+id, `{"takes":"weekly"}`, 200); v["target"].(map[string]any)["public_key"] != key {

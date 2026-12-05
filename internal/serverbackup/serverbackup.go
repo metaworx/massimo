@@ -36,6 +36,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -387,7 +388,8 @@ func checkSpace(dataDir, outDir string) error {
 		case err != nil:
 			return fmt.Errorf("serverbackup: free space of %s: %w", c.dir, err)
 		case free < uint64(c.need):
-			return fmt.Errorf("serverbackup: %s has %s free; a backup needs about %s there, %s of %s", c.dir, bytesText(int64(free)), bytesText(c.need), c.what, bytesText(size))
+			return fault(syscall.ENOSPC, nil, "serverbackup: %s has %s free; a backup needs about %s there, %s of %s",
+				c.dir, bytesText(int64(free)), bytesText(c.need), c.what, bytesText(size))
 		}
 	}
 	return nil

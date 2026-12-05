@@ -9,8 +9,8 @@
 -- users, sets other users' passwords and gives them roles without the
 -- password, 0 for every other token. Only a key with a list of addresses
 -- (allowed_from) carries it, which the store holds on the row it writes.
--- The plan named 0109; the numbers rise by one without a gap
--- (loadMigrations), so this follows 0107_token_from. Additive: a binary
--- for 24 to 107 reads the file and asks such a key as any, the column not
+-- The tenth number of main's block, after 0108_token_from, as the plan
+-- named it (D47-A). Additive: a binary
+-- for 24 to 108 reads the file and asks such a key as any, the column not
 -- read. No index: it is read on a token's row the server has found.
 ALTER TABLE tokens ADD COLUMN manages_users INTEGER NOT NULL DEFAULT 0;

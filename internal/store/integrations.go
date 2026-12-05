@@ -93,7 +93,7 @@ type Integration struct {
 	UpdatedAt       time.Time
 	Version         int64
 	// KeyFrom is the list of addresses its approval holds its key to
-	// (key_from, migration 0107; AP KeyLife v1.3, D25-A, D44-A), given to
+	// (key_from, migration 0108; AP KeyLife v1.3, D25-A, D44-A), given to
 	// the key it collects; nil for anywhere.
 	KeyFrom []netip.Prefix
 }

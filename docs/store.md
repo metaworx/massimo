@@ -419,8 +419,8 @@ CREATE TABLE tokens (
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
     idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
     secret_at      TEXT,                         -- migration 0106: when an API key last took a new secret; NULL until it takes one
-    allowed_from   TEXT,                         -- migration 0107: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
-    manages_users  INTEGER NOT NULL DEFAULT 0    -- migration 0108: 1 for a key held to addresses that manages other users without the password
+    allowed_from   TEXT,                         -- migration 0108: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
+    manages_users  INTEGER NOT NULL DEFAULT 0    -- migration 0109: 1 for a key held to addresses that manages other users without the password
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -621,7 +621,7 @@ CREATE TABLE integrations (                     -- migration 0021
     request_remote   TEXT    NOT NULL DEFAULT '',
     key_issued_at    TEXT,
     merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
-    key_from         TEXT                             -- migration 0107: the ranges its key is held to; NULL for anywhere
+    key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
     -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
     -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
@@ -690,9 +690,11 @@ CREATE TABLE server_backups (                   -- migration 0103
     manifest     TEXT    NOT NULL DEFAULT '',   -- manifest.json as signed
     signature    TEXT    NOT NULL DEFAULT '',   -- manifest.sig
     pinned_until TEXT,
-    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's
+    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's, in English
     tries        INTEGER NOT NULL DEFAULT 0,
-    next_try     TEXT
+    next_try     TEXT,
+    error_code   TEXT    NOT NULL DEFAULT '',   -- migration 0107: error's code, '' for none
+    error_params TEXT    NOT NULL DEFAULT '{}'  -- JSON object: the values the code's text names
 );
 
 CREATE TABLE server_backup_copies (             -- migration 0103
@@ -703,9 +705,11 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     pulled     INTEGER NOT NULL DEFAULT 0,      -- pulled by hand: kept until deleted
     pushed_at  TEXT,
     checked_at TEXT,
-    error      TEXT    NOT NULL DEFAULT '',
+    error      TEXT    NOT NULL DEFAULT '',     -- in English
     tries      INTEGER NOT NULL DEFAULT 0,
     next_try   TEXT,
+    error_code   TEXT  NOT NULL DEFAULT '',     -- migration 0107, as server_backups'
+    error_params TEXT  NOT NULL DEFAULT '{}',
     PRIMARY KEY (backup_id, target_id)
 );
 ```
@@ -884,6 +888,15 @@ Notes on the tables:
   They are this server's: not replicated, without `version`,
   `deleted_at` or `origin`, deleted rather than marked,
   and never replaced by a restore.
+  A backup's and a copy's `error` keeps its English text,
+  which `massimo store backups` and the log show;
+  `error_code` and `error_params` (migration 0107, AP ErrorCauses, D3-A)
+  keep its code and the values the code's text names,
+  which the API gives as `code` and `params` and the page says in its language
+  (docs/api-v1.md, "Error codes"):
+  one of the catalogue's own (`internal/serverbackup`, `faults.go`),
+  or its cause's (`internal/cause`).
+  A row without an `error` has no code, whatever the columns hold.
   A target's `secret` is sealed as a provider's client secret is (section 6,
   "Sign-in through OpenID Connect"), its `uuid` the additional data.
   A key made by the server is kept pending with a hash of its identity's last six
@@ -1332,12 +1345,32 @@ as it did before 0106.
 Its down part, `0106_token_secret_at.down.sql`, drops the column,
 taking the file back to 105;
 it loses when each key last took a new secret, and only that.
+`0107_server_backup_errors.sql`, the eighth of `main`'s block,
+after 0106 (AP ErrorCauses v1.0, Block 3, D3-A),
+adds `error_code`, defaulted to `''`, and `error_params`, defaulted to `'{}'`,
+to `server_backups` and to `server_backup_copies`,
+additively, keeping `min_reader` 24:
+the code of a backup's or a copy's `error` and the values its text names (section 5,
+`server_backups`), `error` keeping the English text.
+A row of before has its text alone.
+A binary for 24 to 106 writes its rows without the columns;
+its change of a row's error leaves the code and the params of the error before
+beside the new text, until a binary of 107 or later writes the row again,
+and a row whose error it takes away has no code,
+whatever the columns hold, since a row without an error has none.
+A raise of `min_reader` would make every rollback to such a binary a downgrade
+and keep no more than that out.
+Its down part, `0107_server_backup_errors.down.sql`, drops the columns,
+taking the file back to 106;
+it loses the codes and the params, and only that:
+the errors' texts stay.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
 its copy included (`TestRaiseTimes` with `MASSIMO_STORE_RAISE_ROWS`;
 not measured on a Raspberry Pi yet).
-`0107_token_from.sql`, after 0106 (AP KeyLife v1.3, Block 11, D25-A, D44-A),
+`0108_token_from.sql`, the ninth of `main`'s block,
+after 0107 (AP KeyLife v1.3, Block 11, D25-A, D44-A),
 adds `tokens.allowed_from` and `integrations.key_from`,
 columns `NULL` where not written, additively, keeping `min_reader` 24:
 the addresses and CIDR ranges an API key is held to,
@@ -1345,14 +1378,14 @@ each as `netip.Prefix.String` writes it, joined by commas,
 and those an integration's approval gives the key it collects;
 a session made from a key is held to its key's list, read at each request;
 an entry that does not read lets no address in.
-The plan named it 0108 (D47-A); the runner allows no gap, so it is 0107.
-A binary for 24 to 106 ignores the columns and lets such a key in from anywhere,
+A binary for 24 to 107 ignores the columns and lets such a key in from anywhere,
 so a rollback to one loosens every key held to addresses
-until a binary of 107 runs again.
-Its down part, `0107_token_from.down.sql`, drops both columns,
-taking the file back to 106;
+until a binary of 108 runs again.
+Its down part, `0108_token_from.down.sql`, drops both columns,
+taking the file back to 107;
 it loses which keys and integrations were held to addresses, and only that.
-`0108_token_manages.sql`, after 0107 (AP KeyLife v1.3, Block 12, D26-A, D45-A),
+`0109_token_manages.sql`, the tenth of `main`'s block,
+after 0108 (AP KeyLife v1.3, Block 12, D26-A, D45-A),
 adds `tokens.manages_users`, `INTEGER NOT NULL DEFAULT 0`, additively,
 keeping `min_reader` 24: 1 for an API key held to addresses that,
 used directly, adds users, sets other users' passwords and gives them roles
@@ -1360,10 +1393,9 @@ without the password.
 The store refuses it on a key without `allowed_from`,
 and a list removed while it is on (`ErrSwitchNeedsFrom`),
 judged on the row as it is written.
-The plan named it 0109 (D47-A); it follows 0107 without a gap.
-A binary for 24 to 107 ignores the column and asks such a key as any.
-Its down part, `0108_token_manages.down.sql`, drops the column,
-taking the file back to 107;
+A binary for 24 to 108 ignores the column and asks such a key as any.
+Its down part, `0109_token_manages.down.sql`, drops the column,
+taking the file back to 108;
 it loses which keys were switched, and only that.
 
 Rules:

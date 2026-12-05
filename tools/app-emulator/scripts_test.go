@@ -247,11 +247,19 @@ func pins(t *testing.T) map[string]string {
 // and not on a runner.
 func TestPinsHoldTogether(t *testing.T) {
 	p := pins(t)
+	if _, err := strconv.Atoi(p["APP_EMU_IMAGE_PROPS_REVISION"]); err != nil {
+		t.Fatalf("APP_EMU_IMAGE_PROPS_REVISION: %v", err)
+	}
 	rev, err := strconv.Atoi(p["APP_EMU_IMAGE_REVISION"])
 	if err != nil {
 		t.Fatalf("APP_EMU_IMAGE_REVISION: %v", err)
 	}
-	want := fmt.Sprintf("https://dl.google.com/android/repository/sys-img/%s/%s-%s_r%02d.zip", p["APP_EMU_TAG"], p["APP_EMU_ABI"], p["APP_EMU_API"], rev)
+	// the repository keeps the default tag's images in the directory android
+	dir := p["APP_EMU_TAG"]
+	if dir == "default" {
+		dir = "android"
+	}
+	want := fmt.Sprintf("https://dl.google.com/android/repository/sys-img/%s/%s-%s_r%02d.zip", dir, p["APP_EMU_ABI"], p["APP_EMU_API"], rev)
 	if p["APP_EMU_IMAGE_URL"] != want {
 		t.Errorf("APP_EMU_IMAGE_URL is %q, the pinned image's archive %q", p["APP_EMU_IMAGE_URL"], want)
 	}
@@ -311,11 +319,11 @@ func TestSDKCheck(t *testing.T) {
 		code            int
 		says, lacks     string
 	}{
-		{"pinned", p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_REVISION"], 0, "app-emulator: the emulator " + p["APP_EMU_EMULATOR_REVISION"], "warning"},
-		{"another emulator", "36.1.9", p["APP_EMU_IMAGE_REVISION"], 0, "warning: the emulator is 36.1.9, the pin " + p["APP_EMU_EMULATOR_REVISION"], "no emulator"},
-		{"another image", p["APP_EMU_EMULATOR_REVISION"], "3", 0, "warning: the system image is revision 3", "no system image"},
+		{"pinned", p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_PROPS_REVISION"], 0, "app-emulator: the emulator " + p["APP_EMU_EMULATOR_REVISION"], "warning"},
+		{"another emulator", "36.1.9", p["APP_EMU_IMAGE_PROPS_REVISION"], 0, "warning: the emulator is 36.1.9, the pin " + p["APP_EMU_EMULATOR_REVISION"], "no emulator"},
+		{"another image", p["APP_EMU_EMULATOR_REVISION"], "3", 0, "warning: the system image says revision 3, the pin is the repository's revision " + p["APP_EMU_IMAGE_REVISION"] + ", which says " + p["APP_EMU_IMAGE_PROPS_REVISION"], "no system image"},
 		{"no image", p["APP_EMU_EMULATOR_REVISION"], "", 1, `sdkmanager "` + image + `"`, "app-emulator: the emulator "},
-		{"no emulator", "", p["APP_EMU_IMAGE_REVISION"], 1, "the SDK has no emulator", "app-emulator: the emulator "},
+		{"no emulator", "", p["APP_EMU_IMAGE_PROPS_REVISION"], 1, "the SDK has no emulator", "app-emulator: the emulator "},
 	} {
 		cmd := exec.Command(sh, "sdk.sh", "check")
 		cmd.Env = append(os.Environ(), "APP_EMU_SDK="+sdk(t, tc.emulator, tc.image), "ANDROID_HOME=")
@@ -362,7 +370,7 @@ func TestSDKFetch(t *testing.T) {
 		}
 		return string(b), 0
 	}
-	root := sdk(t, p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_REVISION"])
+	root := sdk(t, p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_PROPS_REVISION"])
 	if out, code := fetch(root); code != 1 || !strings.Contains(out, "licence is not accepted") {
 		t.Errorf("without the licence: exit %d:\n%s", code, out)
 	}
@@ -379,7 +387,7 @@ func TestSDKFetch(t *testing.T) {
 		}
 	}
 	// a download that fails leaves nothing of its own in the SDK
-	root = sdk(t, "", p["APP_EMU_IMAGE_REVISION"])
+	root = sdk(t, "", p["APP_EMU_IMAGE_PROPS_REVISION"])
 	out, code = fetch(root)
 	if code != 1 || !strings.Contains(out, "was not fetched") {
 		t.Errorf("a failed download: exit %d:\n%s", code, out)

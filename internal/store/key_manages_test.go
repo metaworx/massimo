@@ -12,16 +12,16 @@ import (
 	"time"
 )
 
-// Migration 0108 is additive (AP KeyLife v1.3, Block 12): a key written
-// as a binary for 107 writes one, without the column, has no switch, one
-// switched reads so, binaries for 26 and 107 open the file, and the down
-// part takes the schema back to the one of 107.
+// Migration 0109 is additive (AP KeyLife v1.3, Block 12): a key written
+// as a binary for 108 writes one, without the column, has no switch, one
+// switched reads so, binaries for 26 and 108 open the file, and the down
+// part takes the schema back to the one of 108.
 func TestTokenManagesMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
 	at := formatTime(clock())
-	dir := additiveMigration(t, 107, 108, "0108_token_manages", func(ctx context.Context, db *sql.DB) {
+	dir := additiveMigration(t, 108, 109, "0109_token_manages", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {
@@ -30,7 +30,7 @@ func TestTokenManagesMigration(t *testing.T) {
 		}
 		exec(`INSERT INTO users (uuid, name, role_id, created_at, updated_at) SELECT ?, 'anna', id, ?, ? FROM roles WHERE key = ?`, newUUID(), at, at, RoleOperator)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, allowed_from) SELECT ?, id, 'api', ?, ?, ?, '', ? FROM users WHERE name = 'anna'`,
-			newUUID(), HashToken("placeholder-old-binary"), "written as 107 writes it", at, "192.0.2.0/24")
+			newUUID(), HashToken("placeholder-old-binary"), "written as 108 writes it", at, "192.0.2.0/24")
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, allowed_from, manages_users) SELECT ?, id, 'api', ?, ?, ?, '', ?, 1 FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-switched"), "switched", at, "192.0.2.0/24")
 	}, 26)
@@ -40,7 +40,7 @@ func TestTokenManagesMigration(t *testing.T) {
 	}
 	defer s.Close()
 	if got, ok, err := s.TokenByHash(ctx, HashToken("placeholder-old-binary")); err != nil || !ok || got.ManagesUsers {
-		t.Fatalf("a key written as 107 writes it: %+v %v %v", got, ok, err)
+		t.Fatalf("a key written as 108 writes it: %+v %v %v", got, ok, err)
 	}
 	if got, ok, err := s.TokenByHash(ctx, HashToken("placeholder-switched")); err != nil || !ok || !got.ManagesUsers {
 		t.Fatalf("a switched key: %+v %v %v", got, ok, err)

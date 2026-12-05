@@ -10,11 +10,11 @@
 -- length, joined by commas; NULL for anywhere, as every key was before,
 -- and for every session, which follows its key's list at each request.
 -- integrations.key_from is the list an approval holds the integration's
--- key to, given to the key it collects; NULL for none. The plan named
--- 0108, leaving 0107 to AP HeatSource; the numbers rise by one without a
--- gap (loadMigrations), so this takes the next free one after
--- 0106_token_secret_at, and whoever lands second renumbers. Additive,
--- columns NULL where not written: a binary for 24 to 106 reads the file
+-- key to, given to the key it collects; NULL for none. The ninth number
+-- of main's block, after 0107_server_backup_errors (docs/store.md, "Two
+-- lines of releases"), as the plan named it (D47-A); the numbers rise by
+-- one without a gap (loadMigrations). Additive,
+-- columns NULL where not written: a binary for 24 to 107 reads the file
 -- and lets every key in from anywhere, its list not read, so going back
 -- to such a binary loosens what this one holds. No index: the list is
 -- read on a token's row the server has found, never searched.

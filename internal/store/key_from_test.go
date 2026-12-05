@@ -13,17 +13,17 @@ import (
 	"time"
 )
 
-// Migration 0107 is additive (AP KeyLife v1.3, Block 11): a key written
-// as a binary for 106 writes one, without the column, is let in from
+// Migration 0108 is additive (AP KeyLife v1.3, Block 11): a key written
+// as a binary for 107 writes one, without the column, is let in from
 // anywhere, one held to addresses reads its list, an integration without
-// key_from reads none, binaries for 26 and 106 open the file, and the
-// down part takes the schema back to the one of 106.
+// key_from reads none, binaries for 26 and 107 open the file, and the
+// down part takes the schema back to the one of 107.
 func TestTokenFromMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
 	at := formatTime(clock())
-	dir := additiveMigration(t, 106, 107, "0107_token_from", func(ctx context.Context, db *sql.DB) {
+	dir := additiveMigration(t, 107, 108, "0108_token_from", func(ctx context.Context, db *sql.DB) {
 		exec := func(q string, args ...any) {
 			t.Helper()
 			if _, err := db.ExecContext(ctx, q, args...); err != nil {
@@ -32,7 +32,7 @@ func TestTokenFromMigration(t *testing.T) {
 		}
 		exec(`INSERT INTO users (uuid, name, role_id, created_at, updated_at) SELECT ?, 'anna', id, ?, ? FROM roles WHERE key = ?`, newUUID(), at, at, RoleOperator)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin) SELECT ?, id, 'api', ?, ?, ?, '' FROM users WHERE name = 'anna'`,
-			newUUID(), HashToken("placeholder-old-binary"), "written as 106 writes it", at)
+			newUUID(), HashToken("placeholder-old-binary"), "written as 107 writes it", at)
 		exec(`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, allowed_from) SELECT ?, id, 'api', ?, ?, ?, '', ? FROM users WHERE name = 'anna'`,
 			newUUID(), HashToken("placeholder-held"), "held to addresses", at, "192.0.2.0/24,2001:db8::/32")
 	}, 26)
@@ -42,7 +42,7 @@ func TestTokenFromMigration(t *testing.T) {
 	}
 	defer s.Close()
 	if got, ok, err := s.TokenByHash(ctx, HashToken("placeholder-old-binary")); err != nil || !ok || got.AllowedFrom != nil {
-		t.Fatalf("a key written as 106 writes it: %+v %v %v", got, ok, err)
+		t.Fatalf("a key written as 107 writes it: %+v %v %v", got, ok, err)
 	}
 	want := []netip.Prefix{netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("2001:db8::/32")}
 	if got, ok, err := s.TokenByHash(ctx, HashToken("placeholder-held")); err != nil || !ok || !slices.Equal(got.AllowedFrom, want) {

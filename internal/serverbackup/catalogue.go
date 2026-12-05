@@ -87,6 +87,13 @@ type Catalogue struct {
 	Now      func() time.Time
 	Location *time.Location
 	Log      *slog.Logger
+	// Failure gives an error of a job the code and the params that its
+	// backup's or its copy's row keeps beside its text (AP ErrorCauses,
+	// D3-A), "" and nil for none: serve and massimo store give the
+	// server's (internal/server, ServerBackupFailure), which knows the
+	// catalogue's own errors beside the causes; nil gives the causes of
+	// internal/cause alone.
+	Failure func(err error) (code string, params map[string]any)
 
 	// renameStaged renames a restore's staged file into place, nil
 	// safefile.Rename; for the tests.
@@ -195,14 +202,19 @@ func (c *Catalogue) Recipients(ctx context.Context) ([]Recipient, error) {
 func (c *Catalogue) Open(t store.ServerBackupTarget) (Target, error) {
 	k, ok := KindOf(t.Kind)
 	if !ok {
-		return nil, fmt.Errorf("serverbackup: target %s: a kind %q this Massimo does not know", t.Name, t.Kind)
+		return nil, fault(ErrKindUnknown, map[string]any{"target": t.Name, "kind": t.Kind},
+			"serverbackup: target %s: a kind %q this Massimo does not know", t.Name, t.Kind)
 	}
 	if t.SecretLost {
-		return nil, fmt.Errorf("serverbackup: target %s: its secret does not open (opaque.key changed); enter it again", t.Name)
+		return nil, fault(ErrSecretLost, map[string]any{"target": t.Name},
+			"serverbackup: target %s: its secret does not open (opaque.key changed); enter it again", t.Name)
+	}
+	badSettings := func(err error) error {
+		return fault(ErrTargetSettings, map[string]any{"target": t.Name, "reason": err.Error()}, "serverbackup: target %s: %w", t.Name, err)
 	}
 	cfg, err := k.Check(t.Config, t.Secret != "")
 	if err != nil {
-		return nil, fmt.Errorf("serverbackup: target %s: %w", t.Name, err)
+		return nil, badSettings(err)
 	}
 	dir := ""
 	for _, f := range k.Fields {
@@ -221,7 +233,7 @@ func (c *Catalogue) Open(t store.ServerBackupTarget) (Target, error) {
 	}
 	tgt, err := k.New(cfg, secret)
 	if err != nil {
-		return nil, fmt.Errorf("serverbackup: target %s: %w", t.Name, err)
+		return nil, badSettings(err)
 	}
 	return tgt, nil
 }
@@ -317,10 +329,6 @@ func (c *Catalogue) retryAt(tries int, scheduled bool) (next time.Time, spent bo
 // whose failures are retried by themselves.
 func scheduled(trigger string) bool { return trigger == string(TriggerScheduled) }
 
-// notCopied is the error of a backup whose file is made and not yet on
-// a target: the row a stop or a crash in the middle of its copies leaves.
-const notCopied = "not on a target yet: its copies were broken off"
-
 // Make makes a backup and copies it as req asks (MakeRequest), each
 // target that took a copy pruned by its retention after. The backup is
 // a failed row until its first copy is there, so that a stop in the
@@ -369,7 +377,8 @@ func (c *Catalogue) Make(ctx context.Context, req MakeRequest) (store.ServerBack
 	if err != nil {
 		return fail(err)
 	}
-	pending := store.ServerBackup{Trigger: string(req.Trigger), UserID: req.UserID, State: store.ServerBackupFailed, Error: notCopied, Tries: prevTries}
+	pending := store.ServerBackup{Trigger: string(req.Trigger), UserID: req.UserID, State: store.ServerBackupFailed, Tries: prevTries}
+	pending.Error, pending.ErrorCode, pending.ErrorParams = c.errorOf(ErrCopiesBrokenOff)
 	pending.NextTry, _ = c.retryAt(prevTries+1, scheduled(string(req.Trigger)))
 	b, err := c.keepFile(keep, out, pending, req.PinFor)
 	if err != nil {
@@ -419,7 +428,8 @@ func (c *Catalogue) Make(ctx context.Context, req MakeRequest) (store.ServerBack
 		b, o := c.failed(keep, req, now, prevTries, cause)
 		return b, []Outcome{o}, cause
 	}
-	b.State, b.Error, b.Tries, b.NextTry = store.ServerBackupMade, "", 0, time.Time{}
+	b.State, b.Tries, b.NextTry = store.ServerBackupMade, 0, time.Time{}
+	b.Error, b.ErrorCode, b.ErrorParams = c.errorOf(nil)
 	if _, err := c.Store.SaveServerBackup(keep, b); err != nil {
 		return b, outs, err
 	}
@@ -487,8 +497,10 @@ func (c *Catalogue) failed(ctx context.Context, req MakeRequest, now time.Time, 
 	tries := prevTries + 1
 	o := Outcome{Step: "make", Backup: id, Err: cause, Tries: tries}
 	o.NextTry, o.Spent = c.retryAt(tries, scheduled(string(req.Trigger)))
-	b, err := c.Store.SaveServerBackup(ctx, store.ServerBackup{UUID: id, Time: now, Trigger: string(req.Trigger), UserID: req.UserID,
-		State: store.ServerBackupFailed, Error: cause.Error(), Tries: tries, NextTry: o.NextTry})
+	row := store.ServerBackup{UUID: id, Time: now, Trigger: string(req.Trigger), UserID: req.UserID,
+		State: store.ServerBackupFailed, Tries: tries, NextTry: o.NextTry}
+	row.Error, row.ErrorCode, row.ErrorParams = c.errorOf(cause)
+	b, err := c.Store.SaveServerBackup(ctx, row)
 	if err != nil {
 		c.log().Error("server backups: a failed backup not kept", "error", err)
 	}
@@ -497,7 +509,7 @@ func (c *Catalogue) failed(ctx context.Context, req MakeRequest, now time.Time, 
 
 // keepFile reads the file at path, a backup, and keeps it in the
 // catalogue as b says, with its size, hash and manifest; b's state, its
-// error, tries and next try are kept as given.
+// error with its code and params, tries and next try are kept as given.
 func (c *Catalogue) keepFile(ctx context.Context, path string, b store.ServerBackup, pinFor time.Duration) (store.ServerBackup, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -611,7 +623,8 @@ func (c *Catalogue) copyFailed(ctx context.Context, b store.ServerBackup, t stor
 	}
 	o.NextTry, o.Spent = c.retryAt(tries, auto)
 	cp := store.ServerBackupCopy{TargetUUID: t.UUID, Path: prev.Path, State: store.CopyFailed, Pulled: prev.Pulled, PushedAt: prev.PushedAt,
-		CheckedAt: prev.CheckedAt, Error: cause.Error(), Tries: tries, NextTry: o.NextTry}
+		CheckedAt: prev.CheckedAt, Tries: tries, NextTry: o.NextTry}
+	cp.Error, cp.ErrorCode, cp.ErrorParams = c.errorOf(cause)
 	if err := c.Store.SaveServerBackupCopy(keep, b.UUID, cp); err != nil {
 		c.log().Error("server backups: a failed copy not kept", "error", err)
 	}
@@ -967,7 +980,8 @@ func (c *Catalogue) ScanTarget(ctx context.Context, t store.ServerBackupTarget) 
 	}
 	for _, b := range bs {
 		if cp, ok := b.Copy(t.UUID); ok && cp.State == store.CopyThere && !seen[b.UUID] {
-			cp.State, cp.Error = store.CopyMissing, "not on the target at its scan"
+			cp.State = store.CopyMissing
+			cp.Error, cp.ErrorCode, cp.ErrorParams = c.errorOf(ErrMissingAtScan)
 			if err := c.Store.SaveServerBackupCopy(ctx, b.UUID, cp); err != nil {
 				return added, skipped, err
 			}
@@ -1017,7 +1031,8 @@ func (c *Catalogue) Check(ctx context.Context, uuid, target string) (store.Serve
 		cp.CheckedAt = c.now()
 		switch {
 		case err == nil:
-			cp.State, cp.Error, cp.Tries, cp.NextTry = store.CopyThere, "", 0, time.Time{}
+			cp.State, cp.Tries, cp.NextTry = store.CopyThere, 0, time.Time{}
+			cp.Error, cp.ErrorCode, cp.ErrorParams = c.errorOf(nil)
 			if b.SHA256 == "" {
 				b.SHA256 = sum
 				if _, err := c.Store.SaveServerBackup(ctx, b); err != nil {
@@ -1026,9 +1041,11 @@ func (c *Catalogue) Check(ctx context.Context, uuid, target string) (store.Serve
 			}
 		case errors.Is(err, os.ErrNotExist):
 			// in words of its own, as the scan's: the target's name the file's whole path on a local target
-			cp.State, cp.Error = store.CopyMissing, "not on the target at its check"
+			cp.State = store.CopyMissing
+			cp.Error, cp.ErrorCode, cp.ErrorParams = c.errorOf(ErrMissingAtCheck)
 		default:
-			cp.State, cp.Error = store.CopyFailed, err.Error()
+			cp.State = store.CopyFailed
+			cp.Error, cp.ErrorCode, cp.ErrorParams = c.errorOf(err)
 		}
 		if err := c.Store.SaveServerBackupCopy(ctx, b.UUID, cp); err != nil {
 			return b, outs, err
@@ -1050,22 +1067,25 @@ func (c *Catalogue) checkCopy(ctx context.Context, b store.ServerBackup, t store
 		return "", err
 	}
 	defer f.Close()
+	named := map[string]any{"path": cp.Path, "target": t.Name}
 	if size != b.Size {
-		return "", fmt.Errorf("serverbackup: %s on %s has %d bytes, not %d", cp.Path, t.Name, size, b.Size)
+		named["size"], named["want"] = size, b.Size
+		return "", fault(ErrCopySize, named, "serverbackup: %s on %s has %d bytes, not %d", cp.Path, t.Name, size, b.Size)
 	}
 	m, _, err := Verify(f, size)
 	if err != nil {
 		return "", err
 	}
 	if m.UUID != b.UUID {
-		return "", fmt.Errorf("serverbackup: %s on %s is the backup %s", cp.Path, t.Name, m.UUID)
+		named["backup"] = m.UUID
+		return "", fault(ErrCopyOther, named, "serverbackup: %s on %s is the backup %s", cp.Path, t.Name, m.UUID)
 	}
 	sum, err := fileHash(f, size)
 	if err != nil {
 		return "", err
 	}
 	if b.SHA256 != "" && sum != b.SHA256 {
-		return "", fmt.Errorf("serverbackup: %s on %s is not the file it was", cp.Path, t.Name)
+		return "", fault(ErrCopyChanged, named, "serverbackup: %s on %s is not the file it was", cp.Path, t.Name)
 	}
 	return sum, nil
 }
@@ -1105,7 +1125,9 @@ func (c *Catalogue) Upload(ctx context.Context, path string, by int64) (store.Se
 	fresh := !ok || b.State != store.ServerBackupMade
 	if fresh {
 		// a failed row until its copy is there, as Make keeps one
-		if b, err = c.keepFile(keep, path, store.ServerBackup{Trigger: string(TriggerUploaded), UserID: by, State: store.ServerBackupFailed, Error: notCopied}, 0); err != nil {
+		row := store.ServerBackup{Trigger: string(TriggerUploaded), UserID: by, State: store.ServerBackupFailed}
+		row.Error, row.ErrorCode, row.ErrorParams = c.errorOf(ErrCopiesBrokenOff)
+		if b, err = c.keepFile(keep, path, row, 0); err != nil {
 			return store.ServerBackup{}, Outcome{}, err
 		}
 	}
@@ -1120,7 +1142,8 @@ func (c *Catalogue) Upload(ctx context.Context, path string, by int64) (store.Se
 		c.Store.DeleteServerBackup(keep, b.UUID)
 		return store.ServerBackup{}, o, o.Err
 	case fresh:
-		b.State, b.Error = store.ServerBackupMade, ""
+		b.State = store.ServerBackupMade
+		b.Error, b.ErrorCode, b.ErrorParams = c.errorOf(nil)
 		if _, err := c.Store.SaveServerBackup(keep, b); err != nil {
 			return b, o, err
 		}
