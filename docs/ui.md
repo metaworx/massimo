@@ -370,6 +370,7 @@ and the switches of the old server's identity, with a warning where that server
 still answers on the network, of its settings file and of its certificate files
 where the backup holds them, each switch planned again;
 a refusal of the plan, such as a server that cannot restart itself, is said,
+in the page's language as the restore's errors are (AP ErrorCauses, D3-A),
 and **Start from this backup** is off with it.
 Start from this backup asks first, then restores and follows the restart
 by `/healthz`'s start as Maintenance's restart does;
@@ -3213,6 +3214,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   The card's head says **off** while no key is set,
   counts the backups and the failures, a backup or a copy,
   and says **behind** where a target is.
+  The errors of a backup, a copy, a job's steps, a target's test and scan,
+  and a restore are said in the page's language by their codes (`refusalText`;
+  AP ErrorCauses, D3-A), one without a code in the server's words.
   - **Backups**:
     a fold per backup, newest first, its head when it was made, its size,
     its SHA-256 shortened, which a click copies whole without unfolding,
@@ -3959,7 +3963,9 @@ what the next start refuses of the settings (`maintenance/`,
 a refusal's `code`),
 why updates cannot be started (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
-a log line's error and a command's step (`log/`);
+a log line's error and a command's step (`log/`),
+and the server backups' errors, stored and live, a restore's refusals
+and errors among them (`serverbackups/`, `signin/FromBackup.tsx`);
 one kept before the codes by its English `error`;
 it is text, set as text, never markup.
 A refusal shows where the user acted, on its tile's or its card's line,

@@ -35,6 +35,7 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/serve"
+	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 )
@@ -291,7 +292,7 @@ func (c *backupCLI) open(write bool) (*store.Store, error) {
 
 // catalogue is the catalogue's jobs over st.
 func (c *backupCLI) catalogue(st *store.Store) *serverbackup.Catalogue {
-	return &serverbackup.Catalogue{Store: st, EnvFile: c.envFile, TLSFiles: c.tls, Version: versionString(), Log: c.log}
+	return &serverbackup.Catalogue{Store: st, EnvFile: c.envFile, TLSFiles: c.tls, Version: versionString(), Log: c.log, Failure: server.ServerBackupFailure}
 }
 
 // where says which way a command went.

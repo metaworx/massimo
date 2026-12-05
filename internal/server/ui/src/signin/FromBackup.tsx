@@ -27,8 +27,9 @@
  * Cubes, and the switches of the backup's identity, with the old box's
  * answer on the network warned of (D7-A), of its env file and of its TLS
  * files where it holds them, each switch planned again; the plan's
- * refusal is said, Start from this backup off with it. Start asks first,
- * then restores (…/restore) and follows the restart as Maintenance
+ * refusal is said, Start from this backup off with it, it and the
+ * restore's errors by their codes in the page's language (refusalText).
+ * Start asks first, then restores (…/restore) and follows the restart as Maintenance
  * follows one, by /healthz's start; then who is in is read: the server
  * has the backup's users, since it restores no backup without an enabled
  * owner, and the card turns to the sign-in saying so (store.ts restoring
@@ -324,10 +325,11 @@ export function FromBackup() {
     }
     if (keyRef.current) keyRef.current.value = "";
     ask.done(false);
-    const extra = res.error ? " " + t("newBox.fileFailed", { error: res.error }) : "";
+    const extra = res.error ? " " + t("newBox.fileFailed", { error: refusalText(res) }) : "";
     if (!res.restart?.started) {
       card.working = false;
-      setSaid({ text: t("newBox.blocked", { why: res.restart?.blocked || "" }) + extra, ok: false });
+      const why = refusalText({ error: res.restart?.blocked, code: res.restart?.blocked_code, params: res.restart?.blocked_params });
+      setSaid({ text: t("newBox.blocked", { why }) + extra, ok: false });
       return;
     }
     setPlan(null);
@@ -365,7 +367,7 @@ export function FromBackup() {
         return <TextField key={id} id={id} label={label} value={config[fk] || ""} set={set} />;
     }
   };
-  const refused = plan?.refused || "";
+  const refused = plan?.refused ? refusalText({ error: plan.refused, code: plan.refused_code, params: plan.refused_params }) : "";
   const answers = !!plan && !plan.identity?.this_box && plan.identity?.answers === true;
   const cubes = (plan?.cubes || []).map((c) => (c.name ? c.name + " (" + c.serial + ")" : c.serial || "")).join(", ");
   return (

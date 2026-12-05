@@ -564,7 +564,7 @@ func (s *Server) newBoxRestart(r *http.Request) restartView {
 	v, why := s.restartState(r)
 	var he *httpError
 	if errors.As(why, &he) && he.code == codeRestartOpen {
-		v.Blocked, v.Available = "", true
+		v.blocking, v.Available = blocking{}, true
 	}
 	return v
 }
@@ -609,19 +609,21 @@ func (s *Server) planNewBox(w http.ResponseWriter, r *http.Request) error {
 	}
 	v := s.newBoxRestart(r)
 	if why := restartNeeded(o, v); why != "" && p.Refused == "" {
-		p.Refused = why
+		p.Refused, p.RefusedBy = why, restartNeededRefusal(why, v)
 	}
 	id := backupIdentityView{ThisBox: p.ThisBox, Fingerprint: p.Manifest.Node.Fingerprint, Node: p.NodeID}
 	if !p.ThisBox {
 		id.Answers = s.boxAnswers(r.Context(), p.NodeID)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	ans := map[string]any{
 		"backup": map[string]any{"uuid": p.Manifest.UUID, "time": p.Manifest.Created, "trigger": p.Manifest.Trigger, "label": p.Manifest.Label,
 			"version": p.Manifest.Version, "schema": p.Manifest.Schema.Version},
 		"identity": id, "migrated": p.Migrated, "scopes": p.Selection.Scopes, "serials": p.Selection.Serials, "cubes": orEmpty(p.Cubes),
 		"env": p.Env, "tls": p.TLS, "files": orEmpty(p.Files), "report": p.Report, "refused": p.Refused,
-		"restart": map[string]any{"available": v.Available, "by": v.By, "blocked": v.Blocked},
-	})
+		"restart": planRestart(v),
+	}
+	sbBeside(ans, "refused", p.RefusedBy)
+	writeJSON(w, http.StatusOK, ans)
 	return nil
 }
 
@@ -648,7 +650,7 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 	}
 	v := s.newBoxRestart(r)
 	if why := restartNeeded(o, v); why != "" {
-		return refuseSaying(http.StatusConflict, why, codeServerRestoreNeedsRestart, v.refusalBody())
+		return restartNeededRefusal(why, v)
 	}
 	if !s.restartGate.asked.CompareAndSwap(false, true) {
 		return refuse(http.StatusConflict, codeRestartUnderWay)
@@ -682,13 +684,13 @@ func (s *Server) restoreNewBox(w http.ResponseWriter, r *http.Request) error {
 	// Once the server changed it restarts, an error of a file after the
 	// store's commit included.
 	if rerr := s.restartNow(r, v); rerr != nil {
-		ans.Restart.Blocked = "starting the restart: " + rerr.Error()
+		ans.Restart.blocking = restartFailed(rerr)
 	} else {
 		ans.Restart.Started, ans.Restart.By = true, v.By
 	}
 	status := http.StatusOK
 	if err != nil {
-		status, ans.Error = http.StatusInternalServerError, err.Error()
+		status, ans.failure = http.StatusInternalServerError, sbResult(err)
 	}
 	writeJSON(w, status, ans)
 	return nil
