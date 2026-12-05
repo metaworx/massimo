@@ -561,7 +561,11 @@ The way there in the app is the server's row in the app's list,
   - `return`:
     the session is in memory alone;
     the adapter covers the page when the app is hidden,
-    and the prompt uncovers it, the session and the page as they were.
+    and the prompt uncovers it, the session and the page as they were;
+    the prompt is asked once the activity is resumed with the window's focus
+    at the return, once per return,
+    not in the activity's start, where the launcher's task may still be on top
+    and the system drops a prompt asked then (D125-A).
     The app's own file chooser does not count as hidden;
     Android may end a hidden app, and the return is then a start.
     While such a page is shown the system keeps no picture of it for its recent apps:
@@ -854,4 +858,5 @@ the certificate's details, the address a server opens at at the start,
 the app's settings,
 the merged manifest (AP MobileApp, D120-A),
 which takes no emoji font from Google Play services,
+when a return asks for the fingerprint (`ReturnAskTest.kt`),
 and where and in what order a search calls the system (`DiscoveryTest`).
