@@ -152,7 +152,7 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
-| Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
+| Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel; a product window the test must catch a state in, or a context within which the product must act | "The scale" |
 | Go | `testkit.LiveReplyTimeout()` | the reply timeout of a test's Cube client whose connection must stay up, a held one that is to resume among them: never the short `testkit.QuickReplyTimeout`, which only a test waiting it out against a silent fake takes | "The scale" |
 | UI | `held_timers(page, *kinds)` | a state the page takes back on a timer of its own: "Copied", the toast, the settings' push | "A timed state held" |
 | UI | `held_poll(page)` | a measure of what the page does by itself, which its poll would change | "The poll held" |
@@ -544,6 +544,13 @@ What does not take the scale:
 - **A time the test gives the product** as an option,
   such as a poll interval or a backup window:
   the product's own clock is not the test's wait.
+  But where the test must catch a state within it,
+  the window is a deadline after which the test fails, and takes the scale
+  (AP SteadyTests, Block 53):
+  a hold of the Cube client's that the test's wait is to see,
+  as in `TestAStaleCubeAfterTheHold` and `TestAHoldEndsAtItsTime`.
+  What the wait saw is checked as it saw it, not read again after it,
+  when the window may be over by then.
 
 **A product timer a test waits out** - a wait for an answer that never comes,
 a window that runs to its end - is shortened through an option:

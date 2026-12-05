@@ -166,7 +166,8 @@ func TestLostSinceAtAHoldAndItsResumption(t *testing.T) {
 // second loss warning, and the next greeting says the Cube is back.
 func TestAHoldEndsAtItsTime(t *testing.T) {
 	t.Parallel()
-	c, srv, logs, evs := heldClient(t, Options{Hold: 300 * time.Millisecond})
+	// The hold is a window the wait for it must catch: scaled.
+	c, srv, logs, evs := heldClient(t, Options{Hold: testkit.Scale(300 * time.Millisecond)})
 	at := evs.Mark()
 	srv.SetSilent(true)
 	testkit.Eventually(t, "the loss", c.Held)
