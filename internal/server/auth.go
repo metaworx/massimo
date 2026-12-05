@@ -467,7 +467,9 @@ func (s *Server) trustedProxy(ip string) bool {
 
 // ParseTrustedProxies reads serve's -trusted-proxies, whose default is
 // MASSIMO_TRUSTED_PROXIES: addresses and CIDRs separated by commas or
-// spaces, an address standing for itself.
+// spaces, an address standing for itself. An entry that is neither is a
+// *StartCheckError, which the server says by its code where the next
+// start would refuse it.
 func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '\t' }) {
@@ -477,7 +479,8 @@ func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 		}
 		a, err := netip.ParseAddr(f)
 		if err != nil {
-			return nil, fmt.Errorf("-trusted-proxies or MASSIMO_TRUSTED_PROXIES: %q is neither an address nor a CIDR", f)
+			return nil, &StartCheckError{Check: StartTrustedProxy, Variable: "MASSIMO_TRUSTED_PROXIES", Value: f,
+				Err: fmt.Errorf("-trusted-proxies or MASSIMO_TRUSTED_PROXIES: %q is neither an address nor a CIDR", f)}
 		}
 		a = a.Unmap()
 		out = append(out, netip.PrefixFrom(a, a.BitLen()))

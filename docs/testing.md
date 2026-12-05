@@ -480,10 +480,18 @@ it is given to the call the test checks alone:
 `TestDownloadOutlastsTheClientTimeout` reads the release with a client without one,
 and only its download gets the client's 250 ms, which it outlasts;
 the release's first answers took longer than that once on Windows.
-A Cube client's `ReplyTimeout` is a deadline for the fake's answers too,
-but the tests that shorten it wait it out where the fake is silent,
-and check the loss it brings against the poll's interval, which is not scaled:
-they keep the length they give.
+A Cube client's `ReplyTimeout` is a deadline for the fake's answers too.
+The short timings of a quick test client are named in the kit:
+`testkit.QuickReplyTimeout`, 50 ms,
+and `testkit.QuickPollInterval`, 100 ms.
+The tests that shorten the timeout to wait it out against a silent fake,
+and check the loss it brings against the poll's interval, which is not scaled,
+keep the length they give.
+The setup of a greeting that comes as its session ends,
+`lateGreeting` in `internal/cubelan`'s tests,
+also runs connections that must stay up,
+and two answers a slow runner delays past the timeout would end one:
+its client takes `testkit.Scale(testkit.QuickReplyTimeout)`.
 
 A test that waits longer than it needs to shows in CI:
 the jobs Vet and test, Race and Test (armv6, QEMU)
@@ -1228,4 +1236,5 @@ and the free-port helper stays there, its comment saying why:
   where no fake Cube stands for it,
   is a listener opened and closed: `deadAddr` in `internal/env`,
   `dead` in `cmd/massimo`'s `options_test.go`,
-  `closed` in `internal/server`'s `proxied_test.go`.
+  `closed` in `internal/server`'s `proxied_test.go`,
+  `refusedDial` in `internal/cause`'s `cause_test.go`.

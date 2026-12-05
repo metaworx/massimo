@@ -49,13 +49,24 @@ type proxyView struct {
 
 // proxyCert is a proxy's certificate: what certs.Describe reads from it,
 // who issued it, whether it is valid for the proxied host against the
-// system's roots, and when it was read; Error where the handshake failed.
+// system's roots, and when it was read; where it was not read, why, in
+// Error, with the code and params of its cause or of the server's own
+// where it has one (causeFailure).
 type proxyCert struct {
 	certs.Status
-	Issuer    string    `json:"issuer,omitempty"`
-	Trusted   bool      `json:"trusted"`
-	CheckedAt time.Time `json:"checked_at"`
-	Error     string    `json:"error,omitempty"`
+	Issuer      string         `json:"issuer,omitempty"`
+	Trusted     bool           `json:"trusted"`
+	CheckedAt   time.Time      `json:"checked_at"`
+	Error       string         `json:"error,omitempty"`
+	ErrorCode   string         `json:"error_code,omitempty"`
+	ErrorParams map[string]any `json:"error_params,omitempty"`
+}
+
+// fail keeps err as why the certificate was not read (causeFailure); a
+// certificate not read is not trusted.
+func (c *proxyCert) fail(err error) {
+	f := causeFailure(err)
+	c.Error, c.ErrorCode, c.ErrorParams, c.Trusted = f.Error, f.Code, f.Params, false
 }
 
 // proxied is the proxy a request came through, nil where it came from no
@@ -271,32 +282,37 @@ func readProxyCert(ctx context.Context, addr, host string, roots *x509.CertPool)
 	} else {
 		var refused *tls.CertificateVerificationError
 		if !errors.As(err, &refused) {
-			out.Error = err.Error()
+			out.fail(err)
 			return out
 		}
 		chain = refused.UnverifiedCertificates
 	}
+	out.describe(chain)
+	return out
+}
+
+// describe reads the certificates a proxy presented, its own first, into
+// c: what certs.Describe says of it and who issued it; or why there is
+// nothing to read, as where it presented none.
+func (c *proxyCert) describe(chain []*x509.Certificate) {
 	if len(chain) == 0 {
-		out.Error = "the proxy presented no certificate"
-		out.Trusted = false
-		return out
+		c.fail(refuse(http.StatusInternalServerError, codeProxyNoCertificate))
+		return
 	}
 	raw := make([][]byte, len(chain))
-	for i, c := range chain {
-		raw[i] = c.Raw
+	for i, cert := range chain {
+		raw[i] = cert.Raw
 	}
 	st, err := certs.Describe("proxy", &tls.Certificate{Certificate: raw, Leaf: chain[0]})
 	if err != nil {
-		out.Error = err.Error()
-		out.Trusted = false
-		return out
+		c.fail(err)
+		return
 	}
-	out.Status = st
-	out.Issuer = chain[0].Issuer.CommonName
-	if out.Issuer == "" && len(chain[0].Issuer.Organization) > 0 {
-		out.Issuer = chain[0].Issuer.Organization[0]
+	c.Status = st
+	c.Issuer = chain[0].Issuer.CommonName
+	if c.Issuer == "" && len(chain[0].Issuer.Organization) > 0 {
+		c.Issuer = chain[0].Issuer.Organization[0]
 	}
-	return out
 }
 
 // proxiedURL is the address a trusted proxy serves the server at, as the
