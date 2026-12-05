@@ -2253,7 +2253,7 @@
   "users.keyNoEnd": "Nessuna fine",
   "users.keyEndBad": "La data di fine è incompleta: completala, o svuotala per nessuna fine.",
   "users.onlyFrom": "Solo da",
-  "users.onlyFromHint": "Indirizzi o intervalli come 192.0.2.10 o 192.0.2.0/24, separati da virgole o spazi; vuoto per ovunque. Dietro un reverse proxy, solo se il server se ne fida (-trusted-proxies).",
+  "users.onlyFromHint": "Indirizzi o intervalli come 192.0.2.10 o 192.0.2.0/24, separati da virgole o spazi; vuoto per ovunque. Dietro un reverse proxy, solo se il server se ne fida (-trusted-proxies). Le chiavi create prima da questa chiave mantengono l'elenco con cui sono state create.",
   "users.keyOnlyFrom": "solo da {list}",
   "users.newKey": "Nuova chiave API",
   "users.keyLabel": "a cosa serve la chiave",

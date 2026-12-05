@@ -2253,7 +2253,7 @@
   "users.keyNoEnd": "Pas de fin",
   "users.keyEndBad": "La date de fin est incomplète : complétez-la, ou videz-la pour aucune fin.",
   "users.onlyFrom": "Uniquement depuis",
-  "users.onlyFromHint": "Adresses ou plages comme 192.0.2.10 ou 192.0.2.0/24, séparées par des virgules ou des espaces ; vide pour partout. Derrière un proxy inverse, seulement si le serveur lui fait confiance (-trusted-proxies).",
+  "users.onlyFromHint": "Adresses ou plages comme 192.0.2.10 ou 192.0.2.0/24, séparées par des virgules ou des espaces ; vide pour partout. Derrière un proxy inverse, seulement si le serveur lui fait confiance (-trusted-proxies). Les clés créées plus tôt par cette clé gardent la liste avec laquelle elles ont été créées.",
   "users.keyOnlyFrom": "uniquement depuis {list}",
   "users.newKey": "Nouvelle clé API",
   "users.keyLabel": "à quoi sert la clé",

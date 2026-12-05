@@ -2312,7 +2312,7 @@
   "users.keyNoEnd": "Bez końca",
   "users.keyEndBad": "Data końca jest niepełna: uzupełnij ją albo wyczyść, aby klucz nie miał końca.",
   "users.onlyFrom": "Tylko z",
-  "users.onlyFromHint": "Adresy lub zakresy, np. 192.0.2.10 lub 192.0.2.0/24, oddzielone przecinkami lub spacjami; puste oznacza wszędzie. Za odwrotnym proxy tylko wtedy, gdy serwer mu ufa (-trusted-proxies).",
+  "users.onlyFromHint": "Adresy lub zakresy, np. 192.0.2.10 lub 192.0.2.0/24, oddzielone przecinkami lub spacjami; puste oznacza wszędzie. Za odwrotnym proxy tylko wtedy, gdy serwer mu ufa (-trusted-proxies). Klucze utworzone wcześniej przez ten klucz zachowują listę, z którą zostały utworzone.",
   "users.keyOnlyFrom": "tylko z {list}",
   "users.newKey": "Nowy klucz API",
   "users.keyLabel": "do czego służy klucz",

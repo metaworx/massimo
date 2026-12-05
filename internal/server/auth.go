@@ -473,7 +473,7 @@ func (s *Server) trustedProxy(ip string) bool {
 func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '\t' }) {
-		p, ok := readPrefix(f)
+		p, ok := readPrefix(f, true)
 		if !ok {
 			return nil, &StartCheckError{Check: StartTrustedProxy, Variable: "MASSIMO_TRUSTED_PROXIES", Value: f,
 				Err: fmt.Errorf("-trusted-proxies or MASSIMO_TRUSTED_PROXIES: %q is neither an address nor a CIDR", f)}
@@ -486,16 +486,18 @@ func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 // readPrefix reads an address or a CIDR range as ParseTrustedProxies and
 // a key's allowed_from read them: a range masked to its bits, an address
 // standing for itself, an IPv4 address in IPv6 form as IPv4; ok false for
-// neither, an address with a zone among them.
-func readPrefix(f string) (netip.Prefix, bool) {
+// neither. An address with a zone is read without it where zoned allows
+// it, as ParseTrustedProxies has always read one; a key's list, which
+// names no interface, refuses it (AP KeyLife v1.3, D44-A).
+func readPrefix(f string, zoned bool) (netip.Prefix, bool) {
 	if p, err := netip.ParsePrefix(f); err == nil {
 		return p.Masked(), true
 	}
 	a, err := netip.ParseAddr(f)
-	if err != nil || a.Zone() != "" {
+	if err != nil || a.Zone() != "" && !zoned {
 		return netip.Prefix{}, false
 	}
-	a = a.Unmap()
+	a = a.WithZone("").Unmap()
 	return netip.PrefixFrom(a, a.BitLen()), true
 }
 
@@ -515,7 +517,7 @@ func parseAllowedFrom(entries []string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, e := range entries {
 		e = strings.TrimSpace(e)
-		p, ok := readPrefix(e)
+		p, ok := readPrefix(e, false)
 		if !ok {
 			return nil, refuse(http.StatusBadRequest, codeKeyFromBad, e)
 		}
@@ -560,18 +562,35 @@ func prefixStrings(l []netip.Prefix) []string {
 }
 
 // clientFrom is where a request came from, for a key held to addresses
-// (AP KeyLife v1.3, D25-A, D44-A): its address as clientIP reads it, and
+// (AP KeyLife v1.3, D25-A, D44-A): its address as clientIP reads it;
 // whether it names another client than its peer through a peer that is no
 // trusted proxy, which such a key refuses whatever the address, as an
-// open server refuses it (openAllowed).
+// open server refuses it (openAllowed); and realIP, the client a trusted
+// proxy's X-Real-IP names where that is no trusted proxy itself and not
+// the address read. A proxy that writes X-Real-IP alone and passes the
+// client's own X-Forwarded-For on lets the client pick the address
+// clientIP reads: such a key refuses the request rather than take either.
+// The lockout, the audit and the first owner's check go on reading
+// clientIP alone.
 type clientFrom struct {
 	ip        string
 	untrusted bool
+	realIP    string
 }
 
 // fromOf is where r came from (clientFrom).
 func (s *Server) fromOf(r *http.Request) clientFrom {
-	return clientFrom{ip: s.clientIP(r), untrusted: forwarded(r) && !s.trustedProxy(peerIP(r.RemoteAddr))}
+	peer := peerIP(r.RemoteAddr)
+	from := clientFrom{ip: s.clientIP(r), untrusted: forwarded(r) && !s.trustedProxy(peer)}
+	if len(s.opts.TrustedProxies) == 0 || !s.trustedProxy(peer) {
+		return from
+	}
+	if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil {
+		if real := a.WithZone("").Unmap().String(); !s.trustedProxy(real) && real != from.ip {
+			from.realIP = real
+		}
+	}
+	return from
 }
 
 // keyFromRefused is the refusal of a token held to a list of addresses,
@@ -585,7 +604,7 @@ func (s *Server) keyFromRefused(tok store.Token, from clientFrom) error {
 	if len(tok.AllowedFrom) == 0 {
 		return nil
 	}
-	if a, err := netip.ParseAddr(from.ip); err == nil && !from.untrusted {
+	if a, err := netip.ParseAddr(from.ip); err == nil && !from.untrusted && from.realIP == "" {
 		a = a.Unmap()
 		for _, p := range tok.AllowedFrom {
 			if p.Contains(a) {
@@ -599,6 +618,10 @@ func (s *Server) keyFromRefused(tok store.Token, from clientFrom) error {
 	}
 	if from.untrusted {
 		line = append(line, "forwarded", "through a peer that is no trusted proxy")
+	}
+	if from.realIP != "" {
+		line = append(line, "x_real_ip", from.realIP, "forwarded",
+			"the trusted proxy's X-Real-IP names another client than its X-Forwarded-For: a proxy that does not write X-Forwarded-For itself lets a client pick its address")
 	}
 	s.log.Warn("api: a key held to addresses refused", line...)
 	return forbidden(refuse(http.StatusForbidden, codeKeyAddressRefused, from.ip))

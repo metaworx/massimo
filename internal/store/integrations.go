@@ -54,6 +54,10 @@ var (
 	ErrRequestGone     = errors.New("store: the request was refused, expired, or its key collected and used")
 	ErrNotPending      = errors.New("store: the integration is not a pending request")
 	ErrBadInstance     = errors.New("store: bad installation id")
+	// ErrRequestFromUnknown is an approval that holds the key to the
+	// address its request came from where that is not known (AP KeyLife
+	// v1.3, D44-A).
+	ErrRequestFromUnknown = errors.New("key_from_request: the address the request came from is not known")
 )
 
 // instanceID is an installation id: 32 hex digits, lower case.
@@ -245,15 +249,17 @@ func (s *Store) integrationBy(ctx context.Context, q queryer, col string, v any)
 // where given, replacing it). Either way the key is collected with the
 // request's code within RequestLife from now.
 func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []string, attach string, by int64) (Integration, error) {
-	return s.ApproveIntegrationFrom(ctx, uuid, caps, attach, by, nil)
+	return s.ApproveIntegrationFrom(ctx, uuid, caps, attach, by, false)
 }
 
-// ApproveIntegrationFrom is ApproveIntegration with the list of addresses
-// the integration's key is held to, nil for anywhere (AP KeyLife v1.3,
-// D25-A, D44-A): kept as the integration's key_from, an attached one's
-// replaced, and given to the key the request collects
-// (CollectIntegrationKey).
-func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []string, attach string, by int64, keyFrom []netip.Prefix) (Integration, error) {
+// ApproveIntegrationFrom is ApproveIntegration that, with fromRequest,
+// holds the integration's key to the address its request came from, read
+// from the request's row in the approval's own transaction (AP KeyLife
+// v1.3, D25-A, D44-A): kept as the integration's key_from, an attached
+// one's replaced, and given to the key the request collects
+// (CollectIntegrationKey); ErrRequestFromUnknown where that address does
+// not read. Without fromRequest the key is let in from anywhere.
+func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []string, attach string, by int64, fromRequest bool) (Integration, error) {
 	if err := s.writable(); err != nil {
 		return Integration{}, err
 	}
@@ -269,6 +275,15 @@ func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []
 	now := s.now()
 	if !ok || req.State != IntegrationPending || !now.Before(req.RequestExpires) {
 		return Integration{}, ErrNotPending
+	}
+	var keyFrom []netip.Prefix
+	if fromRequest {
+		a, err := netip.ParseAddr(strings.TrimSpace(req.RequestRemote))
+		if err != nil || a.Zone() != "" {
+			return Integration{}, ErrRequestFromUnknown
+		}
+		a = a.Unmap()
+		keyFrom = []netip.Prefix{netip.PrefixFrom(a, a.BitLen())}
 	}
 	expires := formatTime(now.Add(RequestLife))
 	result := uuid
