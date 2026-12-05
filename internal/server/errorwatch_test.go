@@ -104,6 +104,12 @@ func TestErrorWatchBack(t *testing.T) {
 	r := startServer(t, resetsOn(clock))
 	fc, ts, s, received := r.fc, r.ts, r.s, r.lines
 	rt := s.runtimes()[0]
+	// The r: leaves the flag in the fake's list, so that the entry stays
+	// as the Cube's answer found it until the test changes it: after a
+	// poll that showed the flag cleared, the late report below would not
+	// be read before the answer, and would count as the device's first
+	// after the reset.
+	fc.KeepErrors(true)
 	const rf = cube.RFAddress(0x0a010d)
 	on, off := true, false
 	valve := func(n int) *int { return &n }
@@ -120,13 +126,10 @@ func TestErrorWatchBack(t *testing.T) {
 	if lines := watchLines(t, ts, rf); len(lines) != 0 || rt.resets.hold(rf, clock.Now()) {
 		t.Fatalf("the aftermath: lines %+v, held %v", lines, rt.resets.hold(rf, clock.Now()))
 	}
-	// The Cube clears the flag at the r:, and so does the fake: the poll
-	// after it reports the flag cleared, maybe before this line runs, so
-	// the state line is looked for from before the reset.
-	logAfter(t, reset, "the flag cleared by the reset", stateChange(rf, "error", false))
-	pumpSync(t, s)
+	// The Cube clears the flag after the r:, here at the test's word.
+	settleState(t, fc, ts, s, rf, fakecube.State{Error: &off}, "error", false)
 	if lines := watchLines(t, ts, rf); len(lines) != 0 {
-		t.Fatalf("the flag cleared by the reset: %+v", lines)
+		t.Fatalf("the flag cleared after the reset: %+v", lines)
 	}
 
 	clock.Add(time.Hour)

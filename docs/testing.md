@@ -362,6 +362,12 @@ as for a device the Cube cannot reach, which each radiogram flags again;
 so does any test that reads a flag set with a report of the device,
 since the server resets such a flag at once (TestCubeProblems,
 TestLogAlertsRoute).
+So does a test that counts on the device's entry staying
+as the Cube's answer to the reset found it,
+as one does that hands the server's error watch a report read before that answer, late:
+the poll after the `r:` would change the entry, whenever it came.
+Such a test clears the flag itself,
+where the Cube's clear is meant (TestErrorWatchBack).
 
 A test of a day, a window or a timer moves a clock on instead of waiting:
 `testkit.NewClock(at)` stands at `at` until the test's `Add`,
