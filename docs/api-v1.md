@@ -493,6 +493,19 @@ has the same three fields beside the result's own:
 - One kept before the server gave codes has its `error` alone,
   which a client shows as it is.
 
+**An error from outside the server's own code**,
+of the network, the system, TLS or an HTTP server,
+is known by its cause (AP ErrorCauses):
+where the server gives such an error a code,
+the code is its cause's (the causes in "Error codes" below),
+and `params` holds the values the cause's text names,
+among them always `detail`, the error's English text.
+The code stands beside that text, which stays the error,
+or, where the error stopped what a refusal refuses,
+in the refusal's `reason`.
+An error of no cause the server knows keeps no code,
+and a client shows its text.
+
 The web UI says each code in the page's language (docs/ui.md,
 "Signs, texts and buttons").
 
@@ -1012,6 +1025,30 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `revoke_code_malformed` | 400 | – | the body is not `{"code": …}` with 64 lower-case hex digits |
+
+**The causes of an error from outside the server** (see "Errors"),
+which come with no status of their own;
+each has `detail`, the error's English text:
+
+| Code | Status | Params | The cause |
+|------|--------|--------|-----------|
+| `dns_unresolved` | – | `host`, `detail` | the name `host` could not be resolved |
+| `connection_refused` | – | `address`, `detail` | `address` refused the connection |
+| `host_unreachable` | – | `address`, `detail` | the host or the network of `address` cannot be reached |
+| `timed_out` | – | `detail` | no answer came in time |
+| `tls_untrusted` | – | `detail` | the certificate's authority is not trusted |
+| `tls_name_mismatch` | – | `host`, `detail` | the certificate is not for the name `host` |
+| `tls_expired` | – | `detail` | the certificate's validity has ended |
+| `tls_not_yet_valid` | – | `detail` | the certificate's validity has not begun |
+| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, other than 401 and 403 |
+| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 |
+| `address_in_use` | – | `address`, `detail` | something listens at `address` already |
+| `address_not_permitted` | – | `address`, `detail` | the system does not permit the server to use `address`, as a privileged port |
+| `permission_denied` | – | `path`, `detail` | the system does not permit the server to access the file or directory `path` |
+| `file_missing` | – | `path`, `detail` | the file or directory `path` does not exist |
+| `no_space` | – | `detail` | no space is left on the disk |
+| `address_port_missing` | – | `address`, `detail` | `address` names no port |
+| `address_too_many_colons` | – | `address`, `detail` | `address` has more colons than a host and a port take, as an IPv6 address without brackets |
 
 ## Routes
 

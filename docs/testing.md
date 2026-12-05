@@ -1236,4 +1236,5 @@ and the free-port helper stays there, its comment saying why:
   where no fake Cube stands for it,
   is a listener opened and closed: `deadAddr` in `internal/env`,
   `dead` in `cmd/massimo`'s `options_test.go`,
-  `closed` in `internal/server`'s `proxied_test.go`.
+  `closed` in `internal/server`'s `proxied_test.go`,
+  `refusedDial` in `internal/cause`'s `cause_test.go`.
