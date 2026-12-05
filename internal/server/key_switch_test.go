@@ -79,7 +79,7 @@ func TestKeySwitch(t *testing.T) {
 		}
 	}
 	rec := opaqueRecord(t, ts, sw, "anna", "copper-lane-8")
-	if code, answer := askedWith(t, ts, "PUT", "/api/v1/users/anna", sw, `{"record":"`+rec+`"}`, ""); code >= 300 {
+	if code, answer := askedWith(t, ts, "PUT", "/api/v1/users/anna", sw, `{"record":"`+rec+`","ksf":"`+store.OpaqueKSF+`"}`, ""); code >= 300 {
 		t.Errorf("another's OPAQUE record by the switched key: %d %q, want it done unasked", code, answer)
 	}
 	code, answer = askedWith(t, ts, "PUT", "/api/v1/users/neo", sw, `{"role":"operator"}`, "")
