@@ -893,12 +893,24 @@ function forgetPasswordMark() {
   apiRequest("DELETE", "api/v1/me/password-mark", undefined, { keepalive: true }).catch(() => {});
 }
 
+// leavingPage is set as the page is left within the app (pagehide, which
+// comes before the hidden visibilitychange of an unload): a move to the
+// app's list of servers is no leaving of the screen, and Store login
+// there makes its key with the mark still standing (D24-A, D38-A).
+let leavingPage = false;
+
 function initLogin() {
-  window.addEventListener("pagehide", flushPreferences);
+  window.addEventListener("pagehide", () => {
+    leavingPage = true;
+    flushPreferences();
+  });
+  window.addEventListener("pageshow", () => {
+    leavingPage = false;
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;
     flushPreferences();
-    forgetPasswordMark();
+    if (!leavingPage) forgetPasswordMark();
   });
 }
 
