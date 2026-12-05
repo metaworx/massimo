@@ -6,6 +6,11 @@ package cubelan
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net"
+	"os"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,6 +101,66 @@ func TestAReconnectDuringAPollRedialsAtOnce(t *testing.T) {
 	if !c.Connected() {
 		t.Error("not connected after the Reconnect returned")
 	}
+}
+
+// breakable is a connection whose writes fail while broken is set, as
+// failingWrite's do on a broken pipe, and whose reads go on.
+type breakable struct {
+	net.Conn
+	broken *atomic.Bool
+}
+
+func (b breakable) Write(p []byte) (int, error) {
+	if b.broken.Load() {
+		return failingWrite{cause: os.NewSyscallError("write", syscall.EPIPE)}.Write(p)
+	}
+	return b.Conn.Write(p)
+}
+
+// A poll whose write fails is logged "poll failed" with its cause, though
+// it answers ErrNotConnected too (write), and counts as no missed poll:
+// the connection stays, and the polls go on once a write goes out. A poll
+// the connection's end cuts short has no cause of its own and is not
+// logged, since the loss says how (AP SteadyTests, Block 42).
+func TestAFailedPollWriteIsLogged(t *testing.T) {
+	t.Parallel()
+	srv, addr := startFake(t)
+	var broken atomic.Bool
+	dial := func(ctx context.Context, a string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", a)
+		if err != nil {
+			return nil, err
+		}
+		return breakable{conn, &broken}, nil
+	}
+	logger, logs := testkit.LogWatch(slog.LevelDebug)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := New(Options{Addr: addr, Dialer: dial, PollInterval: testkit.QuickPollInterval, Backoff: 10 * time.Millisecond, Hold: -1, Logger: logger})
+	go c.Run(ctx)
+	testkit.Ready(t, c)
+	lines := cubewatch.Lines(srv)
+
+	// One failed poll more than would lose the Cube, were they missed ones.
+	broken.Store(true)
+	logs.AwaitN(t, 0, "the failed polls with their cause", pollMisses+1,
+		testkit.ContainsAt(slog.LevelWarn, "poll failed", syscall.EPIPE.Error()))
+	if !c.Connected() || c.Lost() || srv.Connections() != 1 {
+		t.Fatalf("after the failed polls: connected %v, lost %v, %d connections; want them to count nothing",
+			c.Connected(), c.Lost(), srv.Connections())
+	}
+
+	// Writes go out again, to a fake that fell silent while they did not:
+	// the first poll it reads waits for its reply, and the close ends it.
+	srv.SetSilent(true)
+	from := lines.Mark()
+	broken.Store(false)
+	lines.Await(t, from, "a poll once a write goes out", cubewatch.Type('l'))
+	ended := logs.Mark() // the loop has logged every poll before this one
+	srv.Drop()
+	testkit.Eventually(t, "the next connection", func() bool { return srv.Connections() > 1 })
+	// The session loop is done with the poll before it dials again.
+	logs.HasNot(t, ended, "a failed poll at the connection's end", pollFailed)
 }
 
 // A command waiting for its turn behind a poll as the connection ends

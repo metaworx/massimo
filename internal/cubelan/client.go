@@ -683,11 +683,13 @@ func (c *Client) session(ctx context.Context, st *runState) (end ending, err err
 			switch {
 			case err == nil:
 				missed = 0
-			case errors.Is(err, ErrNotConnected):
-				// The connection ended under the poll, while it waited
-				// for its reply (the reader's end) or before its line
-				// went out (a write on a broken connection, write):
-				// readErr says how, next.
+			case err == ErrNotConnected:
+				// The bare error, with no cause of its own: the
+				// connection ended under the poll, before its line went
+				// out or while it waited for its reply, and readErr says
+				// how, next. A write that fails answers ErrNotConnected
+				// too, with its cause beside it (write), and is logged
+				// below as any failed poll.
 			case errors.Is(err, ErrBusy):
 				// Another command waits for its reply, which tells the
 				// same: trySend sent nothing, and nothing is counted. The
