@@ -191,8 +191,9 @@ func (s *Server) asksWayIn(r *http.Request, k askKind) error {
 
 // roleBeyond reports whether giving a user the role to in place of was
 // gives it more (AP KeyLife v1.3, Block 10): the owner, which holds
-// every capability, or a capability was's role does not hold. A role
-// not found counts as beyond; the store refuses it after.
+// every capability; an enabled role in place of a disabled one, which
+// let the user in to nothing; or a capability was's role does not hold.
+// A role not found counts as beyond; the store refuses it after.
 func roleBeyond(roles []store.Role, to, was string) bool {
 	switch {
 	case to == was || was == store.RoleOwner:
@@ -200,8 +201,14 @@ func roleBeyond(roles []store.Role, to, was string) bool {
 	case to == store.RoleOwner:
 		return true
 	}
-	old := roleOf(roles, was)
-	for _, c := range roleOf(roles, to).Capabilities {
+	if !slices.ContainsFunc(roles, func(r store.Role) bool { return r.Key == to }) {
+		return true
+	}
+	old, next := roleOf(roles, was), roleOf(roles, to)
+	if old.Disabled && !next.Disabled {
+		return true
+	}
+	for _, c := range next.Capabilities {
 		if !slices.Contains(old.Capabilities, c) {
 			return true
 		}
@@ -281,7 +288,7 @@ type askRoute struct {
 // and their identities, in the order of docs/api-v1.md's table.
 var askRoutes = []askRoute{
 	{"POST /api/v1/users", "with a password or a record; without, a session", "a key used directly, a user without a password"},
-	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's; a role beyond the user's; a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's; a role beyond the user's, or an enabled one for a disabled; a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
 	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true", "a key used directly otherwise"},
@@ -317,6 +324,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
 	{"DELETE /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
 	{"POST /api/v1/server-backups/{id}/copies/{target}/pull", "always", "–"},
+	{"POST /api/v1/server-backups/{id}/retry", "a failed copy on the local target, put again from another", "a copy to another target; a backup made again"},
 	{"POST /api/v1/server-backup-targets", "–", "always"},
 	{"PUT /api/v1/server-backup-targets/{uuid}", "–", "always"},
 	{"DELETE /api/v1/server-backup-targets/{uuid}", "–", "always"},

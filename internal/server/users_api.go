@@ -899,9 +899,12 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// way in excepted (D36-A). A display name, a narrower role, disabling,
 	// an earlier end and a password removed take access away, unasked. A
 	// request asks once, a proof being good once.
-	gives := req.Role != nil && roleBeyond(roles, *req.Role, u.Role) ||
-		req.Disabled != nil && !*req.Disabled && u.Disabled ||
-		setEnd && laterEnd(u.ExpiresAt, end)
+	givesTo := func(u store.User) bool {
+		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) ||
+			req.Disabled != nil && !*req.Disabled && u.Disabled ||
+			setEnd && laterEnd(u.ExpiresAt, end)
+	}
+	gives := givesTo(u)
 	asked := false
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
@@ -956,6 +959,7 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	passed := asked || gives
 	var by int64
 	if p.named() {
 		by = p.user.ID
@@ -967,6 +971,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			// leaves what the caller may change of it smaller.
 			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
 				return a.manageFail(*c, "users")
+			}
+			// What gives access judged again on the row written: a user
+			// disabled or demoted since the read is not undone unasked.
+			if !passed && givesTo(*c) {
+				if err := s.asks(r, askGive); err != nil {
+					return err
+				}
+				passed = true
 			}
 			if req.DisplayName != nil {
 				c.DisplayName = strings.TrimSpace(*req.DisplayName)

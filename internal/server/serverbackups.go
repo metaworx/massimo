@@ -732,8 +732,12 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 		return err
 	}
 	// A backup uploaded waits to be restored with its users: asked before
-	// the body is read (AP KeyLife v1.3, Block 10).
+	// the body is kept (AP KeyLife v1.3, Block 10). A refused body is read
+	// to its end first, within the upload's limit, as the server would
+	// otherwise close the connection on a large one before the browser
+	// reads the refusal, and the page could not ask.
 	if err := s.asks(r, askGive); err != nil {
+		io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxServerBackupUpload))
 		return err
 	}
 	tmp, err := os.MkdirTemp(st.Dir(), ".serverbackup-upload-*")
@@ -889,6 +893,22 @@ func (s *Server) retryServerBackup(w http.ResponseWriter, r *http.Request) error
 	}
 	if b.State != store.ServerBackupFailed && !slices.ContainsFunc(b.Copies, func(c store.ServerBackupCopy) bool { return c.State == store.CopyFailed }) {
 		return refuseSaying(http.StatusConflict, fmt.Sprintf("the backup %s has nothing that failed to retry", id), codeServerBackupNothingToRetry)
+	}
+	// A failed copy on the local target is put there again from another
+	// target, as a pull brings it, to be restored with its users: asked
+	// (AP KeyLife v1.3, Block 10); a copy to another target, and a backup
+	// made again, are not.
+	for _, cp := range b.Copies {
+		if cp.State != store.CopyFailed {
+			continue
+		}
+		// a target not read is asked, as one may be the local
+		if t, ok, err := st.ServerBackupTarget(r.Context(), cp.TargetUUID); err != nil || ok && t.Kind == serverbackup.KindLocal {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			break
+		}
 	}
 	by := principalOf(r).userID()
 	var outs []serverbackup.Outcome

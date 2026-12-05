@@ -160,19 +160,32 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	}
 	// A capability added widens every user of the role (AP KeyLife v1.3,
 	// Block 10); a name, or capabilities taken away, is not asked. A role
-	// not found is the update's 404.
+	// not found is the update's 404. Judged on the row read, and again on
+	// the row written, so that a capability taken away meanwhile is not
+	// given back unasked.
+	adds := func(was store.Role) bool {
+		return req.Capabilities != nil && slices.ContainsFunc(*req.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) })
+	}
+	passed := false
 	if req.Capabilities != nil {
 		was, ok, err := st.Role(r.Context(), r.PathValue("key"))
 		if err != nil {
 			return userFail(err)
 		}
-		if ok && slices.ContainsFunc(*req.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) }) {
+		if ok && adds(was) {
 			if err := s.asks(r, askGive); err != nil {
 				return err
 			}
+			passed = true
 		}
 	}
 	changed, err := st.UpdateRole(r.Context(), r.PathValue("key"), func(ro *store.Role) error {
+		if !passed && adds(*ro) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
 		if req.Name != nil {
 			ro.Name = strings.TrimSpace(*req.Name)
 		}

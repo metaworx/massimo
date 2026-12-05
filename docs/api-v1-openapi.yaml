@@ -4852,7 +4852,7 @@ paths:
         target that took a copy is pruned after, as the schedule would. A
         backup made by hand that failed is made again by hand (409). It
         reveals nothing, the file being encrypted.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup and the steps the retry took

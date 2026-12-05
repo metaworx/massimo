@@ -425,7 +425,7 @@ the command line on the box asks nothing either.
 | Route | Asks | Never |
 |---|---|---|
 | `POST /api/v1/users` | with a password or a record; without, a session | a key used directly, a user without a password |
-| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's; a role beyond the user's; a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's; a role beyond the user's, or an enabled one for a disabled; a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
 | `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true | a key used directly otherwise |
@@ -461,6 +461,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/server-backups/{id}/copies/{target}` | – | always |
 | `DELETE /api/v1/server-backups/{id}/copies/{target}` | – | always |
 | `POST /api/v1/server-backups/{id}/copies/{target}/pull` | always | – |
+| `POST /api/v1/server-backups/{id}/retry` | a failed copy on the local target, put again from another | a copy to another target; a backup made again |
 | `POST /api/v1/server-backup-targets` | – | always |
 | `PUT /api/v1/server-backup-targets/{uuid}` | – | always |
 | `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
@@ -527,6 +528,10 @@ the command line on the box asks nothing either.
   are then refused (`403 setting_not_integrations`).
 - **One ask a request:** a request that gives access in several ways,
   a role and an end date of a user say, asks once, a proof being good once.
+- **Judged as it is written:** a user's, a role's and an integration's change
+  that was not asked is judged again on the row it writes,
+  and asked where a change made meanwhile, a user disabled say, makes it give;
+  a setting written as it was read is not asked and not written.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
@@ -6411,7 +6416,8 @@ such as `MASSIMO_API_TOKEN_OLD`.
 ### Server backups
 
 An upload, a pull, a restore and a backup key added ask for the password
-("The password asked again"): each brings, or reads, the users and their password records.
+("The password asked again"): each brings, or reads, the users and their password records;
+so does a retry that puts a failed copy on the local target again from another target.
 
 The server's own backups (docs/store.md, "Server backups"):
 the whole store and the files beside it, encrypted for the owner's keys,
