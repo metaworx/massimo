@@ -5,9 +5,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -460,5 +462,32 @@ func TestRestoreHistoryAbove(t *testing.T) {
 	}
 	if id := maxID(t, s, "log"); id <= logSeen {
 		t.Errorf("a new line has the id %d, at or below %d", id, logSeen)
+	}
+}
+
+// No statement of a restore searches an index by a column and by rowid at
+// once. With a list for each, as two IN lists give them, SQLite probes
+// every pair of their values: the plan of a restore over a few thousand
+// lines of history ran for tens of seconds (among; AP SteadyTests v1.9,
+// Block 49). The plans come from the schema alone, so a small store's are
+// a large one's.
+func TestRestoreSearchesNoPairs(t *testing.T) {
+	t.Parallel()
+	a := newRestoreBox(t)
+	from := backupDir(t, a.s)
+	pairs := regexp.MustCompile(`\(\w+=\? AND rowid=\?\)`)
+	seen := 0
+	sel := RestoreSelection{Scopes: RestoreScopes, Source: from, OpaqueKey: true, DryRun: true}
+	sel.statement = func(tx *sql.Tx, query string, args []any) {
+		seen++
+		if plan := planOf(t, tx, query, args...); pairs.MatchString(plan) {
+			t.Errorf("by pairs: %s\n%s", plan, query)
+		}
+	}
+	if _, err := a.s.Restore(context.Background(), sel); err != nil {
+		t.Fatal(err)
+	}
+	if seen == 0 {
+		t.Fatal("no statement of the restore seen")
 	}
 }
