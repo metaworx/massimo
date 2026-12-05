@@ -716,8 +716,12 @@ def test_a_roles_remove_question_stays_and_removes_that_role(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_providers_remove_question_stays_and_removes_that_provider(page, case):
-    """A4: a provider's Remove asking, the same; providers made off."""
+    """A4: a provider's Remove asking, the same; providers made off. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that the other provider's change is not asked (AP
+    KeyLife v1.3, Block 10)."""
     victim, other = f"rmq{case.width}{case.lang}", f"rmo{case.width}{case.lang}"
     for k in (victim, other):
         undo(f"the provider {k}", lambda k=k: api_call("DELETE", f"api/v1/providers/{k}"))

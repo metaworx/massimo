@@ -894,20 +894,25 @@ func (s *Server) retryServerBackup(w http.ResponseWriter, r *http.Request) error
 	if b.State != store.ServerBackupFailed && !slices.ContainsFunc(b.Copies, func(c store.ServerBackupCopy) bool { return c.State == store.CopyFailed }) {
 		return refuseSaying(http.StatusConflict, fmt.Sprintf("the backup %s has nothing that failed to retry", id), codeServerBackupNothingToRetry)
 	}
-	// A failed copy on the local target is put there again from another
-	// target, as a pull brings it, to be restored with its users: asked
-	// (AP KeyLife v1.3, Block 10); a copy to another target, and a backup
-	// made again, are not.
+	// A failed copy on a local target, with no copy on a local target
+	// there to put again, comes from another target, as a pull brings it,
+	// to be restored with its users: asked (AP KeyLife v1.3, Block 10); a
+	// copy put from one already on the box, a copy to another target and a
+	// backup made again are not. A target not read counts as local.
+	failedLocal, thereLocal := false, false
 	for _, cp := range b.Copies {
-		if cp.State != store.CopyFailed {
-			continue
+		t, ok, err := st.ServerBackupTarget(r.Context(), cp.TargetUUID)
+		local := err != nil || ok && t.Kind == serverbackup.KindLocal
+		switch {
+		case local && cp.State == store.CopyFailed:
+			failedLocal = true
+		case local && cp.State == store.CopyThere && err == nil:
+			thereLocal = true
 		}
-		// a target not read is asked, as one may be the local
-		if t, ok, err := st.ServerBackupTarget(r.Context(), cp.TargetUUID); err != nil || ok && t.Kind == serverbackup.KindLocal {
-			if err := s.asks(r, askGive); err != nil {
-				return err
-			}
-			break
+	}
+	if failedLocal && !thereLocal {
+		if err := s.asks(r, askGive); err != nil {
+			return err
 		}
 	}
 	by := principalOf(r).userID()
