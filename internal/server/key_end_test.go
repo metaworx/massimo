@@ -168,12 +168,15 @@ func TestKeyEndDate(t *testing.T) {
 }
 
 // Who moves an API key's end date (AP KeyLife, Block 4; D3-A, D4-A): the
-// key's user, signed in or by another of its keys, a session made from the
-// key, who manages the user, and for an integration's key a holder of
-// users or integrations; never the key itself (403), and never the
-// settings file's key (409); a session is 400, a caller that neither is
-// the user nor manages it 403, another user's token 404; and idle_exempt
-// beside an end keeps its own rule (D7-A).
+// key's user, signed in or by another of its keys, sets an end on a key
+// without one or an earlier one, and who manages the user, by a key too,
+// also moves it later or removes it (D10-A), as does for an integration's
+// key a holder of users or integrations; the key's user moving it later
+// or removing it is 403 key_end_later, whoever set it, and changes
+// nothing; never the key itself, nor a session made from it (403, D9-A),
+// and never the settings file's key (409); a session is 400, a caller
+// that neither is the user nor manages it 403, another user's token 404;
+// and idle_exempt beside an end keeps its own rule (D7-A).
 func TestKeyEndWho(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, quiet(), withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -216,12 +219,28 @@ func TestKeyEndWho(t *testing.T) {
 	}
 
 	put("the owner, anna's key", "secret", "anna", annaKey.ID, soon(24), 200, "")
-	put("anna signed in, her own key", annaSessionSecret, "anna", annaKey.ID, soon(48), 200, "")
-	put("another key of anna's, her key", annaOtherSecret, "anna", annaKey.ID, soon(72), 200, "")
-	put("anna signed in, removing the end", annaSessionSecret, "anna", annaKey.ID, `{"expires_at":null}`, 200, "")
-	put("the bearer that very key", annaSecret, "anna", annaKey.ID, soon(24), 403, "its own life")
-	put("the bearer that very key, removing its end", annaSecret, "anna", annaKey.ID, `{"expires_at":null}`, 403, "its own life")
-	put("the owner's key, its own end", ownSecret, store.BootstrapUser, ownKey.ID, soon(24), 403, "its own life")
+	put("anna signed in, her own key, an earlier end", annaSessionSecret, "anna", annaKey.ID, soon(12), 200, "")
+	put("another key of anna's, her key, an earlier end", annaOtherSecret, "anna", annaKey.ID, soon(6), 200, "")
+	for what, c := range map[string]struct{ bearer, body string }{
+		"anna signed in, a later end":        {annaSessionSecret, soon(48)},
+		"anna signed in, removing the end":   {annaSessionSecret, `{"expires_at":null}`},
+		"another key of anna's, a later end": {annaOtherSecret, soon(72)},
+		"another key of anna's, no end":      {annaOtherSecret, `{"expires_at":null}`},
+	} {
+		if text := put(what, c.bearer, "anna", annaKey.ID, c.body, 403, "only who manages user anna"); answerCode(text) != "key_end_later" {
+			t.Errorf("%s: %s, want key_end_later", what, text)
+		}
+	}
+	if k := tokensOf(t, r, "secret", "anna")[annaKey.ID]; k.ExpiresAt == nil || k.ExpiresAt.After(time.Now().Add(7*time.Hour)) {
+		t.Errorf("a refused later end changed the end: %+v, want about 6 hours on", k)
+	}
+	put("the owner's key, a later end", "secret", "anna", annaKey.ID, soon(48), 200, "")
+	put("the owner's key, removing the end", "secret", "anna", annaKey.ID, `{"expires_at":null}`, 200, "")
+	put("anna signed in, an end on a key without one", annaSessionSecret, "anna", annaKey.ID, soon(24), 200, "")
+	put("anna signed in, no end on a key without one", annaSessionSecret, "anna", annaOther.ID, `{"expires_at":null}`, 200, "")
+	put("the bearer that very key", annaSecret, "anna", annaKey.ID, soon(12), 403, "that key's life")
+	put("the bearer that very key, removing its end", annaSecret, "anna", annaKey.ID, `{"expires_at":null}`, 403, "that key's life")
+	put("the owner's key, its own end", ownSecret, store.BootstrapUser, ownKey.ID, soon(24), 403, "that key's life")
 	for what, body := range map[string]string{"the settings file's key": soon(24), "the settings file's key, null": `{"expires_at":null}`} {
 		if text := put(what, "secret", store.BootstrapUser, file, body, 409, "settings file"); answerCode(text) != "token_settings_key" {
 			t.Errorf("%s: %s, want token_settings_key", what, text)
@@ -230,6 +249,7 @@ func TestKeyEndWho(t *testing.T) {
 	put("a session", "secret", "anna", annaSession.ID, soon(24), 400, "is a session")
 	put("anna, gina's key", annaSecret, "gina", ginaKey.ID, soon(24), 403, "")
 	put("a manager of guests, a guest's key", manager, "gina", ginaKey.ID, soon(24), 200, "")
+	put("a manager of guests, a guest's key, a later end", manager, "gina", ginaKey.ID, soon(48), 200, "")
 	put("a manager of guests, an operator's key", manager, "anna", annaKey.ID, soon(24), 403, "")
 	if text := put("another user's token", "secret", "gina", annaKey.ID, soon(24), 404, "has no token"); answerCode(text) != "token_unknown" {
 		t.Errorf("another user's token: %s, want token_unknown", text)
@@ -246,7 +266,8 @@ func TestKeyEndWho(t *testing.T) {
 		t.Errorf("the integration's key's end: %+v", k)
 	}
 
-	// A session made from a key is not the key.
+	// A session made from a key is the key, for that key's life (D9-A);
+	// another key's end it moves as its user may.
 	code, text := callAPI(t, ts, "POST", "/api/v1/login/key", ownSecret, "")
 	var made struct {
 		Token string `json:"token"`
@@ -254,7 +275,13 @@ func TestKeyEndWho(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &made); err != nil || code != 200 {
 		t.Fatalf("the owner's key's session: %d %s %v", code, text, err)
 	}
-	put("a session made from that key", made.Token, store.BootstrapUser, ownKey.ID, soon(24), 200, "")
+	if text := put("a session made from that key", made.Token, store.BootstrapUser, ownKey.ID, soon(24), 403, "that key's life"); answerCode(text) != "key_life_own_key" {
+		t.Errorf("a session made from that key: %s, want key_life_own_key", text)
+	}
+	if k := tokensOf(t, r, "secret", store.BootstrapUser)[ownKey.ID]; k.ExpiresAt != nil {
+		t.Errorf("a refused end of its own key's session changed it: %+v", k)
+	}
+	put("a session made from the owner's key, anna's key", made.Token, "anna", annaKey.ID, soon(48), 200, "")
 }
 
 // The settings file's key never ends by a date (AP KeyLife, Block 4,

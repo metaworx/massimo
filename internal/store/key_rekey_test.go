@@ -16,8 +16,9 @@ import (
 // and making, and its heirs; the new secret lets in, the old one is an
 // ended token (TokenEnded), kept in a revoked row of its own, an API key
 // of the key's user and label, made and revoked now, listed nowhere; the
-// key's session is revoked with what it subscribed to push, but for keep,
-// the caller's, which stays; what the key itself subscribed goes; a
+// key's session is revoked with what it subscribed to push, every one of
+// them, since no session made from the key may give it a new secret (AP
+// KeyLife, D9-A); what the key itself subscribed goes; a
 // revoke of the key still takes its heirs. A session, a revoked key, a
 // key past its end date or ended unused, none and an integration's key
 // take none, and nothing changes.
@@ -97,7 +98,7 @@ func TestRekey(t *testing.T) {
 	// session revoked with what it and the key subscribed to push.
 	clock = t0.Add(2 * day)
 	n := count()
-	got, newSecret, err := s.RekeyToken(ctx, phone.ID, 0)
+	got, newSecret, err := s.RekeyToken(ctx, phone.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,24 +142,25 @@ func TestRekey(t *testing.T) {
 		}
 	}
 
-	// The caller's own session, made from the key, stays, and its push
-	// subscription with it; a second new secret keeps the first one's
-	// old secret ended too.
-	mine, mineSecret, err := s.AddKeySession(ctx, phone.ID, "phone", clock.Add(30*day))
+	// A second new secret ends every session of the key, the one made
+	// after the first among them, with its push subscription (D9-A: no
+	// session made from the key is a caller to keep), and keeps the first
+	// one's old secret ended too.
+	again, againSecret, err := s.AddKeySession(ctx, phone.ID, "phone", clock.Add(30*day))
 	if err != nil {
 		t.Fatal(err)
 	}
-	subscribe(mine.ID, "https://push.example.net/mine")
-	got2, newer, err := s.RekeyToken(ctx, phone.ID, mine.ID)
+	subscribe(again.ID, "https://push.example.net/later")
+	got2, newer, err := s.RekeyToken(ctx, phone.ID, true)
 	if err != nil || got2.ID != phone.ID {
 		t.Fatalf("a second new secret: %+v %v", got2, err)
 	}
-	alive("the caller's session", mineSecret, true)
+	alive("the session made after the first new secret", againSecret, false)
 	alive("the newer secret", newer, true)
 	alive("the first new secret", newSecret, false)
 	alive("the old secret", oldSecret, false)
-	if m := endpoints(); !m["https://push.example.net/mine"] {
-		t.Errorf("the caller's session is sent to no more: %v", m)
+	if m := endpoints(); m["https://push.example.net/later"] {
+		t.Errorf("the session made after the first new secret is still sent to: %v", m)
 	}
 
 	// Its heirs stay its heirs: a revoke takes them.
@@ -207,7 +209,7 @@ func TestRekey(t *testing.T) {
 		{"a key ended unused", idle.ID, ErrNoToken},
 		{"an integration's key", integ.ID, ErrIntegrationUser},
 	} {
-		if _, secret, err := s.RekeyToken(ctx, c.id, 0); !errors.Is(err, c.want) || secret != "" {
+		if _, secret, err := s.RekeyToken(ctx, c.id, true); !errors.Is(err, c.want) || secret != "" {
 			t.Errorf("%s: %q %v, want %v", c.what, secret, err, c.want)
 		}
 	}
@@ -262,7 +264,7 @@ func TestRekeySettingsKey(t *testing.T) {
 		return n
 	}
 	n := count()
-	if _, got, err := s.RekeyToken(ctx, key.ID, 0); !errors.Is(err, ErrSettingsKey) || got != "" {
+	if _, got, err := s.RekeyToken(ctx, key.ID, true); !errors.Is(err, ErrSettingsKey) || got != "" {
 		t.Fatalf("the settings file's key given a new secret: %q %v, want ErrSettingsKey", got, err)
 	}
 	for _, c := range []struct{ what, secret string }{{"the file's key", secret}, {"its session", sessionSecret}} {
@@ -276,7 +278,7 @@ func TestRekeySettingsKey(t *testing.T) {
 	if _, err := s.Bootstrap(ctx, "another placeholder token of the file"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.RekeyToken(ctx, key.ID, 0); !errors.Is(err, ErrNoToken) {
+	if _, _, err := s.RekeyToken(ctx, key.ID, true); !errors.Is(err, ErrNoToken) {
 		t.Errorf("the file's former key, revoked by the bootstrap, given a new secret: %v, want ErrNoToken", err)
 	}
 }
@@ -306,7 +308,7 @@ func TestRekeyAdmittedBefore(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("the key let in: %v %v", ok, err)
 	}
-	_, newSecret, err := s.RekeyToken(ctx, key.ID, 0)
+	_, newSecret, err := s.RekeyToken(ctx, key.ID, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +374,7 @@ func TestRekeyRevokeCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, newSecret, err := s.RekeyToken(ctx, key.ID, 0)
+	got, newSecret, err := s.RekeyToken(ctx, key.ID, true)
 	if err != nil || !got.RevokeKept {
 		t.Fatalf("the new secret: %+v %v", got, err)
 	}
@@ -397,7 +399,7 @@ func TestRekeyRevokeCode(t *testing.T) {
 	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET revoke_hash = NULL WHERE id = ?`, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	got, newLegacy, err := s.RekeyToken(ctx, old.ID, 0)
+	got, newLegacy, err := s.RekeyToken(ctx, old.ID, true)
 	if err != nil || !got.RevokeKept {
 		t.Fatalf("the new secret of a key without a code: %+v %v", got, err)
 	}

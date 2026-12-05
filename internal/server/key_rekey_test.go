@@ -30,9 +30,10 @@ type rekeyed struct {
 // kind, label and making; the list keeps its end date, exclusion, maker
 // and heirs; the new secret lets in, the old one is 401 as an ended token,
 // counted toward no lockout, and so is the key's session; a session made
-// from the key that asks for it stays, the log line saying so. Audited as
-// token.rekey, with a change line, and logged: none of them, nor the
-// audit's rows, keeps a secret.
+// from the key that asks for it is refused (403 new_secret_own_key, D9-A)
+// and lives until the next new secret, which ends every session of the
+// key. Audited as token.rekey, with a change line, and logged: none of
+// them, nor the audit's rows, keeps a secret.
 func TestRekey(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, quiet(), withLog(slog.LevelInfo), withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -50,7 +51,7 @@ func TestRekey(t *testing.T) {
 		t.Fatalf("the phone's key: %d %s %v", code, text, err)
 	}
 	path := "/api/v1/users/anna/tokens/" + strconv.FormatInt(phone.ID, 10)
-	if code, text := callAPI(t, ts, "PUT", path, "secret", `{"idle_exempt":true}`); code != 200 {
+	if code, text := callAPI(t, ts, "PUT", path, signedIn(t, st, store.BootstrapUser), `{"idle_exempt":true}`); code != 200 {
 		t.Fatalf("the phone's key kept from the idle limit: %d %s", code, text)
 	}
 	var heir rekeyed
@@ -120,16 +121,21 @@ func TestRekey(t *testing.T) {
 		t.Errorf("anna's tokens: %+v, want the laptop's key, the phone's and its heir", list)
 	}
 
-	// Asked by a session made from the key, that session stays.
+	// Asked by a session made from the key, refused, the key's secret
+	// kept (D9-A); the next new secret ends that session too.
 	mine := login(first.Token)
-	var me meView
-	getJSON(t, ts, mine, "/api/v1/me", &me)
+	if code, text := callAPI(t, ts, "POST", path+"/rekey", mine, ""); code != 403 || answerCode(text) != "new_secret_own_key" {
+		t.Fatalf("the key's own session: %d %s, want 403 new_secret_own_key", code, text)
+	}
+	works("the session refused", mine)
+	works("the first new secret, kept", first.Token)
 	logged = r.log.Mark()
-	second := rekey("the key's own session", mine)
-	r.log.Await(t, logged, "the line of the session kept", testkit.Msg("api key given a new secret", "token", strconv.FormatInt(phone.ID, 10), "kept_session", strconv.FormatInt(me.Token.ID, 10)))
-	works("the session that asked", mine)
+	second := rekey("the owner again", "secret")
+	r.log.Await(t, logged, "the second new secret's line", testkit.Msg("api key given a new secret", "token", strconv.FormatInt(phone.ID, 10)))
+	r.log.HasNot(t, 0, "a session kept by a new secret", testkit.Contains("kept_session"))
 	works("the newer secret", second.Token)
 	refused("the first new secret", first.Token)
+	refused("the session made from it", mine)
 
 	// Audited as token.rekey, a change line each; no secret kept anywhere.
 	sums := changeSummaries(t, r, "token.rekey", "token:"+strconv.FormatInt(phone.ID, 10))
@@ -153,10 +159,12 @@ func TestRekey(t *testing.T) {
 
 // Who gives a key a new secret, and which (AP KeyLife, Block 5): the
 // key's user, signed in or with another of its keys, and who manages the
-// user; never the key itself (403), the settings file's key (409), an
-// integration's key (403), a key that has ended (409), nor a session
-// (400); a caller that neither is the user nor manages it 403, another
-// user's token and a revoked one 404. A refused key keeps its secret.
+// user, a key kept from the idle limit who manages the user alone (403
+// new_secret_kept, D10-A); never the key itself nor a session made from
+// it (403, D9-A), the settings file's key (409), an integration's key
+// (403), a key that has ended (409), nor a session (400); a caller that
+// neither is the user nor manages it 403, another user's token and a
+// revoked one 404. A refused key keeps its secret.
 func TestRekeyWho(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, quiet(), withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -169,6 +177,8 @@ func TestRekeyWho(t *testing.T) {
 	gina, _ := st.AddUser(ctx, store.User{Name: "gina", Role: store.RoleGuest}, "", 0)
 	annaKey, annaSecret, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "Loxone"})
 	_, annaOtherSecret, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "phone"})
+	kept, keptSecret, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "Home", IdleExempt: true})
+	annaKeySession := keySession(t, st, annaKey.ID)
 	ended, endedSecret, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "old"})
 	endToken(t, st, ended.ID)
 	revoked, _, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "gone"})
@@ -201,7 +211,15 @@ func TestRekeyWho(t *testing.T) {
 	}
 	id := func(n int64) string { return strconv.FormatInt(n, 10) }
 
-	rekey("the bearer that very key", annaSecret, "anna", id(annaKey.ID), 403, "its own life")
+	rekey("the bearer that very key", annaSecret, "anna", id(annaKey.ID), 403, "that key's life")
+	if text := rekey("a session made from that key", annaKeySession, "anna", id(annaKey.ID), 403, "that key's life"); answerCode(text) != "new_secret_own_key" {
+		t.Errorf("a session made from that key: %s, want new_secret_own_key", text)
+	}
+	for what, bearer := range map[string]string{"anna signed in": annaSessionSecret, "another key of anna's": annaOtherSecret} {
+		if text := rekey(what+", her kept key", bearer, "anna", id(kept.ID), 403, "only who manages user anna"); answerCode(text) != "new_secret_kept" {
+			t.Errorf("%s, her kept key: %s, want new_secret_kept", what, text)
+		}
+	}
 	if text := rekey("the settings file's key", "secret", store.BootstrapUser, id(file), 409, "settings file"); answerCode(text) != "token_settings_key" {
 		t.Errorf("the settings file's key: %s, want token_settings_key", text)
 	}
@@ -218,7 +236,8 @@ func TestRekeyWho(t *testing.T) {
 	rekey("anna, gina's key", annaSecret, "gina", id(ginaKey.ID), 403, "")
 	rekey("a manager of guests, an operator's key", manager, "anna", id(annaKey.ID), 403, "")
 	rekey("no bearer", "", "anna", id(annaKey.ID), 401, "")
-	for _, c := range []struct{ what, secret string }{{"the settings file's key", "secret"}, {"the integration's key", integSecret}, {"anna's key", annaSecret}} {
+	for _, c := range []struct{ what, secret string }{{"the settings file's key", "secret"}, {"the integration's key", integSecret}, {"anna's key", annaSecret},
+		{"anna's kept key", keptSecret}, {"the session made from anna's key", annaKeySession}} {
 		if code, text := callAPI(t, ts, "GET", "/api/v1/me", c.secret, ""); code != 200 {
 			t.Errorf("%s, refused a new secret: its own %d %s", c.what, code, text)
 		}
@@ -230,6 +249,7 @@ func TestRekeyWho(t *testing.T) {
 	rekey("anna signed in, her own key", annaSessionSecret, "anna", id(annaKey.ID), 200, "")
 	rekey("another key of anna's, her key", annaOtherSecret, "anna", id(annaKey.ID), 200, "")
 	rekey("the owner, anna's key", "secret", "anna", id(annaKey.ID), 200, "")
+	rekey("the owner, anna's kept key", "secret", "anna", id(kept.ID), 200, "")
 	rekey("a manager of guests, a guest's key", manager, "gina", id(ginaKey.ID), 200, "")
 }
 

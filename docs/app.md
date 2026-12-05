@@ -528,6 +528,15 @@ the code stays as it is.
 The page in the app offers no New secret on this device's key (the status' `key_id`),
 nor on the key its session was made from,
 since the phone would keep the old secret: nothing to build in the app.
+A page signed in by the login by fingerprint holds a session made from the key,
+which changes nothing of that key's life (AP KeyLife, D9-A)
+and keeps no key from the idle limit (D15-A):
+under My profile, Change… on the phone's key shows
+"Sign in with your password or provider to change this key." in place of its form,
+and Keep while unused is drawn off with
+"Sign in with your password or provider to turn this on." under it.
+The way there in the app is the server's row in the app's list,
+"Sign in with password or key", with the password.
 
 - **Enabling.**
   The sign-in form asks `login.status()` when it is drawn,
