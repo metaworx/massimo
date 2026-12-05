@@ -151,11 +151,22 @@ func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time)
 
 // redeemProof spends a proof: true when it stood and was the user's.
 func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) bool {
+	_, ok := o.redeemProofAt(id, user, now)
+	return ok
+}
+
+// redeemProofAt is redeemProof that also says when the proof was
+// issued, which is when its password was entered: a session it marks is
+// marked from then, not from its use (AP KeyLife v1.3, D29-A).
+func (o *opaqueLogins) redeemProofAt(id string, user int64, now time.Time) (time.Time, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	p, ok := o.proofs[id]
 	delete(o.proofs, id)
-	return ok && p.user == user && now.Before(p.expires)
+	if !ok || p.user != user || !now.Before(p.expires) {
+		return time.Time{}, false
+	}
+	return p.expires.Add(-proofTTL), true
 }
 
 // loginStartRequest is the body of POST /api/v1/login/start.

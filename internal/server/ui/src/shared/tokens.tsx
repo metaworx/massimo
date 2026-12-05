@@ -120,7 +120,7 @@ function OnlyFrom({ tk }: { tk: Token }) {
   if (tk.kind !== "api" || !tk.allowed_from?.length) return null;
   return (
     <>
-      <span class="muted small token-from">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>
+      <span class="muted small token-from-line">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>
       {tk.manages_users && <span class="token-manages"><Badge kind="warn" text={t("users.keyManagesBadge")} /></span>}
     </>
   );
@@ -238,7 +238,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
         </Field>
       )}
       {ends && (
-        <TextField label={t("users.onlyFrom")} id={id + "-from"} cls="token-from-field" inputCls="token-from-input" name="allowed_from" maxLength={2000}
+        <TextField label={t("users.onlyFrom")} id={id + "-addresses"} cls="token-from-field" inputCls="token-from-input" name="allowed_from" maxLength={2000}
           hint={t("users.onlyFromHint")} draft={from} />
       )}
       {ends && (addressList(from.value).length > 0 || manage.value) && <ManagesSwitch cls="token-manages-switch" draft={manage} />}
@@ -508,7 +508,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
           <Field label={t("users.keyEndsField")} id={labelId + "-end"} cls="key-end" hint={t("users.keyEndsHint")} hintId={labelId + "-end-hint"}>
             <DateTime id={labelId + "-end"} cls="field-control" step={60} value={end} set={setEnd} inputRef={endRef} />
           </Field>
-          <TextField label={t("users.onlyFrom")} id={labelId + "-from"} cls="key-from" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
+          <TextField label={t("users.onlyFrom")} id={labelId + "-addresses"} cls="key-addresses" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
             value={from} set={setFrom} />
           {addressList(from).length > 0 && <ManagesSwitch id={labelId + "-manages"} cls="key-manages" checked={manage} onChange={setManage} />}
           <div class="actions">

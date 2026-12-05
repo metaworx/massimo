@@ -474,6 +474,14 @@ func endPassed(end, now time.Time) bool {
 	return !end.IsZero() && formatTime(end) <= formatTime(now)
 }
 
+// EndPassed reports whether an API key's end date end has passed by the
+// store's clock, as AddKey and SetTokenLife refuse it (ErrEndPassed): for
+// a caller that refuses it before it asks for the password (AP KeyLife
+// v1.3, D32-A).
+func (s *Store) EndPassed(end time.Time) bool {
+	return endPassed(end, s.now())
+}
+
 // AddTokenHash creates a token whose secret the caller holds, as the
 // bootstrap does with MASSIMO_API_TOKEN; an integration's user is
 // ErrIntegrationUser, as with AddToken. The store never sees the

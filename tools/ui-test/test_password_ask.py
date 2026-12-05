@@ -14,7 +14,7 @@ import urllib.error
 
 import pytest
 
-from conftest import URL, address_failures, api_call, fresh_session
+from conftest import URL, address_failures, api_call, fresh_session, password_proof
 from helpers import ASK_OPEN, OWNER_PASSWORD, answer_ask, named_buttons, proofs_of, scroll_width, show_view, wait_until
 from test_connect import FAKE_BRIDGE
 from test_users import keys_only_page, remove_user, revoke_keys
@@ -100,6 +100,38 @@ def test_a_pasted_key_is_asked_at_every_change(page, case, watch):
         assert len(puts) == 3 and not puts[2][1], f"no proof sent: {puts}"
         assert kept(key), "the key as it was"
     finally:
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
+def test_an_old_password_with_the_sign_in_off_is_said(page, case, watch):
+    """With the password sign-in off, the owner's password, of version 1,
+    is no longer checked: the dialog says that the password may be of the
+    old kind and is to be changed in My profile first, rather than only
+    that it is wrong (AP KeyLife v1.3, Block 9). The switch is turned on
+    again with a session signed in before it went off."""
+    prefix = f"ui-test-old-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    key = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "plain"})
+    watch.expected += [(f"{KEY_TOKENS}{key['id']}", 403), ("/api/v1/login/finish", 401)]
+    session = fresh_session()
+    api_call("PUT", "api/v1/settings", {"auth.password_login": False})
+    try:
+        form = key_form(operator_panel(page), key)
+        form.locator("label.switch .slider").click()
+        form.locator("button[type=submit]").click()
+        assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+        page.locator("#password-ask-input").fill(OWNER_PASSWORD)
+        page.locator("dialog.password-ask button[type=submit]").click()
+        said = page.evaluate("t('passwordAsk.wrongOrOld')")
+        assert wait_until(page, "document.querySelector('dialog.password-ask .password-ask-error').textContent === %r" % said, 10), \
+            f"the old kind said: {page.locator('dialog.password-ask .password-ask-error').text_content()!r}"
+        page.locator("dialog.password-ask .form-cancel").click()
+        assert wait_until(page, "!" + ASK_OPEN, 5), "Cancel closes the dialog"
+        assert not kept(key), "the key as it was"
+    finally:
+        api_call("PUT", "api/v1/settings", {"auth.password_login": None}, token=session)
+        password_proof("owner", OWNER_PASSWORD)  # the owner's failed sign-in forgotten
         revoke_keys(prefix)
     show_view(page, "tiles")
 

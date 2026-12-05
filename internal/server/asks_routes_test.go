@@ -19,7 +19,7 @@ import (
 // askCapabilities are the capabilities whose writes give or take access:
 // every write route under one of them, or under /api/v1/users/, has a row
 // in askRoutes.
-var askCapabilities = []string{"users", "passwords", "guests", "roles", "roles.disable", "capabilities", "auth", "integrations", "settings", "backup.server", "owner"}
+var askCapabilities = []string{"users", "passwords", "guests", "roles", "roles.disable", "capabilities", "auth", "integrations", "settings", "backup.server", "backup.retry", "owner"}
 
 // askTableHeading opens the table of askRoutes in docs/api-v1.md.
 const askTableHeading = "| Route | Asks | Never |"
@@ -87,6 +87,8 @@ func TestAskTableCoversRoutes(t *testing.T) {
 // same change passes with an API key used directly and a proof; each
 // change that takes access away passes on that session unasked. The
 // upload, the pull, a restore, a backup key and an installation accepted
+// are seen refused, and passing the ask with a proof, the change then
+// failing or not on its own (a backup or a target that is not there);
 // are seen refused alone. A user without a password is made by a key used
 // directly unasked, and an integration makes its guest unasked.
 func TestGivingRoutesAsk(t *testing.T) {
@@ -147,11 +149,12 @@ func TestGivingRoutesAsk(t *testing.T) {
 		t.Helper()
 		code, answer := askedWith(t, ts, method, path, sess, body, "")
 		wantAsk(t, what+", a session past 5 minutes", code, answer, 403, "password_needed")
-		if done == 0 {
-			return ""
-		}
 		resp, text := callWith(t, ts, method, path, "secret", body, map[string]string{ProofHeader: proofFor(t, r.s, owner.ID)})
-		if resp.StatusCode != done {
+		switch got := answerCode(text); {
+		case done == 0 && (got == "password_needed" || got == "password_proof_wrong"):
+			// the ask alone: the change itself may then fail on its own
+			t.Errorf("%s, a key with a proof: %d %s, the ask not passed", what, resp.StatusCode, text)
+		case done != 0 && resp.StatusCode != done:
 			t.Errorf("%s, a key with a proof: %d %s, want %d", what, resp.StatusCode, text, done)
 		}
 		return text
@@ -168,6 +171,8 @@ func TestGivingRoutesAsk(t *testing.T) {
 	give("a user with a password", "POST", "/api/v1/users", `{"name":"neo","role":"viewer","password":"copper-lane-2"}`, 201)
 	take("a user removed", "DELETE", "/api/v1/users/neo", "", 200)
 	give("another's password", "PUT", "/api/v1/users/anna", `{"password":"copper-lane-3"}`, 200)
+	give("another's first password", "PUT", "/api/v1/users/vera", `{"password":"copper-lane-5"}`, 200)
+	take("another's first password removed", "PUT", "/api/v1/users/vera", `{"password":""}`, 200)
 	take("another's password removed", "PUT", "/api/v1/users/anna", `{"password":""}`, 200)
 	take("a narrower role", "PUT", "/api/v1/users/anna", `{"role":"viewer"}`, 200)
 	give("a role beyond the user's", "PUT", "/api/v1/users/anna", `{"role":"operator"}`, 200)
@@ -262,4 +267,47 @@ func TestFirstProvider(t *testing.T) {
 	wantAsk(t, "the provider changed then", code, answer, 403, "password_needed")
 	code, answer = askedWith(t, r.ts, "POST", own+"/identities", "secret", `{"provider":"cloud","subject":"sub-2"}`, "")
 	wantAsk(t, "a second account", code, answer, 403, "password_needed")
+}
+
+// A role gives more (roleBeyond; AP KeyLife v1.3, Block 10) where it is
+// the owner, an enabled role in place of a disabled one, a role not
+// known, or one with a capability the user's role lacks; the same role,
+// a narrower one and any role in place of the owner do not.
+func TestRoleBeyond(t *testing.T) {
+	t.Parallel()
+	roles := []store.Role{
+		{Key: store.RoleViewer, Capabilities: []string{"read", "preferences"}},
+		{Key: store.RoleOperator, Capabilities: []string{"read", "preferences", "setpoint"}},
+		{Key: "shut", Disabled: true, Capabilities: []string{"read", "preferences", "setpoint"}},
+		{Key: "late", Disabled: true, Capabilities: []string{"read"}},
+	}
+	for _, c := range []struct {
+		to, was string
+		want    bool
+	}{
+		{store.RoleViewer, store.RoleViewer, false},
+		{store.RoleViewer, store.RoleOperator, false},
+		{store.RoleOperator, store.RoleViewer, true},
+		{store.RoleOwner, store.RoleOperator, true},
+		{store.RoleViewer, store.RoleOwner, false},
+		{store.RoleViewer, "shut", true},
+		{"late", "shut", false},
+		{"nobody", store.RoleOperator, true},
+	} {
+		if got := roleBeyond(roles, c.to, c.was); got != c.want {
+			t.Errorf("roleBeyond(%s for %s) = %v, want %v", c.to, c.was, got, c.want)
+		}
+	}
+}
+
+// The first way in may be a user added with a password (AP KeyLife v1.3,
+// Block 10; D36-A): on a server of keys alone it is added unasked, by a
+// key used directly; the next is asked.
+func TestFirstUserWithAPassword(t *testing.T) {
+	t.Parallel()
+	r, _ := askedServer(t, "secret", newAskClock())
+	code, answer := askedWith(t, r.ts, "POST", "/api/v1/users", "secret", `{"name":"anna","role":"viewer","password":"copper-lane-6"}`, "")
+	wantAsk(t, "the first user with a password", code, answer, 201, "")
+	code, answer = askedWith(t, r.ts, "POST", "/api/v1/users", "secret", `{"name":"bert","role":"viewer","password":"copper-lane-7"}`, "")
+	wantAsk(t, "the second", code, answer, 403, "password_needed")
 }

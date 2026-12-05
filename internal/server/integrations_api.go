@@ -131,6 +131,10 @@ func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrati
 // requests waiting with its Retry-After; a bad installation id, which
 // the integration sends and no page, without a code.
 func integrationFail(err error) error {
+	var he *httpError
+	if errors.As(err, &he) {
+		return err // a refusal of the handler's own change, the password's ask say
+	}
 	switch {
 	case errors.Is(err, store.ErrTooManyRequests):
 		return withRetryAfter(refuseSaying(http.StatusTooManyRequests, err.Error(), codeIntegrationsWaiting), 60)
@@ -361,21 +365,33 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	// A capability added to the maximum, or the integration made active
 	// again, gives rights (AP KeyLife v1.3, Block 10); the name, a
 	// narrower maximum and disabling take them away, unasked. One not found
-	// is the write's 404.
+	// is the write's 404. Judged on the row read, and again on the row
+	// written, so that a narrower maximum or a disabling made meanwhile is
+	// not undone unasked.
+	gives := func(was store.Integration) bool {
+		return req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
+			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
+	}
+	passed := false
 	if req.MaxCaps != nil || req.State != nil {
 		was, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
 		if err != nil {
 			return integrationFail(err)
 		}
-		gives := req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
-			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
-		if ok && gives {
+		if ok && gives(was) {
 			if err := s.asks(r, askGive); err != nil {
 				return err
 			}
+			passed = true
 		}
 	}
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
+		if !passed && gives(*i) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
 		if req.Name != nil {
 			i.DisplayName = strings.TrimSpace(*req.Name)
 		}

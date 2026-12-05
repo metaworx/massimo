@@ -1079,9 +1079,9 @@ def test_a_keys_addresses(page, case):
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
         panel.locator("summary").click()
-        field = panel.locator("#user-key-label-operator-from")
+        field = panel.locator("#user-key-label-operator-addresses")
         field.wait_for()
-        row_of = panel.locator(".field.key-from")
+        row_of = panel.locator(".field.key-addresses")
         assert row_of.locator("label").inner_text() == page.evaluate("t('users.onlyFrom')"), "the field's label"
         assert row_of.locator(".field-hint").inner_text() == page.evaluate("t('users.onlyFromHint')"), "its line"
         field.fill("192.0.2.10, 2001:db8::/64")
@@ -1091,15 +1091,15 @@ def test_a_keys_addresses(page, case):
         assert posts == [{"label": prefix + "held", "allowed_from": ["192.0.2.10", "2001:db8::/64"]}], f"Create key sends allowed_from: {posts}"
         made = panel.locator(".user-tokens li", has_text=prefix + "held")
         made.wait_for(timeout=5000)
-        assert made.locator(".token-from").inner_text() == only("192.0.2.10/32, 2001:db8::/64"), "the key made says where from"
-        assert wait_until(page, "document.querySelector('#user-key-label-operator-from').value === ''", 3), "the field empty again"
+        assert made.locator(".token-from-line").inner_text() == only("192.0.2.10/32, 2001:db8::/64"), "the key made says where from"
+        assert wait_until(page, "document.querySelector('#user-key-label-operator-addresses').value === ''", 3), "the field empty again"
         panel.locator("input[name=label]").fill(prefix + "anywhere")
         with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
             panel.locator(".create-key").click()
         assert posts[-1] == {"label": prefix + "anywhere"}, f"a key made with the field empty sends no list: {posts}"
         anywhere = panel.locator(".user-tokens li", has_text=prefix + "anywhere")
         anywhere.wait_for(timeout=5000)
-        assert anywhere.locator(".token-from").count() == 0, "a key from anywhere has no such line"
+        assert anywhere.locator(".token-from-line").count() == 0, "a key from anywhere has no such line"
 
         # Change… shows the list and sets another
         made.locator(".change-key").click()
@@ -1113,7 +1113,7 @@ def test_a_keys_addresses(page, case):
         with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
             save.click()
         assert puts == [{"allowed_from": ["192.0.2.0/24"]}], f"one PUT with allowed_from: {puts}"
-        line = f"li[data-id='{made.get_attribute('data-id')}'] .token-from"
+        line = f"li[data-id='{made.get_attribute('data-id')}'] .token-from-line"
         assert wait_until(page, "(document.querySelector(%r) || {}).textContent === %r" % (line, only("192.0.2.0/24")), 5), "the line follows"
 
         # emptied: [] sent, the line gone
@@ -1150,7 +1150,7 @@ def test_a_keys_switch(page, case):
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
         panel.locator("summary").click()
-        field = panel.locator("#user-key-label-operator-from")
+        field = panel.locator("#user-key-label-operator-addresses")
         field.wait_for()
         switch = panel.locator("#user-key-label-operator-manages")
         assert switch.count() == 0, "no switch while Only from is empty"

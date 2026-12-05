@@ -113,7 +113,8 @@ func TestKeyFromAddress(t *testing.T) {
 		t.Errorf("a key beyond the maker's list: %d %s", code, text)
 	}
 	code, text = callAPI(t, ts, "POST", tokens, plain, `{"label":"from a key anywhere"}`)
-	if json.Unmarshal([]byte(text), &made); code != 201 || made.AllowedFrom != nil {
+	var anywhere tokenView
+	if json.Unmarshal([]byte(text), &anywhere); code != 201 || anywhere.AllowedFrom != nil {
 		t.Errorf("a key made by a key without a list: %d %s, want none", code, text)
 	}
 	for _, bad := range []string{`["not an address"]`, `["192.0.2.1%eth0"]`, `["192.0.2.300"]`} {
@@ -143,7 +144,8 @@ func TestKeyFromAddress(t *testing.T) {
 	}
 	me("the key let in once its list holds the peer", awaySecret, nil, 200, "")
 	code, text = callAPI(t, ts, "PUT", path, "secret", `{"allowed_from":[]}`)
-	if json.Unmarshal([]byte(text), &view); code != 200 || view.AllowedFrom != nil {
+	var cleared tokenView
+	if json.Unmarshal([]byte(text), &cleared); code != 200 || cleared.AllowedFrom != nil {
 		t.Errorf("PUT allowed_from []: %d %s", code, text)
 	}
 	code, text = callAPI(t, ts, "GET", tokens, "secret", "")
@@ -193,7 +195,11 @@ func TestKeyFromBehindProxy(t *testing.T) {
 
 	ticket := ticketForWith(t, ts, secret, "KEQ0000100", via("192.0.2.7"))
 	events := "/api/v1/cubes/KEQ0000100/events?ticket=" + ticket
-	if resp, text := callWith(t, ts, "GET", events, "", "", via("198.51.100.1")); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	// callWith sends "Bearer " for no token, which the server takes for a
+	// guess and so redeems no ticket: the redeem sends no Authorization.
+	redeem := via("198.51.100.1")
+	redeem["Authorization"] = ""
+	if resp, text := callWith(t, ts, "GET", events, "", "", redeem); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
 		t.Errorf("a ticket taken at an allowed address, redeemed elsewhere: %d %s", resp.StatusCode, text)
 	}
 }
@@ -237,7 +243,8 @@ func TestIntegrationKeyFrom(t *testing.T) {
 		t.Errorf("a request whose address is not known: %d %s", code, text)
 	}
 	code, text = callAPI(t, ts, "POST", "/api/v1/integrations/"+unknown.UUID+"/approve", "secret", `{}`)
-	if json.Unmarshal([]byte(text), &v); code != 200 || v.KeyFrom != nil {
+	var plain integrationView
+	if json.Unmarshal([]byte(text), &plain); code != 200 || plain.KeyFrom != nil {
 		t.Errorf("an approval without key_from_request: %d %s", code, text)
 	}
 }

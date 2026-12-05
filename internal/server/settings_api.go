@@ -473,7 +473,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	// for the password, once for the request, and a call through an
 	// integration, which cannot be asked, is refused (asks.go; AP KeyLife,
 	// D22-A, D34-A).
+	// Such a key written as it was read is not asked, and not written
+	// either (same), so that a change made meanwhile, the switch turned
+	// off, say, is not undone by a write that was not asked.
 	asked := ""
+	same := map[string]bool{}
 	for _, wr := range writes {
 		switch wr.key {
 		case store.KeyIdleDaysKey:
@@ -485,11 +489,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 			if !wr.clear {
 				to = *wr.number
 			}
-			if to != was && asked == "" {
+			if to == was {
+				same[wr.key] = true
+			} else if asked == "" {
 				asked = wr.key
 			}
 		case store.PasswordLoginKey:
-			if (wr.clear || *wr.on) && !st.PasswordLogin(r.Context()) && asked == "" {
+			switch on := wr.clear || *wr.on; {
+			case !on:
+			case st.PasswordLogin(r.Context()):
+				same[wr.key] = true
+			case asked == "":
 				asked = wr.key
 			}
 		}
@@ -501,6 +511,8 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		if err := s.asks(r, askGive); err != nil {
 			return err
 		}
+	} else if len(same) > 0 {
+		writes = slices.DeleteFunc(writes, func(wr write) bool { return same[wr.key] })
 	}
 	// auth.keep_open first: its write counts the users again and may be
 	// refused (409), and a refusal then comes before any other key is

@@ -904,35 +904,61 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// request asks once, a proof being good once. Another user's password
 	// or record and a role beyond its own are the switch's (askManage,
 	// Block 12, D26-A, D45-A), unless the request gives more as well.
-	beyond := req.Role != nil && roleBeyond(roles, *req.Role, u.Role)
-	more := req.Disabled != nil && !*req.Disabled && u.Disabled ||
-		setEnd && laterEnd(u.ExpiresAt, end)
-	gives := beyond || more
-	k := askGive
-	if !a.self && !more {
-		k = askManage
+	more := func(u store.User) bool {
+		return req.Disabled != nil && !*req.Disabled && u.Disabled ||
+			setEnd && laterEnd(u.ExpiresAt, end)
 	}
+	givesTo := func(u store.User) bool {
+		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u)
+	}
+	gives := givesTo(u)
+	kindFor := func(u store.User) askKind {
+		if !a.self && !more(u) {
+			return askManage
+		}
+		return askGive
+	}
+	k := kindFor(u)
 	asked := false
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
 		// user, not someone at an unlocked browser; a user that has one
 		// and does not hold users gives it always. Given, it is the ask's
 		// proof too (D35-A); else the change asks (D17-A, D36-A).
+		// A proof in the body or in ProofHeader stands for the current
+		// password, the header's as every asked change takes it.
+		proof := req.Proof
+		if proof == "" && req.CurrentPassword == "" {
+			proof = r.Header.Get(ProofHeader)
+		}
 		switch {
-		case req.Proof != "":
-			if !s.logins.redeemProof(req.Proof, u.ID, s.askNow()) {
+		case proof != "":
+			at, ok := s.logins.redeemProofAt(proof, u.ID, s.askNow())
+			if !ok {
 				return refuse(http.StatusForbidden, codePasswordProofWrong)
 			}
-			s.provedOwn(r)
+			s.provedOwn(r, at)
 			asked = true
 		case req.CurrentPassword != "" || !a.all && u.HasPassword:
+			// A guess of the current password counts as a failed sign-in
+			// does, for the address and the user, so that a bearer cannot
+			// guess it here past the lockout.
+			ip := s.clientIP(r)
+			addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
+			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+				return err
+			}
 			if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
 				if errors.Is(err, store.ErrBadPassword) {
+					s.limiter.fail(ctx, userKey)
+					if s.limiter.fail(ctx, addrKey) {
+						s.logLockout(ip, "logins")
+					}
 					return refuse(http.StatusForbidden, codePasswordCurrentWrong)
 				}
 				return passwordFail(err)
 			}
-			s.provedOwn(r)
+			s.provedOwn(r, s.askNow())
 			asked = true
 		}
 	}
@@ -947,6 +973,10 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	// A switched key let through by askManage alone is judged again on the
+	// row written: what gives more there still asks it.
+	viaSwitch := k == askManage && switched(p)
+	passed := asked || gives && !viaSwitch
 	var by int64
 	if p.named() {
 		by = p.user.ID
@@ -958,6 +988,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			// leaves what the caller may change of it smaller.
 			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
 				return a.manageFail(*c, "users")
+			}
+			// What gives access judged again on the row written: a user
+			// disabled or demoted since the read is not undone unasked.
+			if !passed && givesTo(*c) {
+				if err := s.asks(r, kindFor(*c)); err != nil {
+					return err
+				}
+				passed = true
 			}
 			if req.DisplayName != nil {
 				c.DisplayName = strings.TrimSpace(*req.DisplayName)
@@ -1395,7 +1433,7 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	// An end that has passed is refused before the ask, as the store
 	// refuses it (ErrEndPassed), so that a proof is not spent on it (D32-A).
-	if setEnd && !end.IsZero() && !end.After(time.Now()) {
+	if setEnd && st.EndPassed(end) {
 		return refuse(http.StatusBadRequest, codeKeyEndPassed, end.UTC().Format(time.RFC3339))
 	}
 	// The switch on a key without a list, or a list removed while it is
