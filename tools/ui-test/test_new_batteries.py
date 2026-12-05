@@ -11,7 +11,7 @@ POST is held and answered by the test, and the route has its Go tests.
 The log says new batteries in the level's line and the change line."""
 import json
 
-from helpers import VIEWER, css_hidden, isolate_log, named_buttons, scroll_width, show_view, wait_log_live, wait_until
+from helpers import VIEWER, css_hidden, isolate_log, named_buttons, scroll_width, show_view, unhold, wait_log_live, wait_until
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js).
 ROOMS = "**/rooms?devices=all"
@@ -126,7 +126,7 @@ class Held:
         self.routes[i].fulfill(status=status, content_type="application/json", body=json.dumps(body))
 
     def close(self):
-        self.page.unroute(BATTERY)
+        unhold(self.page, BATTERY, self.routes)
 
 
 def stub_me(page, capabilities):

@@ -12,7 +12,7 @@ import json
 import re
 
 from conftest import api_call
-from helpers import VIEWER, assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, wait_until
+from helpers import VIEWER, assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, unhold, wait_until
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
@@ -47,7 +47,7 @@ class Held:
         self.routes[i].fulfill(status=status, content_type="application/json", body=body)
 
     def close(self):
-        self.page.unroute(REFRESH)
+        unhold(self.page, REFRESH, self.routes)
 
 
 def done_re(page, cube):

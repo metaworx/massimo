@@ -25,8 +25,11 @@
 //            one the server refused (forgotten), or "error:<message>";
 //            without an entry the server's session stands
 //   settings the app's settings settings() answers, {appearance}
-//            ("system" by default); saveSettings keeps what it is given,
-//            or rejects with saveSettingsError where that is set
+//            ("system" by default), or rejects with "error:<message>";
+//            saveSettings keeps what it is given, or rejects with
+//            saveSettingsError where that is set
+//   holdSettings true: settings() answers only once the test calls
+//            window.__fakeBridge.answerSettings()
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -351,7 +354,10 @@
     },
     settings() {
       call("settings");
-      return later(rec.settings);
+      if (!cfg.holdSettings) return answerOf(rec.settings);
+      return new Promise((resolve) => {
+        rec.answerSettings = () => resolve(answerOf(rec.settings));
+      });
     },
     saveSettings(input) {
       call("saveSettings", input);

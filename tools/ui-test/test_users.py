@@ -11,7 +11,7 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (NAME_BAD, NAME_TAKEN, assert_busy, cleanup, close_fold, frames, hold, named_buttons, open_fold, safe_route, scroll_width, show_view, sign_out, undo,
-                     wait_held, wait_until)
+                     unhold, wait_held, wait_until)
 
 
 def test_users_and_roles(page, case):
@@ -572,7 +572,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % NO_ANSWER[case.lang], 5), \
             f"the users' line says why: {line.text_content()}"
     finally:
-        page.unroute(path)
+        unhold(page, path, held)
         revoke_keys(prefix)
     show_view(page, "tiles")
 
@@ -726,7 +726,7 @@ def test_create_is_busy_until_answered(page, case):
         assert page.locator(".user-panel[data-name='%s']" % name).count() == 1, "the user is listed once"
         assert len(posts) == 1, f"one POST in all: {len(posts)}"
     finally:
-        page.unroute("**/api/v1/users")
+        unhold(page, "**/api/v1/users", held)
         remove_user(name)
     show_view(page, "tiles")
 
