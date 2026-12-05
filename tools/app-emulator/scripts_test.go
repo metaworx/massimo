@@ -241,6 +241,108 @@ func pins(t *testing.T) map[string]string {
 	return p
 }
 
+// enrollmentScript runs judge.sh's enrollment as run.sh runs it, then, as
+// run.sh goes on to the suite, says so and judges a suite that gave no
+// results, as strict (1 or 0) says. Gradle's connected run is a stand-in
+// that ends with GRADLE, and reports moves PLANTED, the results it left,
+// where it left any; deaths and die say what they are called for.
+const enrollmentScript = `set -euo pipefail
+. ./judge.sh
+work=$WORK root=$ROOT out=$OUT arg=-Parg
+connected() { echo "connected $*"; return "$GRADLE"; }
+reports() { mkdir -p "$1"; [ ! -d "$PLANTED" ] || cp -r "$PLANTED" "$1/test-results"; }
+deaths() { echo "deaths"; }
+die() { echo "app-emulator: $*"; exit 1; }
+enrollment
+echo "the suite starts"
+rc=0
+tally "the suite" "$out/test-results" "" "$STRICT" || rc=$?
+echo "the suite's tally: $rc"
+`
+
+// TestEnrollmentFailsEveryRunWithoutIt: the run goes on to the suite only
+// where EnrollTest ran and passed, in a run that is not strict as in a
+// strict one: a Gradle run that passes without results, without the test,
+// or with it skipped, which a run's tally passes where it is not strict,
+// stops there, as one that fails does. The suite is judged as the run's
+// strictness says (AP SteadyTests, D40-A).
+func TestEnrollmentFailsEveryRunWithoutIt(t *testing.T) {
+	sh := bash(t)
+	if testing.Short() {
+		t.Skip("builds the tally")
+	}
+	work := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(work, "tally"), "./tally").CombinedOutput(); err != nil {
+		t.Fatalf("go build ./tally: %v\n%s", err, out)
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// results is a JUnit results file of the cases given, as Gradle's
+	// connected run writes it.
+	results := func(cases string) map[string]string {
+		return map[string]string{"fossDebug/TEST-massimo-test(AVD) - 14-_app-.xml": `<testsuite name="x">` + cases + `</testsuite>`}
+	}
+	const enroll = `<testcase name="aFingerIsEnrolled" classname="ch.metaworx.massimo.EnrollTest"`
+	for _, tc := range []struct {
+		name     string
+		gradle   int
+		files    map[string]string // nil: no results at all
+		enrolled bool
+		says     string
+	}{
+		{"enrolled", 0, results(enroll + "/>"), true, "1 tests, 0 skipped, 0 failed; 0 of the 1"},
+		{"no results", 0, nil, false, "the results: "},
+		{"no results file", 0, map[string]string{"fossDebug/test-result.pb": ""}, false, "no TEST-*.xml"},
+		{"no test in the results", 0, results(""), false, "0 tests, 0 skipped, 0 failed; 1 of the 1"},
+		{"the test skipped", 0, results(enroll + "><skipped/></testcase>"), false, "1 tests, 1 skipped"},
+		{"Gradle failed", 1, results(enroll + "><failure>no finger</failure></testcase>"), false, "no finger was enrolled"},
+		{"Gradle failed without results", 1, nil, false, "no finger was enrolled"},
+	} {
+		for _, strict := range []string{"0", "1"} {
+			out, planted := t.TempDir(), filepath.Join(t.TempDir(), "planted")
+			for name, body := range tc.files {
+				p := filepath.Join(planted, name)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(t, p, body)
+			}
+			cmd := exec.Command(sh, "-c", enrollmentScript)
+			cmd.Env = append(os.Environ(), "WORK="+work, "ROOT="+root, "OUT="+out, "PLANTED="+planted,
+				"GRADLE="+strconv.Itoa(tc.gradle), "STRICT="+strict)
+			b, err := cmd.CombinedOutput()
+			code := 0
+			var exit *exec.ExitError
+			switch {
+			case errors.As(err, &exit):
+				code = exit.ExitCode()
+			case err != nil:
+				t.Fatal(err)
+			}
+			want := []string{"connected -Parg.class=ch.metaworx.massimo.EnrollTest\n", tc.says}
+			if tc.enrolled {
+				// the suite, which gave no results here, judged as the run is
+				want = append(want, "the suite starts\n", "the suite's tally: "+strict+"\n")
+				if code != 0 || strings.Contains(string(b), "deaths") {
+					t.Errorf("%s, strict %s: exit %d, want the suite to start:\n%s", tc.name, strict, code, b)
+				}
+			} else {
+				want = append(want, "deaths\n", "so the suite did not start")
+				if code != 1 || strings.Contains(string(b), "the suite starts") {
+					t.Errorf("%s, strict %s: exit %d, want the run stopped before the suite:\n%s", tc.name, strict, code, b)
+				}
+			}
+			for _, s := range want {
+				if !strings.Contains(string(b), s) {
+					t.Errorf("%s, strict %s: the output does not say %q:\n%s", tc.name, strict, s, b)
+				}
+			}
+		}
+	}
+}
+
 // TestPinsHoldTogether: the image's archive is the one of its API level,
 // ABI, tag and revision, as Google's repository names it, and each
 // archive has its size and SHA-1, so that a pin moved in part fails here

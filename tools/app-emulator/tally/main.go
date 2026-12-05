@@ -9,8 +9,8 @@
 // androidTest's Kotlin, narrowed by the run's class filter as the
 // instrumentation's -e class takes it). Gradle passes a run whose tests
 // were skipped, or that ran fewer than declared, even one whose
-// instrumentation was killed before a test began; with -strict, as CI
-// runs it, each fails here.
+// instrumentation was killed before a test began; with -strict, as
+// run.sh judges every enrollment, and the suite in CI, each fails here.
 //
 // usage: tally -what <label> -tests <androidTest's kotlin dir> [-class <filter>] [-strict] <results dir>
 //
@@ -287,7 +287,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	mode := "it does not fail the run (APP_EMU_STRICT=1, or CI, makes it)"
 	if *strict {
-		mode = "strict, as in CI or with APP_EMU_STRICT=1"
+		mode = "strict, so it fails the run"
 	}
 	want, err := declared(*tests)
 	if err == nil {
