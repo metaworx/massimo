@@ -95,8 +95,7 @@ class MainActivity : AppCompatActivity() {
     private var shown: String? = null // the origin of the page the WebView shows
     private var listLoading = false // the list's own load started, not yet finished (onPageFinished)
     private var serverScript: ScriptHandler? = null
-    private var channelFor: String? = null
-    private var listening = false
+    private var scriptFor: String? = null
     private var warned = false
     @Volatile private var networkSince = 0L
     private var files: ValueCallback<Array<Uri>>? = null
@@ -219,7 +218,8 @@ class MainActivity : AppCompatActivity() {
         // a page opened at its card stays there when the activity is made anew (a new appearance), its session still withheld
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
         bridge.opened = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
-        channel(bridge.opened?.origin)
+        listen()
+        serverScriptFor(bridge.opened?.origin)
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             val first = if (savedInstanceState == null) servers.atStart() else null
             if (first == null) {
@@ -383,25 +383,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // channel adds the bridge's channel for the connect page and for the
-    // server opened, and the server's script for the server's origin alone;
-    // onCreate made sure the WebView has both features.
+    // listen adds the bridge's channel to this WebView, once for each
+    // WebView, when the activity makes it, for every origin. A listener
+    // added or removed while a page it matches is live leaves a reply proxy
+    // with no native side, and the page's next post crashes the app
+    // (WebView up to at least 160, where Chromium 161 guards it; from 147
+    // on the crash comes at the page's own post, before the app answers;
+    // AP MobileApp, D128-A). So the rule is "*" and the listener is never
+    // touched again: the bridge itself refuses every caller but the list
+    // and the opened server's main frame (Origins.caller). A new WebView,
+    // as after onRenderProcessGone, comes with a new activity and gets its
+    // own listener here.
     @SuppressLint("RequiresFeature")
-    private fun channel(serverOrigin: String?) {
-        if (listening && channelFor == serverOrigin) return
-        if (listening) WebViewCompat.removeWebMessageListener(web, CHANNEL)
-        WebViewCompat.addWebMessageListener(web, CHANNEL, setOfNotNull(Origins.APP, serverOrigin)) { _, message, source, isMainFrame, proxy ->
+    private fun listen() {
+        WebViewCompat.addWebMessageListener(web, CHANNEL, setOf("*")) { _, message, source, isMainFrame, proxy ->
             val data = message.data ?: return@addWebMessageListener
             bridge.onMessage(data, source.toString(), isMainFrame) { proxy.postMessage(it) }
         }
-        listening = true
+    }
+
+    // serverScriptFor swaps the server's script for the one of the server
+    // opened, for its origin alone; onCreate made sure the WebView has the
+    // feature.
+    @SuppressLint("RequiresFeature")
+    private fun serverScriptFor(serverOrigin: String?) {
+        if (scriptFor == serverOrigin) return
         serverScript?.remove()
         serverScript = serverOrigin?.let { WebViewCompat.addDocumentStartJavaScript(web, script("server"), setOf(it)) }
-        channelFor = serverOrigin
+        scriptFor = serverOrigin
     }
 
     private fun openServer(url: String) {
-        channel(Origins.of(url))
+        serverScriptFor(Origins.of(url))
         web.loadUrl(url)
     }
 

@@ -273,6 +273,19 @@ the page sees only what follows.
   not the page: a server's page is the server's,
   and it must never learn another server's token or address.
 
+  On Android the adapter adds its channel to each WebView once,
+  when the activity makes it, for every origin (`"*"`),
+  and never adds or removes it again:
+  a listener changed while a page it matches is live leaves the page's next post
+  to crash the app (WebView up to at least 160, where Chromium 161 guards it;
+  AP MobileApp, D128-A).
+  The cost: every page in the app, a sign-in provider's among them,
+  sees an object named `massimoChannel`;
+  what it posts is answered with a refusal (`Origins.caller`,
+  `Origins.allowed`), and it gets no `window.massimo`,
+  which the document-start scripts define for the connect page and the opened
+  server's origin alone.
+
 ### The calls of the connect page
 
 | Call | Resolves to | What the adapter does |
