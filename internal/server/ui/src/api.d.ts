@@ -1845,7 +1845,7 @@ export interface Mismatch {
   cube_type?: DeviceType;
   list_type?: DeviceType;
   /** A master's finding */
-  why?: "no_device" | "other_room" | "not_thermostat";
+  why?: "none" | "no_device" | "other_room" | "not_thermostat";
   /**
    * When the server first found it
    * @format date-time

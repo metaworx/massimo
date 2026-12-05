@@ -5580,7 +5580,7 @@ components:
         list_room_name: {type: string}
         cube_type: {$ref: "#/components/schemas/DeviceType"}
         list_type: {$ref: "#/components/schemas/DeviceType"}
-        why: {type: string, enum: [no_device, other_room, not_thermostat], description: A master's finding}
+        why: {type: string, enum: [none, no_device, other_room, not_thermostat], description: A master's finding}
         since: {type: string, format: date-time, description: When the server first found it}
     DeviceType:
       type: string

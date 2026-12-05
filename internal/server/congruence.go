@@ -283,7 +283,9 @@ func masterMismatch(cfgs map[cube.RFAddress]*cube.DeviceConfig, r cube.RoomMeta,
 	}
 	c := cfgs[r.RFAddress]
 	switch {
-	case r.RFAddress == 0 || c == nil || c.Type == cube.DeviceCube:
+	case r.RFAddress == 0: // the list names no master at all
+		m.Why = "none"
+	case c == nil || c.Type == cube.DeviceCube:
 		m.Why = "no_device"
 	case c.RoomID != r.ID:
 		room := c.RoomID
