@@ -2131,7 +2131,8 @@ the user's new password with its suggestion, set and then used as the proof;
 or who can give the user a password, with **Close**.
 **Cancel** and Escape fail the change with the refusal's text.
 One dialog at a time: a second change waits for the first's answer.
-In the app the page forgets the password entered as the app leaves the screen.
+In the app the page forgets the password entered as the app leaves the screen;
+a move to another page inside the app (`pagehide` first) keeps it.
 
 ## Cube settings
 
