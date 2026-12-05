@@ -461,7 +461,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/server-backups/{id}/copies/{target}` | – | always |
 | `DELETE /api/v1/server-backups/{id}/copies/{target}` | – | always |
 | `POST /api/v1/server-backups/{id}/copies/{target}/pull` | always | – |
-| `POST /api/v1/server-backups/{id}/retry` | a failed copy on the local target, put again from another | a copy to another target; a backup made again |
+| `POST /api/v1/server-backups/{id}/retry` | a failed copy on a local target where none on a local target is there, put again from another | a copy from one on a local target; a copy to another target; a backup made again |
 | `POST /api/v1/server-backup-targets` | – | always |
 | `PUT /api/v1/server-backup-targets/{uuid}` | – | always |
 | `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
@@ -531,7 +531,7 @@ the command line on the box asks nothing either.
 - **Judged as it is written:** a user's, a role's and an integration's change
   that was not asked is judged again on the row it writes,
   and asked where a change made meanwhile, a user disabled say, makes it give;
-  a setting written as it was read is not asked and not written.
+  a setting, right before the settings are written.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
@@ -6417,7 +6417,8 @@ such as `MASSIMO_API_TOKEN_OLD`.
 
 An upload, a pull, a restore and a backup key added ask for the password
 ("The password asked again"): each brings, or reads, the users and their password records;
-so does a retry that puts a failed copy on the local target again from another target.
+so does a retry that puts a failed copy on a local target again from another target,
+none on a local target being there.
 
 The server's own backups (docs/store.md, "Server backups"):
 the whole store and the files beside it, encrypted for the owner's keys,
