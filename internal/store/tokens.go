@@ -1138,44 +1138,50 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	// noLater: no end on the row, or a new end at or before it; times
 	// compare as the text the store writes them in (formatTime).
 	noLater := life.NoLater && life.Expires != nil
-	// The switch is judged on the row as it is written: on, by this change
-	// or before it, with the list as it will be (D45-A).
-	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
+	// The switch is judged on the row as it is written, read in the
+	// transaction that writes it: on, by this change or before it, with
+	// the list as it will be (D45-A). The list is read, never filtered on,
+	// as a content column is (rule_test.go).
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
+	}
+	defer tx.Rollback()
+	var on bool
+	var from sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT manages_users, allowed_from FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&on, &from)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Token{}, fmt.Errorf("%w: key %d", ErrNoToken, id)
+	}
+	if err != nil {
+		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
+	}
+	if life.ManagesUsers != nil {
+		on = *life.ManagesUsers
+	}
+	if life.AllowedFrom != nil {
+		from = sql.NullString{Valid: allowed != nil}
+	}
+	if on && !from.Valid {
+		return Token{}, fmt.Errorf("%w: key %d", ErrSwitchNeedsFrom, id)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
 		allowed_from = CASE WHEN ? THEN ? ELSE allowed_from END, manages_users = coalesce(?, manages_users),
 		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL
-		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))
-		AND NOT (coalesce(?, manages_users) AND (CASE WHEN ? THEN ? ELSE allowed_from END) IS NULL)`,
-		exempt, life.Expires != nil, expires, life.AllowedFrom != nil, allowed, manages, s.nodeID, id, TokenAPI, noLater, expires, expires,
-		manages, life.AllowedFrom != nil, allowed)
+		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))`,
+		exempt, life.Expires != nil, expires, life.AllowedFrom != nil, allowed, manages, s.nodeID, id, TokenAPI, noLater, expires, expires)
 	if err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		// The key there still, its switch or its end refused; else gone
-		// meanwhile.
-		var on, live bool
-		var from sql.NullString
-		err := s.db.QueryRowContext(ctx, `SELECT manages_users, allowed_from FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&on, &from)
-		switch {
-		case errors.Is(err, sql.ErrNoRows):
-		case err != nil:
-			return Token{}, fmt.Errorf("store: token %d: %w", id, err)
-		default:
-			live = true
-		}
-		if life.ManagesUsers != nil {
-			on = *life.ManagesUsers
-		}
-		if life.AllowedFrom != nil {
-			from = sql.NullString{String: "", Valid: allowed != nil}
-		}
-		switch {
-		case live && on && !from.Valid:
-			return Token{}, fmt.Errorf("%w: key %d", ErrSwitchNeedsFrom, id)
-		case live && noLater:
+		// The key read live in this transaction: its end refused.
+		if noLater {
 			return Token{}, fmt.Errorf("%w: key %d", ErrEndLater, id)
 		}
 		return Token{}, fmt.Errorf("%w: key %d", ErrNoToken, id)
+	}
+	if err := tx.Commit(); err != nil {
+		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	r, err := s.rule(ctx, s.now())
 	if err != nil {

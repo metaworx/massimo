@@ -128,6 +128,8 @@ func TestKeySwitch(t *testing.T) {
 	code, answer = askedWith(t, ts, "PUT", "/api/v1/users/anna", heldSecret, `{"password":"copper-lane-6"}`, "")
 	wantAsk(t, "another's password by a key held to addresses, not switched", code, answer, 403, "password_needed")
 	heldPath := tokens + "/" + strconv.FormatInt(held.ID, 10)
+	// The proofs above marked the session; their mark runs out first.
+	c.step(passwordFresh)
 	code, answer = askedWith(t, ts, "PUT", heldPath, session, `{"manages_users":true}`, "")
 	wantAsk(t, "the switch set by PUT, without a proof", code, answer, 403, "password_needed")
 	resp, text = callWith(t, ts, "PUT", heldPath, session, `{"manages_users":true}`, map[string]string{ProofHeader: proofFor(t, r.s, maria.ID)})
