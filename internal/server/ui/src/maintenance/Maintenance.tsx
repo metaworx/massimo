@@ -24,7 +24,7 @@
 
 import { Fragment, type Ref } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { Setting } from "../api";
+import type { Refusal, Setting } from "../api";
 import { Notice, ResultLine } from "../shared/badge";
 import { hid } from "../shared/cls";
 import { durationLabel, parseGoDuration } from "../shared/duration";
@@ -134,11 +134,21 @@ function downUntilFixed(question: string): string {
 }
 
 /**
+ * refusalLine is one thing the next start refuses: its text in the page's
+ * language by its code (refusalText), else the server's English, after
+ * the settings it names where it names any (AP ErrorCauses, D2-A).
+ */
+function refusalLine(f: Refusal): string {
+  const error = refusalText(f, "", f.error);
+  return f.settings && f.settings.length ? t("restart.refusal", { names: f.settings.join(", "), error }) : error;
+}
+
+/**
  * Restart is the restart's row: what it does or why it is not offered,
  * its button, which asks in its place; then what waits for it, and what
- * the next start refuses, a line each, the server's text as text: the
- * owner reads it where the restart is asked for, and the button stays
- * (AP ReloadChecks, D8-B), its question saying the server stays down.
+ * the next start refuses, a line each, as text (refusalLine): the owner
+ * reads it where the restart is asked for, and the button stays (AP
+ * ReloadChecks, D8-B), its question saying the server stays down.
  */
 function Restart() {
   useLook();
@@ -168,9 +178,7 @@ function Restart() {
       </div>
       <Notice id="restart-pending" cls="small needs-restart" hidden={!pending.length} text={pending.length ? t("restart.pending", { names: pending.join(", ") }) : ""} />
       <Notice id="restart-refused" cls="small needs-restart restart-refused" role="status" hidden={!refused.length} text={refused.length ? t("restart.refused") : ""}>
-        {refused.map((f, i) => (
-          <span key={i} class="restart-refusal">{f.settings && f.settings.length ? t("restart.refusal", { names: f.settings.join(", "), error: f.error }) : f.error}</span>
-        ))}
+        {refused.map((f, i) => <span key={i} class="restart-refusal">{refusalLine(f)}</span>)}
       </Notice>
     </>
   );

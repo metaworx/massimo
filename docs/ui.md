@@ -2918,9 +2918,12 @@ The server's sign, when it says an update is out, opens it at Software update.
   Under them, where the server's last read of the settings file found
   that the next start refuses something, the card says so,
   edged in the warning's colour, with a line each:
-  the settings that changed, by name, and the start's own text,
-  which may quote a value, a secret's named by its variable,
-  or the file's error alone,
+  the settings that changed, by name,
+  and the refusal's text in the page's language by its code (`refusalText`;
+  AP ErrorCauses, D2-A),
+  the start's own English text where it has none;
+  either may quote a value, a secret's named by its variable.
+  The file's refusal stands alone, without a setting,
   where it does not parse or cannot be read (`docs/api-v1.md`,
   "GET /api/v1/restart, POST /api/v1/restart").
   It stands there, beside what waits for the next start and above the reboot,
@@ -3918,6 +3921,8 @@ its `nothing` or its `refused` by the preview's `code` and `params`;
 and for an error kept with a step or a run, by its `error`, `code` and `params`:
 a restore that stopped (`backups/`), the last failed reboot and why the reboot
 and the restart are not offered (`maintenance/`, their `blocked_code`),
+what the next start refuses of the settings (`maintenance/`,
+a refusal's `code`),
 why updates cannot be started (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
 a log line's error and a command's step (`log/`);

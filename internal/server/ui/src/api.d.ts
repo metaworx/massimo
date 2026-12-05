@@ -1100,6 +1100,16 @@ export interface Refusal {
    * number
    */
   error: string;
+  /**
+   * The refusal's code (docs/api-v1.md, "Error codes"), or its error's cause;
+   * absent where the server knows neither
+   */
+  code?: string;
+  /**
+   * The params of code, by name, a secret's value never among them but its
+   * variable's name
+   */
+  params?: Record<string, unknown>;
 }
 
 export interface RebootInfo {
