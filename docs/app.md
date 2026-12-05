@@ -503,6 +503,28 @@ the phone keeps the old secret,
 which the server answers `401` as a token that ended,
 so the next login by fingerprint is refused and the app forgets the kept login;
 the key's session, made by an earlier login, ends with the new secret.
+Turn off before that login says the key was revoked while it lives on
+with its new secret (AP KeyLife, D13-A):
+without a session held, the app revokes the key with the old secret it holds
+(`DELETE /api/v1/me/token`);
+the server refuses it (`401`) as a token that ended,
+and the app counts that as revoked;
+where the server is not reached, the old secret's revoke code,
+posted at the next contact ("The revoke codes"), ends only the old secret's row,
+and the server answers `204` as it does to every code.
+After the `401` the key so stays valid,
+listed under My profile → Sessions and keys,
+and is revoked there.
+Where the code waited, the key's id stays noted beside it (`unrevoked`),
+and the next session the app holds there for that user,
+a sign-in with the password among them,
+revokes the key by its id, its new secret with it,
+since the user's list still has it ("The revoke codes");
+until then it is valid, and listed under My profile.
+With a password session held, Turn off revokes the key by its id
+(`DELETE /api/v1/users/{name}/tokens/{id}`), its new secret with it.
+The app's words for this case are AP MobileApp's;
+the code stays as it is.
 The page in the app offers no New secret on this device's key (the status' `key_id`),
 nor on the key its session was made from,
 since the phone would keep the old secret: nothing to build in the app.
