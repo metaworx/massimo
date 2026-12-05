@@ -58,6 +58,10 @@ class FakeServer : Closeable {
     @Volatile
     var onRequest: ((String) -> Unit)? = null
 
+    /** dropLogout makes `POST /api/v1/logout` end without an answer, a connection that fails. */
+    @Volatile
+    var dropLogout = false
+
     override fun close() = server.stop(0)
 
     private fun handle(ex: HttpExchange) {
@@ -66,6 +70,10 @@ class FakeServer : Closeable {
         synchronized(seen) { seen.add("${ex.requestMethod} $path $bearer") }
         onRequest?.invoke("${ex.requestMethod} $path $bearer")
         val m = ex.requestMethod
+        if (dropLogout && m == "POST" && path == "/api/v1/logout") {
+            ex.close()
+            return
+        }
         val anna = setOf("session-anna", "session-anna-fp", "session-anna-expiring", "key-own", "key-secret")
         when {
             m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")

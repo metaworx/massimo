@@ -706,6 +706,16 @@ The way there in the app is the server's row in the app's list,
   certificate as for every call: by `session(id, url)` before its check,
   that is at the app's start, a return, ↻ and a probe, and by `open` at the
   address it opens, a server opened at the start among them (D43-A).
+  A session whose sign-out is running in this process is left out (AP MobileApp,
+  D126-A): Sign out, Sign out of all and a sign-in that replaces
+  a session note it in `unended` and then send its logout,
+  and a code posted between the two, from the check's thread, would end the
+  session first and the logout would be refused.
+  Its code is marked before the session is noted and waits until the logout
+  has answered (`Leaving`, a count shared by `Sessions` and `Codes`, which
+  Remove's posts and the removed servers' honour too):
+  a logout that ends the session takes the entry away,
+  and a failed one leaves the code for the next contact.
   `204` marks the entry taken,
   hidden from the page until the next session there for that user checks it
   against the user's list,

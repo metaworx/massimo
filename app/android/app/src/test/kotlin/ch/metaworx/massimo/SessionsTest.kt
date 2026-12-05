@@ -567,4 +567,165 @@ class SessionsTest {
         assertTrue("a key the server takes no more is gone there", st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
         assertTrue(logged.isEmpty())
     }
+
+    // racing is a store of servers with Home kept at the fake's address, a
+    // Sessions and a Codes that share one [Leaving] and record the codes they
+    // post, for the tests of a code post that comes while a sign-out runs.
+    private fun racing(fake: FakeServer, answering: Boolean = false, test: (ServerStore, Sessions, Codes, List<String>, Server) -> Unit) {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val left = KeysLeft(servers, logins, api, logged::add)
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+        val checks = Checks()
+        val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = answering, node = "node-a") } }
+        val st = Sessions(keeper, logins, api, none, left, logged::add, checks)
+        val posted = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val codes = Codes(
+            servers, GoneStore(File(tmp.root, "gone.json")), api, none, logged::add,
+            revoke = { _, _, code ->
+                posted.add(code)
+                ServerApi.Taken.TAKEN
+            },
+            leaving = checks.leaving,
+        )
+        test(servers, st, codes, posted, s)
+    }
+
+    @Test
+    fun aCodeIsNotPostedWhileItsSessionIsSigningOut() {
+        // D126-A: a post between the leaving and the logout would end the session first and the logout would be refused
+        FakeServer().use { fake ->
+            racing(fake) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        assertEquals("the session is noted with its code", 1, servers.get(s.id)!!.codes().size)
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                assertTrue(st.signOut(s, fake.base))
+                assertEquals("no code posted while the logout was asked", listOf(emptyList<String>()), during)
+                assertTrue("the logout ended it: no entry, nothing to post", servers.get(s.id)!!.codes().isEmpty())
+                assertFalse(codes.post(s, fake.base))
+                assertTrue(posted.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun aCodeWaitsForTheNextContactWhereTheLogoutFailed() {
+        FakeServer().use { fake ->
+            racing(fake) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    // the logout is asked, and its connection is dropped: a failure
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                fake.dropLogout = true
+                assertFalse("the logout failed", st.signOut(s, fake.base))
+                assertEquals("no code posted while the failed logout was asked", listOf(emptyList<String>()), during)
+                val code = servers.get(s.id)!!.codes().single()
+                assertTrue("the sign-out has answered: its code goes", codes.post(s, fake.base))
+                assertEquals(listOf(code), posted.toList())
+            }
+        }
+    }
+
+    @Test
+    fun aCodeIsNotPostedWhileTheSessionItReplacesIsEnding() {
+        FakeServer().use { fake ->
+            racing(fake) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val ending = st.put(s, "session-bob", fake.base)!!
+                codes.post(s, fake.base)
+                assertTrue("noted, and its logout not yet run: the code waits", posted.isEmpty())
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        assertEquals("the session is noted with its code", 1, servers.get(s.id)!!.codes().size)
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                ending.end()
+                assertEquals(listOf(emptyList<String>()), during)
+                assertTrue(servers.get(s.id)!!.codes().isEmpty())
+                assertTrue(posted.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun aCodeIsNotPostedWhileSignOutOfAllRuns() {
+        FakeServer().use { fake ->
+            racing(fake, answering = true) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        assertEquals("the session is noted with its code", 1, servers.get(s.id)!!.codes().size)
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                assertEquals(1, st.signOutAll(listOf(s)))
+                assertEquals("the logout was asked once, no code posted meanwhile", listOf(emptyList<String>()), during)
+                assertTrue(servers.get(s.id)!!.codes().isEmpty())
+                assertTrue(posted.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun twoSignOutsOfOneCodeHoldItUntilBothHaveAnswered() {
+        val leaving = Leaving()
+        val code = RevokeCode.of("session-anna")
+        leaving.add(code)
+        leaving.add(code)
+        leaving.remove(code)
+        assertTrue("the second sign-out is still running", leaving.has(code))
+        leaving.remove(code)
+        assertFalse(leaving.has(code))
+        leaving.remove(code) // one too many changes nothing
+        assertFalse(leaving.has(code))
+    }
+
+    @Test
+    fun aRemovedServersCodeWaitsWhileItsSignOutRuns() {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
+        val code = RevokeCode.of("session-anna")
+        servers.leaveSession(s.id, "anna", 7, FakeServer.made(7), code)
+        val leaving = Leaving()
+        val posted = mutableListOf<String>()
+        val codes = Codes(
+            servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = true, node = "node-a") } }, logged::add,
+            revoke = { _, _, c ->
+                posted.add(c)
+                ServerApi.Taken.TAKEN
+            },
+            leaving = leaving,
+        )
+        val now = servers.get(s.id)!!
+        leaving.add(code)
+        val waiting = codes.removing(now, base)
+        assertTrue("nothing posted", posted.isEmpty())
+        assertEquals("kept for the removed server's list", listOf(code), waiting.waiting.map { it.code })
+        gone.add(now, waiting.waiting)
+        codes.postGone()
+        assertTrue("postGone leaves it out too", posted.isEmpty())
+        leaving.remove(code)
+        codes.postGone()
+        assertEquals(listOf(code), posted)
+    }
 }
