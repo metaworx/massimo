@@ -767,6 +767,8 @@ hence `failed_checks_forgotten`.
   with the suite's key a key's change is asked in the password dialog,
   a wrong password said there, the right one sending the change once more
   with its proof, and the next change asked again;
+  with the password sign-in off, the owner's password of the old kind is said
+  to be changed in My profile first;
   a page marked `fresh_session` changes unasked;
   in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
   a user with keys alone is told who can give it a password.

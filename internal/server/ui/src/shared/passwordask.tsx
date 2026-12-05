@@ -87,9 +87,15 @@ export function closeAsk(): void {
   asking.peek()?.done(null);
 }
 
-/** failedText is a failure's line in the dialog: a wrong password as the sign-in says it, else the error. */
+/**
+ * failedText is a failure's line in the dialog: a wrong password as the
+ * sign-in says it, with the password sign-in off one that may be of the
+ * old kind, which is changed in My profile first (signIn's passwordOff);
+ * else the error.
+ */
 function failedText(e: unknown): string {
-  const err = e as { status?: number; message?: string };
+  const err = e as { status?: number; message?: string; passwordOff?: boolean };
+  if (err.status === 401 && err.passwordOff) return t("passwordAsk.wrongOrOld");
   if (err.status === 401) return t("login.wrong");
   return t("passwordAsk.failed", { error: err.message || "" });
 }
@@ -141,6 +147,9 @@ function FirstPassword({ a }: { a: Asking }) {
   const [refused, setRefused] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  // The password once set: a sign-in that failed after it is tried again
+  // alone, since the PUT would now be asked.
+  const setPw = useRef("");
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -149,7 +158,7 @@ function FirstPassword({ a }: { a: Asking }) {
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy) return;
-    const problem = newPasswordProblem(password, again, [a.user]);
+    const problem = setPw.current ? null : newPasswordProblem(password, again, [a.user]);
     if (problem) {
       setError(problem.rule || problem.again ? "" : problem.text);
       if (problem.rule) setRefused((r) => r + 1);
@@ -158,8 +167,11 @@ function FirstPassword({ a }: { a: Asking }) {
     }
     setBusy(true);
     try {
-      await apiRequest("PUT", userPath(a.user), await registerPassword(a.user, password));
-      const r = await signIn(a.user, password, "proof");
+      if (!setPw.current) {
+        await apiRequest("PUT", userPath(a.user), await registerPassword(a.user, password));
+        setPw.current = password;
+      }
+      const r = await signIn(a.user, setPw.current, "proof");
       loadMe();
       if (!r.proof) throw new Error(t("api.badToken"));
       a.done({ proof: r.proof });

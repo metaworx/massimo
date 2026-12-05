@@ -2003,6 +2003,7 @@
   "passwordAsk.firstText": "Dieser Server hat noch kein Passwort. Setze das Passwort von {user}: von nun an bestätigt es jede Änderung, die Zugang gibt.",
   "passwordAsk.noneText": "{user} hat weder ein Passwort noch ein Konto bei einem Anmeldedienst, um diese Änderung zu bestätigen. Wer Benutzer verwaltet, kann {user} ein Passwort geben, oder auf dem Rechner des Servers: massimo user passwd {user}",
   "passwordAsk.failed": "Nicht bestätigt: {error}",
+  "passwordAsk.wrongOrOld": "Falsches Passwort, oder eines der alten Art, das dieser Server nicht mehr prüft, seit die Anmeldung mit Passwort aus ist: ändern Sie zuerst Ihr Passwort in Mein Profil und nehmen Sie die Änderung dann erneut vor.",
   "login.fingerprintPlain": "Hier nicht verschlüsselt: Die Anmeldung mit Fingerabdruck gilt nur über HTTPS oder im Heimnetz. Melde dich mit deinem Passwort an.",
   "login.fingerprintFailed": "Nicht mit Fingerabdruck angemeldet: {error}",
   "login.keepFingerprint": "Anmeldung mit Fingerabdruck einschalten",
