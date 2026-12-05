@@ -390,18 +390,22 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
 	defer conn.Close()
+	// The connection is the store's one: what is changed on it here is
+	// changed back below, however ctx ends, so none of these statements
+	// ends with ctx, which could report one done as failed, and neither
+	// does the transaction (beginHeld).
 	bg := context.WithoutCancel(ctx)
 	// The references are followed by the restore itself, and checked at
 	// its end; the pragma is a no-op within a transaction.
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+	if _, err := conn.ExecContext(bg, `PRAGMA foreign_keys = OFF`); err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
 	defer conn.ExecContext(bg, `PRAGMA foreign_keys = ON`)
-	if _, err := conn.ExecContext(ctx, `ATTACH DATABASE ? AS bk`, src); err != nil {
+	if _, err := conn.ExecContext(bg, `ATTACH DATABASE ? AS bk`, src); err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: the backup's store: %w", err)
 	}
 	defer conn.ExecContext(bg, `DETACH DATABASE bk`)
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := beginHeld(ctx, conn)
 	if err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
@@ -413,7 +417,7 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if sel.DryRun {
 		return r.rep, nil
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitHeld(ctx, tx); err != nil {
 		return r.rep, fmt.Errorf("store: restore: %w", err)
 	}
 	return r.rep, nil

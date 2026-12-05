@@ -345,7 +345,7 @@ func (s *Store) apply(ctx context.Context, m migration) error {
 			}
 		}()
 	}
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := beginHeld(ctx, conn)
 	if err != nil {
 		return fmt.Errorf("store: migration %s: %w", m.name, err)
 	}
@@ -367,7 +367,7 @@ func (s *Store) apply(ctx context.Context, m migration) error {
 		m.version, m.minReader, s.nowText(), s.version); err != nil {
 		return fmt.Errorf("store: migration %s: %w", m.name, err)
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitHeld(ctx, tx); err != nil {
 		return fmt.Errorf("store: migration %s: %w", m.name, err)
 	}
 	return nil

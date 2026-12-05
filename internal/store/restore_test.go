@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -462,6 +463,81 @@ func TestRestoreHistoryAbove(t *testing.T) {
 	}
 	if id := maxID(t, s, "log"); id <= logSeen {
 		t.Errorf("a new line has the id %d, at or below %d", id, logSeen)
+	}
+}
+
+// endsAtLook is a context that ends at its at-th look: its Done, which
+// database/sql and the SQLite driver call before and while they run a
+// statement. A walk over at ends what takes the context at one point of
+// its run after another, with no clock.
+type endsAtLook struct {
+	context.Context
+	end       context.CancelFunc
+	at, looks atomic.Int64
+}
+
+// endingAtLook is an endsAtLook; at 0 it never ends.
+func endingAtLook(t *testing.T, at int64) *endsAtLook {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	c := &endsAtLook{Context: ctx, end: cancel}
+	c.at.Store(at)
+	return c
+}
+
+func (c *endsAtLook) Done() <-chan struct{} {
+	if c.looks.Add(1) == c.at.Load() {
+		c.end()
+	}
+	return c.Context.Done()
+}
+
+// A restore whose context ends while it runs, as a plan's does once its
+// client gives up, leaves the store's one connection as it found it: no
+// backup attached, the foreign keys on, and nothing changed where it
+// answered with an error. Else every restore after it failed ("database
+// bk is already in use") and no reference was enforced, until the next
+// start (AP SteadyTests v1.9, Block 49). Of one in seven ends and more
+// that was so, so the walk ends a restore at many points; the history
+// alone is the shortest restore that rewrites tables.
+func TestRestoreEndedKeepsTheConnection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newRestoreBox(t).s
+	if err := s.InsertEvent(ctx, Event{Kind: "server_started", Source: "system", Data: []byte(`{}`)}); err != nil {
+		t.Fatal(err)
+	}
+	sel := RestoreSelection{Scopes: []string{ScopeHistory}, Source: backupDir(t, s), DryRun: true}
+	// the looks of a restore that runs to its end
+	whole := endingAtLook(t, 0)
+	if _, err := s.Restore(whole, sel); err != nil {
+		t.Fatal(err)
+	}
+	looks := whole.looks.Load()
+	const points = 30
+	for _, dry := range []bool{true, false} {
+		sel.DryRun = dry
+		for i := range int64(points) {
+			at := 1 + i*looks/points
+			// a restore of the history moves its ids up
+			newest := maxID(t, s, "log")
+			_, ended := s.Restore(endingAtLook(t, at), sel)
+			var keys, attached int
+			if err := s.db.QueryRow(`SELECT (SELECT foreign_keys FROM pragma_foreign_keys),
+				(SELECT count(*) FROM pragma_database_list WHERE name = 'bk')`).Scan(&keys, &attached); err != nil {
+				t.Fatal(err)
+			}
+			if keys != 1 || attached != 0 {
+				t.Fatalf("dry run %v, ended at look %d of %d (%v): foreign_keys %d, backups attached %d", dry, at, looks, ended, keys, attached)
+			}
+			if (dry || ended != nil) && maxID(t, s, "log") != newest {
+				t.Fatalf("dry run %v, ended at look %d of %d (%v): the history changed", dry, at, looks, ended)
+			}
+		}
+	}
+	sel.DryRun = false
+	if _, err := s.Restore(ctx, sel); err != nil {
+		t.Fatalf("the restore after them: %v", err)
 	}
 }
 
