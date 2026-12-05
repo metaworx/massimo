@@ -321,7 +321,7 @@ func TestSDKCheck(t *testing.T) {
 	}{
 		{"pinned", p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_PROPS_REVISION"], 0, "app-emulator: the emulator " + p["APP_EMU_EMULATOR_REVISION"], "warning"},
 		{"another emulator", "36.1.9", p["APP_EMU_IMAGE_PROPS_REVISION"], 0, "warning: the emulator is 36.1.9, the pin " + p["APP_EMU_EMULATOR_REVISION"], "no emulator"},
-		{"another image", p["APP_EMU_EMULATOR_REVISION"], "3", 0, "warning: the system image is revision 3", "no system image"},
+		{"another image", p["APP_EMU_EMULATOR_REVISION"], "3", 0, "warning: the system image says revision 3, the pin is the repository's revision " + p["APP_EMU_IMAGE_REVISION"] + ", which says " + p["APP_EMU_IMAGE_PROPS_REVISION"], "no system image"},
 		{"no image", p["APP_EMU_EMULATOR_REVISION"], "", 1, `sdkmanager "` + image + `"`, "app-emulator: the emulator "},
 		{"no emulator", "", p["APP_EMU_IMAGE_PROPS_REVISION"], 1, "the SDK has no emulator", "app-emulator: the emulator "},
 	} {
