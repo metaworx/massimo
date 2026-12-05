@@ -1,4 +1,4 @@
-# AP SteadyTests v1.8: Steady tests at their cause
+# AP SteadyTests v1.9: Steady tests at their cause
 
 ## TL;DR
 
@@ -15,7 +15,8 @@ v1.4 added a Windows test's child that outlived its window;
 v1.5 added five for the load flakes of 2026-11-29 and AP ServerLimits' two;
 v1.6 added eleven for the open points of v1.5's completion gate;
 v1.7 added one: local test runs give way to the owner's normal work;
-v1.8 adds three for the open points of v1.7's completion gate.
+v1.8 added three for the open points of v1.7's completion gate;
+v1.9 adds three for what the soak and another session found since.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -42,6 +43,9 @@ v1.8 adds three for the open points of v1.7's completion gate.
 - a lost fingerprint enrollment passed → fails every run;
   a literal UI wait → a scaled kit wait, the rest counted;
   `internal/push/pushtest/` leaves the shipped paths
+- a 50 ms reply wait on a live connection → a kit value for it;
+  the restore dialog's soak failures → their cause;
+  a switch pressed before its setting is read → disabled until then
 
 ### Blocks
 
@@ -92,6 +96,9 @@ v1.8 adds three for the open points of v1.7's completion gate.
 45. EnrollStrict: a fingerprint enrollment that did not run fails every run
 46. ScaledWaits: the UI tests' literal waits scaled by the kit; the rest counted
 47. PushKitNotShipped: `internal/push/pushtest/` leaves the shipped paths
+48. LiveReplies: a test connection that must stay up waits longer than 50 ms
+49. RestorePlan: the restore dialog's test fails in the soak no more
+50. SwitchesAfterValue: no switch can be pressed before its setting is read
 
 ## Discussion
 
@@ -251,12 +258,34 @@ The owner, 2026-12-04, `EXEC as recommended` on v1.7's completion gate:
   went to the third revision of the analysis of left-open items.
 - **D43-A.** `internal/push/pushtest/` leaves `project.shipped` (Block 47).
 
-Open, for the plan gate of v1.8:
+The owner, 2026-12-05, on the failed soak of the first pull request:
+nothing is pushed until AP ChangeRaces' #541 is merged up into `main`;
+then `main` is merged into that pull request's branch and pushed.
+The same day, with #541 on `main`,
+`PLAN++ as recommended` with D44-A to D47-A, and `EXEC clear`:
 
-- **D44.** Where Blocks 45 to 47 go:
-  - **A (recommended).** A second pull request against `main`,
-    once Blocks 33 to 44 have merged.
-  - **B.** Onto the first pull request's branch while it is open.
+- **D44-A.** Blocks 45 to 47 go into a second pull request against `main`,
+  once Blocks 33 to 44 have merged;
+  Blocks 48 and 49 go with them.
+- **D45-A.** The short waits on live connections that AP ChangeRaces
+  reported are Block 48.
+- **D46-A.** The restore dialog's test that the soak failed is Block 49.
+- **D47-A.** The switches that can be pressed before their setting is read
+  are fixed in the page, in `maint/0.17` in a pull request of its own,
+  merged upward:
+  a switch stays disabled until its setting is read, through one helper;
+  the test waits for that;
+  and the kit aborts a held write at cleanup.
+  Block 50.
+
+Open, for the completion gate of v1.9:
+
+- **D48.** The emulator's refused logout
+  (`HeldTest.aSessionTheServerEndedIsNotLoggedOut`, on `main`, 2026-12-05):
+  - **A (recommended).** To AP MobileApp, as D39-A:
+    the app's race, and the test's reading of refused requests.
+  - **B.** A block of this plan for both.
+  - **C.** Recorded only.
 
 ### Decided in the writing
 
@@ -605,6 +634,62 @@ Counted on `claude/steady-v16`, the branch of Blocks 33 to 44:
   `UI_TEST_SCALE`, so none follows the load (Block 33).
 - **A test-only package listed as shipped** (47): `internal/push/pushtest/`,
   which only tests import, stayed shipped beside Block 41's exemption.
+
+### For Blocks 48 to 50: found after v1.7's run
+
+- **Short waits on live connections** (48), from AP ChangeRaces' session,
+  read on #541's head:
+  `newLateGreeting` (`internal/cubelan/client_test.go`) waits
+  `testkit.Scale(QuickReplyTimeout)`, 50 ms at scale 1;
+  `TestOneMissedPollKeepsTheConnection`
+  and `heldClient` (`internal/cubelan/hold_test.go`,
+  for `TestAHeldConnectionResumes`)
+  wait an unscaled 50 ms on connections that must stay up.
+  None was seen to fail.
+- **The restore dialog** (49):
+  `test_server_restore.py::test_dialog_plans_the_restore` failed
+  in the nightly soak on `main` twice:
+  on 2026-12-01 at 390-en with one user's row more than the test wants
+  (`54 of this server's go`, want 53),
+  and on 2026-12-04 at 1100-en with a timeout,
+  then HTTP 502 in the two repetitions after it.
+  The soak of 2026-12-05 did not fail it.
+- **Switches before their value** (50):
+  `test_integrations_may_ask_keeps_the_focus` failed in the soaks
+  of the first pull request's branch and of `main`.
+  The "Integrations may ask" switch (`integrations/Integrations.tsx`,
+  `integrations/store.ts`) is drawn off and enabled
+  until its setting is read, whose default is on;
+  the password sign-in switch (`admin/Users.tsx`) is drawn the same way,
+  and the password reveal switch draws an unread value as on.
+  A settings read delayed by a plant fails the unchanged test
+  3 runs of 3 at 1100-en and at 390-de.
+  A test that fails inside its held write lets that write through
+  at cleanup, which stores the value on the test's server.
+  The same code is on `maint/0.17`.
+
+### The emulator's refused logout (D48)
+
+CI run 47549918985 on `main`, 2026-12-05:
+`HeldTest.aSessionTheServerEndedIsNotLoggedOut` found a refused logout
+in the audit, 30 of 31 tests passing.
+
+- The server's list checks the session it holds,
+  and the app posts the revoke codes waiting for that server first
+  (`Bridge.kt`, `session`), on a thread pool.
+- A sign-out notes the session as left, with its code,
+  before it asks the server to log it out
+  (`Sessions.kt`, `signOutWith`);
+  the replaced session's ending and `signOutAll` go in the same order.
+- The server's log shows the test's setup sign-out's session
+  revoked by its code, and no logout of it:
+  the code post ended it first, and the logout was refused.
+- The server writes the refused requests of an address as one row
+  when their minute ends (`internal/server/audit.go`),
+  and the test takes the rows by their ids after its mark,
+  so the setup's refusal counts against the step under test.
+- It was not reproduced, and the server logs no refused request.
+  The code is on `main` alone.
 
 ## Implementation Plan
 
@@ -1362,6 +1447,56 @@ taken onto its branch in their order.
 - **Commit:** `chore(config): …`
 - **Verification:** `check`.
 
+### Block 48: LiveReplies
+
+- **Goal:** a test's connection that must stay up does not end
+  for a reply later than 50 ms.
+- **Changes:** `internal/testkit`: a reply wait for a connection that must
+  stay up, a second or more and scaled;
+  the three places AP ChangeRaces named and each other use of the short wait
+  on a connection that must stay up take it;
+  the short wait stays where a test waits out a silent fake;
+  `docs/testing.md`.
+- **Tests:** a reply planted late: the old wait ends the connection,
+  the new one keeps it, 3 runs.
+- **CHANGELOG:** none: the test kit and tests are not shipped.
+- **Commit:** `test(cubelan): …`
+- **Verification:** `go vet`; the plant; CI.
+
+### Block 49: RestorePlan
+
+- **Goal:** `test_dialog_plans_the_restore` passes in the soak.
+- **Changes:** the cause of both failures found first,
+  from the soaks' logs and the test's order among the others;
+  the fix at the cause, a kit helper where it is a pattern,
+  with each other test that has it.
+- **Tests:** a plant that reproduces a failure:
+  old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment only where shipped code changes.
+- **Commit:** `test(ui-test): …`, or `fix(…): …` where the cause is shipped.
+- **Verification:** the plant; CI.
+  A cause that needs a product decision stops the block, with a gate.
+
+### Block 50: SwitchesAfterValue
+
+- **Goal:** no switch can be pressed before its stored value is shown.
+- **Changes:** into `maint/0.17`:
+  one helper in the page for a switch whose value is read after it is drawn,
+  disabled until then;
+  the three switches above and each other switch with the pattern use it;
+  `test_integrations_may_ask_keeps_the_focus` waits for the switch enabled;
+  the kit's held writes are aborted at cleanup, not let through;
+  the docs that describe the kit.
+- **Tests:** the plant: the old test fails and the new one passes, 3 runs,
+  at 1100-en and 390-de;
+  a test that the switch is disabled until its setting is read.
+- **CHANGELOG:** a fragment under Fixed.
+- **Commit:** `fix(ui): …`, the kit's change with its test.
+- **Verification:** the touched UI tests by name; CI.
+  Its pull request goes against `maint/0.17`;
+  once the owner has merged it, `maint/0.17` is merged upward into `main`
+  and `main` into the first pull request's branch.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1384,7 +1519,10 @@ then `merge: maint/0.17 into main, with SteadyTests v1.5`;
 v1.6: `chore(aps): +SteadyTests v1.6`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.6`;
 v1.7: `chore(aps): +SteadyTests v1.7`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.7`.
+then `merge: maint/0.17 into main, with SteadyTests v1.7`;
+v1.8 and v1.9: `chore(aps): +SteadyTests v1.8`
+and `chore(aps): +SteadyTests v1.9`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.9`.
 
 Block 1:
 
@@ -1437,3 +1575,8 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.8 (2026-12-04): from the owner's `EXEC as recommended` on v1.7's
   completion gate: Blocks 45 to 47 for its open points, D39-A to D43-A;
   D44 open.
+- v1.9 (2026-12-05): from the owner's `PLAN++ as recommended`
+  with D44-A to D47-A on the soak's gate:
+  Blocks 48 to 50 for AP ChangeRaces' short waits, the restore dialog's
+  soak failures and the switches pressed before their value;
+  D48, the emulator's refused logout, open.
