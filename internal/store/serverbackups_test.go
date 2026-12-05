@@ -33,18 +33,18 @@ func openClocked(t *testing.T) (*Store, *atomic.Int64) {
 	return s, &at
 }
 
-// Migration 0106 is additive: a backup's and a copy's error kept before
+// Migration 0107 is additive: a backup's and a copy's error kept before
 // it read back with their text alone, the code and params saved after it
 // read back across a reopen, a row without an error has no code, and a
-// binary for 105 opens the file; its down part takes it back to the one
-// at 105, its schema and every row.
+// binary for 106 opens the file; its down part takes it back to the one
+// at 106, its schema and every row.
 func TestServerBackupErrorsMigration(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	clock := fixedClock()
-	at105 := t.TempDir()
-	migrateOnly(t, at105, migrationsUpTo(t, 105), clock)
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at105)))
+	at106 := t.TempDir()
+	migrateOnly(t, at106, migrationsUpTo(t, 106), clock)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at106)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,19 +61,19 @@ func TestServerBackupErrorsMigration(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	dir := copyStore(t, at105)
-	migrateOnly(t, dir, migrationsUpTo(t, 106), clock)
+	dir := copyStore(t, at106)
+	migrateOnly(t, dir, migrationsUpTo(t, 107), clock)
 
-	old, err := Open(copyStore(t, dir), Options{Logger: quiet(), migrations: migrationsUpTo(t, 105), readerVersion: 105})
+	old, err := Open(copyStore(t, dir), Options{Logger: quiet(), migrations: migrationsUpTo(t, 106), readerVersion: 106})
 	if err != nil {
-		t.Fatalf("a binary for 105: %v", err)
+		t.Fatalf("a binary for 106: %v", err)
 	}
-	if v, mr := old.SchemaVersion(); v != 106 || mr != 24 {
-		t.Fatalf("a binary for 105 reads version %d, min_reader %d", v, mr)
+	if v, mr := old.SchemaVersion(); v != 107 || mr != 24 {
+		t.Fatalf("a binary for 106 reads version %d, min_reader %d", v, mr)
 	}
 	old.Close()
 
-	down, err := fs.ReadFile(embeddedMigrations(), "0106_server_backup_errors.down.sql")
+	down, err := fs.ReadFile(embeddedMigrations(), "0107_server_backup_errors.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestServerBackupErrorsMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range []string{string(down), `DELETE FROM schema_version WHERE version = 106`} {
+	for _, q := range []string{string(down), `DELETE FROM schema_version WHERE version = 107`} {
 		if _, err := w.ExecContext(ctx, q); err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestServerBackupErrorsMigration(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	sameFile(t, at105, back, nil)
+	sameFile(t, at106, back, nil)
 
 	open := func() *Store {
 		t.Helper()

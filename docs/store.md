@@ -417,7 +417,8 @@ CREATE TABLE tokens (
     parent_id      INTEGER,                      -- migration 0025: the key a session was made from; NULL for a sign-in's and for a key
     revoke_hash    TEXT,                         -- migration 0100: SHA-256 of the token's revoke code, hex; NULL where the store never held the secret
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
-    idle_exempt    INTEGER NOT NULL DEFAULT 0    -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    secret_at      TEXT                          -- migration 0106: when an API key last took a new secret; NULL until it takes one
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -689,7 +690,7 @@ CREATE TABLE server_backups (                   -- migration 0103
     error        TEXT    NOT NULL DEFAULT '',   -- a failed one's, in English
     tries        INTEGER NOT NULL DEFAULT 0,
     next_try     TEXT,
-    error_code   TEXT    NOT NULL DEFAULT '',   -- migration 0106: error's code, '' for none
+    error_code   TEXT    NOT NULL DEFAULT '',   -- migration 0107: error's code, '' for none
     error_params TEXT    NOT NULL DEFAULT '{}'  -- JSON object: the values the code's text names
 );
 
@@ -704,7 +705,7 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     error      TEXT    NOT NULL DEFAULT '',     -- in English
     tries      INTEGER NOT NULL DEFAULT 0,
     next_try   TEXT,
-    error_code   TEXT  NOT NULL DEFAULT '',     -- migration 0106, as server_backups'
+    error_code   TEXT  NOT NULL DEFAULT '',     -- migration 0107, as server_backups'
     error_params TEXT  NOT NULL DEFAULT '{}',
     PRIMARY KEY (backup_id, target_id)
 );
@@ -886,7 +887,7 @@ Notes on the tables:
   and never replaced by a restore.
   A backup's and a copy's `error` keeps its English text,
   which `massimo store backups` and the log show;
-  `error_code` and `error_params` (migration 0106, AP ErrorCauses, D3-A)
+  `error_code` and `error_params` (migration 0107, AP ErrorCauses, D3-A)
   keep its code and the values the code's text names,
   which the API gives as `code` and `params` and the page says in its language
   (docs/api-v1.md, "Error codes"):
@@ -1327,23 +1328,37 @@ Its down part, `0105_notifications_capability.down.sql`,
 removes `notifications` from the three,
 the other entries of a list in their order, taking the file back to 104;
 it loses which roles, maxima and switch-offs held it, and only that.
-`0106_server_backup_errors.sql`, the seventh of `main`'s block,
-after 0105 (AP ErrorCauses v1.0, Block 3, D3-A),
+`0106_token_secret_at.sql`, the seventh of `main`'s block,
+after 0105 (AP KeyLife v1.2, Block 8, D12-A, D16-A), adds `tokens.secret_at`,
+a column `NULL` where not written, additively, keeping `min_reader` 24:
+when an API key last took a new secret (`RekeyToken`),
+from which the idle clock counts as from a use (section 6,
+"The life of a key").
+AP Apartments' branch holds a 0106 too; whoever lands second renumbers.
+A binary for 24 to 105 gives a new secret without the column
+and counts the idle clock from the last use or the making alone,
+so a key that took a new secret and stayed unused since may end there earlier than here,
+as it did before 0106.
+Its down part, `0106_token_secret_at.down.sql`, drops the column,
+taking the file back to 105;
+it loses when each key last took a new secret, and only that.
+`0107_server_backup_errors.sql`, the eighth of `main`'s block,
+after 0106 (AP ErrorCauses v1.0, Block 3, D3-A),
 adds `error_code`, defaulted to `''`, and `error_params`, defaulted to `'{}'`,
 to `server_backups` and to `server_backup_copies`,
 additively, keeping `min_reader` 24:
 the code of a backup's or a copy's `error` and the values its text names (section 5,
 `server_backups`), `error` keeping the English text.
 A row of before has its text alone.
-A binary for 24 to 105 writes its rows without the columns;
+A binary for 24 to 106 writes its rows without the columns;
 its change of a row's error leaves the code and the params of the error before
-beside the new text, until a binary of 106 or later writes the row again,
+beside the new text, until a binary of 107 or later writes the row again,
 and a row whose error it takes away has no code,
 whatever the columns hold, since a row without an error has none.
 A raise of `min_reader` would make every rollback to such a binary a downgrade
 and keep no more than that out.
-Its down part, `0106_server_backup_errors.down.sql`, drops the columns,
-taking the file back to 105;
+Its down part, `0107_server_backup_errors.down.sql`, drops the columns,
+taking the file back to 106;
 it loses the codes and the params, and only that:
 the errors' texts stay.
 On a store of 500 000 log rows (149 MB,
@@ -1940,9 +1955,17 @@ and a match is read again inside it.
 An API key unused for the days of the setting `auth.key_idle_days` ends (AP KeyLife v1.0,
 Block 3; AP MobileApp, D75): whole days, 0 or unset for off, the default (D2-A),
 at most 3650, read at each check, so that a change applies at once.
-The idle clock is the key's last use, or its making where it was never used:
-`coalesce(last_used_at, created_at)` at or before the time of the check less
-the limit has ended.
+The idle clock is the latest of the key's last use, its making,
+and its last new secret (`secret_at`, migration 0106; AP KeyLife, D12-A, D16-A),
+since a new secret is handed to whoever will use the key:
+`max(created_at, coalesce(last_used_at, created_at), coalesce(secret_at, created_at))`
+at or before the time of the check less the limit has ended,
+the two that may be `NULL` `coalesce`d since SQLite's `max` of several values
+is `NULL` where one is,
+and the making a value of its own, so that a last use and a new secret
+both before it (a clock stepped back) count from the making, as in Go.
+A new secret writes `secret_at` alone:
+`last_used_at` and `last_used_from` stay what the key's uses were (D16-A).
 A session's use is its key's: where the server writes a session's last use,
 at most once an hour, it writes the key's too, with that use's address,
 so a phone that uses its session keeps its key.
@@ -1993,7 +2016,15 @@ and a revoke still reaches the key, by its id or by its code, its heirs with it
 The end is a state read at each check, as the idle end is (D6-A):
 the date moved later, or removed, brings the key back, its session with it.
 Who may move it is the server's question:
-the key's user or who manages it, never the key itself as the bearer (D4-A).
+the key's user sets one or moves it earlier, who manages the user also later
+or removes it (D10-A),
+never the key itself as the bearer, nor a session made from it (D4-A, D9-A).
+For a caller that does not manage the user,
+the server asks `SetTokenLife` with `NoLater`,
+a condition of the write itself, so that an end another request set
+between the server's read and the write is judged (`ErrEndLater`);
+`RekeyToken` judges a key kept from the idle limit inside its transaction
+the same way (`ErrKeyKept`, its `kept` false).
 The settings file's key never ends by a date (D3-A):
 the bootstrap clears the end date of the key it takes in as the file's,
 a key made with one and then put into the file among them,
@@ -2014,7 +2045,9 @@ for a secret that may have leaked, a revoke ends a key and the keys it made.
 and the hash of its revoke code with it, the new secret's,
 so the key keeps its row:
 its id, label, making, last use, end date, exclusion, maker and heirs,
-and the new secret's code ends it and its heirs ("A token's revoke code").
+and the new secret's code ends it and its heirs ("A token's revoke code");
+it writes `secret_at` with them, the new secret counting as a use
+for the idle limit (migration 0106; AP KeyLife, D12-A, D16-A).
 The old hash is kept in a revoked row of its own,
 an API key of the key's user and label, made and revoked at that moment,
 with no maker:
@@ -2027,8 +2060,9 @@ moves onto that row, after the key's row took the new one,
 the column being unique:
 the old secret's code then matches a revoked row alone and ends nothing,
 as a code taken already does, and the key lives on.
-The key's session (a key has one at a time, `AddKeySession`) is revoked
-with what it subscribed to push, unless it is the caller's own (`keep`),
+Every session of the key (a key has one at a time, `AddKeySession`) is revoked
+with what it subscribed to push,
+since no session made from the key may give it a new secret (AP KeyLife, D9-A),
 and what the key itself subscribed goes too:
 whoever held the old secret holds no session and no subscription.
 What a request let in with the old secret does next is held to that secret,

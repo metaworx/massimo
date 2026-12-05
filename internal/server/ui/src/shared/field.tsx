@@ -366,25 +366,26 @@ export function Select({ label, id, wide, unit, hint, hintId, help, cls, labelCl
 /**
  * DateTime is a field of a date and a time (datetime-local), its value
  * as the input takes it ("YYYY-MM-DDTHH:MM"); the API's time is made of
- * it where it is sent. id, cls, step, required and disabled are the
+ * it where it is sent. id, cls, step, max, required and disabled are the
  * input's, ref gives it the focus; limit, with an id, says what it takes
  * in its line just before it while a value is refused (an end that has
  * passed), the field then marked and described by it, as a number
  * field's.
  */
-export function DateTime({ value, set, id, cls, step, required, disabled, inputRef, limit }: {
+export function DateTime({ value, set, id, cls, step, max, required, disabled, inputRef, limit }: {
   value: string;
   set: (v: string) => void;
   id?: string;
   cls?: string;
   step?: number;
+  max?: string;
   required?: boolean;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   limit?: Limit;
 }) {
   const input = (
-    <input ref={inputRef} type="datetime-local" id={id} class={cls} step={step === undefined ? undefined : String(step)} required={required}
+    <input ref={inputRef} type="datetime-local" id={id} class={cls} step={step === undefined ? undefined : String(step)} max={max} required={required}
       disabled={disabled} value={value} {...limitAria(id, limit)} onInput={(ev) => set(ev.currentTarget.value)} />
   );
   if (!limit || id === undefined) return input;
@@ -399,13 +400,14 @@ export function DateTime({ value, set, id, cls, step, required, disabled, inputR
  * of a menu), with help, the key of the setting's help, its button after
  * the switch and its explanation under it, and rowCls, classes the row
  * adds (a capability's needs-…); cls adds classes to the switch; id,
- * name, disabled and title are the checkbox's; aria names it where its
+ * name, disabled and title are the checkbox's, describedBy the id of the
+ * line that describes it (a reason it is off); aria names it where its
  * label is empty, which draws no text (a switch in a column headed for
  * it: My settings' "only on this device"), data are the checkbox's data-
  * attributes; badge is drawn inside the switch after its label (a
  * capability's state), children follow the switch.
  */
-export function Switch({ name, label, checked, onChange, draft, show, row = true, help, rowCls, cls, id, disabled, title, aria, data, badge, children }: {
+export function Switch({ name, label, checked, onChange, draft, show, row = true, help, rowCls, cls, id, disabled, describedBy, title, aria, data, badge, children }: {
   name?: string;
   label: string;
   checked?: boolean;
@@ -418,6 +420,7 @@ export function Switch({ name, label, checked, onChange, draft, show, row = true
   cls?: string;
   id?: string;
   disabled?: boolean;
+  describedBy?: string;
   title?: string;
   aria?: string;
   data?: Record<string, string>;
@@ -429,7 +432,7 @@ export function Switch({ name, label, checked, onChange, draft, show, row = true
   for (const [k, v] of Object.entries(data || {})) attrs["data-" + k] = v;
   const sw = (
     <label class={cls ? "switch " + cls : "switch"} title={title}>
-      <input id={id} type="checkbox" name={name} disabled={disabled} aria-label={aria} {...attrs} checked={draft ? draft.value : !!checked} onChange={(ev) => {
+      <input id={id} type="checkbox" name={name} disabled={disabled} aria-label={aria} aria-describedby={describedBy} {...attrs} checked={draft ? draft.value : !!checked} onChange={(ev) => {
         const on = ev.currentTarget.checked;
         if (draft) draft.set(on);
         if (onChange) onChange(on);

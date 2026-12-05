@@ -1,0 +1,20 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- min_reader: 24
+--
+-- A new secret counts as a use of the key for the idle limit (AP KeyLife
+-- v1.2, Block 8, D12-A, D16-A; docs/store.md section 6, "The life of a
+-- key"): tokens.secret_at is when the key last took a new secret
+-- (RekeyToken), NULL until it takes one and for every other token. The
+-- idle clock counts from the latest of the key's last use, its making
+-- and this time; last_used_at and last_used_from stay what the key's
+-- uses were. The next free number on main on 2026-12-04, after
+-- 0105_notifications_capability; AP Apartments' branch holds 0106 too,
+-- and whoever lands second renumbers. Additive, a column NULL where not
+-- written: a binary for 24 to 105 reads the file and gives a new secret
+-- without it, and counts the idle clock from the last use or the making
+-- alone, so a key that took a new secret and stayed unused since may end
+-- there earlier than here, as it would have before this migration. No
+-- index: the rule reads the column on a token's row it has found.
+ALTER TABLE tokens ADD COLUMN secret_at TEXT;

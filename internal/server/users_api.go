@@ -1064,8 +1064,10 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 // key made by a session of any kind, one made from a key by
 // POST /api/v1/login/key among them, names none. idle_exempt true keeps
 // the key from the idle limit, for who manages its user alone (AP
-// KeyLife, D7-A; keptFail); expires_at, an RFC 3339 time in the future,
-// gives it an end date, null or absent none (Block 4; endFail).
+// KeyLife, D7-A; keptFail), signed in by a password or a provider: an API
+// key as the bearer, or a session made from one, is 403 (D9-A, D15-A;
+// heldByKey); expires_at, an RFC 3339 time in the future, gives it an end
+// date, null or absent none (Block 4; endFail).
 func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1094,11 +1096,15 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if err := noWayIn(u); err != nil {
 		return err
 	}
+	p := principalOf(r)
 	if req.IdleExempt && !a.mayManage(u) {
 		return keptFail(u)
 	}
+	if req.IdleExempt && heldByKey(p) {
+		return refuse(http.StatusForbidden, codeKeyKeepByKey)
+	}
 	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end}
-	if p := principalOf(r); p.named() && p.token.Kind == store.TokenAPI {
+	if p.named() && p.token.Kind == store.TokenAPI {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
 	tok, secret, err := st.AddKey(r.Context(), u.ID, opts)
@@ -1174,15 +1180,20 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 // {"expires_at": "<RFC 3339>"|null} (Block 4), answered with the key's
 // view; a field left out keeps what the key has, and a body of none is
 // 400. A session is 400; the settings file's key 409, its life being the
-// file's (D3-A); the bearer that very key 403, since a key changes
-// nothing of its own life, a session made from it not being the key
-// (D4-A); idle_exempt from a caller that does not manage the key's user
-// 403 (D7-A, keptFail), and true for an integration's key 400 (AP
-// MobileApp, D75); expires_at from the key's user or who manages it, as
+// file's (D3-A); the bearer that very key, or a session made from it,
+// 403, since a key changes nothing of its own life (D4-A, D9-A;
+// holdsKey); idle_exempt from a caller that does not manage the key's
+// user 403 (D7-A, keptFail), true for an integration's key 400 (AP
+// MobileApp, D75), and true from an API key, or a session made from one,
+// whatever key it names, 403, so that a key keeps no key from the limit,
+// one it made itself among them (D15-A; heldByKey), false loosening
+// nothing; expires_at from the key's user or who manages it, as
 // targetUser lets in, an integration's key's from a holder of users or
 // integrations, a time that has passed 400 (endFail), null removing the
-// end date; another user's token 404. Audited as token.update, its
-// change line from and to.
+// end date; an end moved later, or removed where the key has one, from
+// who manages the user alone, 403, judged against the end as it stands,
+// whoever set it (D10-A; laterEnd); another user's token 404. Audited as
+// token.update, its change line from and to.
 func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1229,10 +1240,12 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if held && id == file.ID {
 		return refuse(http.StatusConflict, codeTokenSettingsKey)
 	}
-	if p := principalOf(r); p.named() && p.token.ID == id {
+	p := principalOf(r)
+	if holdsKey(p, id) {
 		return refuse(http.StatusForbidden, codeKeyLifeOwnKey)
 	}
-	// Each field's own rule; the exclusion is who manages the user's alone.
+	// Each field's own rule; the exclusion is who manages the user's alone,
+	// and keeping a key from the limit a password's or a provider's sign-in.
 	if req.IdleExempt != nil {
 		if !a.mayManage(u) {
 			return keptFail(u)
@@ -1240,11 +1253,20 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		if *req.IdleExempt && u.IntegrationID != 0 {
 			return refuse(http.StatusBadRequest, codeKeyLifeIntegrationKept)
 		}
+		if *req.IdleExempt && heldByKey(p) {
+			return refuse(http.StatusForbidden, codeKeyKeepByKey)
+		}
 	}
 	// The end date is the key's user's or who manages it, as targetUser let
 	// in, an integration's key's a holder of users' or integrations'
-	// (D4-A): nothing more to ask of the caller.
-	life := store.TokenLife{IdleExempt: req.IdleExempt}
+	// (D4-A); a later end, or none, who manages the user's alone (D10-A),
+	// judged here on the row read and again by the store on the row it
+	// writes (NoLater), an end set meanwhile included.
+	manages := a.mayManage(u)
+	if setEnd && laterEnd(tok.ExpiresAt, end) && !manages {
+		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name)
+	}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages}
 	if setEnd {
 		life.Expires = &end
 	}
@@ -1253,6 +1275,9 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	got, err := st.SetTokenLife(r.Context(), id, life)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
+	}
+	if errors.Is(err, store.ErrEndLater) {
+		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name) // an end set since the check above
 	}
 	if err != nil {
 		return userFail(endFail(err, end))
@@ -1280,15 +1305,17 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 // answers, {"token", "id", "kind", "label", "created_at"} (AP KeyLife,
 // Block 5; MobileApp.D76-A, D81-A); its id, label, end date, exclusion,
 // maker and heirs stay (store.RekeyToken). The old secret is answered as
-// an ended token, not counted toward the lockout, and the key's session
-// ends unless it is the caller's own, made from that key. Who may: the
-// key's user or who manages it, as targetUser lets in, as for its end
-// date. A session is 400; the settings file's key 409, since the next
-// start would not add the file's token back, its hash being taken; an
-// integration's key 403, the integration learning its key by its
-// approval's code alone; the bearer that very key 403, a key changing
-// nothing of its own life (D4-A); an ended key 409; another user's token
-// 404. The command keeps the answer without token (withoutSecrets), and a
+// an ended token, not counted toward the lockout, and every session of
+// the key ends. Who may: the key's user or who manages it, as targetUser
+// lets in, as for its end date; a key kept from the idle limit, who
+// manages the user alone, 403 (D10-A), since its user could else hand on
+// a key a manager chose to keep. A session is 400; the settings file's
+// key 409, since the next start would not add the file's token back, its
+// hash being taken; an integration's key 403, the integration learning
+// its key by its approval's code alone; the bearer that very key, or a
+// session made from it, 403, a key changing nothing of its own life
+// (D4-A, D9-A; holdsKey); an ended key 409; another user's token 404.
+// The command keeps the answer without token (withoutSecrets), and a
 // retry with its Idempotency-Key answers without it and gives no other.
 // Audited as token.rekey, with a change line and an Info line.
 func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
@@ -1296,7 +1323,7 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, true)
+	u, a, err := s.targetUser(r, st, true)
 	if err != nil {
 		return err
 	}
@@ -1324,25 +1351,28 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if u.IntegrationID != 0 {
 		return refuse(http.StatusForbidden, codeNewSecretIntegration)
 	}
-	p := principalOf(r)
-	if p.named() && p.token.ID == id {
+	if holdsKey(principalOf(r), id) {
 		return refuse(http.StatusForbidden, codeNewSecretOwnKey)
+	}
+	manages := a.mayManage(u)
+	if tok.IdleExempt && !manages {
+		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name)
 	}
 	if _, live, err := st.TokenAlive(r.Context(), id); err != nil {
 		return userFail(err)
 	} else if !live {
 		return refuse(http.StatusConflict, codeNewSecretEnded, id)
 	}
-	// The caller's own session, made from this key, stays.
-	var keep int64
-	if p.named() && p.token.Kind == store.TokenSession && p.token.ParentID == id {
-		keep = p.token.ID
-	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
-	got, secret, err := st.RekeyToken(r.Context(), id, keep)
+	// The store judges the exclusion again on the row it writes: a key
+	// kept since the check above is refused all the same (D10-A).
+	got, secret, err := st.RekeyToken(r.Context(), id, manages)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
+	}
+	if errors.Is(err, store.ErrKeyKept) {
+		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name) // kept since the check above
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		// Ended or revoked since it was read.
@@ -1351,11 +1381,7 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
-	line := []any{"user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r)}
-	if keep != 0 {
-		line = append(line, "kept_session", keep)
-	}
-	s.log.Info("api key given a new secret", line...)
+	s.log.Info("api key given a new secret", "user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r))
 	v := viewToken(got)
 	writeJSON(w, http.StatusOK, map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt})
 	return nil
@@ -1367,6 +1393,38 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 // who manages nobody keeps it on its own keys.
 func keptFail(u store.User) error {
 	return refuse(http.StatusForbidden, codeKeyKeepForbidden, u.Name)
+}
+
+// heldByKey reports whether principal p holds an API key: the key
+// itself as the bearer, or a session made from one (POST
+// /api/v1/login/key, its key_id), and not a sign-in by a password or a
+// provider. Such a holder keeps no key from the idle limit, whatever key
+// it names (AP KeyLife, D9-A, D15-A): a key could else mint, or keep, a
+// key that never idles out. It binds the bearer alone: a key whose user
+// may set its own password without the current one, add users or link a
+// provider account still reaches such a sign-in (docs/api-v1.md, Tokens).
+func heldByKey(p *principal) bool {
+	return p.named() && (p.token.Kind == store.TokenAPI || p.token.Kind == store.TokenSession && p.token.ParentID != 0)
+}
+
+// holdsKey reports whether principal p is the API key id, or a session
+// made from it: either changes nothing of that key's life, its end date,
+// its exclusion and its secret (AP KeyLife, D4-A, D9-A), and both still
+// revoke it (MobileApp.D80-B).
+func holdsKey(p *principal, id int64) bool {
+	return p.named() && (p.token.ID == id || p.token.Kind == store.TokenSession && p.token.ParentID == id)
+}
+
+// laterEnd reports whether end, an API key's end date asked for (the zero
+// time for none), loosens was, the end the key has (the zero time for
+// none): a later one, or none where it has one (AP KeyLife, D10-A).
+// Setting an end on a key without one, or an earlier one, loosens
+// nothing.
+func laterEnd(was, end time.Time) bool {
+	if was.IsZero() {
+		return false
+	}
+	return end.IsZero() || end.After(was)
 }
 
 // revoked answers a revoke of tok, a token of u, that took heirs with it

@@ -4,7 +4,7 @@
 package store
 
 // The catalogue of the server's own backups (AP ServerBackup v1.0, Block
-// 2; docs/store.md, "Server backups"; migrations 0103 and 0106): the keys a backup
+// 2; docs/store.md, "Server backups"; migrations 0103 and 0107): the keys a backup
 // is encrypted for, the targets its copies go to, the backups and their
 // copies. internal/serverbackup makes, reads and copies the files; the
 // store keeps what is known of them. The catalogue is this server's: no
@@ -528,7 +528,7 @@ func encodeErrorParams(code string, params map[string]any) (string, error) {
 }
 
 // errorOfRow is a row's code and params as its error, text, has them:
-// none without an error, which a binary before 0106 may have taken from
+// none without an error, which a binary before 0107 may have taken from
 // the row.
 func errorOfRow(text, code, params string) (string, map[string]any, error) {
 	if text == "" || code == "" {

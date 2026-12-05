@@ -725,9 +725,10 @@ export interface Token {
   idle_exempt?: boolean;
   /**
    * When an API key ends unused: its last use, its session's included, or its
-   * making where it was never used, plus the limit's days. Absent where the
-   * limit is off, the key kept from it, and for a session; in the past for a
-   * key that ended so
+   * making where it was never used, or its last new secret where that came
+   * later (AP KeyLife, D12-A), plus the limit's days. Absent where the limit is
+   * off, the key kept from it, and for a session; in the past for a key that
+   * ended so
    * @format date-time
    */
   idle_ends_at?: string;
