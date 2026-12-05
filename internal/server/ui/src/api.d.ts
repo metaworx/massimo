@@ -1409,6 +1409,13 @@ export interface UpdateInfo {
    */
   source_error?: string;
   /**
+   * The code of source_error's cause (docs/api-v1.md, "Error codes"); absent
+   * for an error of no cause the server knows
+   */
+  source_error_code?: string;
+  /** The params of source_error_code, by name */
+  source_error_params?: Record<string, unknown>;
+  /**
    * A version the update helper found nothing to install for (up-to-date), held
    * back until a check made after it finds it in the package source
    */
@@ -1419,7 +1426,15 @@ export interface UpdateInfo {
   available: boolean;
   /** @format date-time */
   checked_at: string;
+  /** Why the check for a release failed */
   check_error?: string;
+  /**
+   * The code of check_error's cause (docs/api-v1.md, "Error codes"); absent for
+   * an error of no cause the server knows
+   */
+  check_error_code?: string;
+  /** The params of check_error_code, by name */
+  check_error_params?: Record<string, unknown>;
   /** POST would start an update */
   can_update: boolean;
   /**
@@ -1492,6 +1507,13 @@ export interface UpdateInfo {
     /** Why it failed, for failed */
     error?: string;
     /**
+     * The code of error, the server's own or its cause's (docs/api-v1.md,
+     * "Error codes"); absent for an error without one
+     */
+    code?: string;
+    /** The params of code, by name */
+    params?: Record<string, unknown>;
+    /**
      * When it failed, for failed
      * @format date-time
      */
@@ -1504,6 +1526,13 @@ export interface UpdateInfo {
    */
   start_error?: {
     error: string;
+    /**
+     * The code of error, the server's own or its cause's (docs/api-v1.md,
+     * "Error codes"); absent for an error without one
+     */
+    code?: string;
+    /** The params of code, by name */
+    params?: Record<string, unknown>;
     /** @format date-time */
     at: string;
   };
@@ -2586,7 +2615,12 @@ export interface ServerBackupStep {
   /** The target's name */
   target?: string;
   ok?: boolean;
+  /** Why the step failed */
   error?: string;
+  /** The code of error, where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   /** What a prune removed */
   removed?: number;
   /** What a scan added */
@@ -2618,6 +2652,13 @@ export interface ServerBackup {
   pinned_until?: string | null;
   /** A failed one's last error */
   error?: string;
+  /**
+   * The code of error, where it has one (docs/api-v1.md, "Error codes"); an
+   * error kept before the server gave codes has none
+   */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   tries?: number;
   /** @format date-time */
   next_try?: string | null;
@@ -2642,7 +2683,15 @@ export interface ServerBackupCopy {
   pushed_at?: string | null;
   /** @format date-time */
   checked_at?: string | null;
+  /** Why a copy failed or is missing */
   error?: string;
+  /**
+   * The code of error, where it has one (docs/api-v1.md, "Error codes"); an
+   * error kept before the server gave codes has none
+   */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   tries?: number;
   /** @format date-time */
   next_try?: string | null;
@@ -2861,16 +2910,32 @@ export interface ServerRestorePlan {
    */
   env_refused?: string;
   /**
+   * The code of env_refused, where it has one (docs/api-v1.md, "Error codes")
+   */
+  env_refused_code?: string;
+  /** The params of env_refused_code, by name */
+  env_refused_params?: Record<string, unknown>;
+  /**
    * Why the TLS files could not be put in place on this server, asked for or
    * not; empty where they could or the backup holds none
    */
   tls_refused?: string;
+  /**
+   * The code of tls_refused, where it has one (docs/api-v1.md, "Error codes")
+   */
+  tls_refused_code?: string;
+  /** The params of tls_refused_code, by name */
+  tls_refused_params?: Record<string, unknown>;
   files?: ServerRestoreFile[];
   restart?: {
     /** This server can restart itself */
     available?: boolean;
     by?: string;
     blocked?: string;
+    /** The code of blocked, where it has one (docs/api-v1.md, "Error codes") */
+    blocked_code?: string;
+    /** The params of blocked_code, by name */
+    blocked_params?: Record<string, unknown>;
   };
   report?: ServerRestoreReport;
   /**
@@ -2878,6 +2943,10 @@ export interface ServerRestorePlan {
    * write, or no restart for users or the identity; empty for not
    */
   refused?: string;
+  /** The code of refused, where it has one (docs/api-v1.md, "Error codes") */
+  refused_code?: string;
+  /** The params of refused_code, by name */
+  refused_params?: Record<string, unknown>;
 }
 
 export interface ServerRestoreResult {
@@ -2886,12 +2955,20 @@ export interface ServerRestoreResult {
     by?: string;
     /** Why the server did not restart; restart it by hand */
     blocked?: string;
+    /** The code of blocked, where it has one (docs/api-v1.md, "Error codes") */
+    blocked_code?: string;
+    /** The params of blocked_code, by name */
+    blocked_params?: Record<string, unknown>;
   };
   /**
    * A failure after the store's commit, a file not put in place; the server
    * restarts all the same
    */
   error?: string;
+  /** The code of error, where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   /** The pinned local backup taken first */
   before_backup?: string;
   /**

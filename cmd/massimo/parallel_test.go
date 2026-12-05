@@ -105,6 +105,7 @@ var serialTests = map[string]string{
 	"TestBrewUpdateFailures":             "swaps brewRun and the helper's hooks (brewHelper)",
 	"TestBrewUpdateRespectsNoAutoUpdate": "swaps brewRun and the helper's hooks (brewHelper), sets HOMEBREW_NO_AUTO_UPDATE",
 	"TestHelperFailuresReachTheStatus":   "sets version, MASSIMO_UPDATE_CHANNEL",
+	"TestServeBrewUpdateManaged":         "swaps brewExecutable, sets MASSIMO_UPDATE_CHANNEL and XPC_SERVICE_NAME",
 	"TestUpdateChannelSources":           "sets flavour, MASSIMO_DATA and MASSIMO_UPDATE_CHANNEL",
 	"TestUpdateRefusesPackaged":          "swaps packaged",
 

@@ -297,12 +297,14 @@ func TestRestoreFilePlaces(t *testing.T) {
 	// go, asked for or not.
 	settings := RestoreOptions{File: path, Key: key, Scopes: []string{ScopeSettings}, TLSPlace: side.place}
 	p, err := c.Plan(ctx, settings)
-	if err != nil || p.Refused != "" || !strings.Contains(p.EnvRefused, "cannot write "+side.env) || !strings.Contains(p.TLSRefused, "cannot write") {
+	if err != nil || p.Refused != "" || !strings.Contains(p.EnvRefused, "cannot write "+side.env) || !strings.Contains(p.TLSRefused, "cannot write") ||
+		!errors.Is(p.EnvRefusedBy, ErrUnwritable) || !errors.Is(p.TLSRefusedBy, ErrUnwritable) || p.RefusedBy != nil {
 		t.Fatalf("plan of the settings, a read-only place: %q %q %q %v", p.Refused, p.EnvRefused, p.TLSRefused, err)
 	}
 	c.EnvFile = ""
 	if p, err = c.Plan(ctx, RestoreOptions{File: path, Key: key, Scopes: []string{ScopeSettings}}); err != nil ||
-		!strings.Contains(p.EnvRefused, "reads no env file") || !strings.Contains(p.TLSRefused, "no place for the TLS file") {
+		!strings.Contains(p.EnvRefused, "reads no env file") || !strings.Contains(p.TLSRefused, "no place for the TLS file") ||
+		!errors.Is(p.EnvRefusedBy, ErrNoEnvPlace) || !errors.Is(p.TLSRefusedBy, ErrNoTLSPlace) {
 		t.Fatalf("plan without an env file or a TLS place: %q %q %v", p.EnvRefused, p.TLSRefused, err)
 	}
 	c.EnvFile = side.env
@@ -313,7 +315,8 @@ func TestRestoreFilePlaces(t *testing.T) {
 	os.Chmod(etc, 0o500)
 	o := RestoreOptions{File: path, Key: key, Scopes: []string{ScopeUsers}, Env: true}
 	p, err = c.Plan(ctx, o)
-	if err != nil || !strings.Contains(p.Refused, "cannot write "+side.env) {
+	var f *Fault
+	if err != nil || !strings.Contains(p.Refused, "cannot write "+side.env) || !errors.As(p.RefusedBy, &f) || f.Kind != ErrUnwritable || f.Values["path"] != side.env {
 		t.Fatalf("plan %q %v", p.Refused, err)
 	}
 	res, err := c.Restore(ctx, o)
@@ -336,7 +339,7 @@ func TestRestoreFilePlaces(t *testing.T) {
 		return os.Rename(from, to)
 	}
 	res, err = c.Restore(ctx, o)
-	if err == nil || !res.Committed || !strings.Contains(err.Error(), "the store is restored, but not every file") {
+	if err == nil || !res.Committed || !strings.Contains(err.Error(), "the store is restored, but not every file") || !errors.Is(err, ErrFilesNotPlaced) {
 		t.Fatalf("a rename failing after the commit: %+v %v", res, err)
 	}
 	if _, ok, _ := c.Store.User(ctx, "olga"); !ok {

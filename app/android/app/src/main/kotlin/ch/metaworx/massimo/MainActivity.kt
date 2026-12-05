@@ -91,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var biometric: Biometric
     private lateinit var cover: View
     private var covered = false
+    private val returnAsk = ReturnAsk()
     private var shown: String? = null // the origin of the page the WebView shows
     private var listLoading = false // the list's own load started, not yet finished (onPageFinished)
     private var serverScript: ScriptHandler? = null
@@ -156,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         val left = KeysLeft(servers, logins, api, log)
         // set by the list's Exit (D91-A): nothing more of this activity's goes to a server
         val exited = AtomicBoolean(false)
-        val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get)
+        val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
         bridge = Bridge(
             host = object : Bridge.Host {
                 override fun open(url: String) = openServer(url)
@@ -262,11 +263,42 @@ class MainActivity : AppCompatActivity() {
             networkSince = SystemClock.elapsedRealtime()
             runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
         }
-        if (covered) unlock()
+        // The prompt waits for the resume and the window's focus (D125-A):
+        // asked here, with the launcher's task still on top, the system
+        // evicts it and goes on drawing it, and the touches reach nothing.
+        returnAsk.returned(covered)
+    }
+
+    // Below API 29 the resume is the activity at the front; from API 29 it
+    // is onTopResumedActivityChanged, the system's word that it is the
+    // focused app.
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ask(returnAsk.resumed(true))
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) returnAsk.resumed(false)
+    }
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        ask(returnAsk.resumed(isTopResumedActivity))
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        ask(returnAsk.focus(hasFocus))
+    }
+
+    private fun ask(now: Boolean) {
+        if (now && ::bridge.isInitialized) unlock()
     }
 
     override fun onStop() {
         super.onStop()
+        returnAsk.hidden()
         if (!::bridge.isInitialized) return
         later { runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) } }
         discovery.stop()

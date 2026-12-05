@@ -4,7 +4,7 @@
 package store
 
 // The catalogue of the server's own backups (AP ServerBackup v1.0, Block
-// 2; docs/store.md, "Server backups"; migration 0103): the keys a backup
+// 2; docs/store.md, "Server backups"; migrations 0103 and 0107): the keys a backup
 // is encrypted for, the targets its copies go to, the backups and their
 // copies. internal/serverbackup makes, reads and copies the files; the
 // store keeps what is known of them. The catalogue is this server's: no
@@ -467,7 +467,13 @@ type ServerBackup struct {
 	Error   string
 	Tries   int
 	NextTry time.Time
-	Copies  []ServerBackupCopy
+	// ErrorCode and ErrorParams are the code of Error and the values its
+	// text names, by name, which the page says in its language (AP
+	// ErrorCauses, D3-A); "" and nil for an error without one. Without
+	// an Error there is neither.
+	ErrorCode   string
+	ErrorParams map[string]any
+	Copies      []ServerBackupCopy
 }
 
 // Pinned reports whether the backup is pinned at now.
@@ -498,20 +504,60 @@ type ServerBackupCopy struct {
 	Pulled    bool
 	PushedAt  time.Time
 	CheckedAt time.Time
-	Error     string
+	// Error is a failed or missing copy's; ErrorCode and ErrorParams are
+	// its code and the values its text names, as ServerBackup's.
+	Error       string
+	ErrorCode   string
+	ErrorParams map[string]any
 	// Tries and NextTry are a failed copy's.
 	Tries   int
 	NextTry time.Time
 }
 
-const serverBackupColumns = `id, uuid, time, trigger, coalesce(user_id, 0), state, size, sha256, manifest, signature, pinned_until, error, tries, next_try`
+// encodeErrorParams is an error's params as error_params keeps them, a
+// JSON object: {} for none, and for those of no error code.
+func encodeErrorParams(code string, params map[string]any) (string, error) {
+	if code == "" || len(params) == 0 {
+		return "{}", nil
+	}
+	b, err := json.Marshal(params)
+	if err != nil {
+		return "", fmt.Errorf("error params: %w", err)
+	}
+	return string(b), nil
+}
+
+// errorOfRow is a row's code and params as its error, text, has them:
+// none without an error, which a binary before 0107 may have taken from
+// the row.
+func errorOfRow(text, code, params string) (string, map[string]any, error) {
+	if text == "" || code == "" {
+		return "", nil, nil
+	}
+	var m map[string]any
+	if params != "" {
+		if err := json.Unmarshal([]byte(params), &m); err != nil {
+			return "", nil, fmt.Errorf("error params: %w", err)
+		}
+	}
+	if len(m) == 0 {
+		m = nil
+	}
+	return code, m, nil
+}
+
+const serverBackupColumns = `id, uuid, time, trigger, coalesce(user_id, 0), state, size, sha256, manifest, signature, pinned_until, error, tries, next_try, error_code, error_params`
 
 func scanServerBackup(row scanner) (ServerBackup, error) {
 	var b ServerBackup
 	var at, pinned, next sql.NullString
-	var manifest string
-	if err := row.Scan(&b.ID, &b.UUID, &at, &b.Trigger, &b.UserID, &b.State, &b.Size, &b.SHA256, &manifest, &b.Signature, &pinned, &b.Error, &b.Tries, &next); err != nil {
+	var manifest, code, params string
+	if err := row.Scan(&b.ID, &b.UUID, &at, &b.Trigger, &b.UserID, &b.State, &b.Size, &b.SHA256, &manifest, &b.Signature, &pinned, &b.Error, &b.Tries, &next, &code, &params); err != nil {
 		return ServerBackup{}, err
+	}
+	var err error
+	if b.ErrorCode, b.ErrorParams, err = errorOfRow(b.Error, code, params); err != nil {
+		return ServerBackup{}, fmt.Errorf("server backup %s: %w", b.UUID, err)
 	}
 	b.Time, b.PinnedUntil, b.NextTry = parseTime(at), parseTime(pinned), parseTime(next)
 	if manifest != "" {
@@ -577,7 +623,7 @@ func (s *Store) ServerBackup(ctx context.Context, uuid string) (ServerBackup, bo
 // copies reads the copies of one backup, or of every one with id 0, by
 // backup.
 func (s *Store) copies(ctx context.Context, id int64) (map[int64][]ServerBackupCopy, error) {
-	q := `SELECT c.backup_id, c.target_id, t.uuid, c.path, c.state, c.pulled, c.pushed_at, c.checked_at, c.error, c.tries, c.next_try
+	q := `SELECT c.backup_id, c.target_id, t.uuid, c.path, c.state, c.pulled, c.pushed_at, c.checked_at, c.error, c.tries, c.next_try, c.error_code, c.error_params
 		FROM server_backup_copies c JOIN server_backup_targets t ON t.id = c.target_id`
 	args := []any{}
 	if id != 0 {
@@ -594,7 +640,11 @@ func (s *Store) copies(ctx context.Context, id int64) (map[int64][]ServerBackupC
 		var c ServerBackupCopy
 		var backup int64
 		var pushed, checked, next sql.NullString
-		if err := rows.Scan(&backup, &c.TargetID, &c.TargetUUID, &c.Path, &c.State, &c.Pulled, &pushed, &checked, &c.Error, &c.Tries, &next); err != nil {
+		var code, params string
+		if err := rows.Scan(&backup, &c.TargetID, &c.TargetUUID, &c.Path, &c.State, &c.Pulled, &pushed, &checked, &c.Error, &c.Tries, &next, &code, &params); err != nil {
+			return nil, fmt.Errorf("store: server backup copies: %w", err)
+		}
+		if c.ErrorCode, c.ErrorParams, err = errorOfRow(c.Error, code, params); err != nil {
 			return nil, fmt.Errorf("store: server backup copies: %w", err)
 		}
 		c.PushedAt, c.CheckedAt, c.NextTry = parseTime(pushed), parseTime(checked), parseTime(next)
@@ -622,12 +672,17 @@ func (s *Store) SaveServerBackup(ctx context.Context, b ServerBackup) (ServerBac
 	if b.Time.IsZero() {
 		b.Time = s.now()
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO server_backups (uuid, time, trigger, user_id, state, size, sha256, manifest, signature, pinned_until, error, tries, next_try)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	params, err := encodeErrorParams(b.ErrorCode, b.ErrorParams)
+	if err != nil {
+		return ServerBackup{}, fmt.Errorf("store: server backup %s: %w", b.UUID, err)
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO server_backups (uuid, time, trigger, user_id, state, size, sha256, manifest, signature, pinned_until, error, tries, next_try, error_code, error_params)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (uuid) DO UPDATE SET time = excluded.time, trigger = excluded.trigger, user_id = excluded.user_id, state = excluded.state,
 			size = excluded.size, sha256 = excluded.sha256, manifest = excluded.manifest, signature = excluded.signature,
-			pinned_until = excluded.pinned_until, error = excluded.error, tries = excluded.tries, next_try = excluded.next_try`,
-		b.UUID, formatTime(b.Time), b.Trigger, nullID(b.UserID), b.State, b.Size, b.SHA256, string(b.Manifest), b.Signature, nullTime(b.PinnedUntil), b.Error, b.Tries, nullTime(b.NextTry))
+			pinned_until = excluded.pinned_until, error = excluded.error, tries = excluded.tries, next_try = excluded.next_try,
+			error_code = excluded.error_code, error_params = excluded.error_params`,
+		b.UUID, formatTime(b.Time), b.Trigger, nullID(b.UserID), b.State, b.Size, b.SHA256, string(b.Manifest), b.Signature, nullTime(b.PinnedUntil), b.Error, b.Tries, nullTime(b.NextTry), b.ErrorCode, params)
 	if err != nil {
 		return ServerBackup{}, fmt.Errorf("store: server backup %s: %w", b.UUID, err)
 	}
@@ -688,11 +743,16 @@ func (s *Store) SaveServerBackupCopy(ctx context.Context, backupUUID string, c S
 	} else if err != nil {
 		return fmt.Errorf("store: server backup target %s: %w", c.TargetUUID, err)
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO server_backup_copies (backup_id, target_id, path, state, pulled, pushed_at, checked_at, error, tries, next_try)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	params, err := encodeErrorParams(c.ErrorCode, c.ErrorParams)
+	if err != nil {
+		return fmt.Errorf("store: server backup %s on %s: %w", backupUUID, c.TargetUUID, err)
+	}
+	_, err = s.db.ExecContext(ctx, `INSERT INTO server_backup_copies (backup_id, target_id, path, state, pulled, pushed_at, checked_at, error, tries, next_try, error_code, error_params)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (backup_id, target_id) DO UPDATE SET path = excluded.path, state = excluded.state, pulled = excluded.pulled,
-			pushed_at = excluded.pushed_at, checked_at = excluded.checked_at, error = excluded.error, tries = excluded.tries, next_try = excluded.next_try`,
-		backup, target, c.Path, c.State, c.Pulled, nullTime(c.PushedAt), nullTime(c.CheckedAt), c.Error, c.Tries, nullTime(c.NextTry))
+			pushed_at = excluded.pushed_at, checked_at = excluded.checked_at, error = excluded.error, tries = excluded.tries, next_try = excluded.next_try,
+			error_code = excluded.error_code, error_params = excluded.error_params`,
+		backup, target, c.Path, c.State, c.Pulled, nullTime(c.PushedAt), nullTime(c.CheckedAt), c.Error, c.Tries, nullTime(c.NextTry), c.ErrorCode, params)
 	if err != nil {
 		return fmt.Errorf("store: server backup %s on %s: %w", backupUUID, c.TargetUUID, err)
 	}

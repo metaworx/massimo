@@ -23,9 +23,11 @@ import (
 	"net/http"
 	"os"
 	goruntime "runtime"
+	"slices"
 	"sync"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
@@ -63,12 +65,15 @@ type UpdateOptions struct {
 	// is refused with update_helper_unstartable and its own text.
 	Blocked error
 	// Managed is set where a package manager owns the binary
-	// (install.Packaged) and updates are not installed from here: the
-	// reason, given ahead of every other and shown beside the newer
-	// version.
-	Managed string
+	// (install.Packaged) and updates are not installed from here: why,
+	// given ahead of every other reason and shown beside the newer
+	// version; one of the package manager's causes, a *ManagedError, a
+	// *BrewManagedError, an *AptSourceError or an *AptChannelError, each
+	// refused with its code; another error is refused with
+	// update_managed and its own text.
+	Managed error
 	// Manager is the package manager that owns the binary, "apt", shown
-	// as such; where Managed is empty, the helper installs through it.
+	// as such; where Managed is nil, the helper installs through it.
 	Manager string
 	// Helper says why the helper is not there, asked at each request
 	// (the Debian package's, which the owner can turn off); nil where
@@ -335,8 +340,8 @@ func (s *Server) heldBack(rc releaseCheck, offer string) string {
 // can be.
 func (s *Server) updateBlocked(ctx context.Context) error {
 	switch {
-	case s.opts.Update.Managed != "":
-		return refuseSaying(http.StatusForbidden, s.opts.Update.Managed, codeUpdateManaged)
+	case s.opts.Update.Managed != nil:
+		return updateManaged(s.opts.Update.Managed)
 	case !s.authenticated(ctx):
 		return refuse(http.StatusForbidden, codeUpdateOpen)
 	case s.opts.Update.Request == "" && goruntime.GOOS == "windows":
@@ -356,21 +361,96 @@ func (s *Server) updateBlocked(ctx context.Context) error {
 	return nil
 }
 
+// updateManaged is the refusal of a box whose binary a package manager
+// owns, for the cause cmd/massimo names (UpdateOptions.Managed), its
+// English text the cause's: a code of its own for each of the package
+// manager's causes (blocked.go, AP ErrorCauses, D5-A), brew's with why
+// as its nested reason (helperCause); update_managed for another error,
+// and for a manager's cause without a command.
+func updateManaged(managed error) error {
+	var brew *BrewManagedError
+	var source *AptSourceError
+	var channel *AptChannelError
+	var by *ManagedError
+	text := managed.Error()
+	switch {
+	case errors.As(managed, &brew) && brew.Command != "":
+		return refuseSaying(http.StatusForbidden, text, codeUpdateManagedBrew, brew.Command, reasonOf(helperCause(brew.Err)))
+	case errors.As(managed, &source):
+		return refuseSaying(http.StatusForbidden, text, codeUpdateManagedAptSource, source.Source)
+	case errors.As(managed, &channel):
+		return refuseSaying(http.StatusForbidden, text, codeUpdateManagedAptChannel, channel.Suite, channel.Source, channel.Channel)
+	case errors.As(managed, &by) && by.Command != "":
+		return refuseSaying(http.StatusForbidden, text, codeUpdateManagedBy, by.Manager, by.Command)
+	}
+	return refuseSaying(http.StatusForbidden, text, codeUpdateManaged)
+}
+
 // updateUnstartable is the refusal of a box whose update helper the
 // server cannot start, for the cause cmd/massimo names
 // (UpdateOptions.Blocked): a code of its own for each of the update's
 // causes (blocked.go, AP BlockedCauses, D4-A), a listen address the
-// helper cannot ask with the address and the reason as its params;
-// update_helper_unstartable with its own text for another error.
+// helper cannot ask with the address as a param and why as its nested
+// reason; update_helper_unstartable with its own text for another error.
 func updateUnstartable(blocked error) error {
 	var h *HealthURLError
 	switch {
 	case errors.As(blocked, &h):
-		return refuse(http.StatusForbidden, codeUpdateNoHealthURL, h.Listen, h.detail())
+		return refuseSaying(http.StatusForbidden, fmt.Sprintf(updateNoHealthURL, h.Listen, h.detail()), codeUpdateNoHealthURL, h.Listen, h.reason())
 	case errors.Is(blocked, ErrUpdateJobObject):
 		return refuse(http.StatusForbidden, codeUpdateJobObject)
 	}
 	return refuseSaying(http.StatusForbidden, blocked.Error(), codeUpdateUnstartable)
+}
+
+// reason is why the address could not be read, as the nested reason of
+// update_no_health_url: install's bad port with its code,
+// listen_port_bad, and another, as net.SplitHostPort's, with its cause's
+// (causeReason); nil without one.
+func (e *HealthURLError) reason() map[string]any {
+	why := e.why()
+	if errors.Is(why, install.ErrBadPort) {
+		return refusalOf(refuseSaying(http.StatusForbidden, why.Error(), codeListenPortBad))
+	}
+	return causeReason(why)
+}
+
+// helperCause is err, why the update helper cannot be started, as a
+// result keeps it: its text, with the code and params of the refusal of
+// the update's cause where it is one (updateUnstartable, blocked.go),
+// else of its cause (causeFailure), or neither.
+func helperCause(err error) failure {
+	var h *HealthURLError
+	if errors.As(err, &h) || errors.Is(err, ErrUpdateJobObject) {
+		f := asFailure(updateUnstartable(err))
+		f.Error = err.Error()
+		return f
+	}
+	return causeFailure(err)
+}
+
+// helperFailed is the 500 of an update whose helper could not be asked
+// or started, which GET's start_error keeps: its English text what and
+// err's, with the code and params of err (helperCause), none where it
+// has no code.
+func helperFailed(what string, err error) error {
+	text := what + ": " + err.Error()
+	f := helperCause(err)
+	i := slices.IndexFunc(errorCodes, func(c *errCode) bool { return c.name == f.Code })
+	if i < 0 {
+		return fail(http.StatusInternalServerError, "%s", text)
+	}
+	he := errorCodes[i].refusal(http.StatusInternalServerError)
+	he.msg, he.params = text, f.Params
+	return he
+}
+
+// reasonOf is f, a kept error, as the param reason of a refusal it
+// stopped, as causeReason makes an error one.
+func reasonOf(f failure) map[string]any {
+	m := map[string]any{}
+	f.set(m)
+	return m
 }
 
 type updateView struct {
@@ -386,18 +466,26 @@ type updateView struct {
 	// Released is GitHub's newest where the source has it not yet.
 	Released string `json:"released,omitempty"`
 	// SourceError says why the package source could not be read;
-	// nothing is available then (D9).
-	SourceError string `json:"source_error,omitempty"`
+	// nothing is available then (D9). SourceErrorCode and
+	// SourceErrorParams are its cause's, which the page says in its
+	// language (AP ErrorCauses), where it has one.
+	SourceError       string         `json:"source_error,omitempty"`
+	SourceErrorCode   string         `json:"source_error_code,omitempty"`
+	SourceErrorParams map[string]any `json:"source_error_params,omitempty"`
 	// Held is a version the update helper found nothing to install for,
 	// held back from Update until a later check finds it (D5-B).
 	Held       string `json:"held,omitempty"`
 	ReleaseURL string `json:"release_url,omitempty"`
 	// Available is set where Latest is newer than the running version
 	// and not held back.
-	Available  bool      `json:"available"`
-	CheckedAt  time.Time `json:"checked_at"`
-	CheckError string    `json:"check_error,omitempty"`
-	CanUpdate  bool      `json:"can_update"`
+	Available bool      `json:"available"`
+	CheckedAt time.Time `json:"checked_at"`
+	// CheckError says why the check for a release failed, CheckErrorCode
+	// and CheckErrorParams as its cause's, where it has one.
+	CheckError       string         `json:"check_error,omitempty"`
+	CheckErrorCode   string         `json:"check_error_code,omitempty"`
+	CheckErrorParams map[string]any `json:"check_error_params,omitempty"`
+	CanUpdate        bool           `json:"can_update"`
 	// blocking is why updates cannot be started from the API on this
 	// box, with its code and params.
 	blocking
@@ -442,14 +530,16 @@ func (s *Server) updateRelease(ctx context.Context, refresh bool) (updateView, *
 		found = rc.release
 		v.CheckedAt = rc.at
 		if rc.err != nil {
-			v.CheckError = rc.err.Error()
+			f := causeFailure(rc.err)
+			v.CheckError, v.CheckErrorCode, v.CheckErrorParams = f.Error, f.Code, f.Params
 		}
 		if rel := rc.release; rel != nil {
 			offer := rel.Tag
 			switch {
 			case rc.sourceAt.IsZero():
 			case rc.sourceErr != nil:
-				v.SourceError, offer = rc.sourceErr.Error(), ""
+				f := causeFailure(rc.sourceErr)
+				v.SourceError, v.SourceErrorCode, v.SourceErrorParams, offer = f.Error, f.Code, f.Params, ""
 			case olderTag(rc.source, rel.Tag):
 				// GitHub's is out before the source has it
 				v.Released, offer = rel.Tag, rc.source
@@ -542,9 +632,12 @@ func (s *Server) beginUpdate(ctx context.Context, userID int64, auto, noBackup b
 	case v.Starting != nil:
 		return v, refuseSaying(http.StatusConflict, fmt.Sprintf("an update to %s is being started: the server's backup runs", v.Starting.Version), codeUpdateStarting)
 	case v.Latest == "" && v.CheckError != "":
-		return v, refuse(http.StatusBadGateway, codeUpdateCheckFailed, v.CheckError)
+		why := reasonOf(failure{v.CheckError, v.CheckErrorCode, v.CheckErrorParams})
+		return v, refuseSaying(http.StatusBadGateway, "release check failed: "+v.CheckError, codeUpdateCheckFailed, why)
 	case v.SourceError != "":
-		return v, refuse(http.StatusBadGateway, codeUpdateSourceFailed, sourceName(v.Manager), v.SourceError)
+		why, source := reasonOf(failure{v.SourceError, v.SourceErrorCode, v.SourceErrorParams}), sourceName(v.Manager)
+		msg := fmt.Sprintf("reading what %s has failed: %s", source, v.SourceError)
+		return v, refuseSaying(http.StatusBadGateway, msg, codeUpdateSourceFailed, source, why)
 	case v.Held != "":
 		return v, refuse(http.StatusConflict, codeUpdateHeld, v.Held, sourceName(v.Manager))
 	case v.Released != "" && !v.Available:
@@ -676,7 +769,7 @@ func (s *Server) askHelper(ctx context.Context, v updateView, rel *update.Releas
 	s.keepChannel(ctx, v.Channel, rel)
 	asked := time.Now()
 	if err := update.WriteRequest(s.opts.Update.Request, v.Channel); err != nil {
-		err = fail(http.StatusInternalServerError, "asking the update helper: %v", err)
+		err = helperFailed("asking the update helper", err)
 		s.noteStartFailure(err, nil)
 		return v, err
 	}
@@ -692,7 +785,7 @@ func (s *Server) askHelper(ctx context.Context, v updateView, rel *update.Releas
 			failed.Level = "error"
 			failed.setFailure(err)
 			s.logServer(failed)
-			err = fail(http.StatusInternalServerError, "starting the update helper: %v", err)
+			err = helperFailed("starting the update helper", err)
 			s.noteStartFailure(err, nil)
 			return v, err
 		}

@@ -67,6 +67,7 @@ class TapTest : EmulatorTest() {
         Prompt.pass(Prompt.unlock(A))
         page.waitCovered(false)
         signedIn(t)
+        Prompt.none(3_000) // D125-A: one prompt per return
     }
 
     @Test

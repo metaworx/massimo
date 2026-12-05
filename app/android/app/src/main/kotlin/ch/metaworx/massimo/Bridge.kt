@@ -344,11 +344,16 @@ class Bridge(
                         if (token != null) release(o)
                         if (token == null || s == null) null else runCatching { sessions.look(s, o.url).revoked }.getOrDefault(emptyList())
                     } catch (e: Exception) {
+                        // the Ending marks its code as leaving until it has run (Sessions.put)
+                        ending?.let { runCatching { it.end() } }
                         answer.fail(e)
                         return@execute
                     }
-                    answer.ok(revoked?.let { JSONObject().put("revoked", JSONArray(it)) })
-                    ending?.let { runCatching { it.end() } }
+                    try {
+                        answer.ok(revoked?.let { JSONObject().put("revoked", JSONArray(it)) })
+                    } finally {
+                        ending?.let { runCatching { it.end() } }
+                    }
                 }
             }
             "login.status" -> {
@@ -539,9 +544,12 @@ class Bridge(
                     val session = api.loginKey(url, s.fp, r.secret.key)
                     val keyId = r.secret.id.takeIf { it > 0 } ?: kept.keyId
                     val ending = sessions.put(s, session, url, keyId) // a session it replaces ended there (D68-A), after the answer
-                    runCatching { sessions.look(s, url) }
-                    main.post { then(session) }
-                    ending?.let { runCatching { it.end() } }
+                    try {
+                        runCatching { sessions.look(s, url) }
+                        main.post { then(session) }
+                    } finally {
+                        ending?.let { runCatching { it.end() } } // always run: its code is marked as leaving till then
+                    }
                 } catch (e: ServerApi.Refused) {
                     forgetLogin(s.id)
                     answer.fail(BridgeException(R.string.err_key_refused))

@@ -106,7 +106,7 @@ func (s *Server) catalogue() *serverbackup.Catalogue {
 	}
 	version := cmp.Or(s.opts.Update.Version, s.opts.Version)
 	return &serverbackup.Catalogue{Store: s.opts.Store, EnvFile: s.opts.SettingsFile, TLSFiles: tls, Version: version,
-		Now: s.sbClock().Now, Location: s.sbLocation(), Log: s.partLog("serverbackup", nil)}
+		Now: s.sbClock().Now, Location: s.sbLocation(), Log: s.partLog("serverbackup", nil), Failure: ServerBackupFailure}
 }
 
 // sbJob runs f as the one job, waiting for one that runs, of this
@@ -341,7 +341,8 @@ func (s *Server) reportServerBackup(outs []serverbackup.Outcome, trigger serverb
 		switch {
 		case o.Err != nil:
 			sum["outcome"], sum["tries"] = "failed", o.Tries
-			ev.Error = o.Err.Error()
+			f := sbResult(o.Err)
+			ev.Error, ev.Code, ev.Params = f.Error, f.Code, f.Params
 			if !o.NextTry.IsZero() {
 				sum["next_try"] = o.NextTry.UTC().Format(time.RFC3339)
 			} else {
@@ -470,6 +471,8 @@ type serverBackupView struct {
 	Manifest    json.RawMessage      `json:"manifest,omitempty"`
 	PinnedUntil *time.Time           `json:"pinned_until"`
 	Error       string               `json:"error,omitempty"`
+	Code        string               `json:"code,omitempty"`
+	Params      map[string]any       `json:"params,omitempty"`
 	Tries       int                  `json:"tries"`
 	NextTry     *time.Time           `json:"next_try"`
 	Copies      []serverBackupCopyAt `json:"copies"`
@@ -485,17 +488,21 @@ type serverBackupCopyAt struct {
 	Pulled     bool       `json:"pulled"`
 	PushedAt   *time.Time `json:"pushed_at"`
 	CheckedAt  *time.Time `json:"checked_at"`
-	Error      string     `json:"error,omitempty"`
-	Tries      int        `json:"tries"`
-	NextTry    *time.Time `json:"next_try"`
+	// Error is the copy's, in English; Code and Params its code and the
+	// values its text names, where it has them, as the backup's.
+	Error   string         `json:"error,omitempty"`
+	Code    string         `json:"code,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	Tries   int            `json:"tries"`
+	NextTry *time.Time     `json:"next_try"`
 }
 
 // viewServerBackup is a backup as the API shows it, its copies at their
 // places (placesOf).
 func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at copyPlaces) serverBackupView {
 	v := serverBackupView{UUID: b.UUID, Time: b.Time.UTC(), Trigger: b.Trigger, State: b.State, Size: b.Size, SHA256: b.SHA256,
-		Manifest: b.Manifest, PinnedUntil: timeOrNil(b.PinnedUntil), Error: b.Error, Tries: b.Tries, NextTry: timeOrNil(b.NextTry),
-		Copies: []serverBackupCopyAt{}}
+		Manifest: b.Manifest, PinnedUntil: timeOrNil(b.PinnedUntil), Error: b.Error, Code: b.ErrorCode, Params: b.ErrorParams,
+		Tries: b.Tries, NextTry: timeOrNil(b.NextTry), Copies: []serverBackupCopyAt{}}
 	if b.UserID != 0 {
 		if u, ok, err := s.opts.Store.UserByID(ctx, b.UserID); err == nil && ok {
 			v.By = u.Name
@@ -508,14 +515,15 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at 
 		}
 	}
 	if !at.full {
-		v.Error = withoutDirs(v.Error)
+		v.Error, v.Params = withoutDirs(v.Error), paramsWithoutDirs(v.Params)
 	}
 	for _, c := range b.Copies {
 		cv := serverBackupCopyAt{Target: c.TargetUUID, TargetName: at.names[c.TargetUUID], Path: c.Path, State: c.State, Pulled: c.Pulled,
-			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Tries: c.Tries, NextTry: timeOrNil(c.NextTry)}
+			PushedAt: timeOrNil(c.PushedAt), CheckedAt: timeOrNil(c.CheckedAt), Error: c.Error, Code: c.ErrorCode, Params: c.ErrorParams,
+			Tries: c.Tries, NextTry: timeOrNil(c.NextTry)}
 		if t, ok := at.local[c.TargetUUID]; ok {
 			if !at.full {
-				cv.Error = withoutDirs(cv.Error)
+				cv.Error, cv.Params = withoutDirs(cv.Error), paramsWithoutDirs(cv.Params)
 			} else if c.Path != "" {
 				cv.FullPath, _ = at.cat.LocalFile(t, c.Path)
 			}
@@ -530,7 +538,8 @@ func (s *Server) viewServerBackup(ctx context.Context, b store.ServerBackup, at 
 // backup.server, who sees the targets' fields (full), and then the
 // catalogue that opens the local targets, whose copies show their full
 // paths on this box. To any other reader neither a local copy's error
-// nor the backup's or a job step's names a directory (withoutDirs).
+// nor the backup's or a job step's names a directory, in its text
+// (withoutDirs) or its params (paramsWithoutDirs).
 type copyPlaces struct {
 	names map[string]string
 	local map[string]store.ServerBackupTarget
@@ -640,12 +649,16 @@ func (s *Server) listServerBackups(w http.ResponseWriter, r *http.Request) error
 
 // outcomeView is a step of a job as an answer names it.
 type outcomeView struct {
-	Step    string `json:"step"`
-	Target  string `json:"target,omitempty"`
-	OK      bool   `json:"ok"`
-	Error   string `json:"error,omitempty"`
-	Removed int    `json:"removed,omitempty"`
-	Added   int    `json:"added,omitempty"`
+	Step   string `json:"step"`
+	Target string `json:"target,omitempty"`
+	OK     bool   `json:"ok"`
+	// Error is why a step failed, in English; Code and Params its code
+	// and the values its text names, where it has them (sbResult).
+	Error   string         `json:"error,omitempty"`
+	Code    string         `json:"code,omitempty"`
+	Params  map[string]any `json:"params,omitempty"`
+	Removed int            `json:"removed,omitempty"`
+	Added   int            `json:"added,omitempty"`
 }
 
 // outcomeViews are a job's steps as an answer names them, at the
@@ -657,9 +670,10 @@ func outcomeViews(outs []serverbackup.Outcome, at copyPlaces) []outcomeView {
 	for _, o := range outs {
 		ov := outcomeView{Step: o.Step, Target: o.Target, OK: o.Err == nil, Removed: o.Removed, Added: o.Added}
 		if o.Err != nil {
-			ov.Error = o.Err.Error()
+			f := sbResult(o.Err)
+			ov.Error, ov.Code, ov.Params = f.Error, f.Code, f.Params
 			if _, local := at.local[o.TargetUUID]; !at.full && (local || o.TargetUUID == "") {
-				ov.Error = withoutDirs(ov.Error)
+				ov.Error, ov.Params = withoutDirs(ov.Error), paramsWithoutDirs(ov.Params)
 			}
 		}
 		v = append(v, ov)
@@ -1235,6 +1249,7 @@ func (s *Server) addServerBackupTarget(w http.ResponseWriter, r *http.Request) e
 		extra["found"] = added
 		if err != nil {
 			extra["scan_error"] = err.Error()
+			sbBeside(extra, "scan_error", err)
 			hostKeyAnswer(err, extra)
 		}
 		var names []string
@@ -1316,7 +1331,8 @@ func hostKeyAnswer(err error, out map[string]any) {
 
 // testServerBackupTarget handles POST …/server-backup-targets/{uuid}/test:
 // the target reached and written to, its outcome the answer's "ok" and
-// "error", and an SFTP host's key to confirm (hostKeyAnswer).
+// "error", with its code and params where it has them (sbResult), and an
+// SFTP host's key to confirm (hostKeyAnswer).
 func (s *Server) testServerBackupTarget(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.cubeStore()
 	if err != nil {
@@ -1336,7 +1352,8 @@ func (s *Server) testServerBackupTarget(w http.ResponseWriter, r *http.Request) 
 		cancel()
 	}
 	if err != nil {
-		out := map[string]any{"ok": false, "error": err.Error()}
+		out := map[string]any{"ok": false}
+		sbResult(err).set(out)
 		hostKeyAnswer(err, out)
 		writeJSON(w, http.StatusOK, out)
 		return nil

@@ -571,7 +571,11 @@ Store login then makes its key.
   - `return`:
     the session is in memory alone;
     the adapter covers the page when the app is hidden,
-    and the prompt uncovers it, the session and the page as they were.
+    and the prompt uncovers it, the session and the page as they were;
+    the prompt is asked once the activity is resumed with the window's focus
+    at the return, once per return,
+    not in the activity's start, where the launcher's task may still be on top
+    and the system drops a prompt asked then (D125-A).
     The app's own file chooser does not count as hidden;
     Android may end a hidden app, and the return is then a start.
     While such a page is shown the system keeps no picture of it for its recent apps:
@@ -716,6 +720,16 @@ Store login then makes its key.
   certificate as for every call: by `session(id, url)` before its check,
   that is at the app's start, a return, ↻ and a probe, and by `open` at the
   address it opens, a server opened at the start among them (D43-A).
+  A session whose sign-out is running in this process is left out (AP MobileApp,
+  D126-A): Sign out, Sign out of all and a sign-in that replaces
+  a session note it in `unended` and then send its logout,
+  and a code posted between the two, from the check's thread, would end the
+  session first and the logout would be refused.
+  Its code is marked before the session is noted and waits until the logout
+  has answered (`Leaving`, a count shared by `Sessions` and `Codes`, which
+  Remove's posts and the removed servers' honour too):
+  a logout that ends the session takes the entry away,
+  and a failed one leaves the code for the next contact.
   `204` marks the entry taken,
   hidden from the page until the next session there for that user checks it
   against the user's list,
@@ -864,4 +878,5 @@ the certificate's details, the address a server opens at at the start,
 the app's settings,
 the merged manifest (AP MobileApp, D120-A),
 which takes no emoji font from Google Play services,
+when a return asks for the fingerprint (`ReturnAskTest.kt`),
 and where and in what order a search calls the system (`DiscoveryTest`).

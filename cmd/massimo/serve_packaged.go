@@ -23,10 +23,11 @@ import (
 // source, read at each check, unless the store names another, to which
 // the helper switches the source; and the helper must be on. Anywhere
 // else, and where the source is missing or MASSIMO_UPDATE_CHANNEL names
-// another channel, the manager's reason stays. A release is offered once
-// apt's index has it (aptNewest).
+// another channel, the manager's reason stays, a cause with its code
+// (server.UpdateOptions.Managed). A release is offered once apt's index
+// has it (aptNewest).
 func packagedUpdate(upd *server.UpdateOptions, m install.Manager, root string, getenv func(string) string) {
-	upd.Managed = m.String()
+	upd.Managed = &server.ManagedError{Manager: m.Name, Command: m.Command}
 	if m.Name != "apt" {
 		return
 	}
@@ -34,14 +35,14 @@ func packagedUpdate(upd *server.UpdateOptions, m install.Manager, root string, g
 	source := filepath.Join(root, install.AptSource)
 	suite, err := install.AptSuite(source)
 	if err != nil {
-		upd.Managed = fmt.Sprintf("%s; the update helper upgrades from the apt source %s, which is missing (packaging/README.md, \"The apt repository\")", m, install.AptSource)
+		upd.Managed = &server.AptSourceError{Command: m.Command, Source: install.AptSource}
 		return
 	}
 	if c := getenv("MASSIMO_UPDATE_CHANNEL"); c != "" && c != suite {
-		upd.Managed = fmt.Sprintf("apt follows the suite %s of %s; MASSIMO_UPDATE_CHANNEL=%s is not used on a box apt updates", suite, install.AptSource, c)
+		upd.Managed = &server.AptChannelError{Suite: suite, Source: install.AptSource, Channel: c}
 		return
 	}
-	upd.Managed, upd.Channel = "", getenv("MASSIMO_UPDATE_CHANNEL")
+	upd.Managed, upd.Channel = nil, getenv("MASSIMO_UPDATE_CHANNEL")
 	upd.Suite = func() string {
 		s, _ := install.AptSuite(source)
 		return s
