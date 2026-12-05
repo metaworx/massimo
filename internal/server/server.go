@@ -2418,9 +2418,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// keepAlive asks whether the caller would be let in now, and sends
 	// the keep-alive where it would: false where the stream ends. A
 	// stream outlives neither a key revoked nor the first user of an
-	// open server (auth.go).
+	// open server (auth.go), nor a key's list of addresses narrowed past
+	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
 		q, ok := s.admittedNow(r.Context(), p)
+		if ok && s.keyFromRefused(q.token, s.fromOf(r)) != nil {
+			ok = false
+		}
 		if !ok {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false

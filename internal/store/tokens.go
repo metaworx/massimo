@@ -27,7 +27,10 @@ package store
 // heirs kept, and the revoke code of the new secret with it; the old
 // secret's hash and revoke code are kept in a revoked row of their own,
 // so that a client still sending the old secret is an ended token and no
-// guess, and the old secret's code ends nothing.
+// guess, and the old secret's code ends nothing. A key may be held to a
+// list of addresses and CIDR ranges (allowed_from, migration 0107; AP
+// KeyLife v1.3, D25-A, D44-A), which a session made from it follows at
+// each request, its key's row read with it; the server checks it.
 
 import (
 	"context"
@@ -37,6 +40,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -106,6 +111,15 @@ type Token struct {
 	// the idle clock counts from the latest of it, LastUsedAt and
 	// CreatedAt, and LastUsedAt stays what the key's uses were.
 	SecretAt time.Time
+	// AllowedFrom is the list of addresses and CIDR ranges the key is let
+	// in from (allowed_from, migration 0107; AP KeyLife v1.3, D25-A,
+	// D44-A), nil for anywhere. For a session made from a key it is the
+	// key's, read with its row by TokenByHash, TokenAlive and
+	// TokenAliveAs, so that a list narrowed holds for the session at
+	// once; Token and Tokens give a session none. An entry the store
+	// cannot read is the zero prefix, which holds no address, so that such
+	// a list lets nothing in rather than everything.
+	AllowedFrom []netip.Prefix
 
 	// SettingsKey, IdleEndsAt, EndsAt and Ended are the token's life under
 	// the rule alive at the check that read it (lifeRule.apply): Tokens,
@@ -186,7 +200,14 @@ func NewSecret() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-const tokenColumns = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash`
+// tokenColumns are the columns scanToken reads, of the token t alone;
+// liveTokenColumns are them with a session's list of addresses its key
+// k's, joined as tokenJoins joins it (AP KeyLife v1.3, D44-A).
+const (
+	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash`
+	tokenColumns     = tokenColumnsBase + `, t.allowed_from`
+	liveTokenColumns = tokenColumnsBase + `, CASE WHEN t.parent_id IS NULL THEN t.allowed_from ELSE k.allowed_from END`
+)
 
 // tokenJoins joins a token t to its user u and to the key k a session was
 // made from, for the rule alive.
@@ -312,16 +333,50 @@ func (r lifeRule) apply(t *Token) {
 
 func scanToken(row scanner) (Token, error) {
 	var t Token
-	var created, expires, used, deleted, secretAt sql.NullString
+	var created, expires, used, deleted, secretAt, allowed sql.NullString
 	var parent, madeBy sql.NullInt64
 	if err := row.Scan(&t.ID, &t.UUID, &t.UserID, &t.Kind, &t.Label, &created, &expires, &used, &t.LastUsedFrom, &deleted, &t.Version, &parent, &madeBy,
-		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash); err != nil {
+		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &allowed); err != nil {
 		return Token{}, err
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.DeletedAt = parseTime(created), parseTime(expires), parseTime(used), parseTime(deleted)
 	t.SecretAt = parseTime(secretAt)
+	t.AllowedFrom = parsePrefixes(allowed)
 	t.ParentID, t.MadeBy = parent.Int64, madeBy.Int64
 	return t, nil
+}
+
+// prefixesText is a list of addresses and CIDR ranges as the store keeps
+// it (allowed_from, key_from): each as netip.Prefix writes it, joined by
+// commas; NULL for none, anywhere.
+func prefixesText(l []netip.Prefix) any {
+	if len(l) == 0 {
+		return nil
+	}
+	parts := make([]string, len(l))
+	for i, p := range l {
+		parts[i] = p.String()
+	}
+	return strings.Join(parts, ",")
+}
+
+// parsePrefixes reads a list prefixesText wrote, nil for NULL or empty;
+// an entry that does not read is the zero prefix, which holds no address,
+// so that a list damaged in the file lets nothing in rather than
+// everything.
+func parsePrefixes(v sql.NullString) []netip.Prefix {
+	if !v.Valid || strings.TrimSpace(v.String) == "" {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, f := range strings.Split(v.String, ",") {
+		p, err := netip.ParsePrefix(strings.TrimSpace(f))
+		if err != nil {
+			p = netip.Prefix{}
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // AddToken creates a token of a kind for a user, with a label and an
@@ -370,6 +425,10 @@ type KeyOptions struct {
 	// Expires is the key's end date (AP KeyLife, Block 4), zero for none;
 	// one not after the store's now is ErrEndPassed.
 	Expires time.Time
+	// AllowedFrom holds the key to these addresses and CIDR ranges (AP
+	// KeyLife v1.3, D44-A), nil for anywhere: what a bearer held to a list
+	// may give is the caller's question, the server's.
+	AllowedFrom []netip.Prefix
 }
 
 // AddKey creates an API key for a user with opts, its end date the one
@@ -454,7 +513,7 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 			return 0, err
 		}
 	}
-	madeBy, makerHash, exempt := opts.MadeBy, "", opts.IdleExempt
+	madeBy, makerHash, exempt, allowed := opts.MadeBy, "", opts.IdleExempt, prefixesText(opts.AllowedFrom)
 	if opts.Maker.ID != 0 {
 		if opts.Maker.hash == "" {
 			return 0, fmt.Errorf("%w: the maker %d was read without its secret", ErrNoToken, opts.Maker.ID)
@@ -462,12 +521,12 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 		madeBy, makerHash = opts.Maker.ID, opts.Maker.hash
 	}
 	if kind != TokenAPI {
-		madeBy, makerHash, exempt = 0, "", false
+		madeBy, makerHash, exempt, allowed = 0, "", false, nil
 	}
-	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), madeBy, madeBy, TokenAPI,
+	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, madeBy, madeBy, TokenAPI,
 		makerHash, makerHash}, r.args()...)
-	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
+	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("store: add token: %w", err)
 	}
@@ -547,13 +606,14 @@ func (s *Store) TokenAliveAs(ctx context.Context, t Token) (Token, bool, error) 
 }
 
 // liveToken is the token where (of t, with its arguments args) selects,
-// while it lives under the rule alive at the store's now, with its life.
+// while it lives under the rule alive at the store's now, with its life,
+// and for a session made from a key with the key's list of addresses.
 func (s *Store) liveToken(ctx context.Context, where string, args ...any) (Token, bool, error) {
 	r, err := s.rule(ctx, s.now())
 	if err != nil {
 		return Token{}, false, err
 	}
-	t, err := scanToken(s.db.QueryRowContext(ctx, `SELECT `+tokenColumns+tokenJoins+` WHERE `+where+` AND `+alive,
+	t, err := scanToken(s.db.QueryRowContext(ctx, `SELECT `+liveTokenColumns+tokenJoins+` WHERE `+where+` AND `+alive,
 		append(args, r.args()...)...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Token{}, false, nil
@@ -993,10 +1053,14 @@ type TokenLife struct {
 	// judged, not the one the caller read. Setting an end on a key
 	// without one, or an earlier one, stays open.
 	NoLater bool
+	// AllowedFrom holds the key to these addresses and CIDR ranges (AP
+	// KeyLife v1.3, D44-A), an empty list to none, anywhere; the key's
+	// sessions follow it at once.
+	AllowedFrom *[]netip.Prefix
 }
 
-// SetTokenLife changes the life of the API key id, not revoked, ended or
-// not, since a key kept from the idle limit, or whose end date is moved
+// SetTokenLife changes the life of the API key id, its list of addresses
+// among it (AP KeyLife v1.3, D44-A), not revoked, ended or not, since a key kept from the idle limit, or whose end date is moved
 // later or removed, lives again (AP KeyLife, D6-A), and returns it with
 // its life under the rule at the store's now. ErrNoToken where there is
 // no such key: none, a session or revoked; ErrSettingsKey where it is the
@@ -1030,9 +1094,12 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	if life.IdleExempt != nil && *life.IdleExempt && integration.Valid {
 		return Token{}, fmt.Errorf("%w: its key %d is held to the idle limit", ErrIntegrationUser, id)
 	}
-	var exempt, expires any
+	var exempt, expires, allowed any
 	if life.IdleExempt != nil {
 		exempt = *life.IdleExempt
+	}
+	if life.AllowedFrom != nil {
+		allowed = prefixesText(*life.AllowedFrom)
 	}
 	if life.Expires != nil {
 		expires = nullTime(*life.Expires)
@@ -1041,9 +1108,10 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	// compare as the text the store writes them in (formatTime).
 	noLater := life.NoLater && life.Expires != nil
 	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
+		allowed_from = CASE WHEN ? THEN ? ELSE allowed_from END,
 		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL
 		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))`,
-		exempt, life.Expires != nil, expires, s.nodeID, id, TokenAPI, noLater, expires, expires)
+		exempt, life.Expires != nil, expires, life.AllowedFrom != nil, allowed, s.nodeID, id, TokenAPI, noLater, expires, expires)
 	if err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}

@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
 	"time"
@@ -87,6 +88,10 @@ type Integration struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int64
+	// KeyFrom is the list of addresses its approval holds its key to
+	// (key_from, migration 0107; AP KeyLife v1.3, D25-A, D44-A), given to
+	// the key it collects; nil for anywhere.
+	KeyFrom []netip.Prefix
 }
 
 // integrationColumns are the columns scanIntegration reads, of
@@ -98,7 +103,7 @@ const integrationColumns = `g.id, g.uuid, g.kind, g.name, g.instance_id, g.pendi
 	coalesce((SELECT u.id FROM users u WHERE u.integration_id = g.id AND u.name = g.uuid || ':' AND u.deleted_at IS NULL), 0),
 	coalesce((SELECT u.id FROM users u WHERE u.integration_id = g.id AND u.name = g.uuid || ':system' AND u.deleted_at IS NULL), 0),
 	g.state, g.request_code, g.request_expires_at, g.request_remote, g.key_issued_at,
-	coalesce(g.merged_into, 0), g.created_at, g.updated_at, g.version`
+	coalesce(g.merged_into, 0), g.created_at, g.updated_at, g.version, g.key_from`
 
 // integrationName matches the name of an integration's user:
 // <integrations.uuid>:, its own, <uuid>:system, and <uuid>:<subject>,
@@ -114,12 +119,13 @@ func integrationUserName(uuid, subject string) string { return uuid + ":" + subj
 func scanIntegration(row scanner) (Integration, error) {
 	var i Integration
 	var caps string
-	var expires, issued, created, updated sql.NullString
+	var expires, issued, created, updated, keyFrom sql.NullString
 	if err := row.Scan(&i.ID, &i.UUID, &i.Kind, &i.Name, &i.InstanceID, &i.PendingInstance, &i.URL, &i.AppVersion, &caps, &i.DisplayName,
 		&i.UserID, &i.SystemUserID, &i.State, &i.RequestCode, &expires, &i.RequestRemote, &issued,
-		&i.MergedInto, &created, &updated, &i.Version); err != nil {
+		&i.MergedInto, &created, &updated, &i.Version, &keyFrom); err != nil {
 		return Integration{}, err
 	}
+	i.KeyFrom = parsePrefixes(keyFrom)
 	if json.Unmarshal([]byte(caps), &i.MaxCaps) != nil || i.MaxCaps == nil {
 		i.MaxCaps = []string{}
 	}
@@ -239,6 +245,15 @@ func (s *Store) integrationBy(ctx context.Context, q queryer, col string, v any)
 // where given, replacing it). Either way the key is collected with the
 // request's code within RequestLife from now.
 func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []string, attach string, by int64) (Integration, error) {
+	return s.ApproveIntegrationFrom(ctx, uuid, caps, attach, by, nil)
+}
+
+// ApproveIntegrationFrom is ApproveIntegration with the list of addresses
+// the integration's key is held to, nil for anywhere (AP KeyLife v1.3,
+// D25-A, D44-A): kept as the integration's key_from, an attached one's
+// replaced, and given to the key the request collects
+// (CollectIntegrationKey).
+func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []string, attach string, by int64, keyFrom []netip.Prefix) (Integration, error) {
 	if err := s.writable(); err != nil {
 		return Integration{}, err
 	}
@@ -271,8 +286,8 @@ func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []stri
 		if err := s.revokeTokensOf(ctx, tx, target.UserID); err != nil {
 			return Integration{}, err
 		}
-		set := `instance_id = ?, pending_instance = '', url = ?, app_version = ?, state = ?, request_code = ?, request_expires_at = ?, key_issued_at = NULL`
-		args := []any{req.InstanceID, req.URL, req.AppVersion, IntegrationActive, req.RequestCode, expires}
+		set := `instance_id = ?, pending_instance = '', url = ?, app_version = ?, state = ?, request_code = ?, request_expires_at = ?, key_issued_at = NULL, key_from = ?`
+		args := []any{req.InstanceID, req.URL, req.AppVersion, IntegrationActive, req.RequestCode, expires, prefixesText(keyFrom)}
 		if req.Name != "" && req.Name != target.Name {
 			// The name the installation reports now; its own user's
 			// display name follows while it is the one reported before.
@@ -311,9 +326,9 @@ func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []stri
 			caps = []string{}
 		}
 		raw, _ := json.Marshal(normalCaps(caps))
-		if _, err := tx.ExecContext(ctx, `UPDATE integrations SET state = ?, max_caps = ?, request_expires_at = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE integrations SET state = ?, max_caps = ?, request_expires_at = ?, key_from = ?,
 			updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-			IntegrationActive, string(raw), expires, formatTime(now), nullID(by), s.nodeID, req.ID); err != nil {
+			IntegrationActive, string(raw), expires, prefixesText(keyFrom), formatTime(now), nullID(by), s.nodeID, req.ID); err != nil {
 			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO user_identities (uuid, effective_user_id, integration_id, subject, name, real_user_id, created_at, created_by,
@@ -443,7 +458,8 @@ func (s *Store) RefuseIntegration(ctx context.Context, uuid string, by int64) er
 // check, which then refuses the code it replaced, or after the key,
 // which it then revokes. A request still waiting is ErrRequestPending;
 // one refused or expired, or whose key was used, ErrRequestGone; an
-// unknown uuid or a wrong code ErrNoIntegration.
+// unknown uuid or a wrong code ErrNoIntegration. The key is held to the
+// integration's key_from, as its approval chose (AP KeyLife v1.3, D44-A).
 func (s *Store) CollectIntegrationKey(ctx context.Context, uuid, code string) (string, Integration, error) {
 	if err := s.writable(); err != nil {
 		return "", Integration{}, err
@@ -489,7 +505,7 @@ func (s *Store) CollectIntegrationKey(ctx context.Context, uuid, code string) (s
 			return "", Integration{}, err
 		}
 	}
-	if _, err := s.insertToken(ctx, tx, lifeRule{}, i.UserID, TokenAPI, HashToken(secret), revokeHashOf(secret), time.Time{}, KeyOptions{Label: "integration " + i.Name}, true); err != nil {
+	if _, err := s.insertToken(ctx, tx, lifeRule{}, i.UserID, TokenAPI, HashToken(secret), revokeHashOf(secret), time.Time{}, KeyOptions{Label: "integration " + i.Name, AllowedFrom: i.KeyFrom}, true); err != nil {
 		return "", Integration{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE integrations SET key_issued_at = ?, version = version + 1 WHERE id = ?`, formatTime(now), i.ID); err != nil {

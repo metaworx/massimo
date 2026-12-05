@@ -1049,7 +1049,10 @@ paths:
         Idempotency-Key answers 201 without token. An integration's user gets
         none (403): it acts through its integration alone. With an API key as the bearer, the new key names
         it (made_by) and goes with its revoke; a bearer key revoked or ended after the request was let in
-        makes none (401, token_wrong).
+        makes none (401, token_wrong). allowed_from holds the key to addresses and CIDR ranges, at most 32
+        (400 key_from_bad for an entry that is neither; AP KeyLife v1.3, D25-A, D44-A); a bearer held to
+        addresses, a key or a session made from one, gives the key its own list where the body names
+        none, and one within it else (403 key_from_wider).
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -1062,6 +1065,7 @@ paths:
                 label: {type: string, maxLength: 64, example: Loxone}
                 idle_exempt: {type: boolean, description: "Keeps the key from the idle limit; false by default"}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null or absent for none"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; absent or [] for anywhere, or the bearer's list where it is held to one", example: ["192.0.2.10", "2001:db8::/64"]}
       responses:
         "201":
           description: The key
@@ -1099,7 +1103,10 @@ paths:
         the key itself and a session made from it among them, which so
         change that key's life with the password alone (403
         password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3, D18-C,
-        D39-A), after the refusals above. Audited as token.update.
+        D39-A), after the refusals above. allowed_from holds the key to
+        addresses and CIDR ranges, [] to none, anywhere (AP KeyLife v1.3,
+        D44-A); its sessions follow it at their next request. Audited as
+        token.update.
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -1115,6 +1122,7 @@ paths:
               properties:
                 idle_exempt: {type: boolean}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null removes it"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; [] for anywhere"}
             example: {idle_exempt: true, expires_at: "2026-12-24T18:00:00Z"}
       responses:
         "200":
@@ -1583,7 +1591,10 @@ paths:
         accept-instance does; it revokes that integration's keys, as DELETE
         does, so that the old key stops working, and the request collects
         its key as a new one does. Either way the integration collects its
-        key within ten minutes.
+        key within ten minutes. key_from_request true holds that key to the
+        address the request came from (request_remote; AP KeyLife v1.3,
+        D25-A, D44-A), 400 where none is known; the integration's key_from
+        says it, and without it the key is let in from anywhere.
       parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
@@ -1593,6 +1604,7 @@ paths:
               properties:
                 max_caps: {type: array, items: {type: string}}
                 attach: {type: string}
+                key_from_request: {type: boolean, description: "Holds the integration's key to the address its request came from; false by default"}
       responses:
         "200":
           description: The integration
@@ -6368,6 +6380,11 @@ components:
           type: string
           enum: [idle, expired]
           description: "Why an API key has ended, listed to be revoked: idle, unused past the limit; expired, past its end date. Absent while it lives. It lives again where the limit is raised or turned off, the key kept from it, or its end date moved later or removed (AP KeyLife, D6-A); its use never brings it back"
+        allowed_from:
+          type: array
+          items: {type: string}
+          description: "The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3, D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32); absent for anywhere. A session made from a key shows its key's in GET /api/v1/me, and none in a user's list"
+          example: ["192.0.2.10/32", "2001:db8::/64"]
     NewKey:
       type: object
       description: "An API key with its secret, shown once: made by POST /api/v1/users/{name}/tokens, or given a new secret by POST …/tokens/{id}/rekey (AP KeyLife, Block 5); a retry with the same Idempotency-Key answers without token"
@@ -6378,6 +6395,7 @@ components:
         kind: {type: string, enum: [api]}
         label: {type: string}
         created_at: {type: string, format: date-time, description: "When the key was made; a new secret keeps it"}
+        allowed_from: {type: array, items: {type: string}, description: "The addresses the key is held to, the list a bearer held to addresses gave it included (AP KeyLife v1.3, D44-A); absent for anywhere"}
     TokenHeirs:
       type: array
       description: "The ids of the keys a revoke took with the token, the keys it made and theirs (made_by), oldest first; [] for none"
@@ -7446,6 +7464,7 @@ components:
         request_expires: {type: string, format: date-time, description: "Until when a request waits, or an approved integration may collect its key; absent once collected"}
         request_remote: {type: string, description: The address the request came from}
         key_issued_at: {type: string, format: date-time}
+        key_from: {type: array, items: {type: string}, description: "The addresses its approval held its key to (key_from_request; AP KeyLife v1.3, D25-A), absent for anywhere"}
         created_at: {type: string, format: date-time}
         seen: {type: boolean, description: The last look at the LAN saw its installation id}
         users:

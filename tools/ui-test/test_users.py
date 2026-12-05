@@ -1058,6 +1058,78 @@ def test_a_keys_end_date(page, case, watch):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
+def test_a_keys_addresses(page, case):
+    """A key held to addresses (AP KeyLife v1.3, Block 11; D44-A): Create
+    key's field Only from, with its label and its line, sends
+    allowed_from as a list, the key made saying "only from …" with the
+    ranges the server keeps and the field empty again; a key made with the
+    field empty sends none and has no such line. Change… shows the list; a
+    new one is one PUT and the line follows; emptied, it sends [] and the
+    line is gone. The page holds a session of the owner's, its password
+    just entered (fresh_session), so that nothing is asked (Block 9)."""
+    prefix = f"ui-test-from-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    puts, posts = [], []
+    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+    page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
+    only = lambda ranges: page.evaluate("(l) => t('users.keyOnlyFrom', { list: l })", ranges)
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        field = panel.locator("#user-key-label-operator-addresses")
+        field.wait_for()
+        row_of = panel.locator(".field.key-addresses")
+        assert row_of.locator("label").inner_text() == page.evaluate("t('users.onlyFrom')"), "the field's label"
+        assert row_of.locator(".field-hint").inner_text() == page.evaluate("t('users.onlyFromHint')"), "its line"
+        field.fill("192.0.2.10, 2001:db8::/64")
+        panel.locator("input[name=label]").fill(prefix + "held")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
+            panel.locator(".create-key").click()
+        assert posts == [{"label": prefix + "held", "allowed_from": ["192.0.2.10", "2001:db8::/64"]}], f"Create key sends allowed_from: {posts}"
+        made = panel.locator(".user-tokens li", has_text=prefix + "held")
+        made.wait_for(timeout=5000)
+        assert made.locator(".token-from-line").inner_text() == only("192.0.2.10/32, 2001:db8::/64"), "the key made says where from"
+        assert wait_until(page, "document.querySelector('#user-key-label-operator-addresses').value === ''", 3), "the field empty again"
+        panel.locator("input[name=label]").fill(prefix + "anywhere")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
+            panel.locator(".create-key").click()
+        assert posts[-1] == {"label": prefix + "anywhere"}, f"a key made with the field empty sends no list: {posts}"
+        anywhere = panel.locator(".user-tokens li", has_text=prefix + "anywhere")
+        anywhere.wait_for(timeout=5000)
+        assert anywhere.locator(".token-from-line").count() == 0, "a key from anywhere has no such line"
+
+        # Change… shows the list and sets another
+        made.locator(".change-key").click()
+        form = made.locator("form.token-change")
+        form.wait_for()
+        listed = form.locator(".token-from-input")
+        assert listed.input_value() == "192.0.2.10/32, 2001:db8::/64", "Change… shows the key's list"
+        save = form.locator("button[type=submit]")
+        assert save.is_disabled(), "Save off until it is changed"
+        listed.fill("192.0.2.0/24")
+        with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
+            save.click()
+        assert puts == [{"allowed_from": ["192.0.2.0/24"]}], f"one PUT with allowed_from: {puts}"
+        line = f"li[data-id='{made.get_attribute('data-id')}'] .token-from-line"
+        assert wait_until(page, "(document.querySelector(%r) || {}).textContent === %r" % (line, only("192.0.2.0/24")), 5), "the line follows"
+
+        # emptied: [] sent, the line gone
+        made.locator(".change-key").click()
+        form.wait_for()
+        listed.fill("")
+        with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
+            save.click()
+        assert puts[-1] == {"allowed_from": []}, f"an empty list sends []: {puts}"
+        assert wait_until(page, "!document.querySelector(%r)" % line, 5), "the line gone"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
 def test_a_keys_end_line(page, case, reads):
     """A key's line of its end date (AP KeyLife, Block 4; the list
     stubbed): ends … where it has one, beside ends … unless used only

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -94,7 +95,10 @@ type integrationView struct {
 	RequestExpires  time.Time `json:"request_expires,omitzero"`
 	RequestRemote   string    `json:"request_remote,omitempty"`
 	KeyIssuedAt     time.Time `json:"key_issued_at,omitzero"`
-	CreatedAt       time.Time `json:"created_at"`
+	// KeyFrom is the list of addresses its approval held its key to (AP
+	// KeyLife v1.3, D25-A, D44-A), absent for anywhere.
+	KeyFrom   []string  `json:"key_from,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 	// Seen says the last look at the LAN saw its installation id: the
 	// confirmation of a request's.
 	Seen bool `json:"seen,omitempty"`
@@ -106,7 +110,7 @@ type integrationView struct {
 // where it came from.
 func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrationView {
 	v := integrationView{UUID: i.UUID, Kind: i.Kind, Name: store.IntegrationName(i), ReportedName: i.Name, State: i.State, InstanceID: i.InstanceID, PendingInstance: i.PendingInstance,
-		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, KeyIssuedAt: i.KeyIssuedAt, CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
+		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, KeyIssuedAt: i.KeyIssuedAt, KeyFrom: prefixStrings(i.KeyFrom), CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
 	if i.State == store.IntegrationPending {
 		v.RequestCode, v.RequestExpires, v.RequestRemote = i.RequestCode, i.RequestExpires, i.RequestRemote
 	} else {
@@ -237,16 +241,20 @@ func checkMaxCaps(caps []string) error {
 }
 
 // approveIntegration handles POST /api/v1/integrations/{uuid}/approve:
-// {"max_caps": [...], "attach": "<uuid>"}, both optional; the maximum is
-// the whole role integration by default.
+// {"max_caps": [...], "attach": "<uuid>", "key_from_request": true}, each
+// optional; the maximum is the whole role integration by default, and
+// key_from_request holds the key the integration collects to the address
+// its request came from (AP KeyLife v1.3, D25-A, D44-A), 400 where that
+// is not known; without it the key is let in from anywhere.
 func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
 		return err
 	}
 	var req struct {
-		MaxCaps *[]string `json:"max_caps"`
-		Attach  string    `json:"attach"`
+		MaxCaps        *[]string `json:"max_caps"`
+		Attach         string    `json:"attach"`
+		KeyFromRequest bool      `json:"key_from_request"`
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -262,12 +270,29 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	} else if req.Attach == "" {
 		caps = slices.Clone(integrationCeiling)
 	}
+	// The key held to the address the request came from, where the
+	// approval says so (AP KeyLife v1.3, D25-A, D44-A); a request not
+	// found is the store's to refuse below.
+	var keyFrom []netip.Prefix
+	if req.KeyFromRequest {
+		pending, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
+		if err != nil {
+			return integrationFail(err)
+		}
+		if ok {
+			p, read := readPrefix(pending.RequestRemote)
+			if !read {
+				return fail(http.StatusBadRequest, "key_from_request: the address the request came from is not known")
+			}
+			keyFrom = []netip.Prefix{p}
+		}
+	}
 	// An integration approved gets a key and its rights (AP KeyLife v1.3,
 	// Block 10).
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	i, err := st.ApproveIntegration(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID())
+	i, err := st.ApproveIntegrationFrom(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID(), keyFrom)
 	if err != nil {
 		return integrationFail(err)
 	}

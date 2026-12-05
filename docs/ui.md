@@ -1859,6 +1859,12 @@ the line keeps it once the toast has gone:
   the message line says that the date is not complete and the focus goes back
   into the field;
   never on the settings file's key;
+  **Create key** has the field **Only from**, addresses or ranges
+  separated by commas or spaces, empty for anywhere
+  (AP KeyLife v1.3, Block 11, D44-A), and Change… has it beside **Ends**,
+  emptied for anywhere; a key held to addresses says **only from …** on its line,
+  each as a range (`192.0.2.10/32`); a list the server refuses
+  is said in the message line, the form left open;
   a live key's row has **New secret** (AP KeyLife, Block 5; MobileApp.D76-A),
   for every user on its own keys, a key kept while unused for one who manages
   its own user alone (D10-A),
@@ -2592,8 +2598,9 @@ settings forms and have none of it.
   never on an integration's key, a key that ended, the settings file's key,
   the key the page is signed in with, the key its session was made from,
   nor in the app on the phone's key; and **Create key**,
-  with the same switch for who manages the user and the field **Ends**,
-  empty for no end date, which shows the new key once:
+  with the same switch for who manages the user and the fields **Ends**,
+  empty for no end date, and **Only from**, empty for anywhere,
+  as under My profile, which shows the new key once:
   from the read that follows it until the next, in that panel alone,
   kept nowhere; a key's new secret is shown there the same way,
   under its own words; it copies with its copy icon, as under My profile;
@@ -2688,6 +2695,11 @@ settings forms and have none of it.
   and all on again for a new integration;
   switches left as they are follow that integration's maximum and are not sent,
   so that the attach keeps it as stored;
+  where the request's address is known, the switch
+  **Take its key only from …**, naming it, off by default,
+  which holds the key Home Assistant collects to that address
+  (AP KeyLife v1.3, Block 11, D44-A), its line saying that the key is refused
+  from any other;
   **Refuse**, which asks first, and **Approve**.
   Approved, the integration's panel says until when Home Assistant may collect its key,
   and the page reads that integration again, every 3 s in the first minute,
@@ -2707,7 +2719,8 @@ settings forms and have none of it.
   the name its users are shown under (the integration's own user's display name);
   its **Name in Home Assistant** where Home Assistant reports another, its id,
   installation id, address, version,
-  when its key was issued and whether the LAN saw it;
+  when its key was issued and whether the LAN saw it,
+  and **Key only from** with the addresses its key is held to, where it is;
   for a call from another installation, **Accept the new installation**;
   **Enabled**, saved at once, its maximum, `restart` held as in a request's,
   with **Save the maximum** and **Reset**,
