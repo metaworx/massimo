@@ -712,10 +712,12 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	// A user with a password is a way in for whoever knows it, asked of
 	// every bearer, the server's first way in excepted; one without, a
 	// session's alone, a key used directly making it freely (AP KeyLife
-	// v1.3, Block 10, D21-A, D22-A). The open server is never asked.
+	// v1.3, Block 10, D21-A, D22-A). The open server is never asked. A key
+	// switched to manage users adds one with a password unasked (askManage,
+	// Block 12, D26-A).
 	wayIn := password != "" || req.Record != nil
 	if wayIn {
-		err = s.asksWayIn(r, askGive)
+		err = s.asksWayIn(r, askManage)
 	} else {
 		err = s.asks(r, askMake)
 	}
@@ -899,10 +901,17 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	// removed; and a password, one's own or another's, the server's first
 	// way in excepted (D36-A). A display name, a narrower role, disabling,
 	// an earlier end and a password removed take access away, unasked. A
-	// request asks once, a proof being good once.
-	gives := req.Role != nil && roleBeyond(roles, *req.Role, u.Role) ||
-		req.Disabled != nil && !*req.Disabled && u.Disabled ||
+	// request asks once, a proof being good once. Another user's password
+	// or record and a role beyond its own are the switch's (askManage,
+	// Block 12, D26-A, D45-A), unless the request gives more as well.
+	beyond := req.Role != nil && roleBeyond(roles, *req.Role, u.Role)
+	more := req.Disabled != nil && !*req.Disabled && u.Disabled ||
 		setEnd && laterEnd(u.ExpiresAt, end)
+	gives := beyond || more
+	k := askGive
+	if !a.self && !more {
+		k = askManage
+	}
 	asked := false
 	if setsPassword && a.self {
 		// One's own password: the current one proves the caller is the
@@ -930,9 +939,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	if !asked {
 		switch {
 		case gives:
-			err = s.asks(r, askGive)
+			err = s.asks(r, k)
 		case setsPassword && (req.Record != nil || *req.Password != ""):
-			err = s.asksWayIn(r, askGive)
+			err = s.asksWayIn(r, k)
 		}
 		if err != nil {
 			return err
@@ -1128,7 +1137,11 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 // them (AP KeyLife v1.3, D25-A, D44-A); a bearer held to a list, a key or
 // a session made from one, gives the key its list where the body names
 // none, and one within it else (403 key_from_wider), so that a key held
-// to addresses makes no key that is not.
+// to addresses makes no key that is not. manages_users true switches a
+// key held to addresses to manage other users without the password,
+// asked of every bearer, 400 key_switch_needs_from for a key without a
+// list (AP KeyLife v1.3, Block 12, D26-A, D45-A); a key made by a
+// switched key does not take its switch.
 func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1139,10 +1152,11 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req struct {
-		Label       string          `json:"label"`
-		IdleExempt  bool            `json:"idle_exempt"`
-		ExpiresAt   json.RawMessage `json:"expires_at"`
-		AllowedFrom []string        `json:"allowed_from"`
+		Label        string          `json:"label"`
+		IdleExempt   bool            `json:"idle_exempt"`
+		ExpiresAt    json.RawMessage `json:"expires_at"`
+		AllowedFrom  []string        `json:"allowed_from"`
+		ManagesUsers bool            `json:"manages_users"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
@@ -1176,14 +1190,19 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 			return refuse(http.StatusForbidden, codeKeyFromWider, bad.String())
 		}
 	}
+	// The switch to manage users without the password, on a key held to
+	// addresses alone, never taken from the maker (D26-A, D45-A).
+	if req.ManagesUsers && len(from) == 0 {
+		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom)
+	}
 	ask := askMake
-	if req.IdleExempt {
+	if req.IdleExempt || req.ManagesUsers {
 		ask = askGive
 	}
 	if err := s.asks(r, ask); err != nil {
 		return err
 	}
-	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from}
+	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
 	if p.named() && p.token.Kind == store.TokenAPI {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
@@ -1213,6 +1232,9 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if len(tok.AllowedFrom) > 0 {
 		line = append(line, "allowed_from", strings.Join(prefixStrings(tok.AllowedFrom), ","))
 	}
+	if tok.ManagesUsers {
+		line = append(line, "manages_users", true)
+	}
 	s.log.Info("api key created", line...)
 	writeJSON(w, http.StatusCreated, newKeyAnswer(secret, viewToken(tok)))
 	return nil
@@ -1227,6 +1249,9 @@ func newKeyAnswer(secret string, v tokenView) map[string]any {
 	out := map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt}
 	if len(v.AllowedFrom) > 0 {
 		out["allowed_from"] = v.AllowedFrom
+	}
+	if v.ManagesUsers {
+		out["manages_users"] = true
 	}
 	return out
 }
@@ -1288,8 +1313,12 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 // session made from it among the callers (asks.go; D18-C, D39-A), after
 // those checks and before the write. {"allowed_from": [...]} holds the
 // key to a list of addresses and CIDR ranges, [] to none, anywhere (AP
-// KeyLife v1.3, D44-A), its sessions following it at once. Audited as
-// token.update, its change line from and to.
+// KeyLife v1.3, D44-A), its sessions following it at once;
+// {"manages_users": true|false} switches a key held to addresses to manage
+// other users without the password, or off, 400 key_switch_needs_from
+// for the switch on a key without a list and for a list removed while it
+// is on (Block 12, D26-A, D45-A). Audited as token.update, its change line
+// from and to.
 func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1304,14 +1333,15 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "bad token id %q", r.PathValue("id"))
 	}
 	var req struct {
-		IdleExempt  *bool           `json:"idle_exempt"`
-		ExpiresAt   json.RawMessage `json:"expires_at"`
-		AllowedFrom *[]string       `json:"allowed_from"`
+		IdleExempt   *bool           `json:"idle_exempt"`
+		ExpiresAt    json.RawMessage `json:"expires_at"`
+		AllowedFrom  *[]string       `json:"allowed_from"`
+		ManagesUsers *bool           `json:"manages_users"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return fail(http.StatusBadRequest, "bad body: %v (want {\"idle_exempt\": true} or false, {\"expires_at\": \"2026-12-24T18:00:00Z\"} or null, {\"allowed_from\": [\"192.0.2.0/24\"]} or [])", err)
+		return fail(http.StatusBadRequest, "bad body: %v (want {\"idle_exempt\": true} or false, {\"expires_at\": \"2026-12-24T18:00:00Z\"} or null, {\"allowed_from\": [\"192.0.2.0/24\"]} or [], {\"manages_users\": true} or false)", err)
 	}
 	end, setEnd, err := expiresOf(req.ExpiresAt)
 	if err != nil {
@@ -1325,8 +1355,8 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		from = &l
 	}
-	if req.IdleExempt == nil && !setEnd && from == nil {
-		return fail(http.StatusBadRequest, "nothing to change: want idle_exempt, expires_at or allowed_from")
+	if req.IdleExempt == nil && !setEnd && from == nil && req.ManagesUsers == nil {
+		return fail(http.StatusBadRequest, "nothing to change: want idle_exempt, expires_at, allowed_from or manages_users")
 	}
 	tok, ok, err := st.Token(r.Context(), id)
 	if err != nil {
@@ -1368,10 +1398,23 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if setEnd && !end.IsZero() && !end.After(time.Now()) {
 		return refuse(http.StatusBadRequest, codeKeyEndPassed, end.UTC().Format(time.RFC3339))
 	}
+	// The switch on a key without a list, or a list removed while it is
+	// on, is refused before the ask, as the store refuses it on the row it
+	// writes (ErrSwitchNeedsFrom; D45-A).
+	on, list := tok.ManagesUsers, tok.AllowedFrom
+	if req.ManagesUsers != nil {
+		on = *req.ManagesUsers
+	}
+	if from != nil {
+		list = *from
+	}
+	if on && len(list) == 0 {
+		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom)
+	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
 	if setEnd {
 		life.Expires = &end
 	}
@@ -1383,6 +1426,9 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	if errors.Is(err, store.ErrEndLater) {
 		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name) // an end set since the check above
+	}
+	if errors.Is(err, store.ErrSwitchNeedsFrom) {
+		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom) // the switch or the list changed since the check above
 	}
 	if err != nil {
 		return userFail(endFail(err, end))
@@ -1408,6 +1454,10 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			line = append(line, "allowed_from", strings.Join(is, ","))
 		}
+	}
+	if req.ManagesUsers != nil {
+		auditChange(r, "manages_users", tok.ManagesUsers, got.ManagesUsers)
+		line = append(line, "manages_users", got.ManagesUsers)
 	}
 	s.log.Info("token changed", line...)
 	writeJSON(w, http.StatusOK, viewToken(got))

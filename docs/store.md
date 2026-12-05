@@ -419,7 +419,8 @@ CREATE TABLE tokens (
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
     idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
     secret_at      TEXT,                         -- migration 0106: when an API key last took a new secret; NULL until it takes one
-    allowed_from   TEXT                          -- migration 0107: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
+    allowed_from   TEXT,                         -- migration 0107: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
+    manages_users  INTEGER NOT NULL DEFAULT 0    -- migration 0108: 1 for a key held to addresses that manages other users without the password
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -1351,6 +1352,19 @@ until a binary of 107 runs again.
 Its down part, `0107_token_from.down.sql`, drops both columns,
 taking the file back to 106;
 it loses which keys and integrations were held to addresses, and only that.
+`0108_token_manages.sql`, after 0107 (AP KeyLife v1.3, Block 12, D26-A, D45-A),
+adds `tokens.manages_users`, `INTEGER NOT NULL DEFAULT 0`, additively,
+keeping `min_reader` 24: 1 for an API key held to addresses that,
+used directly, adds users, sets other users' passwords and gives them roles
+without the password.
+The store refuses it on a key without `allowed_from`,
+and a list removed while it is on (`ErrSwitchNeedsFrom`),
+judged on the row as it is written.
+The plan named it 0109 (D47-A); it follows 0107 without a gap.
+A binary for 24 to 107 ignores the column and asks such a key as any.
+Its down part, `0108_token_manages.down.sql`, drops the column,
+taking the file back to 107;
+it loses which keys were switched, and only that.
 
 Rules:
 

@@ -1865,6 +1865,14 @@ the line keeps it once the toast has gone:
   emptied for anywhere; a key held to addresses says **only from …** on its line,
   each as a range (`192.0.2.10/32`); a list the server refuses
   is said in the message line, the form left open;
+  while Only from is filled, Create key and Change… have the switch
+  **Manages other users without the password** (Block 12, D26-A, D45-A),
+  off by default, its line in the warn tone under it:
+  "Whoever controls an allowed address can make with this key a sign-in that
+  works from anywhere. Give a script its own user with a narrow role.";
+  a key so switched shows the badge **manages users** on its line;
+  setting it asks for the password, and the server refuses it on a key
+  without a list, the message line saying why;
   a live key's row has **New secret** (AP KeyLife, Block 5; MobileApp.D76-A),
   for every user on its own keys, a key kept while unused for one who manages
   its own user alone (D10-A),
@@ -2600,6 +2608,7 @@ settings forms and have none of it.
   nor in the app on the phone's key; and **Create key**,
   with the same switch for who manages the user and the fields **Ends**,
   empty for no end date, and **Only from**, empty for anywhere,
+  with the switch **Manages other users without the password** while it is filled,
   as under My profile, which shows the new key once:
   from the read that follows it until the next, in that panel alone,
   kept nowhere; a key's new secret is shown there the same way,

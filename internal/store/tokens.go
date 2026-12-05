@@ -76,6 +76,12 @@ var ErrEndLater = errors.New("store: the key's end date would move later or be r
 // new secret is written to.
 var ErrKeyKept = errors.New("store: the key is kept from the idle limit")
 
+// ErrSwitchNeedsFrom is the error of an API key's switch to manage other
+// users without the password on a key without a list of addresses, made
+// so or left so by a list removed while the switch is on (AP KeyLife v1.3,
+// D26-A, D45-A), judged on the row as it is written.
+var ErrSwitchNeedsFrom = errors.New("store: only a key held to addresses manages other users without the password")
+
 // Token is one row of tokens, without the hash.
 type Token struct {
 	ID           int64
@@ -120,6 +126,12 @@ type Token struct {
 	// cannot read is the zero prefix, which holds no address, so that such
 	// a list lets nothing in rather than everything.
 	AllowedFrom []netip.Prefix
+	// ManagesUsers is the switch of a key held to addresses by which, used
+	// directly, it adds users, sets other users' passwords and gives them
+	// roles without the password (manages_users, migration 0108; AP
+	// KeyLife v1.3, D26-A, D45-A); false for every other token, a session
+	// made from such a key among them.
+	ManagesUsers bool
 
 	// SettingsKey, IdleEndsAt, EndsAt and Ended are the token's life under
 	// the rule alive at the check that read it (lifeRule.apply): Tokens,
@@ -204,7 +216,7 @@ func NewSecret() (string, error) {
 // liveTokenColumns are them with a session's list of addresses its key
 // k's, joined as tokenJoins joins it (AP KeyLife v1.3, D44-A).
 const (
-	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash`
+	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash, t.manages_users`
 	tokenColumns     = tokenColumnsBase + `, t.allowed_from`
 	liveTokenColumns = tokenColumnsBase + `, CASE WHEN t.parent_id IS NULL THEN t.allowed_from ELSE k.allowed_from END`
 )
@@ -336,7 +348,7 @@ func scanToken(row scanner) (Token, error) {
 	var created, expires, used, deleted, secretAt, allowed sql.NullString
 	var parent, madeBy sql.NullInt64
 	if err := row.Scan(&t.ID, &t.UUID, &t.UserID, &t.Kind, &t.Label, &created, &expires, &used, &t.LastUsedFrom, &deleted, &t.Version, &parent, &madeBy,
-		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &allowed); err != nil {
+		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &t.ManagesUsers, &allowed); err != nil {
 		return Token{}, err
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.DeletedAt = parseTime(created), parseTime(expires), parseTime(used), parseTime(deleted)
@@ -429,6 +441,11 @@ type KeyOptions struct {
 	// KeyLife v1.3, D44-A), nil for anywhere: what a bearer held to a list
 	// may give is the caller's question, the server's.
 	AllowedFrom []netip.Prefix
+	// ManagesUsers switches the key to manage other users without the
+	// password (AP KeyLife v1.3, D26-A, D45-A), never taken from a maker;
+	// a key without AllowedFrom is ErrSwitchNeedsFrom. Who may set it is
+	// the caller's question, the server's.
+	ManagesUsers bool
 }
 
 // AddKey creates an API key for a user with opts, its end date the one
@@ -505,7 +522,7 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 			return 0, err
 		}
 	}
-	madeBy, makerHash, exempt, allowed := opts.MadeBy, "", opts.IdleExempt, prefixesText(opts.AllowedFrom)
+	madeBy, makerHash, exempt, allowed, manages := opts.MadeBy, "", opts.IdleExempt, prefixesText(opts.AllowedFrom), opts.ManagesUsers
 	if opts.Maker.ID != 0 {
 		if opts.Maker.hash == "" {
 			return 0, fmt.Errorf("%w: the maker %d was read without its secret", ErrNoToken, opts.Maker.ID)
@@ -513,12 +530,15 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 		madeBy, makerHash = opts.Maker.ID, opts.Maker.hash
 	}
 	if kind != TokenAPI {
-		madeBy, makerHash, exempt, allowed = 0, "", false, nil
+		madeBy, makerHash, exempt, allowed, manages = 0, "", false, nil, false
 	}
-	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, madeBy, madeBy, TokenAPI,
+	if manages && allowed == nil {
+		return 0, ErrSwitchNeedsFrom
+	}
+	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, madeBy, madeBy, TokenAPI,
 		makerHash, makerHash}, r.args()...)
-	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
+	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("store: add token: %w", err)
 	}
@@ -1049,18 +1069,26 @@ type TokenLife struct {
 	// KeyLife v1.3, D44-A), an empty list to none, anywhere; the key's
 	// sessions follow it at once.
 	AllowedFrom *[]netip.Prefix
+	// ManagesUsers switches the key to manage other users without the
+	// password, or off (AP KeyLife v1.3, D26-A, D45-A).
+	ManagesUsers *bool
 }
 
 // SetTokenLife changes the life of the API key id, its list of addresses
-// among it (AP KeyLife v1.3, D44-A), not revoked, ended or not, since a key kept from the idle limit, or whose end date is moved
-// later or removed, lives again (AP KeyLife, D6-A), and returns it with
+// and its switch among it (AP KeyLife v1.3, D44-A, D45-A), not revoked,
+// ended or not, since a key kept from the idle limit, or whose end date
+// is moved later or removed, lives again (AP KeyLife, D6-A), and returns
+// it with
 // its life under the rule at the store's now. ErrNoToken where there is
 // no such key: none, a session or revoked; ErrSettingsKey where it is the
 // settings file's key, by the hash Bootstrap last applied, whose life is
 // the file's (D3-A); ErrIntegrationUser where an integration's key is to
 // be kept from the idle limit; ErrEndPassed where the end date given has
 // passed; ErrEndLater where life.NoLater is set and the end the row holds
-// as it is written would move later or go. A refusal changes nothing. Who
+// as it is written would move later or go; ErrSwitchNeedsFrom where the
+// row as it is written would carry the switch without a list, the switch
+// set on a key without one or the list removed while it is on. A
+// refusal changes nothing. Who
 // may change it is the caller's question (the server's, D4-A, D7-A,
 // D10-A).
 func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Token, error) {
@@ -1086,9 +1114,12 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	if life.IdleExempt != nil && *life.IdleExempt && integration.Valid {
 		return Token{}, fmt.Errorf("%w: its key %d is held to the idle limit", ErrIntegrationUser, id)
 	}
-	var exempt, expires, allowed any
+	var exempt, expires, allowed, manages any
 	if life.IdleExempt != nil {
 		exempt = *life.IdleExempt
+	}
+	if life.ManagesUsers != nil {
+		manages = *life.ManagesUsers
 	}
 	if life.AllowedFrom != nil {
 		allowed = prefixesText(*life.AllowedFrom)
@@ -1099,24 +1130,42 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	// noLater: no end on the row, or a new end at or before it; times
 	// compare as the text the store writes them in (formatTime).
 	noLater := life.NoLater && life.Expires != nil
+	// The switch is judged on the row as it is written: on, by this change
+	// or before it, with the list as it will be (D45-A).
 	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
-		allowed_from = CASE WHEN ? THEN ? ELSE allowed_from END,
+		allowed_from = CASE WHEN ? THEN ? ELSE allowed_from END, manages_users = coalesce(?, manages_users),
 		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL
-		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))`,
-		exempt, life.Expires != nil, expires, life.AllowedFrom != nil, allowed, s.nodeID, id, TokenAPI, noLater, expires, expires)
+		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))
+		AND NOT (coalesce(?, manages_users) AND (CASE WHEN ? THEN ? ELSE allowed_from END) IS NULL)`,
+		exempt, life.Expires != nil, expires, life.AllowedFrom != nil, allowed, manages, s.nodeID, id, TokenAPI, noLater, expires, expires,
+		manages, life.AllowedFrom != nil, allowed)
 	if err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		if noLater {
-			// The key there still, its end refused; else gone meanwhile.
-			var live bool
-			if err := s.db.QueryRowContext(ctx, `SELECT count(*) > 0 FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&live); err != nil {
-				return Token{}, fmt.Errorf("store: token %d: %w", id, err)
-			}
-			if live {
-				return Token{}, fmt.Errorf("%w: key %d", ErrEndLater, id)
-			}
+		// The key there still, its switch or its end refused; else gone
+		// meanwhile.
+		var on, live bool
+		var from sql.NullString
+		err := s.db.QueryRowContext(ctx, `SELECT manages_users, allowed_from FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&on, &from)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+		case err != nil:
+			return Token{}, fmt.Errorf("store: token %d: %w", id, err)
+		default:
+			live = true
+		}
+		if life.ManagesUsers != nil {
+			on = *life.ManagesUsers
+		}
+		if life.AllowedFrom != nil {
+			from = sql.NullString{String: "", Valid: allowed != nil}
+		}
+		switch {
+		case live && on && !from.Valid:
+			return Token{}, fmt.Errorf("%w: key %d", ErrSwitchNeedsFrom, id)
+		case live && noLater:
+			return Token{}, fmt.Errorf("%w: key %d", ErrEndLater, id)
 		}
 		return Token{}, fmt.Errorf("%w: key %d", ErrNoToken, id)
 	}

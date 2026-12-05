@@ -15,7 +15,10 @@ package server
 // keys and users without a way in freely (askMake; D21-A, D22-A). The
 // refusal is 403 password_needed, never 401, which would sign the page
 // out (D30-A). Calls through an integration, an open server and the
-// command line on the box are never asked (D22-A).
+// command line on the box are never asked (D22-A). A key held to
+// addresses whose switch is on, used directly, adds users, sets other
+// users' passwords and gives them roles unasked (askManage; AP KeyLife
+// v1.3, Block 12, D26-A, D45-A).
 
 import (
 	"context"
@@ -108,13 +111,25 @@ func (m *passwordMarks) forget(id int64) {
 
 // askKind is what a change asks: askGive gives access and asks every
 // bearer; askMake makes a key, or a user without a way in, and asks a
-// session alone, a key used directly making them freely (D21-A, D22-A).
+// session alone, a key used directly making them freely (D21-A, D22-A);
+// askManage gives another user access, a user added with a password, a
+// password set or a role given (the rows the docs' table marks S), and
+// asks as askGive but of an API key used directly whose switch is on
+// and whose list of addresses is not empty (switched; D26-A, D45-A).
 type askKind int
 
 const (
 	askGive askKind = iota
 	askMake
+	askManage
 )
+
+// switched reports whether the request's bearer is an API key used
+// directly, held to addresses, whose switch to manage other users is on
+// (AP KeyLife v1.3, D26-A, D45-A): a session made from it is not.
+func switched(p *principal) bool {
+	return p.named() && p.token.Kind == store.TokenAPI && p.token.ManagesUsers && len(p.token.AllowedFrom) > 0
+}
 
 // askNow is the time of the marks and of the proofs the asks redeem:
 // Options.askClock's, else the real one.
@@ -154,7 +169,7 @@ func (s *Server) asks(r *http.Request, k askKind) error {
 			return nil
 		}
 	}
-	if k == askMake && p.token.Kind == store.TokenAPI {
+	if k == askMake && p.token.Kind == store.TokenAPI || k == askManage && switched(p) {
 		return nil
 	}
 	if proof := r.Header.Get(ProofHeader); proof != "" {
@@ -278,11 +293,11 @@ type askRoute struct {
 // settings, backup.server or owner, and every write route of the users
 // and their identities, in the order of docs/api-v1.md's table.
 var askRoutes = []askRoute{
-	{"POST /api/v1/users", "with a password or a record; without, a session", "a key used directly, a user without a password"},
-	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's; a role beyond the user's; a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"POST /api/v1/users", "with a password or a record (S); without, a session", "a key used directly, a user without a password"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's (S); a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
 	{"DELETE /api/v1/users/{name}", "–", "always"},
 	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
-	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true", "a key used directly otherwise"},
+	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true; manages_users true", "a key used directly otherwise"},
 	{"PUT /api/v1/users/{name}/tokens/{id}", "always", "–"},
 	{"POST /api/v1/users/{name}/tokens/{id}/rekey", "always", "–"},
 	{"DELETE /api/v1/users/{name}/tokens/{id}", "–", "always"},

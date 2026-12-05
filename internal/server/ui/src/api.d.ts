@@ -752,6 +752,12 @@ export interface Token {
    * /api/v1/me, and none in a user's list
    */
   allowed_from?: string[];
+  /**
+   * The switch of a key held to addresses by which, used directly, it adds
+   * users, sets other users' passwords and gives them roles without the
+   * password (AP KeyLife v1.3, D26-A, D45-A); absent for off
+   */
+  manages_users?: boolean;
 }
 
 /**
@@ -776,6 +782,11 @@ export interface NewKey {
    * it included (AP KeyLife v1.3, D44-A); absent for anywhere
    */
   allowed_from?: string[];
+  /**
+   * The key's switch to manage other users without the password (AP KeyLife
+   * v1.3, D45-A); absent for off
+   */
+  manages_users?: boolean;
 }
 
 /**

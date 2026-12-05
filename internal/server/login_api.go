@@ -126,6 +126,10 @@ type tokenView struct {
 	// anywhere. A session made from a key shows its key's in GET
 	// /api/v1/me, and none in a user's list.
 	AllowedFrom []string `json:"allowed_from,omitempty"`
+	// ManagesUsers is the switch of a key held to addresses by which, used
+	// directly, it manages other users without the password (AP KeyLife
+	// v1.3, D26-A, D45-A); absent for false.
+	ManagesUsers bool `json:"manages_users,omitempty"`
 }
 
 // meView is the answer of GET /api/v1/me.
@@ -199,7 +203,8 @@ func viewUser(u store.User, invitedBy string) userView {
 // (store.Token.EndsAt): from Tokens, TokenByHash or SetTokenLife.
 func viewToken(t store.Token) tokenView {
 	v := tokenView{ID: t.ID, Kind: t.Kind, Label: t.Label, CreatedAt: t.CreatedAt, ExpiresAt: optTime(t.ExpiresAt), LastUsedAt: optTime(t.LastUsedAt), LastUsedFrom: t.LastUsedFrom, KeyID: t.ParentID, MadeBy: t.MadeBy,
-		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt), AllowedFrom: prefixStrings(t.AllowedFrom)}
+		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt), AllowedFrom: prefixStrings(t.AllowedFrom),
+		ManagesUsers: t.Kind == store.TokenAPI && t.ManagesUsers}
 	if t.Ended == store.EndedIdle || t.Ended == store.EndedExpired {
 		v.Ended = t.Ended
 	}
