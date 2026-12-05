@@ -15,7 +15,8 @@ the Android SDK with the pinned emulator and system image, JDK 17, Go,
 and says which is missing before it starts anything.
 In CI a run takes about 6 to 17 minutes, 12 in the middle,
 from the emulator's start to the suite's end
-(63 passing runs from 2026-11-28 to 2026-12-04, the job about 7 to 18 minutes):
+(63 passing runs from 2026-11-28 to 2026-12-04, the job about 7 to 18 minutes,
+on the Google APIs image, before AP MobileApp's D122-A):
 about 2 to 4 minutes of builds, while which the emulator boots and sets up,
 the enrollment's 35 to 60 s, and the suite's 4 to 12 minutes;
 a host with its cores busy takes longer (below, "The first boot's time").
@@ -336,6 +337,7 @@ The times are in seconds after the emulator's start, the setup's after the boot.
 
 What two more CPUs would do, and what the radio's log costs,
 was measured for AP SteadyTests (D36-A, 2026-12-04),
+on the Google APIs image too,
 on the same 16-core workstation,
 one run each, `APP_EMU_CORES` 2 and 4,
 the host quiet but for other sessions' Go tests (a load of 3 to 30),
