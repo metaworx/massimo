@@ -963,9 +963,11 @@ def all_events(page):
 
 
 def test_log_filters(page, case):
-    """The kind and the device chosen narrow the log the server answers;
-    back to all, the lines of before, and Older offered as the page's
-    size says: nothing older after a page shorter than 200 (all events)."""
+    """The kind and the device chosen narrow the log the server answers:
+    the device's lines are those the server answers of it, whatever
+    kinds the tests before logged of it; back to all, the lines of before,
+    and Older offered as the page's size says: nothing older after a page
+    shorter than 200 (all events)."""
     show_view(page, "log")
     all_events(page)
     assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= 7", 5), "the log loaded"
@@ -977,14 +979,17 @@ def test_log_filters(page, case):
     page.locator("#log-kind").select_option("")
     rf = page.evaluate("state.rooms[0].devices[0].rf_address")
     sn = page.evaluate("state.rooms[0].devices[0].serial")
-    with page.expect_request(lambda r: "/log?" in r.url) as asked:
+    with page.expect_response(lambda r: "/log?" in r.url) as asked:
         page.locator("#log-device").select_option(sn)
     assert parse_qs(urlparse(asked.value.url).query).get("device") == [sn], "the device asked for by its S/N"
     assert wait_until(page, "MassimoParts.log.state.device === %r && document.querySelectorAll('#log-lines .log-line').length > 0 && "
                             "[...document.querySelectorAll('#log-lines .log-line')].every((l) => l.querySelector('.log-rf') && "
                             "l.querySelector('.log-rf').textContent === %r)" % (sn, rf), 5), "only the device's events"
-    kinds = set(page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => [...l.classList].find((c) => c.startsWith('kind-')))"))
-    assert kinds <= {"kind-config", "kind-state"}, f"the device's kinds: {kinds}"
+    # the server's log keeps the lines every test before logged of the device, of any kind: the page draws those it
+    # answered, whichever they are
+    answered = {e["id"] for e in asked.value.json()}
+    drawn = set(page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => Number(l.dataset.id || 0))"))
+    assert answered and answered <= drawn, f"the device's lines the server answered drawn: {sorted(answered - drawn)}"
     with page.expect_response(lambda r: "/log?" in r.url) as answer:
         page.locator("#log-device").select_option("")
     n = len(answer.value.json())
