@@ -10,7 +10,7 @@ case uses the same server; nothing is sent to the fake Cube."""
 import json
 
 from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, click_aside, configured_only, cube_item, hold, named_buttons, open_by_key,
-                     open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, wait_held, wait_until)
+                     open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold, wait_held, wait_until)
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -179,7 +179,7 @@ def test_save_is_off_until_a_change_and_turns(page, case):
         assert wait_until(page, "(() => { const b = document.querySelector(%r); return b && !b.classList.contains('busy'); })()"
                           % (PANEL + " form.cube-form button[type=submit]"), 5), "Save stops turning once answered"
     finally:
-        page.unroute("**/api/v1/cubes/KEQ0000100")
+        unhold(page, "**/api/v1/cubes/KEQ0000100", held)
     assert busy_state(page, PANEL + " form.cube-form button[type=submit]")[0], "the Cube's name as it was: nothing differs"
     show_view(page, "tiles")
 

@@ -8,7 +8,7 @@ import json
 
 from conftest import api_call
 from helpers import (KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released, scroll_width,
-                     show_view, wait_held, wait_until)
+                     show_view, unhold, wait_held, wait_until)
 
 
 def test_settings_open(page, case):
@@ -103,7 +103,7 @@ def test_my_profile_changes_the_own_display_name(page, case):
         for route in held:
             route.continue_()
     finally:
-        page.unroute("**/api/v1/users/owner")
+        unhold(page, "**/api/v1/users/owner", held)
     assert wait_until(page, "!document.getElementById('profile-msg').classList.contains('hidden')", 5), "it says it saved"
     assert api_call("GET", "api/v1/users/owner")["display_name"] == "Owner " + case.lang, "the server has it"
     api_call("PUT", "api/v1/users/owner", {"display_name": was})

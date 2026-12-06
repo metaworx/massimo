@@ -151,7 +151,8 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
 - **App settings**, from the ☰, with ×: **Appearance**, as the phone,
   light or dark,
   for the list and for every server's page whose own appearance is "as the
-  system" (`settings`);
+  system" (`settings`),
+  disabled until that call has answered or failed;
 - **Back**
   (Android): a menu or a panel that opens (☰, a server's settings,
   the Add card from the ☰,

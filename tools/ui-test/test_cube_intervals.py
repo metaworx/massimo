@@ -13,7 +13,7 @@ settings back."""
 import json
 
 from conftest import api_call
-from helpers import cleanup, hold, named_buttons, released, scroll_width, show_view, undo, wait_held, wait_until
+from helpers import cleanup, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until
 from test_limits import saved, top
 
 # The intervals' lists, their ids, and their texts' keys of what they do.
@@ -137,7 +137,7 @@ def test_the_default_comes_first_and_is_sent_as_null(page, case):
             "its line names Default"
         assert setting("refresh_interval").get("set") is False, "the store holds none"
     finally:
-        cleanup(lambda: page.unroute("**/api/v1/settings"),
+        cleanup(lambda: unhold(page, "**/api/v1/settings", held),
                 lambda: undo("the refresh's interval at its default", lambda: api_call("PUT", "api/v1/settings", {"refresh_interval": None}), absent=()))
     show_view(page, "tiles")
 

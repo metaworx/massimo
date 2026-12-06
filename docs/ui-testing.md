@@ -1,4 +1,4 @@
-# Testing the web UI (v1.51.0)
+# Testing the web UI (v1.51.1)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -566,6 +566,17 @@ the server's and the test's, in order,
   a locator's `wait_for`, `answered`) waits as the suite's other checks do,
   as does one inside a `taken` that waits for a later request;
   and a release in a cleanup checks nothing.
+- **A held write** (`unhold`, AP SteadyTests v1.9, Block 50):
+  a route that held writes is removed with `unhold(page, pattern, held)`
+  in the test's `finally`, not with `page.unroute`,
+  which lets a held request through:
+  a write a failing test had held would reach the server
+  and stay stored there for the tests after it.
+  `unhold` aborts each write in `held` that the test did not answer,
+  with no console error, then removes the route;
+  a held read is let through.
+  A route a test never removes needs none of it:
+  the context's close at the test's end aborts what it holds.
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:

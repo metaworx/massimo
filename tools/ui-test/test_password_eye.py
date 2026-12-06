@@ -344,6 +344,7 @@ def test_the_users_password_eye_and_its_switch(page, case):
         show_view(page, "system")
         switch = page.locator("#password-reveal")
         switch.wait_for(state="attached")
+        assert wait_until(page, "!document.getElementById('password-reveal').disabled", 5), "enabled once its setting is read"
         assert switch.is_checked(), "on by default"
         assert page.locator("#password-reveal-hint").is_visible()
         # a user's panel: the password shown is hidden again as the panel closes
