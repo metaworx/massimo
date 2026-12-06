@@ -567,6 +567,11 @@ The way there in the app is the server's row in the app's list,
     not in the activity's start, where the launcher's task may still be on top
     and the system drops a prompt asked then (D125-A).
     The app's own file chooser does not count as hidden;
+    the cover is kept when the activity is made anew while the app is hidden
+    (a new system theme, language or font size),
+    and the prompt is asked once at the return (D129-A);
+    an activity made anew while the app is shown covers nothing
+    (the phone's dark theme switched from its quick settings).
     Android may end a hidden app, and the return is then a start.
     While such a page is shown the system keeps no picture of it for its recent apps:
     on Android 13 and later by `setRecentsScreenshotEnabled(false)`,

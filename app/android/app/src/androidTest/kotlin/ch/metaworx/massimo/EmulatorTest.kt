@@ -216,6 +216,16 @@ abstract class EmulatorTest {
         reloadList()
     }
 
+    /** activity is the activity shown now, by its identity. */
+    protected fun activity(): Int {
+        var a = 0
+        sc.onActivity { a = System.identityHashCode(it) }
+        return a
+    }
+
+    /** anew waits until the activity shown is another than [before]: made anew. */
+    protected fun anew(before: Int) = Wait.until("the activity made anew") { activity() != before }
+
     /** gone waits until no window of the app is shown. */
     protected fun gone() {
         if (!Rig.device.wait(Until.gone(By.pkg(Rig.app.packageName)), GONE_MS)) fail("the app is still shown")
