@@ -276,12 +276,28 @@ for p in $pids; do
 	fi
 done
 
+# The owner's password on both servers of every set, OWNER_PASSWORD of
+# helpers.py, with which the suite answers the server's asks for it (AP
+# KeyLife v1.3, D41-A): set through the API, a password of version 1,
+# which POST /api/v1/login takes, before the users below, while the store
+# has had no way in and the first password is not asked (D23-A).
+owner_password() {
+	if ! curl -sf -X PUT -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+		-d '{"password": "bolted-gate-1"}' "http://$1/api/v1/users/owner" >/dev/null; then
+		echo "ui-test: the owner's password not set on $1; its log:" >&2
+		cat "$2" >&2
+		exit 1
+	fi
+}
+
 # An operator and a guest with passwords in every set, for the sign-in
 # and the preferences tests: user add opens the store beside the running
 # server.
 n=0
 while [ $n -lt "$workers" ]; do
 	d="$work/set$n"
+	owner_password "127.0.0.1:$((api_port + 2 * n))" "$d/serve.log"
+	owner_password "127.0.0.1:$((down_port + 2 * n))" "$d/serve-down.log"
 	cd "$d"
 	printf 'op-password\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add operator -role operator -password-stdin >/dev/null 2>>serve.log
 	printf 'visit-pass\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add guest1 -role guest -password-stdin >/dev/null 2>>serve.log

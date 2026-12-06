@@ -43,6 +43,11 @@ so that a copy of `massimo.db` alone does not hold it;
 where that key is lost, the provider says so and the secret is entered again.
 The provider's button then shows on the sign-in card.
 The same through the API is `POST /api/v1/providers`.
+Adding or changing a provider asks for your password again
+where you have not entered it in the last 5 minutes,
+since a provider is a way in (docs/api-v1.md, "The password asked again");
+switching one off does not, nor does the server's first one,
+while it has never had a password or a provider's account.
 
 ## Who may sign in
 

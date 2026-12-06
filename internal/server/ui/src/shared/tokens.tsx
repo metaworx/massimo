@@ -52,31 +52,33 @@
  * KeyLife, Block 5). For a caller who does not manage the user (manages),
  * Change… offers no No end on a key with an end date and no date after
  * it, and New secret is not offered on a key kept while unused (D10-A).
- * A page signed in by an API key, pasted or the session the app's login
- * by fingerprint makes (byKeyOf), draws Keep while unused, at Create key
- * and in Change…, off and not to be turned on, where it is off, with
- * "Sign in with your password or provider to turn this on." under it in
- * the warn tone, the switch described by it; and Change… on the key the
- * page is signed in with, or its session was made from, opens that line's
- * sibling, "… to change this key.", with Close, in place of its form
- * (D9-A, D15-A): a line, not a tooltip, which a touch screen could not
- * show. The server decides; a refusal is said in the message line.
+ * A change of a key, its own included, asks for the password where the
+ * server asks (AP KeyLife v1.3, Block 9, D39-A): the page's dialog
+ * (shared/passwordask.tsx), which api() opens, so that Keep while unused
+ * and Change… are offered on every key as they are on a session's page.
+ * The server decides; a refusal is said in the message line.
+ * A key may be held to addresses (AP KeyLife v1.3, D25-A, D44-A): Create
+ * key's field Only from, addresses or ranges separated by commas or
+ * spaces, empty for anywhere; a key's line "only from …"; and Change…'s
+ * field Only from, emptied for anywhere, for the callers that move its
+ * end date. Where Only from is filled, the switch Manages other users
+ * without the password (Block 12, D26-A, D45-A), its line in the warn
+ * tone, in Create key and Change…; a switched key's badge manages users.
  * Moved from System settings' users (AP UiParts, Block 13), its texts
  * the users.… keys both places use.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Token, User } from "../api";
-import { createKey, loadTokens, rekeyToken, revokeOwn, revokeToken, setTokenLife, type Run, type TokenLife } from "./account";
+import { addressList, createKey, loadTokens, rekeyToken, revokeOwn, revokeToken, setTokenLife, type Run, type TokenLife } from "./account";
 import { app, appKeyId, signInRevoked } from "./app";
 import { Age, Badge } from "./badge";
 import { hid } from "./cls";
 import { Copy } from "./copy";
-import { DateTime, Field, FormFooter, Switch, TextField, useDraft } from "./field";
+import { DateTime, type Draft, Field, FormFooter, Switch, TextField, useDraft } from "./field";
 import { useHelp } from "./help";
-import { Mark } from "./icon";
 import { useLang } from "./lang";
-import { byKeyOf, isMe, own } from "./me";
+import { isMe, own } from "./me";
 import { BusyButton, Question, useAsk, useBusy } from "./question";
 import { session, stillSession } from "./session";
 import { fmtWhen, isoOf, localOf } from "./time";
@@ -110,6 +112,43 @@ function KeyLife({ tk }: { tk: Token }) {
 }
 
 /**
+ * OnlyFrom is an API key's line of the addresses it is held to (AP KeyLife
+ * v1.3, D44-A), with the badge manages users where its switch is on
+ * (D45-A); nothing for a key let in from anywhere.
+ */
+function OnlyFrom({ tk }: { tk: Token }) {
+  if (tk.kind !== "api" || !tk.allowed_from?.length) return null;
+  return (
+    <>
+      <span class="muted small token-from-line">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>
+      {tk.manages_users && <span class="token-manages"><Badge kind="warn" text={t("users.keyManagesBadge")} /></span>}
+    </>
+  );
+}
+
+/**
+ * ManagesSwitch is the switch Manages other users without the password
+ * of a key held to addresses (AP KeyLife v1.3, Block 12, D26-A, D45-A),
+ * its line in the warn tone under it.
+ */
+function ManagesSwitch({ id, cls, checked, onChange, draft }: {
+  id?: string;
+  cls: string;
+  checked?: boolean;
+  onChange?: (on: boolean) => void;
+  draft?: Draft<boolean>;
+}) {
+  return (
+    <Switch id={id} name="manages_users" cls={cls} rowCls={cls + "-row"} label={t("users.keyManages")} checked={checked} onChange={onChange} draft={draft}>
+      <p class="small field-hint warn-text">{t("users.keyManagesHint")}</p>
+    </Switch>
+  );
+}
+
+/** sameList is how two fields of addresses compare: their entries in order, whatever separates them. */
+const sameList = (v: string) => addressList(v).join(",");
+
+/**
  * halfTyped says whether a date field holds a date half typed: its value
  * is then "", as an empty field's, and only the browser's badInput tells
  * the two apart (AP KeyLife, Block 4), so that a part typed is never sent
@@ -120,45 +159,9 @@ function halfTyped(input: HTMLInputElement | null): boolean {
 }
 
 /**
- * SignInLine is the line, in the warn tone, that says why a control of a
- * key's life is off for a page signed in by a key (AP KeyLife, D15-A),
- * with its mark: a note of id, which the control names as its
- * description, so that a screen reader says it with the control.
- */
-function SignInLine({ id, text }: { id: string; text: string }) {
-  return <p id={id} class="small warn-text key-sign-in" role="note"><Mark state="warn" /> {text}</p>;
-}
-
-/**
- * KeyHeld stands in place of Change…'s form on the key the page is signed
- * in with, or its session was made from (AP KeyLife, D9-A): the line
- * "Sign in with your password or provider to change this key." and
- * Close, which takes the focus as it comes, described by the line, and
- * gives it back to Change… (done). id is the line's.
- */
-function KeyHeld({ id, done }: { id: string; done: () => void }) {
-  useLang();
-  const close = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    close.current?.focus();
-  }, []);
-  return (
-    <div class="token-change token-held">
-      <SignInLine id={id} text={t("users.keyNeedsSignIn")} />
-      <div class="actions">
-        <span class="actions-right">
-          <button ref={close} type="button" class="form-cancel" aria-describedby={id} onClick={done}>{t("action.close")}</button>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-/**
  * KeyChange is Change… of an API key's life (AP KeyLife, Blocks 3 and
  * 4): where keeps, the switch Keep while unused, its draft against the
- * key's idle_exempt, which a page signed in by a key (byKey) may turn off
- * but not on, its line under it (SignInLine, D15-A); where ends, the
+ * key's idle_exempt; where ends, the
  * field Ends, its draft against the key's end date, empty for none, and
  * No end, which empties it, where the caller manages the user or the key
  * has no end date, the field else taking no date after the key's end
@@ -172,7 +175,7 @@ function KeyHeld({ id, done }: { id: string; done: () => void }) {
  * (halfTyped, the browser's check off), and Save then sends nothing, says
  * so through say and puts the focus back in the field.
  */
-function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
+function KeyChange({ u, tk, run, done, keeps, ends, manages, id, say }: {
   u: User;
   tk: Token;
   run: Run;
@@ -180,13 +183,14 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
   keeps: boolean;
   ends: boolean;
   manages: boolean;
-  byKey: boolean;
   id: string;
   say: (text: string, ok: boolean) => void;
 }) {
   useLang();
   const keep = useDraft(!!tk.idle_exempt);
   const end = useDraft(localOf(tk.expires_at));
+  const from = useDraft((tk.allowed_from || []).join(", "), sameList);
+  const manage = useDraft(!!tk.manages_users);
   const endRef = useRef<HTMLInputElement>(null);
   const busy = useBusy();
   const form = useRef<HTMLFormElement>(null);
@@ -194,7 +198,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
   useLayoutEffect(() => {
     form.current?.querySelector<HTMLInputElement>("input:not([disabled])")?.focus();
   }, []);
-  const changed = (keeps && keep.changed) || (ends && end.changed);
+  const changed = (keeps && keep.changed) || (ends && (end.changed || from.changed || manage.changed));
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (busy.busy) return;
@@ -207,6 +211,8 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
     const life: TokenLife = {};
     if (keeps && keep.changed) life.idle_exempt = keep.value;
     if (ends && end.changed) life.expires_at = isoOf(end.value);
+    if (ends && from.changed) life.allowed_from = addressList(from.value);
+    if (ends && manage.changed) life.manages_users = manage.value;
     busy.run(() => setTokenLife(run, u.name, tk, life)).then((ok) => {
       if (ok) done();
     });
@@ -218,14 +224,10 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
   };
   // who does not manage the user sets or shortens an end alone: no No end, no date after the key's end (D10-A)
   const loosens = manages || !tk.expires_at;
-  const lineId = id + "-keep-sign-in";
   return (
     <form ref={form} class="token-change" noValidate onSubmit={submit}>
       {keeps && (
-        <Switch label={t("users.keepUnused")} name="idle_exempt" draft={keep} cls="token-keep" disabled={byKey && !tk.idle_exempt}
-          describedBy={byKey ? lineId : undefined}>
-          {byKey && <SignInLine id={lineId} text={t("users.keepNeedsSignIn")} />}
-        </Switch>
+        <Switch label={t("users.keepUnused")} name="idle_exempt" draft={keep} cls="token-keep" />
       )}
       {ends && (
         <Field label={t("users.keyEndsField")} id={id} cls="token-end-field">
@@ -235,6 +237,11 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
           </span>
         </Field>
       )}
+      {ends && (
+        <TextField label={t("users.onlyFrom")} id={id + "-addresses"} cls="token-from-field" inputCls="token-from-input" name="allowed_from" maxLength={2000}
+          hint={t("users.onlyFromHint")} draft={from} />
+      )}
+      {ends && (addressList(from.value).length > 0 || manage.value) && <ManagesSwitch cls="token-manages-switch" draft={manage} />}
       <FormFooter submit={t("action.save")} busy={busy.busy} off={!changed} cancel={done} />
     </form>
   );
@@ -251,11 +258,10 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
  * no Revoke, and says where it is changed in its place. A key's line
  * says its life (KeyLife); where keeps or ends, an API key's row has
  * Change… (KeyChange), with the switch where keeps and the end date where
- * ends, but the settings file's key; on the key the page is signed in
- * with, or its session was made from, Change… opens KeyHeld in place of
- * the form, a key and its session changing nothing of that key's life
- * (AP KeyLife, D4-A, D9-A); Cancel, Close and a Save taken give the focus
- * back to Change…. manages and byKey go to the form (KeyChange). Where
+ * ends, but the settings file's key, the key the page is signed in with
+ * among them, which the password's ask lets change (AP KeyLife, D39-A);
+ * Cancel and a Save taken give the focus back to Change…. manages goes to
+ * the form (KeyChange). Where
  * rekeys, a live API key's row has New secret (AP KeyLife, Block 5),
  * which asks in place of the row's buttons (Question) and, at Yes, gives
  * the key a new secret (rekeyToken), handed to rekeyed with the key's
@@ -270,7 +276,7 @@ function KeyChange({ u, tk, run, done, keeps, ends, manages, byKey, id, say }: {
  * idBase is the start of the ids of its fields; say is the caller's
  * message line, for what Change… refuses itself.
  */
-function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, manages, byKey, rekeys, rekeyed, idBase, say }: {
+function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, manages, rekeys, rekeyed, idBase, say }: {
   u: User;
   tk: Token;
   labels: Map<number, string>;
@@ -281,7 +287,6 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   keeps: boolean;
   ends: boolean;
   manages: boolean;
-  byKey: boolean;
   rekeys: boolean;
   rekeyed: (key: string, id: number) => void;
   idBase: string;
@@ -327,6 +332,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
         {tk.last_used_at ? <>{t("users.lastUsed", { from: tk.last_used_from || "?" }) + " "}<Age at={tk.last_used_at} plain /></> : t("users.neverUsed")}
       </span>
       <KeyLife tk={tk} />
+      <OnlyFrom tk={tk} />
       {tk.from_settings
         ? <span class="muted small token-settings">{t("users.fromSettings")}</span>
         : (
@@ -354,8 +360,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
             ask.done();
           }} />
       )}
-      {changeable && changing && (held ? <KeyHeld id={idBase + "-held-" + tk.id} done={closed} />
-        : <KeyChange u={u} tk={tk} run={run} keeps={keeps} ends={ends} manages={manages} byKey={byKey} id={idBase + "-end-" + tk.id} say={say} done={closed} />)}
+      {changeable && changing && <KeyChange u={u} tk={tk} run={run} keeps={keeps} ends={ends} manages={manages} id={idBase + "-end-" + tk.id} say={say} done={closed} />}
     </li>
   );
 }
@@ -386,9 +391,7 @@ interface Shown {
  * dates, the user itself or who manages it (Block 4, D4-A): each key's
  * Change…, an integration's key's too; manages, keeps where not given,
  * that the caller manages the user, whose end dates it may move later or
- * remove and whose kept keys it may give a new secret (D10-A). A page
- * signed in by a key (byKeyOf) draws Keep while unused off, not to be
- * turned on, with its line (D15-A). Create key's field Ends, empty for
+ * remove and whose kept keys it may give a new secret (D10-A). Create key's field Ends, empty for
  * none, is the part's own state until a key is made. The same callers
  * give a key a new secret, an integration's key none (Block 5): it is
  * shown in the box of the key just made, under "The new secret of key …",
@@ -411,7 +414,6 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
   manages?: boolean;
 }) {
   useLang();
-  const byKey = byKeyOf();
   const deviceKey = appKeyId(app.value); // the key the phone keeps for this server, in the app
   const helps = useHelp(help || "", t("users.tokens"));
   const [list, setList] = useState<Token[] | null>(null);
@@ -422,6 +424,8 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
   const [label, setLabel] = useState("");
   const [keep, setKeep] = useState(false);
   const [end, setEnd] = useState("");
+  const [from, setFrom] = useState("");
+  const [manage, setManage] = useState(false);
   const endRef = useRef<HTMLInputElement>(null);
   const ul = useRef<HTMLUListElement>(null);
   // read when its place opens and at every change of the caller's counter while it is open; the key just made shown by this read alone
@@ -472,10 +476,12 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
       endRef.current?.focus();
       return;
     }
-    if (await createKey(run, u.name, l, (key) => { made.current = key ? { key, id: null } : null; }, keeps && !byKey && keep, isoOf(end))) {
+    if (await createKey(run, u.name, l, (key) => { made.current = key ? { key, id: null } : null; }, keeps && keep, isoOf(end), addressList(from), manage)) {
       setLabel("");
       setKeep(false);
       setEnd("");
+      setFrom("");
+      setManage(false);
     }
   };
   return (
@@ -486,7 +492,7 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
         {list && !list.length && <li class="muted small">{t("users.tokensNone")}</li>}
         {(list || []).map((tk) => (
           <TokenRow key={tk.id} u={u} tk={tk} labels={labels} heirs={heirs.get(tk.id) || 0} run={run} marked={tk.kind === "api" && tk.id === marked} deviceKey={deviceKey} keeps={keeps && !listOnly}
-            ends={ends} manages={manages} byKey={byKey} rekeys={rekeys} rekeyed={rekeyed} idBase={labelId} say={say} />
+            ends={ends} manages={manages} rekeys={rekeys} rekeyed={rekeyed} idBase={labelId} say={say} />
         ))}
       </ul>
       {!listOnly && (
@@ -497,14 +503,14 @@ export function Tokens({ u, off, open, reads, run, say, labelId, help, marked, d
           </div>
           <TextField label={t("users.newKey")} id={labelId} name="label" maxLength={64} placeholder={t("users.keyLabel")} value={label} set={setLabel} />
           {keeps && (
-            <Switch label={t("users.keepUnused")} id={labelId + "-keep"} name="idle_exempt" cls="key-keep" checked={keep && !byKey} onChange={setKeep} disabled={byKey}
-              describedBy={byKey ? labelId + "-keep-sign-in" : undefined}>
-              {byKey && <SignInLine id={labelId + "-keep-sign-in"} text={t("users.keepNeedsSignIn")} />}
-            </Switch>
+            <Switch label={t("users.keepUnused")} id={labelId + "-keep"} name="idle_exempt" cls="key-keep" checked={keep} onChange={setKeep} />
           )}
           <Field label={t("users.keyEndsField")} id={labelId + "-end"} cls="key-end" hint={t("users.keyEndsHint")} hintId={labelId + "-end-hint"}>
             <DateTime id={labelId + "-end"} cls="field-control" step={60} value={end} set={setEnd} inputRef={endRef} />
           </Field>
+          <TextField label={t("users.onlyFrom")} id={labelId + "-addresses"} cls="key-addresses" name="allowed_from" maxLength={2000} hint={t("users.onlyFromHint")}
+            value={from} set={setFrom} />
+          {addressList(from).length > 0 && <ManagesSwitch id={labelId + "-manages"} cls="key-manages" checked={manage} onChange={setManage} />}
           <div class="actions">
             <span class="actions-right">
               <BusyButton cls="create-key" label={t("users.createKey")} run={make} />

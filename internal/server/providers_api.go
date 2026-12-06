@@ -122,6 +122,13 @@ func (req providerRequest) apply(p *store.AuthProvider) {
 	}
 }
 
+// onlyDisables reports whether the body's one field is enabled, false:
+// a provider switched off, which takes access away and is not asked
+// (AP KeyLife v1.3, Block 10, D22-A).
+func (req providerRequest) onlyDisables() bool {
+	return req == providerRequest{Enabled: req.Enabled} && req.Enabled != nil && !*req.Enabled
+}
+
 func decodeProvider(r *http.Request) (providerRequest, error) {
 	var req providerRequest
 	dec := json.NewDecoder(r.Body)
@@ -200,6 +207,11 @@ func (s *Server) postProvider(w http.ResponseWriter, r *http.Request) error {
 	if err := saveIssuer(r, &p); err != nil {
 		return err
 	}
+	// A provider is a way in: its issuer may be the caller's, and its
+	// auto_create makes users (AP KeyLife v1.3, Block 10).
+	if err := s.asksWayIn(r, askGive); err != nil {
+		return err
+	}
 	p, err = st.AddProvider(r.Context(), p, principalOf(r).userID())
 	if err != nil {
 		return providerFail(err)
@@ -244,6 +256,11 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) error {
 	// outside the transaction too
 	if now.Issuer != before.Issuer || now.Enabled && !before.Enabled {
 		if err := saveIssuer(r, &now); err != nil {
+			return err
+		}
+	}
+	if !req.onlyDisables() {
+		if err := s.asksWayIn(r, askGive); err != nil {
 			return err
 		}
 	}
@@ -384,6 +401,11 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&req); err != nil || req.Provider == "" || (req.Email == "") == (req.Subject == "") {
 		return fail(http.StatusBadRequest, "body must have \"provider\" and either \"email\" or \"subject\"")
 	}
+	// An identity is a way in for whoever signs in there (AP KeyLife v1.3,
+	// Block 10), the server's first one unasked (D36-A).
+	if err := s.asksWayIn(r, askGive); err != nil {
+		return err
+	}
 	var i store.Identity
 	if req.Subject != "" {
 		i, err = st.AddSubjectIdentity(r.Context(), u.ID, req.Provider, req.Subject, principalOf(r).userID())
@@ -393,6 +415,7 @@ func (s *Server) postIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return providerFail(err)
 	}
+	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity assigned", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusCreated, viewIdentity(i))
@@ -427,10 +450,14 @@ func (s *Server) putIdentity(w http.ResponseWriter, r *http.Request) error {
 	if err := dec.Decode(&req); err != nil || (req.Email == "") == (req.Subject == "") {
 		return fail(http.StatusBadRequest, "body must have either \"email\" or \"subject\"")
 	}
+	if err := s.asksWayIn(r, askGive); err != nil {
+		return err
+	}
 	i, err := st.UpdateIdentity(r.Context(), u.ID, id, req.Email, req.Subject)
 	if err != nil {
 		return providerFail(err) // ErrIdentityUsed a 409
 	}
+	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("identity changed", "user", u.Name, "provider", i.Provider, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewIdentity(i))

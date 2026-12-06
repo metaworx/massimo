@@ -173,8 +173,7 @@ func TestKeyEndDate(t *testing.T) {
 // also moves it later or removes it (D10-A), as does for an integration's
 // key a holder of users or integrations; the key's user moving it later
 // or removing it is 403 key_end_later, whoever set it, and changes
-// nothing; never the key itself, nor a session made from it (403, D9-A),
-// and never the settings file's key (409); a session is 400, a caller
+// nothing; never the settings file's key (409); a session is 400, a caller
 // that neither is the user nor manages it 403, another user's token 404;
 // and idle_exempt beside an end keeps its own rule (D7-A).
 func TestKeyEndWho(t *testing.T) {
@@ -196,7 +195,7 @@ func TestKeyEndWho(t *testing.T) {
 	_, annaSessionSecret, _ := st.AddToken(ctx, anna.ID, store.TokenSession, "Firefox", time.Now().Add(SessionLifetime))
 	annaSession, _, _ := st.TokenByHash(ctx, store.HashToken(annaSessionSecret))
 	ginaKey, _, _ := st.AddKey(ctx, gina.ID, store.KeyOptions{Label: "tablet"})
-	ownKey, ownSecret, _ := st.AddKey(ctx, owner.ID, store.KeyOptions{Label: "laptop"})
+	_, ownSecret, _ := st.AddKey(ctx, owner.ID, store.KeyOptions{Label: "laptop"})
 	manager := userToken(t, st, "mia", store.RoleManager) // guests and integrations, not users
 	i, _ := registerHA(t, st, []string{"read"})
 	integ, err := st.Tokens(ctx, i.UserID)
@@ -238,9 +237,6 @@ func TestKeyEndWho(t *testing.T) {
 	put("the owner's key, removing the end", "secret", "anna", annaKey.ID, `{"expires_at":null}`, 200, "")
 	put("anna signed in, an end on a key without one", annaSessionSecret, "anna", annaKey.ID, soon(24), 200, "")
 	put("anna signed in, no end on a key without one", annaSessionSecret, "anna", annaOther.ID, `{"expires_at":null}`, 200, "")
-	put("the bearer that very key", annaSecret, "anna", annaKey.ID, soon(12), 403, "that key's life")
-	put("the bearer that very key, removing its end", annaSecret, "anna", annaKey.ID, `{"expires_at":null}`, 403, "that key's life")
-	put("the owner's key, its own end", ownSecret, store.BootstrapUser, ownKey.ID, soon(24), 403, "that key's life")
 	for what, body := range map[string]string{"the settings file's key": soon(24), "the settings file's key, null": `{"expires_at":null}`} {
 		if text := put(what, "secret", store.BootstrapUser, file, body, 409, "settings file"); answerCode(text) != "token_settings_key" {
 			t.Errorf("%s: %s, want token_settings_key", what, text)
@@ -266,20 +262,15 @@ func TestKeyEndWho(t *testing.T) {
 		t.Errorf("the integration's key's end: %+v", k)
 	}
 
-	// A session made from a key is the key, for that key's life (D9-A);
-	// another key's end it moves as its user may.
+	// A session made from a key moves another key's end as its user may;
+	// that the key itself, or its session, changes its own life with the
+	// password alone (AP KeyLife v1.3, D39-A) is TestKeyAsks'.
 	code, text := callAPI(t, ts, "POST", "/api/v1/login/key", ownSecret, "")
 	var made struct {
 		Token string `json:"token"`
 	}
 	if err := json.Unmarshal([]byte(text), &made); err != nil || code != 200 {
 		t.Fatalf("the owner's key's session: %d %s %v", code, text, err)
-	}
-	if text := put("a session made from that key", made.Token, store.BootstrapUser, ownKey.ID, soon(24), 403, "that key's life"); answerCode(text) != "key_life_own_key" {
-		t.Errorf("a session made from that key: %s, want key_life_own_key", text)
-	}
-	if k := tokensOf(t, r, "secret", store.BootstrapUser)[ownKey.ID]; k.ExpiresAt != nil {
-		t.Errorf("a refused end of its own key's session changed it: %+v", k)
 	}
 	put("a session made from the owner's key, anna's key", made.Token, "anna", annaKey.ID, soon(48), 200, "")
 }

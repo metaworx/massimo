@@ -276,15 +276,14 @@ func TestRekeyIdleEnd(t *testing.T) {
 }
 
 // PUT /api/v1/users/{name}/tokens/{id} (AP KeyLife, Block 3, D7-A): who
-// manages the key's user, signed in by a password or a provider, keeps a
-// key from the idle limit, and holds it to it again, by a key too,
-// answered with the key's view, audited as token.update with its change
-// line; each refusal: no field, an unknown one, a session, the settings
-// file's key, the bearer that very key or a session made from it (D9-A),
-// a caller that does not manage the user, an integration's key kept,
-// another user's token, a revoked one, and a key, or a session made from
-// one, keeping any key (D15-A). POST …/tokens takes idle_exempt from who
-// manages the user alone, signed in by a password or a provider.
+// manages the key's user keeps a key from the idle limit, and holds it to
+// it again, by a key too, answered with the key's view, audited as
+// token.update with its change line; each refusal: no field, an unknown
+// one, a session, the settings file's key, a caller that does not manage
+// the user, an integration's key kept, another user's token, a revoked
+// one. POST …/tokens takes idle_exempt from who manages the user alone.
+// That a key, or a session made from one, keeps a key from the limit
+// with the password alone (AP KeyLife v1.3, D15-A, D39-A) is TestKeyAsks'.
 func TestPutToken(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, quiet(), withLog(slog.LevelInfo), withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -303,7 +302,7 @@ func TestPutToken(t *testing.T) {
 	annaOther, _, _ := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "phone"})
 	annaSession, _, _ := st.AddToken(ctx, anna.ID, store.TokenSession, "Firefox", time.Now().Add(SessionLifetime))
 	ginaKey, _, _ := st.AddKey(ctx, gina.ID, store.KeyOptions{Label: "tablet"})
-	ownKey, ownSecret, _ := st.AddKey(ctx, owner.ID, store.KeyOptions{Label: "laptop"})
+	_, ownSecret, _ := st.AddKey(ctx, owner.ID, store.KeyOptions{Label: "laptop"})
 	userToken(t, st, "mia", store.RoleManager) // guests, not users
 	manager := signedIn(t, st, "mia")
 	ownerSession := signedIn(t, st, store.BootstrapUser)
@@ -353,7 +352,6 @@ func TestPutToken(t *testing.T) {
 	if text := put("the settings file's key", "secret", store.BootstrapUser, file, `{"idle_exempt": false}`, 409, "settings file"); answerCode(text) != "token_settings_key" {
 		t.Errorf("the settings file's key: %s, want token_settings_key", text)
 	}
-	put("the bearer that very key", ownSecret, store.BootstrapUser, ownKey.ID, `{"idle_exempt": true}`, 403, "that key's life")
 	put("a key's user who manages nobody", annaSecret, "anna", annaOther.ID, `{"idle_exempt": true}`, 403, "only who manages user anna")
 	put("a key's user who manages nobody, false", annaSecret, "anna", annaOther.ID, `{"idle_exempt": false}`, 403, "only who manages user anna")
 	put("a manager of guests, a guest's key", manager, "gina", ginaKey.ID, `{"idle_exempt": true}`, 200, "")
@@ -373,10 +371,8 @@ func TestPutToken(t *testing.T) {
 	}
 	put("a revoked key", "secret", "anna", annaOther.ID, `{"idle_exempt": true}`, 404, "")
 
-	// A session made from the key is the key, for that key's life (AP
-	// KeyLife, D9-A); it keeps no other key from the limit either, whatever
-	// key it names (D15-A), and so neither does the owner's key; held to it
-	// again, which loosens nothing, they may.
+	// A session made from the owner's key keeps anna's key, and holds it to
+	// the limit again, as its user may.
 	code, text := callAPI(t, ts, "POST", "/api/v1/login/key", ownSecret, "")
 	var made struct {
 		Token string `json:"token"`
@@ -384,40 +380,13 @@ func TestPutToken(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &made); err != nil || code != 200 {
 		t.Fatalf("the owner's key's session: %d %s %v", code, text, err)
 	}
-	if text := put("a session made from that key", made.Token, store.BootstrapUser, ownKey.ID, `{"idle_exempt": true}`, 403, "that key's life"); answerCode(text) != "key_life_own_key" {
-		t.Errorf("a session made from that key: %s, want key_life_own_key", text)
-	}
-	if text := put("a session made from that key, held to it", made.Token, store.BootstrapUser, ownKey.ID, `{"idle_exempt": false}`, 403, "that key's life"); answerCode(text) != "key_life_own_key" {
-		t.Errorf("a session made from that key, held to it: %s, want key_life_own_key", text)
-	}
-	for what, bearer := range map[string]string{"the owner's key": ownSecret, "a session made from the owner's key": made.Token, "the settings file's key": "secret"} {
-		if text := put(what+", anna's key kept", bearer, "anna", annaKey.ID, `{"idle_exempt": true}`, 403, "sign in with your password or provider"); answerCode(text) != "key_keep_by_key" {
-			t.Errorf("%s, anna's key kept: %s, want key_keep_by_key", what, text)
-		}
-	}
-	if k := tokensOf(t, r, "secret", "anna")[annaKey.ID]; k.IdleExempt {
-		t.Errorf("a key kept by a key: %+v", k)
-	}
-	put("the owner signed in keeps anna's key again", ownerSession, "anna", annaKey.ID, `{"idle_exempt": true}`, 200, "")
+	put("a session made from the owner's key keeps anna's key", made.Token, "anna", annaKey.ID, `{"idle_exempt": true}`, 200, "")
 	put("a session made from the owner's key holds it to the limit", made.Token, "anna", annaKey.ID, `{"idle_exempt": false}`, 200, "")
 
-	// POST takes idle_exempt from who manages the key's user alone, signed
-	// in by a password or a provider: an API key and a session made from
-	// one keep no key they make (D15-A).
+	// POST takes idle_exempt from who manages the key's user alone.
 	if code, text := callAPI(t, ts, "POST", "/api/v1/users/anna/tokens", annaSecret, `{"label":"kept by herself","idle_exempt":true}`); code != 403 ||
 		!strings.Contains(errorOf(text), "only who manages user anna") {
 		t.Errorf("a key kept by its user who manages nobody: %d %s", code, text)
-	}
-	for what, bearer := range map[string]string{"the owner's key": ownSecret, "a session made from it": made.Token, "the settings file's key": "secret"} {
-		if code, text := callAPI(t, ts, "POST", "/api/v1/users/anna/tokens", bearer, `{"label":"kept by a key","idle_exempt":true}`); code != 403 ||
-			answerCode(text) != "key_keep_by_key" {
-			t.Errorf("a key made kept by %s: %d %s, want 403 key_keep_by_key", what, code, text)
-		}
-	}
-	for _, tk := range tokensOf(t, r, "secret", "anna") {
-		if tk.Label == "kept by a key" {
-			t.Errorf("a key made by a refused POST: %+v", tk)
-		}
 	}
 	code, text = callAPI(t, ts, "POST", "/api/v1/users/anna/tokens", ownerSession, `{"label":"kept","idle_exempt":true}`)
 	var created struct {

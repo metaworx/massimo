@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- min_reader: 24
+--
+-- The switch of a key held to addresses (AP KeyLife v1.3, Block 12,
+-- D26-A, D45-A; docs/store.md section 6, "The life of a key"):
+-- tokens.manages_users is 1 for an API key that, used directly, adds
+-- users, sets other users' passwords and gives them roles without the
+-- password, 0 for every other token. Only a key with a list of addresses
+-- (allowed_from) carries it, which the store holds on the row it writes.
+-- The tenth number of main's block, after 0108_token_from, as the plan
+-- named it (D47-A). Additive: a binary
+-- for 24 to 108 reads the file and asks such a key as any, the column not
+-- read. No index: it is read on a token's row the server has found.
+ALTER TABLE tokens ADD COLUMN manages_users INTEGER NOT NULL DEFAULT 0;

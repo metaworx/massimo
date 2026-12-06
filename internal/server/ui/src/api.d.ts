@@ -301,6 +301,11 @@ export interface Login {
   /** Names the session under the user's tokens; the User-Agent when absent */
   label?: string;
   /**
+   * A proof of the password, {proof, expires_at}, in place of a session, for
+   * X-Massimo-Password-Proof (docs/api-v1.md, "The password asked again")
+   */
+  purpose?: "proof";
+  /**
    * A sign-in by OPAQUE for the name, started from this address, that the
    * client could not finish: this request takes it over, so that the attempt
    * counts once, and answers upgrade for a user still of auth_version 1
@@ -740,6 +745,19 @@ export interface Token {
    * back
    */
   ended?: "idle" | "expired";
+  /**
+   * The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3,
+   * D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32);
+   * absent for anywhere. A session made from a key shows its key's in GET
+   * /api/v1/me, and none in a user's list
+   */
+  allowed_from?: string[];
+  /**
+   * The switch of a key held to addresses by which, used directly, it adds
+   * users, sets other users' passwords and gives them roles without the
+   * password (AP KeyLife v1.3, D26-A, D45-A); absent for off
+   */
+  manages_users?: boolean;
 }
 
 /**
@@ -759,6 +777,16 @@ export interface NewKey {
    * @format date-time
    */
   created_at: string;
+  /**
+   * The addresses the key is held to, the list a bearer held to addresses gave
+   * it included (AP KeyLife v1.3, D44-A); absent for anywhere
+   */
+  allowed_from?: string[];
+  /**
+   * The key's switch to manage other users without the password (AP KeyLife
+   * v1.3, D45-A); absent for off
+   */
+  manages_users?: boolean;
 }
 
 /**
@@ -801,6 +829,18 @@ export interface Me {
    * server may start from a backup (POST /api/v1/setup/backup)
    */
   new_box?: boolean;
+  /**
+   * Until when the caller's session is taken as having just entered a password,
+   * so that a change that gives access does not ask for it; absent for none and
+   * for a key
+   * @format date-time
+   */
+  password_until?: string;
+  /**
+   * The server has never had a password or an account at a sign-in provider:
+   * one's own first password is set unasked
+   */
+  first_password?: boolean;
   token?: Token;
   /**
    * The failed sign-ins on a regular user's own name since the account was made
@@ -2496,6 +2536,11 @@ export interface Integration {
   request_remote?: string;
   /** @format date-time */
   key_issued_at?: string;
+  /**
+   * The addresses its approval held its key to (key_from_request; AP KeyLife
+   * v1.3, D25-A), absent for anywhere
+   */
+  key_from?: string[];
   /** @format date-time */
   created_at: string;
   /** The last look at the LAN saw its installation id */

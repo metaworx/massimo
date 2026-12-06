@@ -10,8 +10,8 @@ import re
 import pytest
 
 from conftest import URL, address_failures, api_call
-from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard, hold, icon_after_last_line, named_buttons,
-                     held_timers, open_fold, own_id, owner_page, safe_route, scroll_width, show_view, sign_out, stub_me, undo, wait_held, wait_until)
+from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard, hold, icon_after_last_line, named_buttons,
+                     held_timers, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width, show_view, sign_out, stub_me, undo, wait_held, wait_until)
 
 
 def test_users_and_roles(page, case):
@@ -638,6 +638,7 @@ def test_settings_file_key_has_no_revoke(page, case):
 KEY_IDLE_SAVED = {"en": "API keys now end after 30 days unused.", "de": "API-Schlüssel enden jetzt nach 30 Tagen ohne Nutzung."}
 
 
+@pytest.mark.fresh_session
 def test_key_idle_setting(page, case):
     """System settings → Users: API keys end unused after, the setting
     auth.key_idle_days (AP KeyLife, Block 3, D2-A), 0 by default, in days,
@@ -645,7 +646,9 @@ def test_key_idle_setting(page, case):
     the users' line saying so, and the next showing of the page reads it
     again; one out of 0 to 3650 is refused in the field, its limit saying
     so, and sends nothing; emptied, the field goes back to the value
-    stored. The setting goes back to its default at the end."""
+    stored. The setting goes back to its default at the end. The page
+    holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 9)."""
     puts = []
     page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and r.url.endswith("/api/v1/settings") else None)
     sel = "#key-idle-days"
@@ -745,8 +748,9 @@ def test_a_keys_life_line(page, case, reads):
 
 def test_keep_while_unused(new_context, case, watch, guard):
     """For who manages the user, an owner of the operator signed in by its
-    password (AP KeyLife, Block 3, D7-A; D15-A, a page signed in by a key
-    keeping none: test_a_key_sign_in_keeps_no_key): a key's Change… opens
+    password (AP KeyLife, Block 3, D7-A), the password just entered, so
+    that nothing is asked (v1.3, Block 9; a page signed in by a key:
+    test_a_key_page_keeps_a_key_with_the_password): a key's Change… opens
     a small form, the focus on its switch Keep while unused, which shows
     the key's state, Save off until it is changed; Cancel sends nothing
     and gives the focus back to Change…; Save sends one PUT with
@@ -820,67 +824,45 @@ def test_keep_while_unused(new_context, case, watch, guard):
         undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
-def test_a_key_sign_in_keeps_no_key(page, case):
-    """A page signed in by a key, the suite's (AP KeyLife, D15-A): Create
-    key's Keep while unused is drawn off and cannot be turned on, with the
-    line "Sign in with your password or provider to turn this on." under
-    it, in the warn tone, the switch described by it; a key's Change…
-    draws it the same; on a key kept while unused it is on and can be
-    turned off, which sends idle_exempt false and is taken, loosening
-    nothing. Fails on the page before: the switch could be turned on, and
-    no line said why the server refuses it."""
-    name = f"keepkey-{case.width}-{case.lang}"
+def test_a_key_page_keeps_a_key_with_the_password(page, case, watch):
+    """A page signed in by a key, the suite's (AP KeyLife v1.3, Block 9,
+    D21-A): Create key's Keep while unused and a key's Change… are drawn
+    as for a password's sign-in, the switch on offer and no line of a
+    sign-in; Save of Keep while unused is refused 403 password_needed and
+    asks for the owner's password in its dialog, which, given, sends the
+    PUT once more with its proof, and the key is kept. Fails on the page
+    before: the switch was off, with a line to sign in with a password
+    or provider."""
     prefix = f"ui-test-keepkey-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     plain = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "plain"})
-    puts = []
-    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+    watch.expected.append((f"/api/v1/users/operator/tokens/{plain['id']}", 403))  # the ask is the test's
+    puts = proofs_of(page, "/users/operator/tokens/")
     try:
-        kept = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "kept", "idle_exempt": True}, token=keeper(name))
-        line = page.evaluate("t('users.keepNeedsSignIn')")
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='operator']")
         panel.wait_for()
         panel.locator("summary").click()
-        panel.locator(f".user-tokens li[data-id='{kept['id']}']").wait_for(timeout=5000)
-        # Create key
-        create = panel.locator("label.switch.key-keep input")
-        assert create.is_disabled() and not create.is_checked(), "Create key's switch off, not to be turned on"
-        note = panel.locator("#user-key-label-operator-keep-sign-in")
-        assert note.is_visible() and note.inner_text().strip() == line, f"its line: {note.inner_text()!r}"
-        assert "warn-text" in (note.get_attribute("class") or "") and note.get_attribute("role") == "note", "in the warn tone, a note"
-        assert create.get_attribute("aria-describedby") == "user-key-label-operator-keep-sign-in", "the switch described by its line"
-        # Change… of a key held to the limit: the switch off, not to be turned on
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
+        row.wait_for(timeout=5000)
+        assert panel.locator("label.switch.key-keep input").is_enabled(), "Create key's switch on offer"
         row.locator(".change-key").click()
         form = row.locator("form.token-change")
         form.wait_for()
         switch = form.locator("input[name=idle_exempt]")
-        assert switch.is_disabled() and not switch.is_checked(), "Change…'s switch off, not to be turned on"
-        note = form.locator(".key-sign-in")
-        assert note.inner_text().strip() == line, f"its line: {note.inner_text()!r}"
-        assert switch.get_attribute("aria-describedby") == note.get_attribute("id"), "the switch described by its line"
-        assert wait_until(page, FOCUSED % f"li[data-id='{plain['id']}'] .token-end-input", 3), "the focus on the form's first control on"
-        form.locator(".form-cancel").click()
-        # Change… of a kept key: on, turned off, taken
-        row = panel.locator(f".user-tokens li[data-id='{kept['id']}']")
-        row.locator(".change-key").click()
-        form = row.locator("form.token-change")
-        form.wait_for()
-        switch = form.locator("input[name=idle_exempt]")
-        assert switch.is_enabled() and switch.is_checked(), "on, and to be turned off"
-        assert form.locator(".key-sign-in").inner_text().strip() == line, "its line all the same"
+        assert switch.is_enabled() and not switch.is_checked(), "Change…'s switch on offer, off"
+        assert page.locator(".key-sign-in").count() == 0, "no line of a sign-in"
         form.locator("label.switch .slider").click()
+        form.locator("button[type=submit]").click()
         with page.expect_response(lambda r: r.request.method == "PUT" and "/users/operator/tokens/" in r.url and r.status == 200):
-            form.locator("button[type=submit]").click()
-        assert puts == [{"idle_exempt": False}], f"one PUT with idle_exempt false: {puts}"
-        stored = [tk for tk in api_call("GET", "api/v1/users/operator/tokens") or [] if tk["id"] == kept["id"]]
-        assert stored and not stored[0].get("idle_exempt"), f"held to the limit again: {stored}"
-        named_buttons(page, "System settings → Users, Keep while unused for a key's sign-in")
+            answer_ask(page, "owner", OWNER_PASSWORD)
+        assert puts == [({"idle_exempt": True}, False), ({"idle_exempt": True}, True)], f"asked, then sent with the proof: {puts}"
+        stored = [tk for tk in api_call("GET", "api/v1/users/operator/tokens") or [] if tk["id"] == plain["id"]]
+        assert stored and stored[0].get("idle_exempt"), f"kept while unused: {stored}"
+        named_buttons(page, "System settings → Users, the password asked")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
         revoke_keys(prefix)
-        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
     show_view(page, "tiles")
 
 
@@ -888,63 +870,37 @@ def test_a_key_sign_in_keeps_no_key(page, case):
 def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
     """On the key a page is signed in with, pasted (key), or its session
     was made from, as the app's login by fingerprint makes it (session; AP
-    KeyLife, D9-A, v1.2): My profile draws Change…, and in place of its
-    form the line "Sign in with your password or provider to change this
-    key." in the warn tone, with Close, which takes the focus, is
-    described by the line and gives the focus back to Change…; nothing is
-    sent. Another key of the user's opens its form, Keep while unused off
-    with its own line. The same user signed in by its password gets the
-    form on that key and no line. Fails on the page before: no Change…
-    on the pasted key, and the session's key opened the form."""
+    KeyLife, D9-A, v1.2): My profile's Change… opens the key's form, as on
+    another key, Keep while unused on offer (AP KeyLife v1.3, Block 9);
+    its Save asks for the user's password in the dialog, and the
+    password given saves the end date, the PUT sent once more with its
+    proof. Fails on the page before: the line "Sign in with your password
+    or provider to change this key." in place of the form."""
     name = f"holder-{case.width}-{case.lang}-{how}"
     try:
-        password = keeper(name)
+        keeper(name)
         made = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "phone"})
-        other = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "laptop"})
         token = made["token"] if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=made["token"])["token"]
         page = owner_page(new_context, guard, watch, URL, token)
-        puts = []
-        page.on("request", lambda r: puts.append(r.url) if r.method == "PUT" and "/tokens/" in r.url else None)
+        puts = proofs_of(page, "/tokens/")
         show_view(page, "profile")
         held = f"#profile-tokens li[data-id='{made['id']}']"
         row = page.locator(held)
         row.wait_for(timeout=5000)
-        assert row.locator(".change-key").count() == 1, "Change… on the key the page holds"
         row.locator(".change-key").click()
-        box = row.locator(".token-held")
-        box.wait_for()
-        assert row.locator("form.token-change").count() == 0, "no form"
-        note = box.locator(".key-sign-in")
-        assert note.inner_text().strip() == page.evaluate("t('users.keyNeedsSignIn')"), f"its line: {note.inner_text()!r}"
-        assert "warn-text" in (note.get_attribute("class") or "") and note.get_attribute("role") == "note", "in the warn tone, a note"
-        close = box.locator(".form-cancel")
-        assert close.inner_text().strip() == page.evaluate("t('action.close')"), "Close"
-        assert wait_until(page, FOCUSED % f"{held} .token-held .form-cancel", 3), "the focus on Close"
-        assert close.get_attribute("aria-describedby") == note.get_attribute("id"), "Close described by the line"
+        form = row.locator("form.token-change")
+        form.wait_for()
+        assert row.locator(".token-held").count() == 0 and page.locator(".key-sign-in").count() == 0, "the form, no line of a sign-in"
+        assert form.locator("input[name=idle_exempt]").is_enabled(), "Keep while unused on offer"
+        form.locator(".token-end-input").fill("2031-02-03T12:30")
+        form.locator("button[type=submit]").click()
+        with page.expect_response(lambda r: r.request.method == "PUT" and f"/tokens/{made['id']}" in r.url and r.status == 200):
+            answer_ask(page, name, KEEPER_PASSWORD)
+        end = page.evaluate("(l) => new Date(l).toISOString()", "2031-02-03T12:30")
+        assert puts == [({"expires_at": end}, False), ({"expires_at": end}, True)], f"asked, then sent with the proof: {puts}"
+        assert wait_until(page, "!!document.querySelector(%r)" % f"{held} .token-end", 5), "the line says when it ends"
         named_buttons(page, "My profile, Change… on the key the page holds")
         assert scroll_width(page) <= case.width, "no horizontal scroll"
-        close.click()
-        assert wait_until(page, "!document.querySelector(%r)" % f"{held} .token-held", 3), "Close takes the line away"
-        assert wait_until(page, FOCUSED % f"{held} .change-key", 3), "the focus back on Change…"
-        # another key of the user's: the form, Keep while unused off with its line
-        orow = page.locator(f"#profile-tokens li[data-id='{other['id']}']")
-        orow.locator(".change-key").click()
-        form = orow.locator("form.token-change")
-        form.wait_for()
-        assert form.locator("input[name=idle_exempt]").is_disabled(), "Keep while unused not to be turned on"
-        assert form.locator(".key-sign-in").inner_text().strip() == page.evaluate("t('users.keepNeedsSignIn')"), "with its line"
-        form.locator(".form-cancel").click()
-        assert puts == [], f"nothing sent: {puts}"
-        # the user signed in by its password: the form on that key, and no line
-        page = owner_page(new_context, guard, watch, URL, password)
-        show_view(page, "profile")
-        row = page.locator(held)
-        row.wait_for(timeout=5000)
-        row.locator(".change-key").click()
-        row.locator("form.token-change").wait_for()
-        assert row.locator("form.token-change input[name=idle_exempt]").is_enabled(), "Keep while unused to be turned on"
-        assert page.locator(".key-sign-in").count() == 0, "no line for a password's sign-in"
-        assert page.locator("#profile-tokens label.switch.key-keep input").is_enabled(), "Create key's switch on offer"
     finally:
         undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
@@ -1008,17 +964,20 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         undo(f"the user {owner}", lambda: api_call("DELETE", "api/v1/users/" + owner))
 
 
+@pytest.mark.fresh_session
 def test_a_keys_end_date(page, case, watch):
-    """A key's end date (AP KeyLife, Block 4): Create key's field Ends,
-    with its label and its line, sends expires_at, the browser's time as
-    an API time, the key made saying when it ends and the field empty
-    again; a key made with the field empty sends none. Change… shows the
-    date, Save off until it is changed; a new date is one PUT and the line
-    follows; one that has passed is refused by the server, the form
-    staying open and the users' line saying why in the page's language,
-    by the refusal's code (key_end_passed, AP ErrorCodes); No end empties
-    the field and Save sends null, the line gone, and the key stored
-    without an end."""
+    """A key's end date (AP KeyLife, Block 4): Create key's field Ends, with
+    its label and its line, sends expires_at, the browser's time as an API
+    time, the key made saying when it ends and the field empty again; a
+    key made with the field empty sends none. Change… shows the date, Save
+    off until it is changed; a new date is one PUT and the line follows;
+    one that has passed is refused by the server, the form staying open
+    and the users' line saying why in the page's language, by the
+    refusal's code (key_end_passed, AP ErrorCodes); No end empties the
+    field and Save sends null, the line gone, and the key stored without
+    an end. The page holds a session of the owner's, its password just
+    entered (fresh_session), so that nothing is asked (AP KeyLife v1.3,
+    Block 9)."""
     prefix = f"ui-test-end-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     puts, posts = [], []
@@ -1093,6 +1052,136 @@ def test_a_keys_end_date(page, case, watch):
         stored = [tk for tk in api_call("GET", "api/v1/users/operator/tokens") if (tk.get("label") or "") == prefix + "dated"]
         assert stored and "expires_at" not in stored[0], f"stored without an end: {stored}"
         named_buttons(page, "System settings → Users, a key's Change… with its end")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_keys_addresses(page, case):
+    """A key held to addresses (AP KeyLife v1.3, Block 11; D44-A): Create
+    key's field Only from, with its label and its line, sends
+    allowed_from as a list, the key made saying "only from …" with the
+    ranges the server keeps and the field empty again; a key made with the
+    field empty sends none and has no such line. Change… shows the list; a
+    new one is one PUT and the line follows; emptied, it sends [] and the
+    line is gone. The page holds a session of the owner's, its password
+    just entered (fresh_session), so that nothing is asked (Block 9)."""
+    prefix = f"ui-test-from-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    puts, posts = [], []
+    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+    page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
+    only = lambda ranges: page.evaluate("(l) => t('users.keyOnlyFrom', { list: l })", ranges)
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        field = panel.locator("#user-key-label-operator-addresses")
+        field.wait_for()
+        row_of = panel.locator(".field.key-addresses")
+        assert row_of.locator("label").inner_text() == page.evaluate("t('users.onlyFrom')"), "the field's label"
+        assert row_of.locator(".field-hint").inner_text() == page.evaluate("t('users.onlyFromHint')"), "its line"
+        field.fill("192.0.2.10, 2001:db8::/64")
+        panel.locator("input[name=label]").fill(prefix + "held")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
+            panel.locator(".create-key").click()
+        assert posts == [{"label": prefix + "held", "allowed_from": ["192.0.2.10", "2001:db8::/64"]}], f"Create key sends allowed_from: {posts}"
+        made = panel.locator(".user-tokens li", has_text=prefix + "held")
+        made.wait_for(timeout=5000)
+        assert made.locator(".token-from-line").inner_text() == only("192.0.2.10/32, 2001:db8::/64"), "the key made says where from"
+        assert wait_until(page, "document.querySelector('#user-key-label-operator-addresses').value === ''", 3), "the field empty again"
+        panel.locator("input[name=label]").fill(prefix + "anywhere")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
+            panel.locator(".create-key").click()
+        assert posts[-1] == {"label": prefix + "anywhere"}, f"a key made with the field empty sends no list: {posts}"
+        anywhere = panel.locator(".user-tokens li", has_text=prefix + "anywhere")
+        anywhere.wait_for(timeout=5000)
+        assert anywhere.locator(".token-from-line").count() == 0, "a key from anywhere has no such line"
+
+        # Change… shows the list and sets another
+        made.locator(".change-key").click()
+        form = made.locator("form.token-change")
+        form.wait_for()
+        listed = form.locator(".token-from-input")
+        assert listed.input_value() == "192.0.2.10/32, 2001:db8::/64", "Change… shows the key's list"
+        save = form.locator("button[type=submit]")
+        assert save.is_disabled(), "Save off until it is changed"
+        listed.fill("192.0.2.0/24")
+        with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
+            save.click()
+        assert puts == [{"allowed_from": ["192.0.2.0/24"]}], f"one PUT with allowed_from: {puts}"
+        line = f"li[data-id='{made.get_attribute('data-id')}'] .token-from-line"
+        assert wait_until(page, "(document.querySelector(%r) || {}).textContent === %r" % (line, only("192.0.2.0/24")), 5), "the line follows"
+
+        # emptied: [] sent, the line gone
+        made.locator(".change-key").click()
+        form.wait_for()
+        listed.fill("")
+        with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
+            save.click()
+        assert puts[-1] == {"allowed_from": []}, f"an empty list sends []: {puts}"
+        assert wait_until(page, "!document.querySelector(%r)" % line, 5), "the line gone"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_keys_switch(page, case):
+    """A key switched to manage users (AP KeyLife v1.3, Block 12; D26-A,
+    D45-A): Create key's switch Manages other users without the password
+    is drawn only while Only from is filled, its line in the warn tone
+    under it; on, Create key sends manages_users true with the list, and
+    the key made shows the badge manages users; Change… has the switch on,
+    and turned off sends manages_users false, the badge gone. The page
+    holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (Block 9)."""
+    prefix = f"ui-test-switch-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    puts, posts = [], []
+    page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
+    page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
+    try:
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        field = panel.locator("#user-key-label-operator-addresses")
+        field.wait_for()
+        switch = panel.locator("#user-key-label-operator-manages")
+        assert switch.count() == 0, "no switch while Only from is empty"
+        field.fill("192.0.2.10")
+        switch.wait_for(state="attached", timeout=3000)
+        row = panel.locator(".field.key-manages-row")
+        assert row.locator(".switch-label").inner_text() == page.evaluate("t('users.keyManages')"), "the switch's label"
+        hint = row.locator(".field-hint.warn-text")
+        assert hint.inner_text() == page.evaluate("t('users.keyManagesHint')"), "its line, in the warn tone"
+        switch.check(force=True)
+        panel.locator("input[name=label]").fill(prefix + "script")
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith("/users/operator/tokens")):
+            panel.locator(".create-key").click()
+        assert posts == [{"label": prefix + "script", "allowed_from": ["192.0.2.10"], "manages_users": True}], f"Create key sends the switch: {posts}"
+        made = panel.locator(".user-tokens li", has_text=prefix + "script")
+        made.wait_for(timeout=5000)
+        made.locator(".token-manages").wait_for(timeout=5000)
+        assert page.evaluate("t('users.keyManagesBadge')") in made.locator(".token-manages").inner_text(), "the badge manages users"
+        assert wait_until(page, "!document.querySelector('#user-key-label-operator-manages')", 3), "the switch gone with the field emptied"
+
+        made.locator(".change-key").click()
+        form = made.locator("form.token-change")
+        form.wait_for()
+        on = form.locator(".token-manages-switch input")
+        assert on.is_checked(), "Change…: the switch on"
+        on.uncheck(force=True)
+        with page.expect_request(lambda r: r.method == "PUT" and "/users/operator/tokens/" in r.url):
+            form.locator("button[type=submit]").click()
+        assert puts == [{"manages_users": False}], f"one PUT with the switch off: {puts}"
+        line = f"li[data-id='{made.get_attribute('data-id')}'] .token-manages"
+        assert wait_until(page, "!document.querySelector(%r)" % line, 5), "the badge gone"
         assert scroll_width(page) <= case.width, "no horizontal scroll"
     finally:
         revoke_keys(prefix)
@@ -1200,13 +1289,16 @@ def test_a_half_typed_end_makes_no_key(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_half_typed_end_is_refused(page, case):
     """In Change… of a key with an end date, a date half typed, which reads
     as empty as No end does, is no choice of none (AP KeyLife, Block 4):
     Save sends nothing, the users' line says that the date is not complete
-    and the focus goes back into the field, the key's end kept; No end then
-    empties the field, and Save sends null. On the page before, the
-    browser's own check of the form held the save, with its bubble alone."""
+    and the focus goes back into the field, the key's end kept; No end
+    then empties the field, and Save sends null. On the page before, the
+    browser's own check of the form held the save, with its bubble alone.
+    The page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 9)."""
     prefix = f"ui-test-halfend-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     dated = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "dated", "expires_at": "2031-02-03T11:30:00Z"})
@@ -1250,10 +1342,11 @@ NEW_SECRET_MADE = {"en": "Key {id} has a new secret; it is shown in the panel on
                    "de": "Schlüssel {id} hat ein neues Geheimnis; es wird einmal im Panel gezeigt."}
 
 
+@pytest.mark.fresh_session
 def test_new_secret(page, case):
     """New secret on a key's row (AP KeyLife, Block 5; MobileApp.D76-A):
-    named by the key, it asks first, in place of the row's buttons, and
-    No takes the question back with nothing sent and the focus back on New
+    named by the key, it asks first, in place of the row's buttons, and No
+    takes the question back with nothing sent and the focus back on New
     secret; Yes sends one POST …/rekey and shows the new secret in the box
     of the key just made, under "The new secret of key {id}", copied as
     the key just made is, the users' line saying so; the row keeps its id
@@ -1262,7 +1355,9 @@ def test_new_secret(page, case):
     while the new one lets in. The question says that the keys made with
     the key stay, and how many the list holds: one here, which stays after
     the new secret. A session has none. Fails on the page before: no New
-    secret, then a question that did not say the keys made with it stay."""
+    secret, then a question that did not say the keys made with it stay.
+    The page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 9)."""
     from test_login import status_with
     prefix = f"ui-test-rekey-{case.width}-{case.lang}-"
     revoke_keys(prefix)
@@ -1518,11 +1613,14 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_create_is_busy_until_answered(page, case):
     """Create is off with a spinner from its click until the server
     answers, so that a second click or Enter sends nothing: on the Pi 1
     the hashing took 4.6 s and a second click was refused as "user
-    exists". The test holds the POST, then lets it go."""
+    exists". The test holds the POST, then lets it go. The page holds a
+    session of the owner's, its password just entered (fresh_session), so
+    that nothing is asked (AP KeyLife v1.3, Block 10)."""
     name = f"busy-{case.width}-{case.lang}"
     remove_user(name)
     held, posts = [], []
@@ -1552,6 +1650,37 @@ def test_create_is_busy_until_answered(page, case):
     show_view(page, "tiles")
 
 
+def test_a_user_added_with_a_password_is_asked(page, case, watch):
+    """With the suite's key, a user added with a password in System
+    settings → Users' form is a new way in, which the server asks the
+    owner's password for (AP KeyLife v1.3, Block 10): Create opens the
+    page's dialog, naming the owner; the password given, the POST is sent
+    once more, that one alone with the proof, and the user is created with
+    its password, the form closed. The test removes the user."""
+    name = f"asked-{case.width}-{case.lang}"
+    remove_user(name)
+    watch.expected.append(("/api/v1/users", 403))  # the ask is the test's
+    posts = proofs_of(page, "/api/v1/users", "POST")
+    try:
+        show_view(page, "system")
+        page.locator("#user-add").click()
+        form = page.locator("#user-new form")
+        form.locator("input[name=name]").fill(name)
+        page.locator("#user-new-password").fill("qzvtrwkp-41")
+        form.locator("button[type=submit]").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        assert wait_until(page, "!document.querySelector('#user-new form') && document.getElementById('users-msg').classList.contains('ok')", 5), \
+            "the user is created and the form closed"
+        # the record's registration (POST …/register) goes before, without the name
+        sent = [proof for body, proof in posts if body and body.get("name") == name]
+        assert sent == [False, True], f"the POST sent once more, that one alone with the proof: {sent}"
+        user = api_call("GET", "api/v1/users/" + name)
+        assert user["name"] == name and user["has_password"], f"the user created with its password: {user}"
+    finally:
+        remove_user(name)
+    show_view(page, "tiles")
+
+
 def test_role_save_is_off_until_a_change(page, case):
     """A role's Save is off while its name and set are as stored; a
     capability switched turns it on, switched back off again. Nothing
@@ -1570,11 +1699,14 @@ def test_role_save_is_off_until_a_change(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_restart_held_with_update_or_reboot(page, case):
     """In a role's set, and in a new role's form, restart shows on, off
     and with why while update or reboot is on, since each includes it,
     and free again, as stored, with them off; Save sends the set as
-    switched, without what is held alone, and the role is stored so."""
+    switched, without what is held alone, and the role is stored so. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     key = f"inc{case.width}{case.lang}"
     undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
     api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
@@ -1628,11 +1760,16 @@ def name_msg(page, selector):
                          % selector)
 
 
+@pytest.mark.fresh_session
 def test_new_user_name_checked_while_typed(page, case, watch):
     """A new user's name is checked 2 s after the last keystroke and when
     the field is left, with the page's own words; a fixed name clears the
     message at once; a name in use is reported; Create with a bad name
-    sends nothing, and a name the server finds in use is worded alike."""
+    sends nothing, and a name the server finds in use is worded alike. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10):
+    the server asks for a user with a password before it looks for the
+    name."""
     msg = "#user-new-name-msg"
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/api/v1/users") else None)
@@ -1877,17 +2014,31 @@ def test_add_a_user_for_users_or_guests_alone(page, case):
     show_view(page, "tiles")
 
 
-def test_profile_offers_a_first_password(page, case):
-    """My profile of a user with keys only (the owner made from the API
-    token) offers Set a password, says what it adds, and asks for no
-    current password, which the user has not."""
-    assert page.evaluate("state.me.user && !state.me.user.has_password"), "the test's owner has keys only"
-    show_view(page, "profile")
-    box = page.locator("#me-password")
-    assert box.is_visible(), "the own password offered"
-    assert page.locator("#me-password-title").inner_text() == page.evaluate("t('me.setPassword')"), "as Set a password"
-    box.locator("summary").click()
-    assert page.locator("#me-password-hint").is_visible(), "what a password adds"
-    assert page.locator("#me-current").is_hidden() and page.locator("#me-new").is_visible(), "no current password asked"
-    box.locator("summary").click()
-    show_view(page, "tiles")
+def keys_only_page(new_context, guard, watch, name):
+    """A page of its own signed in with a key of name, an operator made
+    anew with keys only, no password (POST /api/v1/users without one): the
+    owner of the suite's token has one (OWNER_PASSWORD; AP KeyLife v1.3,
+    D41-A). The test removes the user (remove_user)."""
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "operator"})
+    key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["token"]
+    return owner_page(new_context, guard, watch, URL, key)
+
+
+def test_profile_offers_a_first_password(new_context, case, watch, guard):
+    """My profile of a user with keys only (keys_only_page) offers Set a
+    password, says what it adds, and asks for no current password, which
+    the user has not."""
+    name = f"keysonly-{case.width}-{case.lang}"
+    try:
+        page = keys_only_page(new_context, guard, watch, name)
+        assert page.evaluate("state.me.user && !state.me.user.has_password"), "the user has keys only"
+        show_view(page, "profile")
+        box = page.locator("#me-password")
+        assert box.is_visible(), "the own password offered"
+        assert page.locator("#me-password-title").inner_text() == page.evaluate("t('me.setPassword')"), "as Set a password"
+        box.locator("summary").click()
+        assert page.locator("#me-password-hint").is_visible(), "what a password adds"
+        assert page.locator("#me-current").is_hidden() and page.locator("#me-new").is_visible(), "no current password asked"
+    finally:
+        remove_user(name)

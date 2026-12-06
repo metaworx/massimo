@@ -369,6 +369,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `TapTest.aTapAsksForTheFingerprintAndItsCancelOpensTheCard` | a tap with no session held asks for the fingerprint and opens the page signed in; cancelled, at its card with the fingerprint button | 15 |
 | `TapTest.aServerAskedAtEachReturnAsksAtEveryTap` | a server asked at each return, opened twice from the list, asks twice | 15 |
 | `TapTest.thePageIsCoveredAfterHomeUntilTheFingerprint` | the cover after Home, taken away by the prompt, one prompt per return (D125-A) | 15 |
+| `TapTest.aCoveredPageMadeAnewWhileHiddenStaysCoveredUntilTheFingerprint` | a covered page made anew by a night mode set while the app is hidden stays covered and asks once; the switch back, made in front, covers nothing (D129-A) | 15 |
 | `TapTest.backFromTheListLeavesTheAppAndTheServersPageShowsItsCard` | the list forgets the pages before it, Back from it leaves the app, and the server's page reached again without a tap shows its card | 15 |
 | `TapTest.theCardNamesItsServerAndTheMenuOpensItsSettingsAndTheApps` | the card's server line and its ⓘ, ☰'s This server's settings and App settings | 15 |
 | `TapTest.signOutOnAServersPageShowsTheList` | Sign out on a server's page ends the session at the server (`GET /api/v1/me` refused) and shows the list, the app holding no session there | 20 |

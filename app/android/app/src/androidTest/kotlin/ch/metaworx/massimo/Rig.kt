@@ -104,10 +104,12 @@ object Rig {
         Log.i(TAG, "touch " + SystemClock.elapsedRealtimeNanos())
     }
 
-    /** quiet takes away what the system shows over the app by itself: "isn't responding" waits, and the screen stays awake. */
+    /** quiet takes away what the system shows over the app by itself: "isn't responding" waits, and the screen stays awake; the night mode is off. */
     fun quiet() {
         device.wakeUp()
         device.findObject(By.res("android", "aerr_wait"))?.click()
+        // a run that died with the night mode set (TapTest, HeldTest) leaves none behind
+        device.executeShellCommand("cmd uimode night no")
     }
 
     /** bringBack shows the app again as its icon would, the one task brought to the front (singleTask). */

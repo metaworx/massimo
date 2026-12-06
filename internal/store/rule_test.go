@@ -29,7 +29,7 @@ var contentColumns = map[string][]string{
 	"cubes":       {"name", "address", "proxy_address", "discovered_address", "mac", "hidden"},
 	"users":       {"display_name"},
 	"roles":       {"name"},
-	"tokens":      {"label", "last_used_from"},
+	"tokens":      {"label", "last_used_from", "allowed_from"},
 	"settings":    {"value"},
 	"preferences": {"value"},
 	"log":         {"data"},

@@ -745,6 +745,15 @@ func (s *Server) uploadServerBackup(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
+	// A backup uploaded waits to be restored with its users: asked before
+	// the body is kept (AP KeyLife v1.3, Block 10). A refused body is read
+	// to its end first, within the upload's limit, as the server would
+	// otherwise close the connection on a large one before the browser
+	// reads the refusal, and the page could not ask.
+	if err := s.asks(r, askGive); err != nil {
+		io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, maxServerBackupUpload))
+		return err
+	}
 	tmp, err := os.MkdirTemp(st.Dir(), ".serverbackup-upload-*")
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
@@ -899,6 +908,27 @@ func (s *Server) retryServerBackup(w http.ResponseWriter, r *http.Request) error
 	if b.State != store.ServerBackupFailed && !slices.ContainsFunc(b.Copies, func(c store.ServerBackupCopy) bool { return c.State == store.CopyFailed }) {
 		return refuseSaying(http.StatusConflict, fmt.Sprintf("the backup %s has nothing that failed to retry", id), codeServerBackupNothingToRetry)
 	}
+	// A failed copy on a local target, with no copy on a local target
+	// there to put again, comes from another target, as a pull brings it,
+	// to be restored with its users: asked (AP KeyLife v1.3, Block 10); a
+	// copy put from one already on the box, a copy to another target and a
+	// backup made again are not. A target not read counts as local.
+	failedLocal, thereLocal := false, false
+	for _, cp := range b.Copies {
+		t, ok, err := st.ServerBackupTarget(r.Context(), cp.TargetUUID)
+		local := err != nil || ok && t.Kind == serverbackup.KindLocal
+		switch {
+		case local && cp.State == store.CopyFailed:
+			failedLocal = true
+		case local && cp.State == store.CopyThere && err == nil:
+			thereLocal = true
+		}
+	}
+	if failedLocal && !thereLocal {
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
+	}
 	by := principalOf(r).userID()
 	var outs []serverbackup.Outcome
 	err = s.sbJob(r.Context(), func() error {
@@ -948,6 +978,13 @@ func (s *Server) pullServerBackup(w http.ResponseWriter, r *http.Request) error 
 func (s *Server) copyServerBackup(w http.ResponseWriter, r *http.Request, pull bool) error {
 	if _, err := s.sbStore(); err != nil {
 		return err
+	}
+	if pull {
+		// A backup pulled waits to be restored with its users (AP KeyLife
+		// v1.3, Block 10); a push sends one away, unasked.
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
 	}
 	by := principalOf(r).userID()
 	var b store.ServerBackup
@@ -1418,6 +1455,11 @@ func (s *Server) addServerBackupKey(w http.ResponseWriter, r *http.Request) erro
 		made, rec = &k, k.Recipient
 	default:
 		return fail(http.StatusBadRequest, `give "recipient", a public key, or "make": "pq" or "classic"`)
+	}
+	// A backup key reads every later backup, its password records among it
+	// (AP KeyLife v1.3, Block 10).
+	if err := s.asks(r, askGive); err != nil {
+		return err
 	}
 	rec.Label = req.Label
 	if rec.Label == "" {

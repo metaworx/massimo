@@ -23,12 +23,14 @@ five characters, are test_login.py's)."""
 import json
 import os
 
+import pytest
+
 from conftest import TOKEN, api_call
 from helpers import OPERATOR_PASSWORD, frames, show_view, wait_until
 from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import fresh_page
-from test_users import remove_user
+from test_users import keys_only_page, remove_user
 
 CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "password", "testdata", "cases.json")
 
@@ -317,13 +319,17 @@ def check_profile(page, name):
         page.unroute(f"**/api/v1/users/{name}")
 
 
-def test_my_profiles_set_a_password(page, case):
-    """My profile of a user with keys only (the test's owner): Set a password."""
-    assert page.evaluate("state.me.user && !state.me.user.has_password"), "the test's owner has keys only"
-    show_view(page, "profile")
-    check_profile(page, "owner")
-    page.locator("#me-password-title").click()
-    show_view(page, "tiles")
+def test_my_profiles_set_a_password(new_context, case, watch, guard):
+    """My profile of a user with keys only (test_users.keys_only_page):
+    Set a password."""
+    name = f"rulekeys-{case.width}-{case.lang}"
+    try:
+        page = keys_only_page(new_context, guard, watch, name)
+        assert page.evaluate("state.me.user && !state.me.user.has_password"), "the user has keys only"
+        show_view(page, "profile")
+        check_profile(page, name)
+    finally:
+        remove_user(name)
 
 
 def test_my_profiles_change_password(new_context, case, watch, guard):
@@ -338,12 +344,15 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
     check_profile(page, "operator")
 
 
+@pytest.mark.fresh_session
 def test_adding_a_user(page, case):
     """Add a user: its password's line; a refusal by Enter, then by Create
     with the focus elsewhere, which puts it in the field; eight characters
     create the user, its creation the only one sent, so that the refusals
     before it sent nothing; an empty password is a user with keys only,
-    not checked."""
+    not checked. The page holds a session of the owner's, its password
+    just entered (fresh_session), so that nothing is asked (AP KeyLife
+    v1.3, Block 10)."""
     names = [f"rule-{case.width}-{case.lang}", f"rule-keys-{case.width}-{case.lang}"]
     for n in names:
         remove_user(n)
@@ -381,12 +390,15 @@ def test_adding_a_user(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_users_panel(page, case):
     """A user's panel: its new password's line; a refusal by Enter, then by
     Save with the focus elsewhere, which puts it in the field; eight
     characters saved, the only PUT sent, so that the refusals before it
     sent nothing; an empty field leaves the password unchanged and is not
-    checked."""
+    checked. The page holds a session of the owner's, its password just
+    entered (fresh_session), so that nothing is asked (AP KeyLife v1.3,
+    Block 10)."""
     name = f"rule-panel-{case.width}-{case.lang}"
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})

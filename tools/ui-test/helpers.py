@@ -68,6 +68,13 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 # every set: of 8 characters or more, as a new password is
 # (internal/password).
 OPERATOR_PASSWORD = "op-password"
+# The password of the owner of the suite's token, which run.sh sets
+# through the API before it adds the operator, while the server has had
+# no way in and the owner's first password is not asked (AP KeyLife
+# v1.3, D41-A): a password of version 1, which POST /api/v1/login takes,
+# so that conftest.api_call answers an ask for it with a proof. Neither
+# the user's name nor massimo in it, which the password's rule refuses.
+OWNER_PASSWORD = "bolted-gate-1"
 
 OPEN = {"en": "open", "de": "offen"}
 USED = "0" * 48
@@ -2021,6 +2028,39 @@ def wait_started(page, api, seconds=START_SECONDS):
         raise AssertionError(f"the page's start: no room tile within {scaled(seconds):g} s; "
                              f"the API reads still open: {', '.join(api.pending()) or 'none'}; "
                              f"the message line: {line or 'empty'}") from None
+
+
+# --- the password asked again ---------------------------------------------
+
+# The header of a proof of the password (docs/api-v1.md, "The password
+# asked again"; AP KeyLife v1.3, Block 9).
+PROOF_HEADER = "X-Massimo-Password-Proof"
+# The page's password dialog is open.
+ASK_OPEN = "!!document.querySelector('dialog.password-ask[open]')"
+
+
+def proofs_of(page, path_part, method="PUT"):
+    """The requests of method (a PUT by default) page sends to a path
+    holding path_part, each as (its body, whether it carries a proof of
+    the password), in order, as a list that fills while the page runs."""
+    sent = []
+    page.on("request", lambda r: sent.append((r.post_data_json, bool(r.headers.get(PROOF_HEADER.lower()))))
+            if r.method == method and path_part in r.url else None)
+    return sent
+
+
+def answer_ask(page, user, password):
+    """The password dialog open, asking for user's password (AP KeyLife
+    v1.3, Block 9): its words name the user, the focus is in its field,
+    and password is given; the dialog closed once it is taken."""
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    ask = page.locator("dialog.password-ask")
+    assert ask.locator(".password-ask-text").inner_text() == page.evaluate("(user) => t('passwordAsk.text', { user })", user), \
+        f"its words name the user: {ask.locator('.password-ask-text').inner_text()!r}"
+    assert wait_until(page, "document.activeElement && document.activeElement.id === 'password-ask-input'", 3), "the focus in its field"
+    page.locator("#password-ask-input").fill(password)
+    ask.locator("button[type=submit]").click()
+    assert wait_until(page, "!" + ASK_OPEN, 10), "the dialog closes once the password is taken"
 
 
 # --- a page of its own ------------------------------------------------------

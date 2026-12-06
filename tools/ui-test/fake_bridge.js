@@ -125,11 +125,13 @@
     return old;
   };
   // replaced ends at the server a session the new token t replaces, as the
-  // app does (POST /api/v1/logout with it, not awaited): a key the page
-  // held is not ended, which the server refuses there with 400; nothing
-  // for null, which forgets alone.
+  // app does (POST /api/v1/logout with it): before the new one's check and
+  // the answer, which wait for it (D127-A); a key the page held is not
+  // ended, which the server refuses there with 400; nothing for null,
+  // which forgets alone. It returns the request, which never rejects.
   const replaced = (old, t) => {
-    if (t && old && old !== t) fetch("api/v1/logout", { method: "POST", headers: { Authorization: "Bearer " + old } }).catch(() => {});
+    if (t && old && old !== t) return fetch("api/v1/logout", { method: "POST", headers: { Authorization: "Bearer " + old } }).catch(() => {});
+    return Promise.resolve();
   };
 
   if (cfg.kind === "server") {
@@ -143,15 +145,15 @@
         call("setToken", t);
         const old = hold(t);
         if (!t) return later(null);
+        // the session it replaces ended first, as the app does (D127-A), then the check before the answer
+        await replaced(old, t);
         // as the app's check before its answer: what is left there revoked with the new token (D67-A)
         const left = cfg.revokeAtSignIn || { user: "", ids: [] };
         if (left.ms) await new Promise((resolve) => setTimeout(resolve, left.ms));
         for (const id of left.ids || []) {
           await fetch("api/v1/users/" + encodeURIComponent(left.user) + "/tokens/" + id, { method: "DELETE", headers: { Authorization: "Bearer " + t } });
         }
-        const answer = later({ revoked: left.ids || [] });
-        answer.then(() => replaced(old, t)); // after the answer, as the app ends it (D68-A)
-        return answer;
+        return later({ revoked: left.ids || [] });
       },
     };
     if (cfg.login) {
@@ -171,8 +173,8 @@
         fingerprint() {
           call("login.fingerprint");
           // the session it resolves to kept as setToken would keep it, the one it replaces ended (docs/app.md)
-          return answerOf(cfg.login.fingerprint === undefined ? null : cfg.login.fingerprint, 30).then((t) => {
-            if (t) replaced(hold(t), t);
+          return answerOf(cfg.login.fingerprint === undefined ? null : cfg.login.fingerprint, 30).then(async (t) => {
+            if (t) await replaced(hold(t), t);
             return t;
           });
         },

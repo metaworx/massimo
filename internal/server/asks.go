@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The password asked again (AP KeyLife v1.3, Block 9; docs/api-v1.md,
+// "The password asked again"): a change that gives access asks for the
+// password of the caller's user, and one that takes it away never does
+// (D22-A). A session is asked unless a password was entered on it in the
+// last 5 minutes (D17-A, D19-A), the mark kept here, in memory (D29-A);
+// an API key used directly is asked at every such change, the password's
+// proof going with the request in the header X-Massimo-Password-Proof
+// (D28-A), which POST /api/v1/login/start with the purpose proof, or
+// POST /api/v1/login with it (D31-A), gives. A key used directly makes
+// keys and users without a way in freely (askMake; D21-A, D22-A). The
+// refusal is 403 password_needed, never 401, which would sign the page
+// out (D30-A). Calls through an integration, an open server and the
+// command line on the box are never asked (D22-A). A key held to
+// addresses whose switch is on, used directly, adds users, sets other
+// users' passwords and gives them roles unasked (askManage; AP KeyLife
+// v1.3, Block 12, D26-A, D45-A).
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/store"
+)
+
+const (
+	// ProofHeader carries a proof of the caller's user's password with a
+	// request that asks for it (AP KeyLife, D28-A): the proof POST
+	// /api/v1/login/start with the purpose proof, or POST /api/v1/login
+	// with it, answers, good once, for its user alone.
+	ProofHeader = "X-Massimo-Password-Proof"
+	// passwordFresh is how long a session is not asked after a password
+	// was entered on it (D17-A): a proof's own life.
+	passwordFresh = proofTTL
+)
+
+// The ways a user can answer an ask, the refusal's param way (D30-A,
+// D37-A): set the server's first password, enter its password, sign in
+// through a provider again, or none of its own.
+const (
+	wayFirst    = "first"
+	wayPassword = "password"
+	wayProvider = "provider"
+	wayNone     = "none"
+)
+
+// passwordMarks is when a password was last entered on each session, by
+// the session's token id (D29-A): in memory, so that a restart forgets
+// every mark, at most maxTracked, those older than passwordFresh dropped
+// first and then the oldest. An API key is never marked (D17-A).
+type passwordMarks struct {
+	mu sync.Mutex
+	at map[int64]time.Time
+}
+
+// mark notes a password entered on the session id at now.
+func (m *passwordMarks) mark(id int64, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.at == nil {
+		m.at = map[int64]time.Time{}
+	}
+	if _, ok := m.at[id]; !ok && len(m.at) >= maxTracked {
+		var oldest int64
+		var first time.Time
+		for k, at := range m.at {
+			if !now.Before(at.Add(passwordFresh)) {
+				delete(m.at, k)
+			} else if first.IsZero() || at.Before(first) {
+				oldest, first = k, at
+			}
+		}
+		if len(m.at) >= maxTracked {
+			delete(m.at, oldest)
+		}
+	}
+	m.at[id] = now
+}
+
+// until is when the session id's mark ends, and whether it stands at now;
+// one that has ended is forgotten.
+func (m *passwordMarks) until(id int64, now time.Time) (time.Time, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	at, ok := m.at[id]
+	if !ok {
+		return time.Time{}, false
+	}
+	end := at.Add(passwordFresh)
+	if !now.Before(end) {
+		delete(m.at, id)
+		return time.Time{}, false
+	}
+	return end, true
+}
+
+// forget drops the session id's mark: a sign-out, a revoke, or the
+// caller's DELETE /api/v1/me/password-mark (D29-A, D38-A).
+func (m *passwordMarks) forget(id int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.at, id)
+}
+
+// askKind is what a change asks: askGive gives access and asks every
+// bearer; askMake makes a key, or a user without a way in, and asks a
+// session alone, a key used directly making them freely (D21-A, D22-A);
+// askManage gives another user access, a user added with a password, a
+// password set or a role given (the rows the docs' table marks S), and
+// asks as askGive but of an API key used directly whose switch is on
+// and whose list of addresses is not empty (switched; D26-A, D45-A).
+type askKind int
+
+const (
+	askGive askKind = iota
+	askMake
+	askManage
+)
+
+// switched reports whether the request's bearer is an API key used
+// directly, held to addresses, whose switch to manage other users is on
+// (AP KeyLife v1.3, D26-A, D45-A): a session made from it is not.
+func switched(p *principal) bool {
+	return p.named() && p.token.Kind == store.TokenAPI && p.token.ManagesUsers && len(p.token.AllowedFrom) > 0
+}
+
+// askNow is the time of the marks and of the proofs the asks redeem:
+// Options.askClock's, else the real one.
+func (s *Server) askNow() time.Time {
+	if s.opts.askClock != nil {
+		return s.opts.askClock()
+	}
+	return time.Now()
+}
+
+// unasked reports whether the request's caller is never asked: the asks
+// off for the tests that predate them (Options.asksOff, D40-A), a server
+// without regular users or without a store, and a call through an
+// integration (D22-A).
+func (s *Server) unasked(r *http.Request) bool {
+	p := principalOf(r)
+	return s.opts.asksOff || !p.named() || p.throughIntegration()
+}
+
+// asks is a change's ask for the password, after the request was read and
+// the caller's rights and the target were checked, before anything is
+// written (D32-A): nil where the caller is never asked (unasked), for a
+// session marked within passwordFresh, and for askMake with an API key as
+// the bearer; else a proof in ProofHeader that stands, the user's own,
+// passes, spent at once even where the write then fails, and marks a
+// session; a proof that does not stand is 403 password_proof_wrong, and
+// none 403 password_needed with the user and how it can answer (way).
+func (s *Server) asks(r *http.Request, k askKind) error {
+	if s.unasked(r) {
+		return nil
+	}
+	p := principalOf(r)
+	now := s.askNow()
+	session := p.token.Kind == store.TokenSession
+	if session {
+		if _, ok := s.marks.until(p.token.ID, now); ok {
+			return nil
+		}
+	}
+	if k == askMake && p.token.Kind == store.TokenAPI || k == askManage && switched(p) {
+		return nil
+	}
+	if proof := r.Header.Get(ProofHeader); proof != "" {
+		at, ok := s.logins.redeemProofAt(proof, p.user.ID, now)
+		if !ok {
+			return refuse(http.StatusForbidden, codePasswordProofWrong)
+		}
+		if session {
+			s.marks.mark(p.token.ID, at)
+		}
+		return nil
+	}
+	return refuse(http.StatusForbidden, codePasswordNeeded, p.user.Name, s.way(r.Context(), p.user))
+}
+
+// asksWayIn is asks for a request that sets a way in, a password, an
+// identity or a sign-in provider: nothing is asked while the server has
+// never had a password or a provider's account (store.WayInEver; D23-A,
+// D36-A), so that its first one is set as the bootstrap's key or a
+// server of providers alone sets it; a store that cannot say fails
+// closed, as asked.
+func (s *Server) asksWayIn(r *http.Request, k askKind) error {
+	if s.unasked(r) {
+		return nil
+	}
+	ever, err := s.opts.Store.WayInEver(r.Context())
+	if err != nil {
+		s.log.Warn("api: the first way in not read; the change is asked", "error", err)
+	} else if !ever {
+		return nil
+	}
+	return s.asks(r, k)
+}
+
+// roleBeyond reports whether giving a user the role to in place of was
+// gives it more (AP KeyLife v1.3, Block 10): the owner, which holds
+// every capability; an enabled role in place of a disabled one, which
+// let the user in to nothing; or a capability was's role does not hold.
+// A role not found counts as beyond; the store refuses it after.
+func roleBeyond(roles []store.Role, to, was string) bool {
+	switch {
+	case to == was || was == store.RoleOwner:
+		return false
+	case to == store.RoleOwner:
+		return true
+	}
+	if !slices.ContainsFunc(roles, func(r store.Role) bool { return r.Key == to }) {
+		return true
+	}
+	old, next := roleOf(roles, was), roleOf(roles, to)
+	if old.Disabled && !next.Disabled {
+		return true
+	}
+	for _, c := range next.Capabilities {
+		if !slices.Contains(old.Capabilities, c) {
+			return true
+		}
+	}
+	return false
+}
+
+// provedOwn marks the caller's session where it proved its own password
+// (D35-A): the proof or the current password of PUT /api/v1/users/{own},
+// one entry, as the header's proof is, from at, when the password was
+// entered: a proof's issue, the request's moment for the current password.
+func (s *Server) provedOwn(r *http.Request, at time.Time) {
+	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
+		s.marks.mark(p.token.ID, at)
+	}
+}
+
+// way is how user u can answer an ask (D30-A, D37-A): first while the
+// server has never had a way in (D36-A), password for a user with one,
+// provider for one with an account at a sign-in provider, none else; a
+// store that cannot say counts as password, the common case.
+func (s *Server) way(ctx context.Context, u store.User) string {
+	st := s.opts.Store
+	if ever, err := st.WayInEver(ctx); err == nil && !ever {
+		return wayFirst
+	}
+	if u.HasPassword {
+		return wayPassword
+	}
+	ids, err := st.Identities(ctx, u.ID)
+	switch {
+	case err != nil:
+		return wayPassword
+	case len(ids) > 0:
+		return wayProvider
+	}
+	return wayNone
+}
+
+// noteWayIn latches the server's first way in once a password or an
+// identity is set through the API (store.NoteWayIn; D36-A); a failure is
+// logged, the next check finding the way in by its query.
+func (s *Server) noteWayIn(ctx context.Context) {
+	if err := s.opts.Store.NoteWayIn(ctx); err != nil {
+		s.log.Warn("api: the first way in not noted", "error", err)
+	}
+}
+
+// forgetPasswordMark handles DELETE /api/v1/me/password-mark: the
+// caller's session forgets when a password was last entered on it, so
+// that its next change asks (D29-A); the page sends it when the app
+// leaves the screen (D38-A). A key, and a caller without a session,
+// have nothing to forget: 204 all the same.
+func (s *Server) forgetPasswordMark(w http.ResponseWriter, r *http.Request) error {
+	if p := principalOf(r); p.named() && p.token.Kind == store.TokenSession {
+		auditTarget(r, "user:"+p.user.Name)
+		s.marks.forget(p.token.ID)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// askRoute is a write route of the people, the sign-ins and the server's
+// backups, with what of it asks for the password and what never does:
+// the table of docs/api-v1.md, "The password asked again", in words, a
+// test holding the two and the routes registered to each other (AP
+// KeyLife v1.3, Block 10, D22-A, D33-A).
+type askRoute struct {
+	route string // the method and the pattern, as api( registers it
+	asks  string // what asks, "–" for nothing
+	never string // what never asks, "–" for nothing
+}
+
+// askRoutes is every write route registered with users, passwords,
+// guests, roles, roles.disable, capabilities, auth, integrations,
+// settings, backup.server or owner, and every write route of the users
+// and their identities, in the order of docs/api-v1.md's table.
+var askRoutes = []askRoute{
+	{"POST /api/v1/users", "with a password or a record (S); without, a session", "a key used directly, a user without a password"},
+	{"PUT /api/v1/users/{name}", "a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed", "the display name; disabling; a narrower role; an earlier end; a password removed"},
+	{"DELETE /api/v1/users/{name}", "–", "always"},
+	{"POST /api/v1/users/{name}/register", "–", "always: it stores nothing"},
+	{"POST /api/v1/users/{name}/tokens", "a session; idle_exempt true; manages_users true", "a key used directly otherwise"},
+	{"PUT /api/v1/users/{name}/tokens/{id}", "always", "–"},
+	{"POST /api/v1/users/{name}/tokens/{id}/rekey", "always", "–"},
+	{"DELETE /api/v1/users/{name}/tokens/{id}", "–", "always"},
+	{"POST /api/v1/users/{name}/identities", "always", "–"},
+	{"PUT /api/v1/users/{name}/identities/{id}", "always", "–"},
+	{"DELETE /api/v1/users/{name}/identities/{id}", "–", "always"},
+	{"POST /api/v1/users/{name}/identities/link/{key}", "–", "always: the confirmation asks"},
+	{"POST /api/v1/users/{name}/identities/link/pending/{code}", "always", "–"},
+	{"DELETE /api/v1/users/{name}/identities/link/pending/{code}", "–", "always"},
+	{"POST /api/v1/providers", "always", "–"},
+	{"PUT /api/v1/providers/{key}", "unless its one field is enabled false", "disabling"},
+	{"DELETE /api/v1/providers/{key}", "–", "always"},
+	{"POST /api/v1/roles", "always", "–"},
+	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
+	{"DELETE /api/v1/roles/{key}", "–", "always"},
+	{"PUT /api/v1/roles/{key}/disabled", "false", "true"},
+	{"PUT /api/v1/capabilities/{key}", "enabling", "disabling"},
+	{"POST /api/v1/integrations/{uuid}/approve", "always", "–"},
+	{"POST /api/v1/integrations/{uuid}/refuse", "–", "always"},
+	{"POST /api/v1/integrations/{uuid}/accept-instance", "always", "–"},
+	{"PUT /api/v1/integrations/{uuid}", "a capability added to max_caps; state active from disabled", "the name; a narrower maximum; disabling"},
+	{"PUT /api/v1/integrations/{uuid}/users/{id}", "a user linked", "null"},
+	{"DELETE /api/v1/integrations/{uuid}", "–", "always"},
+	{"PUT /api/v1/settings", "auth.key_idle_days changed; auth.password_login turned on", "every other key"},
+	{"POST /api/v1/server-backups", "–", "always"},
+	{"POST /api/v1/server-backups/upload", "always", "–"},
+	{"PUT /api/v1/server-backups/{id}/pin", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/check", "–", "always"},
+	{"DELETE /api/v1/server-backups/{id}", "–", "always"},
+	{"PUT /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
+	{"DELETE /api/v1/server-backups/{id}/copies/{target}", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/copies/{target}/pull", "always", "–"},
+	{"POST /api/v1/server-backups/{id}/retry", "a failed copy on a local target where none on a local target is there, put again from another", "a copy from one on a local target; a copy to another target; a backup made again"},
+	{"POST /api/v1/server-backup-targets", "–", "always"},
+	{"PUT /api/v1/server-backup-targets/{uuid}", "–", "always"},
+	{"DELETE /api/v1/server-backup-targets/{uuid}", "–", "always"},
+	{"POST /api/v1/server-backup-targets/{uuid}/test", "–", "always"},
+	{"POST /api/v1/server-backup-keys", "always", "–"},
+	{"POST /api/v1/server-backup-keys/{uuid}/confirm", "–", "always"},
+	{"PUT /api/v1/server-backup-keys/{uuid}", "–", "always"},
+	{"DELETE /api/v1/server-backup-keys/{uuid}", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/restore/plan", "–", "always"},
+	{"POST /api/v1/server-backups/{id}/restore", "always", "the plan"},
+	{"POST /api/v1/server-backups/{id}/check-key", "–", "always"},
+	{"POST /api/v1/setup/backup", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/list", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/fetch", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/plan", "–", "always: the open server alone"},
+	{"POST /api/v1/setup/backup/restore", "–", "always: the open server alone"},
+}
