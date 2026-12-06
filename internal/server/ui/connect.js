@@ -1384,8 +1384,9 @@ async function saveAppearance() {
 }
 
 // initApp reads the app's settings where it has them and gives the page
-// its appearance; App settings open again where the address says they
-// were open when the app loaded the page anew.
+// its appearance, which App settings offer to change only once the read
+// is over, as the system where it failed; App settings open again where
+// the address says they were open when the app loaded the page anew.
 async function initApp() {
   if (!can("settings")) return;
   try {
@@ -1395,6 +1396,7 @@ async function initApp() {
   }
   if (!APPEARANCES.includes(conn.app.appearance)) conn.app.appearance = "system";
   $("app-appearance").value = conn.app.appearance;
+  $("app-appearance").disabled = false;
   applyAppearance(conn.app.appearance);
   if (location.hash === APP_HASH) openApp();
 }

@@ -24,7 +24,7 @@ import { hid } from "../shared/cls";
 import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
-import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
+import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import { isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
@@ -310,23 +310,24 @@ function NewUser() {
 
 /**
  * PasswordLogin is the password sign-in's switch, for a holder of
- * settings, saved at once and off while its request runs, and the line
- * that counts the users whose password the server still checks: with the
- * switch off they cannot sign in until a password is set for them here;
- * then the switch of the password fields' eye (AP MobileApp, D84-A), on by
- * default, saved so, with the line that says what it does.
+ * settings, saved at once and kept on while its request runs, and the
+ * line that counts the users whose password the server still checks: with
+ * the switch off they cannot sign in until a password is set for them
+ * here; then the switch of the password fields' eye (AP MobileApp,
+ * D84-A), on by default, saved so, with the line that says what it does.
+ * Both are disabled until their settings are read.
  */
 function PasswordLogin() {
   useLook();
-  const on = useSetAtOnce(!!passwordLogin.value);
-  const eye = useSetAtOnce(passwordReveal.value !== false);
+  const on = useSetOnceRead(passwordLogin.value, false);
+  const eye = useSetOnceRead(passwordReveal.value, true);
   const list = users.list;
   const left = list.filter((u) => u.has_password && u.auth_version === 1).length;
   return (
     <div class="password-login needs-settings">
-      <Switch id="password-login" label={t("users.passwordLogin")} checked={on.value} onChange={(v) => on.set(v, setPasswordLogin)} />
+      <Switch id="password-login" label={t("users.passwordLogin")} checked={on.value} disabled={on.unread} onChange={(v) => on.set(v, setPasswordLogin)} />
       <p id="password-login-hint" class="muted small">{users.loaded ? (left ? tn("users.passwordLoginHint", left) : t("users.passwordLoginNone")) : ""}</p>
-      <Switch id="password-reveal" label={t("users.passwordReveal")} checked={eye.value} onChange={(v) => eye.set(v, setPasswordReveal)} />
+      <Switch id="password-reveal" label={t("users.passwordReveal")} checked={eye.value} disabled={eye.unread} onChange={(v) => eye.set(v, setPasswordReveal)} />
       <p id="password-reveal-hint" class="muted small">{t("users.passwordRevealHint")}</p>
       <KeyIdle />
     </div>

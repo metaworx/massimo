@@ -31,7 +31,7 @@ import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
-import { BusyButton, Question, useAsk, useSetAtOnce } from "../shared/question";
+import { BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
   type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
 } from "./store";
@@ -415,13 +415,13 @@ function Seen({ f, n }: { f: FoundIntegration; n: number }) {
   );
 }
 
-/** IntegrationsCard is the section's body. */
+/** IntegrationsCard is the section's body; its switch whether integrations may ask is disabled until the setting is read. */
 export function IntegrationsCard() {
   useLook();
   const list = data.list;
   const waiting = list.filter((i) => i.state === "pending");
   const registered = list.filter((i) => i.state === "active" || i.state === "disabled");
-  const asking = useSetAtOnce(!!requestsOn.value);
+  const asking = useSetOnceRead(requestsOn.value, false);
   const badges = data.loaded ? [waiting.length ? tn("integrations.badge.waiting", waiting.length) : "", registered.length ? String(registered.length) : ""] : null;
   const counts = badges ? badges.join("|") : "";
   // the card's head counts the requests and the integrations, once they are read; nothing once forgotten
@@ -436,7 +436,7 @@ export function IntegrationsCard() {
     <>
       <p class="muted small">{t("integrations.text")}</p>
       <Switch id="integration-requests" rowCls="needs-settings" label={t("integrations.requests")} checked={asking.value}
-        onChange={(v) => asking.set(v, setRequests)} />
+        disabled={asking.unread} onChange={(v) => asking.set(v, setRequests)} />
       <div id="integration-requests-list">
         {waiting.length > 0 && <h4>{t("integrations.waiting")}</h4>}
         {waiting.map((r) => <RequestPanel key={r.uuid} r={r} />)}

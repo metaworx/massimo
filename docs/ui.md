@@ -2371,6 +2371,12 @@ A switch saved at once (the password sign-in, a capability for every role,
 whether integrations may ask, an integration's **Enabled**) shows the position
 chosen while its request runs and stays where the focus is; a second change
 meanwhile sends nothing; refused, it shows what is stored again.
+A switch or a list saved at once whose stored value is read after it is drawn
+(**Password sign-in**, **Show password button**,
+**Integrations may ask to be registered**, **Announce on the LAN**,
+the Cube intervals) is disabled until a read has given it,
+so that nothing is changed from a position the server did not give;
+where the read fails it stays disabled until the page is shown again.
 A form that adds an item, the switches saved at once and a restore are no
 settings forms and have none of it.
 
@@ -3609,7 +3615,8 @@ names, validity, fingerprint and since when it is trusted,
 the fingerprint pinned while the server does not answer,
 and over plain HTTP that there is none.
 **App settings** hold the **Appearance**, as the phone, light or dark,
-for that page and for every server's page set to "as the system".
+for that page and for every server's page set to "as the system";
+it is disabled until the app has answered what it keeps.
 A server's page that fails to load gives way to the list,
 which says that the server does not answer and why.
 Back closes the open menu first, then the panel opened last,
@@ -4158,7 +4165,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `Question` | `question.tsx` | a question in the page, No and Yes, Escape for No, the focus on No as it is drawn (`confirmBox`), or with `stay` where it was: on a list whose choice the question follows as the arrow keys move through it (the Limits card's log), No and Yes reached by Tab | `text`, `yes`, `no`, `onYes` (its request's promise), `onNo`, `boxRef` (`useAsk`'s `box`), `stay`, `off` (Yes off while what it waits for runs: the row's own save) |
 | `useAsk` | `question.tsx` | a row that asks in its own place, the focus back on its button in the drawing's own turn, as `confirmInPlace` gave it at once (a layout effect); with `held`, whether it asks is a store's live state, which the store takes back where what it asked about changed and at a sign-out (a part drawn once for the page's life: Software update, Maintenance); a question the store takes back while the focus is in its box (`box`, handed to the `Question`'s `boxRef`, judged as the drawing that takes it away begins) gives it back to the button, or to the row where the button cannot take it, in the same turn; `done(false)` gives it to nothing, as before | `held` (`{ asking }`); gives `asking`, `ask`, `done`, `ref`, `row` (the row of the caller's, which holds the focus with `tabindex` -1 until it leaves, where the button cannot), `box` |
 | `useBusy`, `busyProps` | `question.tsx` | a button's request under way: busy, off, `aria-busy` (`whileBusy`, `setBusy`); with an epoch, a request belongs to the epoch it ran in, the button ready again in a later one (the sign-in card's opening) | `useBusy(epoch)`, `run(fn)`; `busyProps(cls, busy, off)` |
-| `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (the password sign-in, a capability for every role, whether integrations may ask, an integration's Enabled) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (a capability for every role, an integration's Enabled; for one read after it is drawn, `useSetOnceRead`) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetOnceRead` | `question.tsx` | `useSetAtOnce` for a setting whose stored value is read after its control is drawn: unread until a read has given it, the control disabled meanwhile (the password sign-in, the password fields' eye, whether integrations may ask, the announcement, the Cube intervals) | `stored` (null until read), `blank` (what the control shows meanwhile); gives what `useSetAtOnce` gives and `unread` |
 | `useSetRow`, `RowLine`, `RowAsk` | `question.tsx` | a row whose control saves its choice at once (`useSetAtOnce`; AP ServerLimits v1.1, D18-A), giving each place of the row what it draws: the control its value, change and ref; the line, "Saved: {value}." with the choice as `named` names it, taken back after `RESULT_FADE_MS` (`fader`), or `failed`'s text of the error, which stays until the next try, each try starting with the line empty; with `ask`, the question's properties while a choice asks first in the row, the focus left on the control, Escape on the row being Cancel; the line kept by the row's store (`RowLine`), which says there too that a read failed and takes it back as its page is shown again and at a sign-out (a `StepSelect`, the announcement on the LAN) | `stored`, `save(v)` (fails with the error), `{ line, named, failed, ask }`; gives `value`, `change`, `ref`, `row`, `keys`, `line`, `question`; `get()`, `set(res)`; `held`, `when(v)`, `text(v)`, `yes` |
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown`, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |

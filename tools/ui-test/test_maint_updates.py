@@ -16,7 +16,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, scaled, show_view, taken, update_json,
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, scaled, show_view, taken, unhold, update_json,
                      wait_bubble_at, wait_held, wait_until)
 from test_admin_updates import across
 from test_unsaved import expire
@@ -231,7 +231,7 @@ def test_the_channel_keeps_the_focus_while_it_saves(page, case):
             f"beta shown ({sel.input_value()!r})"
         assert page.evaluate("document.activeElement.id") == "update-channel", "the focus still on it"
     finally:
-        page.unroute("**/api/v1/settings")
+        unhold(page, "**/api/v1/settings", held)
         unroute_channel(page)
 
 
@@ -553,7 +553,7 @@ def test_a_refused_request_leaves_the_reading_its_buttons(page, case, watch):
         assert software_busy(page), "the buttons stay greyed out"
         assert page.locator("#update-helper").inner_text() == helper, "the helper's line stays"
     finally:
-        page.unroute(UPDATE)
+        unhold(page, UPDATE, posts)
 
 
 def test_an_old_update_event_starts_no_reading(page, case):
@@ -643,7 +643,7 @@ def test_an_interval_keeps_the_focus_while_it_saves(page, case):
         assert sel.input_value() == "3600" and page.evaluate("document.activeElement.id") == "interval-refresh", \
             "1 h, the focus still on it"
     finally:
-        page.unroute("**/api/v1/settings")
+        unhold(page, "**/api/v1/settings", held)
         api_call("PUT", "api/v1/settings", {"refresh_interval": None})
 
 
@@ -1072,7 +1072,7 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
         after = seen[seen.index("3600"):] if "3600" in seen else []
         assert after and "default" not in after, f"Default, 6 h, never shown after 1 h was chosen ({seen[-20:]})"
     finally:
-        page.unroute("**/api/v1/settings")
+        unhold(page, "**/api/v1/settings", held)
         api_call("PUT", "api/v1/settings", {"refresh_interval": None})
 
 
@@ -1112,7 +1112,7 @@ def test_another_setting_changed_during_the_own_put_is_read_after_it(page, case,
         answered(page)
         assert len(reads) == 1, f"one read after it ({len(reads)})"
     finally:
-        page.unroute("**/api/v1/settings")
+        unhold(page, "**/api/v1/settings", held)
         api_call("PUT", "api/v1/settings", {"refresh_interval": None, "announce": None})
 
 

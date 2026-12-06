@@ -388,7 +388,8 @@ def used_ticket_first(refused):
 def hold(page, pattern, method, held, sent):
     """Holds the requests of a method to pattern until the test lets them
     go (route.continue_() or route.fulfill()), as a slow server would,
-    and counts them in sent; other methods go through."""
+    and counts them in sent; other methods go through. A held write is
+    cleaned up with unhold."""
 
     def handle(route):
         if route.request.method == method:
@@ -398,6 +399,24 @@ def hold(page, pattern, method, held, sent):
             route.continue_()
 
     page.route(pattern, handle)
+
+
+def unhold(page, pattern, held, handler=None):
+    """The cleanup of a route that holds writes, for a test's finally in
+    place of page.unroute(pattern, handler): every write in held that the
+    test has not answered is aborted, then the route removed. page.unroute
+    alone lets a held request through, so that a write a failing test had
+    held would reach the server and stay stored there for the tests after
+    it. A held read is let through as page.unroute does."""
+    for route in held:
+        if route.request.method in ("GET", "HEAD"):
+            continue
+        try:
+            route.abort("aborted")  # the code Chromium writes no console error for
+        except Error as e:
+            if "already handled" not in str(e):  # the test answered it
+                raise
+    page.unroute(pattern, handler)
 
 
 def wait_held(page, held, seconds=5, n=1):

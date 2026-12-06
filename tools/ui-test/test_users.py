@@ -11,7 +11,7 @@ import pytest
 
 from conftest import URL, address_failures, api_call
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard, hold, icon_after_last_line, named_buttons,
-                     held_timers, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width, show_view, sign_out, stub_me, undo, wait_held, wait_until)
+                     held_timers, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width, show_view, sign_out, stub_me, undo, unhold, wait_held, wait_until)
 
 
 def test_users_and_roles(page, case):
@@ -1483,7 +1483,7 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         assert wait_until(page, "document.getElementById('users-msg').textContent.includes(%r)" % NO_ANSWER[case.lang], 5), \
             f"the users' line says why: {line.text_content()}"
     finally:
-        page.unroute(path)
+        unhold(page, path, held)
         revoke_keys(prefix)
     show_view(page, "tiles")
 
@@ -1645,7 +1645,7 @@ def test_create_is_busy_until_answered(page, case):
         assert page.locator(".user-panel[data-name='%s']" % name).count() == 1, "the user is listed once"
         assert len(posts) == 1, f"one POST in all: {len(posts)}"
     finally:
-        page.unroute("**/api/v1/users")
+        unhold(page, "**/api/v1/users", held)
         remove_user(name)
     show_view(page, "tiles")
 

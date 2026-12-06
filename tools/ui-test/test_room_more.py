@@ -25,7 +25,7 @@ import time
 
 from playwright.sync_api import Error as PlaywrightError
 
-from helpers import click_aside, hold, open_by_key, scaled, wait_held, wait_until
+from helpers import click_aside, hold, open_by_key, scaled, unhold, wait_held, wait_until
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -231,7 +231,7 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         answer(page, held, sel)
         assert len(sent) == 4, f"one PUT a choice: {sent}"
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)
 
 
 def test_the_menu_by_keyboard(page, case):
