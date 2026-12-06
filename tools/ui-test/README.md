@@ -1342,3 +1342,8 @@ Node is not needed.
   5 and 10 minutes after the set's start,
   at which every problem list that names the window is drawn again,
   whichever test runs then (`test_unsaved.py`, AP SteadyTests v1.5, Block 32).
+  A count of what the page draws or reads holds the server's events too
+  (`with held_stream(page):`): a follow-up's re-read of a C line,
+  up to 345 s after a configuration write, an earlier file's among them,
+  is a `config` event that draws the device's room again (`test_unsaved.py`,
+  AP SteadyTests v1.10, Block 52).

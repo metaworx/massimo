@@ -38,8 +38,8 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import (CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, open_cube_panel, describe_event, focus_in_turn, found_only, held_poll, held_timers, hold,
-                     open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until)
+from helpers import (CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll, held_stream,
+                     held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until)
 from test_login import sign_in
 
 pytestmark = pytest.mark.clock
@@ -409,8 +409,9 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
     """The virtual thermostat's settings: Save off while clean, Reset
     beside it; changed, then unsaved once the focus left, with the disk in
     the row's pill and the tile's; the page settles while it shows, the
-    page's poll held: nothing draws them with nothing changed, a poll a
-    few times and then nothing; what is typed stays when a device reports
+    page's poll, its clock and the server's events held: nothing draws
+    them with nothing changed, a poll a few times and then nothing; what
+    is typed stays when a device reports
     and the rooms load again with the address stored elsewhere meanwhile,
     which the form then says under the field, and when the device list
     closes and opens; a click on the tile's disk opens the list with the
@@ -436,9 +437,12 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
             assert disk.count() == 1 and disk.text_content().strip() == want, f"the disk in the {where}'s pill: {disk.all_text_contents()}"
         # the page's poll held while the drawings are counted, so that the
         # count does not depend on its period: a poll draws the pills again;
-        # and the parts' clock, whose window time, 5 and 10 min after the
-        # set's start, draws every problem list that names the open window
-        with held_poll(page), held_timers(page, *CLOCK):
+        # the parts' clock, whose window time, 5 and 10 min after the
+        # set's start, draws every problem list that names the open window;
+        # and the server's events, such as a follow-up's re-read of a
+        # thermostat of the room after an earlier file's write, whose config
+        # event draws the room's tile, the form with it
+        with held_poll(page), held_timers(page, *CLOCK), held_stream(page):
             mark = stream.mark()
             n = drawings(page, 2000)
             assert not n, f"the page settles while the form is unsaved: drawn {n} in 2 s with nothing changed; {came(stream, mark)}"

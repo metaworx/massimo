@@ -20,8 +20,9 @@ from collections import Counter
 import pytest
 
 from conftest import URL, api_call, server_holds_settings
-from helpers import (OPERATOR_PASSWORD, QUIET_JS, answered, api_reads, frames, held_poll, hold, open_personal_page, pause_clock, route_matches, scaled_ms,
-                     scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms, wait_started, wait_until)
+from helpers import (OPERATOR_PASSWORD, QUIET_JS, answered, api_reads, frames, held_poll, held_stream, hold, open_personal_page, pause_clock,
+                     route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms, wait_started,
+                     wait_until)
 from test_login import sign_in
 from test_preferences import clear_user, operator_key
 
@@ -74,11 +75,11 @@ SETTLED = "(ms) => (%s)(() => window.__shellInflight, 4, ms)" % QUIET_JS
 
 def test_pages_read_at_each_showing_what_they_read(page, case):
     """Every page with a row and Rooms shown in turn, twice, the poll
-    held: each showing reads under /api/v1/ what the page before the
-    pages' store read, path for path, and nothing more at a change of
-    page, but Rooms, which polls, its rooms with it, and starts the poll
-    anew, held again after it (AP ServerLimits, D17-A); no other page
-    starts it. A forward guard: the page before the store passes it too,
+    and the server's events held: each showing reads under /api/v1/ what
+    the page before the pages' store read, path for path, and nothing
+    more at a change of page, but Rooms, which polls, its rooms with it,
+    and starts the poll anew, held again after it (AP ServerLimits,
+    D17-A); no other page starts it. A forward guard: the page before the store passes it too,
     from which READS was taken, Rooms' poll aside."""
     page.evaluate(INFLIGHT)
     show_view(page, "tiles")
@@ -91,7 +92,7 @@ def test_pages_read_at_each_showing_what_they_read(page, case):
 
     page.on("request", note)
     try:
-        with held_poll(page) as poll:
+        with held_poll(page) as poll, held_stream(page):
             for view in WALK:
                 cur.clear()
                 show_view(page, view)
@@ -151,17 +152,18 @@ def test_rooms_shown_from_another_page_polls(page, case, reads, way):
     answered(page)
     reads.change(ROOMS_READ, renamed(rid))
     try:
-        sent = {what: sent_requests(page, "GET", pattern) for what, pattern in (
-            ("the Cubes", CUBES_READ), ("the alerts", ALERTS_READ), ("the version", VERSION_READ),
-            ("the rooms", ROOMS_READ), ("the devices", DEVICES_READ))}
-        timer = page.evaluate("state.pollTimer")
-        if way == "button":
-            show_view(page, "tiles")
-        else:
-            page.go_back()
-            page.locator("#rooms").wait_for(state="visible")
-        answered(page)
-        counts = {what: len(got) for what, got in sent.items()}
+        with held_stream(page):  # the server's own events, which would read the rooms or the Cubes, held while the reads are counted
+            sent = {what: sent_requests(page, "GET", pattern) for what, pattern in (
+                ("the Cubes", CUBES_READ), ("the alerts", ALERTS_READ), ("the version", VERSION_READ),
+                ("the rooms", ROOMS_READ), ("the devices", DEVICES_READ))}
+            timer = page.evaluate("state.pollTimer")
+            if way == "button":
+                show_view(page, "tiles")
+            else:
+                page.go_back()
+                page.locator("#rooms").wait_for(state="visible")
+            answered(page)
+            counts = {what: len(got) for what, got in sent.items()}
         assert counts == dict.fromkeys(sent, 1), f"one poll, the rooms with it: {counts}"
         assert page.evaluate("state.pollTimer") != timer, "the poll started anew"
         assert settled(page, lambda: tile_name(page, rid), lambda n: n == AWAY)[0], f"the tile named as read: {tile_name(page, rid)!r}"
@@ -177,12 +179,14 @@ def test_rooms_shown_again_reads_nothing(page, case):
     forward guard: the page before passes it; a page that read at every
     showing of Rooms fails it."""
     answered(page)
-    rooms = sent_requests(page, "GET", ROOMS_READ)
-    timer = page.evaluate("state.pollTimer")
-    show_view(page, "tiles")
-    page.evaluate("loadRooms()")
-    answered(page)
-    assert len(rooms) == 1, f"the page's own read alone: {len(rooms)}"
+    with held_stream(page):  # the server's own events, which would read the rooms, held while the reads are counted
+        rooms = sent_requests(page, "GET", ROOMS_READ)
+        timer = page.evaluate("state.pollTimer")
+        show_view(page, "tiles")
+        page.evaluate("loadRooms()")
+        answered(page)
+        n = len(rooms)  # counted before the held events go
+    assert n == 1, f"the page's own read alone: {n}"
     assert page.evaluate("state.pollTimer") == timer, "the poll as it ran"
 
 
@@ -200,20 +204,21 @@ def test_the_poll_comes_an_interval_after_rooms_shown(page, case):
     cubes = sent_requests(page, "GET", CUBES_READ)
     pause_clock(page)
     try:
-        every = page.evaluate("state.settings.poll") * 1000
-        page.evaluate("startPolling()")  # the poll's next run an interval from now
-        page.clock.run_for(every // 2)
-        n = len(cubes)
-        show_view(page, "tiles")
-        answered(page)
-        assert len(cubes) == n + 1, f"a poll as Rooms is shown: {len(cubes) - n}"
-        n = len(cubes)
-        page.clock.run_for(every // 2 + 1000)  # past the old pace's run
-        answered(page)
-        with page.expect_request(lambda r: r.method == "GET" and route_matches(CUBES_READ, r.url), timeout=scaled_ms(5)):
-            page.clock.run_for(every // 2)  # past a whole interval after Rooms shown
-        answered(page)
-        assert len(cubes) == n + 1, f"one poll, an interval after Rooms shown, none at the old pace: {len(cubes) - n}"
+        with held_stream(page):  # the server's own events, which would read the Cubes, held while the reads are counted
+            every = page.evaluate("state.settings.poll") * 1000
+            page.evaluate("startPolling()")  # the poll's next run an interval from now
+            page.clock.run_for(every // 2)
+            n = len(cubes)
+            show_view(page, "tiles")
+            answered(page)
+            assert len(cubes) == n + 1, f"a poll as Rooms is shown: {len(cubes) - n}"
+            n = len(cubes)
+            page.clock.run_for(every // 2 + 1000)  # past the old pace's run
+            answered(page)
+            with page.expect_request(lambda r: r.method == "GET" and route_matches(CUBES_READ, r.url), timeout=scaled_ms(5)):
+                page.clock.run_for(every // 2)  # past a whole interval after Rooms shown
+            answered(page)
+            assert len(cubes) == n + 1, f"one poll, an interval after Rooms shown, none at the old pace: {len(cubes) - n}"
     finally:
         page.clock.resume()
 

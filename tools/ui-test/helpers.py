@@ -801,6 +801,49 @@ def start_pushed(page, seconds=5):
     return wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", seconds)
 
 
+# --- the stream held ------------------------------------------------------
+
+# The hold of the stream, in the page (PAGE_KIT's k.held): from now on the
+# server's events wait at the page's listeners until RELEASE_STREAM.
+HOLD_STREAM = """() => {
+  const k = window.__uiTest;
+  if (!k || !k.release) throw new Error("held_stream: the page has no kit (PAGE_KIT)");
+  if (k.held) throw new Error("held_stream: a hold is on already");
+  k.held = [];
+}"""
+# Its end: what was held is handed on at once, in order; -1 where no hold
+# was on, the document loaded anew meanwhile.
+RELEASE_STREAM = "() => { const k = window.__uiTest; return k && k.held ? k.release() : -1; }"
+
+
+@contextlib.contextmanager
+def held_stream(page):
+    """The server's events held at the page's listeners for the with
+    block, for a test that counts what the page draws or reads by itself:
+    the server sends events of its own, at a moment the test does not
+    choose, which the page draws or reads on as it should, such as the
+    config event of a follow-up's re-read of a C line, up to six minutes
+    after a configuration write, an earlier file's among them
+    (internal/server/followup.go): the config event of a re-read after
+    test_pairing.py's copy into the virtual thermostat's room drew its
+    form in test_unsaved.py's second of nothing (AP SteadyTests v1.10,
+    Block 52). The stream stays open and every event is recorded as it
+    comes (Stream, its held true until it is handed on); events a test
+    dispatches, its probes among them, go as they do. At the end the held
+    events go to the page's listeners at once, in order, but those of a
+    stream the page closed meanwhile (held "dropped"). It holds within
+    one document, as a mark does: a block whose page was loaded anew
+    meanwhile fails at its end, and a hold already on fails."""
+    page.evaluate(HOLD_STREAM)
+    try:
+        yield
+    except BaseException:
+        if not page.is_closed():
+            page.evaluate(RELEASE_STREAM)
+        raise
+    assert page.evaluate(RELEASE_STREAM) >= 0, "the page's stream held until the end: its document was loaded anew meanwhile"
+
+
 # --- what the page reads and what its stream brings -------------------
 
 # PAGE_KIT is put into every page of the page fixture before the page's
@@ -815,28 +858,58 @@ def start_pushed(page, seconds=5):
 # calls the log's event through window.MassimoParts at each event. Every
 # stream also reads the rooms again after the server's state and config
 # events of a device in window.__uiTest.keep (Reads.keep), once the page's
-# own listeners have drawn the event; kept counts those reads.
+# own listeners have drawn the event; kept counts those reads. While
+# held_stream holds the stream, the server's events wait for its end
+# before the page's listeners and those reads.
 PAGE_KIT = """(() => {
   const k = window.__uiTest = { events: [], streams: 0, fromServer: false, isolated: false, probes: 0, probed: 0, appends: 0,
-    keep: new Set(), kept: 0 };
+    keep: new Set(), kept: 0, held: null };
   const Real = window.EventSource;
   if (!Real) return;
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   const wrapped = new WeakMap();
   const seen = new WeakMap();
-  const record = (es, ev, logged) => {
+  const record = (es, ev, logged, held = false) => {
     let r = seen.get(ev);
     if (!r) {
       const data = typeof ev.data === "string" ? ev.data : null;
       r = { n: k.events.length, kind: ev.type, id: ev.lastEventId || "", data, server: ev.isTrusted, stream: es.__uiStream || 0,
-        logged: 0, probe: !!data && data.includes('"__probe"'), t: Math.round(performance.now()) };
+        logged: 0, probe: !!data && data.includes('"__probe"'), t: Math.round(performance.now()), held: false };
       seen.set(ev, r);
       k.events.push(r);
     }
     r.logged += logged;
+    r.held = held;
   };
-  const readKept = (ev) => {
+  // While held_stream holds the stream (k.held a list), a server's event
+  // is not handed to a listener: the handing on is queued for the hold's
+  // end (RELEASE_STREAM), recorded as held where it is the page's.
+  const hold = (es, ev, handOn, page) => {
+    if (!k.held || !ev.isTrusted) return false;
+    if (page) record(es, ev, 0, true);
+    k.held.push({ es, ev, handOn });
+    return true;
+  };
+  k.release = () => {
+    const held = k.held || [];
+    k.held = null;
+    for (const { es, ev, handOn } of held) {
+      if (es.readyState === Real.CLOSED) {
+        const r = seen.get(ev);
+        if (r) r.held = "dropped"; // the page closed its stream meanwhile, which would have taken it before
+        continue;
+      }
+      try {
+        handOn();
+      } catch (e) {
+        setTimeout(() => { throw e; }, 0); // a listener's error, as the page would have met it
+      }
+    }
+    return held.length;
+  };
+  const readKept = function (ev) {
+    if (hold(this, ev, () => readKept.call(this, ev), false)) return;
     if (!ev.isTrusted || !k.keep.size || typeof loadRooms !== "function") return;
     let device;
     try {
@@ -860,6 +933,7 @@ PAGE_KIT = """(() => {
       let w = wrapped.get(fn);
       if (!w) {
         w = function (ev) {
+          if (hold(this, ev, () => w.call(this, ev), true)) return;
           const was = k.fromServer;
           const appends = k.appends;
           k.fromServer = ev.isTrusted;
@@ -1269,7 +1343,9 @@ class Stream:
         open and error, false for what a test dispatched), stream (the
         page's stream it came on, counted from 1), logged (how many times
         the page handed it to MassimoParts.log.event, those isolate_log keeps out
-        of the log among them), t (the page's milliseconds)."""
+        of the log among them), t (the page's milliseconds), held (true
+        while held_stream holds it from the page's listeners, "dropped"
+        where its stream closed before the hold's end)."""
         events = self.page.evaluate("(m) => window.__uiTest.events.slice(m)", mark)
         for e in events:
             try:
@@ -1301,10 +1377,11 @@ class Stream:
 
 def describe_event(e):
     """An event of Stream in a few words: its kind, its device where it
-    has one, and who sent it."""
+    has one, and who sent it, with whether held_stream held it."""
     data = e.get("data")
     device = data.get("device") if isinstance(data, dict) else None
-    return " ".join(x for x in (e["kind"], device, "(server)" if e["server"] else "(test)") if x)
+    held = {True: "held", "dropped": "held, dropped"}.get(e.get("held"))
+    return " ".join(x for x in (e["kind"], device, "(server" + (", " + held if held else "") + ")" if e["server"] else "(test)") if x)
 
 
 # The probe of wait_log_live: a state event without a state, which the

@@ -20,7 +20,7 @@ from collections import Counter
 
 import pytest
 
-from helpers import QUIET_JS, STATE_EVENTS_JS, scaled_ms, show_view, wait_until
+from helpers import QUIET_JS, STATE_EVENTS_JS, held_stream, scaled_ms, show_view, wait_until
 
 pytestmark = pytest.mark.cases("1100-en", "390-de")
 
@@ -105,8 +105,8 @@ TABLE["maint the stream's events"] = {**STREAM_READ, "settings": 1}
 
 
 def test_each_source_reads_what_it_read(page, case):
-    """Every page shown in turn, the poll held, and on each every data
-    source applied once: what it reads under /api/v1/ is TABLE's, path
+    """Every page shown in turn, the poll and the server's events held,
+    and on each every data source applied once: what it reads under /api/v1/ is TABLE's, path
     for path, so that no part reads again because the data it draws from
     were written."""
     page.evaluate(INFLIGHT)
@@ -119,18 +119,21 @@ def test_each_source_reads_what_it_read(page, case):
 
     page.on("request", note)
     try:
-        for view in PAGES:
-            page.evaluate(HOLD)
-            show_view(page, view)
-            # a setting sent to the server a second after it changed (login.js prefsSync) is the page's, not a source's
-            assert wait_until(page, "!prefsSync.timer", 5), "no setting waits to be sent"
-            assert page.evaluate(SETTLED, scaled_ms(6)), f"{view} comes to rest"
-            for name, expr in SOURCES.items():
+        # the server's own events held (held_stream): a metadata, hello or
+        # mismatch event would read in a source's place
+        with held_stream(page):
+            for view in PAGES:
                 page.evaluate(HOLD)
-                cur.clear()
-                page.evaluate("async () => { await (%s); %s; }" % (expr, HOLD))
-                assert page.evaluate(SETTLED, scaled_ms(6)), f"{view}, {name}: comes to rest"
-                got[f"{view} {name}"] = dict(sorted(Counter(cur).items()))
+                show_view(page, view)
+                # a setting sent to the server a second after it changed (login.js prefsSync) is the page's, not a source's
+                assert wait_until(page, "!prefsSync.timer", 5), "no setting waits to be sent"
+                assert page.evaluate(SETTLED, scaled_ms(6)), f"{view} comes to rest"
+                for name, expr in SOURCES.items():
+                    page.evaluate(HOLD)
+                    cur.clear()
+                    page.evaluate("async () => { await (%s); %s; }" % (expr, HOLD))
+                    assert page.evaluate(SETTLED, scaled_ms(6)), f"{view}, {name}: comes to rest"
+                    got[f"{view} {name}"] = dict(sorted(Counter(cur).items()))
     finally:
         page.remove_listener("request", note)
         if not page.is_closed():

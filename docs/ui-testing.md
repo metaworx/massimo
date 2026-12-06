@@ -1,4 +1,4 @@
-# Testing the web UI (v1.52.0)
+# Testing the web UI (v1.53.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -127,6 +127,48 @@ Block 7):
   in four files, only that test's three met either:
   `test_header.py`'s times that stand still, closed,
   `test_password_rule.py`'s line and `test_log_updates.py`'s lines are drawn by neither.
+- **The stream held** (`with held_stream(page):`,
+  AP SteadyTests v1.10, Block 52):
+  a test that counts what the page draws or reads by itself
+  holds the server's events at the page's listeners while it counts,
+  since the server sends events of its own at a moment the test does not choose,
+  which the page draws or reads on as it should.
+  A configuration write has the server read the device's C line again 15,
+  45, 105, 225 and 345 s after it (`internal/server/followup.go`),
+  and each re-read is a `config` event of the device, changed or not,
+  into whichever test runs then, a later file's too:
+  the fake Cube's reset between files ends none of them.
+  `test_pairing.py`'s copy of the room's settings into a device it pairs
+  writes the presets of Wohnzimmer's radiator thermostat as well;
+  a re-read's event drew Wohnzimmer's tile,
+  the virtual thermostat's form and its disk with it,
+  in `test_unsaved.py`'s second of nothing after a poll (1100-en,
+  2026-12-05, `config 0a010a`).
+  Drawing on the event is right:
+  the page takes the device's entry the event brings.
+  A plant, a week programme written to that thermostat with its own values
+  and that second made 20 s, so that the first re-read falls into it,
+  failed the old test three of three with the same line,
+  and passed the new three;
+  a reconnect of the server's in `test_shell_updates.py`'s count
+  of Rooms shown again failed the old three of three, four reads,
+  and passed the new three.
+  The stream stays open, and every event is recorded as it comes (`Stream`,
+  its `held` true until it is handed on);
+  events a test dispatches, `wait_log_live`'s probes among them,
+  go as they do.
+  At the end the held events go to the page's listeners at once, in order,
+  but those of a stream the page closed meanwhile (`held` "dropped"),
+  so a count is taken inside the block.
+  The hold is within one document:
+  a block whose page was loaded anew fails at its end.
+  The counts that take it: `test_unsaved.py`'s drawings,
+  `test_data_updates.py`'s reads of each source,
+  and `test_shell_updates.py`'s reads of each page shown,
+  of Rooms shown from another page or again, and of the poll after it,
+  which a metadata, mismatch, unconfirmed or hello event would add to.
+  `test_shell_updates.py`'s count of the start's reads holds nothing:
+  its window is a reload, a document of its own.
 - **Whether the server holds the user's settings**
   (`server_holds_settings(holds, token=None, schemes=(), **values)` of `conftest.py`,
   AP SteadyTests v1.1, D14-A, and v1.2, Block 19):
@@ -733,6 +775,11 @@ the server's and the test's, in order,
   A test that wants a reconnect plants one (`POST …/cubes/<serial>/refresh`);
   the structure checks' reconnect, twelve minutes after a change,
   and the refresh every six hours stay, and fall outside one test's time.
+  So do the follow-up's re-reads of a C line after a configuration write,
+  up to 345 s after it, which do fall into later tests, a later file's too,
+  each a `config` event of the device:
+  a count of what the page draws or reads holds the stream (`held_stream`,
+  above).
   What changes is their age:
   every value's, counted from the set's start (`reads.age`, above).
   The window contact's window is open from the start (`greeting.txt`),
