@@ -38,7 +38,7 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import CUBES, OPERATOR_PASSWORD, choose_cube, describe_event, focus_in_turn, found_only, held_poll, hold, open_personal_page, show_view, sign_out, wait_held, wait_until
+from helpers import CUBES, OPERATOR_PASSWORD, choose_cube, describe_event, focus_in_turn, found_only, held_poll, hold, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until
 from test_login import sign_in
 
 pytestmark = pytest.mark.clock
@@ -128,7 +128,7 @@ def test_save_shows_the_state(page, case):
         page.clock.fast_forward(5100)
         wait_save(page, form, [True, False, False, ""], "five seconds after the save")
     finally:
-        page.unroute(CUBE_PATH)
+        unhold(page, CUBE_PATH, held)
 
 
 def test_unsaved_a_minute_after_the_last_change(page, case):
@@ -602,7 +602,7 @@ def test_vwt_settings_saved_and_failed(page, case, watch):
         wait_save(page, form, [True, False, False, ""], "reset")
         assert tile_disk(page, room).count() == 0, "no disk after Reset"
     finally:
-        page.unroute(config)
+        unhold(page, config, held)
         page.unroute(room["path"])
         expert(page, False)
 
@@ -889,7 +889,7 @@ def test_config_tab_saved_and_failed(page, case, watch):
         assert comfort.input_value() == other, "the field as the server has it now"
         assert tile_disk(page, room).count() == 0, "no disk once saved"
     finally:
-        page.unroute(CFG_PATH)
+        unhold(page, CFG_PATH, held)
     watch.expected.append(("/config", "ERR_FAILED"))
     page.route(CFG_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     try:
@@ -1098,7 +1098,7 @@ def test_config_move_waits_for_another_write(page, case):
         assert select.input_value() == str(room["id"]), "Keep puts the room back"
         assert not moved, f"nothing moved: {moved}"
     finally:
-        page.unroute(CFG_PATH)
+        unhold(page, CFG_PATH, held)
         page.unroute("**/api/v1/cubes/*/devices/**")
     cfg_close(page, room)
 
@@ -1342,7 +1342,7 @@ def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch)
             route.fulfill(status=200, content_type="application/json", body="{}")
         assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(DIALOG), 5), "a save that went through closes it"
     finally:
-        page.unroute(CUBE_PATH)
+        unhold(page, CUBE_PATH, held)
 
 
 def test_sign_out_with_a_key_says_forget_key(page, case):
@@ -1455,5 +1455,5 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "saved: the sign-out goes on"
         assert not dialog_open(page), "the dialog gone"
     finally:
-        page.unroute(room["path"] + "/config")
+        unhold(page, room["path"] + "/config", held)
     assert seen == [], f"no browser prompt: {seen}"

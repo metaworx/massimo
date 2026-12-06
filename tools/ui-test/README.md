@@ -1040,6 +1040,9 @@ Node is not needed.
   and a page without routes stops intercepting:
   a request held in a route handler is released (`route.continue_()`)
   before its route is removed, or Playwright lets it through itself.
+  A route that held writes is removed with `unhold(page, pattern, held)`,
+  which aborts those not answered,
+  so that a failing test stores nothing.
 - A test starts on a fresh page, so it opens what it needs (the settings,
   a panel) and does not rely on an earlier test;
   what it changes on the server it puts back;

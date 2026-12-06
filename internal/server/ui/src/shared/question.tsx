@@ -75,6 +75,19 @@ export function useSetAtOnce<T>(stored: T): { value: T; busy: boolean; set(v: T,
 }
 
 /**
+ * useSetOnceRead is useSetAtOnce for a setting whose stored value is read
+ * after its control is drawn: stored is null until a read has given it,
+ * and until then unread is true, which keeps the control disabled, so
+ * that nobody changes a position that is not the server's (AP
+ * SteadyTests v1.9, D47-A); blank is what it shows meanwhile. Once read,
+ * it is useSetAtOnce's, on while it saves.
+ */
+export function useSetOnceRead<T>(stored: T | null, blank: T) {
+  const choice = useSetAtOnce<T>(stored === null ? blank : stored);
+  return { ...choice, unread: stored === null };
+}
+
+/**
  * BusyButton is a button that sends a request and turns until its answer
  * (useBusy, busyProps): cls its class, label its text, run the request;
  * id its element's (a button the page names); aria-label names it for a
