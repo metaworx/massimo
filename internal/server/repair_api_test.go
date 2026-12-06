@@ -375,6 +375,7 @@ func TestRepairReset(t *testing.T) {
 	t.Run("cube", func(t *testing.T) {
 		r := startServer(t, repairing(), withFake(flag))
 		fc, ts := r.fc, r.ts
+		fc.KeepErrors(true) // the flags still set after the reset, as of devices the Cube cannot reach
 		received := cubewatch.Lines(fc)
 		sent := received.Mark()
 		p, code, out := runRepairOf(t, ts, "/api/v1/cubes/KEQ0000100/repair/reset", "")

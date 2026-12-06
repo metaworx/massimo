@@ -13,8 +13,14 @@ It needs Linux with KVM,
 the Android SDK with the pinned emulator and system image, JDK 17, Go,
 `curl` and `openssl` (and `unzip` and `sha1sum` for `sdk.sh fetch`),
 and says which is missing before it starts anything.
-How long a run takes, its first runs in CI will say;
-the first one on a machine also fetches the test libraries.
+In CI a run takes about 6 to 17 minutes, 12 in the middle,
+from the emulator's start to the suite's end
+(63 passing runs from 2026-11-28 to 2026-12-04, the job about 7 to 18 minutes,
+on the Google APIs image, before AP MobileApp's D122-A):
+about 2 to 4 minutes of builds, while which the emulator boots and sets up,
+the enrollment's 35 to 60 s, and the suite's 4 to 12 minutes;
+a host with its cores busy takes longer (below, "The first boot's time").
+The first run on a machine also fetches the test libraries.
 
 ## What it needs
 
@@ -73,6 +79,8 @@ the first one on a machine also fetches the test libraries.
 2. The emulator, without a window, audio or snapshots
    (`-no-window -no-audio -no-snapshot`), its data wiped (`-wipe-data`),
    so that every run starts from a phone just set up,
+   with two CPUs, or as many as `APP_EMU_CORES` gives (below,
+   "The first boot's time", on why not four),
    on the slot's console port, 5584 in slot 0,
    or on the one `APP_EMU_PORT` gives, an even port from 5554 to 5584,
    its serial `emulator-<port>` (below, "The ports");
@@ -101,7 +109,8 @@ the first one on a machine also fetches the test libraries.
    as a modem that never answered leaves it,
    is not waited for: SystemUI then has no SIM events to come,
    which would bring the lock screen back,
-   so the run goes on with a warning and keeps the radio's log, `radio.txt`;
+   so the run goes on with a warning,
+   the radio's log in the device's (below, "The results");
    then the PIN `1111` set (`adb shell locksettings set-pin`),
    which a fingerprint needs,
    the lock screen taken away before it and, with the PIN, after it;
@@ -299,7 +308,7 @@ The times are in seconds after the emulator's start, the setup's after the boot.
   and the system broadcast no SIM state in nine minutes.
   No longer deadline would have helped;
   a SIM the system does not have is no longer waited for at the deadline (step 4),
-  and `radio.txt` keeps the radio's log for the cause.
+  and the device's log, `logcat.txt`, holds the radio's for the cause.
 - **On a loaded host the emulator waits for the host's CPUs:**
   at a load of 37 its two CPUs spent three quarters of their time waiting
   (`top`'s host share on the emulator),
@@ -325,6 +334,49 @@ The times are in seconds after the emulator's start, the setup's after the boot.
   the run's message says how often SystemUI was started,
   why the system killed it and the host's load,
   and such a host wants cores to spare before the suite can run.
+
+What two more CPUs would do, and what the radio's log costs,
+was measured for AP SteadyTests (D36-A, 2026-12-04),
+on the Google APIs image too,
+on the same 16-core workstation,
+one run each, `APP_EMU_CORES` 2 and 4,
+the host quiet but for other sessions' Go tests (a load of 3 to 30),
+then with 24 busy loops more (a load of 31 to 49).
+The emulator's share is its process' CPU time on the host
+(its CPUs and SwiftShader's drawing),
+the steal the guest's own count of the time its CPUs waited for the host's.
+
+| Run | Booted | Setup's end after the boot | SystemUI started (killed) | Emulator's share, steal | Run |
+|---|---|---|---|---|---|
+| 2 CPUs, quiet | 146 s | 77 s | 3 (ANR 1, providers 1) | 362 %, 3 % | 31 of 31 passed, 21 min |
+| 4 CPUs, quiet | 88 s | 31 s | 1 | 472 %, 1 % | 31 of 31 passed, 25 min |
+| 2 CPUs, loaded | 335 s | 501 s | 1 (none; an ANR) | 113 %, 55 % | the enrollment gave no results, stopped |
+| 4 CPUs, loaded | 512 s | 449 s | 9 (ANR 7, providers 1, a broadcast 1) | 161 %, 74 % | no finger within 240 s |
+
+- **Four CPUs do not pay:**
+  on the quiet host they booted sooner,
+  but the run took four minutes more,
+  the host's load up to 30 by then against 18;
+  on the loaded host the boot took longer,
+  the CPUs waited for the host's three quarters of their time,
+  and SystemUI went round its kill loop, killed seven times for its ANRs.
+  More CPUs to wait for buy nothing where the host has none to give;
+  CI's runners, four cores for the emulator, the builds and the servers,
+  would only share the same four more ways.
+  So the AVD keeps two (`hw.cpu.ncore=2`),
+  and `APP_EMU_CORES` is there for a host that wants to measure it again.
+- **SystemUI's kill loop** comes with the load and not with the CPUs:
+  in the five passing runs of CI whose device's logs were still kept,
+  of 2026-11-28 and 29,
+  SystemUI was started once and never killed,
+  and the ANRs there were Google Play services' alone.
+  The error dialogs stay off (AP EmulatorRuns, D5-A):
+  a SystemUI that misses its limits is killed for its ANR and started again,
+  where with them on it would stay behind its dialog;
+  its content providers' 10 s kill it whatever the setting.
+- **The radio's lines** (`RILJ`, `RIL`, `Telephony` and the like),
+  some 1,000 to 2,600 a run,
+  are 1 to 3 per cent of the device's log of 80,000 to 140,000 lines.
 
 ## The fingerprint
 
@@ -469,10 +521,12 @@ D1-A, D3-B).
 
 `results/`, emptied at each run and not kept by git:
 `emulator.log` with the kernel's messages,
-the device's `logcat.txt` from the boot on (the suite's steps under `MassimoEmu`,
-and for a failed test the window's hierarchy and the page's text),
+the device's `logcat.txt` from the boot on,
+its main, system, crash and radio buffers (the suite's steps under `MassimoEmu`,
+and for a failed test the window's hierarchy and the page's text;
+the radio's lines, `RILJ` and the like, say how the modem and the SIM came up,
+the more so where the run went on without a SIM, above, step 4),
 its crash buffer `crash.txt` (each crash's stack whole),
-its radio's log `radio.txt` where the run went on without a SIM (above, step 4),
 `fingers.log`, `keyguard.log`, each server's and fake Cube's log,
 `shots/` with the screen of each failed test,
 Gradle's `report/` and `test-results/` (its JUnit results, `TEST-*.xml`),

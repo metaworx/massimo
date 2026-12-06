@@ -48,7 +48,15 @@ var (
 	// dispatch_event of "change", a locator's or a page's with a selector,
 	// or a page script's new Event("change").
 	syntheticChangeRE = regexp.MustCompile(`dispatch_event\([^\n]*["']change["']|new Event\(\s*["']change["']`)
-	listLineRE        = regexp.MustCompile(`^(test_\w+\.py)\s+([0-9]+)$`)
+	// dispatchRE is Playwright's dispatch_event called, of any event.
+	dispatchRE = regexp.MustCompile(`\.dispatch_event\(`)
+	// commitRE is helpers.py's commit_field called.
+	commitRE = regexp.MustCompile(`\bcommit_field\(`)
+	// changeArgRE is the event "change" as an argument.
+	changeArgRE = regexp.MustCompile(`^["']change["']$`)
+	// defRE is a function's definition, with its indentation.
+	defRE      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
+	listLineRE = regexp.MustCompile(`^(test_\w+\.py)\s+([0-9]+)$`)
 )
 
 // mutators are the methods that change an array in place.
@@ -117,10 +125,13 @@ func stateWrites(text string) []string {
 	return append(out, assignStateRE.FindAllString(text, -1)...)
 }
 
-// filledThenChanged is find for a fill followed by a synthetic change: a
-// line with a .fill( that sends a synthetic change after the fill, or
-// whose next line of code does (blank lines and comments skipped); each
-// as the fill's line, "line n".
+// filledThenChanged is find for a fill followed by a synthetic change:
+// a line with a .fill( that sends a synthetic change after the fill, or
+// whose next line of code does (blank lines and comments skipped); or a
+// fill whose locator expression gets a dispatch_event of "change" later
+// in the same function, other statements between, before another fill
+// or a commit_field of it (AP SteadyTests v1.6, Block 39). Each as the
+// fill's line, "line n", once.
 func filledThenChanged(text string) []string {
 	var out []string
 	lines := strings.Split(text, "\n")
@@ -136,11 +147,188 @@ func filledThenChanged(text string) []string {
 				break
 			}
 		}
-		if syntheticChangeRE.MatchString(line[at[1]:]) || syntheticChangeRE.MatchString(next) {
+		if syntheticChangeRE.MatchString(line[at[1]:]) || syntheticChangeRE.MatchString(next) || changedLater(lines, i, at) {
 			out = append(out, fmt.Sprintf("line %d", i+1))
 		}
 	}
 	return out
+}
+
+// changedLater reports whether the fill at at of line i is followed, in
+// the function that holds it, by a dispatch_event of "change" on the
+// same locator expression, before another fill or a commit_field of it.
+func changedLater(lines []string, i int, at []int) bool {
+	key, ok := callKey(lines[i], at, false)
+	if !ok {
+		return false
+	}
+	end := functionEnd(lines, i)
+	for j := i; j < end; j++ {
+		l := lines[j]
+		from := 0
+		if j == i {
+			from = at[1] // after the fill's own call
+		}
+		for _, m := range dispatchRE.FindAllStringIndex(l, -1) {
+			if m[0] >= from {
+				if k, ok := callKey(l, m, true); ok && k == key {
+					return true
+				}
+			}
+		}
+		for _, m := range fillRE.FindAllStringIndex(l, -1) {
+			if m[0] >= from {
+				if k, ok := callKey(l, m, false); ok && k == key {
+					return false
+				}
+			}
+		}
+		for _, m := range commitRE.FindAllStringIndex(l, -1) {
+			if m[0] >= from {
+				if args := callArgs(l[m[1]:]); len(args) > 0 && normalized(args[0]) == key {
+					return false
+				}
+			}
+		}
+	}
+	return false
+}
+
+// callKey is the locator expression of the call to a method at at of
+// line, .fill( or .dispatch_event(: its receiver, and where its first
+// argument is a selector (page.fill("#a", v), page.dispatch_event("#a",
+// "change")) the receiver and that selector. For a dispatch_event, ok is
+// false unless its event is "change".
+func callKey(line string, at []int, dispatch bool) (string, bool) {
+	recv := receiver(line[:at[0]])
+	if recv == "" {
+		return "", false
+	}
+	args := callArgs(line[at[1]:])
+	switch {
+	case dispatch && len(args) >= 1 && changeArgRE.MatchString(args[0]):
+		return recv, true
+	case dispatch && len(args) >= 2 && changeArgRE.MatchString(args[1]):
+		return recv + "(" + normalized(args[0]) + ")", true
+	case dispatch:
+		return "", false
+	case len(args) >= 2:
+		return recv + "(" + normalized(args[0]) + ")", true
+	}
+	return recv, true
+}
+
+// receiver is the expression that ends before: names, member accesses,
+// calls and subscripts, string literals inside them; "" for none.
+func receiver(before string) string {
+	k := len(before)
+	for k > 0 {
+		c := before[k-1]
+		switch {
+		case c == ')' || c == ']':
+			o := opener(before[:k])
+			if o < 0 {
+				return ""
+			}
+			k = o
+		case identOrDot(c):
+			k--
+		default:
+			return normalized(before[k:])
+		}
+	}
+	return normalized(before[k:])
+}
+
+// opener is the index of the bracket that opens the one s ends with,
+// string literals skipped; -1 where there is none.
+func opener(s string) int {
+	depth := 0
+	for k := len(s) - 1; k >= 0; k-- {
+		switch c := s[k]; c {
+		case '"', '\'':
+			for k--; k >= 0 && (s[k] != c || k > 0 && s[k-1] == '\\'); k-- {
+			}
+			if k < 0 {
+				return -1
+			}
+		case ')', ']':
+			depth++
+		case '(', '[':
+			depth--
+			if depth == 0 {
+				return k
+			}
+		}
+	}
+	return -1
+}
+
+// callArgs splits the arguments of a call whose text after its "(" is s,
+// on the same line, at the commas outside brackets and string literals.
+func callArgs(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for k := 0; k < len(s); k++ {
+		switch c := s[k]; c {
+		case '"', '\'':
+			for k++; k < len(s) && (s[k] != c || s[k-1] == '\\'); k++ {
+			}
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				if a := strings.TrimSpace(s[start:k]); a != "" {
+					out = append(out, a)
+				}
+				return out
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(s[start:k]))
+				start = k + 1
+			}
+		}
+	}
+	if a := strings.TrimSpace(s[start:]); a != "" {
+		out = append(out, a)
+	}
+	return out
+}
+
+// normalized is an expression without its blanks and with one kind of
+// quote, so that two spellings of a locator compare equal.
+func normalized(s string) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(s), ""), "'", `"`)
+}
+
+// functionEnd is the index of the first line after the function that
+// holds line i: the next line of code indented no deeper than its def;
+// the file's end for a line outside any function.
+func functionEnd(lines []string, i int) int {
+	indent := -1
+	for j := i; j >= 0; j-- {
+		if m := defRE.FindStringSubmatch(lines[j]); m != nil && (j == i || len(m[1]) < indentOf(lines[i])) {
+			indent = len(m[1])
+			break
+		}
+	}
+	if indent < 0 {
+		return len(lines)
+	}
+	for j := i + 1; j < len(lines); j++ {
+		t := strings.TrimSpace(lines[j])
+		if t != "" && !strings.HasPrefix(t, "#") && indentOf(lines[j]) <= indent {
+			return j
+		}
+	}
+	return len(lines)
+}
+
+// indentOf is the width of a line's leading blanks.
+func indentOf(line string) int {
+	return len(line) - len(strings.TrimLeft(line, " \t"))
 }
 
 // kitNames are the public names helpers.py defines at its top level,
@@ -314,6 +502,22 @@ func TestFind(t *testing.T) {
 		{filledThenChanged, "commit_field(box, \"30\")\nbox.fill(\"1\")\nbox.press(\"Tab\")\nbox.fill(\"2\")\nbox.blur()\n", 0},
 		{filledThenChanged, "page.evaluate(\"() => { f.value = 'bert'; f.dispatchEvent(new Event('change', {bubbles: true})); }\")\n", 0},
 		{filledThenChanged, "box.fill(\"1\")\nbox.dispatch_event(\"input\")\nsend(\"change\", {})\n", 0},
+		// the same locator filled and changed with other statements between (Block 39)
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 1},
+		{filledThenChanged, "def t(page):\n    page.locator(\"#a b\").fill(v)\n    other.click()\n\n    # left\n    x = 1\n" +
+			"    page.locator('#a  b').dispatch_event('change')\n", 1},
+		{filledThenChanged, "def t(page):\n    page.fill(\"#a\", v)\n    frames(page)\n    page.dispatch_event(\"#a\", \"change\")\n", 1},
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    if ok:\n        box.dispatch_event(\"change\", {\"bubbles\": True})\n", 1},
+		{filledThenChanged, "def t(page):\n    rows[0].locator(\"input\").fill(\"1\")\n    frames(page)\n    rows[0].locator(\"input\").dispatch_event(\"change\")\n", 1},
+		// another locator, another event, another function, or a fill or commit of it between
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n    other.dispatch_event(\"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    page.fill(\"#a\", v)\n    frames(page)\n    page.dispatch_event(\"#b\", \"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n    box.dispatch_event(\"input\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n\n\ndef u(page):\n    frames(page)\n    box.dispatch_event(\"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"1\")\n    frames(page)\n    commit_field(box, \"2\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"1\")\n    frames(page)\n    box.fill(\"2\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 1},
+		{filledThenChanged, "def t(page):\n    box.dispatch_event(\"change\")\n    frames(page)\n    box.fill(\"2\")\n    frames(page)\n", 0},
+		{filledThenChanged, "def t(page):\n    x = page.locator(\"a(b)\").fill(\")\")\n    frames(page)\n    page.locator(\"a(b)\").dispatch_event(\"change\")\n", 1},
 	} {
 		if got := len(c.find(c.text)); got != c.want {
 			t.Errorf("%q: found %d, want %d", c.text, got, c.want)

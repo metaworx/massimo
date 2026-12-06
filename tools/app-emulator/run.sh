@@ -35,8 +35,8 @@
 # passed, a warning for the system's remove-task timer in that log, which
 # kills a test as it starts (Rig.removeTasks in the app's androidTest);
 # then everything stopped, and what the run leaves kept in results/ next
-# to this script (the emulator's log with the kernel's, the device's and
-# its crash buffer, the helper's, the servers', the screen of a failed
+# to this script (the emulator's log with the kernel's, the device's with
+# its radio's, its crash buffer, the helper's, the servers', the screen of a failed
 # test, Gradle's report and results).
 #
 # Gradle passes a run whose tests were skipped, or that ran fewer than
@@ -87,7 +87,7 @@
 # that never ended there waited for a SIM that the emulator's modem never
 # gave; at the deadline, a SIM the system itself does not have is no
 # longer waited for, since SystemUI then has no SIM events to bring the
-# lock screen back with, and the radio's log is kept. On a loaded host
+# lock screen back with; the device's log holds the radio's. On a loaded host
 # the emulator waits for the host's CPUs, and the system kills a SystemUI
 # that misses its own fixed limits, for its keyguard's start (an ANR) or
 # its content providers' (10 s), and starts it again; so the deadline,
@@ -114,8 +114,10 @@
 # 420 in CI; where it is not given, 420 times the host's load per core
 # where that is above 1, the highest one-minute load average since the
 # builds' end);
-# APP_EMU_STRICT (1: a test skipped or not run fails the run, as under
-# CI=true; 0 or empty: it is said only); APP_EMU_CLASS (a test class, or
+# APP_EMU_CORES (the emulator's CPUs, hw.cpu.ncore, default 2: 4 paid
+# neither on a quiet host nor on a loaded one, README.md, "The first
+# boot's time"); APP_EMU_STRICT (1: a test skipped or not run fails the
+# run, as under CI=true; 0 or empty: it is said only); APP_EMU_CLASS (a test class, or
 # a class#method, as the instrumentation's -e class takes it);
 # APP_EMU_API_PORT_A and _B (the servers' ports, default the slot's,
 # 9443 + 2k and 9444 + 2k), APP_EMU_CUBE_PORT_A and _B (their fake
@@ -158,6 +160,8 @@ out="$here/results"
 boot_given=${APP_EMU_BOOT_TIMEOUT:+1}
 boot_s=${APP_EMU_BOOT_TIMEOUT:-420}
 cores=$(nproc 2>/dev/null || echo 1)
+# the emulator's CPUs (hw.cpu.ncore; AP SteadyTests, D36-A)
+emu_cores=${APP_EMU_CORES:-2}
 peak=0
 avd=massimo-test
 user=tester
@@ -181,6 +185,9 @@ timer_re='Destroy timeout of remove-task, attempt to kill Task\{[^}]* A=[0-9]+:c
 slot_port_given || exit 1
 if ! [[ $boot_s =~ ^[0-9]+$ ]]; then
 	die "APP_EMU_BOOT_TIMEOUT is a number of seconds, not '$boot_s'"
+fi
+if ! [[ $emu_cores =~ ^[1-9][0-9]*$ ]]; then
+	die "APP_EMU_CORES is a number of CPUs, not '$emu_cores'"
 fi
 case "${APP_EMU_STRICT:-}" in
 1) strict=1 ;;
@@ -468,7 +475,9 @@ step() {
 }
 
 # devlog prints the device's log from the moment adb sees the emulator,
-# its boot included; a logcat that ends while adb still sees the emulator
+# its boot included, the radio's buffer with logcat's own three (main,
+# system, crash), so that how the modem and the SIM came up is there in
+# every run; a logcat that ends while adb still sees the emulator
 # is started again, the lines it had given repeated. Stopped, it stops its
 # adb too.
 devlog() {
@@ -478,7 +487,7 @@ devlog() {
 	c=$!
 	wait "$c" || return 0
 	while :; do
-		"$adb" -s "$serial" logcat -v threadtime </dev/null &
+		"$adb" -s "$serial" logcat -b main,system,crash,radio -v threadtime </dev/null &
 		c=$!
 		wait "$c" || true
 		[ "$(timeout 10 "$adb" -s "$serial" get-state </dev/null 2>/dev/null)" = device ] || return 0
@@ -501,7 +510,7 @@ avd.ini.displayname=Massimo test
 PlayStore.enabled=no
 abi.type=$APP_EMU_ABI
 hw.cpu.arch=$APP_EMU_ABI
-hw.cpu.ncore=2
+hw.cpu.ncore=$emu_cores
 hw.ramSize=2G
 vm.heapSize=228M
 disk.dataPartition.size=4G
@@ -527,7 +536,7 @@ tag.display=$APP_EMU_TAG_DISPLAY
 target=android-$APP_EMU_API
 EOF
 
-echo "app-emulator: the emulator $serial"
+echo "app-emulator: the emulator $serial, its CPUs $emu_cores"
 ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" ANDROID_AVD_HOME="$avd_home" "$emulator" -avd "$avd" -port "$port" \
 	-no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -wipe-data -accel on -gpu swiftshader_indirect \
 	-camera-back none -camera-front none -skip-adb-auth -show-kernel </dev/null >"$out/emulator.log" 2>&1 &
@@ -593,7 +602,7 @@ adbs shell wm dismiss-keyguard || true
 # again without it. At the deadline, where SystemUI waits for a SIM that
 # the system itself does not have, as a modem that never answered leaves
 # it (once in CI), there are no SIM events to bring the lock screen back,
-# and the run goes on without them, the radio's log kept.
+# and the run goes on without them, the radio's log in the device's.
 setup_wait="" setup_said="" ended=0 ended_at="" no_sim=""
 while :; do
 	if setup_ended; then
@@ -616,8 +625,7 @@ while :; do
 	sleep 3
 done
 if [ -n "$no_sim" ]; then
-	timeout 15 "$adb" -s "$serial" logcat -d -b radio </dev/null >"$out/radio.txt" 2>/dev/null || true
-	echo "app-emulator: warning: the emulator's system has no SIM $((SECONDS - booted_at)) s after its boot (gsm.sim.state is '$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r' || true)'), so its modem gave none, and SystemUI has no SIM events to come; the run goes on without them, the radio's log in $out/radio.txt" >&2
+	echo "app-emulator: warning: the emulator's system has no SIM $((SECONDS - booted_at)) s after its boot (gsm.sim.state is '$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r' || true)'), so its modem gave none, and SystemUI has no SIM events to come; the run goes on without them, the radio's log in $out/logcat.txt" >&2
 else
 	echo "app-emulator: its first setup ended $((ended_at - booted_at)) s after its boot, as the system and SystemUI see it, and the second look agreed $((SECONDS - ended_at)) s later"
 fi

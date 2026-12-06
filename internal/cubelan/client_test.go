@@ -68,16 +68,6 @@ func kind(k EventKind) func(Event) bool {
 	return func(e Event) bool { return e.Kind == k }
 }
 
-// ready waits for the client's first complete greeting (Ready).
-func ready(t *testing.T, c *Client) {
-	t.Helper()
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatalf("%s waiting for the client's first greeting", testkit.TimedOut(testkit.Scale(testkit.Wait)))
-	}
-}
-
 // caughtUp waits until evs holds every event c had sent out at the call
 // (Client.EventCounts): a ChanWatch takes the events in a goroutine of
 // its own, so a count of it right after an action can miss an event
@@ -132,7 +122,7 @@ func TestClientGreetingAndSnapshot(t *testing.T) {
 	c := New(Options{Addr: addr})
 	go c.Run(ctx)
 
-	ready(t, c)
+	testkit.Ready(t, c)
 	s := c.Snapshot()
 	if s.Hello() == nil || s.Hello().Serial != "KEQ0000100" {
 		t.Fatalf("hello: %+v", s.Hello())
@@ -167,7 +157,7 @@ func TestClientSendAndPoll(t *testing.T) {
 	defer cancel()
 	c := New(Options{Addr: addr, PollInterval: 50 * time.Millisecond})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 
 	// A radio command gets an S reply.
 	m, _ := cube.CmdSetTemperature(cube.Target{RFAddress: 0x0a010d, RoomID: 6, Room: true}, 19, cube.ModeManual, cube.Until{})
@@ -205,7 +195,7 @@ func TestClientReconnects(t *testing.T) {
 	c := New(Options{Addr: addr, Dialer: dial})
 	evs := events(t, c)
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	_, at := evs.Await(t, 0, "the connection", kind(EventConnected))
 
 	// Kill the server side; the client must notice and reconnect to the
@@ -236,7 +226,7 @@ func TestReconnectRefreshesTheSnapshot(t *testing.T) {
 	c := New(Options{Addr: addr})
 	evs := events(t, c)
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	// A device the Cube no longer has (deleted by another client, say)
 	// lingers in the snapshot until the next greeting.
 	gone, ok := c.Snapshot().ConfigLine(0x0a010d)
@@ -580,7 +570,7 @@ func TestSendWaitsForEveryAOfADelete(t *testing.T) {
 	defer cancel()
 	c := New(Options{Addr: addr})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	del := cube.CmdDeleteDevices(true, 0x0a0108, 0x0a0109, 0x0a010b)
 	start := time.Now()
 	if _, err := c.Send(ctx, del); err != nil {
@@ -722,7 +712,7 @@ func TestGreetingCLineAnsweringASend(t *testing.T) {
 	case <-time.After(testkit.Scale(testkit.Wait)):
 		t.Fatal("the re-read sent mid-greeting got no reply")
 	}
-	ready(t, c)
+	testkit.Ready(t, c)
 	if c.Snapshot().Config(first) == nil {
 		t.Fatalf("device %s dropped at the end of the greeting", first)
 	}
@@ -869,9 +859,7 @@ func TestLostSinceFromALossToTheNextGreeting(t *testing.T) {
 	srv.Pause()
 	changedUntil(t, c, "the loss", c.Lost)
 	first := c.LostSince()
-	if seen := time.Now(); first.Before(before) || first.After(seen) {
-		t.Fatalf("lost since %v, want the loss's time, from %v to %v", first, before, seen)
-	}
+	testkit.Between(t, "the loss", first, before, time.Now(), 0)
 
 	if err := srv.Resume(); err != nil {
 		t.Fatal(err)
@@ -1056,7 +1044,7 @@ func TestChangedTwiceThroughAReconnect(t *testing.T) {
 	// greeting's; since the greeting stores Connected and swaps the
 	// channel under c.mu, a Reconnect at Connected's change waits for
 	// the next greeting too (TestReconnectAtAGreetingWaitsForTheNext).
-	ready(t, c)
+	testkit.Ready(t, c)
 
 	ch := c.Changed()
 	srv.SetSilent(true)

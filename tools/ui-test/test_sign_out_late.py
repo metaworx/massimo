@@ -11,8 +11,9 @@ Each test holds a request of one of them on the owner's page (its key),
 ends the session one of two ways, a sign-out (Forget key) or an expired
 session, signs the operator in, and only then lets the request go with
 an answer of its own, so that it comes in the next user's session. It
-waits until the page has taken the answer (the response finished, two
-frames for what a part draws and sends after it) and asserts that
+waits until the page has taken the answer (released: that very answer
+and the page's read of its body, then two frames for what a part draws
+and sends after it) and asserts that
 nothing of it is drawn, said, sent or started: a toast, a line, a next
 request, a countdown; and that nothing of the next user's page waits on
 it: no control busy, turning or off (nothing_waits).
@@ -31,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, choose_cube, frames, hold, owner_page, reads_of, released, show_view, sign_out, taken, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, choose_cube, frames, hold, owner_page, reads_of, released, show_view, sign_out, wait_held, wait_until
 from test_login import sign_in
 from test_unsaved import at, cfg_room, cfg_tab, expire
 
@@ -54,11 +55,11 @@ def end_session(page, way):
     assert page.evaluate("state.me.user.name") == "operator", "the next user is in"
 
 
-def let_go(page, held, method, end, body):
+def let_go(page, held, body):
     """The held request answered with body, waited for until the page has
-    taken it (taken) and two frames drawn."""
-    with taken(page, lambda r: r.request.method == method and r.url.split("?")[0].endswith(end)):
-        held[0].fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    taken that very answer (released) and two frames drawn, then nothing
+    of the next user's page waiting on it (nothing_waits)."""
+    released(page, held[0], status=200, content_type="application/json", body=json.dumps(body))
     frames(page)
     nothing_waits(page)
 
@@ -92,7 +93,7 @@ def test_the_search_for_cubes(new_context, case, watch, guard, way):
     assert wait_held(page, held), "the search is on its way"
     end_session(page, way)
     cubes = requests_of(page, "GET", "/api/v1/cubes")
-    let_go(page, held, "POST", "/cubes/discover", {"found": []})
+    let_go(page, held, {"found": []})
     assert not cubes, f"the Cubes not read for the search: {cubes}"
     assert not page.evaluate("document.getElementById('toast-body').textContent.includes(t('discover.none'))"), "no toast of the search"
 
@@ -119,7 +120,7 @@ def test_the_house_to_every_room(new_context, case, watch, guard, way):
     end_session(page, way)
     line = "document.querySelector('#house-panel .tile-result').textContent"
     said = page.evaluate(line)
-    let_go(page, held, "PUT", "/setpoint", {})
+    let_go(page, held, {})
     assert len(sent) == 1, f"no further room written: {sent}"
     assert page.evaluate(line) == said, "the House says no room's outcome"
     assert page.evaluate("(rid) => roomUI(state.rooms.find((r) => r.id === rid)).awaiting", rid) is None, \
@@ -166,7 +167,7 @@ def test_the_house_in_eco(new_context, case, watch, guard, way):
     page.locator("#house-panel button[type=submit]").click()
     assert wait_held(page, held), "the thermostat's read is on its way"
     end_session(page, way)
-    let_go(page, held, "GET", held[0].request.url.split("?")[0].rsplit("/", 1)[1], {"thermostat": {"eco_temp": 17, "comfort_temp": 21}})
+    let_go(page, held, {"thermostat": {"eco_temp": 17, "comfort_temp": 21}})
     assert not setpoints, f"no setpoint sent in the next user's session: {setpoints}"
 
 
@@ -187,7 +188,7 @@ def test_the_pairing_started(new_context, case, watch, guard, way):
     assert wait_held(page, held), "Start is on its way"
     end_session(page, way)
     until = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
-    let_go(page, held, "POST", "/pairing", {"active": True, "until": until, "paired": []})
+    let_go(page, held, {"active": True, "until": until, "paired": []})
     running = page.evaluate("[...document.querySelectorAll('.cube-pairing .pairing-running')].some((e) => !e.classList.contains('hidden'))")
     assert not running, "no pairing running for the next user"
 
@@ -209,7 +210,7 @@ def test_the_cubes_save(new_context, case, watch, guard, way):
     assert wait_held(page, held), "the save is on its way"
     end_session(page, way)
     cubes = requests_of(page, "GET", "/api/v1/cubes")
-    let_go(page, held, "PUT", "/cubes/" + SERIAL, {})
+    let_go(page, held, {})
     assert not cubes, f"the Cubes not read for the save: {cubes}"
     for line in ("cube-page-msg", "cubes-msg"):
         assert page.evaluate(f"document.getElementById('{line}').classList.contains('hidden')"), f"#{line} says nothing"
@@ -250,7 +251,7 @@ def test_the_device_removed(new_context, case, watch, guard, way):
     end_session(page, way)
     rooms = requests_of(page, "GET", "/rooms")
     lines = page.evaluate(LINES)
-    let_go(page, held, "DELETE", held[0].request.url.rsplit("/", 1)[1], {})
+    let_go(page, held, {})
     assert not rooms, f"the rooms not read for the removal: {rooms}"
     assert page.evaluate(LINES) == lines, "nothing said of the removal"
 
@@ -274,7 +275,7 @@ def test_the_device_put_into_a_room(new_context, case, watch, guard, way):
     end_session(page, way)
     rooms = requests_of(page, "GET", "/rooms")
     lines = page.evaluate(LINES)
-    let_go(page, held, "PUT", held[0].request.url.rsplit("/", 1)[1], {})
+    let_go(page, held, {})
     assert not rooms, f"the rooms not read for the put: {rooms}"
     assert page.evaluate(LINES) == lines, "nothing said of the put"
 
@@ -297,7 +298,7 @@ def test_the_copy_to_rooms(new_context, case, watch, guard, way):
     page.locator(at(room, ".config-body form button[type=submit]")).click()
     assert wait_held(page, held), "the first room's write is on its way"
     end_session(page, way)
-    let_go(page, held, "PUT", "/config", {"ok": True, "devices": []})
+    let_go(page, held, {"ok": True, "devices": []})
     assert len(sent) == 1, f"no further room written: {sent}"
 
 
@@ -354,7 +355,7 @@ def test_the_device_settings_then_its_name(new_context, case, watch, guard, way)
     device.locator("button[type=submit]").click()
     assert wait_held(page, held), "the settings' write is on its way"
     end_session(page, way)
-    let_go(page, held, "PUT", "/config", {"ok": True, "devices": []})
+    let_go(page, held, {"ok": True, "devices": []})
     assert not names, f"no name's write after the settings' answer: {names}"
 
 
@@ -384,7 +385,7 @@ def test_the_rooms_load(new_context, case, watch, guard, way):
     page.evaluate("() => { loadRooms().catch(() => {}); }")
     assert wait_held(page, held), "the rooms' read is on its way"
     end_session(page, way)
-    let_go(page, held, "GET", "/rooms", [{"id": 99, "name": "Late room", "devices": []}])
+    let_go(page, held, [{"id": 99, "name": "Late room", "devices": []}])
     names = page.evaluate("state.rooms.map((r) => r.name)")
     assert "Late room" not in names, f"no room of the user before: {names}"
     assert page.locator(".room[data-id='99']").count() == 0, "no tile of the user before"
@@ -403,7 +404,7 @@ def test_the_cubes_load(new_context, case, watch, guard, way):
     page.evaluate("() => { loadCubes().catch(() => {}); }")
     assert wait_held(page, held), "the Cubes' read is on its way"
     end_session(page, way)
-    let_go(page, held, "GET", "/api/v1/cubes", [late])
+    let_go(page, held, [late])
     serials = page.evaluate("state.cubes.map((c) => c.serial)")
     assert "KEQ0000990" not in serials, f"no Cube of the user before: {serials}"
 
@@ -420,7 +421,7 @@ def test_the_tiles_setpoint(new_context, case, watch, guard, way):
     page.evaluate("(id) => { const r = state.rooms.find((x) => x.id === id); sendRoomSetpoint(r, { mode: 'manual', temp: 21 }, 'Late write', 'manual'); }", room)
     assert wait_held(page, held), "the setpoint is on its way"
     end_session(page, way)
-    let_go(page, held, "PUT", "/setpoint", {})
+    let_go(page, held, {})
     tile = page.locator(".room[data-id='%d']" % room)
     assert "Late write" not in tile.inner_text(), "no line of the user before on the tile"
 
@@ -438,7 +439,7 @@ def test_refresh_now_after_a_late_poll(new_context, case, watch, guard, way):
     page.locator("#cube-problems .refresh-now").click()
     assert wait_held(page, held), "the poll's read is on its way"
     end_session(page, way)
-    let_go(page, held, "GET", "/api/v1/cubes", [])
+    let_go(page, held, [])
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -454,4 +455,4 @@ def test_the_search_for_cubes_reload(new_context, case, watch, guard, way):
     choose_cube(page, "__discover")
     assert wait_held(page, held), "the search's reload is on its way"
     end_session(page, way)
-    let_go(page, held, "GET", "/api/v1/cubes", [])
+    let_go(page, held, [])

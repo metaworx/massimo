@@ -307,6 +307,7 @@ func TestLogAlertsRoute(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored(), withOptions(Options{PollInterval: 100 * time.Millisecond}))
 	fc, ts, st := r.fc, r.ts, r.st
+	fc.KeepErrors(true) // the transmit error lasts through the automatic reset of its report, until the test clears it
 	ctx := t.Context()
 	row, _, _ := st.Cube(ctx, "KEQ0000100")
 	add := func(ev event, cubeID int64) {

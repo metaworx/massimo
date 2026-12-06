@@ -39,19 +39,9 @@ func connect(t *testing.T) (*fakecube.Server, *cubelan.Client, context.Context) 
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	t.Cleanup(func() { cancel(); srv.Close() })
 	return srv, c, ctx
-}
-
-// ready waits for the client's first complete greeting (Ready).
-func ready(t *testing.T, c *cubelan.Client) {
-	t.Helper()
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatalf("%s waiting for the client's first greeting", testkit.TimedOut(testkit.Scale(testkit.Wait)))
-	}
 }
 
 func take(t *testing.T) (*fakecube.Server, *cubelan.Client, context.Context, *File) {
@@ -259,7 +249,7 @@ func TestPlanKeepsEmptyRooms(t *testing.T) {
 	t.Cleanup(func() { cancel(); srv.Close() })
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	f, err := Take(c.Snapshot(), nil, "test", time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +302,7 @@ func TestPlanLeavesUnlistedDevicesAlone(t *testing.T) {
 	t.Cleanup(func() { cancel(); srv.Close() })
 	c2 := cubelan.New(cubelan.Options{Addr: addr})
 	go c2.Run(ctx)
-	ready(t, c2)
+	testkit.Ready(t, c2)
 	f, err = Take(c2.Snapshot(), nil, "test", time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +365,7 @@ func TestBackupStateAndRestoreState(t *testing.T) {
 	t.Cleanup(func() { cancel(); srv.Close() })
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	f, err := Take(c.Snapshot(), nil, "test", time.Date(2026, 11, 4, 14, 0, 0, 0, time.UTC), nil)
 	if err != nil {
 		t.Fatal(err)

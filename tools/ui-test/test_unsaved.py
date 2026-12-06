@@ -384,9 +384,9 @@ def stored_elsewhere(detail):
     return detail
 
 
-def hold_detail(page, room, method=None):
+def hold_detail(page, room, method):
     """Holds the GETs of the virtual thermostat's detail; release() lets
-    them go, the method stored set to method where given."""
+    them go, the method stored set to method."""
     held = []
 
     def handle(route):
@@ -400,8 +400,7 @@ def hold_detail(page, room, method=None):
         for route in list(held):
             res = route.fetch()
             body = res.json()
-            if method:
-                body.setdefault("settings", {})["temp_method"] = method
+            body.setdefault("settings", {})["temp_method"] = method
             route.fulfill(response=res, body=json.dumps(body))
         held.clear()
 

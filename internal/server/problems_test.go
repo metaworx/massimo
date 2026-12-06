@@ -21,6 +21,7 @@ func TestCubeProblems(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored(), withOptions(Options{PollInterval: 100 * time.Millisecond}))
 	fc, ts := r.fc, r.ts
+	fc.KeepErrors(true) // the transmit error lasts through the automatic reset of its report
 	if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"hidden":["0a0108"]}`); code != 200 {
 		t.Fatalf("hide: %d %v", code, out)
 	}

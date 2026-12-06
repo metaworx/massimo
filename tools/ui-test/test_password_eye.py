@@ -76,16 +76,13 @@ def say_reveal(page, reveal):
     page.route("**/healthz", healthz)
 
 
-def fresh_page(new_context, guard, watch, reveal=None):
-    """A page of its own without the stored token, at the sign-in card;
-    with reveal, /healthz says password_reveal so (say_reveal)."""
+def fresh_page(new_context, guard, watch):
+    """A page of its own without the stored token, at the sign-in card."""
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    if reveal is not None:
-        say_reveal(page, reveal)
     page.goto(URL)
     page.locator("#login-dialog[open]").wait_for()
     return page

@@ -155,6 +155,9 @@ Block 7):
   which the page sends in neither;
   a choice kept in the browser across a reload is read with none on the server
   (`test_icon_choice.py`),
+  the poll a test counts by with it, at 10 s, the operator's (`test_login.py`)
+  and the first owner's page's (`test_first_owner.py`), whose sign-in or start
+  takes the server's (AP SteadyTests v1.6, Block 37),
   the operator's language with it (`test_shell_updates.py`),
   and the owner's first push after another user's 401 with none
   (`test_sign_in_resend.py`).
@@ -400,13 +403,23 @@ the server's and the test's, in order,
   and raises the first error once all have run.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
   each wait of the kit lasts its seconds times `UI_TEST_SCALE`,
-  a positive number, 1 where it is not set,
+  a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
   `wait_until`, `settled`, `wait_held`, `scroll_settled`, `Stream.wait`,
   `ApiReads.answered`, `wait_log_live` and the folds' helpers,
   and the page fixture's default timeout and its waits for the tiles and the stream.
   So a call site gives the time a thing takes on an unhurried machine,
   and a slow or loaded runner sets more.
+  Where it is not set, `run.sh` takes the host's load per core,
+  by the Go kit's rule (AP SteadyTests, Block 33; [docs/testing.md](testing.md),
+  "The scale"): the one-minute load average over the CPUs where that is above 1,
+  to the hundredth and at most 8, and 1 otherwise or where it cannot be read;
+  a value given wins,
+  and the run's first line names the scale and where it came from.
+  CI sets 1 (`ci.yml`, `ui-soak.yml`).
+  A run beside other sessions' suites waited at scale 1 before,
+  and a wait that held on an idle host timed out (AP SteadyTests v1.5,
+  Block 32).
   `run.sh` refuses a scale that is not a positive number,
   and its retry, which runs with the trace,
   runs at four times the scale given:
@@ -541,6 +554,12 @@ the server's and the test's, in order,
   the focus after a switch's save (`test_admin_updates.py`),
   a pairing's read (`test_cubes.py`) and French's table that does not parse
   (`test_settings.py`).
+  `test_sign_out_late.py`'s and `test_stream.py`'s own `let_go` take it too
+  (AP SteadyTests v1.6, Block 38):
+  the first answers with the test's body, then waits for the drawing and
+  that nothing waits; the second fetches the server's ticket first,
+  which it returns;
+  `test_log_updates.py`'s `Held.let_go` took it already.
   A release with the test's own answer inside `taken` is answered at once,
   and keeps it;
   a release followed by a wait for what its answer drew (`wait_until`,
@@ -577,6 +596,9 @@ the server's and the test's, in order,
   and a fill followed by a change event of the test's own,
   `dispatch_event` of `"change"` or a page script's `new Event("change")`
   on the fill's line or its next line of code,
+  or a `dispatch_event` of `"change"` on the same locator expression
+  later in the same function, other statements between,
+  before another fill or a `commit_field` of it (AP SteadyTests v1.6, Block 39),
   a second change for one value, the field's blur sending the browser's own
   (`commit_field`, above).
   Each has its list beside the test, a test file and its count a line:
@@ -593,7 +615,8 @@ the server's and the test's, in order,
   and falls as files move onto the kit.
   The fills followed by a change came with AP SteadyTests v1.4, Block 23:
   11 in 4 files, which went onto `commit_field` in the same commit,
-  so their list is empty (2026-11-29).
+  so their list is empty (2026-11-29);
+  the wider count found none more (2026-12-04).
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:
@@ -642,13 +665,33 @@ the server's and the test's, in order,
   the structure checks' reconnect, twelve minutes after a change,
   and the refresh every six hours stay, and fall outside one test's time.
   What changes is their age:
-  every value's, counted from the set's start (`reads.age`, above);
-  the window contact's window, open from the start (`greeting.txt`),
-  counts as open long five minutes after its set started,
-  and as open too long after ten (`window_warn_after`, `window_alert_after`),
-  so from then on the Cube's problems list MEQ0000001, its panel's pill too.
-  A test that reads a Cube's problems from the server holds whether they list it or not;
-  one that needs none tells `reads`.
+  every value's, counted from the set's start (`reads.age`, above).
+  The window contact's window is open from the start (`greeting.txt`),
+  and with the server's default limits it counted as open long five minutes
+  after its set started, and as open too long after ten,
+  times that came in whichever test ran then:
+  every problem list that names the window drawn again,
+  the Cube's problems listing MEQ0000001 from then on.
+  So the kit gives every test file the longest limits the server takes,
+  24 hours each (`WINDOW_LIMITS`, `window_limits_kept` of `conftest.py`,
+  AP SteadyTests v1.6, Block 37),
+  and no window's time comes within a run:
+  `known_cube` sets them before its note of the server,
+  and again after the file's last test, before its check,
+  as it puts the fake Cube back to its greeting,
+  sending nothing where the server holds them already.
+  That is the narrowest place that covers every test:
+  the page draws the times the server's reads give it (`warn_at`, `alert_at`),
+  and the Cube's problems are the server's,
+  so a hold in the page (`held_timers`) would leave the server's,
+  and the limits set once by `run.sh` would not come back after a file that changed them.
+  A test that checks a warning sets its own times: through the API,
+  as `test_limits.py` does,
+  whose cleanup puts the window's back to the kit's and the others to their
+  defaults, or through the page's reads (`test_rooms.py`'s `window_times`).
+  Planted in `test_unsaved.py`'s count without its clock held,
+  a warning 1 s into the count failed the old kit three runs of three,
+  and passed the new three.
   They take no automatic backup during the run:
   a Cube without a backup gets one a minute after the start,
   whatever `backups.auto_min` and `backups.auto_max` say (`internal/server/backups.go`),
