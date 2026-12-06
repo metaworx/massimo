@@ -58,7 +58,9 @@ export interface StepAsk {
  * them; hint is the line under it, which the list names as its
  * description; save sends a step, or null for the default; line,
  * failed and ask are useSetRow's. Where the setting's fixed_by names
- * what decides it for the run, the list is read-only.
+ * what decides it for the run, the list is read-only; until the setting
+ * is read it is disabled (useSetRow's unread, AP SteadyTests v1.10,
+ * Block 50, D47-A).
  */
 export function StepSelect({ id, title, cls, setting, read, steps, kind, zero, allowed, hint, save, line, failed, ask }: {
   id: string;
@@ -80,10 +82,11 @@ export function StepSelect({ id, title, cls, setting, read, steps, kind, zero, a
   const label = (n: number) => (kind === "days" ? daysLabel(n, zero) : durationLabel(n, zero));
   const value = setting ? read(setting.value) : NaN;
   const def = setting ? read(setting.default) : NaN;
-  const stored = !setting || isNaN(value) ? "" : setting.set ? String(value) : STEP_DEFAULT;
+  const stored = !setting ? null : isNaN(value) ? "" : setting.set ? String(value) : STEP_DEFAULT;
   const valueOf = (c: string) => (c === STEP_DEFAULT ? def : Number(c));
   const listed = (c: string) => (c === STEP_DEFAULT ? t("steps.default", { value: label(def) }) : label(Number(c)));
   const row = useSetRow(stored, (c: string) => save(stepOf(c)), {
+    blank: "",
     line,
     named: listed,
     failed,
@@ -99,7 +102,7 @@ export function StepSelect({ id, title, cls, setting, read, steps, kind, zero, a
   ];
   return (
     <div ref={row.row as Ref<HTMLDivElement>} class={cls} onKeyDown={row.keys}>
-      <Select label={title} id={id} labelCls="action-title" value={row.value} options={options} disabled={!!setting?.fixed_by}
+      <Select label={title} id={id} labelCls="action-title" value={row.value} options={options} disabled={row.unread || !!setting?.fixed_by}
         inputRef={row.ref} hint={hint} hintId={id + "-text"} onChange={row.change} />
       {row.question && <Question {...row.question} />}
       <ResultLine id={id + "-msg"} cls="small cubes-msg" role="status" res={row.line} kept />

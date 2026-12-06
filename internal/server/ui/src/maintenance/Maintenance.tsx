@@ -6,8 +6,8 @@
  *
  * Maintenance → Maintenance as a part, built once and updated in place,
  * in the owner's order: the announcement on the LAN and the Cube
- * intervals, each saved at once and kept on while it saves, so that the
- * focus stays on it, its line saying "Saved:" with the value, which goes
+ * intervals, each disabled until the settings are read, saved at once
+ * and kept on while it saves, so that the focus stays on it, its line saying "Saved:" with the value, which goes
  * after a few seconds (useSetRow), the intervals on the shared list of
  * steps, their default first (StepSelect, AP ServerLimits v1.1, D14-A,
  * D15-A) (with settings), and under the refresh's Refresh
@@ -44,13 +44,15 @@ import { useLook } from "../shared/look";
  * change waits for the next start, or, where -announce or
  * MASSIMO_ANNOUNCE decides, the choice read-only with what sets it (AP
  * AnnounceSetting, D15-A); saved at once in its row, its line naming the
- * choice (useSetRow, AP ServerLimits v1.1, D18-A).
+ * choice (useSetRow, AP ServerLimits v1.1, D18-A), disabled until it is
+ * read (AP SteadyTests, D47-A).
  */
 function Announce() {
   useLook();
   const v = settings.announce;
   const options: [string, string][] = [["auto", t("maint.announceAuto")], ["on", t("maint.announceOn")], ["off", t("maint.announceOff")]];
-  const row = useSetRow(v ? v.value || "auto" : "auto", setAnnounce, {
+  const row = useSetRow(v ? v.value || "auto" : null, setAnnounce, {
+    blank: "auto",
     line: announceLine,
     named: (x) => options.find(([o]) => o === x)?.[1] || x,
     failed: (error) => t("maint.announceFailed", { error }),
@@ -62,7 +64,7 @@ function Announce() {
   }
   return (
     <div class="announce-row needs-settings">
-      <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={row.value} disabled={!!(v && v.fixed_by)}
+      <Select label={t("maint.announce")} id="announce-mode" labelCls="action-title" value={row.value} disabled={row.unread || !!v?.fixed_by}
         options={options} hint={text} hintId="announce-text" onChange={row.change} />
       <ResultLine id="announce-msg" cls="small cubes-msg" role="status" res={row.line} kept />
     </div>

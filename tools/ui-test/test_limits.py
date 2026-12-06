@@ -29,7 +29,7 @@ import pytest
 
 from conftest import CUBE, WINDOW_LIMITS, api_call
 from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width, sent_requests,
-                     settled, show_view, stub_me, taken, undo, wait_held, wait_until)
+                     settled, show_view, stub_me, taken, undo, unhold, wait_held, wait_until)
 from test_maint_updates import settings_change
 from test_rooms import change_room, head_shows
 
@@ -231,7 +231,7 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
                           % (WARN, WARN, json.dumps(said)), 5), "Default, saved, naming it"
         assert limit("window_warn_after").get("set") is False, "the server holds none"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -474,7 +474,7 @@ def test_the_new_rows_send_their_steps(page, case):
         assert got["stale_after_wall"]["value"] == "72h" and got["stale_after_wall"]["in_effect"] == "72h", f"3 days, at once: {got['stale_after_wall']}"
         assert got["log.keep_days"]["value"] == "0" and got["log.keep_days"]["set"] is True, f"Forever: {got['log.keep_days']}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -530,7 +530,7 @@ def test_a_shorter_log_asks_first(page, case):
         released(page, held[3])
         assert api_call("GET", "api/v1/settings")["log.keep_days"]["set"] is False, "the server holds none"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -581,7 +581,7 @@ def test_shorten_waits_for_the_rows_save(page, case):
         assert sent == [{"log.keep_days": 60}, {"log.keep_days": 14}], f"60, then 14: {sent}"
         released(page, held[1])
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -628,7 +628,7 @@ def test_the_arrow_keys_move_through_the_log_while_it_asks(page, case):
         assert sent[1] == {"log.keep_days": 14}, f"14 days: {sent}"
         released(page, held[1])
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -802,7 +802,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         assert wait_until(page, has % json.dumps(said), 5), f"until the next try: {line.inner_text()!r}"
     finally:
         page.clock.resume()
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -881,7 +881,7 @@ def test_the_audit_and_commands_rows_send_their_steps(page, case):
         assert got["audit.keep_days"]["value"] == "0" and got["audit.keep_days"]["set"] is True, f"the audit's Forever: {got['audit.keep_days']}"
         assert got["commands.keep_days"]["set"] is False, f"the commands' default: {got['commands.keep_days']}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -927,7 +927,7 @@ def test_a_shorter_audit_or_commands_time_asks_first(page, case):
         assert got["audit.keep_days"]["value"] == "90" and got["commands.keep_days"]["value"] == "3650", \
             f"the server holds 90 and 3650 days: {got['audit.keep_days']}, {got['commands.keep_days']}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -977,7 +977,7 @@ def test_each_row_asks_on_its_own(page, case):
         frames(page)
         assert sent == [{"log.keep_days": 14}], f"nothing else sent: {sent}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -1042,5 +1042,5 @@ def test_the_audit_question_goes_with_its_row(page, case):
         assert row_of(page, AUDIT).locator(".confirm-box").count() == 0, "without its question"
         assert sent == [], f"nothing sent: {sent}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
     show_view(page, "tiles")

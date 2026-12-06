@@ -287,14 +287,19 @@ type QuestionProps = Parameters<typeof Question>[0];
  * Question's properties meanwhile, null otherwise: Cancel, or Escape on
  * the row, leaves the value as it was, the focus on the control, and Yes
  * saves the choice, off while the row's save of an earlier one runs.
+ * stored is null until a read has given it (useSetOnceRead): blank is
+ * what the control shows meanwhile, and unread keeps it disabled, so
+ * that nobody changes a value that is not the server's (AP SteadyTests
+ * v1.10, Block 50, D47-A).
  */
-export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: T, save: (v: T) => Promise<unknown>, { line, named, failed, ask }: {
+export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: T | null, save: (v: T) => Promise<unknown>, { blank, line, named, failed, ask }: {
+  blank: T;
   line: RowLine;
   named: (v: T) => string;
   failed: (error: string) => string;
   ask?: RowAsk<T>;
 }) {
-  const choice = useSetAtOnce(stored);
+  const choice = useSetOnceRead(stored, blank);
   const asking = useAsk<E>(ask?.held);
   const at = useRef(line);
   at.current = line;
@@ -360,5 +365,6 @@ export function useSetRow<T, E extends HTMLElement = HTMLSelectElement>(stored: 
     },
     line: line.get(),
     question,
+    unread: choice.unread,
   };
 }

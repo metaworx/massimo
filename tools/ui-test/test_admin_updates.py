@@ -17,7 +17,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
-                     settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_until)
+                     sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_until)
 from test_log_alerts import alerts_route
 from test_login import sign_in
 from test_oidc import provider  # noqa: F401, the fixture
@@ -954,17 +954,21 @@ def test_a_held_write_stops_at_the_cleanup(page, case):
     ("system", {"integration-requests": "integrations.requests", "password-login": "auth.password_login",
                 "password-reveal": "auth.password_reveal"}),
     ("maint", {"announce-mode": "announce", "interval-poll": "poll_interval", "interval-refresh": "refresh_interval",
-               "interval-discover": "discover_interval", "interval-duty": "duty_wait"}),
+               "interval-discover": "discover_interval", "interval-duty": "duty_wait",
+               "limit-window-warn": "window_warn_after", "limit-window-alert": "window_alert_after", "limit-stale": "stale_after",
+               "limit-stale-wall": "stale_after_wall", "limit-log-keep": "log.keep_days", "limit-audit-keep": "audit.keep_days",
+               "limit-commands-keep": "commands.keep_days"}),
 ])
 def test_a_setting_saved_at_once_waits_for_its_read(page, case, view, controls):
     """AP SteadyTests v1.9, D47-A: a setting saved at once whose stored
     value is read after its control is drawn is disabled until a read has
     given it: whether integrations may ask, the password sign-in and the
-    password fields' eye; the announcement and the Cube intervals. Every
+    password fields' eye; the announcement (useSetRow), the Cube intervals
+    and the Limits card's rows (StepSelect; v1.10, the upward merge). Every
     read of the settings is held while the controls are looked at; read,
-    each is enabled but where a flag of the server decides. Fails on the
-    page before, where each was enabled with a position that was not
-    read."""
+    each is enabled but where a flag of the server decides, and a press on
+    it meanwhile sends nothing. Fails on the page before, where each was
+    enabled with a position that was not read."""
     held = []
     ids = list(controls)
     disabled = "(ids) => ids.map((id) => { const e = document.getElementById(id); return e && e.disabled; })"
@@ -976,6 +980,13 @@ def test_a_setting_saved_at_once_waits_for_its_read(page, case, view, controls):
             page.locator("#" + i).wait_for(state="attached")
         frames(page)
         assert page.evaluate(disabled, ids) == [True] * len(ids), f"drawn, their settings not read: each disabled ({ids})"
+        puts = sent_requests(page, "PUT", "**/api/v1/settings")
+        for i in ids:
+            box = page.locator("#" + i)
+            # a switch is pressed at its label, as the user does; a list at itself
+            (box.locator("xpath=ancestor::label[1]") if box.get_attribute("type") == "checkbox" else box).click(force=True)
+        frames(page)
+        assert puts == [], f"a press on a control not read sends nothing: {[r.post_data_json for r in puts]}"
         for route in held:
             route.continue_()
     finally:

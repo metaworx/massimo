@@ -20,7 +20,7 @@ so each test starts from nothing and takes away what it made
 import json
 
 from conftest import api_call
-from helpers import OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, show_view, start_pushed, wait_held, wait_until
+from helpers import OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, show_view, start_pushed, unhold, wait_held, wait_until
 from test_server_backups import BACKUPS, CARD, KEYS, TARGETS, clean, data_dir, text
 
 DIALOG = "dialog.sb-restore-dialog"
@@ -468,7 +468,7 @@ def test_choice_off_while_its_plan_runs(page, case):
         page.keyboard.press("Escape")
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5)
     finally:
-        page.unroute(PLAN)
+        unhold(page, PLAN, held)
         clean()
     show_view(page, "tiles")
 
@@ -518,7 +518,7 @@ def test_restore_away_while_it_runs(page, case):
         assert wait_until(page, "!document.querySelector('#sb-restored') || document.querySelector('#sb-restored').classList.contains('hidden')", 5), \
             "the showing after it takes it back"
     finally:
-        page.unroute(RESTORE)
+        unhold(page, RESTORE, held)
         page.unroute(PLAN)
         clean()
     show_view(page, "tiles")
