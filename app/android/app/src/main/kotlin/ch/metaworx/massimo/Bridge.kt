@@ -325,35 +325,34 @@ class Bridge(
                     return
                 }
                 // null forgets it: Sign out, Forget key, and the dead session
-                // the page drops at the server's first 401. A new session is
-                // checked before the answer (Sessions.look): its id learnt,
-                // for a session forgotten later without the server (D70-A),
-                // the keys and sessions left there for its user revoked, and
-                // a login kept without its key's id given that id; the answer
-                // names what it revoked, {revoked}, for My profile, which
-                // reads its keys once it has it (D67-A); null for null. A
-                // session the new one replaces is ended there after the
-                // answer (D68-A), so that a server slow to answer holds no
-                // sign-in up. A session handed in ends what the opening
-                // withheld (release).
+                // the page drops at the server's first 401. A session the new
+                // one replaces is ended there first (D127-A), so that the
+                // check of the new one, which revokes the sessions left by
+                // their ids, does not come before its logout and make the
+                // server refuse it; one whose logout failed stays left, and
+                // the check ends it. Then the new session is checked before
+                // the answer (Sessions.look): its id learnt, for a session
+                // forgotten later without the server (D70-A), the keys and
+                // sessions left there for its user revoked, and a login kept
+                // without its key's id given that id; the answer names what
+                // it revoked, {revoked}, for My profile, which reads its keys
+                // once it has it (D67-A); null for null. The answer thus
+                // waits for the logout as well as the check (D68-A had it
+                // after the answer). A session handed in ends what the
+                // opening withheld (release).
                 io.execute {
-                    var ending: Sessions.Ending? = null
                     val revoked = try {
                         val s = servers.get(id)
-                        if (s != null) ending = sessions.put(s, token, o.url)
+                        // the replaced session is ended inside replace, before the look (D127-A)
+                        if (s != null) sessions.replace(s, token, o.url)
+                        // after replace: a reload meanwhile gets the card, which is harmless
                         if (token != null) release(o)
                         if (token == null || s == null) null else runCatching { sessions.look(s, o.url).revoked }.getOrDefault(emptyList())
                     } catch (e: Exception) {
-                        // the Ending marks its code as leaving until it has run (Sessions.put)
-                        ending?.let { runCatching { it.end() } }
                         answer.fail(e)
                         return@execute
                     }
-                    try {
-                        answer.ok(revoked?.let { JSONObject().put("revoked", JSONArray(it)) })
-                    } finally {
-                        ending?.let { runCatching { it.end() } }
-                    }
+                    answer.ok(revoked?.let { JSONObject().put("revoked", JSONArray(it)) })
                 }
             }
             "login.status" -> {
@@ -534,22 +533,20 @@ class Bridge(
     // makes the session with it; the session is checked at once, as
     // setToken checks a page's (D102-A, F43): its id learnt before the page
     // opens, so that nothing forgets it unrecorded, and the keys and
-    // sessions left there revoked as at any check. A session it replaces,
-    // made from the same key, the server ended with this one's making, and
-    // is not logged out (D100-A).
+    // sessions left there revoked as at any check. A session it replaces
+    // is ended there first (D127-A), before that check, which would revoke
+    // it by its id and make the server refuse the logout; the page waits
+    // for both. One made from the same key, the server ended with this
+    // one's making, and is not logged out (D100-A).
     private fun openKept(s: Server, url: String, kept: KeptLogin, answer: Answer, then: (String?) -> Unit) {
         appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
             when (r) {
                 is AppKey.Result.Opened -> try {
                     val session = api.loginKey(url, s.fp, r.secret.key)
                     val keyId = r.secret.id.takeIf { it > 0 } ?: kept.keyId
-                    val ending = sessions.put(s, session, url, keyId) // a session it replaces ended there (D68-A), after the answer
-                    try {
-                        runCatching { sessions.look(s, url) }
-                        main.post { then(session) }
-                    } finally {
-                        ending?.let { runCatching { it.end() } } // always run: its code is marked as leaving till then
-                    }
+                    sessions.replace(s, session, url, keyId) // ends a session it replaces, before the check
+                    runCatching { sessions.look(s, url) }
+                    main.post { then(session) }
                 } catch (e: ServerApi.Refused) {
                     forgetLogin(s.id)
                     answer.fail(BridgeException(R.string.err_key_refused))

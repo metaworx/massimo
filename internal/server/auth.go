@@ -473,19 +473,158 @@ func (s *Server) trustedProxy(ip string) bool {
 func ParseTrustedProxies(v string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, f := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == ';' || r == '\t' }) {
-		if p, err := netip.ParsePrefix(f); err == nil {
-			out = append(out, p.Masked())
-			continue
-		}
-		a, err := netip.ParseAddr(f)
-		if err != nil {
+		p, ok := readPrefix(f, true)
+		if !ok {
 			return nil, &StartCheckError{Check: StartTrustedProxy, Variable: "MASSIMO_TRUSTED_PROXIES", Value: f,
 				Err: fmt.Errorf("-trusted-proxies or MASSIMO_TRUSTED_PROXIES: %q is neither an address nor a CIDR", f)}
 		}
-		a = a.Unmap()
-		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+		out = append(out, p)
 	}
 	return out, nil
+}
+
+// readPrefix reads an address or a CIDR range as ParseTrustedProxies and
+// a key's allowed_from read them: a range masked to its bits, an address
+// standing for itself, an IPv4 address in IPv6 form as IPv4; ok false for
+// neither. An address with a zone is read without it where zoned allows
+// it, as ParseTrustedProxies has always read one; a key's list, which
+// names no interface, refuses it (AP KeyLife v1.3, D44-A).
+func readPrefix(f string, zoned bool) (netip.Prefix, bool) {
+	if p, err := netip.ParsePrefix(f); err == nil {
+		return p.Masked(), true
+	}
+	a, err := netip.ParseAddr(f)
+	if err != nil || a.Zone() != "" && !zoned {
+		return netip.Prefix{}, false
+	}
+	a = a.WithZone("").Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), true
+}
+
+// maxAllowedFrom is how many entries a key's list of addresses holds at
+// most (AP KeyLife v1.3, D44-A).
+const maxAllowedFrom = 32
+
+// parseAllowedFrom reads a key's allowed_from (AP KeyLife v1.3, D25-A,
+// D44-A): addresses and CIDR ranges, read as readPrefix reads them, at
+// most maxAllowedFrom; an empty list is anywhere, nil. An entry that is
+// neither is 400 key_from_bad, a range of every address (/0) and more
+// than maxAllowedFrom entries 400 too: [] says anywhere.
+func parseAllowedFrom(entries []string) ([]netip.Prefix, error) {
+	if len(entries) > maxAllowedFrom {
+		return nil, fail(http.StatusBadRequest, "allowed_from: %d entries, at most %d", len(entries), maxAllowedFrom)
+	}
+	var out []netip.Prefix
+	for _, e := range entries {
+		e = strings.TrimSpace(e)
+		p, ok := readPrefix(e, false)
+		if !ok {
+			return nil, refuse(http.StatusBadRequest, codeKeyFromBad, e)
+		}
+		if p.Bits() == 0 {
+			return nil, fail(http.StatusBadRequest, "allowed_from: %s holds every address; give [] for anywhere", e)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// prefixesWithin reports whether every range of inner lies within one of
+// outer, a list of addresses narrowed or kept (AP KeyLife v1.3, D44-A);
+// bad is the first that does not.
+func prefixesWithin(inner, outer []netip.Prefix) (bad netip.Prefix, ok bool) {
+	for _, p := range inner {
+		in := false
+		for _, o := range outer {
+			if o.IsValid() && o.Addr().Is4() == p.Addr().Is4() && o.Bits() <= p.Bits() && o.Contains(p.Addr()) {
+				in = true
+				break
+			}
+		}
+		if !in {
+			return p, false
+		}
+	}
+	return netip.Prefix{}, true
+}
+
+// prefixStrings is a list of addresses as the API shows it, each as
+// netip.Prefix writes it; nil for none.
+func prefixStrings(l []netip.Prefix) []string {
+	if len(l) == 0 {
+		return nil
+	}
+	out := make([]string, len(l))
+	for i, p := range l {
+		out[i] = p.String()
+	}
+	return out
+}
+
+// clientFrom is where a request came from, for a key held to addresses
+// (AP KeyLife v1.3, D25-A, D44-A): its address as clientIP reads it;
+// whether it names another client than its peer through a peer that is no
+// trusted proxy, which such a key refuses whatever the address, as an
+// open server refuses it (openAllowed); and realIP, the client a trusted
+// proxy's X-Real-IP names where that is no trusted proxy itself and not
+// the address read. A proxy that writes X-Real-IP alone and passes the
+// client's own X-Forwarded-For on lets the client pick the address
+// clientIP reads: such a key refuses the request rather than take either.
+// The lockout, the audit and the first owner's check go on reading
+// clientIP alone.
+type clientFrom struct {
+	ip        string
+	untrusted bool
+	realIP    string
+}
+
+// fromOf is where r came from (clientFrom).
+func (s *Server) fromOf(r *http.Request) clientFrom {
+	peer := peerIP(r.RemoteAddr)
+	from := clientFrom{ip: s.clientIP(r), untrusted: forwarded(r) && !s.trustedProxy(peer)}
+	if len(s.opts.TrustedProxies) == 0 || !s.trustedProxy(peer) {
+		return from
+	}
+	if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil {
+		if real := a.WithZone("").Unmap().String(); !s.trustedProxy(real) && real != from.ip {
+			from.realIP = real
+		}
+	}
+	return from
+}
+
+// keyFromRefused is the refusal of a token held to a list of addresses,
+// its own or, for a session made from a key, its key's (AP KeyLife v1.3,
+// D25-A, D44-A), where the request came from none of them or was
+// forwarded through a peer that is no trusted proxy: 403
+// key_address_refused, a forbiddenError, which no lockout counts as a
+// guess, with a Warn line naming the token and the address; nil for a
+// token without a list, which is let in from anywhere.
+func (s *Server) keyFromRefused(tok store.Token, from clientFrom) error {
+	if len(tok.AllowedFrom) == 0 {
+		return nil
+	}
+	if a, err := netip.ParseAddr(from.ip); err == nil && !from.untrusted && from.realIP == "" {
+		a = a.Unmap()
+		for _, p := range tok.AllowedFrom {
+			if p.Contains(a) {
+				return nil
+			}
+		}
+	}
+	line := []any{"token", tok.ID, "remote", from.ip}
+	if tok.ParentID != 0 {
+		line = append(line, "key", tok.ParentID)
+	}
+	if from.untrusted {
+		line = append(line, "forwarded", "through a peer that is no trusted proxy")
+	}
+	if from.realIP != "" {
+		line = append(line, "x_real_ip", from.realIP, "forwarded",
+			"the trusted proxy's X-Real-IP names another client than its X-Forwarded-For: a proxy that does not write X-Forwarded-For itself lets a client pick its address")
+	}
+	s.log.Warn("api: a key held to addresses refused", line...)
+	return forbidden(refuse(http.StatusForbidden, codeKeyAddressRefused, from.ip))
 }
 
 // localPeer reports whether an address is on the local network:
@@ -844,8 +983,10 @@ func forbidden(err error) error {
 
 // resolve turns a presented token into a principal, or says why not: a
 // token the store issued that has ended is errEndedToken, one it never
-// issued errBadToken.
-func (s *Server) resolve(ctx context.Context, mode authMode, secret, ip string) (*principal, error) {
+// issued errBadToken; a token held to a list of addresses that from lies
+// in none of is 403 key_address_refused (keyFromRefused), before its
+// user is read and its use written (AP KeyLife v1.3, D44-A).
+func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from clientFrom) (*principal, error) {
 	if mode == modeLegacy {
 		if want := s.legacyToken(); tokenMatches(want, secret) {
 			return &principal{mode: modeLegacy, legacyToken: want}, nil
@@ -866,11 +1007,14 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret, ip string) 
 	if !ok {
 		return nil, s.unknownToken(ctx, hash, now)
 	}
+	if err := s.keyFromRefused(tok, from); err != nil {
+		return nil, err
+	}
 	p, err := s.principalFor(ctx, tok, now)
 	if err != nil {
 		return nil, err
 	}
-	s.touch(ctx, tok, secret, ip, now)
+	s.touch(ctx, tok, secret, from.ip, now)
 	return p, nil
 }
 
@@ -1074,7 +1218,8 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		// lockout that start set is its own to lift (opaque_api.go).
 		return &principal{mode: mode}, true
 	}
-	ip := s.clientIP(r)
+	from := s.fromOf(r)
+	ip := from.ip
 	key := store.LockoutAddr(ip)
 	if d := s.limiter.lockedFor(ctx, key); d > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(d.Round(time.Second)/time.Second)))
@@ -1102,7 +1247,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	h := r.Header.Get("Authorization")
 	guess := h == "Bearer"
 	if strings.HasPrefix(h, "Bearer ") {
-		p, why = s.resolve(ctx, mode, strings.TrimPrefix(h, "Bearer "), ip)
+		p, why = s.resolve(ctx, mode, strings.TrimPrefix(h, "Bearer "), from)
 		guess = guessed(why)
 	}
 	if p == nil && !guess && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
@@ -1114,16 +1259,21 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			// the ticket was issued (its key revoked, its user disabled,
 			// another installation accepted) is refused as a token that
 			// ended is, uncounted, and the page's next ticket asks it to
-			// sign in.
-			if s.stillAdmitted(ctx, tp) {
-				p = tp
-			} else {
+			// sign in. A key held to addresses, or its session, is held
+			// to them where the ticket is redeemed too, by its list as it
+			// stands now (AP KeyLife v1.3, D44-A): a ticket taken at an
+			// allowed address opens no stream elsewhere.
+			if np, ok := s.admittedNow(ctx, tp); !ok {
 				why = errEndedToken
+			} else if err := s.keyFromRefused(np.token, from); err != nil {
+				why = err
+			} else {
+				p = tp
 			}
 		} else {
 			guess = guess || ticket != ""
 			if tok != "" {
-				if p, why = s.resolve(ctx, mode, tok, ip); p != nil {
+				if p, why = s.resolve(ctx, mode, tok, from); p != nil {
 					w.Header().Set("Deprecation", tokenQueryDeprecated)
 				}
 				guess = guess || guessed(why)

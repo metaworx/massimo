@@ -52,8 +52,10 @@ func TestIntegrationNamesShown(t *testing.T) {
 	if resp, text := callWith(t, ts, "PUT", setpoint, key, `{"mode":"auto"}`, as(haAnna, LevelControl)); resp.StatusCode != 200 {
 		t.Fatalf("setpoint: %d %s", resp.StatusCode, text)
 	}
-	if code, text := callAPI(t, ts, "PUT", base+"/users/"+haAnna, owner, `{"user":"anna"}`); code != 200 {
-		t.Fatalf("link: %d %s", code, text)
+	// the link asks for the password (AP KeyLife v1.3, Block 10)
+	boss, _, _ := st.User(ctx, "boss")
+	if resp, text := callWith(t, ts, "PUT", base+"/users/"+haAnna, owner, `{"user":"anna"}`, map[string]string{ProofHeader: proofFor(t, rg.s, boss.ID)}); resp.StatusCode != 200 {
+		t.Fatalf("link: %d %s", resp.StatusCode, text)
 	}
 	if resp, text := callWith(t, ts, "PUT", setpoint, key, `{"mode":"manual","temp":20}`, as(haAnna, LevelControl)); resp.StatusCode != 200 {
 		t.Fatalf("setpoint, linked: %d %s", resp.StatusCode, text)

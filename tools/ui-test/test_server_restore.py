@@ -13,17 +13,24 @@ box, its identity with the warning and that box still answering, an env
 file this server cannot write, off with why, the TLS files; a restore
 refused with the rows missing; a restore whose server restarts, followed
 until it is back (/healthz stubbed), with its Cube offered to the Cube
-restore. The four cases share the server, so each test starts from
-nothing and takes away what it made (test_server_backups.clean)."""
+restore; a restore asked for the password, answered in the page's
+dialog (AP KeyLife v1.3, Block 10). The four cases share the server,
+so each test starts from nothing and takes away what it made
+(test_server_backups.clean)."""
 import json
 
 from conftest import api_call
-from helpers import named_buttons, safe_route, show_view, start_pushed, wait_held, wait_until
+from helpers import OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, show_view, start_pushed, wait_held, wait_until
 from test_server_backups import BACKUPS, CARD, KEYS, TARGETS, clean, data_dir, text
 
 DIALOG = "dialog.sb-restore-dialog"
 PLAN = "**/api/v1/server-backups/*/restore/plan"
 RESTORE = "**/api/v1/server-backups/*/restore"
+# The server's refusal of a restore without the password (internal/server,
+# codePasswordNeeded; docs/api-v1.md, "The password asked again").
+ASKED = {"error": "this needs a fresh sign-in of user owner: sign out and sign in again, or send a password's proof in "
+                  "X-Massimo-Password-Proof (way: password)",
+         "code": "password_needed", "params": {"user": "owner", "way": "password"}}
 
 
 def made_backup(case):
@@ -510,6 +517,49 @@ def test_restore_away_while_it_runs(page, case):
         show_view(page, "maint")
         assert wait_until(page, "!document.querySelector('#sb-restored') || document.querySelector('#sb-restored').classList.contains('hidden')", 5), \
             "the showing after it takes it back"
+    finally:
+        page.unroute(RESTORE)
+        page.unroute(PLAN)
+        clean()
+    show_view(page, "tiles")
+
+
+def test_restore_asks_for_the_password(page, case, watch):
+    """With the suite's key, a pasted key, a restore confirmed is refused
+    403 password_needed, and the page asks for the owner's password in
+    its dialog over the restore's; given, the restore is sent once more,
+    the one that carries the proof, with the same body, and its outcome
+    shows (AP KeyLife v1.3, Block 10). The plan and the restore are
+    stubbed, the refusal in the server's own body, so that the test
+    server is never restored: the proof is the server's, from the
+    dialog's sign-in, and is never spent."""
+    watch.expected.append(("/restore", 403))  # the ask is the test's
+    uuid, _ = made_backup(case)
+    sent, posts = [], []
+    stub_plan(page, uuid, sent)
+
+    def restore(route):
+        proved = bool(route.request.headers.get(PROOF_HEADER.lower()))
+        posts.append((route.request.post_data_json, proved))
+        if not proved:
+            route.fulfill(status=403, content_type="application/json", body=json.dumps(ASKED))
+            return
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "restart": {"started": False, "blocked": "no service manager would start this server again"}, "before_backup": "b-1",
+            "before_backup_time": "2026-11-27T10:00:00Z", "restored_at": "2026-11-27T10:00:05Z", "scopes": ["settings"], "serials": [],
+            "report": {}, "files": [], "cubes": []}))
+    safe_route(page, RESTORE, restore)
+    try:
+        to_confirmation(page, uuid, "sb-restore-scope-settings")
+        page.locator("#sb-restore-run").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        done = page.locator(".sb-restore-done")
+        done.wait_for(timeout=10000)
+        assert [proved for _, proved in posts] == [False, True], f"the restore sent once more, the last with the proof: {posts}"
+        assert posts[0][0] == posts[1][0], f"with the same body: {posts}"
+        assert done.locator(".sb-restore-what li").all_inner_texts() == [text(page, "serverbackup.restore.scope.settings")], "its outcome"
+        done.locator("button.primary").click()
+        assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5), "Close closes it"
     finally:
         page.unroute(RESTORE)
         page.unroute(PLAN)

@@ -71,6 +71,42 @@ class TapTest : EmulatorTest() {
     }
 
     @Test
+    fun aCoveredPageMadeAnewWhileHiddenStaysCoveredUntilTheFingerprint() {
+        // AP MobileApp, D129-A: a new dark theme made while the app is hidden makes the activity anew at the return
+        val t = Rig.a
+        val id = add(t, A, ask = "return")
+        keepLogin(t, A, id)
+        tap(id)
+        Prompt.pass(Prompt.login(A))
+        signedIn(t)
+        val before = activity()
+        Rig.device.pressHome()
+        gone()
+        page.waitCovered(true)
+        try {
+            Rig.say("the night mode on, the app hidden")
+            Rig.device.executeShellCommand("cmd uimode night yes")
+            Rig.bringBack()
+            anew(before)
+            page.waitCovered(true)
+            Prompt.pass(Prompt.unlock(A))
+            page.waitCovered(false)
+            signedIn(t)
+            Prompt.none(NO_MORE_MS) // one prompt per return
+            // the switch back, made while the app is shown: the activity anew, nothing covered
+            val shown = activity()
+            Rig.say("the night mode off, the app shown")
+            Rig.device.executeShellCommand("cmd uimode night no")
+            anew(shown)
+            signedIn(t)
+            assertFalse("the page was covered by a change made in front", page.covered())
+            Prompt.none(NO_MORE_MS)
+        } finally {
+            Rig.device.executeShellCommand("cmd uimode night no")
+        }
+    }
+
+    @Test
     fun backFromTheListLeavesTheAppAndTheServersPageShowsItsCard() {
         val t = Rig.a
         val id = add(t, A, ask = "return")

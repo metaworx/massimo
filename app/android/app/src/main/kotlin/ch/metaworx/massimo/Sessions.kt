@@ -85,7 +85,8 @@ class Checks {
  * ([Revoker]). A check that finds the session's user, and its id, also
  * revokes the keys and the sessions [left] there for that user, and gives a
  * login kept before its key's id was the session's key. A session replaced
- * is ended at the server (`setToken`, D68-A), and one forgotten without the
+ * is ended at the server (`setToken`, D68-A), before the check of the
+ * new one (D127-A), and one forgotten without the
  * server ending it is left in [left] by the id its last check found
  * (D70-A). Each request goes to an address of the server that answered
  * with its node, over the probe's trust ([ServerApi]); [probe] asks a
@@ -117,7 +118,7 @@ class Sessions(
     private val made = checks.made
     private val leaving = checks.leaving
 
-    /** Ending is the end at the server of a session a [put] replaced, for the caller to run once it has answered. */
+    /** Ending is the end at the server of a session a [put] replaced, for the caller to run once, before the check of the new session (D127-A); [replace] does. */
     fun interface Ending {
         fun end()
     }
@@ -162,8 +163,9 @@ class Sessions(
      * held), and the one before is read and replaced in one step, so that
      * two puts at once each replace their own. A session the new token
      * replaces is to end at [url], an address of the server's, once
-     * (D68-A): put returns that [Ending], for the caller to run after its
-     * answer, so that a server slow to answer holds nobody up. Till then
+     * (D68-A): put returns that [Ending], for the caller to run before the
+     * check of the new session (D127-A), which would revoke the old one by
+     * its id, left in [left], and make its logout refused. Till then
      * the session is noted in [left] by its id, user and time as its last
      * check found them (D70-A), so that an app ended meanwhile leaves it
      * recorded, and the Ending that ends it takes the note away; one the
@@ -176,7 +178,8 @@ class Sessions(
      * is replaced alone, and null is returned. The Ending marks the replaced
      * session's code as leaving ([Leaving]) until it has run, so that the
      * caller MUST run it, once, whatever happens meanwhile (in a `finally`):
-     * one dropped holds its code back for the life of the process.
+     * one dropped holds its code back for the life of the process. A
+     * caller that signs in uses [replace], which does so.
      */
     fun put(s: Server, token: String?, url: String? = null, keyId: Long = 0): Ending? {
         var wasKey = 0L
@@ -209,6 +212,24 @@ class Sessions(
             } finally {
                 if (mark != null) leaving.remove(mark)
             }
+        }
+    }
+
+    /**
+     * replace is [put] with its Ending run at once, exactly once, whatever it
+     * does (D127-A): the session [token] replaces is ended at [url] before
+     * any check of [token], which revokes the sessions left by their ids and
+     * would make that logout refused. `setToken` and the kept login's
+     * opening call it, then [look]. A logout that fails leaves the session
+     * noted in [left], and the check ends it there; the leaving mark is
+     * cleared by the Ending in either case ([Leaving]).
+     */
+    fun replace(s: Server, token: String?, url: String, keyId: Long = 0) {
+        val ending = put(s, token, url, keyId) ?: return
+        try {
+            ending.end()
+        } catch (e: Exception) {
+            // not ended: the session stays noted as left, for the check
         }
     }
 

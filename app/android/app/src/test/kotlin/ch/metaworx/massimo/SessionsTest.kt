@@ -187,7 +187,7 @@ class SessionsTest {
         st.put(home(), "session-anna")
         val ending = st.put(home(), "session-bob", base)
         assertEquals("the new one held at once", "session-bob", st.held(home()))
-        assertTrue("the end is the caller's, after its answer", requests().isEmpty())
+        assertTrue("the end is the caller's, before its check", requests().isEmpty())
         ending!!.end()
         assertEquals(listOf("POST /api/v1/logout session-anna"), requests())
         assertEquals("session-bob", st.held(home()))
@@ -566,6 +566,50 @@ class SessionsTest {
         )
         assertTrue("a key the server takes no more is gone there", st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
         assertTrue(logged.isEmpty())
+    }
+
+    // replaced makes a session of Anna's, checks it, replaces it by [next]
+    // (with [keyId] for a key's session) with [Sessions.replace] and checks
+    // the new one, as setToken and openKept do (D127-A); the fake server's
+    // requests are then those of [check].
+    private fun replaced(first: String, next: String, keyId: Long, failing: Boolean = false, check: (FakeServer, ServerStore, Sessions, Server) -> Unit) {
+        held { fake, servers, st, s ->
+            st.put(s, first, fake.base)
+            st.check(s, fake.base)
+            fake.dropLogout = failing
+            st.replace(s, next, fake.base, keyId)
+            fake.dropLogout = false
+            st.look(s, fake.base)
+            check(fake, servers, st, s)
+        }
+    }
+
+    @Test
+    fun aPasswordSessionReplacedByAKeysIsLoggedOutOnceAndNotRevokedByItsId() {
+        // D127-A: the logout before the check, which revokes the sessions left by their ids and would make it refused
+        replaced("session-anna", "session-anna-fp", 42) { fake, servers, _, s ->
+            assertEquals(listOf("POST /api/v1/logout session-anna"), fake.requests().filter { it.startsWith("POST /api/v1/logout") })
+            assertTrue("no revoke of the old session's id: ${fake.requests()}", fake.requests().none { it.startsWith("DELETE /api/v1/users/anna/tokens/7 ") })
+            assertTrue("the logout took the note away", servers.get(s.id)!!.unended.isEmpty())
+        }
+    }
+
+    @Test
+    fun aKeysSessionReplacedByAPasswordSessionIsLoggedOutOnceAndNotRevokedByItsId() {
+        replaced("session-anna-fp", "session-anna", 0) { fake, servers, _, s ->
+            assertEquals(listOf("POST /api/v1/logout session-anna-fp"), fake.requests().filter { it.startsWith("POST /api/v1/logout") })
+            assertTrue("no revoke of the old session's id: ${fake.requests()}", fake.requests().none { it.startsWith("DELETE /api/v1/users/anna/tokens/8 ") })
+            assertTrue("the logout took the note away", servers.get(s.id)!!.unended.isEmpty())
+        }
+    }
+
+    @Test
+    fun aLogoutThatFailedLeavesTheReplacedSessionForTheCheckToRevoke() {
+        replaced("session-anna", "session-anna-fp", 42, failing = true) { fake, servers, _, s ->
+            assertTrue("the logout was asked", fake.requests().any { it == "POST /api/v1/logout session-anna" })
+            assertTrue("the check revoked it by its id: ${fake.requests()}", fake.requests().contains("DELETE /api/v1/users/anna/tokens/7 session-anna-fp"))
+            assertTrue("and dropped the note", servers.get(s.id)!!.unended.isEmpty())
+        }
     }
 
     // racing is a store of servers with Home kept at the fake's address, a

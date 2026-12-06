@@ -710,6 +710,7 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 	if c.Email != "" && c.verified() {
 		if u, i, ok, err := st.BindIdentity(ctx, p.ID, c.Email, c.Subject); err != nil || ok {
 			if ok {
+				s.noteWayIn(ctx) // a sign-in, not asked: the server's first way in (AP KeyLife v1.3, Block 10)
 				s.log.Info("OpenID Connect identity bound", "provider", p.Key, "user", u.Name)
 			}
 			return u, i.ID, "", err
@@ -752,6 +753,7 @@ func (s *Server) oidcUser(ctx context.Context, p store.AuthProvider, c oidcClaim
 	if err != nil {
 		return store.User{}, 0, "", err
 	}
+	s.noteWayIn(ctx)
 	s.log.Info("user created by an OpenID Connect sign-in", "provider", p.Key, "user", u.Name, "role", u.Role)
 	return u, i.ID, "", nil
 }
@@ -931,7 +933,18 @@ func (s *Server) getPendingLink(w http.ResponseWriter, r *http.Request) error {
 
 // confirmPendingLink handles POST /api/v1/users/{name}/identities/link/pending/{code}:
 // the link stored, replacing the user's other identities at the provider.
+// A link is a way in: the confirm asks for the password but while the
+// server has never had one (asks.go; AP KeyLife, Block 9, D36-A), and
+// notes the server's first way in.
 func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) error {
+	// the link looked at, then asked, and taken only then: an ask keeps it
+	// waiting under its code for the request sent again with the proof
+	if _, _, err := s.pendingLink(r, false); err != nil {
+		return err
+	}
+	if err := s.asksWayIn(r, askGive); err != nil {
+		return err
+	}
 	u, p, err := s.pendingLink(r, true)
 	if err != nil {
 		return err
@@ -943,6 +956,7 @@ func (s *Server) confirmPendingLink(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return providerFail(err)
 	}
+	s.noteWayIn(r.Context())
 	auditSubject(r, identitySubject(i, u))
 	s.log.Info("account linked", "provider", p.provider, "user", u.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, viewIdentity(i))

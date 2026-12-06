@@ -57,6 +57,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/key":                                     "login.key",
 	"POST /api/v1/logout":                                        "logout",
 	"DELETE /api/v1/me/token":                                    "token.revoke",
+	"DELETE /api/v1/me/password-mark":                            "password.forget",
 	"POST /api/v1/tokens/revoke":                                 "token.revoke_code",
 	"POST /api/v1/cubes":                                         "cube.add",
 	"PUT /api/v1/cubes/{sn}":                                     "cube.update",
@@ -174,7 +175,7 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "logout": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
@@ -210,7 +211,7 @@ var changeLines = map[string]string{
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a

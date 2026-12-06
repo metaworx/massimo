@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -130,6 +131,10 @@ func (s *Server) postRole(w http.ResponseWriter, r *http.Request) error {
 		ro.Capabilities = *req.Capabilities
 	}
 	auditTarget(r, "role:"+strings.ToLower(strings.TrimSpace(ro.Key)))
+	// A role is rights to give (AP KeyLife v1.3, Block 10).
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
 	created, err := st.AddRole(r.Context(), ro, byOf(r))
 	if err != nil {
 		return userFail(err)
@@ -153,7 +158,34 @@ func (s *Server) putRole(w http.ResponseWriter, r *http.Request) error {
 	if req.Key != "" {
 		return fail(http.StatusBadRequest, "the key is the path's")
 	}
+	// A capability added widens every user of the role (AP KeyLife v1.3,
+	// Block 10); a name, or capabilities taken away, is not asked. A role
+	// not found is the update's 404. Judged on the row read, and again on
+	// the row written, so that a capability taken away meanwhile is not
+	// given back unasked.
+	adds := func(was store.Role) bool {
+		return req.Capabilities != nil && slices.ContainsFunc(*req.Capabilities, func(c string) bool { return !slices.Contains(was.Capabilities, c) })
+	}
+	passed := false
+	if req.Capabilities != nil {
+		was, ok, err := st.Role(r.Context(), r.PathValue("key"))
+		if err != nil {
+			return userFail(err)
+		}
+		if ok && adds(was) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
+	}
 	changed, err := st.UpdateRole(r.Context(), r.PathValue("key"), func(ro *store.Role) error {
+		if !passed && adds(*ro) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
 		if req.Name != nil {
 			ro.Name = strings.TrimSpace(*req.Name)
 		}
@@ -199,6 +231,13 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	key := r.PathValue("key")
+	if !disabled {
+		// A role enabled again gives its users their rights back (AP
+		// KeyLife v1.3, Block 10).
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
+	}
 	if err := st.SetRoleDisabled(r.Context(), key, disabled, byOf(r)); err != nil {
 		return userFail(err)
 	}
@@ -266,6 +305,13 @@ func (s *Server) putCapability(w http.ResponseWriter, r *http.Request) error {
 	disabled, err := decodeDisabled(r)
 	if err != nil {
 		return err
+	}
+	if !disabled {
+		// A capability enabled again gives it back to every role that holds
+		// it (AP KeyLife v1.3, Block 10).
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
 	}
 	if err := st.SetCapabilityDisabled(r.Context(), key, disabled, byOf(r)); err != nil {
 		return userFail(err)

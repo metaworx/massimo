@@ -563,7 +563,9 @@ const NO_KE3 = "A".repeat(86);
 // password; the answer's error is thrown. The password stays in the
 // browser: the client runs OPAQUE and the server sees none of it. Where
 // it does not open the server's answer and the server still takes the
-// password sign-in, that follows, for a user still of version 1.
+// password sign-in, that follows, for a user still of version 1, with
+// the purpose too (AP KeyLife v1.3, D31-A): the proof the password's
+// asks take (MassimoParts.askPassword).
 async function signIn(user, password, purpose) {
   const opaque = await opaqueModule();
   const start = opaque.client.startLogin({ password });
@@ -575,11 +577,20 @@ async function signIn(user, password, purpose) {
     keyStretching: keyStretching(started.ksf),
   });
   if (done) return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false });
-  if (!started.v1 || purpose) {
-    return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: NO_KE3 }, { auth: false });
+  if (!started.v1) {
+    // With the password sign-in off, a password of version 1 is no longer
+    // checked: the refusal says so (passwordOff), for the password's ask
+    // to name the way out (AP KeyLife v1.3, Block 9).
+    try {
+      return await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: NO_KE3 }, { auth: false });
+    } catch (e) {
+      if (e && typeof e === "object") e.passwordOff = true;
+      throw e;
+    }
   }
   // The password sign-in takes the start over, so that the attempt counts
-  // once; a user still of version 1 is upgraded at once.
+  // once; a user still of version 1 is upgraded at once, but for a proof.
+  if (purpose) return apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose }, { auth: false });
   const session = await apiRequest("POST", "api/v1/login", { user, password, login: started.login }, { auth: false });
   if (session.upgrade) await upgradePassword(session, password);
   return session;
@@ -872,10 +883,34 @@ async function loadPreferences() {
   await applyStoredSettings();
 }
 
+// forgetPasswordMark, in the app alone and with a session held: as the
+// app leaves the screen, the server forgets that a password was entered
+// on the session (DELETE api/v1/me/password-mark), so that the next
+// change that gives access asks for it again, whoever picks the phone up
+// (AP KeyLife v1.3, D38-A); keepalive lets the request outlive the page.
+function forgetPasswordMark() {
+  if (!appBridge() || !state.token || !(state.me && state.me.token && state.me.token.kind === "session")) return;
+  apiRequest("DELETE", "api/v1/me/password-mark", undefined, { keepalive: true }).catch(() => {});
+}
+
+// leavingPage is set as the page is left within the app (pagehide, which
+// comes before the hidden visibilitychange of an unload): a move to the
+// app's list of servers is no leaving of the screen, and Store login
+// there makes its key with the mark still standing (D24-A, D38-A).
+let leavingPage = false;
+
 function initLogin() {
-  window.addEventListener("pagehide", flushPreferences);
+  window.addEventListener("pagehide", () => {
+    leavingPage = true;
+    flushPreferences();
+  });
+  window.addEventListener("pageshow", () => {
+    leavingPage = false;
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushPreferences();
+    if (document.visibilityState !== "hidden") return;
+    flushPreferences();
+    if (!leavingPage) forgetPasswordMark();
   });
 }
 

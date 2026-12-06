@@ -126,19 +126,6 @@ export function settingsPageOf(m: Me | null = me.value): boolean {
   return ["cubes", "pair", "roles", "capabilities", "auth", "integrations"].some((c) => can(c, m)) || canManageUsersOf(m);
 }
 
-/**
- * byKeyOf says whether the page is signed in by an API key: the key
- * itself, pasted, or a session made from one (its key_id, as the app's
- * login by fingerprint makes it), and not by a password or a provider,
- * a session without key_id. Such a page keeps no key from the idle limit
- * and changes nothing of the key it holds, which the server refuses too
- * (AP KeyLife, D9-A, D15-A).
- */
-export function byKeyOf(m: Me | null = me.value): boolean {
-  const tk = m && m.mode === "users" ? m.token : null;
-  return !!tk && (tk.kind === "api" || !!tk.key_id);
-}
-
 /** isMe reports whether a user is the one signed in (isSelf of login.js). */
 export function isMe(name: string, m: Me | null = me.value): boolean {
   return !!(m && m.user && m.user.name === name);

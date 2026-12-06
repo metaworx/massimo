@@ -349,7 +349,7 @@ Block 7 adds what else Block 1's `Status()` carries.
 | Call | Resolves to | What the adapter does |
 |---|---|---|
 | `token()` | a string, or `null` | the session or API key kept for the server it opened, `null` for none |
-| `setToken(t)` | `{revoked}`, or `null` | keeps `t` for that server, `null` forgets it (but from a page whose session is withheld, at its sign-in card, where it forgets nothing: version 5): sealed by the Keystore (Android) or the Keychain (iOS), or, for a server with a kept login whose `ask` is `return` or `start`, in the app's memory alone; what the connect page's `session` last found of the one before holds no more. A session `t` replaces is ended at the address the page was opened at once the answer is given (`POST /api/v1/logout`, AP MobileApp D68-A), so that a server slow to answer holds no sign-in up, the page leaving that to the app; a key it replaces is not, the server's `400` there going to no log, and one the server does not end is left in its `unended`. A new session is then checked as `session` checks one, at the address the page was opened at, before the answer: its id kept, and the server's `unrevoked` keys and `unended` sessions of its user revoked; `revoked` names the ids the server revoked so (AP MobileApp, D67-A), which My profile waits for before it reads its keys; `null` for `null`, and from an app before version 5 |
+| `setToken(t)` | `{revoked}`, or `null` | keeps `t` for that server, `null` forgets it (but from a page whose session is withheld, at its sign-in card, where it forgets nothing: version 5): sealed by the Keystore (Android) or the Keychain (iOS), or, for a server with a kept login whose `ask` is `return` or `start`, in the app's memory alone; what the connect page's `session` last found of the one before holds no more. A session `t` replaces is ended at the address the page was opened at before the new one is checked and the answer is given (`POST /api/v1/logout`, AP MobileApp D68-A, D127-A), so that the check's revoke of the sessions left does not come first and make the logout refused; the answer waits for it, as for the check: the sign-in card does not, but Store login's prompt after a password sign-in and My profile's key list do; a key it replaces is not, the server's `400` there going to no log, and one the server does not end is left in its `unended`. A new session is then checked as `session` checks one, at the address the page was opened at, before the answer, after that logout: its id kept, and the server's `unrevoked` keys and `unended` sessions of its user revoked; `revoked` names the ids the server revoked so (AP MobileApp, D67-A), which My profile waits for before it reads its keys; `null` for `null`, and from an app before version 5 |
 | `login.status()` | `{can, user, ask, plain, key_id, server}` | `can`: the phone has a strong biometric enrolled; `user`: the user whose key is kept for the server, `""` for none; `ask`, as the server's; `plain`: the page is open over plain HTTP outside the private ranges, where no key is sent; `key_id` (version 5): the id of the key kept, `0` for none or not known, which My profile tags "this device's key" (AP MobileApp, D65-A); `server` (version 5): the server the page was opened for, `{name, url, node, fp}`, its name in the list, the address it was opened at, its `node` (the instance id of `/healthz`) and its pinned fingerprint, `""` for none, which the sign-in card shows above its title in place of the address bar the app has not (D62-A; Block 20) |
 | `login.keep()` | `true`, or `false` | for a page just signed in: makes an API key of the signed-in user's at the server with the page's session (`POST /api/v1/users/{name}/tokens`, labelled with the phone), asks for the fingerprint once and keeps the key sealed under the app key behind it; `false`, nothing kept and the key revoked again, where the prompt was not passed |
 | `login.fingerprint()` | a string, or `null` | asks for the fingerprint, opens the kept key, makes a session with it (`POST /api/v1/login/key`) and resolves to that session, which it keeps as `setToken` would; `null` where the prompt was dismissed; a key the server refuses is forgotten and rejects |
@@ -503,6 +503,12 @@ the phone keeps the old secret,
 which the server answers `401` as a token that ended,
 so the next login by fingerprint is refused and the app forgets the kept login;
 the key's session, made by an earlier login, ends with the new secret.
+A key held to a list of addresses (`allowed_from`, AP KeyLife v1.3, Block 11)
+is not meant for the phone's key, which moves between networks:
+the app makes its key without one, and a list set on it in a browser
+refuses the login by fingerprint from every other address (`403`
+`key_address_refused`), which the app does not take for a revoked key
+and so keeps the login, for the next try from an allowed address.
 Turn off before that login says the key was revoked while it lives on
 with its new secret (AP KeyLife, D13-A):
 without a session held, the app revokes the key with the old secret it holds
@@ -529,14 +535,24 @@ The page in the app offers no New secret on this device's key (the status' `key_
 nor on the key its session was made from,
 since the phone would keep the old secret: nothing to build in the app.
 A page signed in by the login by fingerprint holds a session made from the key,
-which changes nothing of that key's life (AP KeyLife, D9-A)
-and keeps no key from the idle limit (D15-A):
-under My profile, Change… on the phone's key shows
-"Sign in with your password or provider to change this key." in place of its form,
-and Keep while unused is drawn off with
-"Sign in with your password or provider to turn this on." under it.
-The way there in the app is the server's row in the app's list,
-"Sign in with password or key", with the password.
+which no password was entered on:
+a change that gives access, of a key or of one's own password among them,
+asks for the password in the page's dialog, every time,
+since a proof marks the session for 5 minutes (AP KeyLife v1.3, Block 9;
+docs/api-v1.md, "The password asked again").
+A session signed in with the password is not asked for 5 minutes after it;
+the page forgets that as the app leaves the screen (`visibilitychange` to
+hidden, `DELETE /api/v1/me/password-mark` with `keepalive`), so that the
+next change asks again, whoever picks the phone up.
+A move inside the app (to the list of servers, after `pagehide`) keeps it.
+Store login (`keep`, and the page's `login.keep`) makes its key with the
+session the app holds (`POST /api/v1/users/{name}/tokens`), which sends no
+password's proof: more than 5 minutes after the session's sign-in with the
+password, or once the app left the screen, the key is refused with
+`403 password_needed`, never `401`, and the app says
+"The server did not answer as expected:" with the refusal's English text
+after it (AP KeyLife v1.3, D30-A); signed in with the password again,
+Store login then makes its key.
 
 - **Enabling.**
   The sign-in form asks `login.status()` when it is drawn,
@@ -567,6 +583,11 @@ The way there in the app is the server's row in the app's list,
     not in the activity's start, where the launcher's task may still be on top
     and the system drops a prompt asked then (D125-A).
     The app's own file chooser does not count as hidden;
+    the cover is kept when the activity is made anew while the app is hidden
+    (a new system theme, language or font size),
+    and the prompt is asked once at the return (D129-A);
+    an activity made anew while the app is shown covers nothing
+    (the phone's dark theme switched from its quick settings).
     Android may end a hidden app, and the return is then a start.
     While such a page is shown the system keeps no picture of it for its recent apps:
     on Android 13 and later by `setRecentsScreenshotEnabled(false)`,
@@ -761,7 +782,11 @@ The way there in the app is the server's row in the app's list,
   and where a key is revoked with its sessions (Turn off, Forget all, Remove):
   the app forgets such a session without `POST /api/v1/logout`,
   and leaves it in no `unended`;
-  a password session replaced is logged out as before.
+  a session not made from the new one's key is logged out as before,
+  and before the new session's check,
+  which would revoke it by its id first (D127-A,
+  `setToken` and the kept login's opening):
+  a logout that fails leaves it in `unended`, and the check revokes it there.
   The app knows the key a session was made from by `GET /api/v1/me`'s `token.key_id`,
   or by the kept key it made it with,
   and after a restart by the session's record as held.

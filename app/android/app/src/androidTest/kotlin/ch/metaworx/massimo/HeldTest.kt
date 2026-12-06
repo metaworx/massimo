@@ -73,16 +73,6 @@ class HeldTest : EmulatorTest() {
         assertTrue("a refused logout in the audit: $refused", refused.none { it.action == "logout" })
     }
 
-    // activity is the activity shown now, by its identity.
-    private fun activity(): Int {
-        var a = 0
-        sc.onActivity { a = System.identityHashCode(it) }
-        return a
-    }
-
-    // anew waits until the activity shown is another than [before]: made anew.
-    private fun anew(before: Int) = Wait.until("the activity made anew") { activity() != before }
-
     private companion object {
         const val REFUSALS_MS = 65_000L
     }

@@ -418,7 +418,9 @@ CREATE TABLE tokens (
     revoke_hash    TEXT,                         -- migration 0100: SHA-256 of the token's revoke code, hex; NULL where the store never held the secret
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
     idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
-    secret_at      TEXT                          -- migration 0106: when an API key last took a new secret; NULL until it takes one
+    secret_at      TEXT,                         -- migration 0106: when an API key last took a new secret; NULL until it takes one
+    allowed_from   TEXT,                         -- migration 0108: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
+    manages_users  INTEGER NOT NULL DEFAULT 0    -- migration 0109: 1 for a key held to addresses that manages other users without the password
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -618,7 +620,8 @@ CREATE TABLE integrations (                     -- migration 0021
     request_expires_at TEXT,                          -- 0024, request_expires before
     request_remote   TEXT    NOT NULL DEFAULT '',
     key_issued_at    TEXT,
-    merged_into      INTEGER REFERENCES integrations (id)  -- a request approved as an earlier integration
+    merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
+    key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
     -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
     -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
@@ -1366,6 +1369,34 @@ a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
 its copy included (`TestRaiseTimes` with `MASSIMO_STORE_RAISE_ROWS`;
 not measured on a Raspberry Pi yet).
+`0108_token_from.sql`, the ninth of `main`'s block,
+after 0107 (AP KeyLife v1.3, Block 11, D25-A, D44-A),
+adds `tokens.allowed_from` and `integrations.key_from`,
+columns `NULL` where not written, additively, keeping `min_reader` 24:
+the addresses and CIDR ranges an API key is held to,
+each as `netip.Prefix.String` writes it, joined by commas,
+and those an integration's approval gives the key it collects;
+a session made from a key is held to its key's list, read at each request;
+an entry that does not read lets no address in.
+A binary for 24 to 107 ignores the columns and lets such a key in from anywhere,
+so a rollback to one loosens every key held to addresses
+until a binary of 108 runs again.
+Its down part, `0108_token_from.down.sql`, drops both columns,
+taking the file back to 107;
+it loses which keys and integrations were held to addresses, and only that.
+`0109_token_manages.sql`, the tenth of `main`'s block,
+after 0108 (AP KeyLife v1.3, Block 12, D26-A, D45-A),
+adds `tokens.manages_users`, `INTEGER NOT NULL DEFAULT 0`, additively,
+keeping `min_reader` 24: 1 for an API key held to addresses that,
+used directly, adds users, sets other users' passwords and gives them roles
+without the password.
+The store refuses it on a key without `allowed_from`,
+and a list removed while it is on (`ErrSwitchNeedsFrom`),
+judged on the row as it is written.
+A binary for 24 to 108 ignores the column and asks such a key as any.
+Its down part, `0109_token_manages.down.sql`, drops the column,
+taking the file back to 108;
+it loses which keys were switched, and only that.
 
 Rules:
 
@@ -1735,8 +1766,12 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   added to the owner's keys with the same label,
   and one that was removed from the file is revoked,
   with the keys it made ("Keys made by keys", below; AP KeyLife, D8-A).
-  The file stays the way to recover an owner who lost the password:
-  put a token into the file, log in with it, set a password.
+  The file's key sets the server's first password unasked;
+  once the server has had a password or a provider's account (`auth.way_in`,
+  below), a change that gives access made with it asks for the owner's password,
+  as with every key (docs/api-v1.md, "The password asked again").
+  An owner who lost the password is given a new one on the box,
+  `massimo user passwd <name>`.
   The API does not revoke the file's key,
   nor remove the user that holds it (`409`; docs/api-v1.md, "Users:
   /api/v1/users and /api/v1/users/{name}" and "Tokens:
@@ -2082,6 +2117,23 @@ takes none (`ErrSettingsKey`, as for `SetTokenLife`; the API's `409`):
 the next start would not add the file's key back,
 its hash being taken by the old secret's row.
 Who may is the server's question, as for the end date.
+
+### The password asked again
+
+A change that gives access asks for the password of the caller's user
+(AP KeyLife v1.3; docs/api-v1.md, "The password asked again").
+When a password was last entered on a session is kept in the server's memory,
+not in the store: a restart forgets every mark, and a session is then asked
+at its next such change.
+The setting `auth.way_in`, which the API does not take, latches that the server
+has had a way in, a password or an account at a sign-in provider (D36-A):
+until it does, one's own password and a link to a provider are set unasked,
+so that the first one comes from the settings file's key.
+The API's first password or identity writes it,
+and a check that finds a user with a password or an OPAQUE record,
+removed ones included, or an identity at a provider, writes it too,
+as the start does once for a store from before it;
+nothing clears it.
 
 ### The sign-in by OPAQUE
 

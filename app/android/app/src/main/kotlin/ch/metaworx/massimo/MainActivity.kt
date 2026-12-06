@@ -220,7 +220,23 @@ class MainActivity : AppCompatActivity() {
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
         bridge.opened = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
         channel(bridge.opened?.origin)
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
+        // The WebView's state is restored first: a cover is kept only over the
+        // page it covered. Where the state is gone (a renderer crash, then
+        // recreate()), the list loads and nothing is covered.
+        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        // A page covered when the activity was made anew stays covered where
+        // its server still covers it (D129-A); onStart then arms the prompt.
+        // Bridge.covers is told the opened server's origin: nothing is shown yet.
+        if (restored && savedInstanceState?.getBoolean(KEY_COVERED) == true && bridge.covers(bridge.opened?.origin)) {
+            covered = true
+            cover.visibility = View.VISIBLE
+            // The prompt showing at the rebuild stays up (androidx.biometric keeps
+            // it in the activity's ViewModel, and BiometricFragment shows no second
+            // one while one is up): asked for here, this activity's callback is the
+            // one it answers to, and onStart arms no ask over it.
+            if (savedInstanceState?.getBoolean(KEY_ASKING) == true) unlock()
+        }
+        if (!restored) {
             val first = if (savedInstanceState == null) servers.atStart() else null
             if (first == null) {
                 web.loadUrl(Origins.CONNECT_URL)
@@ -266,7 +282,7 @@ class MainActivity : AppCompatActivity() {
         // The prompt waits for the resume and the window's focus (D125-A):
         // asked here, with the launcher's task still on top, the system
         // evicts it and goes on drawing it, and the touches reach nothing.
-        returnAsk.returned(covered)
+        returnAsk.returned(covered && !biometric.asking)
     }
 
     // Below API 29 the resume is the activity at the front; from API 29 it
@@ -302,18 +318,28 @@ class MainActivity : AppCompatActivity() {
         if (!::bridge.isInitialized) return
         later { runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) } }
         discovery.stop()
-        // Hidden: a page asked at each return is covered, but for the app's
-        // own prompt and file chooser, which hide nothing.
-        if (!biometric.asking && files == null && bridge.covers(shown)) {
+        if (hides()) {
             covered = true
             cover.visibility = View.VISIBLE
         }
     }
 
+    // hides says whether the app's going out of sight covers its page: one
+    // asked at each return is covered but for the app's own prompt and file
+    // chooser, which hide nothing, and for the activity made anew while it is
+    // shown (the phone's dark theme switched from the quick settings, or
+    // recreate() after a renderer crash), which hides nothing either. A cover
+    // already shown stays (D129-A).
+    private fun hides() = !isChangingConfigurations && !biometric.asking && files == null && bridge.covers(shown)
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!::web.isInitialized) return
         web.saveState(outState)
+        // Below Android 9 the state is saved before onStop covers the page, so
+        // the cover onStop is about to make is saved too.
+        outState.putBoolean(KEY_COVERED, covered || hides())
+        outState.putBoolean(KEY_ASKING, biometric.asking)
         bridge.opened?.let {
             outState.putString(KEY_ID, it.id)
             outState.putString(KEY_ORIGIN, it.origin)
@@ -652,6 +678,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_ORIGIN = "massimo.opened.origin"
         const val KEY_URL = "massimo.opened.url"
         const val KEY_WITHHELD = "massimo.opened.withheld"
+        const val KEY_COVERED = "massimo.opened.covered"
+        const val KEY_ASKING = "massimo.opened.asking"
         const val SETTLE_MS = 2000L
 
         // agent names the app and the phone first: the server labels a
