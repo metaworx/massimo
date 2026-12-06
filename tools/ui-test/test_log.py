@@ -979,7 +979,8 @@ def test_log_filters(page, case):
     page.locator("#log-kind").select_option("")
     rf = page.evaluate("state.rooms[0].devices[0].rf_address")
     sn = page.evaluate("state.rooms[0].devices[0].serial")
-    with page.expect_response(lambda r: "/log?" in r.url) as asked:
+    # the device's answer, not the one of all kinds asked just before, which may come after the choice
+    with page.expect_response(lambda r: "/log?" in r.url and "device=" in r.url) as asked:
         page.locator("#log-device").select_option(sn)
     assert parse_qs(urlparse(asked.value.url).query).get("device") == [sn], "the device asked for by its S/N"
     assert wait_until(page, "MassimoParts.log.state.device === %r && document.querySelectorAll('#log-lines .log-line').length > 0 && "
