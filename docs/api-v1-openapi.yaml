@@ -51,6 +51,9 @@ paths:
         users (create the first owner with POST /api/v1/users) or
         without a store (the API token). 403 while auth.password_login
         is off in /api/v1/settings: the users sign in by OPAQUE alone.
+        With the purpose proof it answers {proof, expires_at} in place of
+        a session and makes none: a proof of the password for the header
+        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A).
       security: []
       requestBody:
         required: true
@@ -451,6 +454,20 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/password-mark:
+    delete:
+      summary: Forget that a password was entered on the caller's session
+      x-capability: any
+      description: |
+        The caller's session's next change that gives access asks for the
+        password (docs/api-v1.md, "The password asked again"); the web UI
+        sends it in the app as the app leaves the screen. A key has nothing
+        to forget, 204 as well. Audited as password.forget.
+      responses:
+        "204":
+          description: Forgotten
+        "401": {$ref: "#/components/responses/Unauthorized"}
         "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/me:
     get:
@@ -857,7 +874,7 @@ paths:
         The first owner's answer holds open_setup where anything set up
         before it still works, as a rule while the server was open, which
         the log's open_setup line at warn says too.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -915,7 +932,7 @@ paths:
         contains neither the user's names nor the server's, nor massimo or
         maxcube, or it is 400 and nothing of the request is written; a
         record is not checked.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1026,13 +1043,20 @@ paths:
         in the future (one that has passed is 400 and makes no key), null or absent none (AP KeyLife,
         Block 4); unused for the days of the setting auth.key_idle_days it ends, unless idle_exempt keeps
         it from that limit, which only who manages the user may set (403 for anyone else, the key's own
-        user among them; AP KeyLife, D7-A), signed in by a password or a provider: an API key as the
-        bearer, or a session made from one, is 403 (key_keep_by_key, D15-A). A retry with the same
+        user among them; AP KeyLife, D7-A). A session not marked is asked for the password (403
+        password_needed), and a key kept so of every bearer, an API key too (AP KeyLife v1.3, D21-A;
+        X-Massimo-Password-Proof). A retry with the same
         Idempotency-Key answers 201 without token. An integration's user gets
         none (403): it acts through its integration alone. With an API key as the bearer, the new key names
         it (made_by) and goes with its revoke; a bearer key revoked or ended after the request was let in
-        makes none (401, token_wrong).
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}]
+        makes none (401, token_wrong). allowed_from holds the key to addresses and CIDR ranges, at most 32
+        (400 key_from_bad for an entry that is neither; AP KeyLife v1.3, D25-A, D44-A); a bearer held to
+        addresses, a key or a session made from one, gives the key its own list where the body names
+        none, and one within it else (403 key_from_wider). manages_users true switches a key held to
+        addresses to manage other users without the password, asked of every bearer, 400
+        key_switch_needs_from without a list; a key made by a switched key does not take it (AP KeyLife
+        v1.3, D26-A, D45-A).
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1044,6 +1068,8 @@ paths:
                 label: {type: string, maxLength: 64, example: Loxone}
                 idle_exempt: {type: boolean, description: "Keeps the key from the idle limit; false by default"}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null or absent for none"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; absent or [] for anywhere, or the bearer's list where it is held to one", example: ["192.0.2.10", "2001:db8::/64"]}
+                manages_users: {type: boolean, description: "Switches a key held to addresses to manage other users without the password (AP KeyLife v1.3, D26-A, D45-A); asked; a key without allowed_from is 400 key_switch_needs_from"}
       responses:
         "201":
           description: The key
@@ -1064,10 +1090,7 @@ paths:
         idle_exempt keeps the key from the idle limit (true) or holds it
         to it again (false), for who manages the key's user alone (AP
         KeyLife, D7-A); a key that ended unused lives again once kept
-        from it (D6-A). true takes a sign-in by a password or a provider:
-        an API key as the bearer, or a session made from one, whatever
-        key it names, is 403 (key_keep_by_key, D15-A); false loosens
-        nothing. expires_at sets or moves the key's end date, a time in
+        from it (D6-A). expires_at sets or moves the key's end date, a time in
         the future (one that has passed is 400 and changes nothing), and
         null removes it (Block 4): the key's user sets one on a key
         without one or moves it earlier, and who manages the user also
@@ -1080,12 +1103,19 @@ paths:
         integration's key kept from the limit: it is always held to it.
         The settings file's key (from_settings in the list) is 409: it
         never ends, by the limit nor by a date, and is changed in the
-        file (D3-A). The bearer that very key, or a session made from it,
-        is 403: a key changes nothing of its own life, its end date
-        included (D4-A, D9-A); this binds the key and its sessions alone,
-        and another key of the same user, one made with this key
-        included, is a bearer of its own. Audited as token.update.
+        file (D3-A). Every change asks for the password of every bearer,
+        the key itself and a session made from it among them, which so
+        change that key's life with the password alone (403
+        password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3, D18-C,
+        D39-A), after the refusals above. allowed_from holds the key to
+        addresses and CIDR ranges, [] to none, anywhere (AP KeyLife v1.3,
+        D44-A); its sessions follow it at their next request. manages_users
+        switches a key held to addresses to manage other users without the
+        password, or off; 400 key_switch_needs_from for the switch on a key
+        without a list and for a list removed while it is on (D26-A,
+        D45-A). Audited as token.update.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The token's id from the list, schema: {type: integer}}
@@ -1099,6 +1129,8 @@ paths:
               properties:
                 idle_exempt: {type: boolean}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null removes it"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; [] for anywhere"}
+                manages_users: {type: boolean, description: "The switch to manage other users without the password, on a key held to addresses alone (AP KeyLife v1.3, D26-A, D45-A)"}
             example: {idle_exempt: true, expires_at: "2026-12-24T18:00:00Z"}
       responses:
         "200":
@@ -1183,14 +1215,14 @@ paths:
         settings file's key (from_settings in the list) 409, since the
         next start would not add the file's token back; an integration's
         key 403, since the integration learns its key by its approval's
-        code alone; the bearer that very key, or a session made from it,
-        403: a key changes nothing of its own life (D9-A), which binds
-        the key and its sessions alone, not another key of its user; a
-        key that has ended 409: it takes one once it lives again. The
+        code alone; a key that has ended 409: it takes one once it lives again. The
         request has no body. A retry with the same Idempotency-Key
-        answers 200 without token and gives no other. Audited as
-        token.rekey.
+        answers 200 without token and gives no other. It asks for the
+        password of every bearer, the key itself among them (403
+        password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3,
+        D39-A). Audited as token.rekey.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The key's id from the list, schema: {type: integer}}
@@ -1250,6 +1282,7 @@ paths:
         the user id at the provider, bound at once; one another identity
         at the provider has is 409.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
       requestBody:
@@ -1355,6 +1388,7 @@ paths:
         Links the account to the user, replacing the user's other
         identities at the provider; the code is spent.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -1409,6 +1443,7 @@ paths:
         provider (subject), which makes it a bound one. One a sign-in used
         is removed and assigned again instead (409).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
@@ -1564,8 +1599,11 @@ paths:
         accept-instance does; it revokes that integration's keys, as DELETE
         does, so that the old key stops working, and the request collects
         its key as a new one does. Either way the integration collects its
-        key within ten minutes.
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+        key within ten minutes. key_from_request true holds that key to the
+        address the request came from (request_remote; AP KeyLife v1.3,
+        D25-A, D44-A), 400 where none is known; the integration's key_from
+        says it, and without it the key is let in from anywhere.
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
           application/json:
@@ -1574,6 +1612,7 @@ paths:
               properties:
                 max_caps: {type: array, items: {type: string}}
                 attach: {type: string}
+                key_from_request: {type: boolean, description: "Holds the integration's key to the address its request came from; false by default"}
       responses:
         "200":
           description: The integration
@@ -1600,7 +1639,7 @@ paths:
       summary: Accept the installation id last seen
       x-capability: integrations
       description: A call that came with another installation id than the accepted one was refused and recorded as pending_instance; this accepts it. The installation accepted before then loses the event streams it opened for the integration's users, each at its next keep-alive; the integration's own stream, without the header, goes on.
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The integration
@@ -1631,7 +1670,7 @@ paths:
     put:
       summary: Change an integration
       x-capability: integrations
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1725,6 +1764,7 @@ paths:
         user. The system user and a user of an integration are refused
         (400); the caller must outrank the user linked to (403).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/integrationUUID"}
         - {name: id, in: path, required: true, schema: {type: string}, description: "The user's id at the integration, 32 hex digits"}
       requestBody:
@@ -1785,6 +1825,7 @@ paths:
         capabilities, cubes, settings, update, restart, reboot, audit,
         auth); viewer where absent.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       requestBody:
         required: true
@@ -1816,6 +1857,7 @@ paths:
         secret too, and "" clears it. The key cannot be changed. A change
         of the issuer, or enabling, checks the issuer as POST does.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1883,7 +1925,7 @@ paths:
     post:
       summary: Create a role
       x-capability: roles
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1910,7 +1952,7 @@ paths:
       summary: Rename a role or change its set
       x-capability: roles
       description: Absent fields stay. owner cannot be changed (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1958,7 +2000,7 @@ paths:
       summary: Disable or enable a role
       x-capability: roles.disable
       description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1998,6 +2040,7 @@ paths:
       x-capability: capabilities
       description: A disabled capability is denied to every role but owner, whatever the role's set says.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: pair}}
       requestBody:
@@ -3998,7 +4041,7 @@ paths:
         capability audit as well as settings: without it the request is
         refused, 403 capability_required_to_set, before any of its keys is
         written.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -4517,6 +4560,8 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/upload:
     post:
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
       summary: Upload a server backup made elsewhere to the local target
       x-capability: backup.server
       description: |
@@ -4711,7 +4756,7 @@ paths:
         restore could write onto each (POST /api/v1/cubes/{sn}/restore).
         The key is held in memory for the request alone, never written,
         and kept by no audit row.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -4827,7 +4872,7 @@ paths:
         target that took a copy is pruned after, as the schedule would. A
         backup made by hand that failed is made again by hand (409). It
         reveals nothing, the file being encrypted.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup and the steps the retry took
@@ -4899,7 +4944,7 @@ paths:
       summary: Pull a server backup from a target to the local target
       x-capability: backup.server
       description: The copy stays on the local target until it is deleted, whatever its retention.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup with its copies
@@ -5091,7 +5136,7 @@ paths:
         than 100 characters, or with a control or an invisible formatting
         character (the zero-width joiner of emoji aside), is refused with
         code server_backup_key_label_bad.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -5614,6 +5659,20 @@ components:
       in: query
       description: "Groups to leave alone, comma separated: names, settings, programs, clock"
       schema: {type: string, example: "names,clock"}
+    passwordProof:
+      name: X-Massimo-Password-Proof
+      in: header
+      required: false
+      description: >-
+        A proof of the password of the caller's user, from POST
+        /api/v1/login/start with the purpose proof, or POST /api/v1/login
+        with it, good once for five minutes: where the change gives access
+        and the caller is asked (403 password_needed), it lets the change
+        through, and marks a session as having just entered the password
+        (docs/api-v1.md, "The password asked again"). A wrong, used, old or
+        another user's proof is 403 password_proof_wrong. A retry with the
+        same Idempotency-Key replays a 403: send the proof with a new key.
+      schema: {type: string}
     idempotencyKey:
       name: Idempotency-Key
       in: header
@@ -6031,6 +6090,7 @@ components:
         user: {type: string, description: The login name; case does not matter}
         password: {type: string}
         label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+        purpose: {type: string, enum: [proof], description: "A proof of the password, {proof, expires_at}, in place of a session, for X-Massimo-Password-Proof (docs/api-v1.md, \"The password asked again\")"}
         login:
           type: string
           description: >-
@@ -6332,6 +6392,12 @@ components:
           type: string
           enum: [idle, expired]
           description: "Why an API key has ended, listed to be revoked: idle, unused past the limit; expired, past its end date. Absent while it lives. It lives again where the limit is raised or turned off, the key kept from it, or its end date moved later or removed (AP KeyLife, D6-A); its use never brings it back"
+        allowed_from:
+          type: array
+          items: {type: string}
+          description: "The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3, D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32); absent for anywhere. A session made from a key shows its key's in GET /api/v1/me, and none in a user's list"
+          example: ["192.0.2.10/32", "2001:db8::/64"]
+        manages_users: {type: boolean, description: "The switch of a key held to addresses by which, used directly, it adds users, sets other users' passwords and gives them roles without the password (AP KeyLife v1.3, D26-A, D45-A); absent for off"}
     NewKey:
       type: object
       description: "An API key with its secret, shown once: made by POST /api/v1/users/{name}/tokens, or given a new secret by POST …/tokens/{id}/rekey (AP KeyLife, Block 5); a retry with the same Idempotency-Key answers without token"
@@ -6342,6 +6408,8 @@ components:
         kind: {type: string, enum: [api]}
         label: {type: string}
         created_at: {type: string, format: date-time, description: "When the key was made; a new secret keeps it"}
+        allowed_from: {type: array, items: {type: string}, description: "The addresses the key is held to, the list a bearer held to addresses gave it included (AP KeyLife v1.3, D44-A); absent for anywhere"}
+        manages_users: {type: boolean, description: "The key's switch to manage other users without the password (AP KeyLife v1.3, D45-A); absent for off"}
     TokenHeirs:
       type: array
       description: "The ids of the keys a revoke took with the token, the keys it made and theirs (made_by), oldest first; [] for none"
@@ -6371,6 +6439,8 @@ components:
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
+        password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
+        first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         token: {$ref: "#/components/schemas/Token"}
         failed_sign_ins:
           type: array
@@ -7416,6 +7486,7 @@ components:
         request_expires: {type: string, format: date-time, description: "Until when a request waits, or an approved integration may collect its key; absent once collected"}
         request_remote: {type: string, description: The address the request came from}
         key_issued_at: {type: string, format: date-time}
+        key_from: {type: array, items: {type: string}, description: "The addresses its approval held its key to (key_from_request; AP KeyLife v1.3, D25-A), absent for anywhere"}
         created_at: {type: string, format: date-time}
         seen: {type: boolean, description: The last look at the LAN saw its installation id}
         users:

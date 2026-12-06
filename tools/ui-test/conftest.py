@@ -128,8 +128,8 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (PAGE_KIT, USED, ApiReads, Stream, alerts_after, cleanup, reads_of, report_to, scaled, scroll_width,  # noqa: E402
-                     undo, used_ticket_first, wait_started, wait_until)
+from helpers import (OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, ApiReads, Stream, alerts_after, cleanup, reads_of, report_to,  # noqa: E402
+                     scaled, scroll_width, undo, used_ticket_first, wait_started, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -369,13 +369,12 @@ def watch():
     return Watch()
 
 
-def api_call(method, path, body=None, token=None, timeout=5):
-    """A request to the server's API from the test itself, with the test
-    token unless another is given, answered within timeout seconds; the
-    answer's JSON, None for none."""
+def _api_request(method, path, body, headers, timeout):
+    """The request of api_call and of password_proof, its answer's JSON,
+    None for none."""
     tls = ssl.create_default_context()
     tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
-    headers = {"Authorization": "Bearer " + (token or TOKEN)}
+    headers = dict(headers)
     data = None
     if body is not None:
         data = json.dumps(body).encode()
@@ -384,6 +383,51 @@ def api_call(method, path, body=None, token=None, timeout=5):
     with urllib.request.urlopen(req, timeout=timeout, context=tls) as resp:
         text = resp.read()
     return json.loads(text) if text else None
+
+
+def password_proof(user, password, timeout=5):
+    """A proof of user's password (POST /api/v1/login with the purpose
+    proof), good once, for X-Massimo-Password-Proof (docs/api-v1.md, "The
+    password asked again")."""
+    return _api_request("POST", "api/v1/login", {"user": user, "password": password, "purpose": "proof"}, {}, timeout)["proof"]
+
+
+def _asked_user(err):
+    """The user a 403 password_needed asks the password of, None for
+    another answer, and the error again with its body unread, for the
+    caller's reading."""
+    if err.code != 403:
+        return None, err
+    raw = err.read()
+    again = urllib.error.HTTPError(err.url, err.code, err.msg, err.hdrs, io.BytesIO(raw))
+    try:
+        answer = json.loads(raw)
+    except ValueError:
+        return None, again
+    if not isinstance(answer, dict) or answer.get("code") != "password_needed":
+        return None, again
+    return (answer.get("params") or {}).get("user"), again
+
+
+def api_call(method, path, body=None, token=None, timeout=5, password=None):
+    """A request to the server's API from the test itself, with the test
+    token unless another is given, answered within timeout seconds; the
+    answer's JSON, None for none. A change the server asks the password
+    for (403 password_needed, AP KeyLife v1.3, Block 9) is sent once more
+    with a proof of it: password, or the owner's, OWNER_PASSWORD, for the
+    test token; a token of another's without password, or password "",
+    is answered by the refusal, as a page without the password is."""
+    headers = {"Authorization": "Bearer " + (token or TOKEN)}
+    if password is None and not token:
+        password = OWNER_PASSWORD
+    try:
+        return _api_request(method, path, body, headers, timeout)
+    except urllib.error.HTTPError as e:
+        user, again = _asked_user(e)
+        if user is None or not password:
+            raise again from None
+    headers[PROOF_HEADER] = password_proof(user, password, timeout)
+    return _api_request(method, path, body, headers, timeout)
 
 
 # The fake Cube's control of the worker's set (massimo fakecube -control),
@@ -745,6 +789,46 @@ def server_holds_settings(holds, token=None, schemes=(), **values):
             api_call("DELETE", "api/v1/me/preferences/" + key, token=token)
 
 
+def token_user():
+    """The name of the test token's user."""
+    return api_call("GET", "api/v1/me")["user"]["name"]
+
+
+def fresh_session():
+    """The token of a new session of the test token's user, signed in by
+    its password (POST /api/v1/login): one on which the password was just
+    entered, which the server does not ask for it for five minutes (AP
+    KeyLife v1.3, D17-A)."""
+    return _api_request("POST", "api/v1/login", {"user": token_user(), "password": OWNER_PASSWORD, "label": "ui-test"}, {}, 5)["token"]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def owner_password():
+    """The test token's user has its password, OWNER_PASSWORD, which
+    run.sh sets before it adds a user with a password: one set here
+    where it has none, for a server started by hand on a store that has
+    had no way in, its first password not asked (AP KeyLife v1.3,
+    D23-A, D41-A). A user with another password, or a server that has
+    had a way in before its owner, stops the run, saying so. Without the
+    token, nothing."""
+    if not TOKEN:
+        return
+    name = token_user()
+    user = api_call("GET", f"api/v1/users/{_quoted(name)}")
+    if not user.get("has_password"):
+        try:
+            api_call("PUT", f"api/v1/users/{_quoted(name)}", {"password": OWNER_PASSWORD}, password="")
+        except urllib.error.HTTPError as e:
+            pytest.exit(f"the token's user {name} has no password, and the server does not take its first one "
+                        f"(HTTP {e.code}: {e.read().decode(errors='replace')}): start it on a new store, as run.sh does", returncode=1)
+    try:
+        password_proof(name, OWNER_PASSWORD)
+    except urllib.error.HTTPError as e:
+        pytest.exit(f"the token's user {name} signs in by another password than OWNER_PASSWORD (HTTP {e.code}), "
+                    "or by one of version 2, which POST /api/v1/login does not take: start the server on a new store, "
+                    "as run.sh does", returncode=1)
+
+
 @pytest.fixture
 def page(context, case, watch, request):
     """The page loaded, with the token, the room tiles shown
@@ -758,10 +842,17 @@ def page(context, case, watch, request):
     its own scripts, for the fixture stream, isolate_log and
     wait_log_live; what a route of safe_route's raises goes to the
     guard. Its default timeout and its waits take UI_TEST_SCALE
-    (helpers.scaled)."""
+    (helpers.scaled). Marked fresh_session, it holds a session of the
+    token's user signed in by its password (OWNER_PASSWORD) in place of
+    the token, so that its changes that give access are not asked for
+    the password for five minutes (AP KeyLife v1.3, D41-A); the session
+    ends after the test (ended_sessions)."""
     floor = clear_preferences()
-    if TOKEN:
-        context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    token = TOKEN
+    if TOKEN and request.node.get_closest_marker("fresh_session") is not None:
+        token = fresh_session()
+    if token:
+        context.add_init_script(f"localStorage.setItem('massimo.token', {token!r})")
     context.add_init_script(PAGE_KIT)
     if request.node.get_closest_marker("clock") is not None:
         context.clock.install()

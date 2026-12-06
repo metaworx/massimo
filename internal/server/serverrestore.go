@@ -237,6 +237,12 @@ func (s *Server) restoreServerBackup(w http.ResponseWriter, r *http.Request) err
 	if why := restartNeeded(o, v); why != "" {
 		return restartNeededRefusal(why, v)
 	}
+	// A restore replaces the users, their passwords and keys with the
+	// backup's (AP KeyLife v1.3, Block 10); asked before the restart is
+	// claimed.
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
 	held := v.Available && s.restartGate.asked.CompareAndSwap(false, true)
 	if v.Available && !held {
 		return refuse(http.StatusConflict, codeRestartUnderWay)

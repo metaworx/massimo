@@ -256,6 +256,19 @@ func TestIntegrationLinking(t *testing.T) {
 		}
 	}
 	base := "/api/v1/integrations/" + i.UUID + "/users"
+	// A link gives the integration's user the Massimo user's rights, and
+	// asks for the password (AP KeyLife v1.3, Block 10): the owner's
+	// links carry a proof of its own.
+	boss, _, _ := st.User(ctx, "boss")
+	link := func(token, path, body string) (int, string) {
+		t.Helper()
+		h := map[string]string{}
+		if token == owner {
+			h[ProofHeader] = proofFor(t, r.s, boss.ID)
+		}
+		resp, text := callWith(t, ts, "PUT", path, token, body, h)
+		return resp.StatusCode, text
+	}
 	var got integrationView
 	code, text := callAPI(t, ts, "GET", "/api/v1/integrations/"+i.UUID, owner, "")
 	decodeInto(t, text, &got)
@@ -265,7 +278,7 @@ func TestIntegrationLinking(t *testing.T) {
 	}
 
 	for _, sub := range []string{haAnna, haBruno} {
-		if code, text := callAPI(t, ts, "PUT", base+"/"+sub, owner, `{"user":"anna"}`); code != 200 || !strings.Contains(text, `"linked": true`) {
+		if code, text := link(owner, base+"/"+sub, `{"user":"anna"}`); code != 200 || !strings.Contains(text, `"linked": true`) {
 			t.Fatalf("link %s: %d %s", sub, code, text)
 		}
 	}
@@ -307,7 +320,7 @@ func TestIntegrationLinking(t *testing.T) {
 		{"nobody", owner, haAnna, `{"user":"nobody"}`, 404},
 		{"an unknown id", owner, "cccccccc11112222333344445555cccc", `{"user":"anna"}`, 404},
 	} {
-		if code, text := callAPI(t, ts, "PUT", base+"/"+c.sub, c.token, c.body); code != c.status {
+		if code, text := link(c.token, base+"/"+c.sub, c.body); code != c.status {
 			t.Fatalf("%s: %d %s", c.name, code, text)
 		}
 	}

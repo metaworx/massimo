@@ -8,6 +8,8 @@ longer take off, the choice's line saying why, and both on again once
 no key is set; an ssh-ed25519 line pasted without a label named by its
 comment, the fingerprint in it left out. As test_server_backups.py,
 each test starts from nothing and takes away what it made (clean)."""
+import pytest
+
 from conftest import api_call
 from helpers import named_buttons, show_view, wait_until
 from test_server_backups import CARD, KEEP, KEYS, TARGETS, clean, key_set, shown_maint, text
@@ -86,12 +88,15 @@ def test_key_label_changed_in_place(page, case, watch):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_kind_off_and_ssh_line_named_by_its_comment(page, case):
     """Beside a classic key, Make a post-quantum key is off and the
     choice's line says why, classic chosen; Paste says that a comment
     names an ssh-ed25519 line, and one pasted without a label, an MD5
     fingerprint in its comment, is named by the rest of it. With no key
-    set, both kinds are on again, post-quantum first."""
+    set, both kinds are on again, post-quantum first. The page holds a
+    session of the owner's, its password just entered (fresh_session),
+    so that the key pasted is not asked (AP KeyLife v1.3, Block 10)."""
     clean()
     key_set()
     line = ssh_line(case)

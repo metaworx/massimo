@@ -9,10 +9,12 @@ a token are refused on purpose."""
 import json
 import time
 
-from conftest import TOKEN, URL, api_call
-from helpers import OPERATOR_PASSWORD, show_view, wait_until
+import pytest
 
-REGISTER = """async ([name, password, token, method]) => {
+from conftest import TOKEN, URL, api_call, password_proof, token_user
+from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_until
+
+REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
   const reg = opaque.client.startRegistration({ password });
   const headers = { "Content-Type": "application/json", Authorization: "Bearer " + token };
@@ -24,7 +26,8 @@ REGISTER = """async ([name, password, token, method]) => {
   });
   const body = { record: done.registrationRecord, ksf: answer.ksf };
   if (method === "POST") Object.assign(body, { name, role: "operator" });
-  r = await fetch(method === "POST" ? "api/v1/users" : "api/v1/users/" + name, { method, headers, body: JSON.stringify(body) });
+  r = await fetch(method === "POST" ? "api/v1/users" : "api/v1/users/" + name,
+                  { method, headers: { ...headers, [header]: proof }, body: JSON.stringify(body) });
   return [r.status, await r.json()];
 }"""
 
@@ -32,8 +35,11 @@ REGISTER = """async ([name, password, token, method]) => {
 def register(page, name, password, method="POST"):
     """A password of version 2 for a name, registered in the page with
     its OPAQUE client and the test token: the user created with it
-    (POST), or given it (PUT). The status and the user."""
-    return page.evaluate(REGISTER, [name, password, TOKEN, method])
+    (POST), or given it (PUT), with a proof of the owner's password, which
+    the server asks for a way in (AP KeyLife v1.3, Block 10). The status
+    and the user."""
+    proof = password_proof(token_user(), OWNER_PASSWORD)
+    return page.evaluate(REGISTER, [name, password, TOKEN, method, proof, PROOF_HEADER])
 
 
 def test_sign_in_by_opaque(new_context, case, watch, guard):
@@ -110,11 +116,14 @@ def sign_in_in(page, name, password):
     return page.evaluate("async ([n, p]) => { try { return !!(await signIn(n, p)).token; } catch (e) { return false; } }", [name, password])
 
 
+@pytest.mark.fresh_session
 def test_passwords_registered_in_the_browser(page, case, new_context):
     """Every password set in the page is registered by OPAQUE and none
     goes to the server: the owner adds a user with one and sets another,
     in System settings → Users, and the user changes its own in My profile with a
-    proof of the current one."""
+    proof of the current one. The page holds a session of the owner's, its
+    password just entered (fresh_session), so that nothing is asked (AP
+    KeyLife v1.3, Block 10)."""
     name = f"reg-{case.width}-{case.lang}"
     posts = []
     record = lambda r: posts.append((r.url, r.post_data or "")) if r.method in ("POST", "PUT") else None
@@ -225,11 +234,18 @@ def test_a_user_of_version_1_is_upgraded(new_context, case, guard):
         api_call("DELETE", f"api/v1/users/{name}")
 
 
+@pytest.mark.fresh_session
 def test_the_password_sign_in_switched_off(page, case, new_context):
     """System settings → Users has the switch of the password sign-in and says
     how many users still have a password the server checks; off, such a
-    user is refused in the dialog and one of version 2 signs in."""
+    user is refused in the dialog and one of version 2 signs in. The page
+    holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10);
+    the switch is turned on again with that session, which the server does
+    not ask, as it would the test token: its proof is a password sign-in,
+    refused while the switch is off."""
     name = f"v1-{case.width}-{case.lang}"
+    session = page.evaluate("state.token")
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "v1-password"})
     try:
         show_view(page, "system")
@@ -247,5 +263,5 @@ def test_the_password_sign_in_switched_off(page, case, new_context):
         assert sign_in_in(probe, "operator", OPERATOR_PASSWORD), "a user of version 2 signs in"
         ctx.close()
     finally:
-        api_call("PUT", "api/v1/settings", {"auth.password_login": None})
+        api_call("PUT", "api/v1/settings", {"auth.password_login": None}, token=session)
         api_call("DELETE", f"api/v1/users/{name}")

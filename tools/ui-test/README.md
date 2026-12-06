@@ -242,6 +242,22 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   a test module that calls `clock.pause_at` itself fails its collection with the
   helper's name (`conftest.py`), where the call is written `….clock.pause_at(`,
   not through another name for the clock;
+- the owner's password, `OWNER_PASSWORD` of `helpers.py` (AP KeyLife v1.3, D41-A):
+  `run.sh` sets it through the API on both servers of every set,
+  before it adds the operator and the guest,
+  while the store has had no way in and the first password is not asked;
+  the session-scoped autouse fixture `owner_password` sets it on a server
+  started by hand where the owner has none, and stops the run where it cannot;
+  `api_call` answers a `403 password_needed` with a proof
+  (`POST api/v1/login` with `"purpose": "proof"`) of `password`,
+  the owner's for the suite's token, and sends the request once more
+  with `X-Massimo-Password-Proof`;
+- the mark `fresh_session`: the page holds a session of the owner's
+  signed in by its password (`POST api/v1/login`) in place of the key,
+  so that a change that gives access made in the page within five minutes
+  is not asked for the password; `ended_sessions` ends it after the test;
+  a test that saves a change of a key, of the idle limit or of its own sign-in
+  in the page with the key is asked, as a pasted key is at every such change;
 - the mark `browser_context_args`, pytest-playwright's own:
   the test's context gets those arguments on top of the case's viewport and locale,
   `timezone_id` for a page in a zone of the test's own (`test_room_updates.py`,
@@ -747,6 +763,15 @@ hence `failed_checks_forgotten`.
   that key and scrolls a row below the first screen into view,
   marks nothing for an id that is not one of the user's keys,
   and nothing once the address or the page shown changes.
+- `test_password_ask.py`, the password asked again (AP KeyLife v1.3, Block 9):
+  with the suite's key a key's change is asked in the password dialog,
+  a wrong password said there, the right one sending the change once more
+  with its proof, and the next change asked again;
+  with the password sign-in off, the owner's password of the old kind is said
+  to be changed in My profile first;
+  a page marked `fresh_session` changes unasked;
+  in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
+  a user with keys alone is told who can give it a password.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
   the sign-in's password, My profile's current one and the new user's have it,
   and a new password typed twice, the first owner's and My profile's,

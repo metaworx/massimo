@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import URL, api_call
-from helpers import OPERATOR_PASSWORD, cleanup, frames, named_buttons, released, show_view, undo, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, show_view, undo, wait_held, wait_until
 
 CLIENT_ID = "massimo-ui-test"
 SECRET = "ui-test-secret"
@@ -104,9 +104,12 @@ def provider(case):
     p.close()
 
 
+@pytest.mark.fresh_session
 def test_sign_in_through_a_provider(page, case, new_context, provider):
     """The owner adds the provider and assigns the e-mail; signed out,
-    its button signs the user in through it."""
+    its button signs the user in through it. The page holds a session of
+    the owner's, its password just entered (fresh_session), so that
+    nothing is asked (AP KeyLife v1.3, Block 10)."""
     key = f"fake-{case.width}-{case.lang}"
     user = f"oidc-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": user, "role": "viewer"})
@@ -156,6 +159,37 @@ def test_sign_in_through_a_provider(page, case, new_context, provider):
                 lambda: api_call("DELETE", f"api/v1/users/{user}"))
 
 
+def test_a_provider_added_is_asked(page, case, watch, provider):
+    """With the suite's key, a provider added in System settings →
+    Sign-in providers' form is a new way in, which the server asks the
+    owner's password for (AP KeyLife v1.3, Block 10): Save opens the
+    page's dialog, naming the owner; the password given, the POST is sent
+    once more, that one alone with the proof, and the provider is added,
+    its panel shown. The test removes the provider."""
+    key = f"asked-{case.width}-{case.lang}"
+    undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
+    watch.expected.append(("/api/v1/providers", 403))  # the ask is the test's
+    posts = proofs_of(page, "/api/v1/providers", "POST")
+    try:
+        show_view(page, "system")
+        page.locator("#provider-add").click()
+        form = page.locator("#provider-new form")
+        form.locator("[name=key]").fill(key)
+        form.locator("[name=name]").fill("Asked " + case.lang)
+        form.locator("[name=issuer]").fill(provider.issuer)
+        form.locator("[name=client_id]").fill(CLIENT_ID)
+        form.locator("[name=client_secret]").fill(SECRET)
+        form.locator("button[type=submit]").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        page.locator(f".provider-panel[data-key='{key}']").wait_for(state="visible")
+        sent = [proof for body, proof in posts if body and body.get("key") == key]
+        assert sent == [False, True], f"the POST sent once more, that one alone with the proof: {sent}"
+        assert any(p["key"] == key for p in api_call("GET", "api/v1/providers")), "the provider is added"
+    finally:
+        undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
+    show_view(page, "tiles")
+
+
 def sign_in_through(new_context, key, user, name):
     """Signed out: the card's button, the provider, back signed in as
     the user."""
@@ -177,9 +211,12 @@ def sign_in_through(new_context, key, user, name):
         ctx.close()
 
 
+@pytest.mark.fresh_session
 def test_assign_by_user_id(page, case, new_context, provider):
     """The owner assigns the user id at the provider, which signs in at
-    once (AP Oidc v1.1, Block 6)."""
+    once (AP Oidc v1.1, Block 6). The page holds a session of the owner's,
+    its password just entered (fresh_session), so that nothing is asked
+    (AP KeyLife v1.3, Block 10)."""
     key = f"byid-{case.width}-{case.lang}"
     user = f"byid-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": user, "role": "viewer"})
@@ -368,10 +405,13 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
         api_call("DELETE", f"api/v1/providers/{key}")
 
 
+@pytest.mark.fresh_session
 def test_link_from_my_profile(page, case, provider):
-    """The signed-in user links its own account in My profile (AP Oidc
-    v1.1, Block 7): Link goes to the provider and back to My profile,
-    which says so and lists the account with what the provider said."""
+    """The signed-in user links its own account in My profile (AP Oidc v1.1,
+    Block 7): Link goes to the provider and back to My profile, which says
+    so and lists the account with what the provider said. The page holds a
+    session of the owner's, its password just entered (fresh_session), so
+    that nothing is asked (AP KeyLife v1.3, Block 9)."""
     key = f"link-{case.width}-{case.lang}"
     name = "Link " + case.lang
     api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})

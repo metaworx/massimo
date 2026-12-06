@@ -1347,6 +1347,9 @@ the command registers it by OPAQUE in its own process,
 with the browser's key stretching, so the web UI signs in with it and the
 server keeps no hash (docs/store.md section 6).
 A script signs in with an API key, not a password.
+An owner who lost the password is given a new one with `user passwd <name>`:
+once the server has had a password, the settings file's key sets none
+without the owner's password (docs/api-v1.md, "The password asked again").
 It opens the store beside a running `serve`;
 run as the service user it acts on the service's,
 for example `sudo -u _massimo massimo user add anna -role operator`.
