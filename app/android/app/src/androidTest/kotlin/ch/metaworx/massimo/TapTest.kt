@@ -141,6 +141,31 @@ class TapTest : EmulatorTest() {
         assertTrue("the app still holds a session there: ${server(id)}", server(id).isNull("session"))
     }
 
+    // The list calls the bridge in tasks after the open's answer, before the
+    // server's page commits and while the list's page is still live (AP
+    // MobileApp, D128-A). Once the open swapped the bridge's listener for
+    // the server's origin, and the list's next post reached a reply proxy
+    // with no native side and crashed the app. The listener is added once
+    // for each WebView now. Nothing is read back from the list: the server's
+    // page takes its place, so the card and a live process are the check.
+    @Test
+    fun theListsCallsAfterItOpensAServerDoNotCrashTheApp() {
+        val t = Rig.a
+        val id = add(t, A)
+        ready(id)
+        // not awaited: the page it opens takes the list's place
+        page.eval(
+            """
+            massimo.open(${q(id)}, ${q(t.url)}, { signIn: true }).then(() => {
+              for (const ms of [0, 5, 10, 25, 50, 100, 200]) setTimeout(() => { massimo.about().catch(() => {}); }, ms);
+            });
+            1
+            """.trimIndent(),
+            "the list's calls after the open",
+        )
+        card(t)
+    }
+
     @Test
     fun theCardNamesItsServerAndTheMenuOpensItsSettingsAndTheApps() {
         val t = Rig.a
