@@ -33,7 +33,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings
 from helpers import (OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, scaled, sent_requests, settled,
-                     show_view, sign_out, wait_held, wait_until)
+                     show_view, sign_out, start_pushed, wait_held, wait_until)
 from test_login import sign_in
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
@@ -285,7 +285,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
-    assert wait_until(page, "!prefsSync.timer", 5), "the page's start has pushed its settings"
+    assert start_pushed(page), "the page's start has pushed its settings"
     was = page.evaluate("state.settings.poll")
     shown = f"state.settings.poll === {was} && document.getElementById('poll-input').value === '{was}'"
     show_view(page, "prefs")
@@ -342,7 +342,7 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     refusal = Refusal(page, "**/api/v1/me/preferences/schemes", "PUT", match=carries)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
-    assert wait_until(page, "!prefsSync.timer", 5), "the page's start has pushed its settings"
+    assert start_pushed(page), "the page's start has pushed its settings"
     bg = "getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()"
     was = page.evaluate(bg)
     doc = page.evaluate("(n) => Object.assign(schemeDoc(schemeById('massimo')), { name: n })", name)

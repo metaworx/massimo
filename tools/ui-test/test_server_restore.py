@@ -20,7 +20,7 @@ so each test starts from nothing and takes away what it made
 import json
 
 from conftest import api_call
-from helpers import OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, show_view, wait_held, wait_until
+from helpers import OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, show_view, start_pushed, wait_held, wait_until
 from test_server_backups import BACKUPS, CARD, KEYS, TARGETS, clean, data_dir, text
 
 DIALOG = "dialog.sb-restore-dialog"
@@ -97,6 +97,9 @@ def test_dialog_plans_the_restore(page, case, watch):
     backup taken first; Back, then Escape closes the dialog, and the key
     is gone when it opens again, as at a sign-out."""
     watch.expected.append(("/restore/plan", 422))
+    # the page's start hands the server its settings by itself, a preference more among the users' rows: before the
+    # backup and the plans, so that both plans count the same rows
+    assert start_pushed(page), "the page's start has pushed its settings"
     uuid, key_file = made_backup(case)
     wrong = other_key()
     restart = api_call("GET", "api/v1/restart") or {}

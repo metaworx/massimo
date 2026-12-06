@@ -699,6 +699,20 @@ def held_timers(page, *kinds):
     assert page.evaluate(END_TIMED), f"the page's {', '.join(kinds)} held until the end: its document was loaded anew meanwhile"
 
 
+def start_pushed(page, seconds=5):
+    """Whether, within seconds (scaled), the server holds the settings the
+    page's start leaves it with: no push waits, and the page knows what
+    the server holds (prefsSync of login.js). A page whose user the server
+    holds no settings of, as the page fixture's after clear_preferences,
+    sends the browser's by itself a second after it read the preferences,
+    a preference more on the server; one the server holds settings of took
+    them, and waits for nothing. A test that compares two readings of what
+    the server holds, or whose own change is to be a push of its own,
+    waits for this first (docs/ui-testing.md, section 1; AP SteadyTests
+    v1.10, Block 49)."""
+    return wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", seconds)
+
+
 # --- what the page reads and what its stream brings -------------------
 
 # PAGE_KIT is put into every page of the page fixture before the page's

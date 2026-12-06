@@ -288,6 +288,10 @@ type RestoreSelection struct {
 	// counted in the restore's transaction: a new box takes no backup
 	// first, so a store with anything to lose is none.
 	NoData bool
+
+	// statement, set by a test alone, gets each statement that exec and
+	// count run, before it runs, with the transaction it runs in.
+	statement func(tx *sql.Tx, query string, args []any)
 }
 
 // RestoreReport is what a restore did, or would do.
@@ -386,18 +390,22 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
 	defer conn.Close()
+	// The connection is the store's one: what is changed on it here is
+	// changed back below, however ctx ends, so none of these statements
+	// ends with ctx, which could report one done as failed, and neither
+	// does the transaction (beginHeld).
 	bg := context.WithoutCancel(ctx)
 	// The references are followed by the restore itself, and checked at
 	// its end; the pragma is a no-op within a transaction.
-	if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+	if _, err := conn.ExecContext(bg, `PRAGMA foreign_keys = OFF`); err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
 	defer conn.ExecContext(bg, `PRAGMA foreign_keys = ON`)
-	if _, err := conn.ExecContext(ctx, `ATTACH DATABASE ? AS bk`, src); err != nil {
+	if _, err := conn.ExecContext(bg, `ATTACH DATABASE ? AS bk`, src); err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: the backup's store: %w", err)
 	}
 	defer conn.ExecContext(bg, `DETACH DATABASE bk`)
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := beginHeld(ctx, conn)
 	if err != nil {
 		return RestoreReport{}, fmt.Errorf("store: restore: %w", err)
 	}
@@ -409,7 +417,7 @@ func (s *Store) Restore(ctx context.Context, sel RestoreSelection) (RestoreRepor
 	if sel.DryRun {
 		return r.rep, nil
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitHeld(ctx, tx); err != nil {
 		return r.rep, fmt.Errorf("store: restore: %w", err)
 	}
 	return r.rep, nil
@@ -577,6 +585,14 @@ func (r *restorer) selOf(table, db string) string {
 	return "(" + strings.Join(parts, " OR ") + ")"
 }
 
+// among selects the rows whose col, an id or a rowid, is among those the
+// query ids selects, in a query that searches col's table by another
+// column besides. The unary plus keeps SQLite from searching an index by
+// both lists at once, which it does by probing every pair of their
+// values: that took the square of a table's rows, and a plan of a
+// restore over a few thousand lines of history ran for tens of seconds.
+func among(col, ids string) string { return "+" + col + " IN (" + ids + ")" }
+
 // neverOf is the rows of table that are never restored, over db; "0"
 // none.
 func neverOf(table, db string) string {
@@ -595,8 +611,16 @@ func neverOf(table, db string) string {
 // q quotes an identifier.
 func q(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
 
+// next tells a test's hook, where one is set, of the statement to come.
+func (r *restorer) next(query string, args []any) {
+	if r.sel.statement != nil {
+		r.sel.statement(r.tx, query, args)
+	}
+}
+
 // exec runs a statement of the restore.
 func (r *restorer) exec(ctx context.Context, query string, args ...any) (int, error) {
+	r.next(query, args)
 	res, err := r.tx.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, fmt.Errorf("store: restore: %w", err)
@@ -607,6 +631,7 @@ func (r *restorer) exec(ctx context.Context, query string, args ...any) (int, er
 
 // count runs a count of the restore.
 func (r *restorer) count(ctx context.Context, query string, args ...any) (int, error) {
+	r.next(query, args)
 	var n int
 	if err := r.tx.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
 		return 0, fmt.Errorf("store: restore: %w", err)
@@ -910,7 +935,9 @@ func (r *restorer) buildMap(ctx context.Context, t string) error {
 		return nil
 	}
 	if r.own[t] {
-		scoped := ` AND b.id IN (SELECT id FROM bk.` + qt + ` WHERE ` + r.selOf(t, "bk") + `) AND m.id IN (SELECT id FROM main.` + qt + ` WHERE ` + r.selOf(t, "main") + `)`
+		// the two are joined by the uuid, or by the natural key
+		scoped := ` AND ` + among("b.id", `SELECT id FROM bk.`+qt+` WHERE `+r.selOf(t, "bk")) +
+			` AND ` + among("m.id", `SELECT id FROM main.`+qt+` WHERE `+r.selOf(t, "main"))
 		if _, err := r.exec(ctx, `INSERT INTO temp.restore_map SELECT '`+t+`', b.id, m.id, 1, 1 FROM bk.`+qt+` b JOIN main.`+qt+` m ON m.uuid = b.uuid WHERE 1`+scoped); err != nil {
 			return err
 		}
@@ -973,9 +1000,9 @@ func (r *restorer) counts(ctx context.Context) error {
 		case r.own[e.table]:
 			replaced, err = r.count(ctx, `SELECT count(*) FROM bk.`+qt+` b JOIN temp.restore_map m ON m.tbl = '`+e.table+`' AND m.old = b.id AND m.mine = 1 AND m.matched = 1 WHERE b.rowid IN (`+bkSel+`)`)
 		case ti.has("uuid"):
-			replaced, err = r.count(ctx, `SELECT count(*) FROM bk.`+qt+` b WHERE b.rowid IN (`+bkSel+`) AND b.uuid IN (SELECT uuid FROM main.`+qt+` WHERE rowid IN (`+liveSel+`))`)
+			replaced, err = r.count(ctx, `SELECT count(*) FROM bk.`+qt+` b WHERE `+among("b.rowid", bkSel)+` AND b.uuid IN (SELECT uuid FROM main.`+qt+` WHERE rowid IN (`+liveSel+`))`)
 		case e.table == "settings":
-			replaced, err = r.count(ctx, `SELECT count(*) FROM bk.settings b WHERE b.rowid IN (`+bkSel+`) AND b.key IN (SELECT key FROM main.settings WHERE rowid IN (`+liveSel+`))`)
+			replaced, err = r.count(ctx, `SELECT count(*) FROM bk.settings b WHERE `+among("b.rowid", bkSel)+` AND b.key IN (SELECT key FROM main.settings WHERE rowid IN (`+liveSel+`))`)
 		}
 		if err != nil {
 			return err

@@ -1,4 +1,4 @@
-# Testing the web UI (v1.50.0)
+# Testing the web UI (v1.51.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -158,6 +158,22 @@ Block 7):
   the operator's language with it (`test_shell_updates.py`),
   and the owner's first push after another user's 401 with none
   (`test_sign_in_resend.py`).
+  A test that needs the start's push behind it,
+  since it compares two readings of what the server holds
+  or counts a change of its own as a push of its own,
+  waits for it with `start_pushed(page)` of `helpers.py` (AP SteadyTests v1.10,
+  Block 49):
+  no push waits, and the page knows what the server holds.
+  A wait only for no push waiting (`!prefsSync.timer`)
+  holds already while the push is on its way.
+  On a server that held none, the push adds a preference to the users' rows,
+  which a restore's plan counts:
+  `test_server_restore.py`'s two plans, the test's and the dialog's,
+  gave 53 and 54 rows of the server's to go
+  where the push came between them (the soak of 2026-12-01);
+  the start's push put 2.5 s late and a pause of 3 s after the test's plan
+  failed the old test three of three with that line,
+  and passed the new three.
 - **The same element** (`mark`, `replaced`, `frames` of `helpers.py`):
   a test that holds that data takes nothing from the user marks the elements
   of its selectors, lets the data come, waits two frames and a task,
