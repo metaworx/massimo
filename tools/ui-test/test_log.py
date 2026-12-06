@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import CHANGES, isolate_log, named_buttons, safe_route, scroll_width, show_view, wait_held, wait_log_live, wait_until
+from helpers import CHANGES, StubLog, isolate_log, log_event, named_buttons, safe_route, scroll_width, show_view, wait_held, wait_log_live, wait_until
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
 NO_OLDER = {"en": "No older events", "de": "Keine älteren Ereignisse"}
@@ -273,17 +273,20 @@ def test_log_names_devices_once_the_rooms_come(page):
     rooms arrive (a Cube switch there too): a state line names its device
     by the name it kept meanwhile, and every line gets the device's name
     once the rooms are there, without leaving the log. The rooms' answer
-    is held back here so that the order is certain. The log shows the
-    state lines alone, kept in the address across the reload: by default
-    it shows the last 20 events, and the tests that ran before on the
-    same server may have logged more than that since the devices' state
-    lines (a backup's lines and their commands)."""
+    is held back here so that the order is certain. The log holds the
+    test's own state line, of a device the rooms hold: its reads are
+    answered with it (StubLog), and the page loaded anew keeps the
+    server's stream lines out (isolate_log). The server's log keeps the
+    state lines of every test that ran before on it, and the newest may
+    name a device since removed, which no room names (the one
+    test_pairing.py pairs, gives a room setpoint and removes)."""
     show_view(page, "log")
-    page.locator("#log-kind").select_option("state")
-    assert wait_until(page, "location.hash.includes('kind=state')", 5), "the state lines alone, in the address"
+    d = page.evaluate("state.rooms[0].devices[0]")
+    StubLog(page, [log_event(1, "state", source="device", device=d["rf_address"], serial=d["serial"], state=d)])
     held = []
     page.route("**/rooms?devices=all", lambda route: held.append(route))
     page.reload()
+    isolate_log(page)
     assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-state').length > 0", 10), "the log drawn"
     # the page knows its Cube from the browser's storage at once, and asks
     # for the rooms only after the Cubes: wait for the request itself
