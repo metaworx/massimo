@@ -105,7 +105,8 @@ def test_menu_sign_and_count_share_one_badge(page, case):
     FailedSignIns, D3-A): on the card's colour with a border, on the
     filled ☰ too, below the drawings of ☰'s lines and of 🏠 beside it; so
     a long count, which grows to the left, and neither scrolls the page
-    sideways."""
+    sideways. A number above 99 reads "99+" in the badge and whole at the
+    Log entry (D15-A)."""
     alerts = [{"id": 900201, "kind": "restart", "level": "error", "time": "2026-11-14T20:01:00Z"},
               {"id": 900200, "kind": "disconnected", "level": "warn", "cube_serial": "KEQ0000100", "time": "2026-11-14T20:00:00Z"}]
     alerts_route(page, alerts)
@@ -124,7 +125,8 @@ def test_menu_sign_and_count_share_one_badge(page, case):
         assert scroll_width(page) <= case.width, "no horizontal scroll"
         alerts.extend({"id": 900300 + n, "kind": "restart", "level": "warn", "time": "2026-11-14T19:00:00Z"} for n in range(118))
         page.evaluate("MassimoParts.log.loadAlerts()")
-        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '120/120'", 3), f"☰: {menu_counts(page)}"
+        assert wait_until(page, "document.querySelector('#nav-menu > summary .menu-count')?.textContent === '99+/99+'", 3), f"☰: {menu_counts(page)}"
+        assert menu_counts(page)["entry"] == "120/120", f"whole at the Log entry: {menu_counts(page)}"
         assert page.evaluate(BADGE) == ONE_BADGE, f"a long count in the badge, below the drawings: {page.evaluate(BADGE)}"
         assert scroll_width(page) <= case.width, "no horizontal scroll with a long count"
     finally:

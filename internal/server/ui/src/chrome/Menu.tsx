@@ -65,12 +65,20 @@ function ItemMark({ keys }: { keys: string[] }) {
   return <Sign kind="disk" state={tone} cls="menu-unsaved" label={t("problem.unsaved")} />;
 }
 
-/** LogCount is the log's open alerts as ☰ and its Log entry show them, "2/5" while some are unseen, "5" once all are seen, in their tone; nothing once none is open. Its words are the name of what shows it (logWords). */
-function LogCount({ unseen, open, tone }: { unseen: number; open: number; tone: "" | "warn" | "bad" }) {
+/** The most a number of ☰'s badge shows: above it, "99+", so that a long count covers less of the button beside ☰. */
+const BADGE_MOST = 99;
+
+/**
+ * LogCount is the log's open alerts as ☰ and its Log entry show them, "2/5" while some are unseen, "5" once all are seen,
+ * in their tone; nothing once none is open. With cap, for ☰'s badge, a number above BADGE_MOST reads "99+" (AP
+ * FailedSignIns, D15-A); the entry shows it whole. Its words are the name of what shows it (logWords), which says it whole.
+ */
+function LogCount({ unseen, open, tone, cap }: { unseen: number; open: number; tone: "" | "warn" | "bad"; cap?: boolean }) {
   if (!open) return null;
+  const number = (n: number) => (cap && n > BADGE_MOST ? BADGE_MOST + "+" : String(n));
   return (
     <span class={"menu-count" + (tone ? " tone-" + tone : "")} aria-hidden="true">
-      {unseen ? unseen + "/" + open : String(open)}
+      {unseen ? number(unseen) + "/" + number(open) : number(open)}
     </span>
   );
 }
@@ -118,7 +126,7 @@ function Menu({ view }: { view: string }) {
           {badge && (
             <span class="menu-badge">
               {tone && <Mark state={tone} blink="log-sign-menu" />}
-              <LogCount {...log} />
+              <LogCount {...log} cap />
             </span>
           )}
         </>
