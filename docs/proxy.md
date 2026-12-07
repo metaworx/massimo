@@ -129,6 +129,12 @@ until it shows what was written (docs/api-v1.md,
 "Writes confirmed by the devices"), or for a write that does not decode,
 a room group's, until it changes,
 for every thermostat of the room when the write was addressed to the room;
+a radiogram that changes nothing,
+whose values a device's `C` line shows already,
+is read again once only for that device,
+unless an earlier write to it is still awaited,
+such as the client's radiogram before it that changed something
+(docs/api-v1.md, "Writes confirmed by the devices");
 after any radio write it reconnects once for the budget if radiograms were pending.
 A setpoint, a key lock and a display mode are confirmed by the devices' states instead,
 as the API's own are (docs/api-v1.md, "Writes confirmed by the devices"):

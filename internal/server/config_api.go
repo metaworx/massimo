@@ -861,7 +861,7 @@ func (s *Server) setDeviceConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The C line shows the presets and the valve settings, the L entry the
 	// display mode, once the device took them (confirm_config.go, confirm.go).
-	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0)
+	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0, c)
 	if q.DisplayActual != nil {
 		confirmation = combineAnswers(confirmation, rt.beginConfirm(&confirmWrite{what: writeDisplay, target: "device:" + rf.String(), source: "api",
 			command: commandOf(ctx), want: map[string]any{fieldDisplay: *q.DisplayActual}}, []cube.RFAddress{rf}))
@@ -917,9 +917,11 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 		names[d.RFAddress] = d.Name
 	}
 	var lines []cube.Message
-	var per []cube.RFAddress // device of each line
+	var per []cube.RFAddress                          // device of each line
+	before := map[cube.RFAddress]*cube.DeviceConfig{} // what each held before the write
 	for _, rf := range append(append([]cube.RFAddress(nil), radiators...), walls...) {
 		c := snap.Config(rf)
+		before[rf] = c
 		dq := q
 		if c.Wall != nil {
 			// Wall thermostats take the temperatures; boost too, but not
@@ -989,7 +991,7 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 				own = append(own, m)
 			}
 		}
-		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, own, roomTarget(room.ID), room.ID))
+		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, own, roomTarget(room.ID), room.ID, before[rf]))
 	}
 	if confirmation != "" {
 		answer["confirmation"] = confirmation
@@ -1194,7 +1196,7 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if prog, _, ok := rt.programOf(rf); ok && !res.Discarded {
 		rt.programs.note(rf, withDays(prog, body))
 	}
-	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0) // confirm_config.go
+	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0, c) // confirm_config.go
 	after, _ := rt.programOfDevice(rf, c)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "discarded": res.Discarded, "budget": res.Budget, "etag": after.etag, "confirmation": confirmation})
 	return nil
@@ -1229,6 +1231,10 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	held := map[cube.RFAddress]*cube.DeviceConfig{} // what the thermostats held before the write
+	for _, rf := range append(radiators, walls...) {
+		held[rf] = rt.client.Snapshot().Config(rf)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	res := rt.writerOf(ctx).Do(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
@@ -1247,7 +1253,7 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	// line (confirm_config.go).
 	confirmation := ""
 	for _, rf := range append(radiators, walls...) {
-		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, lines, roomTarget(room.ID), room.ID))
+		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, lines, roomTarget(room.ID), room.ID, held[rf]))
 	}
 	after, _ := rt.programOfRoom(room.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "discarded": res.Discarded, "budget": res.Budget, "etag": after.etag, "confirmation": confirmation})

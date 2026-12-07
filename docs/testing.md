@@ -635,7 +635,9 @@ and judges the write not confirmed at the last re-read:
 a release after it leaves the write unconfirmed.
 `TestProgramTag` re-reads every 100 ms, 600 times.
 The follow-up ends at the first re-read that shows the write,
-so only a held write waits for more.
+so only a held write waits for more;
+a write that changes nothing is re-read once (`TestUnchangedWriteReadOnce`,
+and `TestUnchangedWriteFollowedAsBefore` for the writes that keep all their re-reads).
 A write the L entry confirms, such as a setpoint, needs no re-read,
 but its deadline (`confirmWithin`) counts from the answer,
 and takes the scale, as in `TestRoomCommandConfirmed`,

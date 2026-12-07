@@ -3358,6 +3358,7 @@ acknowledged a write, which took one to four minutes on hardware:
 after a configuration,
 programme or room write the server reads the device's configuration again after 15 s,
 30 s, 1, 2 and 2 minutes, until it changed,
+a write that changes nothing once only ("Writes confirmed by the devices"),
 and the stream sends a `config` event when it does.
 Until then `GET …/devices/{rf}` and the room configuration show the old values.
 
@@ -4372,6 +4373,16 @@ descaling and valve limits).
 Each device written is a write of its own:
 not confirmed after the last re-read, its line names the device and the values
 that differ.
+A write that changes nothing is re-read once only:
+one whose every radiogram is a configuration radiogram that decodes,
+whose values the device's configuration held already before the write,
+to a device no earlier write is still awaited from (a configuration write not shown yet,
+before or after its last re-read, a follow-up still running for a write that changed
+something or for another reason, such as a pairing, a restore or a repair, or a follow-up
+that ended without seeing the configuration change).
+Every other write keeps all its re-reads,
+a value changed and changed back before the device took the first change among them;
+the reconnect for the budget waits as long as before.
 
 The write's answer says `"confirmation": "pending"`,
 or `confirmed` where each device shows it already.
