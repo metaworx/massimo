@@ -1,4 +1,4 @@
-# AP ErrorCauses v1.0: Error causes in the page's language
+# AP ErrorCauses v1.1: Error causes in the page's language
 
 ## TL;DR
 
@@ -17,6 +17,7 @@ as AP ErrorCodes did for refusals.
 - stored backup errors → `error_code`, `error_params` columns (D3-A)
 - the restart's start checks → a code each (D2-A)
 - branch → `main`, for 0.18 (D4-A)
+- Blocks 1–5 → merged; Block 6 → the likely leftovers (D6-A)
 
 ### Blocks
 
@@ -27,6 +28,8 @@ as AP ErrorCodes did for refusals.
    a restore's refusals and errors
 4. Restart: a code for each start check's refusal
 5. System info: the proxy listener's and the proxy certificate's errors
+6. Leftovers: an address not available, the settings file's own refusals,
+   a TLS certificate and key that do not load
 
 ## Discussion
 
@@ -58,6 +61,21 @@ and at the TL;DR gate and its EVALs, 2026-11-30:
   and `update_no_health_url`'s `detail`
   (BlockedCauses' completion, relayed by the owner).
   Then "PLAN+ as recommended".
+
+### After the run
+
+Blocks 1 to 5 are merged (#549, #552, #554, #551, #550).
+The run's completion gate listed what stays in English,
+and the owner answered with "PLAN+ D6-A" (2026-12-07):
+
+- **D6-A.**
+  A Block 6 for what a user is likely to meet:
+  a proxy's "cannot assign requested address",
+  the settings file's own refusals such as "expected KEY=VALUE",
+  and a TLS certificate and key that do not load.
+  Homebrew's other reasons, the SMB target's errors
+  and the update helper's message stay English:
+  rare, or other programs' words.
 
 ### Before it
 
@@ -143,6 +161,29 @@ The migration takes the next free number in `main`'s block
 (0106 on 2026-11-30) and adds `error_code TEXT NOT NULL DEFAULT ''` and
 `error_params TEXT NOT NULL DEFAULT '{}'` to each.
 `massimo serverbackup list` keeps showing `error`.
+
+### The leftovers (Block 6, D6-A)
+
+- **An address the host does not carry.**
+  A listen on it fails with `EADDRNOTAVAIL`, on Windows `WSAEADDRNOTAVAIL`
+  (10049), which `internal/cause` does not know.
+  A proxy listener on an address the host does not carry yet fails this way,
+  one of the usual reasons it does not listen (`runtimes.go`, `proxyFailed`),
+  so a new cause `address_not_available` shows there at once.
+- **The settings file's own refusals** (`internal/env/dotenv.go`, `readFile`):
+  a line that is not `KEY=VALUE`, a UTF-16 file or line (`env.ErrUTF16`),
+  and a line too long to read (`bufio.ErrTooLong`).
+  A reload that cannot read the file keeps such an error in `refused[]`
+  (`cmd/massimo/reload.go`, `unreadable`, `server.NewRefusal`),
+  which Maintenance's restart row shows.
+- **A TLS certificate and key that do not load**
+  (`internal/serve/tls.go`, `CheckTLS` → `certs.OpenFiles` → `certs.Load`,
+  `tls.LoadX509KeyPair`):
+  crypto/tls gives no typed errors.
+  A key that does not match the certificate is told apart by its text,
+  which a test pins; every other failure, a bad PEM among them, is one code
+  with the error as its detail.
+  The key's path stays a secret: `hideParams` names its variable instead.
 
 ## Implementation Plan
 
@@ -274,6 +315,39 @@ Placeholders only: `KEQ0000000`, `0a0101`, example hosts of RFC 2606.
 - **Commit:**
   `feat(api): The proxy's listener and certificate errors carry their codes`
 
+### Block 6: Leftovers
+
+- **Goal:**
+  the three leftovers a user is likely to meet are said in the page's
+  language (D6-A).
+- **Changes:**
+  1. `internal/cause`: `address_not_available` (param `address`),
+     `EADDRNOTAVAIL` and Windows' 10049;
+     its `errorCode` in `errcodes_causes.go`.
+  2. `internal/env`: a sentinel for a line that is not `KEY=VALUE`, and the
+     parser's errors with their path and line as a typed error,
+     every text as before.
+     `server.NewRefusal` gives them `settings_file_not_key_value`,
+     `settings_file_utf16` and `settings_file_line_too_long`
+     (params `path`, `line`).
+  3. `internal/certs`: a pair that does not load as a typed error;
+     `tlsRefusal` (`cmd/massimo/startchecks.go`) gives
+     `start_tls_key_mismatch` or `start_tls_pair_unusable`
+     (params the certificate's and the key's settings, `detail`).
+  4. `err.<code>` in all six tables, FR/IT/NL/PL machine-translated.
+- **Tests:**
+  a listen on an address of RFC 5737 for `address_not_available`;
+  the parser's three refusals; a key that does not match and a bad PEM,
+  made in the test; each code at its refusal, and no secret in any param;
+  all in CI.
+- **Documents:**
+  `docs/api-v1.md` "Error codes" and the restart's refusals; `docs/ui.md`.
+- **CHANGELOG:**
+  `Changed`: "An address that is not available, a settings file that cannot be
+  read and a TLS pair that does not load are said in the page's language."
+- **Commit:**
+  `feat(api): An address not available, the file's refusals and a TLS pair`
+
 Every block's **Verification,** each by its exit code:
 `make ui`; `gofmt -l .` prints nothing;
 `go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...`;
@@ -287,12 +361,16 @@ The plan's own, onto `main` (D4-A):
 its trailer
 `File-revision-v1: GUIDELINES/wip/2026-11-30_15-59_AP_ErrorCauses_error_causes_in_the_page_language.md::v1.0::2026-11-30::All::first revision`.
 
-Blocks 1–5: as their **Commit** lines,
-each with its Key changes, `For AP ErrorCauses v1.0, Block <n>`
-and `Assisted-by: claude-code:claude-opus-5-5`.
+This revision: `chore(aps): +ErrorCauses v1.1`, with its trailer.
+
+Blocks 1–6: as their **Commit** lines,
+each with its Key changes, `For AP ErrorCauses v<X.Y>, Block <n>`
+and `Assisted-by:` naming the model that built it.
 
 ## Change History
 
 - v1.0 (2026-11-30): first revision, from the owner's "PLAN" on AP ErrorCodes'
   leftovers, D1-A to D5-A at the TL;DR gate and its EVALs,
   and "PLAN+ as recommended".
+- v1.1 (2026-12-07): Block 6 for the leftovers a user is likely to meet,
+  at the owner's "PLAN+ D6-A"; Blocks 1 to 5 merged.
