@@ -1,21 +1,24 @@
-# AP IntegrationLeftovers v1.2: Subscriptions, keys and notifications
+# AP IntegrationLeftovers v1.3: Subscriptions, keys and notifications
 
 ## TL;DR
 
 Subscriptions through an integration end with their link and follow its chain,
 an attach revokes the old keys,
 being notified is a capability of its own (Blocks 1 to 4, merged);
-Block 5, on `main`, takes what the gate of 2026-11-30 left.
+Block 5, on `main` of 2026-12-07, takes what the gate of 2026-11-30 left,
+D35 to D41 as recommended.
 
 - a stream's set at a keep-alive → tested through `notifications` (D19, D35)
 - push test → integration's user, linked user past their end (D20)
 - an integration's user → told only where its chain, but key and level,
   lets it (D33, D36); a user past their end → told nothing (D37)
-- each key an attach or a revoke revokes → a `token.revoke` row (D29, D39)
-- UI kit's `stub_me` → serves the personal page (D23, D38)
-- `stillRefused` → the `403`'s text too (SubscriptionRemoval.D6)
+- each key an attach or a revoke revokes → a `token.revoke` row (D29, D39,
+  D40)
+- UI kit's `stub_me` → serves the personal page, `viewer1` made (D23, D38)
+- `stillRefused` → the `403`'s code and text too (SubscriptionRemoval.D6)
 - changelog → the update's removal of older subscriptions (D34)
-- `store downgrade` across 0105 and 0104 → a run after Block 5, a NOTE (D21)
+- downgrade run → a rollback to `maint/0.17`'s binary and back, a NOTE (D21,
+  D41)
 
 ### Blocks
 
@@ -391,14 +394,14 @@ and D21 is a run after it, recorded in a NOTE, not a block.
   `massimo store downgrade` across 0105 and 0104, run once on a test store**
   (the NOTE "how block 1 went", For the completion gate, 3):
   the tests ran the down parts alone, never the command;
-  a run after Block 5, recorded in a NOTE.
+  a run after Block 5, recorded in a NOTE; how, D41.
 - **D22.
   The flaky `TestNewerWriteReplaces`** (the NOTE "how block 4 went",
   Seen and left): sent to the session "Fix flaky tests"; done,
   and not this plan's.
 - **D23-A.
-  The UI kit's `stub_me` serves the personal page**
-  (the NOTE "how block 4 went", Seen and left): its user is not in the store,
+  The UI kit's `stub_me` serves the personal page** (the NOTE "how block 4
+  went", Seen and left): its user is not in the store,
   so My profile's read answers `404`, which the guard fails.
   Block 5; how, D38.
 - **D24-C.
@@ -423,8 +426,8 @@ and D21 is a run after it, recorded in a NOTE, not a block.
 - **D28-C.
   An integration attached under 0.17 keeps its old key until its next attach**:
   that key may be its only working one, and **Revoke** ends it,
-  as for any integration
-  (the NOTE "how block 3 went", For the completion gate, 2): dropped.
+  as for any integration (the NOTE "how block 3 went", For the completion gate,
+  2): dropped.
 - **D29-A.
   An audit row `token.revoke` per key revoked by an attach and by an
   integration's revoke, naming the key and the cause,
@@ -445,9 +448,8 @@ and D21 is a run after it, recorded in a NOTE, not a block.
   so that nothing shows (the NOTE "how block 4 went", Seen and left): dropped.
 - **D33-A.
   For an integration's own user, or one of its users linked to nobody,
-  `notifiable` also asks what needs no key or level**
-  (the NOTE "how block 4 went", For the completion gate, 4):
-  the integration active,
+  `notifiable` also asks what needs no key or level** (the NOTE "how block 4
+  went", For the completion gate, 4): the integration active,
   its maximum holding `notifications` and the kind's own capability,
   the user enabled and not past its end;
   so that nothing is logged or handed to a deliverer for a notification nobody
@@ -456,9 +458,9 @@ and D21 is a run after it, recorded in a NOTE, not a block.
 - **D34-A.
   A second changelog bullet:
   the update removes the push subscriptions an integration made for its users
-  before, and the integration's next subscription makes them anew**
-  (the NOTE "how block 1 went", Seen and left):
-  Block 1's fragment does not say so.
+  before,
+  and the integration's next subscription makes them anew** (the NOTE "how block
+  1 went", Seen and left): Block 1's fragment does not say so.
   Block 5.
 - **SubscriptionRemoval.D5-C.
   Two integration users linked to one Massimo user remove each other's
@@ -472,16 +474,18 @@ and D21 is a run after it, recorded in a NOTE, not a block.
   so the line is built in this plan's Block 5 on `main`;
   the NOTE beside that plan which records D5-C and D6-A names this block.
 
-### Open for Block 5
+### Taken with PLAN++ for Block 5
 
-What the code leaves open beside the decisions above,
-each with its recommended option first;
-none is taken: the plan's gate presents them,
-and Block 5 is written for the recommended ones.
+The owner, 2026-12-07, at the plan's gate of v1.2:
+"PLAN++ as recommended but based on the updated main".
+D35 to D39, what the code of 2026-12-04 left open beside the decisions above,
+took their recommended options;
+D40 and D41 are what `main` of 2026-12-07 shows beside them,
+each taken as its recommended option (Analysis, "For Block 5").
 
 - **D35.
   How the refresh is tested (D19-A).**
-  - **A (recommended).**
+  - **A (recommended, taken).**
     Through `notifications`:
     since Block 4 the set a bound stream takes (`heldNeeds`) holds it,
     and it lies inside the ceiling,
@@ -503,7 +507,7 @@ and Block 5 is written for the recommended ones.
     untested at the refresh.
 - **D36.
   How far `notifiable` reads the chain for an integration's user (D33-A).**
-  - **A (recommended).**
+  - **A (recommended, taken).**
     Everything a call of it needs but the key and the level:
     beside D33's list, the user's role not disabled,
     and its set within the role `integration` and the maximum
@@ -531,7 +535,7 @@ and Block 5 is written for the recommended ones.
   their open streams until their next keep-alive,
   and an embedding app's deliverers have what they decide (Analysis,
   "For Block 5").
-  - **A (recommended).**
+  - **A (recommended, taken).**
     `holds` refuses a user past their end, as `principalFor` does:
     D33-A's "not past its end" for every user,
     and the documents' "told nothing" for them too.
@@ -541,7 +545,7 @@ and Block 5 is written for the recommended ones.
     handed to an app that embeds the server.
 - **D38.
   How `stub_me` serves the personal page (D23-A).**
-  - **A (recommended).**
+  - **A (recommended, taken).**
     `run.sh` creates `viewer1`, the user `VIEWER` names,
     with the role viewer and a password,
     in every set beside `operator` and `guest1`:
@@ -559,10 +563,12 @@ and Block 5 is written for the recommended ones.
     so that a write through My profile is a guest's.
 - **D39.
   Where the rows of D29-A come from, and what they name.**
-  - **A (recommended).**
-    `ApproveIntegration` with `attach` and `RevokeIntegration` return the keys
-    they revoked, read in their transaction (`revokeTokensOf`):
-    each key's id, uuid, label and heirs.
+  - **A (recommended, taken).**
+    `ApproveIntegration` with `attach`,
+    since AP KeyLife the store's `ApproveIntegrationFrom` (D40),
+    and `RevokeIntegration` return the keys they revoked,
+    read in their transaction (`revokeTokensOf`): each key's id, uuid,
+    label and heirs.
     The handler writes, beside the request's own row,
     one row `token.revoke` per key, its target `token:<id>`,
     with the request's principal, address and time, result `ok`,
@@ -571,7 +577,7 @@ and Block 5 is written for the recommended ones.
     as the API's revoke names them (`revoked`);
     and the Info line `token revoked` for each.
     None where the call failed and its transaction rolled back.
-    Costs the two calls' signatures, which about 40 calls of the tests take.
+    Costs the calls' signatures, which D40 names.
   - **B.**
     The store writes the rows in the transaction.
     One write with the revoke,
@@ -582,6 +588,49 @@ and Block 5 is written for the recommended ones.
     no row of their own.
     Costs D29-A's row per key:
     a search of the audit by `token:<id>` misses them.
+- **D40.
+  Which of the approval's calls return the keys (D39-A).**
+  Since AP KeyLife (its D25-A, D44-A) the approval is `ApproveIntegrationFrom`,
+  which the handler calls with `key_from_request`,
+  and `ApproveIntegration` is its wrapper without it,
+  which the tests alone call, 33 times, and nothing shipped.
+  - **A (recommended, taken).**
+    `ApproveIntegrationFrom` and `RevokeIntegration` return the keys;
+    `ApproveIntegration` keeps its signature and leaves them out.
+    Costs the two calls' callers, the two handlers, the wrapper and 9 tests,
+    and a wrapper that drops a value:
+    a test of the keys an attach revokes calls `ApproveIntegrationFrom`.
+  - **B.**
+    All three return them, as D39-A had it for two.
+    Costs 33 calls of the tests more, in `internal/store`, `internal/server` and
+    `cmd/massimo`, for a value none of them reads.
+- **D41.
+  The run of D21-A.**
+  `massimo store downgrade -to <N>` undoes only the migrations from the first
+  whose `min_reader` is above N, and leaves the additive ones before it,
+  which N's binary reads (`store.Downgrade`; `docs/store.md` section 5,
+  "Migrations"); every migration from 0024 to 0109 has `min_reader` 24,
+  so on a file of `main` it answers "nothing to do" for every N from 24 on,
+  and `-to 104` and `-to 103` cross nothing (`TestDowngradeNothingToDo`).
+  A binary for 103 or 104, and one of `maint/0.17` (schema 26),
+  opens the file as it is, a newer additive file;
+  the down parts of 0105 and 0104 run in the tests alone (Analysis,
+  "For Block 5").
+  - **A (recommended, taken).**
+    The run is the rollback as a box has it: on the test store at 109,
+    `store downgrade -to 104`, `-to 103` and `-to 26`, each "nothing to do",
+    no copy made;
+    then a binary of `maint/0.17` serves the file on the loopback with the fake
+    Cube, and `main`'s binary serves it again; each step's `store info`,
+    and what each binary reads, in the NOTE.
+    So D21-A's question, whether a rollback across 0104 and 0105 holds,
+    is answered by what a rollback runs.
+  - **B.**
+    No run: the NOTE records that the command leaves a file of additive
+    migrations as it is, by its rule and its test,
+    and that the down parts are the tests'.
+    Costs D21-A's run on a store:
+    no binary of 0.17 opens a file of `main` before a box's rollback does.
 
 ### What stays as it is
 
@@ -623,6 +672,9 @@ and Block 5 is written for the recommended ones.
 - The collection's revoke of a key its request's collection made and nobody
   used, again after a lost answer: no row of its own,
   D29-A naming the attach and the revoke.
+- `ApproveIntegration`'s signature, the tests' wrapper (D40-A).
+- `massimo store downgrade`,
+  which leaves a file of additive migrations as it is (D41-A).
 - Any retirement, a release.
 
 ## Analysis
@@ -651,7 +703,7 @@ the probes are the drafter's, run in an export of it, and are not in the tree.
 - **Listed** (`listPush`, 139; `store.PushSubscriptions` with the user):
   by the user alone.
   Through the integration acting as anna it lists every row of anna's,
-  her own browser's endpoint included, and `DELETE` removes hers (the probe,
+  their own browser's endpoint included, and `DELETE` removes theirs (the probe,
   `200`); `current` marks every row of the integration's key,
   of any of its users (`viewPush`, 130).
 - **Delivered** (`internal/push/push.go`, `WebPush.Deliver`, 74;
@@ -852,7 +904,7 @@ before AP SubscriptionRemoval merges up.
 - **Checked at the deliveries,** after Block 2:
   - the rules run for every user with a push subscription (`notifyUsers`,
     `push_api.go` 355), and a user without one is told nothing,
-    on her streams neither;
+    on their streams neither;
   - `deliverNotification` (493) asks only of a kind of `notifyNeeds`
     (`serverbackups.go` 1460: `server_backup_failed`,
     `backup.retry`) whether its user holds the kind's capability (`userHolds`,
@@ -885,7 +937,7 @@ before AP SubscriptionRemoval merges up.
   is still told by push and on the page;
   a maximum with `read` and without `preferences` keeps its rows' deliveries,
   while its list answers `403` (D7);
-  and a user of a disabled role still gets every kind of no capability on her
+  and a user of a disabled role still gets every kind of no capability on their
   own subscription (the NOTE "how block 2 went", Seen and left).
 - **Shown.**
   `GET /api/v1/me` lists what the caller passes the checks of (`heldCaps`,
@@ -983,7 +1035,7 @@ before AP SubscriptionRemoval merges up.
   its subscriptions made before, still sent to today (D7),
   are kept and passed over, and their user removes them (D7-E).
 - A user of a disabled role: nothing,
-  where her own subscription got every kind of no capability.
+  where their own subscription got every kind of no capability.
 - A call through an integration at `view` or `control`: as today (D13-A).
 - The page: a switch more per role and per maximum,
   the notifications card asking `notifications`.
@@ -991,37 +1043,46 @@ before AP SubscriptionRemoval merges up.
 ### For Block 5: what the gate left, in today's code
 
 Read on `main` at "style(docs): main's documents' lines break", 2026-12-04,
-Blocks 1 to 4 and AP SubscriptionRemoval in it; read, not probed.
+Blocks 1 to 4 and AP SubscriptionRemoval in it;
+read again on `main` at "merge: maint/0.17 into main,
+with NOTE SubscriptionRemoval v1.0, gate decisions", 2026-12-07,
+with AP KeyLife's Blocks 6 to 12, AP SteadyTests' Blocks 33 to 44 and 49 to 51,
+AP ErrorCauses' Blocks 1 to 5 and AP FailedSignIns' Blocks 1 to 3 in it;
+read, not probed.
 The paths are under `internal/server/` unless named in full.
 
 - **The refresh at a keep-alive (D19, D35):**
-  `events` (`server.go` 2329) gives a stream through an integration its set as
+  `events` (`server.go` 2345) gives a stream through an integration its set as
   it opens, `holds: heldNeeds(p)`,
-  and its `keepAlive` (2405) asks `admittedNow` and takes `heldNeeds(q)` again
-  under `subsMu`;
-  `heldNeeds` (`serverbackups.go` 1575) holds `notifications` since Block 4,
+  and its `keepAlive` (2423) asks `admittedNow`,
+  since AP KeyLife the key's list of addresses too (`keyFromRefused`),
+  and takes `heldNeeds(q)` again under `subsMu`;
+  `heldNeeds` (`serverbackups.go` 1634) holds `notifications` since Block 4,
   and each capability of `notifyNeeds` the principal has;
   `sees` (`resume.go` 61) gives a bound stream a notification only where
   `holdsAll(ev.needs)`.
   So a maximum narrowed to drop `notifications` while it keeps `read` keeps the
   stream and holds its notifications back from the next keep-alive on.
   The kit has what a test needs: `keepAliveByTest` and `keepAlive`
-  (`stream_admit_test.go` 72, 86) have every stream ask at once and wait for
+  (`stream_admit_test.go` 84, 98) have every stream ask at once and wait for
   each one's answer.
   `TestNotificationsThroughIntegrationFollowItsChain`
   (`notifications_capability_test.go` 261) opens its streams again after each
   change of the maximum, so it holds the set taken at the opening;
   no test fails with the refresh cut.
+  A maximum widened again asks for the password since AP KeyLife
+  (`putIntegration`, `asks`),
+  which the tests' servers leave off (`storeOptions`, `asksOff`).
 - **The ends of the users at a push (D20):**
   `admitPush` (`push_api.go` 429) hands a row made with an integration's key to
-  `admittedNow` (`auth.go` 965),
-  where `principalFor` (896) refuses the key's holder past its end,
+  `admittedNow` (`auth.go` 1112),
+  where `principalFor` (1043) refuses the key's holder past its end,
   and `actingFor` (`onbehalf.go` 216) the integration's user and the linked user
   past theirs, as a disabling.
-  `TestPushThroughIntegrationWhileItsCallIsLetIn` (`push_integration_test.go`
-  200) disables each in turn, and sets no end;
-  a test sets one with `UpdateUser` and a time passed (`capabilities_test.go`
-  372), which the API refuses.
+  `TestPushThroughIntegrationWhileItsCallIsLetIn`,
+  `push_integration_test.go` 200, disables each in turn, and sets no end;
+  a test sets one with `UpdateUser` and a time passed,
+  which the API refuses (`capabilities_test.go` 424).
 - **`notifiable` and an integration's user (D33, D36):**
   `deliverNotification` (`push_api.go` 518) asks `notifiable` (557) before the
   log's line (`logNotification`, 623), the user's streams,
@@ -1037,7 +1098,8 @@ The paths are under `internal/server/` unless named in full.
   or the user disabled,
   the log keeps its `notification` line and an embedding app's deliverers take
   it, while `admitPush` and the bound streams refuse it.
-  What a call needs beside its key and level:
+  What a call needs beside its key, the key's addresses among it,
+  and its level:
   the user enabled, not past its end, of a role not disabled,
   its role's set within `withinIntegration` (`onbehalf.go` 147);
   the integration active (`principalFor`; `stillActsFor`, 276);
@@ -1048,11 +1110,14 @@ The paths are under `internal/server/` unless named in full.
   which expects its own subscription passed over, a line of the push's log,
   while the maximum lacks `notifications`.
 - **`holds` and the end (D37):**
-  `holds` (`serverbackups.go` 1535) refuses a disabled user and an
+  `holds` (`serverbackups.go` 1594) refuses a disabled user and an
   integration's, reads the role by `Effective`, and asks nothing of `ExpiresAt`;
   `principalFor` refuses `Expired(now)`,
   and the store's rule of Web Push passes over a user past their end
   (`PushSubscriptions`, `internal/store/push.go`).
+  Nothing of `main` since refuses them elsewhere:
+  `Expired` is read by the sign-in, `principalFor`, `actingFor` and the
+  provider's sign-in alone.
   The rules read their users by that rule (`notifyUsers`) only when a
   subscription or the rules change (`refreshNotify`), not when an end passes,
   so a user whose end passed keeps their rules,
@@ -1061,36 +1126,52 @@ The paths are under `internal/server/` unless named in full.
   and their streams until their next keep-alive ends them.
   `docs/api-v1.md` ("Notifications") says a regular user "who is disabled or of
   a disabled role" is told nothing.
-- **The keys an attach and a revoke revoke (D29, D39):**
-  `ApproveIntegration` with `attach` (`internal/store/integrations.go` 241)
-  and `RevokeIntegration` (596) call
-  `revokeTokensOf` (337),
+- **The keys an attach and a revoke revoke (D29, D39, D40):**
+  since AP KeyLife the approval is `ApproveIntegrationFrom`
+  (`internal/store/integrations.go` 262), which holds the integration's key to
+  the request's address where asked (`key_from_request`,
+  `ErrRequestFromUnknown` before anything is revoked);
+  `ApproveIntegration` (251) is its wrapper without it,
+  called by the tests alone.
+  With `attach` it and `RevokeIntegration` (627) call `revokeTokensOf` (367),
   which revokes every live token of the integration's own user by `revokeToken`
   (`internal/store/tokens.go`), with its sessions,
-  its heirs and its push subscriptions, and returns nothing.
-  The handlers (`integrations_api.go`, `approveIntegration` 238,
-  `deleteIntegration` 347) write nothing of them:
-  the audit is one row per request (`endAudit`, `audit.go` 479),
-  `integration.approve` or `integration.revoke` (117, 122).
+  its heirs and its push subscriptions, and returns nothing;
+  `liveTokensOf` lists each by its id alone.
+  The handlers (`integrations_api.go`, `approveIntegration` 248,
+  `deleteIntegration` 402) write nothing of them;
+  the approval asks for the password before the store's call (`asks`,
+  `askGive`), the revoke never.
+  The audit is one row per request (`endAudit`, `audit.go` 480),
+  `integration.approve` or `integration.revoke` (118, 123).
   The API's revoke of one token (`deleteToken`,
-  `users_api.go` 1137) is `token.revoke`, target `token:<id>` (`pathTarget`),
-  its heirs named in its change line's subject and in the Info line
-  `token revoked` (`revoked`, 1376).
+  `users_api.go` 1301) is `token.revoke`, target `token:<id>` (`pathTarget`),
+  its heirs named in its change line's subject (`tokenSubject`: id, uuid,
+  label, user) and in the Info line `token revoked` (`revoked`, 1616).
   A row of no request has its precedent in the command line's
   (`cmd/massimo/user.go`, `audit`, the remote `cli`).
-  `TestAuditOfEveryWrite` holds the routes to names, not rows a handler adds.
-  The tests call the two about 40 times, in `internal/store`,
-  `internal/server` and `cmd/massimo`.
+  `TestAuditOfEveryWrite` holds the routes to names, not rows a handler adds,
+  and no test reads a row `integration.approve` or `integration.revoke`.
+  The tests call `ApproveIntegration` 33 times,
+  in `internal/store`, `internal/server` and `cmd/massimo`,
+  `ApproveIntegrationFrom` twice (`internal/store/key_from_test.go`)
+  and `RevokeIntegration` 7 times.
 - **The UI kit (D23, D38):**
-  `stub_me` (`tools/ui-test/helpers.py` 1676) answers `/me` with `VIEWER`
-  (1672), the user `viewer1`, which no set holds:
-  `run.sh` creates `operator` and `guest1` in each (284 to 289).
-  My profile reads the user's sessions and identities by its name (`userPath`,
-  `ui/src/shared/account.ts`), `404` for `viewer1`,
-  and the guard fails a console error (`conftest.py`).
+  `stub_me` (`tools/ui-test/helpers.py` 1716) answers `/me` with `VIEWER`
+  (1712), the user `viewer1`, which no set holds:
+  `run.sh` creates `operator` and `guest1` in each (360 to 372),
+  by `massimo user add`,
+  after the owner's password set through the API (`owner_password`, AP KeyLife,
+  its D41-A).
+  My profile reads the user and its sessions and identities by its name
+  (`userPath`, `ui/src/shared/account.ts`, `ui/src/profile/send.ts`),
+  `404` for `viewer1`, and the guard fails a console error (`conftest.py`).
   So the three tests of `test_notifications.py` that stub a capability set
   (358 to 415) stub `/me` with their file's `GUEST`, `guest1`;
   Block 4's builder saw them fail on `stub_me`.
+  The tests' front page lists `stub_me` as "the page signed in with given
+  capabilities, without a user made on the server" (`docs/testing.md`),
+  and the kit's README says the runner adds "the operator and the guest".
 - **`stillRefused` (SubscriptionRemoval.D6):**
   `push_removal_test.go` 75 asks only the status of `GET`
   and `POST /api/v1/me/push`, at four steps:
@@ -1098,18 +1179,34 @@ The paths are under `internal/server/` unless named in full.
   through the integration for a user made a guest,
   and with the maximum narrowed, through it and without the header.
   Since Block 4 each is `403` `capability "notifications" required`
-  (`codeCapabilityRequired`),
-  the text `TestNotificationsRoutes` checks by `errorOf`.
+  (`codeCapabilityRequired`, the code `capability_required`),
+  which `TestNotificationsRoutes` checks by `isRefusal`
+  (`errcodes_users_test.go`): the status, the code, its parameter and the text.
 - **`CHANGELOG.d/` (D34):**
   the plan's five fragments are unreleased,
   four under Security (the link, the chain, the attach's old key,
   the attach's maximum) and one under Changed (the capability);
   none says that the update removes the older subscriptions (D1-A).
-- **The downgrade (D21):**
-  `massimo store downgrade -to <N>` (`cmd/massimo/store.go`, `store.Downgrade`)
-  runs the down parts and keeps the file as it was as
-  `massimo.db.before-downgrade-<N>`; 0105 is the newest migration,
-  so `-to 104` and then `-to 103` cross both.
+- **The store's schema:**
+  0109 is the newest migration (AP KeyLife's 0106, 0108 and 0109,
+  AP ErrorCauses' 0107), and Block 5 needs none.
+- **The downgrade (D21, D41):**
+  `massimo store downgrade -to <N>` (`cmd/massimo/store.go`,
+  `store.Downgrade`) undoes, newest first,
+  the migrations from the first whose `min_reader` is above N up to the file's
+  version, and keeps the file as it was as `massimo.db.before-downgrade-<N>`;
+  where the file's `min_reader` is N or below it answers "nothing to do",
+  makes no copy and changes nothing (`TestDowngradeNothingToDo`).
+  Every migration from 0024 to 0109 has `min_reader` 24,
+  0104 and 0105 as D1 and D16-A have it,
+  so `-to 104` and `-to 103` cross nothing.
+  A binary whose schema is below the file's opens a newer additive file as it
+  is ("store is at a newer schema version, opened as it is"):
+  one of `maint/0.17`, whose newest migration is 0026, opens a file of `main`.
+  The down parts of 0104 and 0105 run in the tests alone: the kit's walk back,
+  `TestReleasedStoresDownAgain` (`internal/store/raise_test.go`)
+  and `internal/serverbackup`'s `TestRestoreSchemas`,
+  as the NOTE "how block 1 went" has it.
 
 ## Implementation Plan
 
@@ -1443,10 +1540,10 @@ its account is the NOTE "how block 4 went".
   `capability_required` naming it), keeping `PUT …/me/preferences/ui`;
   a role with `notifications` and without `preferences` the other way round;
   the guest refused all three; Web Push (`deliveredTo`):
-  a viewer's own row sent to, then not once her role loses `notifications`,
-  again once she has it back;
+  a viewer's own row sent to, then not once their role loses `notifications`,
+  again once they have it back;
   nothing for anyone but the owner while `notifications` is switched off for
-  every role; her stream:
+  every role; their stream:
   its next notification the one sent after the capability came back
   (`TestCapabilityNotificationOnAStreamOfNoIntegration`'s way);
   through the integration,
@@ -1454,7 +1551,7 @@ its account is the NOTE "how block 4 went".
   its rows passed over, its stream for the linked user without the notification,
   its `GET` and `POST` `403`; a call at `view` with it;
   in `TestPushThroughIntegrationWhileItsCallIsLetIn`,
-  "the linked user's role disabled" now leaves her own row nothing too,
+  "the linked user's role disabled" now leaves their own row nothing too,
   as D9-A makes true (the NOTE "how block 2 went", Seen and left);
   the tests that subscribe take `notifications` in their maxima and roles
   (`push_integration_test.go`, `push_api_test.go`, `linked_removal_test.go`,
@@ -1481,7 +1578,7 @@ its account is the NOTE "how block 4 went".
   the key `notify` `notifications`, which the role integration has too,
   where the paragraph says it has not; "Notifications": its opening,
   Delivery and The subscription, a user told only while holding `notifications`,
-  by push and on her streams, through an integration where the chain holds it,
+  by push and on their streams, through an integration where the chain holds it,
   and the routes' capabilities,
   the sentence as AP SubscriptionRemoval leaves it;
   "Acting for an integration's users", the level: `view` reads,
@@ -1527,15 +1624,14 @@ its account is the NOTE "how block 4 went".
 
 ### Block 5: Leftovers
 
-Built on `main`, for the next version,
-once the plan's gate has settled D35 to D39;
-written for their recommended options, and another option changes its step.
+Built on `main`, for the next version, from `main` as it is on 2026-12-07;
+written for D35 to D41 as taken, their recommended options.
 
 - **Goal:**
   what the completion gate of 2026-11-30 left for this plan:
   the keep-alive's refresh of an integration stream's set and the users' ends
   at a push tested (D19-A, D20-A), SubscriptionRemoval's `stillRefused` checking
-  the `403`'s text (its D6-A),
+  the `403`'s code and text (its D6-A),
   the UI kit's `stub_me` serving the personal page (D23-A),
   a notification logged and handed on only for a user who may be told it,
   an integration's by what its chain needs beside the key and the level (D33-A),
@@ -1547,7 +1643,8 @@ written for their recommended options, and another option changes its step.
   1. **The gate's tests (`internal/server`, tests alone):**
      - D19-A, D35-A:
        a test of its own in `notifications_capability_test.go`,
-       `keepAliveByTest`:
+       `keepAliveByTest`, on `storeOptions`, whose asks are off,
+       so that widening the maximum again asks no password:
        a stream through the integration for its linked user at `view`,
        the integration's own and the linked user's own,
        each open all along and each given to `keepAlive`;
@@ -1564,11 +1661,13 @@ written for their recommended options, and another option changes its step.
        the rows as at the same user's disabling;
        its comment names the ends.
      - SubscriptionRemoval.D6-A:
-       `stillRefused` asks `errorOf` too, `capability "notifications" required`,
-       as `TestNotificationsRoutes` does.
+       `stillRefused` asks `isRefusal` too:
+       `403`, `capability_required`, `{"capability":"notifications"}` and
+       `capability "notifications" required`, as `TestNotificationsRoutes` does.
   2. **The UI kit (D23-A, D38-A; `tools/ui-test/`):**
      `run.sh` creates `viewer1` with the role viewer and a password of its own,
-     by `-password-stdin` as `operator` and `guest1`, in every set,
+     by `-password-stdin` beside `operator` and `guest1` in every set,
+     after the owner's password as they are,
      its comment naming `stub_me`;
      `stub_me`'s docstring says its user is in the store,
      so the personal page reads it;
@@ -1586,20 +1685,24 @@ written for their recommended options, and another option changes its step.
        `server_backup_failed` stays never by that check,
        and `notifyNeeds`' own branch in `notifiable` goes;
        a store error fails closed with `notifiable`'s Error line, as now.
-     - `holds` refuses a user past their end (`Expired`), as `principalFor` does.
+     - `holds` refuses a user past their end (`Expired`),
+       as `principalFor` does.
      - The comments of `notifiable`, `holds` and `deliverNotification`.
-  4. **The audit of revoked keys (D29-A, D39-A; `internal/store`,
+  4. **The audit of revoked keys (D29-A, D39-A, D40-A; `internal/store`,
      `internal/server`):**
      - `revokeTokensOf` returns the keys it revoked, oldest first,
-       each with its id, uuid, label and heirs (`revokeToken`'s);
-       `ApproveIntegration` and `RevokeIntegration` return them beside what they
-       return now, none for an approval without `attach`;
-       the tests' calls take the new value.
+       each with its id, uuid, label and heirs (`revokeToken`'s),
+       the uuid and the label read in its transaction,
+       as `liveTokensOf` lists the ids alone;
+       `ApproveIntegrationFrom` and `RevokeIntegration` return them beside what
+       they return now, none for an approval without `attach`;
+       `ApproveIntegration` keeps its signature and leaves them out;
+       the calls of the two in the tests take the new value.
      - `approveIntegration` and `deleteIntegration` write,
        through a helper in `audit.go`,
        one row `token.revoke` per key as D39-A has it,
        and its Info line `token revoked` with the cause;
-       nothing where the store's call failed.
+       nothing where the password's ask or the store's call refused it.
   5. **The changelog (D34-A):**
      the fragment below, alone.
 - **Tests,** each seen failing first:
@@ -1632,14 +1735,18 @@ written for their recommended options, and another option changes its step.
      the one through the integration for the linked user still passed over;
      `TestServerBackupNotifyNeeds` as it is.
   4. `internal/store`:
-     an attach and a revoke return each key they revoked with its heirs;
-     an approval without `attach`, an attach that fails,
-     and a revoke of an integration with no live key, none.
+     an attach (`ApproveIntegrationFrom`) and a revoke return each key they
+     revoked with its uuid, label and heirs; an approval without `attach`,
+     an attach that fails,
+     its request no longer pending or its address unknown with
+     `key_from_request`, and a revoke of an integration with no live key, none.
      `internal/server`, through the API:
      an attach after the old key's use and a `DELETE` each leave one row
      `token.revoke` per key beside their own,
      its target, the approving user, the cause, the integration and the heirs,
-     result `ok`; a refused approval none;
+     result `ok`;
+     a refused approval none, the password's ask on a server that asks
+     (`askingOptions`) among them;
      `TestAuditOfEveryWrite` as it is.
 - **Documents:**
   commit 3: `docs/api-v1.md` ("Notifications":
@@ -1652,15 +1759,18 @@ written for their recommended options, and another option changes its step.
   "Integrations", the attach and `DELETE`),
   `docs/store.md` (section 5, the `audit` paragraph: a row for each key an
   attach or a revoke revokes);
-  commit 2: `tools/ui-test/README.md` (the users the runner creates).
+  commit 2: `tools/ui-test/README.md` (the users the runner creates,
+  beside the owner's password),
+  `docs/testing.md` (the kit's row of `stub_me`: its user, `viewer1`,
+  made by the runner).
   Commits 1 and 5 change no document.
 - **CHANGELOG,** commits 1 and 2 touching no shipped path:
   - commit 3,
     `CHANGELOG.d/Fixed/claude-integrationleftovers-told-only-where-told.md`:
     "- A notification for a user who may not be told it,
-    an integration's user whose integration or maximum refuses it or a user
-    past their end date, is no longer logged or handed to an app that embeds the
-    server."
+    an integration's user whose integration or maximum refuses it or a user past
+    their end date,
+    is no longer logged or handed to an app that embeds the server."
   - commit 4,
     `CHANGELOG.d/Added/claude-integrationleftovers-revoked-keys-audited.md`:
     "- The audit names each key that attaching a new installation to an
@@ -1675,29 +1785,37 @@ written for their recommended options, and another option changes its step.
   3. `fix(server): A notification goes only to a user who may be told it`
   4. `feat(server): The audit has a row for each key an attach or a revoke revokes`
   5. `docs(changelog): The update's removal of older subscriptions named`
-- **Verification,** each by its exit code, on the branch's last tree:
+- **Verification,** each by its exit code, on the branch's last tree,
+  the local tests at `nice -n 10` (the contract, "Tests"):
   - `make ui`; `gofmt -l .` printing nothing;
     `go vet ./...` for linux, windows and darwin;
-  - `MASSIMO_ENV_FILE=/dev/null go test -count=1` of `internal/server`,
+  - `MASSIMO_ENV_FILE=/dev/null nice -n 10 go test -count=1` of `internal/server`,
     `internal/store`, `internal/push`, `internal/notify`, `cmd/massimo`
     and `tools/identifiers`;
-  - `MASSIMO_TEST_SCALE=2 go test -race -count=1 -timeout 30m ./internal/store ./internal/server`,
-    and the new tests under `-race -count=3`, none sleeping;
+  - `make race RACEPKGS='./internal/store ./internal/server'`,
+    which runs them at `TEST_NICE`'s 10 with `MASSIMO_TEST_SCALE=2`,
+    `-timeout 30m` and its `-gcflags`;
+    and the new tests under `-race -count=3` at `nice -n 10`, none sleeping;
   - `make cross-check`; `reflow.sh --check` on `docs/api-v1.md`,
-    `docs/store.md` and `tools/ui-test/README.md`;
+    `docs/store.md`, `docs/testing.md` and `tools/ui-test/README.md`;
     `changelog.sh check --staged --strict` and `commit-msg.sh` for each commit;
   - the UI suite's `test_notifications.py` in all four cases,
     1100 and 390 px in both languages, and the whole suite once in `1100-en`,
-    as `run.sh` makes a user more in every set.
+    as `run.sh` makes a user more in every set,
+    through `make ui-test`, whose `run.sh` runs at its niceness of 10;
+  - CI's run of the pull request: Vet and test (the whole Go suite), Race,
+    armv6, the Windows and macOS jobs, and the UI suite in its four cases,
+    under the checks All tests passed and Guidelines.
 
   Nothing under `ui/src/` changes, so no `make ui-check`;
   nothing of the app, so no emulator run; no hardware.
 
-### After Block 5: the downgrade run (D21-A)
+### After Block 5: the rollback run (D21-A, D41-A)
 
 Not a block: a run once Block 5 is merged,
 recorded in a NOTE beside the plan,
-"NOTE IntegrationLeftovers v1.2: store downgrade across 0105 and 0104".
+"NOTE IntegrationLeftovers v1.3: store downgrade and a rollback to 0.17".
+The down parts of 0104 and 0105 stay the tests' (Analysis, "For Block 5").
 
 - **The store:**
   a test store in a scratch directory, never a box's,
@@ -1707,18 +1825,24 @@ recorded in a NOTE beside the plan,
   an integration approved with a narrowed maximum,
   a push subscription made through the integration for a linked user and one of
   the user's own, then `notifications` switched off for every role;
-  `massimo store info`, schema 105.
-- **Down:**
-  `massimo store downgrade -to 104`, the `serve` stopped:
-  `notifications` gone from the roles, the maximum and the switch-offs,
-  the copy `massimo.db.before-downgrade-104` beside it;
-  then `-to 103`: the push table without its identity and installation id,
-  its rows kept; `store info` and the counts after each step.
-- **Up again:**
-  the binary opens the file at 103 and migrates it to 105:
-  `notifications` beside `preferences` again,
-  and the subscription made through the integration,
-  which names no identity now, removed (D1-A).
+  `massimo store info`, schema 109, `min_reader` 24.
+- **The command:**
+  the `serve` stopped,
+  `massimo store downgrade -to 104`, then `-to 103` and `-to 26`,
+  the schema of `maint/0.17`:
+  each "nothing to do", no copy `massimo.db.before-downgrade-<N>` made,
+  `store info` and the counts as before.
+- **Back to 0.17:**
+  a binary built from `maint/0.17` serves the file on the loopback with the fake
+  Cube: its line "store is at a newer schema version, opened as it is",
+  `store info`; the user's key let in, the subscriptions it lists for the user,
+  and the role and the maximum as it shows them,
+  `notifications` a capability it does not know (D16-A).
+- **Forward again:**
+  `main`'s binary serves the file again:
+  schema 109, no migration run,
+  `notifications` and both subscriptions as before the rollback,
+  and whatever 0.17's `serve` wrote in between as it reads it.
 - **The NOTE** records the commands, each step's `store info` and counts,
   and anything that differed from the above;
   no key, no token, no real name.
@@ -1727,17 +1851,18 @@ recorded in a NOTE beside the plan,
 
 The plan: `chore(aps): +IntegrationLeftovers v1.0`,
 then `chore(aps): IntegrationLeftovers v1.1`,
-then `chore(aps): IntegrationLeftovers v1.2`:
+then `chore(aps): IntegrationLeftovers v1.2`,
+then `chore(aps): IntegrationLeftovers v1.3`:
 
 ```
-chore(aps): IntegrationLeftovers v1.2
+chore(aps): IntegrationLeftovers v1.3
 
-AP IntegrationLeftovers v1.2 takes the owner's decisions at the completion gate of Block 4 (merged, #530), 2026-11-30, and after it, with "PLAN+ as recommended" of 2026-12-04. Block 5, on main, tests the keep-alive's refresh of an integration stream's set and the users' ends at a push (D19-A, D20-A), has SubscriptionRemoval's stillRefused check the 403's text (its D6-A) and the UI kit's stub_me serve the personal page (D23-A), logs and hands on a notification only for a user who may be told it (D33-A), and writes a row of the audit for each key an attach or a revoke revokes (D29-A), with a second changelog bullet for the update's removal of older subscriptions (D34-A); D21-A, a run of store downgrade across 0105 and 0104, follows it in a NOTE. D17-A, D18-C, D22, D24-C to D28-C, D30-C to D32-C and SubscriptionRemoval.D5-C are recorded; D35 to D39, how Block 5 does its parts, are open. On main, where its work goes.
+AP IntegrationLeftovers v1.3 brings Block 5 to main as it is on 2026-12-07, on the owner's "PLAN++ as recommended but based on the updated main" at the plan's gate of v1.2: D35 to D39 taken as recommended, and D40 and D41, which today's main leaves beside them, taken as recommended too. Since AP KeyLife the approval is ApproveIntegrationFrom, which returns the keys an attach revokes while the tests' ApproveIntegration keeps its signature (D40-A); store downgrade leaves a file of additive migrations as it is, every migration from 0024 on having min_reader 24, so the run after Block 5 serves a file of main with a binary of maint/0.17 and then main's again, where v1.2 downgraded it to 104 and 103 (D41-A). stillRefused checks the refusal's code and text by isRefusal, as TestNotificationsRoutes does; the kit's row of stub_me in docs/testing.md joins the UI kit's commit; the Verification runs the local tests at nice -n 10, as the contract has them since AP SteadyTests' Block 44.
 
 Key changes:
-- GUIDELINES/wip/2026-11-28_23-17_AP_IntegrationLeftovers_subscriptions_and_attached_keys.md: D17 to D34 and SubscriptionRemoval.D5 and D6 decided, D35 to D39 open, the Analysis for Block 5, Block 5 and the downgrade run after it; Block 4 marked merged
+- GUIDELINES/wip/2026-11-28_23-17_AP_IntegrationLeftovers_subscriptions_and_attached_keys.md: D35 to D39 taken, D40 and D41 taken; the Analysis for Block 5 read again on main of 2026-12-07; Block 5's audit step, stillRefused, documents and Verification; the run after Block 5
 
-File-revision-v1: GUIDELINES/wip/2026-11-28_23-17_AP_IntegrationLeftovers_subscriptions_and_attached_keys.md::v1.2::2026-12-04::All::Block 5, the decisions of the completion gate of 2026-11-30, D35 to D39 open, by PLAN+
+File-revision-v1: GUIDELINES/wip/2026-11-28_23-17_AP_IntegrationLeftovers_subscriptions_and_attached_keys.md::v1.3::2026-12-07::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::Block 5 on the updated main, D40 and D41, by PLAN++
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
@@ -1811,7 +1936,7 @@ Block 5, its five commits in their order:
 ```
 test(server): The refresh at a keep-alive, the users' ends and a refusal's text tested
 
-AP IntegrationLeftovers v1.2, Block 5 (D19-A, D20-A, D35-A; SubscriptionRemoval.D6-A): a stream through an integration takes its set again at a keep-alive, tested through notifications, which a maximum narrowed while the stream runs takes away, where a probe alone had shown it; a push through an integration gets nothing while the integration's user or the linked user is past its end, as while disabled; and the refusals of listing and subscribing without notifications are checked by their text too, not by their status alone. Tests alone.
+AP IntegrationLeftovers v1.3, Block 5 (D19-A, D20-A, D35-A; SubscriptionRemoval.D6-A): a stream through an integration takes its set again at a keep-alive, tested through notifications, which a maximum narrowed while the stream runs takes away, where a probe alone had shown it; a push through an integration gets nothing while the integration's user or the linked user is past its end, as while disabled; and the refusals of listing and subscribing without notifications are checked by their code and text too, not by their status alone. Tests alone.
 
 Key changes:
 - internal/server: a test of the refresh at a keep-alive; the ends of both users in the push's test through an integration; stillRefused checks the 403's text
@@ -1822,10 +1947,11 @@ Assisted-by: claude-code:claude-opus-5-5
 ```
 test(ui): The kit's stub_me serves the personal page
 
-AP IntegrationLeftovers v1.2, Block 5 (D23-A, D38-A): the UI suite's runner creates the user that stub_me's answer names, viewer1, in every set beside the operator and the guest, so that a test stubbing a capability set can open the personal page, whose profile reads the user by name and answered 404; the notifications tests that stub a capability set use stub_me.
+AP IntegrationLeftovers v1.3, Block 5 (D23-A, D38-A): the UI suite's runner creates the user that stub_me's answer names, viewer1, in every set beside the operator and the guest, so that a test stubbing a capability set can open the personal page, whose profile reads the user by name and answered 404; the notifications tests that stub a capability set use stub_me.
 
 Key changes:
 - tools/ui-test: run.sh creates viewer1; stub_me's docstring; test_notifications.py on stub_me; the README's users
+- docs/testing.md: the kit's row of stub_me names its user
 
 Assisted-by: claude-code:claude-opus-5-5
 ```
@@ -1833,7 +1959,7 @@ Assisted-by: claude-code:claude-opus-5-5
 ```
 fix(server): A notification goes only to a user who may be told it
 
-AP IntegrationLeftovers v1.2, Block 5 (D33-A, D36-A, D37-A): a notification for an integration's own user, or for one of its users linked to nobody, is logged, streamed and handed to Web Push and an app that embeds the server only while its integration is active, its maximum and the user's role hold notifications and the kind's own capability, and it and the integration's own user are enabled and not past their end, where every kind outside the backups' went to the log and the embedding app whatever the chain said; and a regular user past their end date is told nothing, as one disabled is, where their rules ran on until the next change of a subscription.
+AP IntegrationLeftovers v1.3, Block 5 (D33-A, D36-A, D37-A): a notification for an integration's own user, or for one of its users linked to nobody, is logged, streamed and handed to Web Push and an app that embeds the server only while its integration is active, its maximum and the user's role hold notifications and the kind's own capability, and it and the integration's own user are enabled and not past their end, where every kind outside the backups' went to the log and the embedding app whatever the chain said; and a regular user past their end date is told nothing, as one disabled is, where their rules ran on until the next change of a subscription.
 
 Key changes:
 - internal/server: notifiable reads what an integration's call needs but its key and level; holds refuses a user past their end
@@ -1846,10 +1972,10 @@ Assisted-by: claude-code:claude-opus-5-5
 ```
 feat(server): The audit has a row for each key an attach or a revoke revokes
 
-AP IntegrationLeftovers v1.2, Block 5 (D29-A, D39-A): approving a request attached to an integration, and revoking the integration, write beside their own row of the audit a row token.revoke for each key they revoked, naming the key, its heirs, the cause and the integration, by the user who asked, where the keys went without a trace in the audit; the store's two calls return the keys they revoked in their transaction.
+AP IntegrationLeftovers v1.3, Block 5 (D29-A, D39-A, D40-A): approving a request attached to an integration, and revoking the integration, write beside their own row of the audit a row token.revoke for each key they revoked, naming the key, its heirs, the cause and the integration, by the user who asked, where the keys went without a trace in the audit; the store's approval and revoke, ApproveIntegrationFrom and RevokeIntegration, return the keys they revoked in their transaction, and ApproveIntegration, the tests' wrapper, keeps its signature.
 
 Key changes:
-- internal/store: revokeTokensOf, ApproveIntegration and RevokeIntegration return the keys revoked
+- internal/store: revokeTokensOf, ApproveIntegrationFrom and RevokeIntegration return the keys revoked
 - internal/server: the approval and the revoke write a row and an Info line per key
 - Tests: the keys returned; the rows through the API, none for a refused approval
 - Docs: docs/api-v1.md, docs/store.md; an Added fragment
@@ -1860,7 +1986,7 @@ Assisted-by: claude-code:claude-opus-5-5
 ```
 docs(changelog): The update's removal of older subscriptions named
 
-AP IntegrationLeftovers v1.2, Block 5 (D34-A): the update removes the push subscriptions an integration made for its users before it, which name none of them (Block 1, D1-A), and the integration's next subscription makes them anew; Block 1's fragment did not say so.
+AP IntegrationLeftovers v1.3, Block 5 (D34-A): the update removes the push subscriptions an integration made for its users before it, which name none of them (Block 1, D1-A), and the integration's next subscription makes them anew; Block 1's fragment did not say so.
 
 Key changes:
 - CHANGELOG.d: a Changed fragment
@@ -1889,3 +2015,21 @@ Assisted-by: claude-code:claude-opus-5-5
   from the owner's decisions at the completion gate of Block 4, merged (#530),
   2026-11-30, and after it, and "PLAN+ as recommended" of 2026-12-04;
   Block 4 marked merged.
+- v1.3 (2026-12-07): Block 5 based on the updated main,
+  from the owner's "PLAN++ as recommended but based on the updated main"
+  at the plan's gate of v1.2:
+  D35 to D39 marked taken as recommended;
+  D40-A, which of the approval's calls return the keys,
+  since AP KeyLife made the approval `ApproveIntegrationFrom`
+  and left `ApproveIntegration` the tests' wrapper;
+  D41-A, the run of D21-A as a rollback to a binary of `maint/0.17` and back,
+  since `store downgrade` leaves a file of additive migrations as it is,
+  every migration from 0024 on having `min_reader` 24,
+  so that `-to 104` and `-to 103` cross nothing;
+  `stillRefused` by `isRefusal`, which `TestNotificationsRoutes` uses;
+  the approval's refusals by the password's ask and `key_from_request` in the
+  audit's tests; `docs/testing.md`'s row of `stub_me` in the UI kit's commit;
+  the Verification's local tests at `nice -n 10`, by the contract's "Tests",
+  and `make race` for the race run;
+  the Analysis for Block 5 read again on `main` of 2026-12-07,
+  its lines and functions brought to it; the plan's pronouns for users neutral.
