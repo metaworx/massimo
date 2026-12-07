@@ -1006,8 +1006,8 @@ func TestReloadUnreadableFileCodes(t *testing.T) {
 		line             int
 	}{
 		{"a line that is not KEY=VALUE", "# head\n" + secret + "\n", "settings_file_not_key_value", 2},
-		{"a UTF-16 file", "\xff\xfeR\x00=\x001\x00", "settings_file_utf16", 1},
-		{"a UTF-16 line", "# head\nR\x00=\x001\x00\n", "settings_file_utf16", 2},
+		{"a UTF-16 file", "\xff\xfeR\x00=\x001\x00", "settings_file_encoding", 1},
+		{"a UTF-16 line", "# head\nR\x00=\x001\x00\n", "settings_file_encoding", 2},
 		{"a line too long", "# head\n# two\n" + tokenVar + "=" + secret + strings.Repeat("x", bufio.MaxScanTokenSize) + "\n",
 			"settings_file_line_too_long", 3},
 	} {

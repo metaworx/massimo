@@ -29,7 +29,7 @@ import (
 // UTF-16 text as a whole.
 var (
 	codeSettingsFileNotKeyValue = errorCode("settings_file_not_key_value", "%s:%d: expected KEY=VALUE", "path", "line")
-	codeSettingsFileUTF16       = errorCode("settings_file_utf16", "%s:%d: UTF-16 text, save it as UTF-8", "path", "line")
+	codeSettingsFileEncoding    = errorCode("settings_file_encoding", "%s:%d: UTF-16 text, save it as UTF-8", "path", "line")
 	codeSettingsFileLineTooLong = errorCode("settings_file_line_too_long", "%s:%d: the line is too long to read", "path", "line")
 )
 
@@ -242,7 +242,7 @@ func settingsFileFailure(err error) (failure, bool) {
 	case errors.Is(fe, env.ErrNotKeyValue):
 		c = codeSettingsFileNotKeyValue
 	case errors.Is(fe, env.ErrUTF16):
-		c = codeSettingsFileUTF16
+		c = codeSettingsFileEncoding
 	case errors.Is(fe, bufio.ErrTooLong):
 		c = codeSettingsFileLineTooLong
 	default:

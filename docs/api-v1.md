@@ -1238,7 +1238,7 @@ A refusal of another kind has no code:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `settings_file_not_key_value` | – | `path`, `line` | line `line` of the settings file `path` is not `KEY=VALUE` |
-| `settings_file_utf16` | – | `path`, `line` | the settings file `path` holds UTF-16 text, as PowerShell 5.1's `>` or `>>` writes it, at line `line`: 1 for a file that is so as a whole |
+| `settings_file_encoding` | – | `path`, `line` | the settings file `path` holds UTF-16 text, as PowerShell 5.1's `>` or `>>` writes it, at line `line`: 1 for a file that is so as a whole |
 | `settings_file_line_too_long` | – | `path`, `line` | line `line` of the settings file `path` is too long to be read |
 | `start_log_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_FORMAT` or `MASSIMO_LOG_FILE_FORMAT` is neither `json` nor `plain` |
 | `start_log_process_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_PROCESS_FORMAT` is none of `json`, `plain` and `none` |
@@ -6430,7 +6430,7 @@ one that does not parse or is there but cannot be read,
 its error naming the file and the line by its number, never the line,
 and its `code`, where the file's text is refused,
 `settings_file_not_key_value`,
-`settings_file_utf16` or `settings_file_line_too_long`.
+`settings_file_encoding` or `settings_file_line_too_long`.
 Where the server knows the refusal's kind,
 `code` and `params` say it ("Error codes"),
 and no secret's value is among the params either.
