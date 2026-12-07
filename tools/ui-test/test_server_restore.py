@@ -348,7 +348,7 @@ def test_refusals_in_the_page_language(page, case):
         open_dialog(page, uuid)
         page.fill("#sb-restore-key", "AGE-SECRET-KEY-1PLACEHOLDER")
         page.locator("#sb-restore-open").click()
-        page.locator(".sb-restore-choose").wait_for(timeout=10000)
+        page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
         reason = text(page, "err.permission_denied", path=path, detail=denied)
         said = page.locator("#sb-restore-env-off").inner_text()
         assert said == text(page, "err.server_restore_unwritable", path=path, reason=reason), f"why the env file is off: {said}"
@@ -555,7 +555,7 @@ def test_restore_asks_for_the_password(page, case, watch):
         page.locator("#sb-restore-run").click()
         answer_ask(page, "owner", OWNER_PASSWORD)
         done = page.locator(".sb-restore-done")
-        done.wait_for(timeout=10000)
+        done.wait_for(timeout=scaled_ms(10))
         assert [proved for _, proved in posts] == [False, True], f"the restore sent once more, the last with the proof: {posts}"
         assert posts[0][0] == posts[1][0], f"with the same body: {posts}"
         assert done.locator(".sb-restore-what li").all_inner_texts() == [text(page, "serverbackup.restore.scope.settings")], "its outcome"

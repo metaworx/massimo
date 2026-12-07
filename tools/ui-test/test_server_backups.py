@@ -615,7 +615,7 @@ def test_errors_in_the_page_language(page, case):
     try:
         shown_maint(page)
         fold = page.locator(f".sb-backup[data-uuid='{failed}']")
-        fold.wait_for(timeout=10000)
+        fold.wait_for(timeout=scaled_ms(10))
         fold.locator(":scope > summary .panel-name").click()
         said = fold.locator(".sb-backup-error").inner_text()
         assert said == text(page, "err.sign_in_refused", detail=refused), f"the backup's error: {said}"

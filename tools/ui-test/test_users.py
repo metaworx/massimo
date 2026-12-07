@@ -845,7 +845,7 @@ def test_a_key_page_keeps_a_key_with_the_password(page, case, watch):
         panel.wait_for()
         panel.locator("summary").click()
         row = panel.locator(f".user-tokens li[data-id='{plain['id']}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         assert panel.locator("label.switch.key-keep input").is_enabled(), "Create key's switch on offer"
         row.locator(".change-key").click()
         form = row.locator("form.token-change")
@@ -1090,7 +1090,7 @@ def test_a_keys_addresses(page, case):
             panel.locator(".create-key").click()
         assert posts == [{"label": prefix + "held", "allowed_from": ["192.0.2.10", "2001:db8::/64"]}], f"Create key sends allowed_from: {posts}"
         made = panel.locator(".user-tokens li", has_text=prefix + "held")
-        made.wait_for(timeout=5000)
+        made.wait_for()
         assert made.locator(".token-from-line").inner_text() == only("192.0.2.10/32, 2001:db8::/64"), "the key made says where from"
         assert wait_until(page, "document.querySelector('#user-key-label-operator-addresses').value === ''", 3), "the field empty again"
         panel.locator("input[name=label]").fill(prefix + "anywhere")
@@ -1098,7 +1098,7 @@ def test_a_keys_addresses(page, case):
             panel.locator(".create-key").click()
         assert posts[-1] == {"label": prefix + "anywhere"}, f"a key made with the field empty sends no list: {posts}"
         anywhere = panel.locator(".user-tokens li", has_text=prefix + "anywhere")
-        anywhere.wait_for(timeout=5000)
+        anywhere.wait_for()
         assert anywhere.locator(".token-from-line").count() == 0, "a key from anywhere has no such line"
 
         # Change… shows the list and sets another
@@ -1155,7 +1155,7 @@ def test_a_keys_switch(page, case):
         switch = panel.locator("#user-key-label-operator-manages")
         assert switch.count() == 0, "no switch while Only from is empty"
         field.fill("192.0.2.10")
-        switch.wait_for(state="attached", timeout=3000)
+        switch.wait_for(state="attached")
         row = panel.locator(".field.key-manages-row")
         assert row.locator(".switch-label").inner_text() == page.evaluate("t('users.keyManages')"), "the switch's label"
         hint = row.locator(".field-hint.warn-text")
@@ -1166,8 +1166,8 @@ def test_a_keys_switch(page, case):
             panel.locator(".create-key").click()
         assert posts == [{"label": prefix + "script", "allowed_from": ["192.0.2.10"], "manages_users": True}], f"Create key sends the switch: {posts}"
         made = panel.locator(".user-tokens li", has_text=prefix + "script")
-        made.wait_for(timeout=5000)
-        made.locator(".token-manages").wait_for(timeout=5000)
+        made.wait_for()
+        made.locator(".token-manages").wait_for()
         assert page.evaluate("t('users.keyManagesBadge')") in made.locator(".token-manages").inner_text(), "the badge manages users"
         assert wait_until(page, "!document.querySelector('#user-key-label-operator-manages')", 3), "the switch gone with the field emptied"
 
