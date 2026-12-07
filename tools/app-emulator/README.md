@@ -523,8 +523,8 @@ their `massimo` and `tally` are in the run's work directory,
 `massimo-app-emulator.XXXXXX` under `TMPDIR` (`/tmp` where it is not set),
 the AVD in its `avd/`; the directory goes at the end of the run,
 and `KEEP=1 make app-emulator-test` keeps it, the AVD with it,
-about 1.2 GB after a run on the Google APIs image
-(before AP MobileApp's D122-A; not measured on the present image),
+about 1.2 GB after a run on the Google APIs image (before AP MobileApp's D122-A;
+not measured on the present image),
 and prints its path (AP CleanRuns, D4-A).
 The directory holds the run's PID and the emulator's in `pid`.
 A run that was killed, whose cleanup could not run, leaves its own;
