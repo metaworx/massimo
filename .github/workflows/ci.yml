@@ -964,8 +964,11 @@ jobs:
   # It runs where Android app runs (What
   # to test's app and app_done), and All tests passed counts both under the
   # Tested record's app=, which has no room for a word of its own
-  # (GUIDELINES/project/CI.md, section 2). Its 63 passing runs of
-  # 2026-11-28 to 2026-12-04 took 7 to 18 minutes, run.sh's run 6 to 17
+  # (GUIDELINES/project/CI.md, section 2). On the present image, without
+  # Google Play services (AP MobileApp, D122-A), its 17 passing runs of
+  # 2026-12-05 and 2026-12-06 took 11 to 14 minutes, the suite's step 10
+  # to 14; its 63 of 2026-11-28 to 2026-12-04, on the Google APIs image
+  # before it, took 7 to 18, run.sh's run 6 to 17
   # (tools/app-emulator/README.md): the limits are about twice the longest.
   emulator:
     name: Android emulator

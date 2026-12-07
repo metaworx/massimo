@@ -20,6 +20,10 @@ on the Google APIs image, before AP MobileApp's D122-A):
 about 2 to 4 minutes of builds, while which the emulator boots and sets up,
 the enrollment's 35 to 60 s, and the suite's 4 to 12 minutes;
 a host with its cores busy takes longer (below, "The first boot's time").
+On the present image, without Google Play services,
+the 17 passing runs of 2026-12-05 and 2026-12-06 took 11 to 14 minutes the job,
+12 in the middle, and 10 to 14 its step that runs `make ui` and `run.sh`;
+how those minutes divide was not measured on it.
 The first run on a machine also fetches the test libraries.
 
 ## What it needs
@@ -58,6 +62,7 @@ The first run on a machine also fetches the test libraries.
   where another is the default.
 - **Room in `TMPDIR`** (`/tmp` where it is not set) for the run's AVD,
   about 1.2 GB after a run on the Google APIs image,
+  before AP MobileApp's D122-A, and not measured on the present one,
   its data partition able to grow to 4 GB:
   where `/tmp` is a tmpfs, that is memory, and `TMPDIR` names another place.
 - **The host's tools**:
@@ -518,7 +523,9 @@ their `massimo` and `tally` are in the run's work directory,
 `massimo-app-emulator.XXXXXX` under `TMPDIR` (`/tmp` where it is not set),
 the AVD in its `avd/`; the directory goes at the end of the run,
 and `KEEP=1 make app-emulator-test` keeps it, the AVD with it,
-about 1.2 GB after a run, and prints its path (AP CleanRuns, D4-A).
+about 1.2 GB after a run on the Google APIs image
+(before AP MobileApp's D122-A; not measured on the present image),
+and prints its path (AP CleanRuns, D4-A).
 The directory holds the run's PID and the emulator's in `pid`.
 A run that was killed, whose cleanup could not run, leaves its own;
 a later run removes it once neither runs and it is older than a day,
