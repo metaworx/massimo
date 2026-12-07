@@ -9,7 +9,10 @@ import json
 
 import pytest
 
-from helpers import VIEWER, frames, safe_route, scaled_ms, show_view, update_json, wait_held, wait_until
+from helpers import VIEWER, frames, hold, safe_route, scaled_ms, show_view, unhold, update_json, wait_held, wait_until
+
+# The update's routes: its state, its check and the request to update.
+UPDATE = "**/api/v1/update*"
 
 
 def test_busy_while_the_helper_installs(page):
@@ -33,21 +36,27 @@ def test_busy_while_the_helper_installs(page):
 
 def test_update_asks_in_the_page(page):
     """Update asks in the Software section, not in a browser dialog, and
-    Cancel takes the question back without a request."""
+    Cancel takes the question back without a request. A POST the page
+    sent would be held, its route kept (hold), and aborted at the end
+    (unhold), so that it never reaches the test's server, where it would
+    ask for an update (AP SteadyTests v1.11, Block 55)."""
     show_view(page, "maint")
-    posts = []
-    page.route("**/api/v1/update*", lambda route: posts.append(1) if route.request.method == "POST" else route.fulfill(
+    held, posts = [], []
+    hold(page, UPDATE, "POST", held, posts)
+    page.route(UPDATE, lambda route: route.fallback() if route.request.method == "POST" else route.fulfill(
         status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True)))
-    page.locator("#update-check").click()
-    btn = page.locator("#update-btn")
-    btn.wait_for(state="visible")
-    btn.click()
-    box = page.locator(".update .confirm-box")
-    box.wait_for()  # once Update has read whether the next start refuses the settings file
-    assert box.is_visible() and "v0.0.1-test" in box.inner_text() and btn.is_hidden(), "Update asks in the page"
-    box.locator(".confirm-no").click()
-    assert page.locator(".update .confirm-box").count() == 0 and btn.is_visible() and not posts, "Cancel takes it back, nothing sent"
-    page.unroute("**/api/v1/update*")
+    try:
+        page.locator("#update-check").click()
+        btn = page.locator("#update-btn")
+        btn.wait_for(state="visible")
+        btn.click()
+        box = page.locator(".update .confirm-box")
+        box.wait_for()  # once Update has read whether the next start refuses the settings file
+        assert box.is_visible() and "v0.0.1-test" in box.inner_text() and btn.is_hidden(), "Update asks in the page"
+        box.locator(".confirm-no").click()
+        assert page.locator(".update .confirm-box").count() == 0 and btn.is_visible() and not posts, "Cancel takes it back, nothing sent"
+    finally:
+        unhold(page, UPDATE, held)  # the stub's route with the hold's
 
 
 def test_update_through_apt(page):

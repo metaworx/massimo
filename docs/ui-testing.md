@@ -1,4 +1,4 @@
-# Testing the web UI (v1.53.0)
+# Testing the web UI (v1.54.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -657,6 +657,12 @@ the server's and the test's, in order,
   `unhold` aborts each write in `held` that the test did not answer,
   with no console error, then removes the route;
   a held read is let through.
+  The route keeps what it holds, in `held` (`hold` does):
+  a handler that counts a write and drops its route leaves `unhold` nothing to abort,
+  and the removal lets the write through;
+  where another route of the test's answers the reads,
+  it hands the write on with `route.fallback()` to the `hold` beneath it
+  (`test_update.py`, AP SteadyTests v1.11, Block 55).
   A route a test never removes needs none of it:
   the context's close at the test's end aborts what it holds.
 - **Nothing came, against an end:**
