@@ -17,7 +17,7 @@ draw the signs again."""
 import json
 
 from conftest import server_holds_settings
-from helpers import settled, show_view, wait_rooms, wait_until
+from helpers import answered, settled, show_view, wait_rooms, wait_until
 from test_room_more import open_list
 
 # Chooses the drawings in the page's settings and draws what shows them
@@ -151,6 +151,9 @@ def test_the_choice_in_my_settings(page, case, reads):
     assert preview(page, "window")[0] == "#icon-window" and preview(page, "radio")[0] == "#icon-tower-small+#mark-tower-warn", \
         f"the previews drawn again ({preview(page, 'window')}, {preview(page, 'radio')})"
     show_view(page, "tiles")
+    # Rooms shown from another page reads the rooms (homeShown's poll of app.js): its answer, asked before the
+    # problems are told to the reads, would draw the server's devices over them, and nothing reads them again
+    answered(page)
     rid = problems(page, reads, 11)
     check(page, reads, rid, DRAWN[("paned", "tower")])
     # the server holds none of the settings, so that the reload takes the browser's, whichever of the reload's read and

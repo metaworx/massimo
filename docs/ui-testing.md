@@ -1,4 +1,4 @@
-# Testing the web UI (v1.55.0)
+# Testing the web UI (v1.56.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -58,6 +58,17 @@ Block 7):
   A test that holds the poll and writes a field of a Cube writes `state.cubes` whole,
   as the page's loads do, never the field in place,
   which the page may not draw again (`test_header.py`'s `SET_READ`).
+  A read of the page's own on its way when the test tells `reads` and puts
+  the same into the page is answered as the server has it,
+  since its route was taken before the tell,
+  and draws the server's data over the test's,
+  with no read after it to bring them back:
+  Rooms shown from another page reads the rooms (`homeShown` of `app.js`),
+  so a test that puts data into the tiles right after `show_view(page, "tiles")`
+  waits for the page's reads first (`answered`).
+  `test_icon_choice.py`'s `test_the_choice_in_my_settings` failed so at 390-de
+  in the soak of 2026-12-07 (AP SteadyTests v1.12, Block 57);
+  the sweep found no other test that shows Rooms and then puts data in.
 - **The poll held** (`with held_poll(page):`):
   a test that measures what the page does by itself,
   a count of its drawings or times that stand still,
