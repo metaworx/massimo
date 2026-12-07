@@ -738,7 +738,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   the worse of the two;
   with no count the badge is the sign alone, on a disc.
   It hangs below ☰'s lines, and a long count grows to the left,
-  under the icon of the button beside ☰.
+  under the icon of the button beside ☰;
+  a number above 99 reads "99+" there.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
   Closed, it opens at ArrowDown and Alt+ArrowDown too,
@@ -1628,8 +1629,9 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
-On ☰ the count stands in its badge, straight after the sign;
-at the Log entry, after its label.
+On ☰ the count stands in its badge, straight after the sign,
+a number above 99 as "99+";
+at the Log entry, after its label, whole.
 The page asks at every poll.
 The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
