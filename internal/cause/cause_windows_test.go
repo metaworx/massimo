@@ -32,6 +32,7 @@ func TestOfWindowsCodes(t *testing.T) {
 		{dialError(remote, 1232), cause.HostUnreachable, address},
 		{dialError(remote, 1231), cause.HostUnreachable, address},
 		{dialError(remote, 10048), cause.AddressInUse, address},
+		{dialError(remote, 10049), cause.AddressNotAvailable, address},
 		{dialError(remote, syscall.WSAEACCES), cause.AddressNotPermitted, address},
 		{dialError(remote, 10060), cause.TimedOut, nil},
 		{dialError(remote, 121), cause.TimedOut, nil},

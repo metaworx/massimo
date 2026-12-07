@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -625,7 +626,10 @@ func TestReloadWarnsOfAnUnreadableFile(t *testing.T) {
 	put(env.HSTS + "=60\n" + tokenVar + "=placeholder-token-\nwrapped-secret-9\n")
 	m := w.Mark()
 	t0 := time.Now()
-	var answer struct{ Error string }
+	var answer struct {
+		Error, Code string
+		Params      struct{ Reason server.Refusal }
+	}
 	code := api("POST", "/api/v1/reload", &answer)
 	reads++
 	l, sign := newest("a file that does not parse")
@@ -642,6 +646,12 @@ func TestReloadWarnsOfAnUnreadableFile(t *testing.T) {
 	}
 	if code != 500 || answer.Error != "reading the settings file: "+parseErr || afters != 1 {
 		t.Fatalf("POST /api/v1/reload: %d %q, what runs after it %d times", code, answer.Error, afters)
+	}
+	// Its code, the reason the file's refusal, as refused has it below.
+	fileRefused := server.Refusal{Error: parseErr, Code: "settings_file_not_key_value",
+		Params: map[string]any{"path": p, "line": float64(3)}}
+	if answer.Code != "settings_reload_failed" || !sameRefusal(answer.Params.Reason, fileRefused) {
+		t.Fatalf("POST /api/v1/reload: the code %q, the reason %#v, want %#v", answer.Code, answer.Params.Reason, fileRefused)
 	}
 	want := "the next start refuses: " + parseErr
 	rec, _ := w.Has(t, m, "the settings_read line at warn", testkit.MsgAt(slog.LevelWarn, "settings read", "kind", "settings_read", "why", "the API"))
@@ -664,8 +674,9 @@ func TestReloadWarnsOfAnUnreadableFile(t *testing.T) {
 		t.Fatalf("after the failed read: %s=%q, the token %q, mode %s, pending %v and %v, read at %v, the read asked for at %v",
 			env.HSTS, os.Getenv(env.HSTS), os.Getenv(tokenVar), srv.AuthMode(), after.Pending, r.pending(), after.ReadAt, t0)
 	}
-	// What the next start refuses: the file, before any setting of it.
-	if !slices.EqualFunc(after.Refused, []server.Refusal{{Error: parseErr}}, sameRefusal) {
+	// What the next start refuses: the file, before any setting of it,
+	// with its code, the line's number as JSON gives it.
+	if !slices.EqualFunc(after.Refused, []server.Refusal{fileRefused}, sameRefusal) {
 		t.Fatalf("after the failed read: refused %+v, want the file's error alone", after.Refused)
 	}
 
@@ -980,6 +991,44 @@ func TestReloadTellsTheNotes(t *testing.T) {
 	}
 }
 
+// A settings file whose text the read refuses is what the next start
+// refuses, with the code of its refusal, the file and the line's number
+// as its params, and nothing of the line, which may hold a secret (AP
+// ErrorCauses, D6-A). Such a read sets nothing.
+func TestReloadUnreadableFileCodes(t *testing.T) {
+	t.Parallel()
+	p := filepath.Join(t.TempDir(), "env")
+	srv := server.New(server.Options{Store: storekit.Open(t, ""), Logger: quietLog()})
+	r := newSettingsReloader(p, quietLog(), srv, settings(), nil, nil)
+	const secret = "placeholder-secret-9"
+	for _, c := range []struct {
+		what, text, code string
+		line             int
+	}{
+		{"a line that is not KEY=VALUE", "# head\n" + secret + "\n", "settings_file_not_key_value", 2},
+		{"a UTF-16 file", "\xff\xfeR\x00=\x001\x00", "settings_file_encoding", 1},
+		{"a UTF-16 line", "# head\nR\x00=\x001\x00\n", "settings_file_encoding", 2},
+		{"a line too long", "# head\n# two\n" + tokenVar + "=" + secret + strings.Repeat("x", bufio.MaxScanTokenSize) + "\n",
+			"settings_file_line_too_long", 3},
+	} {
+		if err := os.WriteFile(p, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, _, err := r.reload(t.Context(), "test")
+		if err == nil {
+			t.Errorf("%s: read", c.what)
+			continue
+		}
+		want := []server.Refusal{{Error: err.Error(), Code: c.code, Params: map[string]any{"path": p, "line": c.line}}}
+		if !slices.EqualFunc(r.lastRefused, want, sameRefusal) {
+			t.Errorf("%s: refused %#v, want %#v", c.what, r.lastRefused, want)
+		}
+		if namesPath(t, r.lastRefused, secret) {
+			t.Errorf("%s: the line's secret in the refusal %+v", c.what, r.lastRefused)
+		}
+	}
+}
+
 // A reload removes the keep-open setting where the server has users
 // beside it, as a process of an older version, or a store put in place
 // by hand, can leave them (AP FirstOwner, D12).
@@ -1110,23 +1159,29 @@ func TestServeReloadFromTheAPIRotatesAndCheckpoints(t *testing.T) {
 		s.log.Await(t, m, what+": the store checkpointed", testkit.Msg("store checkpointed"), serveWait)
 		return resp.StatusCode, body
 	}
-	failed := func(what, want string) {
+	// failed is a read that fails with the error want: its reason has the
+	// code reason, "" for none.
+	failed := func(what, want, reason string) {
 		t.Helper()
-		var answer struct{ Error string }
-		if code, body := reload(what); code != 500 || json.Unmarshal(body, &answer) != nil || answer.Error != "reading the settings file: "+want {
-			t.Fatalf("%s: %d %s, want 500 with %q", what, code, body, want)
+		var answer struct {
+			Error, Code string
+			Params      struct{ Reason server.Refusal }
+		}
+		if code, body := reload(what); code != 500 || json.Unmarshal(body, &answer) != nil || answer.Error != "reading the settings file: "+want ||
+			answer.Code != "settings_reload_failed" || answer.Params.Reason.Error != want || answer.Params.Reason.Code != reason {
+			t.Fatalf("%s: %d %s, want 500 with %q, the reason's code %q", what, code, body, want, reason)
 		}
 	}
 
 	os.WriteFile(settingsFile, []byte(env.HSTS+"=60\nwrapped\n"), 0o600)
-	failed("a file that does not parse", settingsFile+":2: expected KEY=VALUE")
+	failed("a file that does not parse", settingsFile+":2: expected KEY=VALUE", "settings_file_not_key_value")
 	os.Remove(settingsFile)
 	if err := os.Mkdir(settingsFile, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	// The system's text: "is a directory", on Windows "Incorrect function."
 	_, readErr := os.ReadFile(settingsFile)
-	failed("a file that cannot be read", settingsFile+":1: "+readErr.Error())
+	failed("a file that cannot be read", settingsFile+":1: "+readErr.Error(), "")
 	os.Remove(settingsFile)
 	os.WriteFile(settingsFile, []byte(env.HSTS+"=60\n"), 0o600)
 	var res server.ReloadResult

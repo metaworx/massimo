@@ -142,16 +142,19 @@ func refusedValue(check server.StartCheck, v string, get func(string) string, er
 
 // tlsRefusal is err, serve.CheckTLS's error of the TLS settings o, as a
 // refusal the server says by a code (server.StartCheckError): of what
-// the program words itself, with the setting and its value, and of a
-// file the check cannot use, whose cause internal/cause knows, with the
-// file's variable. Any other error, as of a certificate and a key that
-// do not load, is err as it is, and nil is nil.
+// the program words itself, with the setting and its value; of a file
+// the check cannot use, whose cause internal/cause knows, with the
+// file's variable; and of a certificate and a key that do not load
+// otherwise (certs.PairError), a key that is not the certificate's
+// told apart (certs.ErrKeyMismatch). Any other error is err as it is,
+// and nil is nil.
 func tlsRefusal(o serve.TLS, err error) error {
 	refusal := func(check server.StartCheck, variable, value string) error {
 		return &server.StartCheckError{Check: check, Variable: variable, Value: value, Err: err}
 	}
 	var name *certs.NameError
 	var file *fs.PathError
+	var pair *certs.PairError
 	switch {
 	case err == nil:
 		return nil
@@ -189,6 +192,12 @@ func tlsRefusal(o serve.TLS, err error) error {
 				return refusal(server.StartFileUnusable, s.variable, "")
 			}
 		}
+	}
+	switch {
+	case errors.Is(err, certs.ErrKeyMismatch):
+		return refusal(server.StartTLSKeyMismatch, "", "")
+	case errors.As(err, &pair):
+		return refusal(server.StartTLSPairUnusable, "", "")
 	}
 	return err
 }

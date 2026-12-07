@@ -276,7 +276,9 @@ func (r *settingsReloader) apiReload(after func(context.Context)) func(context.C
 // error names the file and the line by its number, never the line,
 // which may hold a secret (env.ReloadFile). The server keeps it as what
 // the next start refuses, the file's alone, without a setting: the
-// start refuses the file before it looks at one (D8-B). Such a read
+// start refuses the file before it looks at one (D8-B); it has a code
+// where the file's text is refused, its path a param, no secret, or the
+// code of its cause (server.NewRefusal; AP ErrorCauses, D6-A). Such a read
 // finds no notes on the file: its settings_read holds the file's error
 // alone, the newest line saying all that its read found.
 func (r *settingsReloader) unreadable(ctx context.Context, why string, err error) {
@@ -337,13 +339,14 @@ func apiRefusal(f checkRefusal, get func(string) string) server.Refusal {
 
 // hideParams puts hide's text in place of every text of a refusal's
 // params that may quote a setting's value, those of a nested reason
-// among them: not the variable a refusal names, nor a reason's code,
-// which quote none.
+// among them, a detail too: not the variables a refusal names
+// (variable, and one ending in _variable), nor a reason's code, which
+// quote none.
 func hideParams(params map[string]any, hide func(string) string) {
 	for name, v := range params {
 		switch v := v.(type) {
 		case string:
-			if name != "variable" && name != "code" {
+			if name != "variable" && !strings.HasSuffix(name, "_variable") && name != "code" {
 				params[name] = hide(v)
 			}
 		case map[string]any:

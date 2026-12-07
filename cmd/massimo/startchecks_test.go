@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -79,11 +80,13 @@ func TestHideSecrets(t *testing.T) {
 // Each refusal of the start's checks the program words has its code and
 // params for GET /api/v1/restart and POST /api/v1/reload (apiRefusal; AP
 // ErrorCauses, D2-A), the check's English text staying its error; a file
-// the check cannot use has its cause's code as the reason; a refusal of
-// no kind known has none. The path of MASSIMO_TLS_KEY, a secret, is in
-// no part of a refusal, which names the variable instead; the variable a
-// refusal names and the code of a reason stay as they are, though the
-// path is a part of them.
+// the check cannot use has its cause's code as the reason; a certificate
+// and a key that do not load are named by their settings, the check's
+// text their detail, a key that is not the certificate's told apart
+// (D6-A). The path of MASSIMO_TLS_KEY, a secret, is in no part of a
+// refusal, which names the variable instead; the variables a refusal
+// names and the code of a reason stay as they are, though the path is a
+// part of them.
 func TestStartCheckCodes(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -112,6 +115,26 @@ func TestStartCheckCodes(t *testing.T) {
 	if pairErr == nil {
 		t.Fatal("a pair of no PEM loads")
 	}
+	certA, _, _ := testPair(t, t.TempDir())
+	_, keyB, _ := testPair(t, t.TempDir())
+	// A directory as the key: it is there, and no read of it succeeds, for
+	// no cause known, the system's error naming it.
+	keyDir := filepath.Join(dir, "key.d")
+	if err := os.Mkdir(keyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, dirErr := os.ReadFile(keyDir)
+	if dirErr == nil {
+		t.Fatal("a directory reads as a file")
+	}
+	unread := strings.ReplaceAll("tls: "+dirErr.Error(), keyDir, env.TLSKey)
+	// pair are the params of a refusal of a certificate and a key that do
+	// not load, the check's text detail.
+	pair := func(detail string) map[string]any {
+		return map[string]any{"cert_variable": env.TLSCert, "key_variable": env.TLSKey, "detail": detail}
+	}
+	const mismatch = "tls: private key does not match public key"
+	const switched = "tls: failed to find certificate PEM data in certificate input, but did find a private key; PEM inputs may have been switched"
 	// of are the params of a refusal of the value of the variable v.
 	of := func(v, value string) map[string]any { return map[string]any{"variable": v, "value": value} }
 	// unusable are the params of a refusal of the file of the variable v,
@@ -173,9 +196,14 @@ func TestStartCheckCodes(t *testing.T) {
 			error: "tls: " + strings.ReplaceAll(stat(missing), missing, env.TLSKey)},
 		{what: "a DNS hook that is not there", lines: append(slices.Clone(acme), env.ACMEDNSHook+"="+missing),
 			code: "start_file_unusable", params: unusable(env.ACMEDNSHook, missing, "tls: -acme-dns-hook: "+stat(missing))},
-		// no cause known: the check's text alone
 		{what: "a certificate and a key that do not load", lines: []string{env.TLS + "=files", env.TLSCert + "=" + cert, env.TLSKey + "=" + key},
-			error: pairErr.Error()},
+			code: "start_tls_pair_unusable", params: pair(pairErr.Error()), error: pairErr.Error()},
+		{what: "the certificate and the key switched", lines: []string{env.TLS + "=files", env.TLSCert + "=" + keyB, env.TLSKey + "=" + certA},
+			code: "start_tls_pair_unusable", params: pair(switched), error: switched},
+		{what: "a key that is not the certificate's", lines: []string{env.TLS + "=files", env.TLSCert + "=" + certA, env.TLSKey + "=" + keyB},
+			code: "start_tls_key_mismatch", params: pair(mismatch), error: mismatch},
+		{what: "a key that cannot be read", lines: []string{env.TLS + "=files", env.TLSCert + "=" + certA, env.TLSKey + "=" + keyDir},
+			code: "start_tls_pair_unusable", params: pair(unread), error: unread},
 	}
 	// A key's path that the variable's name or the reason's code holds is
 	// named once, and they stay.
@@ -213,6 +241,14 @@ func TestStartCheckCodes(t *testing.T) {
 				t.Errorf("%s: the key's path in the refusal %+v", c.what, r)
 			}
 		}
+	}
+	// A key's path that the variables' names hold is not looked for in
+	// them: the detail names it once.
+	const text, hidden = "tls: read KEY: is a directory", "tls: read MASSIMO_TLS_KEY: is a directory"
+	short := apiRefusal(checkRefusal{err: &server.StartCheckError{Check: server.StartTLSPairUnusable, Err: errors.New(text)}},
+		func(k string) string { return map[string]string{env.TLSKey: "KEY"}[k] })
+	if short.Error != hidden || !reflect.DeepEqual(short.Params, pair(hidden)) {
+		t.Errorf("a key's path KEY: %+v, want %q and the params %v", short, hidden, pair(hidden))
 	}
 }
 

@@ -3024,7 +3024,11 @@ The server's sign, when it says an update is out, opens it at Software update.
   either may quote a value, a secret's named by its variable.
   The file's refusal stands alone, without a setting,
   where it does not parse or cannot be read (`docs/api-v1.md`,
-  "GET /api/v1/restart, POST /api/v1/restart").
+  "GET /api/v1/restart, POST /api/v1/restart"):
+  a line that is not `KEY=VALUE`, UTF-16 text and a line too long to read
+  are said with the file and the line's number,
+  and a certificate and a key that do not load by their settings,
+  the check's English text in brackets (AP ErrorCauses, D6-A).
   It stands there, beside what waits for the next start and above the reboot,
   because a restart, an update or a reboot then leaves the server down
   until the file is fixed:
@@ -3094,7 +3098,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   and a sign-out ends the run with nothing shown.
   **Settings file** names the file and when the server last read it;
   **Reload now** reads it again at once, as SIGHUP does (`docs/api-v1.md`,
-  "POST /api/v1/reload"), and says what changed.
+  "POST /api/v1/reload"), and says what changed,
+  or why the file was not read, in the page's language where the server knows
+  the kind of the error (AP ErrorCauses, D6-A).
   **Reboot the computer** (with `reboot`, the owner's) has a delay in seconds,
   60 to begin with, 0 to 3600, and asks in the section,
   naming the delay, before it asks the server (`docs/api-v1.md`,

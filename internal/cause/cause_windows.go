@@ -10,10 +10,11 @@ import "syscall"
 // syscall.Errno.Is matches to fs.ErrPermission and fs.ErrNotExist
 // (ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND). Package syscall names
 // none of them, and its ECONNREFUSED, EHOSTUNREACH, ENETUNREACH,
-// EADDRINUSE, ENOSPC and ETIMEDOUT are numbers of Go's own there, which
-// errors.Is matches to no code of Windows. A connection's error can be
-// the socket's (WSAE…) or the system's (ERROR_…), so both are listed,
-// beside syscall.WSAEACCES, a socket refused the permission.
+// EADDRINUSE, EADDRNOTAVAIL, ENOSPC and ETIMEDOUT are numbers of Go's
+// own there, which errors.Is matches to no code of Windows. A
+// connection's error can be the socket's (WSAE…) or the system's
+// (ERROR_…), so both are listed, beside syscall.WSAEACCES, a socket
+// refused the permission.
 const (
 	errorHandleDiskFull     = syscall.Errno(39)
 	errorDiskFull           = syscall.Errno(112)
@@ -22,6 +23,7 @@ const (
 	errorNetworkUnreachable = syscall.Errno(1231)
 	errorHostUnreachable    = syscall.Errno(1232)
 	wsaeAddrInUse           = syscall.Errno(10048)
+	wsaeAddrNotAvail        = syscall.Errno(10049)
 	wsaeNetUnreach          = syscall.Errno(10051)
 	wsaeTimedOut            = syscall.Errno(10060)
 	wsaeConnRefused         = syscall.Errno(10061)
@@ -30,10 +32,11 @@ const (
 
 // The errors of Windows a cause is beyond the ones cause.go names.
 var (
-	platformRefused     = []error{wsaeConnRefused, errorConnectionRefused}
-	platformUnreachable = []error{wsaeHostUnreach, wsaeNetUnreach, errorHostUnreachable, errorNetworkUnreachable}
-	platformInUse       = []error{wsaeAddrInUse}
-	platformNoSpace     = []error{errorDiskFull, errorHandleDiskFull}
-	platformTimeout     = []error{wsaeTimedOut, errorSemTimeout}
-	platformPermission  = []error{syscall.WSAEACCES}
+	platformRefused      = []error{wsaeConnRefused, errorConnectionRefused}
+	platformUnreachable  = []error{wsaeHostUnreach, wsaeNetUnreach, errorHostUnreachable, errorNetworkUnreachable}
+	platformInUse        = []error{wsaeAddrInUse}
+	platformNotAvailable = []error{wsaeAddrNotAvail}
+	platformNoSpace      = []error{errorDiskFull, errorHandleDiskFull}
+	platformTimeout      = []error{wsaeTimedOut, errorSemTimeout}
+	platformPermission   = []error{syscall.WSAEACCES}
 )

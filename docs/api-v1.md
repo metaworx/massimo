@@ -855,6 +855,7 @@ is refused with `503` and `cube_not_connected`.
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `update_running` | 409 | – | an update is running, which a second update, a restart and a reboot wait for; `error` names the helper's state where it knows it |
 | `reload_no_settings_file` | 409 | – | `POST /api/v1/reload`: the server reads no settings file |
+| `settings_reload_failed` | 500 | `reason` | `POST /api/v1/reload`: the settings file could not be read, for `reason`, its error as `refused` of `GET /api/v1/restart` has it: with the code of the file's refusal or of its cause where it has one |
 | `reboot_failed` | – | `reason` | `GET /api/v1/reboot`, the last reboot's `error`: the helper refused it, for `reason` |
 | `reboot_not_done` | – | `after` | `GET /api/v1/reboot`, the last reboot's `error`: the computer is still up after `after` |
 
@@ -1221,17 +1222,24 @@ a wrong name and a wrong password are one code, as their `error` is one:
 (`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
 which come with no status of their own.
 `variable` names the setting refused and `value` its value, or the entry of it,
-that the start does not take.
+that the start does not take;
+`cert_variable` and `key_variable` name the settings of a certificate and a key,
+and `detail` is the check's English text.
 A secret's value, the path of `MASSIMO_TLS_KEY`,
-is never among the params: it is named by its variable.
-A refusal of the settings file itself that cannot be read has the code of its cause,
-below, where there is one;
-one of another kind,
-as a file that does not parse or a certificate and a key that do not load,
-has no code:
+is never among the params, `detail` included:
+it is named by its variable.
+A refusal of the settings file itself comes without a setting:
+one of its text has a code of its own,
+`path` being the file and `line` the number of the line,
+and one of a file that cannot be read has the code of its cause, below,
+where there is one.
+A refusal of another kind has no code:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
+| `settings_file_not_key_value` | – | `path`, `line` | line `line` of the settings file `path` is not `KEY=VALUE` |
+| `settings_file_encoding` | – | `path`, `line` | the settings file `path` holds UTF-16 text, as PowerShell 5.1's `>` or `>>` writes it, at line `line`: 1 for a file that is so as a whole |
+| `settings_file_line_too_long` | – | `path`, `line` | line `line` of the settings file `path` is too long to be read |
 | `start_log_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_FORMAT` or `MASSIMO_LOG_FILE_FORMAT` is neither `json` nor `plain` |
 | `start_log_process_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_PROCESS_FORMAT` is none of `json`, `plain` and `none` |
 | `start_log_size_bad` | – | `variable`, `value` | `MASSIMO_LOG_ROTATE_SIZE` or `MASSIMO_LOG_KEEP_MIN` is no size |
@@ -1253,6 +1261,8 @@ has no code:
 | `start_tls_name_not_public` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is no public DNS name |
 | `start_dns_hook_not_executable` | – | `variable`, `value` | `value`, the file of `MASSIMO_ACME_DNS_HOOK`, is not executable (not checked on Windows) |
 | `start_file_unusable` | – | `variable`, `reason` | the file of `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY` or `MASSIMO_ACME_DNS_HOOK` cannot be used; `reason` is its cause, with its code and params |
+| `start_tls_key_mismatch` | – | `cert_variable`, `key_variable`, `detail` | TLS from files whose private key does not belong to the certificate |
+| `start_tls_pair_unusable` | – | `cert_variable`, `key_variable`, `detail` | TLS from files whose certificate and key do not load otherwise: no PEM, the two files switched, one that does not parse, or one that cannot be read for no cause known |
 
 **A revoke by code** (`POST /api/v1/tokens/revoke`):
 
@@ -1278,6 +1288,7 @@ each has `detail`, the error's English text:
 | `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 to a request that carried credentials |
 | `address_in_use` | – | `address`, `detail` | something listens at `address` already |
 | `address_not_permitted` | – | `address`, `detail` | the system does not permit the server to use `address`, as a privileged port |
+| `address_not_available` | – | `address`, `detail` | the system cannot assign `address`, as one a Cube proxy listens at that the host does not carry |
 | `permission_denied` | – | `path`, `detail` | the system does not permit the server to access the file or directory `path` |
 | `file_missing` | – | `path`, `detail` | the file or directory `path` does not exist |
 | `no_space` | – | `detail` | no space is left on the disk |
@@ -6427,7 +6438,10 @@ which may quote a value,
 a secret's (the path of `MASSIMO_TLS_KEY`) named by its variable;
 without `settings` for the file itself,
 one that does not parse or is there but cannot be read,
-its error naming the file and the line by its number, never the line.
+its error naming the file and the line by its number, never the line,
+and its `code`, where the file's text is refused,
+`settings_file_not_key_value`,
+`settings_file_encoding` or `settings_file_line_too_long`.
 Where the server knows the refusal's kind,
 `code` and `params` say it ("Error codes"),
 and no secret's value is among the params either.
@@ -6501,7 +6515,9 @@ after the refusals where both stand.
 It sends nothing to a Cube,
 and is an audit row (`server.reload`) but no command, so a retry is harmless.
 `409` when the server reads no settings file,
-`500` when the file could not be read, with the error,
+`500` `settings_reload_failed` when the file could not be read,
+with the error, and as its `reason` that error
+with its own code and params where it has them,
 after the rotation and the checkpoint:
 nothing is applied, and what waits for the next start stays as it was,
 and the log's `settings_read` is at `warn`

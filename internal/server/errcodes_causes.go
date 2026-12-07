@@ -33,11 +33,13 @@ var (
 	codeSignInRefused   = errorCode("sign_in_refused", "the sign-in was refused (%s)", "detail")
 )
 
-// The causes of the system: an address in use or not permitted, a file
-// or a directory not permitted or missing, a disk without space.
+// The causes of the system: an address in use, not permitted or not
+// available, a file or a directory not permitted or missing, a disk
+// without space.
 var (
 	codeAddressInUse        = errorCode("address_in_use", "the address %s is in use already (%s)", "address", "detail")
 	codeAddressNotPermitted = errorCode("address_not_permitted", "the server is not permitted to use the address %s (%s)", "address", "detail")
+	codeAddressNotAvailable = errorCode("address_not_available", "the address %s is not available (%s)", "address", "detail")
 	codePermissionDenied    = errorCode("permission_denied", "the server is not permitted to access %s (%s)", "path", "detail")
 	codeFileMissing         = errorCode("file_missing", "%s does not exist (%s)", "path", "detail")
 	codeNoSpace             = errorCode("no_space", "no space is left on the disk (%s)", "detail")

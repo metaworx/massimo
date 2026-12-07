@@ -8,14 +8,29 @@ package server
 // /api/v1/reload's. cmd/massimo names which refusal a check of the
 // start's met by a *StartCheckError (startchecks.go), and NewRefusal
 // gives the refusal its code and params, the check's English text staying
-// its error. A check's error that is no such refusal has the code of its
-// cause where internal/cause knows one, and else none, and a page shows
-// its text. cmd/massimo then names a secret's value by its variable in
-// the error and in the params alike (reload.go).
+// its error; the settings file's own refusals, which stop a start before
+// any check, have codes of their own too (env.FileError; D6-A). An error
+// that is neither has the code of its cause where internal/cause knows
+// one, and else none, and a page shows its text. cmd/massimo then names
+// a secret's value by its variable in the error and in the params alike
+// (reload.go).
 
 import (
+	"bufio"
 	"errors"
 	"net/http"
+
+	"go.metaworx.ch/massimo/internal/env"
+)
+
+// The settings file's own refusals, of its text: a line that is not
+// KEY=VALUE, UTF-16 text and a line too long to read. path is the file,
+// no secret, and line the number of the line, 1 for a file that is
+// UTF-16 text as a whole.
+var (
+	codeSettingsFileNotKeyValue = errorCode("settings_file_not_key_value", "%s:%d: expected KEY=VALUE", "path", "line")
+	codeSettingsFileEncoding    = errorCode("settings_file_encoding", "%s:%d: UTF-16 text, save it as UTF-8", "path", "line")
+	codeSettingsFileLineTooLong = errorCode("settings_file_line_too_long", "%s:%d: the line is too long to read", "path", "line")
 )
 
 // The settings of the log, HSTS, the trusted proxies, the restart,
@@ -37,8 +52,10 @@ var (
 
 // The settings of TLS: a mode the start does not take, settings that do
 // not go together, files and names missing, a name no certificate is
-// issued for, and a file of a certificate, a key or the DNS hook that
-// the check cannot use, for reason, its cause.
+// issued for, a file of a certificate, a key or the DNS hook that the
+// check cannot use, for reason, its cause, and a certificate and a key
+// that do not load, named by their settings, cert_variable and
+// key_variable, never by their paths, the check's text their detail.
 var (
 	codeStartTLSModeBad           = errorCode("start_tls_mode_bad", "%s %q: want off, files, self-signed or acme", "variable", "value")
 	codeStartNeedsACME            = errorCode("start_needs_acme", "%s %q goes with MASSIMO_TLS=acme only", "variable", "value")
@@ -50,6 +67,8 @@ var (
 	codeStartTLSNameNotPublic     = errorCode("start_tls_name_not_public", "%s: %q is no public DNS name", "variable", "value")
 	codeStartDNSHookNotExecutable = errorCode("start_dns_hook_not_executable", "%s: %s is not executable", "variable", "value")
 	codeStartFileUnusable         = errorCode("start_file_unusable", "%s: the file cannot be used: %s", "variable", "reason")
+	codeStartTLSKeyMismatch       = errorCode("start_tls_key_mismatch", "the certificate of %s and the key of %s do not belong together (%s)", "cert_variable", "key_variable", "detail")
+	codeStartTLSPairUnusable      = errorCode("start_tls_pair_unusable", "the certificate of %s and the key of %s do not load (%s)", "cert_variable", "key_variable", "detail")
 )
 
 // StartCheck is a refusal of one of the start's checks that the server
@@ -109,6 +128,12 @@ const (
 	// a key or the DNS hook, that the check cannot use: the error's cause
 	// says why.
 	StartFileUnusable
+	// StartTLSKeyMismatch is TLS from files whose private key is not the
+	// certificate's.
+	StartTLSKeyMismatch
+	// StartTLSPairUnusable is TLS from files whose certificate and key do
+	// not load otherwise, as PEM that is none.
+	StartTLSPairUnusable
 )
 
 // startCheckCodes are the codes of the start's refusals.
@@ -134,14 +159,18 @@ var startCheckCodes = map[StartCheck]*errCode{
 	StartTLSNameNotPublic:     codeStartTLSNameNotPublic,
 	StartDNSHookNotExecutable: codeStartDNSHookNotExecutable,
 	StartFileUnusable:         codeStartFileUnusable,
+	StartTLSKeyMismatch:       codeStartTLSKeyMismatch,
+	StartTLSPairUnusable:      codeStartTLSPairUnusable,
 }
 
 // StartCheckError is a refusal of one of the start's checks that the
 // server says with a code: Check, which refusal; Variable, the setting
 // refused, empty for a refusal that names none; Value, its value as the
 // refusal's text names it, empty for none; and Err, the check's own
-// error, whose text is this one's. A code takes of these what it names,
-// and its reason is Err's cause.
+// error, whose text is this one's. A code takes of these what it names:
+// its reason is Err's cause, its detail Err's text, and its
+// cert_variable and key_variable are MASSIMO_TLS_CERT and
+// MASSIMO_TLS_KEY.
 type StartCheckError struct {
 	Check    StartCheck
 	Variable string
@@ -157,9 +186,11 @@ func (e *StartCheckError) Unwrap() error { return e.Err }
 
 // NewRefusal is err, a refusal of the next start, as the Refusal of the
 // settings: its English text, and the code and params of a
-// *StartCheckError, else of its cause where internal/cause knows one,
-// else none. A value among the params is as the settings have it: the
-// caller names a secret's by its variable.
+// *StartCheckError or of the settings file's own refusal
+// (*env.FileError), else of its cause where internal/cause knows one,
+// else none. A value among the params is as the settings have it, and
+// so is the text a detail holds: the caller names a secret's by its
+// variable.
 func NewRefusal(settings []string, err error) Refusal {
 	f := startFailure(err)
 	return Refusal{Settings: settings, Error: f.Error, Code: f.Code, Params: f.Params}
@@ -169,6 +200,9 @@ func NewRefusal(settings []string, err error) Refusal {
 func startFailure(err error) failure {
 	var se *StartCheckError
 	if !errors.As(err, &se) || startCheckCodes[se.Check] == nil {
+		if f, ok := settingsFileFailure(err); ok {
+			return f
+		}
 		return causeFailure(err)
 	}
 	c := startCheckCodes[se.Check]
@@ -181,10 +215,40 @@ func startFailure(err error) failure {
 			args[i] = se.Value
 		case "reason":
 			args[i] = causeReason(se.Err)
+		case "cert_variable":
+			args[i] = env.TLSCert
+		case "key_variable":
+			args[i] = env.TLSKey
+		case "detail":
+			args[i] = se.Err.Error()
 		}
 	}
 	// A refusal of a list has no status of its own: only the code and the
 	// params of the answer's refusal are taken.
 	he := c.refusal(http.StatusConflict, args...)
 	return failure{Error: err.Error(), Code: c.name, Params: he.params}
+}
+
+// settingsFileFailure is err as NewRefusal gives it where it is a
+// refusal of the settings file's text (env.FileError), false for any
+// other error, a read of the file that failed among them.
+func settingsFileFailure(err error) (failure, bool) {
+	var fe *env.FileError
+	if !errors.As(err, &fe) {
+		return failure{}, false
+	}
+	var c *errCode
+	switch {
+	case errors.Is(fe, env.ErrNotKeyValue):
+		c = codeSettingsFileNotKeyValue
+	case errors.Is(fe, env.ErrUTF16):
+		c = codeSettingsFileEncoding
+	case errors.Is(fe, bufio.ErrTooLong):
+		c = codeSettingsFileLineTooLong
+	default:
+		return failure{}, false
+	}
+	// A file that is UTF-16 text as a whole is so from its first line on.
+	he := c.refusal(http.StatusConflict, fe.Path, max(fe.Line, 1))
+	return failure{Error: err.Error(), Code: c.name, Params: he.params}, true
 }

@@ -587,3 +587,32 @@ func TestReadFileLenient(t *testing.T) {
 		t.Errorf("a line too long: %v", err)
 	}
 }
+
+// The read's refusals of the file's text are each a *FileError, with the
+// file and the line, 0 for a file that is UTF-16 text as a whole, and
+// why, which errors.Is finds; their texts name the file and the line.
+func TestFileError(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		what, text string
+		line       int
+		why        error
+		says       string // after the file's path
+	}{
+		{"a line that is not KEY=VALUE", "# head\nplaceholder-secret\n", 2, ErrNotKeyValue, ":2: expected KEY=VALUE"},
+		{"a UTF-16 file", "\xff\xfeR\x00=\x001\x00", 0, ErrUTF16, ": UTF-16 text, save it as UTF-8"},
+		{"a UTF-16 line", "# head\nR\x00=\x001\x00\n", 2, ErrUTF16, ":2: UTF-16 text, save it as UTF-8"},
+		{"a line too long", "# head\n# two\n" + strings.Repeat("x", bufio.MaxScanTokenSize+1) + "\n", 3, bufio.ErrTooLong,
+			":3: " + bufio.ErrTooLong.Error()},
+	} {
+		p := filepath.Join(t.TempDir(), ".env")
+		if err := os.WriteFile(p, []byte(c.text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err := ReadFile(p)
+		var fe *FileError
+		if !errors.As(err, &fe) || fe.Path != p || fe.Line != c.line || !errors.Is(err, c.why) || err.Error() != p+c.says {
+			t.Errorf("%s: %#v (%v), want line %d, %v, %q", c.what, fe, err, c.line, c.why, p+c.says)
+		}
+	}
+}
