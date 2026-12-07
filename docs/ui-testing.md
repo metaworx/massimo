@@ -1,4 +1,4 @@
-# Testing the web UI (v1.54.0)
+# Testing the web UI (v1.55.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -665,6 +665,32 @@ the server's and the test's, in order,
   (`test_update.py`, AP SteadyTests v1.11, Block 55).
   A route a test never removes needs none of it:
   the context's close at the test's end aborts what it holds.
+- **A setting read, not a control disabled**
+  (`fixed_read(page, sel, by)`, AP SteadyTests v1.12, Block 56):
+  a control saved at once is disabled until the settings are read (`useSetOnceRead`,
+  Block 50),
+  so a wait for its `disabled` passes before the read,
+  and its line read then is the one from before it:
+  `test_announce_fixed` read the generic hint at 1100-de and 390-de
+  in the soak of 2026-12-07.
+  A test of a control that a flag or a variable makes read-only waits with `fixed_read`,
+  until the control is disabled and its line
+  (the element its `aria-describedby` names) names what decides,
+  and gets that line;
+  a control that is open waits for what only the read draws:
+  its value (`'default'` of a list of steps, never the blank),
+  its list's steps, none before it (`read` of `test_cube_intervals.py`),
+  or its line's words of the run.
+  The sweep found the three tests of a control a flag decides,
+  in `test_announce_setting.py`, `test_limits.py` and `test_cube_intervals.py`
+  (the poll's and the search's);
+  no other test takes a control's `disabled`,
+  or a switch's position that is its blank (`useSetOnceRead`'s `blank`),
+  for the sign of the read.
+  The settings' read held back by 1.5 s in the page, at 1100-en:
+  the old announcement's and thresholds' tests failed three runs of three,
+  the intervals', which waited for the line already, passed;
+  the four new ones passed three of three.
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:

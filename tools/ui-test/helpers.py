@@ -191,6 +191,29 @@ def settled(page, look, ok, seconds=5):
         page.wait_for_timeout(100)
 
 
+def fixed_read(page, sel, by, seconds=5):
+    """Waits, for seconds (scaled), until the settings' read has made a
+    control read-only: its line, the element its aria-describedby names,
+    names what decides it, by, and the control is disabled; returns the
+    line's text, or None. A control saved at once is disabled before the
+    settings are read too (useSetOnceRead, AP SteadyTests v1.10, Block
+    50), so its "disabled" alone says nothing of the read, and its line
+    read then is the one from before it (AP SteadyTests v1.12, Block
+    56)."""
+    expr = """(a) => {
+      const e = document.querySelector(a.sel);
+      const ids = ((e && e.getAttribute('aria-describedby')) || '').split(/\\s+/).filter(Boolean);
+      const text = ids.map((i) => (document.getElementById(i) || {}).textContent || '').join(' ');
+      return e && e.disabled && text.includes(a.by) ? text : null;
+    }"""
+    end = time.time() + scaled(seconds)
+    while True:
+        text = page.evaluate(expr, {"sel": sel, "by": by})
+        if text is not None or time.time() >= end:
+            return text
+        page.wait_for_timeout(200)
+
+
 def pause_clock(page, ahead_ms=50):
     """Playwright's clock paused at the page's now and ahead_ms on. At the
     pause Playwright runs once every timer due up to the pause's time, a

@@ -28,8 +28,8 @@ from datetime import datetime, timedelta
 import pytest
 
 from conftest import CUBE, WINDOW_LIMITS, api_call
-from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width, sent_requests,
-                     settled, show_view, stub_me, taken, undo, unhold, wait_held, wait_until)
+from helpers import (ROOMS, answered, cleanup, css_hidden, fixed_read, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width,
+                     sent_requests, settled, show_view, stub_me, taken, undo, unhold, wait_held, wait_until)
 from test_maint_updates import settings_change
 from test_rooms import change_room, head_shows
 
@@ -648,8 +648,10 @@ def test_a_threshold_a_flag_fixes_is_read_only(page, case):
     safe_route(page, SETTINGS, fixed)
     try:
         show_view(page, "maint")
-        assert wait_until(page, "document.querySelector('%s').disabled && document.querySelector('%s').disabled" % (STALE, STALE_WALL), 5), \
-            "both thresholds read-only"
+        # disabled before the settings' read too: the lines naming the flag are the read's,
+        # which brought the other rows' settings with it
+        for sel in (STALE, STALE_WALL):
+            assert fixed_read(page, sel, "-stale-after"), f"{sel} read-only, its line naming the flag"
         for sel, hint in ((STALE, "limits.staleHint"), (STALE_WALL, "limits.staleWallHint")):
             want = page.evaluate("""(k) => (t(k) + ' ' + t('maint.intervalFixed', {by: '-stale-after', value: fmtUnit(2, 'minute')}))
               .replace(/\\.\\.$/, '.')""", hint)
