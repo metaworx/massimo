@@ -35,8 +35,8 @@ import os
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
-                     show_view, toggle_fold, wait_bubble_at, wait_held, wait_until)
+from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width, show_view,
+                     toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until)
 from test_first_owner import OPEN, mismatch_said_once, owner_card, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import STATE, eye_of, fresh_page, reopen, say_reveal
@@ -483,7 +483,7 @@ def test_the_shown_line_ends_as_the_card_closes(new_context, case, watch, guard)
     shown = shown_state(page, "setup-password")
     assert shown is None or shown["text"] == "", f"the card closed: the shown line empty: {shown}"
     assert not page.evaluate("(v) => document.documentElement.textContent.includes(v)", v), "the password in no text of the page"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     page.locator("#open-banner-create").click()
     owner_card(page)
@@ -756,10 +756,9 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         ctx.add_init_script(lang_init(lang))
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         safe_route(page, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
         page.goto(URL)
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
         show_view(page, "system")
         page.locator("#user-add").click()

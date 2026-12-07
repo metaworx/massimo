@@ -391,11 +391,7 @@ def test_cube_found_elsewhere(page, case, reads):
         named_buttons(page, "the found address's buttons")
         for name, n in ((".use-found", 1), (".follow-found", 2)):
             panel.locator(".cube-address-state " + name).click()
-            for _ in range(50):
-                if len(puts) >= n:
-                    break
-                page.wait_for_timeout(100)
-            assert len(puts) >= n, "%s sends a PUT" % name
+            assert wait_held(page, puts, n=n), "%s sends a PUT" % name
         assert {"address": "192.0.2.24:62910"} in puts and {"follow_discovery": True} in puts, "the two PUTs' bodies: %r" % puts
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
     finally:

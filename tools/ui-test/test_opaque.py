@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_until
+from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -50,7 +50,6 @@ def test_sign_in_by_opaque(new_context, case, watch, guard):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens without a token"
@@ -66,7 +65,7 @@ def test_sign_in_by_opaque(new_context, case, watch, guard):
         page.locator("#login-password").fill("opaque-pass")
         began = time.monotonic()
         page.locator("#login-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         took = time.monotonic() - began
         assert page.evaluate("state.me.user.name") == name and page.evaluate("state.me.user.auth_version") == 2, "signed in as the user"
         signed = [u for u, body in posts if "opaque-pass" in body]
@@ -92,7 +91,6 @@ def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens without a token"
@@ -103,7 +101,7 @@ def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard):
         page.locator("#login-user").fill(name + " ")
         page.locator("#login-password").fill("trim-pass-01")
         page.locator("#login-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert page.evaluate("state.me.user.name") == name, "signed in as the user"
         assert page.locator("#login-user").input_value() == name + " ", "the space left in the field"
     finally:
@@ -155,14 +153,13 @@ def test_passwords_registered_in_the_browser(page, case, new_context):
         assert sign_in_in(probe, name, "second-pass") and not sign_in_in(probe, name, "first-pass"), "the second password replaced the first"
 
         own = ctx.new_page()
-        own.set_default_timeout(5000)
         own.on("request", record)
         own.goto(URL)
         assert wait_until(own, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
         own.locator("#login-user").fill(name)
         own.locator("#login-password").fill("second-pass")
         own.locator("#login-form button[type=submit]").click()
-        own.wait_for_selector(".room", timeout=10000)
+        wait_rooms(own)
         show_view(own, "profile")
         own.locator("#me-password summary").click()
         own.locator("#me-current").fill("second-pass")
@@ -212,7 +209,6 @@ def test_a_user_of_version_1_is_upgraded(new_context, case, guard):
     try:
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         posts = []
         page.on("request", lambda r: posts.append((r.method, r.url, r.post_data or "")) if r.method in ("POST", "PUT") else None)
         page.goto(URL)
@@ -220,7 +216,7 @@ def test_a_user_of_version_1_is_upgraded(new_context, case, guard):
         page.locator("#login-user").fill(name)
         page.locator("#login-password").fill("old-pass")
         page.locator("#login-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         user = api_call("GET", f"api/v1/users/{name}")
         assert user["auth_version"] == 2 and user["has_password"], f"upgraded: {user}"
         crossed = [u for _, u, body in posts if "old-pass" in body]

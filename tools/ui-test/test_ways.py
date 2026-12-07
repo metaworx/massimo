@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms, wait_until
 from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page, turned
 from test_users import INTEGRATION_USERS
 
@@ -27,7 +27,7 @@ def page_kept(new_context, guard, watch, stage=None, **kw):
     answered by stage["me"] (None for the server's own)."""
     stage = stage if stage is not None else {"me": KEPT}
     page = start_page(new_context, guard, watch, lambda: stage["me"], **kw)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     return page, stage
 
@@ -156,7 +156,7 @@ def test_escape_on_the_confirmation_and_not_at_the_start(new_context, case, watc
     assert page.evaluate(DIALOG_OPEN) and page.locator("#keep-open").is_visible(), "the start's confirmation stays at Escape"
     page.locator("#keep-open-back").click()
     page.locator("#setup-skip").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     back = open_by(page, "banner")
     page.locator("#setup-keep-open").click()
@@ -196,7 +196,7 @@ def test_skip_back_and_escape_empty_nothing(new_context, case, watch, guard):
     typed(page, "skipped-pass")
     page.locator("#setup-skip").click()
     kept(page, "skipped-pass", "Skip for now")
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     open_by(page, "banner")
     emptied_at_the_opening(page, "Skip for now")
@@ -250,7 +250,7 @@ def test_the_banner_hidden_stays_hidden(new_context, case, watch, guard):
     assert page.evaluate("document.activeElement === document.querySelector('#nav-menu > summary')"), "the focus on ☰'s button"
     assert page.evaluate(f"localStorage.getItem({KEY!r})") == "hidden", "kept in the browser"
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     frames(page)
     assert banner.is_hidden(), "still hidden after a reload"
     stage["me"] = None
@@ -270,7 +270,7 @@ def test_the_banner_hidden_where_storage_refuses(new_context, case, watch, guard
     page.locator("#open-banner-hide").click()
     assert wait_until(page, "document.getElementById('open-banner').classList.contains('hidden')", 3), "hidden for this page"
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     frames(page)
     assert page.locator("#open-banner").is_visible(), "shown again at the next load"
 
@@ -615,7 +615,7 @@ def test_a_refused_read_forgets_the_hiding(new_context, case, watch, guard):
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
     assert wait_until(page, f"!({DIALOG_OPEN})", 5)
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     frames(page)
     assert page.locator("#open-banner").is_visible(), "the warning back on the server open again"
 

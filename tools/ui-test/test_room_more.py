@@ -21,11 +21,8 @@ so each check waits for what it looks at. The keyboard's test takes
 the room in Auto as the server has it (SET_MODE)."""
 import datetime
 import json
-import time
 
-from playwright.sync_api import Error as PlaywrightError
-
-from helpers import click_aside, hold, open_by_key, scaled, unhold, wait_held, wait_until
+from helpers import click_aside, hold, look_ms, open_by_key, open_details, settled, unhold, wait_held, wait_until
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -128,17 +125,13 @@ def open_list(tile, check, what):
     list anew, closed), until check (a JS function of the list's details)
     holds."""
     details = tile.locator(".tile-head details.problems")
-    end = time.time() + 5
-    while True:
-        try:
-            if not details.evaluate("(d) => d.open", timeout=1000):
-                details.locator(":scope > summary").click(timeout=1000)
-            if details.evaluate(check, timeout=1000):
-                return
-        except PlaywrightError:
-            pass
-        assert time.time() < end, what
-        tile.page.wait_for_timeout(100)
+
+    def look():
+        open_details(details)
+        return details.evaluate(check, timeout=look_ms())
+
+    ok, got = settled(tile.page, look, bool)
+    assert ok, f"{what} (the last look: {got})"
 
 
 def tile_of(page, rid):
@@ -310,7 +303,7 @@ def test_a_holiday_shows_its_end(page, case, reads):
               "each thermostat listed with the holiday and its end")
     page.keyboard.press("Escape")
     tile.locator(".room-name-btn").click()
-    page.wait_for_selector(sel + " .device", timeout=5000)
+    page.wait_for_selector(sel + " .device")
     assert wait_until(page, """(([sel, until]) => { const e = [...document.querySelectorAll(sel + ' .device-vals .cell.wide')].map((c) => c.innerText);
       return e.length > 0 && e.every((x) => x.includes(until)); })(%s)""" % json.dumps([sel, UNTIL[case.lang]]), 5), \
         "the device list's end in the same form"
@@ -377,15 +370,10 @@ def test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge(page, case, rea
     tile, sel = tile_of(page, rid)
     want = ON_MORE[case.lang].format(UNTIL[case.lang])
     tile.locator(".tile-info").click()
-    page.wait_for_selector(sel + " .device .device-vals", timeout=5000)
+    page.wait_for_selector(sel + " .device .device-vals")
     try:
-        end = time.time() + scaled(5)
-        geo = page.evaluate(HOLIDAY_ROW, sel)
-        while (geo["label"] != want or geo["ages"] != [age]) and time.time() < end:
-            page.wait_for_timeout(100)
-            geo = page.evaluate(HOLIDAY_ROW, sel)
-        assert geo["label"] == want, f"More says until when: {geo}"
-        assert geo["ages"] == [age], f"the values {age!r} old: {geo}"
+        ok, geo = settled(page, lambda: page.evaluate(HOLIDAY_ROW, sel), lambda g: g["label"] == want and g["ages"] == [age])
+        assert ok, f"More says until when ({want!r}), the values {age!r} old: {geo}"
         assert geo["wrapped"] or case.width > 480, f"on a phone More wraps under AUTO: {geo}"
         assert abs(geo["tools"] - geo["first"]) <= 1, f"the tools level with AUTO: {geo}"
         assert geo["rows"], f"a device row with Set and Actual: {geo}"

@@ -152,12 +152,17 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
-| Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel | "The scale" |
+| Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel; a product window the test must catch a state in, or a context within which the product must act | "The scale" |
+| Go | `testkit.LiveReplyTimeout()` | the reply timeout of a test's Cube client whose connection must stay up, a held one that is to resume among them: never the short `testkit.QuickReplyTimeout`, which only a test waiting it out against a silent fake takes | "The scale" |
 | UI | `held_timers(page, *kinds)` | a state the page takes back on a timer of its own: "Copied", the toast, the settings' push | "A timed state held" |
 | UI | `held_poll(page)` | a measure of what the page does by itself, which its poll would change | "The poll held" |
 | UI | `held_timers(page, *CLOCK)`, the parts' clock (`MassimoParts.clock`) | a count of what the page draws by itself, which the page's minute or an open window's warning or alert time would draw again, at a moment the test does not choose | "A timed state held" |
+| UI | `held_stream(page)` | a count of what the page draws or reads by itself, which the server's own events would draw or read again, at a moment the test does not choose: a follow-up's re-read of a C line up to 345 s after a configuration write, an earlier file's too | "The stream held" |
+| UI | `fixed_read(page, sel, by)` | a control that a flag or a variable makes read-only: its line naming what decides, never its `disabled` alone, which a control saved at once has before the settings are read too | "A setting read, not a control disabled" |
 | UI | `pause_clock(page)`, with the marker `clock` | a timer of the page's that the test runs itself | `tools/ui-test/README.md`, "The fixtures" |
-| UI | `scaled(seconds)`, `UI_TEST_SCALE` | a wait or a loop of the test's own | "The scale" |
+| UI | `scaled_ms(seconds)`, `look_ms()`, `scaled(seconds)`, `UI_TEST_SCALE` | a time a test states: a Playwright call longer than the page's default or within a look of `settled`, a page script that gives up, a kit's wait longer than its default | "The scale" |
+| UI | `page_defaults(context)`, which `new_context` of `conftest.py` gives every context | a Playwright call that states no time: every page's default, 5 s scaled | "The scale" |
+| UI | `api_call`, `api_open` of `conftest.py` | a request of a test's own to the server or to the fake Cube's control | "The scale" |
 | UI | `reads.age(rid, seconds, already=False)` | a look that depends on a value's age, which grows with the run | "How old the values are" |
 | App | `HeldAnswer` of the JVM tests; `Addresses.pick`'s `took` | an answer the code waits for, a probe's or a server's, that is to come after another or not before the code decides: let go by the test, never timed by it | [app/README.md](../app/README.md), "Building and testing" |
 
@@ -182,9 +187,10 @@ two reads where one moment is compared.
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |
 | UI | `boxes(page, *targets)` | where several elements are, compared: their boxes read at one moment | "One moment for several boxes" |
-| UI | `wait_until`, `settled(page, look, ok)` | a state the page is to draw; a look that takes several calls | "Waits and cleanups"; "What a test tells of a device or a room" |
+| UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw; a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
+| UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
-| UI | `wait_started`, `wait_log_live` | the page's start; the log taking the stream's state events | "The page's start"; "The log live" |
+| UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
@@ -267,9 +273,9 @@ the soak finds a flaky test that the runs of its pull request did not.
 
 | Suite | Guard | What it holds | In full |
 |-------|-------|---------------|---------|
-| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state and the fills followed by a change of the test's own, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
+| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
-| Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit; each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
+| Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
 ## How a Go test waits
@@ -300,6 +306,9 @@ A test waits for the thing it checks, never for a fixed time.
 
 `internal/testkit` holds the waits; only test files import it,
 and its `TestOnlyTestsImportTheKit` fails where another file does.
+The guard holds the fake push receiver, `internal/push/pushtest`, alike:
+neither is shipped (`GUIDELINES/config.ini`, `project.shipped`),
+and a package taken out of the shipped paths so joins its list, `testOnly`.
 
 | Call | What it does |
 |------|--------------|
@@ -536,6 +545,19 @@ What does not take the scale:
 - **A time the test gives the product** as an option,
   such as a poll interval or a backup window:
   the product's own clock is not the test's wait.
+  But where the test must catch a state within it,
+  the window is a deadline after which the test fails, and takes the scale
+  (AP SteadyTests, Block 53):
+  a hold of the Cube client's that the test's wait is to see,
+  as in `TestAStaleCubeAfterTheHold` and `TestAHoldEndsAtItsTime`.
+  What the wait saw is checked as it saw it, not read again after it,
+  when the window may be over by then.
+  So does a context within which the product must act before it ends,
+  such as the queue writing a line or a fake's first answer coming
+  (`TestReachedAfterTheContextEnds`, `TestRetryWaitEndsWithTheContext`);
+  a fake's delay that is to outlast such a context is scaled alike,
+  so that the two keep their order at every scale.
+  A context the product is to wait out, as a lock refused at its end, is not.
 
 **A product timer a test waits out** - a wait for an answer that never comes,
 a window that runs to its end - is shortened through an option:
@@ -578,14 +600,25 @@ A Cube client's `ReplyTimeout` is a deadline for the fake's answers too.
 The short timings of a quick test client are named in the kit:
 `testkit.QuickReplyTimeout`, 50 ms,
 and `testkit.QuickPollInterval`, 100 ms.
-The tests that shorten the timeout to wait it out against a silent fake,
+The short timeout is for a test that waits it out against a silent fake
+and goes on without that connection,
+as `TestAStaleCubeAfterTheHold` does.
+A test that gives a length of its own, to wait it out so
 and check the loss it brings against the poll's interval, which is not scaled,
-keep the length they give.
-The setup of a greeting that comes as its session ends,
-`lateGreeting` in `internal/cubelan`'s tests,
-also runs connections that must stay up,
-and two answers a slow runner delays past the timeout would end one:
-its client takes `testkit.Scale(testkit.QuickReplyTimeout)`.
+keeps that length.
+
+A client whose connection must stay up takes `testkit.LiveReplyTimeout()`,
+a second, scaled (AP SteadyTests, Block 48):
+one that the test uses, or checks, once the fake speaks.
+In `internal/cubelan`'s tests that is the held client that is to resume (`heldClient`),
+the client of a greeting that comes as its session ends (`lateGreeting`)
+and the one a single missed poll is to leave up (`TestOneMissedPollKeepsTheConnection`);
+the tests of a held Cube in `internal/proxy` and `internal/server` take it too.
+With 50 ms, two answers a slow runner delays past it end such a connection,
+or count a held one lost once more,
+and a command's late answer fails its `Send`.
+A loss that such a test waits for comes after two polls unanswered for a second each,
+well within the kit's wait of 5 s; both take the scale.
 
 A test that waits longer than it needs to shows in CI:
 the jobs Vet and test, Race and Test (armv6, QEMU)

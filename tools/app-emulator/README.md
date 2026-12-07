@@ -20,6 +20,10 @@ on the Google APIs image, before AP MobileApp's D122-A):
 about 2 to 4 minutes of builds, while which the emulator boots and sets up,
 the enrollment's 35 to 60 s, and the suite's 4 to 12 minutes;
 a host with its cores busy takes longer (below, "The first boot's time").
+On the present image, without Google Play services,
+the 17 passing runs of 2026-12-05 and 2026-12-06 took 11 to 14 minutes the job,
+12 in the middle, and 10 to 14 its step that runs `make ui` and `run.sh`;
+how those minutes divide was not measured on it.
 The first run on a machine also fetches the test libraries.
 
 ## What it needs
@@ -58,6 +62,7 @@ The first run on a machine also fetches the test libraries.
   where another is the default.
 - **Room in `TMPDIR`** (`/tmp` where it is not set) for the run's AVD,
   about 1.2 GB after a run on the Google APIs image,
+  before AP MobileApp's D122-A, and not measured on the present one,
   its data partition able to grow to 4 GB:
   where `/tmp` is a tmpfs, that is memory, and `TMPDIR` names another place.
 - **The host's tools**:
@@ -126,7 +131,7 @@ The first run on a machine also fetches the test libraries.
    It reads the window manager's policy and the activities' keyguard state alone,
    since `dumpsys window`'s whole dump opens with the last ANR's copy of the state.
 6. The finger enrolled by `EnrollTest` alone (below, "The fingerprint");
-   where that fails, the run stops there.
+   where that did not run and pass, strict or not, the run stops there.
 7. `:app:connectedFossDebugAndroidTest` on that emulator alone (`ANDROID_SERIAL`),
    given the servers' addresses and fingerprints, the user,
    the PIN and the name of the key's file as the instrumentation's arguments;
@@ -407,8 +412,14 @@ its More and I agree pressed,
 each touch of the sensor asked of the helper as above,
 until the phone has a strong biometric (`Fingers.enroll`).
 Where it fails, the run stops with Settings' screen kept,
-and the suite does not start;
-each case only checks that a finger is enrolled (`Fingers.check`),
+and the suite does not start.
+So it does where Gradle passes without it:
+on a loaded host the enrollment can end with "No test results",
+which Gradle passes,
+and the suite would then run with no finger enrolled,
+so its results are judged strictly in every run,
+whatever `APP_EMU_STRICT` says (`judge.sh`; AP SteadyTests, D40-A).
+Each case only checks that a finger is enrolled (`Fingers.check`),
 so that a failed enrollment is one failure, not a wait in every case.
 In the suite's own run `EnrollTest` passes at once.
 
@@ -512,7 +523,9 @@ their `massimo` and `tally` are in the run's work directory,
 `massimo-app-emulator.XXXXXX` under `TMPDIR` (`/tmp` where it is not set),
 the AVD in its `avd/`; the directory goes at the end of the run,
 and `KEEP=1 make app-emulator-test` keeps it, the AVD with it,
-about 1.2 GB after a run, and prints its path (AP CleanRuns, D4-A).
+about 1.2 GB after a run on the Google APIs image (before AP MobileApp's D122-A;
+not measured on the present image),
+and prints its path (AP CleanRuns, D4-A).
 The directory holds the run's PID and the emulator's in `pid`.
 A run that was killed, whose cleanup could not run, leaves its own;
 a later run removes it once neither runs and it is older than a day,
@@ -546,9 +559,12 @@ each `@Test` of `app/src/androidTest/kotlin/`,
 narrowed by the run's class (`APP_EMU_CLASS`,
 or `EnrollTest` for the enrollment),
 so that a new test is expected as soon as it is written.
-Gradle passes a run whose tests were skipped (an `assume`) or that ran fewer than that;
+Gradle passes a run whose tests were skipped (an `assume`),
+that ran fewer than that or that gave no results;
 strict, under CI (`CI=true`) or with `APP_EMU_STRICT=1`,
 the run fails there too, and says which.
+The enrollment's run is strict in every run (above, "The fingerprint");
+where the suite's is not, it only says so.
 
 A failed test has the first lines of its failure under it.
 Where the instrumentation ended before every test had run,
@@ -667,8 +683,9 @@ Its result counts with Android app's in the Tested record's `app=`.
 | `run.sh` | the run, as above; its work directory from `../workdir/workdir.sh`, which it sources, the UI suite's helper too (`tools/workdir/README.md`) |
 | `servers.sh` | the two servers, sourced by `run.sh` |
 | `slots.sh` | the checkout's lock, the slot and its ports, and the holder of both locks, sourced by `run.sh` |
+| `judge.sh` | a Gradle run's tally, strict or not, and the enrollment, which stops the run where it did not run and pass, sourced by `run.sh` |
 | `fingers.sh` | the helper that answers each touch a test asks for |
 | `sdk.sh` | `check` and `fetch` of the pinned emulator and image |
 | `pins.sh` | the pins |
 | `tally/` | the command that says what a Gradle run ran, against the tests the sources declare, with its Go tests |
-| `scripts_test.go`, `doc.go` | the Go tests of the helper, of the slots, of `sdk.sh` and of the pins, a part of `go test ./...` |
+| `scripts_test.go`, `doc.go` | the Go tests of the helper, of the slots, of the enrollment's judging, of `sdk.sh` and of the pins, a part of `go test ./...` |

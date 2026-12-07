@@ -13,7 +13,7 @@ settings back."""
 import json
 
 from conftest import api_call
-from helpers import cleanup, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until
+from helpers import cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until
 from test_limits import saved, top
 
 # The intervals' lists, their ids, and their texts' keys of what they do.
@@ -43,8 +43,8 @@ def test_poll_interval_set_by_its_flag(page, case):
         show_view(page, "maint")
         sel = page.locator("#interval-poll")
         assert read(page, "#interval-poll"), "the list is read"
-        assert wait_until(page, "document.querySelector('#interval-poll-text').textContent.includes('-poll')", 5), "the line is filled"
-        assert sel.is_disabled() and sel.input_value() == "default", "Default, read-only where the flag decides"
+        assert fixed_read(page, "#interval-poll", "-poll"), "read-only where the flag decides, the line naming it"
+        assert sel.input_value() == "default", "Default"
         text = page.locator("#interval-poll-text").inner_text()
         assert text.startswith(page.evaluate("t('maint.pollHint')")), "the line says what a poll does"
         assert "-poll" in text and page.evaluate("t('maint.off')") in text, "the line names the flag and Off"
@@ -160,8 +160,7 @@ def test_interval_fixed_by_flag(page, case):
     """-discover-interval decides the search for this run: read-only, the
     line naming the flag and the run's value, Off."""
     show_view(page, "maint")
-    assert wait_until(page, "document.querySelector('#interval-discover').disabled", 5), "read-only where the flag decides"
-    assert wait_until(page, "document.querySelector('#interval-discover-text').textContent.includes('-discover-interval')", 5), "the line names the flag"
+    assert fixed_read(page, "#interval-discover", "-discover-interval"), "read-only where the flag decides, the line naming it"
     assert setting("discover_interval").get("fixed_by") == "-discover-interval"
     show_view(page, "tiles")
 

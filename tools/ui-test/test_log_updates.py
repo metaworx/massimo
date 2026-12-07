@@ -570,7 +570,6 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -600,7 +599,6 @@ def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, cas
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)

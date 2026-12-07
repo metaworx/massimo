@@ -25,7 +25,8 @@
 # adb reverse for both servers' ports, the owner's key written to a file
 # on the emulator, the helper started; a guard that keeps the lock
 # screen away while Gradle runs (keyguard.log); the finger enrolled by
-# EnrollTest alone, the run stopped where that fails;
+# EnrollTest alone, the run stopped where that did not run and pass
+# (judge.sh);
 # then Gradle's :app:connectedFossDebugAndroidTest on that one emulator
 # (ANDROID_SERIAL), the servers, the user, the PIN and the key's file as
 # the instrumentation's arguments; after each of the two Gradle runs, what
@@ -40,8 +41,9 @@
 # test, Gradle's report and results).
 #
 # Gradle passes a run whose tests were skipped, or that ran fewer than
-# declared: strict (APP_EMU_STRICT=1, or CI=true as GitHub sets it), the
-# run fails there too.
+# declared, or that gave no results: strict (APP_EMU_STRICT=1, or CI=true
+# as GitHub sets it), the run fails there too. The enrollment is judged
+# strictly in every run (AP SteadyTests, D40-A).
 #
 # A run stopped by a signal (INT, TERM), as a CI runner stops a step at
 # its time limit, keeps them too: Gradle is waited for in the background,
@@ -116,8 +118,9 @@
 # builds' end);
 # APP_EMU_CORES (the emulator's CPUs, hw.cpu.ncore, default 2: 4 paid
 # neither on a quiet host nor on a loaded one, README.md, "The first
-# boot's time"); APP_EMU_STRICT (1: a test skipped or not run fails the
-# run, as under CI=true; 0 or empty: it is said only); APP_EMU_CLASS (a test class, or
+# boot's time"); APP_EMU_STRICT (1: a test of the suite skipped or not
+# run fails the run, as under CI=true; 0 or empty: it is said only; the
+# enrollment's fails every run); APP_EMU_CLASS (a test class, or
 # a class#method, as the instrumentation's -e class takes it);
 # APP_EMU_API_PORT_A and _B (the servers' ports, default the slot's,
 # 9443 + 2k and 9444 + 2k), APP_EMU_CUBE_PORT_A and _B (their fake
@@ -140,6 +143,8 @@ root=$(cd "$here/../.." && pwd)
 . "$here/servers.sh"
 # shellcheck source=slots.sh
 . "$here/slots.sh"
+# shellcheck source=judge.sh
+. "$here/judge.sh"
 # shellcheck source=../workdir/workdir.sh
 . "$here/../workdir/workdir.sh"
 
@@ -656,17 +661,6 @@ connected() {
 	step env -C "$root/app/android" ANDROID_SERIAL="$serial" ./gradlew --no-daemon --console=plain :app:connectedFossDebugAndroidTest "${given[@]}" "$@"
 }
 
-# tally what dir [class] says what the Gradle run named what ran, from its
-# results moved into dir, against the tests the sources declare, narrowed
-# by the class filter; strict, it fails where a test was skipped, failed
-# or not run.
-tally() {
-	local a=(-what "$1" -tests "$root/app/android/app/src/androidTest/kotlin")
-	[ -z "${3:-}" ] || a+=(-class "$3")
-	[ "$strict" = 0 ] || a+=(-strict)
-	"$work/tally" "${a[@]}" "$2"
-}
-
 # deaths says what the device's log holds on how the app's processes
 # ended, beyond the orchestrator's own end of each test (finished inst,
 # clear data) and the uninstall after a Gradle run (deletePackageX): a
@@ -694,21 +688,10 @@ deaths() {
 # The finger once, before the suite: a finger not enrolled is this one
 # failure, and not a wait in each case.
 echo "app-emulator: the finger, enrolled by EnrollTest alone"
-enroll=ch.metaworx.massimo.EnrollTest
 unlocked pin || die "the emulator's lock screen stays before the enrollment; the device's log: $out/logcat.txt"
 guard >"$out/keyguard.log" 2>&1 &
 pids+=("$!")
-if ! connected "$arg.class=$enroll"; then
-	reports "$out/enroll"
-	tally "the enrollment" "$out/enroll/test-results" "$enroll" || true
-	deaths
-	die "no finger was enrolled, which every case needs, so the suite did not start; Settings' screen is kept in $out/shots, the steps in $out/logcat.txt (MassimoEmu), Gradle's report in $out/enroll/report"
-fi
-reports "$out/enroll"
-if ! tally "the enrollment" "$out/enroll/test-results" "$enroll"; then
-	deaths
-	die "the enrollment did not run as it should (above), so the suite did not start"
-fi
+enrollment
 
 echo "app-emulator: the suite"
 unlocked pin || die "the emulator's lock screen stays before the suite; the device's log: $out/logcat.txt"
@@ -718,7 +701,7 @@ rc=0
 connected "${suite[@]}" || rc=$?
 reports "$out"
 counted=0
-tally "the suite" "$out/test-results" "${APP_EMU_CLASS:-}" || counted=$?
+tally "the suite" "$out/test-results" "${APP_EMU_CLASS:-}" "$strict" || counted=$?
 if [ "$rc" -ne 0 ] || [ "$counted" -ne 0 ]; then
 	deaths
 fi

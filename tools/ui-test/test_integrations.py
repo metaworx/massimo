@@ -9,14 +9,14 @@ run of a case has an installation of its own (helpers.own_id), revoked
 at the end: a revoked integration stays, disabled, and a request from
 its installation would join it."""
 import json
-import ssl
 import urllib.request
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page,
-                     proofs_of, reads_of, released, safe_route, scroll_width, show_view, taken, undo, wait_held, wait_until)
+from conftest import TOKEN, URL, api_call, api_open
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id,
+                     owner_page, proofs_of, reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms,
+                     wait_until)
 from test_admin_updates import out, stub_integrations
 from test_login import sign_in
 
@@ -25,14 +25,12 @@ HEADER = "X-MassimoHA-On-Behalf-Of"
 
 def raw_call(method, path, body=None, headers=None):
     """A request without the test token: the integration's own."""
-    tls = ssl.create_default_context()
-    tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
     data = json.dumps(body).encode() if body is not None else None
     h = dict(headers or {})
     if data is not None:
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(URL.rstrip("/") + "/" + path.lstrip("/"), method=method, headers=h, data=data)
-    with urllib.request.urlopen(req, timeout=5, context=tls) as resp:
+    with api_open(req) as resp:
         text = resp.read()
         return resp.status, json.loads(text) if text else None
 
@@ -246,7 +244,7 @@ def found_box(page):
     returned once the read this showing starts has been answered and
     drawn."""
     show_view(page, "tiles")
-    with page.expect_request(lambda r: r.method == "GET" and "/api/v1/integrations/found" in r.url, timeout=10000) as asked:
+    with page.expect_request(lambda r: r.method == "GET" and "/api/v1/integrations/found" in r.url, timeout=scaled_ms(10)) as asked:
         show_view(page, "system")
     answer = asked.value.response()
     assert answer is not None and answer.ok, "the found answer read"
@@ -316,7 +314,7 @@ def test_why_not_without_settings(page, case, reads):
     try:
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert page.evaluate("state.me.mode === 'users' && !hasCap('settings') && hasCap('integrations')"), "integrations, not settings"
         box = found_box(page)
         assert box.locator("p").first.inner_text() == page.evaluate("t('integrations.foundLoopback')"), "the reason"
@@ -325,7 +323,7 @@ def test_why_not_without_settings(page, case, reads):
         reads.clear("**/api/v1/me")
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
 
 
 def test_nothing_of_the_lan_before_its_answer(page, case):
@@ -396,7 +394,7 @@ def test_the_newest_read_of_the_integrations_wins(page, case):
     def answer(n, then):
         """The n-th held read answered, once the read its showing sends next, then, has been sent."""
         route, body = held[n - 1]
-        with page.expect_request(then, timeout=5000):
+        with page.expect_request(then):
             route.fulfill(status=200, content_type="application/json", body=body)
         frames(page)
 

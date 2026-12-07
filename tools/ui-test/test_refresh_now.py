@@ -12,7 +12,7 @@ import json
 import re
 
 from conftest import api_call
-from helpers import assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, stub_me, unhold, wait_until
+from helpers import assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, stub_me, unhold, wait_held, wait_until
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
@@ -35,12 +35,8 @@ class Held:
         self.routes.append(route)
 
     def wait(self, n, seconds=5):
-        """Waits until n refreshes have been sent."""
-        for _ in range(seconds * 10):
-            if len(self.routes) >= n:
-                return True
-            self.page.wait_for_timeout(100)
-        return len(self.routes) >= n
+        """Waits until n refreshes have been sent (wait_held)."""
+        return wait_held(self.page, self.routes, seconds, n)
 
     def answer(self, i, status=200, error=""):
         body = json.dumps({"error": error}) if error else OK

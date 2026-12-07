@@ -27,13 +27,12 @@ settings change refused goes back to the value that held, and a colour
 scheme refused to the schemes that held, and the page sends it in
 neither case (AP SteadyTests v1.1, D14-A, and v1.2, Block 19)."""
 import json
-import time
 
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings
-from helpers import (OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, scaled, sent_requests, settled,
-                     show_view, sign_out, start_pushed, wait_held, wait_until)
+from helpers import (OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, sent_requests, settled,
+                     show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until)
 from test_login import sign_in
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
@@ -90,11 +89,8 @@ def back(page, seen, before):
     after the before ones, and the stream open, for 10 s (scaled)."""
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page is shown"
-    end = time.monotonic() + scaled(10)
-    while not (len(seen) > before and page.evaluate("state.eventsOpen")):
-        if time.monotonic() >= end:
-            raise AssertionError(f"the stream did not open again after the sign-in: {len(seen) - before} new ticket(s)")
-        page.wait_for_timeout(200)
+    came, _ = settled(page, lambda: len(seen) > before and page.evaluate("state.eventsOpen"), bool, 10)
+    assert came, f"the stream did not open again after the sign-in: {len(seen) - before} new ticket(s)"
 
 
 def sign_in_key(page):
@@ -123,7 +119,6 @@ def own_page(new_context, guard, watch):
     name, as test_login.py's; the console is not watched there."""
     page = new_context().new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     return page
 
@@ -436,11 +431,8 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     page.evaluate("() => { document.getElementById('me-password-form').requestSubmit(); }")
     said = "(id) => document.getElementById(id).textContent.includes(%s)" % json.dumps(NOT_SENT[case.lang])
     for where in ("message", "me-password-msg"):
-        for _ in range(50):
-            if page.evaluate(said, where):
-                break
-            page.wait_for_timeout(200)
-        assert page.evaluate(said, where), f"#{where} says it was not sent"
+        came, _ = settled(page, lambda: page.evaluate(said, where), bool, 10)
+        assert came, f"#{where} says it was not sent"
     assert NOT_SENT[case.lang] in page.locator(".room .tile-result").first.inner_text(), "the tile says it was not sent"
     server_holds_settings(False)  # the owner's, which an earlier test's page pushed: none, so the sign-in hands over this browser's
     before, pushed = len(seen), len(pushes)
@@ -554,7 +546,7 @@ def test_late_refusal_of_an_earlier_sign_in(new_context, case, watch, guard):
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
     assert wait_until(page, f"!({DIALOG_OPEN}) && !!state.token", 10), "signed in, the card closed"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     held[0].fulfill(status=401, content_type="application/json", body=json.dumps({"error": "unauthorized"}))
     wait_until(page, f"window.lateRead !== null || {DIALOG_OPEN}", 5)
     for _ in range(10):  # a second card would open at the 401
@@ -592,16 +584,13 @@ def test_late_refusal_of_a_write(new_context, case, watch, guard):
       api('PUT', 'api/v1/me/preferences/late', {}).then(...said('api'));
       apiRaw('POST', 'api/v1/cubes/KEQ0000100/restore/plan?late=1', '{}', 'application/json').then(...said('raw'));
     }""")
-    for _ in range(25):
-        if len(held) == 2:
-            break
-        page.wait_for_timeout(200)
+    wait_held(page, held, n=2)
     assert len(held) == 2, f"both writes are sent while the card is open: {sent}"
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
     assert wait_until(page, f"!({DIALOG_OPEN}) && !!state.token", 10), "signed in, the card closed"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     for route in held:
         route.fulfill(status=401, content_type="application/json", body=json.dumps({"error": "unauthorized"}))
     assert wait_until(page, "window.late.api !== undefined && window.late.raw !== undefined", 5), "both answered"

@@ -127,8 +127,9 @@ the retry lists none of its own.
 with the page's DOM, console and network at every step.
 
 `UI_TEST_SCALE` stretches every wait of the suite:
-each wait of `helpers.py`, and the page fixture's,
-lasts its seconds times the scale,
+each wait of `helpers.py`, every page's default timeout,
+each time a test states (`scaled_ms`) and each request of a test's own
+(`api_call`) lasts its seconds times the scale,
 a positive number,
 as `MASSIMO_TEST_SCALE` does for the Go tests.
 Where it is not set, `run.sh` takes the host's load per core,
@@ -222,10 +223,12 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   with `browser_context_args` set from `case`),
   the token put into `localStorage` before the page loads,
   the page loaded with its room tiles and its event stream open;
-  it waits 30 s for the tiles (`helpers.wait_started`, scaled),
+  it waits 30 s for the tiles (`helpers.wait_rooms`, scaled),
   longer than the page's own limit of a read, 20 s,
   so that a late read fails as the page fails it;
   on a timeout it names the API reads still open and the page's message line;
+  its default timeout, as every page's of a context of the suite, is 5 s,
+  scaled (`helpers.page_defaults`);
 - `watch`:
   what the page did, for a test or the guard to look at: the stream requests,
   the used ticket handed out, console and page errors,
@@ -1256,8 +1259,10 @@ Node is not needed.
 - `go test ./...` counts per test file its fixed pauses (`wait_for_timeout`),
   its plain routes (`.route(`, not `safe_route`),
   its own definitions of a name `helpers.py` defines, its page scripts'
-  writes of the page's `state` and its fills followed by a change event of
-  its own (not `commit_field`), against the lists in `idioms/`,
+  writes of the page's `state`, its fills followed by a change event of
+  its own (not `commit_field`) and its deadlines of its own on the host's clock,
+  and per file of the suite its literal timeouts of 1000 ms or more,
+  against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,
   until its line there is lowered in the same commit (`docs/ui-testing.md`,
   section 1, "The old idioms counted" and "The page's state written").
@@ -1275,9 +1280,13 @@ Node is not needed.
   tells them (`reads.age`),
   since the page counts them from the server's start,
   and a long run's ages have two digits where a short one's have one.
-- A test's own wait loop ends at `scaled(seconds)` of `helpers.py`,
-  so that `UI_TEST_SCALE` stretches it as it does the kit's waits;
-  a window that waits for nothing to come does not take it.
+- A test states no time as a number and writes no wait loop of its own:
+  a Playwright call takes the page's default, a longer one `scaled_ms`,
+  a look's within `settled` `look_ms`, the page's start `wait_rooms`,
+  and a loop is one of the kit's waits,
+  so that `UI_TEST_SCALE` stretches every one;
+  a window that waits for nothing to come does not take it (`docs/ui-testing.md`,
+  section 1, "The scale").
 - A check that compares where elements are reads their boxes at one moment,
   with `boxes(page, …)` of `helpers.py`, not with a `bounding_box()` each:
   the page may draw between two calls (`docs/ui-testing.md`, section 1).
@@ -1333,3 +1342,8 @@ Node is not needed.
   5 and 10 minutes after the set's start,
   at which every problem list that names the window is drawn again,
   whichever test runs then (`test_unsaved.py`, AP SteadyTests v1.5, Block 32).
+  A count of what the page draws or reads holds the server's events too
+  (`with held_stream(page):`): a follow-up's re-read of a C line,
+  up to 345 s after a configuration write, an earlier file's among them,
+  is a `config` event that draws the device's room again (`test_unsaved.py`,
+  AP SteadyTests v1.10, Block 52).

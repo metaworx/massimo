@@ -17,7 +17,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
-                     sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_until)
+                     scaled_ms, sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_rooms, wait_until)
 from test_log_alerts import alerts_route
 from test_login import sign_in
 from test_oidc import provider  # noqa: F401, the fixture
@@ -516,7 +516,7 @@ def drop_backup(bid):
 def first_row(page, where):
     """The box's first row once its list is shown; a manual backup taken last is the newest."""
     row = page.locator(f"{where} .backups-list .backup-row").first
-    row.wait_for(timeout=10000)
+    row.wait_for(timeout=scaled_ms(10))
     return row
 
 
@@ -547,12 +547,12 @@ def test_a_backup_box_keeps_its_question(page, case):
         row.locator(".confirm-no").click()
         assert row.locator(".confirm-box").count() == 0, "No takes the question back"
         row.locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         show_view(page, "maint")
         fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
         if not fold.evaluate("(d) => d.open"):
             fold.locator("> summary").click()
-        fold.locator(".restore-plan").wait_for(timeout=5000)
+        fold.locator(".restore-plan").wait_for()
         fold.locator(".restore-actions button").first.click()
         assert wait_until(page, "!document.querySelector('.restore-plan')", 5), "Cancel takes the plan away in both"
     finally:
@@ -570,7 +570,7 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
         show_view(page, "cube")
         row = first_row(page, CUBE_BOX)
         row.locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         sign_out(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         frames(page)
@@ -864,7 +864,7 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider):
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"gone-{case.width}{case.lang}@example.org"})
     try:
         page.goto(URL)  # the enabled providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         panel = open_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
@@ -898,7 +898,7 @@ def test_a_closed_panel_reads_no_identities(page, case, provider):
     gets = []
     try:
         page.goto(URL)  # the enabled providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         panel = open_panel(page, f".user-panel[data-name='{user}']")
         panel.locator(".user-identities li[data-id]").wait_for()
         panel.locator("> summary").click()
@@ -1022,7 +1022,7 @@ def test_an_identitys_change(page, case, provider):
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"first-{case.width}{case.lang}@example.org"})
     try:
         page.goto(URL)  # the enabled providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         panel = open_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
@@ -1169,7 +1169,7 @@ def test_another_user_after_a_401_finds_no_backups(new_context, case, watch, gua
     try:
         show_view(page, "cube")
         first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         expire(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         frames(page)
@@ -1314,7 +1314,7 @@ def test_a_plan_goes_with_its_backup(page, case):
     try:
         show_view(page, "cube")
         first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{bid}")
         show_view(page, "tiles")
         show_view(page, "cube")
@@ -1342,7 +1342,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         mine = page.evaluate("state.me.token")
         panel = open_panel(page, f".user-panel[data-name='{name}']")
         row = panel.locator(".user-tokens li.token-current")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         assert row.get_attribute("data-id") == str(mine["id"]), "this device is the token in use"
         assert page.evaluate("t('users.thisDevice')") in row.inner_text(), "named so"
         assert panel.locator(".user-tokens li.token-current").count() == 1, "once"

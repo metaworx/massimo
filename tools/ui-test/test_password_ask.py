@@ -15,7 +15,7 @@ import urllib.error
 import pytest
 
 from conftest import URL, address_failures, api_call, fresh_session, password_proof
-from helpers import ASK_OPEN, OWNER_PASSWORD, answer_ask, named_buttons, proofs_of, scroll_width, show_view, wait_until
+from helpers import ASK_OPEN, OWNER_PASSWORD, answer_ask, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until
 from test_connect import FAKE_BRIDGE
 from test_users import keys_only_page, remove_user, revoke_keys
 
@@ -34,7 +34,7 @@ def operator_panel(page):
 def key_form(panel, key):
     """In the panel, key's Change… form opened; the form."""
     row = panel.locator(f".user-tokens li[data-id='{key['id']}']")
-    row.wait_for(timeout=5000)
+    row.wait_for()
     row.locator(".change-key").click()
     form = row.locator("form.token-change")
     form.wait_for()
@@ -170,10 +170,9 @@ def test_the_app_forgets_the_password_as_it_leaves_the_screen(new_context, case,
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("!!appBridge()") and page.evaluate("state.me.token.kind") == "session", "the app's page holds the session"
     with page.expect_response(lambda r: r.request.method == "DELETE" and r.url.endswith("/api/v1/me/password-mark")) as forgot:
         page.evaluate("""() => {
@@ -200,7 +199,7 @@ def test_a_user_with_keys_alone_is_told_who_can_help(new_context, case, watch, g
         puts = proofs_of(page, "/tokens/")
         show_view(page, "profile")
         row = page.locator(f"#profile-tokens li[data-id='{own}']")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         row.locator(".change-key").click()
         form = row.locator("form.token-change")
         form.wait_for()

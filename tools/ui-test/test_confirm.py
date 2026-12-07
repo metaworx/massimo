@@ -120,7 +120,7 @@ def test_unconfirmed_marks(page, case, reads):
     page.keyboard.press("Escape")
 
     room.locator(".room-name-btn").click()
-    page.wait_for_selector(".room .device", timeout=5000)
+    page.wait_for_selector(".room .device")
     row = room.locator(".device:not(.virtual)", has=page.locator(".device-name", has_text=dev["name"])).first
     row.locator(".problems-sum").click()
     assert row.locator(".problem-flags .flag", has_text=says["badge"]).first.get_attribute("title") == says["title"], "the row's flag"
@@ -129,7 +129,7 @@ def test_unconfirmed_marks(page, case, reads):
 
     confirmation("unconfirmed", ["eco_temp", "program.monday", "program.monday.2"])
     room.locator(".tile-cog").click()
-    page.wait_for_selector(".room .config-body", timeout=5000)
+    page.wait_for_selector(".room .config-body")
     room.locator(".config-tabs [data-tab=devices]").click()
     form = room.locator(".cfg-device", has=page.locator(".device-name", has_text=dev["name"])).first
     notice = form.locator(".device-unconfirmed")

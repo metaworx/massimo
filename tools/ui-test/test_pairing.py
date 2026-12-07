@@ -13,14 +13,13 @@ four cases share the server. The fake Cube's lines are the Go tests'
 (internal/server); here the server's log says what was sent."""
 import json
 import os
-import ssl
-import time
 import urllib.error
 import urllib.request
 
 import pytest
 
-from helpers import boxes, named_buttons, scroll_width, show_view, wait_until
+from conftest import api_open
+from helpers import boxes, named_buttons, scaled_ms, scroll_width, settled, show_view, wait_rooms, wait_until
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/").rstrip("/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -48,14 +47,14 @@ GONE = "!state.rooms.some((r) => r.devices.some((d) => d.rf_address === '" + DEV
 
 
 def api(method, path, body=None):
-    """The API with the suite's token; the status and the answer."""
-    tls = ssl.create_default_context()
-    tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
+    """The API with the suite's token; the status and the answer, within
+    a minute, scaled (api_open): a removal and a read of the Cube wait for
+    the Cube."""
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(URL + path, data=data, method=method,
                                  headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(req, timeout=60, context=tls) as resp:
+        with api_open(req, 60) as resp:
             return resp.status, json.loads(resp.read() or b"null")
     except urllib.error.HTTPError as e:
         return e.code, None
@@ -94,13 +93,12 @@ def reconnected(start):
     return "; the server reconnected meanwhile: " + " | ".join(lines) if lines else ""
 
 
-def pair_by_api():
+def pair_by_api(page):
     """Pairing through the API until the fake's device is on the server,
-    then stopped: a device that joined while the page was not looking."""
+    then stopped: a device that joined while the page was not looking
+    (page waits between the looks)."""
     assert api("POST", CUBE + "/pairing", {"seconds": 30})[0] == 200, "pairing started"
-    end = time.time() + 10
-    while time.time() < end and api("GET", CUBE + "/devices/" + DEV)[0] != 200:
-        time.sleep(0.2)
+    settled(page, lambda: api("GET", CUBE + "/devices/" + DEV)[0], lambda status: status == 200, 10)
     assert api("DELETE", CUBE + "/pairing")[0] == 200, "pairing stopped"
     assert api("GET", CUBE + "/devices/" + DEV)[0] == 200, "the device joined"
 
@@ -154,7 +152,7 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     countdown = "(document.querySelector(\"%s .pairing-countdown\") || {}).textContent || ''" % PANEL
     assert wait_until(page, "(%s).includes(%s)" % (countdown, json.dumps(LEFT[case.lang])), 5), "the countdown"
     row = pairing.locator(".pair-device[data-rf='%s']" % DEV)
-    row.wait_for(timeout=10000)
+    row.wait_for(timeout=scaled_ms(10))
     assert "TEQ0000001" in row.inner_text(), "the device's serial"
     named_buttons(page, "the pairing")
     assert scroll_width(page) <= case.width, "no horizontal scroll with the joined device"
@@ -170,7 +168,7 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
     form.locator("select[name=room]").select_option(str(room["id"]))
     assert name.input_value() == "Pair test", "a name typed stays when the room changes"
     assert form.locator("input[name=copy]").is_checked(), "the copy is on by default"
-    with page.expect_response(lambda r: r.request.method == "PUT" and CUBE + "/devices/" in r.url, timeout=60000) as put:
+    with page.expect_response(lambda r: r.request.method == "PUT" and CUBE + "/devices/" in r.url, timeout=scaled_ms(60)) as put:
         form.locator("button[type=submit]").click()
     answer = put.value.json()
     assert "copied" in answer, f"the PUT's answer: {answer}{reconnected(len(before))}"
@@ -220,9 +218,9 @@ def test_pair_put_into_a_room_and_remove(page, case, clean):
 
 
 def test_put_into_a_room_from_devices_without_a_room(page, case, clean):
-    pair_by_api()
+    pair_by_api(page)
     page.reload()
-    page.wait_for_selector(".room")
+    wait_rooms(page)
     room = first_room(page)
     before = serve_log()
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
@@ -287,9 +285,9 @@ def takes_the_rooms_setpoint(page, room, before):
 
 
 def test_remove_from_devices_without_a_room(page, case, clean):
-    pair_by_api()
+    pair_by_api(page)
     page.reload()
-    page.wait_for_selector(".room")
+    wait_rooms(page)
     row = page.locator("#unlisted .device[data-rf='%s']" % DEV)
     row.locator(".remove-device").click()
     row.locator(".confirm-box .confirm-yes").click()

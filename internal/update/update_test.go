@@ -939,7 +939,8 @@ func TestRetryWaitEndsWithTheContext(t *testing.T) {
 	list := "/repos/" + Repo + "/releases"
 	gh.failFirst(list, 503, 503, 503)
 	c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	// The first answer must come within the context: scaled.
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(200*time.Millisecond))
 	defer cancel()
 	start := time.Now()
 	_, err := c.Latest(ctx, "alpha")

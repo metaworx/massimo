@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -233,12 +234,19 @@ func TestNever(t *testing.T) {
 	}
 }
 
-// kitImport is the package's import path.
-const kitImport = "go.metaworx.ch/massimo/internal/testkit"
+// testOnly are the import paths of the packages only tests import, each
+// with the packages under it: the kit, and the fake push receiver. They
+// are the Go packages GUIDELINES/config.ini takes out of project.shipped.
+var testOnly = []string{
+	"go.metaworx.ch/massimo/internal/testkit",
+	"go.metaworx.ch/massimo/internal/push/pushtest",
+}
 
-// The kit is test code: no file of the module but a test, or one of the
-// kit's own, imports it or a package under it, so that nothing shipped
-// waits as a test does.
+// The kit and the fake push receiver are test code: no file of the
+// module but a test, or one of such a package's own, imports one of them
+// or a package under it, so that nothing shipped waits as a test does
+// or links the test's push service, and the shipped paths may leave them
+// out.
 func TestOnlyTestsImportTheKit(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -247,9 +255,23 @@ func TestOnlyTestsImportTheKit(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
 		t.Fatalf("no module root at %s: %v", root, err)
 	}
-	here, err := filepath.Abs(".")
+	mod, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	module := modulePath(mod)
+	// A test-only package's own files may import it, and each other.
+	var own []string
+	for _, p := range testOnly {
+		rel, ok := strings.CutPrefix(p, module+"/")
+		if !ok {
+			t.Fatalf("%s is not a package of the module %s", p, module)
+		}
+		dir := filepath.Join(root, filepath.FromSlash(rel))
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("no package %s at %s: %v", p, dir, err)
+		}
+		own = append(own, dir+string(filepath.Separator))
 	}
 	seen := 0
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -267,7 +289,7 @@ func TestOnlyTestsImportTheKit(t *testing.T) {
 			return nil
 		}
 		// The kit's own packages build on each other (cubewatch on the kit).
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || strings.HasPrefix(path, here+string(filepath.Separator)) {
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") || slices.ContainsFunc(own, func(dir string) bool { return strings.HasPrefix(path, dir) }) {
 			return nil
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ImportsOnly)
@@ -276,7 +298,8 @@ func TestOnlyTestsImportTheKit(t *testing.T) {
 		}
 		seen++
 		for _, imp := range f.Imports {
-			if p, _ := strconv.Unquote(imp.Path.Value); p == kitImport || strings.HasPrefix(p, kitImport+"/") {
+			p, _ := strconv.Unquote(imp.Path.Value)
+			if slices.ContainsFunc(testOnly, func(o string) bool { return p == o || strings.HasPrefix(p, o+"/") }) {
 				rel, _ := filepath.Rel(root, path)
 				t.Errorf("%s imports %s, which only tests may", rel, p)
 			}
@@ -289,4 +312,14 @@ func TestOnlyTestsImportTheKit(t *testing.T) {
 	if seen < 100 {
 		t.Fatalf("only %d files read under %s: the walk missed the module", seen, root)
 	}
+}
+
+// modulePath is the path a go.mod's module line names.
+func modulePath(mod []byte) string {
+	for line := range strings.Lines(string(mod)) {
+		if p, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.Trim(strings.TrimSpace(p), `"`)
+		}
+	}
+	return ""
 }

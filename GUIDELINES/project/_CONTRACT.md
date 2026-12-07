@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.29.0)
+# {{project_name}} — Project Contract (v1.30.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -62,6 +62,7 @@ not this block:
 - `:!packaging/site/privacy.html`
 - `:!*_test.go`
 - `:!internal/testkit/**`
+- `:!internal/push/pushtest/**`
 - `:!**/testdata/**`
 - `:!packaging/apt/test.sh`
 - `:!packaging/deb/test.sh`

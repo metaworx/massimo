@@ -14,7 +14,7 @@ import os
 import time
 
 from conftest import TOKEN, URL, clear_preferences
-from helpers import wait_until
+from helpers import wait_rooms, wait_until
 
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
 
@@ -85,7 +85,6 @@ def test_sign_in_shows_self_signed_notice(new_context, case, watch, guard):
         ctx.route("**/healthz", fulfil_with(body))
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open && state.version !== null", 5), \
@@ -119,7 +118,6 @@ def test_app_leaves_out_self_signed_notice(new_context, case, watch, guard):
         ctx.route("**/healthz", fulfil_with(body))
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         if token is None:
@@ -127,7 +125,7 @@ def test_app_leaves_out_self_signed_notice(new_context, case, watch, guard):
                 "the sign-in dialog opens and /healthz was read"
             assert page.locator("#login-tls").is_hidden(), "no comparison asked in the app's sign-in"
         else:
-            page.wait_for_selector(".room", timeout=10000)
+            wait_rooms(page)
             assert wait_until(page, "!document.getElementById('tls-notice').classList.contains('hidden')", 5), \
                 "the expiry warning shows"
             text = page.locator("#tls-notice-text").inner_text()

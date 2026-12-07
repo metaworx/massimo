@@ -13,12 +13,12 @@
 // while it hands its listener on (Listen, ListenPacket), the rule of
 // parallel tests, which a package's guard holds its tests to
 // (ParallelOrListed, Swapping), a file made once per test binary, of
-// which each test writes a copy (FileTemplate, WriteNew), and the short
+// which each test writes a copy (FileTemplate, WriteNew), the short
 // timings of a quick test Cube client (QuickReplyTimeout,
-// QuickPollInterval). Of its
-// subpackages, cubewatch watches the lines a fake Cube receives, and
-// storekit opens a copy of a store the migrations made once per test
-// binary.
+// QuickPollInterval), and the reply timeout of one whose connection must
+// stay up (LiveReplyTimeout). Of its subpackages, cubewatch watches the
+// lines a fake Cube receives, and storekit opens a copy of a store the
+// migrations made once per test binary.
 //
 // Every wait is scaled by MASSIMO_TEST_SCALE, a positive number: make
 // race sets 2 and make test-armv6 4, so that a slow runner waits longer
@@ -56,13 +56,22 @@ const Tick = 10 * time.Millisecond
 
 // QuickReplyTimeout is the reply timeout of a quick test Cube client
 // (cubelan.Options.ReplyTimeout), so short that a fake that answers
-// nothing is soon lost. It is a deadline for the fake's answers too.
-// Where a test only waits it out against a silent fake, it keeps its
-// length: the test checks the loss it brings. Where a setup runs
-// connections that must stay up, it takes the scale
-// (Scale(QuickReplyTimeout)), since two answers a slow runner delays
-// past it end a connection.
+// nothing is soon lost. It is a deadline for the fake's answers too, one
+// a loaded runner misses. Only a test that waits it out against a silent
+// fake, and goes on without that connection, takes it, as it is: the test
+// checks the loss it brings. A connection that must stay up takes
+// LiveReplyTimeout.
 const QuickReplyTimeout = 50 * time.Millisecond
+
+// LiveReplyTimeout is the reply timeout of a test Cube client
+// (cubelan.Options.ReplyTimeout) whose connection must stay up: one that
+// the test uses, or checks, once the fake speaks, a held one that is to
+// resume among them. It is a deadline for answers that come, so it is a
+// second and takes the scale, as a wait does: two answers a slow runner
+// delays past a short timeout would end a connection, or count it lost
+// once more, and a command's late answer fails its Send. A silent fake is
+// then lost after two polls of that length.
+func LiveReplyTimeout() time.Duration { return Scale(time.Second) }
 
 // QuickPollInterval is the poll interval of a quick test Cube client
 // (cubelan.Options.PollInterval, or the server's option of that name),

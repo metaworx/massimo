@@ -16,7 +16,7 @@ import (
 func TestAHeldCubeIsListedAsHeld(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(Options{PollInterval: testkit.QuickPollInterval, CubeHold: time.Minute,
-		cubeOptions: func(o *cubelan.Options) { o.ReplyTimeout = testkit.QuickReplyTimeout }}))
+		cubeOptions: func(o *cubelan.Options) { o.ReplyTimeout = testkit.LiveReplyTimeout() }}))
 	fc, ts := r.fc, r.ts
 	link := func() map[string]any {
 		var cubes []map[string]any

@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from helpers import FOUND2, SEARCHING, choose_cube, cube_item, found_text, held_timers, open_found, scroll_width, show_view, wait_held, wait_until
+from helpers import FOUND2, SEARCHING, choose_cube, cube_item, found_text, held_timers, open_found, scaled_ms, scroll_width, show_view, wait_held, wait_until
 
 GATEWAY = {"en": "gateway", "de": "Gateway"}
 VIA_PROXY = {"en": "via proxy at {address}", "de": "über Proxy {address}"}
@@ -272,7 +272,7 @@ def test_search_toast_shows_the_found(page, case):
     found Cubes' fold open, and closes the toast."""
     with held_timers(page, "toast"):  # shown until Show is clicked, not until its 8 s are up
         choose_cube(page, "__discover")
-        page.locator("#toast-action").wait_for(state="visible", timeout=10000)
+        page.locator("#toast-action").wait_for(state="visible", timeout=scaled_ms(10))
         page.locator("#toast-action").click()
         assert wait_until(page, "MassimoParts.pages.shown() === 'system'", 3), "Show opens System settings"
         assert page.locator("#toast").is_hidden(), "and closes the toast"

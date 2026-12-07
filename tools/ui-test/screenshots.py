@@ -51,11 +51,11 @@ import json
 import math
 import re
 import sys
-import time
 from pathlib import Path
 from urllib.parse import urlparse
 
-from helpers import open_personal_page, show_view
+from helpers import open_personal_page, page_defaults, show_view, wait_rooms
+from helpers import wait_until as holds
 
 OUT = Path(__file__).resolve().parents[2] / "docs" / "screenshots"
 NOW = "2026-11-03T20:51:00+01:00"            # the page's clock: the greeting's Cube clock in TZ
@@ -280,14 +280,10 @@ class Answers:
 
 
 def wait_until(page, expr, seconds):
-    """Polls a page expression from here: the page's CSP rules out
-    wait_for_function with a string."""
-    end = time.time() + seconds
-    while time.time() < end:
-        if page.evaluate(expr):
-            return True
-        page.wait_for_timeout(100)
-    raise TimeoutError("not reached: " + expr)
+    """The kit's wait_until, for seconds (scaled), raising where expr does
+    not hold in time: a shot that cannot be taken."""
+    if not holds(page, expr, seconds):
+        raise TimeoutError("not reached: " + expr)
 
 
 def to_top(page, locator):
@@ -299,7 +295,7 @@ def load(page, url):
     """The page as every shot starts: loaded, the rooms in, the first
     room's devices stale, nothing pending."""
     page.goto(url)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     wait_until(page, "state.eventsOpen && state.rooms.length > 0", 10)
     page.evaluate("""(iso) => {
       for (const x of state.rooms[0].devices) {
@@ -455,13 +451,13 @@ def step(page, which):
 def shoot(browser, url, token, width, theme, lang, pages, problems):
     ctx = browser.new_context(viewport={"width": width, "height": HEIGHT[width]}, device_scale_factor=1,
                               locale=LOCALE[lang], timezone_id=TZ, color_scheme=theme, reduced_motion="reduce")
+    page_defaults(ctx)
     ctx.add_init_script(f"localStorage.setItem('massimo.token', {token!r});"
                         f"localStorage.setItem('massimo.theme', {theme!r});" + STREAM_STUB)
     answers = Answers()
     ctx.route("**/api/v1/**", answers.api)
     ctx.route("**/healthz", answers.healthz)
     page = ctx.new_page()
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: problems.append(f"{width} {theme} {lang}: page error: {e}"))
     page.clock.set_fixed_time(NOW)
     for which in pages:

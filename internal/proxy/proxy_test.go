@@ -655,9 +655,11 @@ func TestProxyKeepsClientsThroughAResumedHold(t *testing.T) {
 	t.Cleanup(func() { fc.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	// Short polls, so that two missed ones begin a hold quickly, as the
-	// Cube client's heldClient has them.
-	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.QuickReplyTimeout,
+	// Short polls and the reply timeout of a connection that must stay up,
+	// as the held one must once the fake speaks again, so that two missed
+	// polls begin a hold and no late answer does, as the Cube client's
+	// heldClient has them.
+	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.LiveReplyTimeout(),
 		Hold: time.Minute, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
 	testkit.Ready(t, c)

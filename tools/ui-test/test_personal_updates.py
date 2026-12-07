@@ -16,7 +16,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call
 from helpers import (OPERATOR_PASSWORD, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, released, replaced, show_view, taken, undo,
-                     wait_held, wait_until)
+                     wait_held, wait_rooms, wait_until)
 from test_admin_updates import menu_mark, out
 from test_login import sign_in
 from test_notifications import FAKE_PUSH, reload_with
@@ -190,10 +190,9 @@ def test_the_app_names_a_linked_account_by_its_provider(new_context, case, watch
         ctx.add_init_script(path=FAKE_BRIDGE)
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert page.evaluate("!!appBridge()"), "the page runs in the app"
         profile_shown(page)
         row = page.locator("#profile-identities .user-identities li[data-id]").filter(has_text=provider.email)
@@ -211,7 +210,6 @@ def test_a_current_password_alone_is_no_change(new_context, case, watch, guard):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)

@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import CHANGES, StubLog, isolate_log, log_event, named_buttons, safe_route, scroll_width, show_view, wait_held, wait_log_live, wait_until
+from helpers import (CHANGES, StubLog, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view, wait_held,
+                     wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
 NO_OLDER = {"en": "No older events", "de": "Keine älteren Ereignisse"}
@@ -412,8 +413,9 @@ def open_every_cubes_log(page, query, ready):
     page.evaluate("clearInterval(MassimoParts.log.state.pollTimer)")
 
 
-# POLL_ENDS runs a poll of the log and says whether it ended within 3 s.
-POLL_ENDS = "Promise.race([MassimoParts.log.poll().then(() => 'ended'), new Promise((r) => setTimeout(() => r('still polling'), 3000))])"
+# POLL_ENDS runs a poll of the log and says whether it ended within the
+# milliseconds given.
+POLL_ENDS = "(ms) => Promise.race([MassimoParts.log.poll().then(() => 'ended'), new Promise((r) => setTimeout(() => r('still polling'), ms))])"
 
 # HOLD_LOG has the page's api() hold every read of the log, after= too,
 # until the test answers it from window.logAnswers; the log button's
@@ -551,7 +553,7 @@ def test_log_of_every_cube_loads_again_after_a_long_pause(page, case):
         open_every_cubes_log(page, "cubes=all&range=all", "MassimoParts.log.state.lines.some((l) => l.id === 20)")
         lines.extend({"id": 20 + i, "kind": "hello", "time": iso(now - 8000 + i)} for i in range(1, 2501))
         asked.clear()
-        assert page.evaluate(POLL_ENDS) == "ended", "the poll ends"
+        assert page.evaluate(POLL_ENDS, scaled_ms(3)) == "ended", "the poll ends"
         assert wait_until(page, "!MassimoParts.log.state.loading && MassimoParts.log.state.lines.some((l) => l.id === 2520)", 5), "the log loaded again"
         after = [parse_qs(urlparse(u).query).get("after", [""])[0] for u in asked]
         assert after == [str(20 + 200 * n) for n in range(10)] + [""], f"ten pages, then the log again: {after}"
@@ -578,7 +580,7 @@ def test_log_of_every_cube_on_an_older_server(page, case):
         open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 300)")
         lines.extend({"id": 300 + i, "kind": "hello", "time": iso(now - 100 + i)} for i in range(1, 6))
         asked.clear()
-        assert page.evaluate(POLL_ENDS) == "ended", f"the poll ends ({len(asked)} requests)"
+        assert page.evaluate(POLL_ENDS, scaled_ms(3)) == "ended", f"the poll ends ({len(asked)} requests)"
         after = [parse_qs(urlparse(u).query).get("after") for u in asked]
         assert after == [["300"], ["305"]], f"two requests, the second after the first's last: {after}"
         ids = page.evaluate("MassimoParts.log.state.lines.map((l) => l.id)")
@@ -603,7 +605,7 @@ def test_log_of_every_cube_on_an_older_server_in_a_range(page, case):
     try:
         open_every_cubes_log(page, "cubes=all&range=1h", "MassimoParts.log.state.range === '1h' && MassimoParts.log.state.lines.length === 10")
         lines.extend({"id": 300 + i, "kind": "hello", "time": iso(now - 5 + i)} for i in range(1, 3))
-        assert page.evaluate(POLL_ENDS) == "ended", "the poll ends"
+        assert page.evaluate(POLL_ENDS, scaled_ms(3)) == "ended", "the poll ends"
         ids = page.evaluate("MassimoParts.log.state.lines.map((l) => l.id)")
         assert ids == list(range(291, 303)), f"the hour's lines and the two new ones, none from before the hour: {ids[:3]}…({len(ids)})"
     finally:
@@ -1579,9 +1581,7 @@ def test_log_address_with_unknown_values(page, case):
     assert log_shown(page) and devices_loaded(page), "the log, the Cube's devices loaded"
     assert wait_until(page, "location.hash === '#log'", 5), f"the address drops them: {page.evaluate('location.hash')}"
     assert choices(page) == ["20", "", ""], "the last 20 events, every kind and device"
-    end = time.time() + 5
-    while not (asked and "device=" not in asked[-1]) and time.time() < end:
-        page.wait_for_timeout(100)
+    settled(page, lambda: asked[-1:], lambda last: bool(last) and "device=" not in last[0])
     assert asked and "device=" not in asked[-1] and "kind=" not in asked[-1], f"the log asked for every device: {asked}"
     show_view(page, "tiles")
 

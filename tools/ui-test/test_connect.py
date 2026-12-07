@@ -30,7 +30,7 @@ from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
-                     open_personal_page, settled, undo, wait_bubble_foot, wait_until)
+                     open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until)
 
 CONNECT = URL + "ui/connect.html"
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
@@ -70,7 +70,6 @@ def open_connect(new_context, guard, watch, config=None):
         ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT)
@@ -524,10 +523,9 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("state.token") == TOKEN, "the page has the app's token"
     assert page.evaluate("localStorage.getItem('massimo.token')") is None, "and the browser keeps none"
     assert calls(page, "token") == [["token"]], "asked once, at the start"
@@ -542,7 +540,7 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     page.locator("#login-form button[type=submit]").click()
     # The rooms are still drawn behind the dialog: the session is waited for.
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'setToken').length >= 2", 10), "the sign-in hands the app its session"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     sets = calls(page, "setToken")
     assert len(sets) == 2 and isinstance(sets[1][1], str) and sets[1][1] not in ("", TOKEN), f"the session goes to the app: {sets}"
     assert page.evaluate("state.token") == sets[1][1]
@@ -1251,7 +1249,7 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert wait_until(slow, "!!conn.probes.s1 && conn.probes.s1.state === 'probing'", 3)
     panel = settings_of(slow, "Home", "certificate")
     assert panel.locator(".server-certificate").inner_text() == said(slow, "connect.certWaiting"), "waiting, not down"
-    panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=8000)
+    panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=scaled_ms(8))
     assert panel.locator(".server-certificate .cert-fp").inner_text() == FP1
     # a server of plain HTTP alone, no fingerprint pinned: none, also while its first probe runs
     slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
@@ -1471,7 +1469,6 @@ def server_page(new_context, guard, watch, login, token=None, address="", more=N
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL + address)
     return page
@@ -1537,7 +1534,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert page.locator("#login-form").is_hidden() and page.locator("#login-keep-retry").is_visible()
     named_buttons(page, "the login not kept")
     page.locator("#login-keep-retry").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert len(calls(page, "login.keep")) == 2, "Try again asks again"
     assert not page.evaluate("document.getElementById('login-dialog').open"), "and the page is signed in"
 
@@ -1572,7 +1569,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     session = page.evaluate("state.token")
     page.locator("#nav-menu summary").click()
     page.locator("#menu-logout").click()
@@ -1594,7 +1591,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     open_personal_page(page)
     page.locator("#logout-btn").click()
     assert connects(page, 2), "the personal page's Sign out asks for the list too"
@@ -1635,7 +1632,7 @@ def test_server_page_login_by_fingerprint(new_context, case, watch, guard):
     assert page.locator("#login-form").is_visible()
     assert page.locator("#login-keep-row").is_hidden(), "a key kept: no switch"
     fingerprint.click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert calls(page, "login.fingerprint") == [["login.fingerprint"]]
     assert page.evaluate("state.token") == TOKEN, "signed in with the app's session"
     assert page.evaluate("localStorage.getItem('massimo.token')") is None, "and the browser keeps none"
@@ -1676,7 +1673,7 @@ def test_server_page_first_owner_keeps_the_login(new_context, case, watch, guard
     stubbed as an open server without users once the page is in."""
     for plain in (False, True):
         page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": plain}}, token=TOKEN)
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
         page.evaluate("loadMe()")
         assert wait_until(page, "!document.getElementById('setup').classList.contains('hidden')", 5), "the first owner's form shows"
@@ -1724,7 +1721,7 @@ def test_server_page_menu_app_entries(new_context, case, watch, guard):
     width in the six languages; an app before contract version 5 has
     neither."""
     page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     page.locator("#nav-menu summary").click()
     entries = [page.locator("#menu-server-settings"), page.locator("#menu-app-settings")]
     for e in entries:
@@ -1754,14 +1751,14 @@ def test_server_page_menu_app_entries(new_context, case, watch, guard):
 
     # the entries are the bridge's calls, a login by fingerprint configured or not
     plain = server_page(new_context, guard, watch, None, token=TOKEN)
-    plain.wait_for_selector(".room", timeout=10000)
+    wait_rooms(plain)
     plain.locator("#nav-menu summary").click()
     plain.locator("#menu-server-settings").wait_for(state="visible")
     assert plain.locator("#menu-app-settings").is_visible(), "both, without the login by fingerprint"
 
     older = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN,
                         more={"appEntries": False})
-    older.wait_for_selector(".room", timeout=10000)
+    wait_rooms(older)
     older.locator("#nav-menu summary").click()
     older.locator("#menu-servers").wait_for(state="visible")
     assert older.locator("#menu-server-settings").is_hidden() and older.locator("#menu-app-settings").is_hidden(), "an app before version 5: neither"
@@ -1780,7 +1777,6 @@ def test_connect_opens_what_the_address_names(new_context, case, watch, guard):
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT + "#settings=s2")
@@ -1947,7 +1943,7 @@ def test_server_page_this_devices_key(new_context, case, watch, guard):
         page.locator("#login-password").fill(OPERATOR_PASSWORD)
         page.locator("#login-form button[type=submit]").click()
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
-        row.wait_for(timeout=10000)
+        row.wait_for(timeout=scaled_ms(10))
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
                                 f".includes({json.dumps(REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']))})", 5), \
             f"a toast names the key the sign-in revoked: {page.locator('#toast').inner_text()!r}"
@@ -1993,7 +1989,7 @@ def test_server_page_revoked_at_once(new_context, case, watch, guard):
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
                                 f".includes({json.dumps(REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']))})", 10), \
             f"a toast names the key the sign-in revoked at once: {page.locator('#toast').inner_text()!r}"
-        page.locator("#profile-tokens li[data-id]").first.wait_for(timeout=10000)
+        page.locator("#profile-tokens li[data-id]").first.wait_for(timeout=scaled_ms(10))
         made.append(page.evaluate("state.me.token.id"))
         assert page.locator(f"#profile-tokens li[data-id='{gone['id']}']").count() == 0, "the key revoked is not listed"
         assert page.locator("#profile-tokens li.token-marked").count() == 0, "nor marked"
@@ -2439,7 +2435,6 @@ def test_connect_unreachable_from_address(new_context, case, watch, guard):
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT + "#unreachable=s2")

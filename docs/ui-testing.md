@@ -1,4 +1,4 @@
-# Testing the web UI (v1.51.1)
+# Testing the web UI (v1.56.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -58,6 +58,17 @@ Block 7):
   A test that holds the poll and writes a field of a Cube writes `state.cubes` whole,
   as the page's loads do, never the field in place,
   which the page may not draw again (`test_header.py`'s `SET_READ`).
+  A read of the page's own on its way when the test tells `reads` and puts
+  the same into the page is answered as the server has it,
+  since its route was taken before the tell,
+  and draws the server's data over the test's,
+  with no read after it to bring them back:
+  Rooms shown from another page reads the rooms (`homeShown` of `app.js`),
+  so a test that puts data into the tiles right after `show_view(page, "tiles")`
+  waits for the page's reads first (`answered`).
+  `test_icon_choice.py`'s `test_the_choice_in_my_settings` failed so at 390-de
+  in the soak of 2026-12-07 (AP SteadyTests v1.12, Block 57);
+  the sweep found no other test that shows Rooms and then puts data in.
 - **The poll held** (`with held_poll(page):`):
   a test that measures what the page does by itself,
   a count of its drawings or times that stand still,
@@ -127,6 +138,48 @@ Block 7):
   in four files, only that test's three met either:
   `test_header.py`'s times that stand still, closed,
   `test_password_rule.py`'s line and `test_log_updates.py`'s lines are drawn by neither.
+- **The stream held** (`with held_stream(page):`,
+  AP SteadyTests v1.10, Block 52):
+  a test that counts what the page draws or reads by itself
+  holds the server's events at the page's listeners while it counts,
+  since the server sends events of its own at a moment the test does not choose,
+  which the page draws or reads on as it should.
+  A configuration write has the server read the device's C line again 15,
+  45, 105, 225 and 345 s after it (`internal/server/followup.go`),
+  and each re-read is a `config` event of the device, changed or not,
+  into whichever test runs then, a later file's too:
+  the fake Cube's reset between files ends none of them.
+  `test_pairing.py`'s copy of the room's settings into a device it pairs
+  writes the presets of Wohnzimmer's radiator thermostat as well;
+  a re-read's event drew Wohnzimmer's tile,
+  the virtual thermostat's form and its disk with it,
+  in `test_unsaved.py`'s second of nothing after a poll (1100-en,
+  2026-12-05, `config 0a010a`).
+  Drawing on the event is right:
+  the page takes the device's entry the event brings.
+  A plant, a week programme written to that thermostat with its own values
+  and that second made 20 s, so that the first re-read falls into it,
+  failed the old test three of three with the same line,
+  and passed the new three;
+  a reconnect of the server's in `test_shell_updates.py`'s count
+  of Rooms shown again failed the old three of three, four reads,
+  and passed the new three.
+  The stream stays open, and every event is recorded as it comes (`Stream`,
+  its `held` true until it is handed on);
+  events a test dispatches, `wait_log_live`'s probes among them,
+  go as they do.
+  At the end the held events go to the page's listeners at once, in order,
+  but those of a stream the page closed meanwhile (`held` "dropped"),
+  so a count is taken inside the block.
+  The hold is within one document:
+  a block whose page was loaded anew fails at its end.
+  The counts that take it: `test_unsaved.py`'s drawings,
+  `test_data_updates.py`'s reads of each source,
+  and `test_shell_updates.py`'s reads of each page shown,
+  of Rooms shown from another page or again, and of the poll after it,
+  which a metadata, mismatch, unconfirmed or hello event would add to.
+  `test_shell_updates.py`'s count of the start's reads holds nothing:
+  its window is a reload, a document of its own.
 - **Whether the server holds the user's settings**
   (`server_holds_settings(holds, token=None, schemes=(), **values)` of `conftest.py`,
   AP SteadyTests v1.1, D14-A, and v1.2, Block 19):
@@ -402,12 +455,40 @@ the server's and the test's, in order,
   `cleanup(*steps)` runs every step of a cleanup, one that fails among them,
   and raises the first error once all have run.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
-  each wait of the kit lasts its seconds times `UI_TEST_SCALE`,
+  each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
   a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
-  `wait_until`, `settled`, `wait_held`, `scroll_settled`, `Stream.wait`,
-  `ApiReads.answered`, `wait_log_live` and the folds' helpers,
-  and the page fixture's default timeout and its waits for the tiles and the stream.
+  the kit's `wait_until`, `settled`, `wait_held`, `scroll_settled`,
+  `Stream.wait`, `ApiReads.answered`, `wait_log_live`, the folds' helpers and
+  the page fixture's waits for the tiles and the stream,
+  and every Playwright call and request of a test's own (AP SteadyTests v1.9,
+  Block 46, D41-A):
+  - a call that states no time takes the page's default,
+    5 s (`PAGE_SECONDS`) scaled: an action's element, a locator's `wait_for`,
+    `wait_for_selector`, `expect_request`, `expect_response`,
+    `goto` and `reload`.
+    `page_defaults(context)` gives it to every page of a context at the page's start,
+    popups among them, and counts its reads (`ApiReads`);
+    `new_context` of `conftest.py` does so for every context of the suite,
+    the page fixture's among them.
+    It is the page's default, not the context's,
+    which `route.fetch` would take too and so keeps Playwright's 30 s;
+  - a longer wait states its seconds, `timeout=scaled_ms(10)`,
+    and a call within a look of `settled` takes `look_ms()`, 1 s scaled,
+    so that an element drawn anew meanwhile fails that look rather than
+    waiting out the page's default (`open_details` opens a list within such a look);
+  - the page's start after a load, a reload or a sign-in of a test's own is
+    `wait_rooms(page)` ("The page's start");
+  - a request of a test's own to the server or the fake Cube's control goes
+    through `api_call` or `api_open` of `conftest.py`, 5 s scaled where it
+    states no seconds;
+  - a loop of a test's own is one of the kit's waits: `settled` for a look,
+    one that answers the held routes or moves the page's clock on among them,
+    `wait_held` for requests;
+  - a page script that gives up takes its time from the test (`scaled_ms`),
+    as `QUIET_JS`, `toggle_fold`, `POLL_ENDS` (`test_log.py`) and `SHOWN_FOR`
+    (`test_copy.py`) do.
+
   So a call site gives the time a thing takes on an unhurried machine,
   and a slow or loaded runner sets more.
   Where it is not set, `run.sh` takes the host's load per core,
@@ -426,12 +507,24 @@ the server's and the test's, in order,
   with the trace, a test's set-up took up to 3.8 times as long (2026-11-26).
   A window that waits for nothing to come is not scaled:
   `ApiReads.answered`'s quiet time, `scroll_settled`'s still frames,
-  a fixed `wait_for_timeout`.
-  A test's own loop ends at `scaled(seconds)`,
-  as `wait_count`, `back` and `wait_reads` do;
-  a `timeout=` handed to Playwright is not scaled by itself.
-- **The page's start** (`wait_started`, AP SteadyTests, Block 3):
-  the page fixture and `owner_page` wait 30 s (scaled) for the room tiles,
+  a fixed `wait_for_timeout`, the looks for something that must not come;
+  nor a delay that a test plants,
+  nor a time of the page under test that a test sets.
+  The idioms guard counts a literal timeout of 1000 ms or more and a deadline
+  of a test's own on the host's clock ("The old idioms counted").
+  Before Block 46 a `timeout=` handed to Playwright took no scale:
+  162 lines of 36 files of the suite stated `timeout=10000`,
+  and a slow runner at scale 2 waited 10 s at them as an idle one did.
+  With the page's request for what changed between two backups
+  (`test_backups_of_a_cube_not_served`) sent 12 s late at scale 2,
+  the old test failed three runs of three at its 10 s,
+  and again in the retry at scale 8;
+  the new one passed three of three (1100-en, 2026-12-05).
+- **The page's start** (`wait_started`, `wait_rooms`, AP SteadyTests, Block 3):
+  the page fixture and `owner_page`,
+  and a test with `wait_rooms(page)` after a load,
+  a reload or a sign-in of its own (v1.9, Block 46),
+  wait 30 s (scaled) for the room tiles,
   longer than the page's own limit of a read (`API_WAIT_MS`, 20 s):
   a read the server answers late is the page's to give up,
   and the page then says so on its message line.
@@ -461,7 +554,7 @@ the server's and the test's, in order,
   of four reads chained 150 ms after each other's answer,
   they returned after none and after one,
   the new wait after all four (three runs each, 1100-en, 2026-11-26).
-  It reads the `ApiReads` the page fixture and `owner_page` make before the page's start
+  It reads the `ApiReads` that `page_defaults` makes for every page at its start
   (`api_reads`), measures its quiet time from the test,
   so that a page under a paused clock is waited for too,
   and fails naming the reads still open;
@@ -575,8 +668,40 @@ the server's and the test's, in order,
   `unhold` aborts each write in `held` that the test did not answer,
   with no console error, then removes the route;
   a held read is let through.
+  The route keeps what it holds, in `held` (`hold` does):
+  a handler that counts a write and drops its route leaves `unhold` nothing to abort,
+  and the removal lets the write through;
+  where another route of the test's answers the reads,
+  it hands the write on with `route.fallback()` to the `hold` beneath it
+  (`test_update.py`, AP SteadyTests v1.11, Block 55).
   A route a test never removes needs none of it:
   the context's close at the test's end aborts what it holds.
+- **A setting read, not a control disabled**
+  (`fixed_read(page, sel, by)`, AP SteadyTests v1.12, Block 56):
+  a control saved at once is disabled until the settings are read (`useSetOnceRead`,
+  Block 50),
+  so a wait for its `disabled` passes before the read,
+  and its line read then is the one from before it:
+  `test_announce_fixed` read the generic hint at 1100-de and 390-de
+  in the soak of 2026-12-07.
+  A test of a control that a flag or a variable makes read-only waits with `fixed_read`,
+  until the control is disabled and its line
+  (the element its `aria-describedby` names) names what decides,
+  and gets that line;
+  a control that is open waits for what only the read draws:
+  its value (`'default'` of a list of steps, never the blank),
+  its list's steps, none before it (`read` of `test_cube_intervals.py`),
+  or its line's words of the run.
+  The sweep found the three tests of a control a flag decides,
+  in `test_announce_setting.py`, `test_limits.py` and `test_cube_intervals.py`
+  (the poll's and the search's);
+  no other test takes a control's `disabled`,
+  or a switch's position that is its blank (`useSetOnceRead`'s `blank`),
+  for the sign of the read.
+  The settings' read held back by 1.5 s in the page, at 1100-en:
+  the old announcement's and thresholds' tests failed three runs of three,
+  the intervals', which waited for the line already, passed;
+  the four new ones passed three of three.
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:
@@ -612,9 +737,19 @@ the server's and the test's, in order,
   before another fill or a `commit_field` of it (AP SteadyTests v1.6, Block 39),
   a second change for one value, the field's blur sending the browser's own
   (`commit_field`, above).
-  Each has its list beside the test, a test file and its count a line:
+  Two more count a wait that takes no scale ("The scale";
+  AP SteadyTests v1.9, Block 46):
+  a literal timeout of 1000 ms or more, a `timeout=` or a
+  `set_default_timeout` in milliseconds or `urlopen`'s in seconds,
+  in every Python file of the suite, the kit's among them,
+  and a deadline of a test file's own on the host's clock,
+  a name set to `time.time()` or `time.monotonic()` and a time more,
+  or a `while` that runs while less than a time has passed since.
+  Each has its list beside the test, a file and its count a line:
   `wait_for_timeout.txt`, `page_route.txt`,
-  `kit_names.txt` and `fill_change.txt`.
+  `kit_names.txt`, `fill_change.txt`,
+  `literal_timeout.txt` and `deadline.txt`, the last two empty,
+  `literal_timeout.txt` saying what stays unscaled on purpose.
   A count may fall and may not rise.
   Above its listed one, none listed being 0, the test fails,
   naming what to use instead and this section; below it, the test fails too,
@@ -628,6 +763,14 @@ the server's and the test's, in order,
   11 in 4 files, which went onto `commit_field` in the same commit,
   so their list is empty (2026-11-29);
   the wider count found none more (2026-12-04).
+  The waits that take no scale came with v1.9, Block 46:
+  the suite had 306 literal timeouts in 44 files,
+  its pages' default of 5 s among them,
+  and 12 deadlines in 8 test files;
+  all went onto the kit in the same commit,
+  and with them the loops that counted their looks, such as
+  `for _ in range(25)` with a pause,
+  and the times that page scripts gave up after (2026-12-05).
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:
@@ -675,6 +818,11 @@ the server's and the test's, in order,
   A test that wants a reconnect plants one (`POST …/cubes/<serial>/refresh`);
   the structure checks' reconnect, twelve minutes after a change,
   and the refresh every six hours stay, and fall outside one test's time.
+  So do the follow-up's re-reads of a C line after a configuration write,
+  up to 345 s after it, which do fall into later tests, a later file's too,
+  each a `config` event of the device:
+  a count of what the page draws or reads holds the stream (`held_stream`,
+  above).
   What changes is their age:
   every value's, counted from the set's start (`reads.age`, above).
   The window contact's window is open from the start (`greeting.txt`),
