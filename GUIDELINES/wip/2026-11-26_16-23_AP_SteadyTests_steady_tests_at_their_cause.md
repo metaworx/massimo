@@ -1,4 +1,4 @@
-# AP SteadyTests v1.10: Steady tests at their cause
+# AP SteadyTests v1.11: Steady tests at their cause
 
 ## TL;DR
 
@@ -17,7 +17,8 @@ v1.6 added eleven for the open points of v1.5's completion gate;
 v1.7 added one: local test runs give way to the owner's normal work;
 v1.8 added three for the open points of v1.7's completion gate;
 v1.9 adds three for what the soak and another session found since;
-v1.10 adds three for the open points of v1.9's completion gate.
+v1.10 adds three for the open points of v1.9's completion gate;
+v1.11 adds two for what v1.10 and its upward merge left.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -50,6 +51,8 @@ v1.10 adds three for the open points of v1.9's completion gate.
 - a log test that takes another test's line → its own lines;
   a settings form drawn after a poll → investigated, then fixed;
   an unguarded test-only package and two unscaled test windows → guarded, scaled
+- two outdated texts about the emulator's image, and a held write that the
+  kit's cleanup cannot abort → corrected, the write's route kept
 
 ### Blocks
 
@@ -106,6 +109,8 @@ v1.10 adds three for the open points of v1.9's completion gate.
 51. LogOwnLine: the log's tests hold their own lines, not the server's newest
 52. VwtDraws: the virtual WT settings test fails by a late drawing no more
 53. GuardAndScale: `pushtest`'s imports guarded; two test windows scaled
+54. EmulatorTexts: the emulator's two texts say which image their figures are of
+55. HeldWriteKept: a held write's route is kept, so the cleanup aborts it
 
 ## Discussion
 
@@ -309,6 +314,32 @@ D51 and D52 were not named and are taken as recommended.
   left-open items;
   4 and 9 are dropped.
 
+The owner, 2026-12-06: "#544 merged", `EXEC merge up to main`
+and `EXEC cleanup`:
+
+- **D53** is moot and **D54-A** is what happened:
+  #566 and #544 merged as they were.
+- **D56-A.** #544 first, then the upward merge of `maint/0.17`,
+  which is #567, with finding 11 (D52-A).
+
+The owner, 2026-12-07:
+`EXEC get Blocks 45–48, 52 and 53 ready to create their PR after merging main`,
+"F3 as proposed", "F6 as proposed" and "D57A":
+
+- **D55,** in part: finding 3 of v1.10's run NOTE is Block 54.
+  Its findings 1, 2 and 4 were not named and stay open.
+- **D57-A.** The held write that the cleanup cannot abort, found with #567,
+  is Block 55, in the second pull request.
+
+Open, for the gate of v1.11:
+
+- **D58.** The two tests that the nightly soak of 2026-12-07 failed on `main`:
+  - **A (recommended).** Blocks of this plan, in the second pull request:
+    the announcement's test and those like it, whose cause is known,
+    and the icon choice's, investigated first.
+  - **B.** The first alone; the second goes to the analysis of left-open items.
+  - **C.** A pull request of their own against `main` now.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -381,6 +412,10 @@ D51 and D52 were not named and are taken as recommended.
 - **v1.10's builders:** Opus sub-agents, each on a branch of its own:
   the pull request of Blocks 49 and 51, Block 52, Block 53.
 - **v1.10's plan commit** goes onto `maint/0.17` and is merged upward.
+- **v1.11's second pull request:** Blocks 45 to 48 and 52 to 55
+  on one branch from `main`, made ready by an Opus sub-agent and pushed;
+  the pull request is opened at the owner's word.
+- **v1.11's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -752,6 +787,39 @@ in the audit, 30 of 31 tests passing.
 The same soak failed `test_dialog_plans_the_restore` in all four cases,
 a timeout and then HTTP 502, as Block 49 describes;
 its branch does not carry Block 49's fix.
+
+### For Blocks 54 and 55: left by v1.10 and its upward merge
+
+- **Two texts** (54):
+  under "The results" of `tools/app-emulator/README.md`,
+  the "about 1.2 GB" that `KEEP=1` keeps does not say
+  that it is the Google APIs image's;
+  the Android emulator job's comment in `.github/workflows/ci.yml`
+  (63 runs, 7 to 18 min) was measured on the image before.
+- **A held write let through** (55):
+  `test_update.py::test_update_asks_in_the_page` routes `**/api/v1/update*`,
+  counts a POST, never answers it and does not keep the route;
+  its later `page.unroute` lets the held POST through to the test server,
+  and `unhold` has nothing to abort.
+  Block 50's sweep did not take it.
+
+### The soak of 2026-12-07 (D58)
+
+The nightly soak of `main` after #567, run 47781487804,
+failed two tests, and each passed the second time:
+
+- `test_announce_setting.py::test_announce_fixed`, at 1100-de and at 390-de:
+  it waits for the choice to be disabled and reads its line then.
+  Since finding 11 the choice is disabled before the settings are read too,
+  and the line read was the one from before the read.
+  `test_limits.py`'s test of the thresholds that a flag decides has the same
+  race, not yet seen to fail;
+  `test_cube_intervals.py`'s waits for the line as well, and holds.
+- `test_icon_choice.py::test_the_choice_in_my_settings`, at 390-de:
+  the room's head showed the sign of the open window alone.
+  The cause is not investigated.
+  The analysis of left-open items names this test for an earlier failure,
+  with this plan as its home once the soak shows it.
 
 ## Implementation Plan
 
@@ -1610,6 +1678,34 @@ taken onto its branch in their order.
 - **Verification:** `go vet`; the plants; CI.
   Second pull request, on Block 47.
 
+### Block 54: EmulatorTexts
+
+- **Goal:** the emulator's texts say which image their figures are of.
+- **Changes:** `tools/app-emulator/README.md`, "The results":
+  the size that `KEEP=1` keeps, named by its image, or measured again;
+  `.github/workflows/ci.yml`, the emulator job's comment:
+  the durations of CI's runs on the present image, with their count.
+- **Tests:** none: texts; the durations come from CI's list of runs.
+- **CHANGELOG:** none.
+- **Commit:** `docs(app-emulator): …`
+- **Verification:** the guidelines check; CI.
+  Second pull request.
+
+### Block 55: HeldWriteKept
+
+- **Goal:** no UI test's cleanup lets a write that it held through to the server.
+- **Changes:** `test_update.py::test_update_asks_in_the_page` keeps the held
+  POST's route and ends with the kit's `unhold`;
+  each other test that holds a write without keeping its route;
+  where it is a pattern, a helper of the kit or a guard,
+  documented in `docs/ui-testing.md`.
+- **Tests:** a plant: the held POST reaches the server before the fix
+  and not after it, 3 runs.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commit:** `test(ui-test): …`
+- **Verification:** the plant; the idioms guard; CI.
+  Second pull request.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1639,7 +1735,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.9`;
 v1.10: `chore(aps): +SteadyTests v1.10`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.10`;
 the analysis of left-open items: `chore(aps): +ANALYSIS LeftOpen`,
-likewise.
+likewise;
+v1.11: `chore(aps): +SteadyTests v1.11`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.11`.
 
 Block 1:
 
@@ -1701,3 +1799,7 @@ Assisted-by: claude-code:claude-opus-5-5
   and `PLAN++` on v1.9's completion gate:
   Blocks 51 to 53, D49-A and D50-A, D51-A and D52-A as recommended;
   D48-A recorded.
+- v1.11 (2026-12-07): from the owner's `EXEC` to make the second pull request
+  ready, "F3 as proposed", "F6 as proposed" and "D57A":
+  Blocks 54 and 55; D54-A and D56-A recorded;
+  D58, the soak's two failures, open.
