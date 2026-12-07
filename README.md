@@ -832,6 +832,7 @@ so a write the Cube acknowledged but did not apply cannot leave the server's
 copy wrong for long.
 After a configuration write it reads the device's configuration again for about
 six minutes until the device has taken it,
+once only for a write that changes nothing,
 and after radio writes it reconnects once for the Cube's budget if radiograms
 were pending, at most every 15 minutes (only while `-refresh` is on).
 Writes that a client of the proxy (below) sends,
