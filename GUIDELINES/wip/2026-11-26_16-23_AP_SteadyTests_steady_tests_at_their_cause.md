@@ -1,4 +1,4 @@
-# AP SteadyTests v1.11: Steady tests at their cause
+# AP SteadyTests v1.12: Steady tests at their cause
 
 ## TL;DR
 
@@ -18,7 +18,9 @@ v1.7 added one: local test runs give way to the owner's normal work;
 v1.8 added three for the open points of v1.7's completion gate;
 v1.9 adds three for what the soak and another session found since;
 v1.10 adds three for the open points of v1.9's completion gate;
-v1.11 adds two for what v1.10 and its upward merge left.
+v1.11 adds two for what v1.10 and its upward merge left;
+v1.12 adds three: for the soak's two failures,
+and for the re-reads after a write that changes nothing.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -53,6 +55,8 @@ v1.11 adds two for what v1.10 and its upward merge left.
   an unguarded test-only package and two unscaled test windows → guarded, scaled
 - two outdated texts about the emulator's image, and a held write that the
   kit's cleanup cannot abort → corrected, the write's route kept
+- two tests that the soak failed → fixed at their cause;
+  a write that changes nothing → followed no longer than needed
 
 ### Blocks
 
@@ -111,6 +115,9 @@ v1.11 adds two for what v1.10 and its upward merge left.
 53. GuardAndScale: `pushtest`'s imports guarded; two test windows scaled
 54. EmulatorTexts: the emulator's two texts say which image their figures are of
 55. HeldWriteKept: a held write's route is kept, so the cleanup aborts it
+56. ReadBeforeFixed: a test waits for a setting's read, not for "disabled"
+57. IconSigns: the icon choice's test fails by its cause no more
+58. UnchangedWrite: a write that changes nothing is not re-read five times
 
 ## Discussion
 
@@ -331,14 +338,23 @@ The owner, 2026-12-07:
 - **D57-A.** The held write that the cleanup cannot abort, found with #567,
   is Block 55, in the second pull request.
 
-Open, for the gate of v1.11:
+The owner, 2026-12-07, on v1.11's gates: "D58A";
+separate decisions asked for the open findings, with `EXEC cleanup`;
+then "59B in a separate PR", "60A", "61A" and `PLAN++`:
 
-- **D58.** The two tests that the nightly soak of 2026-12-07 failed on `main`:
-  - **A (recommended).** Blocks of this plan, in the second pull request:
-    the announcement's test and those like it, whose cause is known,
-    and the icon choice's, investigated first.
-  - **B.** The first alone; the second goes to the analysis of left-open items.
-  - **C.** A pull request of their own against `main` now.
+- **D58-A.** The two tests that the nightly soak of 2026-12-07 failed on `main`
+  are Blocks 56 and 57, on the second pull request's branch,
+  before the pull request is opened.
+- **D55** is replaced by D59 and D60.
+  Finding 4 of v1.10's run NOTE had no session to be told to:
+  the owner was given a briefing in the chat.
+- **D59-B.** The follow-up of a write that changes nothing ends early
+  (finding 1 of v1.10's run NOTE): Block 58, product code,
+  in a pull request of its own.
+- **D60-A.** `test_the_start_reads_the_rooms_once` (its finding 2)
+  goes to the analysis of left-open items.
+- **D61-A.** The line layout that Block 54 left in the emulator's README
+  is fixed with Blocks 56 and 57.
 
 ### Decided in the writing
 
@@ -416,6 +432,15 @@ Open, for the gate of v1.11:
   on one branch from `main`, made ready by an Opus sub-agent and pushed;
   the pull request is opened at the owner's word.
 - **v1.11's plan commit** goes onto `maint/0.17` and is merged upward.
+- **v1.12's pull requests:** Blocks 56 and 57 on the second one's branch,
+  which is then opened, its CI watched and one UI soak started on it;
+  Block 58 in one of its own against `main`,
+  a change of behaviour that 0.17 does not take.
+  An Opus sub-agent builds each.
+  A fix that needs a product decision, or a cause not found,
+  stops with a gate; nothing is merged or retired.
+- **v1.12's plan commit** and the analysis' sixth revision go onto
+  `maint/0.17` and are merged upward.
 
 ## Analysis
 
@@ -820,6 +845,22 @@ failed two tests, and each passed the second time:
   The cause is not investigated.
   The analysis of left-open items names this test for an earlier failure,
   with this plan as its home once the soak shows it.
+
+### For Block 58: a write that changes nothing
+
+After a configuration write the server re-reads the device's C line
+15, 45, 105, 225 and 345 s later (`internal/server/followup.go`).
+Where the C line already holds every value written,
+the confirmation is done at once (`beginConfirm`, `confirm.go`),
+and the follow-up, which then waits for the line to change,
+runs all five re-reads and sends a config event at each
+(seen from Block 52).
+
+Such a write cannot always be ended early.
+A value changed and then changed back before the device has taken the first
+change leaves the C line holding the value written back,
+and the line still changes when the device takes the first.
+A write that does not decode says nothing of what it changes.
 
 ## Implementation Plan
 
@@ -1706,6 +1747,59 @@ taken onto its branch in their order.
 - **Verification:** the plant; the idioms guard; CI.
   Second pull request.
 
+### Block 56: ReadBeforeFixed
+
+- **Goal:** no UI test takes a control's "disabled"
+  for the sign that its setting is read.
+- **Changes:** `test_announce_setting.py::test_announce_fixed`,
+  `test_limits.py`'s test of the thresholds that a flag decides
+  and `test_cube_intervals.py`'s of the interval that a flag decides
+  wait for what the read gives, through a helper of the kit,
+  documented in `docs/ui-testing.md`;
+  each other test that takes "disabled" for "read".
+- **Tests:** a plant that holds the settings' read back past the first check:
+  old fails, new passes, 3 runs.
+- **CHANGELOG:** none: `tools/` is not shipped.
+- **Commit:** `test(ui-test): …`
+- **Verification:** the plant; the idioms guard; CI; the soak.
+  Second pull request.
+
+### Block 57: IconSigns
+
+- **Goal:** `test_icon_choice.py::test_the_choice_in_my_settings`
+  passes in the soak.
+- **Changes:** the cause first, from the soak's log and a plant;
+  then the fix at the cause, a helper of the kit where it is a pattern,
+  with each other test that has it.
+- **Tests:** a plant that reproduces the soak's failure:
+  old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment only where shipped code changes.
+- **Commit:** `test(ui-test): …`, or `fix(ui): …` where the page is at fault.
+- **Verification:** the plant; CI; the soak.
+  A cause not found, or one that needs a product decision,
+  stops the block, with a gate.
+  Second pull request.
+
+### Block 58: UnchangedWrite
+
+- **Goal:** a configuration write that changes nothing is followed no longer
+  than needed to see that;
+  the follow-up of every other write stays as it is.
+- **Changes:** `internal/server` (`followup.go`, `confirm_config.go`):
+  where the C line already holds every value written,
+  each of the write's radiograms decodes
+  and no earlier change of the device is still awaited,
+  the follow-up of the device ends at its first re-read;
+  the comments and documents that describe the follow-up.
+- **Tests:** with the fake Cube: an unchanged write is re-read once;
+  a value changed and changed back before the device has taken the change,
+  a write that does not decode and a write that changes a value
+  are followed as before.
+- **CHANGELOG:** a fragment under `Changed`.
+- **Commit:** `fix(server): …`
+- **Verification:** the tests by name, old against new; `go vet`; CI.
+  A pull request of its own against `main`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1737,7 +1831,10 @@ then `merge: maint/0.17 into main, with SteadyTests v1.10`;
 the analysis of left-open items: `chore(aps): +ANALYSIS LeftOpen`,
 likewise;
 v1.11: `chore(aps): +SteadyTests v1.11`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.11`.
+then `merge: maint/0.17 into main, with SteadyTests v1.11`;
+v1.12: `chore(aps): +SteadyTests v1.12`
+and `chore(aps): +ANALYSIS LeftOpen`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.12`.
 
 Block 1:
 
@@ -1803,3 +1900,6 @@ Assisted-by: claude-code:claude-opus-5-5
   ready, "F3 as proposed", "F6 as proposed" and "D57A":
   Blocks 54 and 55; D54-A and D56-A recorded;
   D58, the soak's two failures, open.
+- v1.12 (2026-12-07): from the owner's "D58A", "59B in a separate PR",
+  "60A", "61A" and `PLAN++`: Blocks 56 to 58;
+  D55 replaced by D59 and D60.
