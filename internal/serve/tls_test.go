@@ -13,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -137,6 +138,33 @@ func TestCheckTLS(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 1 {
 		t.Fatalf("the check wrote: %v", left)
+	}
+}
+
+// CheckTLS's error of files that do not load is a certs.PairError, and
+// certs.ErrKeyMismatch for a key that is not the certificate's, by which
+// a reload says each by a code (cmd/massimo).
+func TestCheckTLSPair(t *testing.T) {
+	t.Parallel()
+	certPath, keyPath, _ := testPair(t, t.TempDir())
+	_, otherKey, _ := testPair(t, t.TempDir())
+	bad := filepath.Join(t.TempDir(), "bad.pem")
+	if err := os.WriteFile(bad, []byte("no PEM\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what, cert, key string
+		mismatch        bool
+	}{
+		{"a key that is not the certificate's", certPath, otherKey, true},
+		{"a bad PEM as the certificate", bad, keyPath, false},
+		{"a bad PEM as the key", certPath, bad, false},
+	} {
+		err := CheckTLS(TLS{Mode: "files", Cert: c.cert, Key: c.key})
+		var pair *certs.PairError
+		if !errors.As(err, &pair) || errors.Is(err, certs.ErrKeyMismatch) != c.mismatch {
+			t.Errorf("%s: %v; want a certs.PairError, a mismatch %v", c.what, err, c.mismatch)
+		}
 	}
 }
 

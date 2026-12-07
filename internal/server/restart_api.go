@@ -110,7 +110,9 @@ func (s *Server) settingsState() (file string, at *time.Time, reload func(contex
 }
 
 // reloadSettings reads the settings file again at once and answers what
-// changed; it sends nothing to a Cube, so a retry is harmless.
+// changed; it sends nothing to a Cube, so a retry is harmless. A read
+// that fails is refused with its error as the reason, by the code
+// NewRefusal gives it (AP ErrorCauses, D6-A).
 func (s *Server) reloadSettings(w http.ResponseWriter, r *http.Request) error {
 	_, _, reload := s.settingsState()
 	if reload == nil {
@@ -118,7 +120,10 @@ func (s *Server) reloadSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	res, err := reload(r.Context())
 	if err != nil {
-		return fail(http.StatusInternalServerError, "reading the settings file: %v", err)
+		// The error is the file's read alone (env.ReloadFile), no check's:
+		// it names the file, no secret, and a line by its number only.
+		return refuseSaying(http.StatusInternalServerError, "reading the settings file: "+err.Error(),
+			codeSettingsReloadFailed, reasonOf(startFailure(err)))
 	}
 	writeJSON(w, http.StatusOK, res)
 	return nil

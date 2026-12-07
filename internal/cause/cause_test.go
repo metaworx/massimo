@@ -110,6 +110,8 @@ func TestOf(t *testing.T) {
 		{"a port in use", inUse, cause.AddressInUse, map[string]any{"address": held}},
 		{"a port not permitted", &net.OpError{Op: "listen", Net: "tcp", Addr: low, Err: os.NewSyscallError("bind", syscall.EACCES)},
 			cause.AddressNotPermitted, map[string]any{"address": "127.0.0.1:80"}},
+		{"an address not available", &net.OpError{Op: "listen", Net: "tcp", Addr: remote, Err: os.NewSyscallError("bind", syscall.EADDRNOTAVAIL)},
+			cause.AddressNotAvailable, map[string]any{"address": "192.0.2.1:80"}},
 
 		{"a dial past its deadline", lateDial, cause.TimedOut, nil},
 		{"a read past its deadline", lateRead, cause.TimedOut, nil},
@@ -168,6 +170,28 @@ func TestOf(t *testing.T) {
 			t.Errorf("no case of %s", c.Name)
 		}
 	}
+}
+
+// A listen at an address the host does not carry, one of RFC 5737's for
+// documentation, is address_not_available. A system that binds such an
+// address, or answers with another error, is skipped.
+func TestOfListenNotAvailable(t *testing.T) {
+	t.Parallel()
+	const addr = "192.0.2.1:0"
+	ln, err := net.Listen("tcp", addr)
+	if err == nil {
+		ln.Close()
+		t.Skip("the system binds an address the host does not carry, as Linux with ip_nonlocal_bind does")
+	}
+	notAvailable := syscall.EADDRNOTAVAIL
+	if runtime.GOOS == "windows" {
+		notAvailable = syscall.Errno(10049) // WSAEADDRNOTAVAIL, which package syscall does not name
+	}
+	var errno syscall.Errno
+	if !errors.As(err, &errno) || errno != notAvailable {
+		t.Skipf("the system answers a listen at an address the host does not carry otherwise: %v", err)
+	}
+	check(t, err, cause.AddressNotAvailable, map[string]any{"address": addr})
 }
 
 // A file whose mode keeps the process out is permission_denied.

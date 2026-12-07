@@ -75,6 +75,9 @@ const (
 	// AddressNotPermitted is an address the system does not permit the
 	// process to use, as a privileged port.
 	AddressNotPermitted = "address_not_permitted"
+	// AddressNotAvailable is an address the system cannot assign, as one
+	// a listener names that the host does not carry.
+	AddressNotAvailable = "address_not_available"
 	// PermissionDenied is a file or a directory, path, the system does
 	// not permit the process to use.
 	PermissionDenied = "permission_denied"
@@ -103,6 +106,7 @@ var Codes = []Code{
 	{SignInRefused, []string{"detail"}},
 	{AddressInUse, []string{"address", "detail"}},
 	{AddressNotPermitted, []string{"address", "detail"}},
+	{AddressNotAvailable, []string{"address", "detail"}},
 	{PermissionDenied, []string{"path", "detail"}},
 	{FileMissing, []string{"path", "detail"}},
 	{NoSpace, []string{"detail"}},
@@ -144,12 +148,13 @@ func (e *HTTPStatus) Error() string {
 // The errors of the system that a cause is: the ones every platform
 // names, and the platform's own (cause_windows.go).
 var (
-	refusedErrs     = append([]error{syscall.ECONNREFUSED}, platformRefused...)
-	unreachableErrs = append([]error{syscall.EHOSTUNREACH, syscall.ENETUNREACH}, platformUnreachable...)
-	inUseErrs       = append([]error{syscall.EADDRINUSE}, platformInUse...)
-	noSpaceErrs     = append([]error{syscall.ENOSPC}, platformNoSpace...)
-	timeoutErrs     = append([]error{os.ErrDeadlineExceeded, context.DeadlineExceeded}, platformTimeout...)
-	permissionErrs  = append([]error{fs.ErrPermission}, platformPermission...)
+	refusedErrs      = append([]error{syscall.ECONNREFUSED}, platformRefused...)
+	unreachableErrs  = append([]error{syscall.EHOSTUNREACH, syscall.ENETUNREACH}, platformUnreachable...)
+	inUseErrs        = append([]error{syscall.EADDRINUSE}, platformInUse...)
+	notAvailableErrs = append([]error{syscall.EADDRNOTAVAIL}, platformNotAvailable...)
+	noSpaceErrs      = append([]error{syscall.ENOSPC}, platformNoSpace...)
+	timeoutErrs      = append([]error{os.ErrDeadlineExceeded, context.DeadlineExceeded}, platformTimeout...)
+	permissionErrs   = append([]error{fs.ErrPermission}, platformPermission...)
 )
 
 // Of is the cause of err, false for nil, for an error of no cause the
@@ -179,8 +184,8 @@ func Of(err error) (Cause, bool) {
 // the value of the param its text names beside detail, the name empty
 // for a code that names none. The first cause that fits decides: an HTTP
 // status, a certificate, a name not resolved, an address written wrong,
-// a connection refused, unreachable or in use, a time run out, and then
-// a permission, a file or a disk.
+// a connection refused or unreachable, an address in use or not
+// available, a time run out, and then a permission, a file or a disk.
 func classify(err error) (code, name string, value any) {
 	var status *HTTPStatus
 	if errors.As(err, &status) {
@@ -232,6 +237,8 @@ func classify(err error) (code, name string, value any) {
 		return HostUnreachable, "address", opAddress(err)
 	case isAny(err, inUseErrs):
 		return AddressInUse, "address", opAddress(err)
+	case isAny(err, notAvailableErrs):
+		return AddressNotAvailable, "address", opAddress(err)
 	case isTimeout(err):
 		return TimedOut, "", nil
 	case isAny(err, permissionErrs):

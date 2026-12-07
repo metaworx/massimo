@@ -5,6 +5,7 @@ package certs
 
 import (
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
@@ -184,5 +185,63 @@ func TestLoadSaysTLSOnce(t *testing.T) {
 	}
 	if _, _, err := Load("files", certA, keyA); err != nil {
 		t.Errorf("a pair that matches: %v", err)
+	}
+}
+
+// A pair that does not load is a *PairError, from Load and OpenFiles,
+// and ErrKeyMismatch where the key is not the certificate's, another
+// key's or one of another type, which crypto/tls's texts, pinned here,
+// tell; PEM that is none, the two files switched and a file that is not
+// there are none, and the last still unwraps to os.ErrNotExist.
+func TestPairError(t *testing.T) {
+	t.Parallel()
+	soon := time.Now().Add(time.Hour)
+	certA, keyA, _ := writePair(t, t.TempDir(), []string{"localhost"}, soon, time.Now())
+	_, keyB, _ := writePair(t, t.TempDir(), []string{"localhost"}, soon, time.Now())
+	dir := t.TempDir()
+	_, other, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherDER, err := x509.MarshalPKCS8PrivateKey(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherType := filepath.Join(dir, "ed25519.pem")
+	if err := os.WriteFile(otherType, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: otherDER}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "bad.pem")
+	if err := os.WriteFile(bad, []byte("no PEM\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing.pem")
+	for _, c := range []struct {
+		what, cert, key string
+		mismatch        bool
+		says            string // the whole text, where the case pins it
+	}{
+		{"another key", certA, keyB, true, "tls: private key does not match public key"},
+		{"a key of another type", certA, otherType, true, "tls: private key type does not match public key type"},
+		{"no PEM as the certificate", bad, keyA, false, "tls: failed to find any PEM data in certificate input"},
+		{"no PEM as the key", certA, bad, false, "tls: failed to find any PEM data in key input"},
+		{"the files switched", keyA, certA, false, ""},
+		{"a key that is not there", certA, missing, false, ""},
+	} {
+		_, _, loadErr := Load("files", c.cert, c.key)
+		_, openErr := OpenFiles(c.cert, c.key, nil)
+		for what, err := range map[string]error{"Load": loadErr, "OpenFiles": openErr} {
+			var pair *PairError
+			if !errors.As(err, &pair) || errors.Is(err, ErrKeyMismatch) != c.mismatch {
+				t.Errorf("%s: %s: %v; want a PairError, a mismatch %v", c.what, what, err, c.mismatch)
+				continue
+			}
+			if c.says != "" && err.Error() != c.says {
+				t.Errorf("%s: %s: %q, want %q", c.what, what, err, c.says)
+			}
+		}
+	}
+	if _, err := OpenFiles(certA, missing, nil); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a key that is not there: %v does not unwrap to os.ErrNotExist", err)
 	}
 }
