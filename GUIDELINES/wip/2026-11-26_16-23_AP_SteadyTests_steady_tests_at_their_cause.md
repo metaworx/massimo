@@ -1,4 +1,4 @@
-# AP SteadyTests v1.14: Steady tests at their cause
+# AP SteadyTests v1.15: Steady tests at their cause
 
 ## TL;DR
 
@@ -22,7 +22,8 @@ v1.11 adds two for what v1.10 and its upward merge left;
 v1.12 adds three: for the soak's two failures,
 and for the re-reads after a write that changes nothing;
 v1.13 adds two for the open points of v1.12's completion gate;
-v1.14 adds two for those of v1.13's.
+v1.14 adds two for those of v1.13's;
+v1.15 adds one for the page's side of the log test's cause.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -63,6 +64,7 @@ v1.14 adds two for those of v1.13's.
   lines the guidelines check warns of → broken anew
 - a log test that failed once → its cause found, then fixed;
   a room checked while its change is still read back → left out until the end
+- a log opened before who is in is known → its who choice comes once it is
 
 ### Blocks
 
@@ -128,6 +130,7 @@ v1.14 adds two for those of v1.13's.
 60. LineBreaks: the lines the guidelines check warns of, broken anew
 61. WhoChoice: the log's who choice test fails by its cause no more
 62. WatchKept: a change stays on the read-back list while it is checked
+63. LogWhoFollows: the log's who choice comes once who is in is known
 
 ## Discussion
 
@@ -391,6 +394,11 @@ and then `PLAN++ D67-A D69-A`:
 - **D69-A.** The structure change that leaves the read-back list
   while it is checked: Block 62.
 
+The owner, 2026-12-08, on v1.14's completion gate: `PLAN++ D70-B`:
+
+- **D70-B.** The log that is shown before who is in is known
+  gets its who choice once it is: Block 63.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -488,6 +496,10 @@ and then `PLAN++ D67-A D69-A`:
   and merged upward once the owner has merged it.
   Their CI is watched; nothing is merged or retired.
 - **v1.14's plan commit** goes onto `maint/0.17` and is merged upward.
+- **v1.15's pull request:** Block 63 into `maint/0.17`, whose page has it,
+  by an Opus sub-agent, and merged upward once the owner has merged it.
+  Its CI is watched; nothing is merged or retired.
+- **v1.15's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -944,6 +956,16 @@ and at the last check as long as the budget's reconnect waits in the queue,
 in which a room check can judge the room and send it its state again.
 Reproduced with the fake Cube, the reconnect waiting behind a held re-read:
 the room was not left out, 3 of 3.
+
+### For Block 63: a log opened before who is in is known
+
+Found with Block 61.
+A sign-in of another user without a sign-out forgets the one before
+and closes its card before it reads who is in.
+A log opened in between asks for the users for nobody (`logLoadUsers`,
+`internal/server/ui/src/log/store.ts`), records the empty list as read,
+and nothing asks again when who is in arrives while the log is shown:
+the who choice is missing until the log is opened again.
 
 ## Implementation Plan
 
@@ -1943,6 +1965,23 @@ taken onto its branch in their order.
 - **Verification:** the test by name; `go vet`; CI.
   A pull request of its own into `maint/0.17`.
 
+### Block 63: LogWhoFollows
+
+- **Goal:** a log shown before who is in is known
+  shows its who choice once it is, for a user who may have it.
+- **Changes:** `internal/server/ui/src/log/`:
+  nothing is recorded as read while nobody is known,
+  and the users are asked for when who is in arrives or changes
+  while the log is shown;
+  the page swept for other reads with the same pattern, and what is found
+  reported.
+- **Tests:** a UI test with the read of who is in held back,
+  the log opened before it answers: old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment under `Fixed`.
+- **Commit:** `fix(ui): …`
+- **Verification:** the test by name; `make ui-check`; CI.
+  A pull request of its own into `maint/0.17`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1981,7 +2020,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.12`;
 v1.13: `chore(aps): +SteadyTests v1.13`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.13`;
 v1.14: `chore(aps): +SteadyTests v1.14`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.14`.
+then `merge: maint/0.17 into main, with SteadyTests v1.14`;
+v1.15: `chore(aps): +SteadyTests v1.15`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.15`.
 
 Block 1:
 
@@ -2055,3 +2096,4 @@ Assisted-by: claude-code:claude-opus-5-5
   D63-A and D66-A recorded, D65's soak checked.
 - v1.14 (2026-12-08): from the owner's `PLAN++ D67-A D69-A`:
   Blocks 61 and 62; D68-A recorded.
+- v1.15 (2026-12-08): from the owner's `PLAN++ D70-B`: Block 63.
