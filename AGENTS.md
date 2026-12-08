@@ -1,10 +1,10 @@
 <!-- GENERATED FILE - DO NOT EDIT.
      Source: shared/_AGENTS.md + project/_CONTRACT.md
      Regenerate: GUIDELINES/shared/tools/sync-docs.sh
-     Contract version: v3.29.0 -->
+     Contract version: v3.32.0 -->
 
 
-# AI Agent Guidelines (v3.29.0)
+# AI Agent Guidelines (v3.32.0)
 
 Core behavioral rules for AI agents working on this codebase.  
 All agents MUST comply.
@@ -14,13 +14,14 @@ refer to linked documents for extended guidance.
 ## Contents
 
 <!-- BEGIN GENERATED CONTENTS - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-- AI Agent Guidelines (v3.29.0)
+- AI Agent Guidelines (v3.32.0)
   1. Critical Behavioral Rules (STRICT)
     - 1.1 Gate Message Mechanism
     - 1.2 Action Plan (AP) Requirement
     - 1.3 Commit Confirmation Gate
     - 1.4 `undo_edit` Authorization (`ROLLBACK`)
     - 1.5 Safe File Edits
+    - 1.6 Date Accuracy
   2. Instruction Precedence (STRICT)
     - 2.1 Rule Map & Canonical Owners (STRICT)
   3. Task Interpretation & Keywords
@@ -109,6 +110,19 @@ refer to linked documents for extended guidance.
   Why `temp/` and `messages/` are siblings is in `GUIDELINES/README.md`.
 - Always prefer history‑preserving edit tools (e.g., `apply_patch`,
   in‑place edits) over raw shell writes.
+- **Never write into another agent session's worktree.**
+  Sub-agents included: each session owns its own worktree.
+  Where a file must reach another session's branch,
+  commit it without a checkout:
+  `git commit-tree`, or stage and commit in a bare clone.
+
+### 1.6 Date Accuracy
+
+- **Before writing any date** in a document, a commit message,
+  a filename or a plan,
+  run `date` (or the platform equivalent) to get the actual current date.
+  Never estimate or assume what day it is.
+  A wrong date in a plan or a commit message is not correctable without a rebase.
 
 ## 2. Instruction Precedence (STRICT)
 
@@ -193,12 +207,21 @@ Latest `<issue_update>` overrides earlier `<issue_description>`.
 
 ## 4. User-Accessible Message Files (UAMF)
 
+An evaluation or analysis - a design comparison, a "should we adopt X" document,
+a findings write-up - is **not** a pull request.
+Write it to `GUIDELINES/messages/` (a UAMF, untracked, never cited)
+or to `GUIDELINES/wip/` as `YYYY-MM-DD_HH-NN_ANALYSIS_<Name>_<slug>.md`
+(committed only once an Action Plan rests on it),
+so the owner reads it first;
+the Action Plan then carries it into the repository.
+Opening a PR for a document that only informs a decision is a violation of this rule.
+
 A UAMF is a stored artefact, written for the user to read,
 that follows strict rules:
 
 - Its name begins with a timestamp, `YYYY-MM-DD_HH-NN_`,
   then describes its subject.
-- It is **never overwritten**.
+- It is **never overwritten**, a small fix (below) excepted.
   A revision is a new file,
   named with the time it is written and the same subject,
   the subject ending `_v2`, then `_v3`;
@@ -209,8 +232,9 @@ that follows strict rules:
   That ends once work based on it has started,
   or it has been presented to the user.
 - **An Action Plan is not a UAMF** - it is revised in place,
-  its history git's (§5.1).
-  Files in `messages/`, and NOTEs and analyses in `wip/`, are UAMFs.
+  its history git's (§5.1) -
+  **nor is a NOTE**, which is edited the same way (§5.4).
+  Files in `messages/`, and analyses in `wip/`, are UAMFs.
 - **Nor is a standing document** in `wip/`, below.
 
 Where a file is written depends on what it is and how long it needs to live:
@@ -245,6 +269,20 @@ such as the handover a new session reads first.
   `wip/<name>.md` from inside `wip/`,
   `GUIDELINES/wip/<name>.md` from anywhere else,
   so that `GUIDELINES/shared/tools/check-citations.sh` finds a name left behind.
+
+**A small fix** may be made in place in any tracked document in `wip/`,
+an analysis among them:
+
+- a typo;
+- a commit hash, replaced by the commit's summary line;
+- a file name that stands in the way of a removal,
+  replaced by the document's title.
+
+It changes nothing a reader would act on.
+It raises no version, adds no record and needs no consent,
+nor a commit of the text before it.
+No history is rewritten for it:
+it is a new commit, or goes with the removal.
 
 In an overlay - a guidelines root that is a repository of its own,
 in a project that does not carry the guidelines -
@@ -295,24 +333,20 @@ Citation rules follow from that, and they are absolute:
   a new TL;DR, Discussion, Analysis and Blocks,
   and a `Change History` restarted with an entry naming what it replaces
   and what it carries over.
-  The commit carrying it retires the old plan's NOTEs.
   A new subject is a new plan, with a name of its own.
+- **Every revision folds in the plan's NOTEs** (§5.4).
+- **Edited on one branch** - the plan's, the one its work merges into;
+  so are its NOTEs (§5.4).
 - **Committed** - the one statement of when:
   - `PLAN+` and `PLAN++` commit an uncommitted revision before overwriting it;
   - `PLAN++` and every `EXEC`-family signal commit the revision they run:
     the first revision of a plan of several blocks in an `[UPDATE] APs:` commit
     of its own, before the run's first project write; any other in one,
     or in the block commit that first names it (`GUIDELINES/shared/COMMIT.md` §6);
-  - a NOTE is committed before a revision folds it in;
+  - a NOTE is committed before it is edited, or a revision folds it in;
   - until then, a presented revision stays uncommitted.
 - **Edited only before it is presented,** within the turn that writes it;
-  after that, any change is the next revision.
-  A typo MAY be corrected instead, with the user's consent -
-  a variant the next gate offers, such as `EXEC typo`:
-  in place in a revision not yet committed,
-  amended into its commit where not yet pushed,
-  that gate offering the rebase beside the next revision where it is not the last.
-  Pushed, it waits for the next revision.
+  after that, any change is the next revision, a small fix (§4) excepted.
 - A NOTE (§5.4) is not a revision, and leaves the version as it is.
 - A plan opened before this rule - a file per revision,
   the version in its name - stays in that form until it retires:
@@ -359,35 +393,67 @@ Citation rules follow from that, and they are absolute:
   when a plan may retire, what stays reachable afterwards,
   and the MUST NOT retire on the agent's own judgement -
   is `GUIDELINES/shared/COMMIT.md` §6.
+- **Session hygiene.**
+  Each session registers, commits, retires and prunes its own plan items.
+  It does not retire or amend another session's plans.
+  Every gate message opens with a link to every open plan.
+  Before a gate the worktree is at `origin/main` (or the plan's branch),
+  so that absolute paths in the gate message exist on disk.
 
 ### 5.4 Notes
 
-A NOTE records a small change or a decision beside its plan,
-without a new revision.
+A NOTE records beside its plan, until the next revision,
+what nothing else holds.
 
 - Its **name** is `YYYY-MM-DD_HH-NN_NOTE_<Name>_v<X.Y>_<slug>.md`,
   in `GUIDELINES/wip/` beside the plan,
   where `<Name>` and `<X.Y>` are those of the plan revision it amends.
 - Its **title** is `NOTE <Name> v<X.Y>: <slug words>`.
-- It is **for** a decision, a measured fact,
-  or a change to a step while the plan's blocks stand.
-  Where the blocks change, it SHOULD be a new revision instead.
-- It **records** where the work went differently from the plan,
-  where that matters; the completion gate names it
-  (`GUIDELINES/shared/GATE_WORKFLOW.md` §7.7).
+- It is **written** for what nothing else holds, and only for that:
+  - a **deviation**: where the work went differently from the plan,
+    where that matters;
+  - a **decision** not carried out in the run that took it;
+  - a **finding** left open.
+
+  A decision carried out at once is named in its commit or pull request,
+  such as `D4-A`, and a run that went as planned gets no NOTE.
+  Where the plan's blocks change, it SHOULD be a new revision instead.
+- It **holds** those and nothing else:
+  no state of branches or pull requests, no CI runs,
+  no account of what was built or how it was proved,
+  which the commits and their texts hold.
+  The completion gate names it (`GUIDELINES/shared/GATE_WORKFLOW.md` §7.7).
   A run's deviations MAY be collected in one NOTE, committed at its end,
   rather than one at each step.
-- It is a **UAMF** (§4), never overwritten,
-  so a correction is another NOTE, with a slug of its own - never a `_v2`.
+- **Name a commit by its summary line, not its hash.**
+  A hash in a NOTE or a plan body is opaque, unverifiable and lost once the
+  branch is rebased or the history pruned.
+  Use the commit's one-line summary instead:
+  `"feat(api): Cache registry lookups"`.
+- It is **edited in place**, its name and title kept,
+  the previous text committed first (§5.1).
+  A plan revision therefore normally needs one NOTE,
+  added to until the next revision folds it in.
+- It is edited **only on the plan's branch**,
+  the one its work merges into.
+  On any other branch a NOTE of its own is added, with a slug of its own,
+  so that two branches never change one file.
 - Its **record** is a `File-revision-v1` trailer in the commit adding it,
-  carrying the version its title names.
-- It **stays** until its plan retires, or a Major revision replaces it (§5.1) -
-  except a NOTE recording a **decision**,
-  which MAY be folded into the plan's next revision:
-  its substance in the body, its title in that revision's Change History entry,
-  its file removed when the revision is written and the removal committed with it.
-- A NOTE recording **how a run went** is never folded:
-  it records how the plan was carried out, and the completion gate names it.
+  carrying the version its title names; an edit adds none.
+- **The next revision folds it in**, as it does every NOTE of the plan,
+  a Major revision included (§5.1):
+  - what still binds goes into the body -
+    a decision, a deviation that affects later work, a finding still open -
+    and the rest is left to git;
+  - its title goes into that revision's Change History entry;
+  - its file is removed when the revision is written,
+    and the removal committed with it.
+
+  A NOTE no revision follows stays until its plan retires.
+- A document that outlives the folding -
+  an analysis, a NOTE of another plan -
+  SHOULD name a NOTE **by its title**;
+  a file name there is a small fix (§4).
 
 ## 6. Commit Policy (STRICT)
 
