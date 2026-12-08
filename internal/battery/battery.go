@@ -8,11 +8,20 @@
 // radiator thermostat's flag flickered for one to four minutes at a
 // time, days before it stayed on: the device reports when its battery
 // state changes, both ways, and it changes first under the load of the
-// valve motor, as in the weekly decalcification. A wall thermostat, with
-// no motor, went from clear to steady at once. So one flag makes a
-// device weak, a flag held makes it low, and a weak device is ok again
-// once a long valve move passes without the flag: its next
-// decalcification, or a valve move of 50 points or more.
+// valve motor, as in the weekly decalcification. Besides that load, a
+// battery's last hours showed in the flag itself (2026-11-17 to 19): it
+// came every hour at the same minute, the valve closed, and stayed
+// longer each time, from 2 minutes to nearly an hour, until it stayed
+// on. A wall thermostat, with no motor, went from clear to steady at
+// once. So one flag makes a device weak, a flag held makes it low, and a
+// weak device is ok again once a long valve move passes without the
+// flag: its next decalcification, or a valve move of 50 points or more.
+//
+// The server rebuilds the levels at its start from its log (AP
+// BatteryReplay v1.0): it replays the reported states, with no Tick
+// between them, which is why a Report applies the rules of time up to
+// its own time first, and it restores the levels the log recorded
+// (Restore), which the live tracker decided while it watched.
 package battery
 
 import (
@@ -95,21 +104,37 @@ type device struct {
 	valved   bool      // the device has a valve
 	valve    int
 	moveAt   time.Time // the last long valve move
+	// unseen marks a device Restore made, which has reported nothing
+	// yet: it has no history for the rules of time, which leave it
+	// alone until its first report starts its clocks.
+	unseen bool
 }
 
 // Report takes one state of a device at the time at, and returns the
-// changes of its level.
+// changes of its level, in their order. It applies the rules of time up
+// to at first, to the device as it was before the report, as the
+// minute's Tick does live; then it takes the report and applies them
+// again. A replay of the log, which has no Tick between its lines, so
+// gives the levels the live tracker gave: a report that ends a flag
+// held 15 minutes makes the device low before the flag goes, and one
+// that brings the flag back to a low device whose flag stayed off an
+// hour makes it ok before it is weak again (AP BatteryReplay v1.0,
+// D1-A). A device Restore made starts its clocks at its first report.
 func (t *Tracker) Report(dev string, at time.Time, r Report) []Change {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	d := t.device(dev)
+	if d.unseen {
+		d.unseen = false
+		d.on, d.onSince, d.offSince, d.lastOn = r.Flag, at, at, at
+	}
+	out := t.evaluate(dev, d, at)
 	if r.Valve != nil {
 		if d.valved && abs(*r.Valve-d.valve) >= MoveMin {
 			d.moveAt = at
 		}
 		d.valved, d.valve = true, *r.Valve
 	}
-	var out []Change
 	if r.Flag {
 		if !d.on {
 			d.on, d.onSince = true, at
@@ -140,6 +165,30 @@ func (t *Tracker) Replaced(dev string, at time.Time) []Change {
 		return nil
 	}
 	return []Change{d.set(dev, OK, at)}
+}
+
+// Restore sets a device's level as the server's log recorded it, and
+// returns no change: the rebuild at a start takes the log's level lines
+// as the live tracker decided them, since a replay of the reported
+// states alone cannot see the time between two of them (AP
+// BatteryReplay v1.0, Block 2). A device not seen yet is made at the
+// level, its history unknown: the rules of time leave it alone until
+// its first report, which starts its clocks. A level that is none of
+// the three changes nothing.
+func (t *Tracker) Restore(dev string, level Level) {
+	switch level {
+	case OK, Weak, Low:
+	default:
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	d, ok := t.devs[dev]
+	if !ok {
+		d = t.device(dev)
+		d.unseen = true
+	}
+	d.level = level
 }
 
 // Tick evaluates the rules that depend on time alone, for every device,
@@ -186,9 +235,12 @@ func (t *Tracker) device(dev string) *device {
 
 // evaluate applies the rules of time to a device: the flag held makes it
 // low; a low one whose flag stayed off for ClearLow is ok; a weak one is
-// ok once a long valve move has passed without the flag.
+// ok once a long valve move has passed without the flag. A device that
+// has reported nothing since Restore made it has no history to age.
 func (t *Tracker) evaluate(dev string, d *device, at time.Time) []Change {
 	switch {
+	case d.unseen:
+		return nil
 	case d.on && d.level != Low && at.Sub(d.onSince) >= HoldLow:
 		return []Change{d.set(dev, Low, at)}
 	case d.level == Low && !d.on && at.Sub(d.offSince) >= ClearLow:

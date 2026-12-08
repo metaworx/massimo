@@ -19,9 +19,9 @@ import (
 // The devices' battery levels (AP LegacyLogs v1.0, Block 11, D137-C):
 // each runtime keeps a battery.Tracker, fed with every reported state
 // of a device by the pump, evaluated every minute by batteryTicks, and
-// rebuilt at the start from the log's state rows of the last
-// batteryHistory. A change of a level is an event of the kind battery,
-// in the log, on the stream and for the notification rules. New
+// rebuilt at the start from the log's state rows and battery rows of the
+// last batteryHistory. A change of a level is an event of the kind
+// battery, in the log, on the stream and for the notification rules. New
 // batteries marked through the API (battery_api.go, AP RefreshBatteries
 // v1.0, Block 3) make a weak or low device ok at once; their event says
 // so (causeReplaced), and the rebuild replays it.
@@ -128,11 +128,13 @@ func (s *Server) batteryTicks(ctx context.Context, rt *runtime) {
 }
 
 // rebuildBattery replays the log's state rows of the Cube's devices of
-// the last batteryHistory into the tracker, and its battery rows of new
-// batteries marked (causeReplaced), in the order of their times, the
-// oldest first, so that a level outlives a restart; its changes make no
-// events, as they are not news. A Cube without a row in the store has no
-// log to replay.
+// the last batteryHistory into the tracker, and its battery rows, in the
+// order of their times, the oldest first, so that a level outlives a
+// restart: a battery row of new batteries marked (causeReplaced) is
+// replayed as the mark, any other restores the level it recorded, as the
+// live tracker decided it (AP BatteryReplay v1.0, Block 2). Its changes
+// make no events, as they are not news. A Cube without a row in the
+// store has no log to replay.
 func (s *Server) rebuildBattery(ctx context.Context, rt *runtime) {
 	id := rt.storeID.Load()
 	if rt.store == nil || id == 0 {
@@ -175,6 +177,8 @@ func (s *Server) rebuildBattery(ctx context.Context, rt *runtime) {
 		case "battery":
 			if data.Summary["cause"] == causeReplaced {
 				rt.battery.Replaced(row.Device, row.Time)
+			} else if level, ok := data.Summary["level"].(string); ok {
+				rt.battery.Restore(row.Device, battery.Level(level))
 			}
 		}
 	}
