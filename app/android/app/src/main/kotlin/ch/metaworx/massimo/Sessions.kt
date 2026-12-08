@@ -100,7 +100,9 @@ class Checks {
  * revoked, is forgotten without a logout and goes into no `unended`
  * (D100-A). What was checked is [checks]', which outlive the activity.
  * Once [stopped] (the list's Exit, AP MobileApp D91-A), a check asks and
- * writes nothing more, not even one asked for just before.
+ * writes nothing more, not even one asked for just before: the requests of
+ * every method end at [ServerApi]'s gate as a broken connection (D134-A),
+ * which forgets nothing and leaves what was noted, noted.
  */
 class Sessions(
     private val keeper: SessionKeeper,
@@ -288,6 +290,9 @@ class Sessions(
             // forget meanwhile leaves none of the one before
             val still = synchronized(checked) {
                 if (held(s) != token) return@synchronized false
+                // D134-A: the Exit may land between the test above and this step, after
+                // Exit's own clearing of the checks and its record of the sessions held
+                if (stopped()) return@synchronized false
                 val code = if (me.kind == KIND_SESSION) RevokeCode.of(token) else ""
                 val c = Checked(me.user, me.tokenId, me.kind, me.createdAt, me.keyId.takeIf { it > 0 } ?: made[s.id] ?: 0, code)
                 checked[s.id] = c
@@ -300,6 +305,8 @@ class Sessions(
             // when the server cannot be asked, never the user of the one replaced; and
             // it learns nothing of the login from a session no longer held: the check
             // of the one held now learns it.
+            // D134-A: the Exit may have come in the record step; not even the login's write follows it
+            if (stopped()) return Look(null)
             if (!still) return Look(user(s))
             learnKeyId(s, me)
             // D133-A: the revoke is I/O, so it runs outside the lock; a replacement during it (or
@@ -326,6 +333,8 @@ class Sessions(
                 (held(s) == token).also { if (it) checked.remove(s.id) }
             }
             Look(if (removed) null else user(s))
+        } catch (e: ServerApi.StoppedIO) {
+            Look(null) // D134-A: after the list's Exit, nothing is asked, so nothing is logged as failed
         } catch (e: IOException) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
             Look(user(s))
@@ -437,7 +446,7 @@ class Sessions(
                         try {
                             val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.fp.ifEmpty { null }))
                             val ended = if (url == null) {
-                                log.warn("sign out: ${s.id} did not answer; its session is not ended there")
+                                if (!stopped()) log.warn("sign out: ${s.id} did not answer; its session is not ended there")
                                 false
                             } else {
                                 end(s, url, token)
@@ -587,6 +596,7 @@ class Sessions(
         // words, or the kind of the failure; never what was sent.
         fun what(e: IOException): String = when (e) {
             is ServerApi.Failed -> "status ${e.status}, ${e.message}"
+            is ServerApi.StoppedIO -> "after Exit" // D134-A
             else -> e.javaClass.simpleName
         }
     }

@@ -499,4 +499,44 @@ class KeysLeftTest {
         assertTrue("the next check asks for it: ${fake.requests()}", fake.requests().contains("DELETE /api/v1/users/anna/tokens/7 session-anna-fp"))
         assertTrue("and drops it, the fake having none such", sessionsLeft(s.id).none { it.id == 7L })
     }
+
+    @Test
+    fun anUndoAfterTheListsExitSendsNothingAndNotesTheKey() {
+        // AP MobileApp D134-A: Store login's key, made just before the Exit, is not revoked by an undo the gate stops;
+        // it is noted as left, with its revoke code, so that the next start revokes it
+        val s = home()
+        val exited = java.util.concurrent.atomic.AtomicBoolean(true)
+        val gated = ServerApi("Massimo/test (Android 17; SM-X)", Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") }, stopped = exited::get)
+        val k = KeysLeft(servers, logins, gated, logged::add)
+        assertFalse(k.undoKey(s.id, fake.base, "", "session-anna", "anna", 46, "key-secret"))
+        assertTrue("nothing sent: ${fake.requests()}", fake.requests().isEmpty())
+        assertEquals(listOf(KeyLeft("anna", 46, RevokeCode.of("key-secret"))), keys(s.id))
+    }
+
+    @Test
+    fun anUndoThatFailsIsNotedAsLeftWithItsCode() {
+        // AP MobileApp D135-A: the key 44 fails (500) at the fake: noted with its code, the next check revokes it
+        val s = home()
+        assertFalse(left.undoKey(s.id, fake.base, "", "session-anna", "anna", 44, "key-secret"))
+        assertEquals(listOf(KeyLeft("anna", 44, RevokeCode.of("key-secret"))), keys(s.id))
+        // and one the server revokes is noted nowhere
+        assertTrue(left.undoKey(s.id, fake.base, "", "session-anna", "anna", 49, "key-secret"))
+        assertEquals(listOf(44L), keys(s.id).map { it.id })
+    }
+
+    @Test
+    fun anUndoWhoseConnectionBreaksIsNotedAsLeft() {
+        // D135-A: key 48 drops the connection
+        val s = home()
+        assertFalse(left.undoKey(s.id, fake.base, "", "session-anna", "anna", 48, "key-secret"))
+        assertEquals(listOf(KeyLeft("anna", 48, RevokeCode.of("key-secret"))), keys(s.id))
+    }
+
+    @Test
+    fun anUndoOfAKeyTheServerHasNoMoreNotesNothing() {
+        // D135-A: 404, as KeysLeft.revoke drops it; the fake has no key 99
+        val s = home()
+        assertTrue(left.undoKey(s.id, fake.base, "", "session-anna", "anna", 99, "key-secret"))
+        assertTrue(keys(s.id).isEmpty())
+    }
 }

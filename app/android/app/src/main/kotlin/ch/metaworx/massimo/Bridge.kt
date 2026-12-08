@@ -29,8 +29,9 @@ import java.util.concurrent.atomic.AtomicReference
  * and sessions they leave valid are [left]'s; their revoke codes are posted
  * at each contact by [codes] (contract version 6, D112-A), a removed
  * server's kept in [gone]. [exited] is set by the list's Exit, which
- * [sessions] and [codes] are given too, so that nothing more of this
- * activity's goes to a server.
+ * [sessions], [codes], the [revoker] and the activity's `ServerApi` and
+ * `Prober` are given too, so that nothing more of this activity's goes
+ * to a server (D134-A).
  */
 class Bridge(
     private val host: Host,
@@ -121,7 +122,7 @@ class Bridge(
     // The connect page's channel, for the events.
     private var connect: Reply? = null
 
-    private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, ::forgetLogin)
+    private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
     // The prompt of the app key's steps, on the main thread, its answer on
     // io; where io takes nothing more, the activity having gone, the app
@@ -397,7 +398,7 @@ class Bridge(
             }
             // the list's ☰ (contract version 7; AP MobileApp, Block 19): the build's version, whether the phone has a strong
             // biometric enrolled, which Store login needs, and Exit: from then on nothing of this activity's goes to a server, not
-            // even a check the page asked for just before (sessions and codes look at exited), so that the codes Exit leaves go
+            // even a check the page asked for just before (sessions, codes, the revoker, ServerApi and Prober look at exited), so that the codes Exit leaves go
             // at the next start
             "about" -> answer.ok(JSONObject().put("version", version).put("can", biometric.canStrong()))
             "exit" -> {
@@ -589,7 +590,13 @@ class Bridge(
                 answer.fail(BridgeException(R.string.err_server, reason(e)))
                 return@execute
             }
-            val undo = { revokeQuietly(url, s.fp, session, user, key.id) }
+            val undo = { left.undoKey(s.id, url, s.fp, session, user, key.id, key.token) }
+            if (exited.get()) {
+                // D134-A: the list's Exit came while the key was made: no prompt; the key is noted as left, for the next start
+                undo()
+                answer.ok(false)
+                return@execute
+            }
             val step = appKey.step()
             try {
                 step.keep(texts.get(R.string.login_keep_title, s.name), s.id, s.node, s.fp, user, LoginSecret(key.token, key.id)) { r ->
@@ -737,10 +744,6 @@ class Bridge(
     private fun forgetLogin(id: String) {
         logins.forget(id)
         runCatching { keys.delete(LoginKey.alias(id)) }
-    }
-
-    private fun revokeQuietly(url: String, fp: String, bearer: String, user: String, id: Long) {
-        runCatching { api.revoke(url, fp, bearer, user, id) }
     }
 
     private fun background(answer: Answer, work: () -> Any?) {

@@ -151,11 +151,12 @@ class MainActivity : AppCompatActivity() {
         val log = Logger { Log.w(LOG_TAG, it) }
         val keeper = process.keeper
         val logins = LoginStore(File(filesDir, "logins.json"))
-        val api = ServerApi(agent)
-        prober = Prober(agent, texts)
-        val left = KeysLeft(servers, logins, api, log, process.checks.leaving)
-        // set by the list's Exit (D91-A): nothing more of this activity's goes to a server
+        // set by the list's Exit (D91-A): nothing more of this activity's goes to a server;
+        // made before the requests' two choke points, which test it (D134-A)
         val exited = AtomicBoolean(false)
+        val api = ServerApi(agent, stopped = exited::get)
+        prober = Prober(agent, texts, stopped = exited::get)
+        val left = KeysLeft(servers, logins, api, log, process.checks.leaving)
         val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
         bridge = Bridge(
             host = object : Bridge.Host {

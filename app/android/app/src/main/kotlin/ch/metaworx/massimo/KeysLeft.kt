@@ -54,6 +54,21 @@ class KeysLeft(
     /** hold records [held] as the session the app holds at the server [id] (D102-A). */
     fun hold(id: String, held: HeldSession) = servers.hold(id, held)
 
+    /**
+     * undoKey revokes [keyId], a key of [user]'s just made at the server [id] with [bearer] and not kept
+     * (Store login, [key] its secret), and says whether it is revoked or gone. A key not revoked, whether
+     * the app has exited ([ServerApi.StoppedIO], D134-A) or the revoke failed (D135-A), is noted as left,
+     * with its revoke code, so that the next check revokes it; one the server has no more (404), as
+     * [revoke] treats it, is gone and noted nowhere ([noted] says which are noted).
+     */
+    fun undoKey(id: String, url: String, fp: String, bearer: String, user: String, keyId: Long, key: String): Boolean = try {
+        api.revoke(url, fp, bearer, user, keyId)
+        true
+    } catch (e: IOException) {
+        if (noted(e)) runCatching { add(id, user, keyId, RevokeCode.of(key)) }
+        e is ServerApi.Failed && e.status == HttpURLConnection.HTTP_NOT_FOUND
+    }
+
     /** unhold clears the server's record of the session held: it ended, was left or replaced; with [sessionId] only that session's record. */
     fun unhold(id: String, sessionId: Long = 0) = servers.unhold(id, sessionId)
 
@@ -150,7 +165,15 @@ class KeysLeft(
 
         fun where(url: String): String = Origins.of(url) ?: "?"
 
+        // noted says which failures of an undo note the key as left: every one but a 404, a key the
+        // server has no more, which [revoke] and Revoker's finish drop too (D135-A, widening D134-A's Exit alone).
+        fun noted(e: IOException): Boolean = !(e is ServerApi.Failed && e.status == HttpURLConnection.HTTP_NOT_FOUND)
+
         // what is a failure as a log names it: the status, or the kind of the failure.
-        fun what(e: IOException): String = if (e is ServerApi.Failed) "status ${e.status}" else e.javaClass.simpleName
+        fun what(e: IOException): String = when (e) {
+            is ServerApi.Failed -> "status ${e.status}"
+            is ServerApi.StoppedIO -> "after Exit" // D134-A
+            else -> e.javaClass.simpleName
+        }
     }
 }

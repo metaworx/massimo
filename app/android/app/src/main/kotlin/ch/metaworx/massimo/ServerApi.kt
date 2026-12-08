@@ -21,12 +21,23 @@ import javax.net.ssl.SSLContext
  * the probe trusts: a certificate the system trusts, or the server's pinned
  * fingerprint: the login by fingerprint's, and the check and the end of a
  * session the app holds. The page never sees what they carry. No key or
- * token is ever written to a log.
+ * token is ever written to a log. Once [stopped] (the list's Exit, AP
+ * MobileApp D91-A), no request is made: each call throws [StoppedIO] before
+ * it connects (D134-A).
  */
 class ServerApi(
     private val userAgent: String,
     private val systemTrust: Prober.SystemTrust = AndroidTrust(),
+    private val stopped: () -> Boolean = { false },
 ) {
+    /**
+     * StoppedIO is the refusal to send after the list's Exit (D134-A): a
+     * plain broken connection to its callers, never [Refused] or [Failed],
+     * which forget a session or drop a code. Nothing is forgotten on it, and
+     * what a caller noted stays noted for the next start.
+     */
+    class StoppedIO : IOException("stopped: the app has exited")
+
     /** Refused is an answer 401: the server takes the bearer no more. */
     class Refused(message: String) : IOException(message)
 
@@ -176,7 +187,9 @@ class ServerApi(
     // send makes a request and returns the answer's text where its status
     // is [want]; [Refused] for a 401, [Failed] with the server's words for
     // any other. A null [bearer] sends no Authorization.
+    // Once [stopped] it throws [StoppedIO] before anything connects (D134-A).
     private fun send(method: String, base: String, path: String, fp: String, bearer: String?, body: JSONObject?, want: Int): String {
+        if (stopped()) throw StoppedIO()
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
         val conn = URL(target).openConnection() as HttpURLConnection
         conn.connectTimeout = TIMEOUT_MS
