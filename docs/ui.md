@@ -39,9 +39,9 @@ whichever way signed in (AP SteadyTests, D71-A):
 the sign-in reads it before the card closes, where no read of its own did,
 and a start that waited for the card takes that read,
 so that the page never shows nobody known after a sign-in,
-when a "Mark seen" of the log's problems would go to the browser alone
-and a page for another user's rights would open;
-where that read fails, the card closes as before and the page reads who is in again.
+when a "Mark seen" of the log's problems would go to the browser alone and a
+page for another user's rights would open; where that read fails,
+the card closes as before and the page reads who is in again.
 An answer of any way of the card, the password's, the key's,
 the fingerprint's in the app or a provider's start (below),
 that comes after another way has signed in,
@@ -470,9 +470,9 @@ which its field then shows:
 the page sends it neither with a later push nor with the settings a sign-in
 hands a server that holds none of the user's,
 and the user makes it again if they want it (AP SteadyTests v1.1, D14-A).
-A colour scheme saved, imported or deleted so goes back the same way
-to the schemes that held, the choice and the page's colours with it
-(AP SteadyTests v1.2, Block 19).
+A colour scheme saved,
+imported or deleted so goes back the same way to the schemes that held,
+the choice and the page's colours with it (AP SteadyTests v1.2, Block 19).
 A setpoint stepped and still waiting for its two seconds is dropped as the sign-in opens,
 and its tile says so;
 a settings change waiting for its second waits for the sign-in.
