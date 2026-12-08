@@ -12,7 +12,8 @@ import java.net.InetSocketAddress
 /**
  * FakeServer answers as a Massimo server for the revokes' tests
  * (RevokerTest, KeysLeftTest), on loopback at [base], and records each
- * request as "<method> <path> <bearer>".
+ * request as "<method> <path> <bearer>". Each request is answered on its
+ * own thread, so that a test can hold one answer while others are asked.
  *
  * Anna's sessions: `session-anna` (row 7), made with her password;
  * `session-anna-fp` (row 8), made from her key 42; `session-anna-expiring`
@@ -45,7 +46,11 @@ class FakeServer : Closeable {
     /** closed is an address where nothing answers: the discard port, as tools/ui-test/run.sh takes it. */
     val closed: String = "http://127.0.0.1:9/"
 
+    private val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
+
     init {
+        // a thread for each request, so that a test can hold one answer while others are asked
+        server.executor = pool
         server.createContext("/massimo/api/v1/") { ex -> handle(ex) }
         server.start()
         base = "http://127.0.0.1:${server.address.port}/massimo/"
@@ -62,7 +67,10 @@ class FakeServer : Closeable {
     @Volatile
     var dropLogout = false
 
-    override fun close() = server.stop(0)
+    override fun close() {
+        server.stop(0)
+        pool.shutdownNow()
+    }
 
     private fun handle(ex: HttpExchange) {
         val bearer = ex.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ")
@@ -102,8 +110,8 @@ class FakeServer : Closeable {
                 when {
                     synchronized(gone) { id in gone } -> answer(ex, 404, """{"error":"user anna has no token $id"}""")
                     id in setOf(42L, 45L, 46L, 49L, 52L, 53L) -> {
-                        synchronized(gone) { gone.add(id) }
-                        answer(ex, 200, """{"ok":true,"id":$id}""")
+                        if (synchronized(gone) { gone.add(id) }) answer(ex, 200, """{"ok":true,"id":$id}""")
+                        else answer(ex, 404, """{"error":"user anna has no token $id"}""")
                     }
                     id == 44L -> answer(ex, 500, """{"error":"database is locked"}""")
                     id == 47L -> answer(ex, 403, """{"error":"not yours"}""")

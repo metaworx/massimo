@@ -159,7 +159,7 @@ class Sessions(
      * forgetting it; what was checked of the one before holds no more, nor
      * its record as held. The
      * token goes first, so that a check of the one before that answers
-     * meanwhile records nothing (check records only for the token still
+     * meanwhile records and revokes nothing (check records only for the token still
      * held), and the one before is read and replaced in one step, so that
      * two puts at once each replace their own. A session the new token
      * replaces is to end at [url], an address of the server's, once
@@ -264,7 +264,9 @@ class Sessions(
 
     /**
      * look is [check], with the ids of the keys and sessions left that the
-     * check revoked (`setToken`'s answer). A server's failure and a broken
+     * check revoked (`setToken`'s answer). A check whose session was replaced
+     * while the server was asked revokes nothing and sends no further request
+     * with that token (D131-A). A server's failure and a broken
      * connection, which it swallows, go to the log as [end]'s do.
      */
     fun look(s: Server, url: String): Look {
@@ -278,13 +280,21 @@ class Sessions(
             // a session handed in meanwhile is not the one asked about; its
             // record as held written in the same step, so that a put or a
             // forget meanwhile leaves none of the one before
-            synchronized(checked) {
-                if (held(s) != token) return@synchronized
+            val still = synchronized(checked) {
+                if (held(s) != token) return@synchronized false
                 val code = if (me.kind == KIND_SESSION) RevokeCode.of(token) else ""
                 val c = Checked(me.user, me.tokenId, me.kind, me.createdAt, me.keyId.takeIf { it > 0 } ?: made[s.id] ?: 0, code)
                 checked[s.id] = c
                 if (c.kind == KIND_SESSION && c.id > 0) runCatching { left?.hold(s.id, HeldSession(c.user, c.id, c.createdAt, c.code, c.keyId)) }
+                true
             }
+            // D131-A: the check of a session replaced meanwhile asks nothing more with
+            // its token, whose logout may be running (a list or a revoke would be
+            // refused). It answers what the session now held was last found to be, as
+            // when the server cannot be asked, never the user of the one replaced; and
+            // it learns nothing of the login from a session no longer held: the check
+            // of the one held now learns it.
+            if (!still) return Look(user(s))
             learnKeyId(s, me)
             Look(me.user, left?.revoke(s, url, token, me) ?: emptyList())
         } catch (e: ServerApi.Refused) {
