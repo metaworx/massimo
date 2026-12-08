@@ -564,22 +564,24 @@ function passwordAsked(e, proof) {
 // of an earlier sign-in asks for none (earlierSignIn); headers are added
 // to the request's own. A 403 password_needed asks for the password in
 // the page's dialog and sends the request once more with its proof
-// (askedAgain).
-async function api(method, path, body, headers) {
+// (askedAgain). again, where given, answers in place of the read sent
+// again after the sign-in: the read of who is in, which the sign-in read
+// before its card closed (loadMe, login.js).
+async function api(method, path, body, headers, again) {
   try {
     return await apiRequest(method, path, body, { headers });
   } catch (e) {
     if (passwordAsked(e, headers && headers[PROOF_HEADER])) {
-      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }));
+      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again)); // its 401 takes again too
     }
     if (e.status !== 401) throw e;
     if (earlierSignIn(e.sentWith)) {
       if (!sentAgain(method, path)) throw lateNotSent();
-      return api(method, path, body, headers);
+      return api(method, path, body, headers, again);
     }
     dropToken(e.sentWith);
     if (!sentAgain(method, path)) throw notSent();
-    if (await askLogin()) return api(method, path, body, headers); // login.js
+    if (await askLogin()) return again ? again() : api(method, path, body, headers); // login.js
     throw new Error(t("api.badToken"));
   }
 }

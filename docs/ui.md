@@ -31,9 +31,17 @@ A refused key is not kept, neither by the page nor in the app,
 and on a running page the session signed in goes on while the address is not locked out:
 a wrong key counts against the lockout,
 which refuses the session's own requests too until it ends (AP LooseEnds, D43).
-At the start's card the key's try is one read of who is in more,
-the start's own read that waited for the card following it;
-on a running page the sign-in takes the try's answer and reads none more for it.
+The key's try is the sign-in's read of who is in:
+the sign-in takes its answer and reads none more for it,
+at the start's card and on a running page alike.
+The card closes only once who is in is known,
+whichever way signed in (AP SteadyTests, D71-A):
+the sign-in reads it before the card closes, where no read of its own did,
+and a start that waited for the card takes that read,
+so that the page never shows nobody known after a sign-in,
+when a "Mark seen" of the log's problems would go to the browser alone
+and a page for another user's rights would open;
+where that read fails, the card closes as before and the page reads who is in again.
 An answer of any way of the card, the password's, the key's,
 the fingerprint's in the app or a provider's start (below),
 that comes after another way has signed in,
