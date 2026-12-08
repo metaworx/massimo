@@ -4388,9 +4388,10 @@ A write that changes nothing is re-read once only:
 one whose every radiogram is a configuration radiogram that decodes,
 whose values the device's configuration held already before the write,
 to a device no earlier write is still awaited from (a configuration write not shown yet,
-before or after its last re-read, a follow-up still running for a write that changed
-something or for another reason, such as a pairing, a restore or a repair, or a follow-up
-that ended without seeing the configuration change).
+before or after its last re-read,
+a follow-up still running for a write that changed something or for another reason,
+such as a pairing, a restore or a repair,
+or a follow-up that ended without seeing the configuration change).
 Every other write keeps all its re-reads,
 a value changed and changed back before the device took the first change among them;
 the reconnect for the budget waits as long as before.

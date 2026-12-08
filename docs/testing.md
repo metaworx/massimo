@@ -37,8 +37,8 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 | Packages | `make deb-test`, `make deb-systemd-test`, `make apt-test`, after `make packages`, with Docker | the Debian package installed and purged in a container, under systemd, and from an apt repository built with a throwaway key | [packaging/README.md](../packaging/README.md), "Debian package", "The apt repository" |
 | On hardware | by hand, at the owner's word | the configuration writes on a real Cube; the Windows service on a real PC; each plan's report in `docs/reports/` | [docs/testing-writes.md](testing-writes.md), [docs/testing-windows.md](testing-windows.md) |
 
-A local run gives way to the host's normal work
-(AP SteadyTests, Block 44, D37-A):
+A local run gives way to the host's normal work (AP SteadyTests,
+Block 44, D37-A):
 `make test`, `make race`, `make test-armv6` and `make fuzz` run their tests
 at `nice -n 10`, and `tools/ui-test/run.sh` (`make ui-test`) runs itself,
 its servers, fake Cubes, pytest and Chromium at the same niceness,
@@ -48,8 +48,8 @@ at 19 it would get a sixty-fifth, and its waits would time out on a busy host.
 `TEST_NICE=<n>` sets the niceness, and 0 runs without `nice`;
 where `CI` is set, as GitHub sets it, it is 0,
 since a runner has nothing else to run.
-An agent's own `go test` outside make runs at `nice -n 10` as well
-(the contract, "Tests").
+An agent's own `go test` outside make runs at `nice -n 10` as well (the contract,
+"Tests").
 The emulator (`make app-emulator-test`) stays at normal priority,
 since a starved one makes Android kill SystemUI,
 and so do the suites in Docker (`make lan-test`, `make target-test`'s servers,
@@ -504,8 +504,8 @@ ui-test: scale 1: UI_TEST_SCALE unset, the host's load per core 0.38; a retry's,
 ```
 
 **CI's runners stay at 1**
-(Block 33): `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to 1 for
-every job, and `ui-soak.yml` sets `UI_TEST_SCALE`,
+(Block 33): `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to 1 for every job,
+and `ui-soak.yml` sets `UI_TEST_SCALE`,
 so that a runner's own load is no reason to wait longer;
 `make race` and `make test-armv6` set theirs in the Makefile,
 which the workflow's does not change, and the UI retry runs at four times the 1.
