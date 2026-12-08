@@ -10,7 +10,7 @@ its page, on the page shown nothing. A role with one settings page alone
 sees its title."""
 import json
 
-from helpers import VIEWER, boxes, css_hidden, scroll_width, show_view, wait_until
+from helpers import VIEWER, boxes, css_hidden, safe_route, scroll_width, show_view, wait_until
 
 PAGES = {"cube": ("#cube-page", "nav.cubeTitle"), "system": ("#system", "nav.settingsTitle"), "maint": ("#maint-page", "nav.maintTitle"),
          "info": ("#info-page", "nav.infoTitle")}
@@ -109,7 +109,7 @@ def test_a_viewer_sees_its_title_and_no_button(page, case):
     """A viewer (/me stubbed) may open System info alone: its row shows
     the title, and no button at all; the next role with more pages gets
     the buttons back."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     try:
         page.evaluate("loadMe()")
         assert wait_until(page, "document.body.classList.contains('no-system')", 5), "a viewer"

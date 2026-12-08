@@ -296,7 +296,10 @@ def hold(page, pattern, method, held, sent, after=0):
     and counts them in sent; other methods go through. With after, the
     first after requests of the method go through, neither held nor
     counted, for a read the page makes after one the test lets through.
-    A held write is cleaned up with unhold."""
+    A held write is cleaned up with unhold. The route is safe_route's, so
+    that a request the handler takes up while the page's last route goes
+    (unhold, page.unroute) and Playwright lets it through itself is let
+    be, not answered a second time."""
     passed = []
 
     def handle(route):
@@ -309,7 +312,7 @@ def hold(page, pattern, method, held, sent, after=0):
         else:
             route.continue_()
 
-    page.route(pattern, handle)
+    safe_route(page, pattern, handle)
 
 
 def unhold(page, pattern, held, handler=None):

@@ -38,7 +38,7 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import CUBES, OPERATOR_PASSWORD, choose_cube, describe_event, focus_in_turn, found_only, held_poll, hold, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until
+from helpers import CUBES, OPERATOR_PASSWORD, choose_cube, describe_event, focus_in_turn, found_only, held_poll, hold, open_personal_page, safe_route, show_view, sign_out, unhold, wait_held, wait_until
 from test_login import sign_in
 
 pytestmark = pytest.mark.clock
@@ -169,7 +169,7 @@ def test_failed_save_turns_red(page, case, watch, how):
             route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": REFUSED}))
 
     watch.expected.append(("/cubes/KEQ0000100", "ERR_FAILED" if how == "not reached" else 400))
-    page.route(CUBE_PATH, handle)
+    safe_route(page, CUBE_PATH, handle)
     try:
         address.fill("not an address")
         form.locator("button[type=submit]").click()
@@ -258,7 +258,7 @@ def test_taken_away_after_reset_or_save(page, case, how):
     form.locator("input[name=name]").fill("Typed, then " + how)
     leave(page)
     wait_save(page, form, [False, True, False, "warn"], "left")
-    page.route(CUBE_PATH, lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+    safe_route(page, CUBE_PATH, lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
     try:
         if how == "reset":
@@ -447,7 +447,7 @@ def hold_detail(page, room, method=None):
             route.fulfill(response=res, body=json.dumps(body))
         held.clear()
 
-    page.route(room["path"], handle)
+    safe_route(page, room["path"], handle)
     return release
 
 
@@ -578,8 +578,8 @@ def test_vwt_settings_saved_and_failed(page, case, watch):
         page.unroute(config)
         # taken, its detail not had again: what was sent
         watch.expected.append(("/" + room["path"].rsplit("/", 1)[1], "ERR_FAILED"))
-        page.route(config, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
-        page.route(room["path"], lambda route: route.abort() if route.request.method == "GET" else route.continue_())
+        safe_route(page, config, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
+        safe_route(page, room["path"], lambda route: route.abort() if route.request.method == "GET" else route.continue_())
         page.clock.fast_forward(5100)
         method.select_option(other)
         form.locator("button[type=submit]").click()
@@ -589,7 +589,7 @@ def test_vwt_settings_saved_and_failed(page, case, watch):
         page.unroute(room["path"])
         page.unroute(config)
         watch.expected.append(("/config", "ERR_FAILED"))
-        page.route(config, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+        safe_route(page, config, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
         form.locator("input[name=rf_address]").fill(OTHER_ADDRESS)
         form.locator("button[type=submit]").click()
         wait_save(page, form, [False, True, False, "bad"], "failed")
@@ -891,7 +891,7 @@ def test_config_tab_saved_and_failed(page, case, watch):
     finally:
         unhold(page, CFG_PATH, held)
     watch.expected.append(("/config", "ERR_FAILED"))
-    page.route(CFG_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    safe_route(page, CFG_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     try:
         comfort.fill(stored)
         form.locator("button[type=submit]").click()
@@ -958,7 +958,7 @@ def test_config_discarded_save_stays_failed(page, case):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps({"ok": False, "devices": [{"rf_address": "0a0101", "discarded": True}]}))
 
-    page.route(CFG_PATH, discard)
+    safe_route(page, CFG_PATH, discard)
     try:
         comfort.fill(other)
         form.locator("button[type=submit]").click()
@@ -1008,7 +1008,7 @@ def test_config_copy_takes_the_programme_sent(page, case):
         body = {"etag": "psent"} if route.request.url.endswith("/program") else {"ok": True, "devices": []}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
-    page.route("**/api/v1/cubes/*/rooms/*/*", answer)
+    safe_route(page, "**/api/v1/cubes/*/rooms/*/*", answer)
     try:
         page.locator(at(room, ".config-body form button[type=submit]")).first.click()
         assert wait_until(page, "!document.querySelector(%s)" % json.dumps(at(room, ".prog-days .day.dirty")), 5), "the days sent"
@@ -1074,7 +1074,7 @@ def test_config_move_waits_for_another_write(page, case):
     question = device.locator(".confirm-box")
     question.wait_for(state="visible")
     moved = []
-    page.route("**/api/v1/cubes/*/devices/**", lambda route: (moved.append(route.request.url), route.abort())
+    safe_route(page, "**/api/v1/cubes/*/devices/**", lambda route: (moved.append(route.request.url), route.abort())
                if route.request.method == "PUT" else route.continue_())
     held, sent = [], []
     hold(page, CFG_PATH, "PUT", held, sent)
@@ -1294,7 +1294,7 @@ def test_leaving_dialog_waits_for_a_page_that_goes(page, case):
         time.sleep(0.5)
         route.continue_()
 
-    page.route(re.compile(r"/(#.*)?$"), slow)
+    safe_route(page, re.compile(r"/(#.*)?$"), slow)
     try:
         page.reload()
         reloaded(page)
@@ -1317,7 +1317,7 @@ def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch)
     while the dialog is open closes it, and so does a Reset."""
     seen = prompts(page)
     watch.expected.append(("/cubes/KEQ0000100", "ERR_FAILED"))
-    page.route(CUBE_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    safe_route(page, CUBE_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     try:
         form = changed_cube_form(page, " failed")
         form.locator("button[type=submit]").click()

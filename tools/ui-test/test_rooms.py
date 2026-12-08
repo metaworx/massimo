@@ -18,7 +18,7 @@ Block 4).
 import json
 import re
 
-from helpers import ECO_BUTTON, OPEN, STALE, named_buttons, scroll_width, settled, wait_held, wait_until
+from helpers import ECO_BUTTON, OPEN, STALE, named_buttons, safe_route, scroll_width, settled, wait_held, wait_until
 from test_new_batteries import Device
 from test_room_more import open_list
 
@@ -565,7 +565,7 @@ def test_a_switch_point_takes_a_full_time(page, case):
         sent.append(route.request.post_data_json)
         route.fulfill(status=200, content_type="application/json", body="{}")
 
-    page.route("**/rooms/*/program", answer)
+    safe_route(page, "**/rooms/*/program", answer)
     try:
         before = time_input.input_value()
         time_input.focus()  # the hour part

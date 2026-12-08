@@ -1,4 +1,4 @@
-# Testing the web UI (v1.47.0)
+# Testing the web UI (v1.48.0)
 
 An evaluation of a Cypress suite for the web UI, against the alternatives:
 what the Playwright smoke test covers today and what it cannot do well,
@@ -1021,6 +1021,14 @@ the server's and the test's, in order,
   and the request is aborted.
   The guard's problems are printed as they come,
   and a test that fails first carries them in its report.
+  A request is answered already where the handler took it up
+  while the page's last route went (`page.unroute`, `unhold`):
+  Playwright then lets the request through itself,
+  and the handler's own answer after it was "Route is already handled!",
+  raised at the test's next step (AP SteadyTests v1.17, Block 65, D73-A).
+  So every route of the suite is `safe_route`'s,
+  the kit's own (`hold`, the ticket's of `used_ticket`) and the tests',
+  but for a context's route set before its page opens.
 - **Waits and cleanups:**
   a wait that returns whether it was met is asserted where it is called
   (`assert wait_until(…)`, `assert scroll_settled(…)`, `assert wait_held(…)`),

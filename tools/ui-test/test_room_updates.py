@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import boxes, frames, held_poll, hold, mark, replaced, wait_held, wait_until
+from helpers import boxes, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until
 from helpers import settled as looked_until
 
 
@@ -84,7 +84,7 @@ def refused(page):
     """The setpoint's PUT answered at its route with a stub, so that a
     press on + that a test does not cancel in time sends nothing to the
     fake Cube."""
-    page.route("**/rooms/*/setpoint", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+    safe_route(page, "**/rooms/*/setpoint", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
     yield
     page.unroute("**/rooms/*/setpoint")

@@ -12,7 +12,7 @@ import json
 import re
 
 from conftest import api_call
-from helpers import VIEWER, assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, unhold, wait_until
+from helpers import VIEWER, assert_busy, busy_state, css_hidden, named_buttons, safe_route, scroll_width, show_view, unhold, wait_until
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
@@ -27,7 +27,7 @@ class Held:
 
     def __init__(self, page):
         self.page, self.routes, self.serials, self.bodies = page, [], [], []
-        page.route(REFRESH, self.handle)
+        safe_route(page, REFRESH, self.handle)
 
     def handle(self, route):
         self.serials.append(route.request.url.split("/")[-2])
@@ -147,7 +147,7 @@ def stub_me(page, capabilities):
     """The page signed in with these capabilities (/me stubbed); the
     owner's token still answers the reads."""
     me = dict(VIEWER, capabilities=capabilities)
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")
 
 

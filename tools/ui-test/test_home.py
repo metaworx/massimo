@@ -9,7 +9,7 @@ import os
 import pytest
 
 from conftest import TOKEN
-from helpers import CUBES, wait_until
+from helpers import CUBES, safe_route, wait_until
 
 DOWN_URL = os.environ.get("UI_TEST_DOWN_URL", "")
 # the Cube named by its name, its serial in the detail (D5-B)
@@ -62,7 +62,7 @@ def test_a_cube_not_connected_says_why_rooms_are_empty(context, case, watch, gua
 def test_no_cube_configured(page, case):
     """With no Cube in the list (stubbed), Rooms says so, and for the
     owner where to add one; the notice goes once the Cube is back."""
-    page.route("**/api/v1/cubes", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
+    safe_route(page, "**/api/v1/cubes", lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
     try:
         page.evaluate("loadCubes()")
         assert wait_until(page, NOTICE_SHOWN, 5), "the notice shows"

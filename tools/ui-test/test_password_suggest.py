@@ -36,7 +36,7 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, boxes, frames, held_timers, named_buttons, open_fold, scroll_width, show_view, toggle_fold, wait_held,
+from helpers import (OPERATOR_PASSWORD, boxes, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width, show_view, toggle_fold, wait_held,
                      wait_until)
 from test_first_owner import OPEN, owner_card, start_page, stub_creation
 from test_copy import COPY_STATUS
@@ -517,7 +517,7 @@ def test_my_profiles_set_a_password(page, case):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/users/owner", user)
+    safe_route(page, "**/api/v1/users/owner", user)
     page.evaluate(STUB_REGISTER)
     try:
         page.locator("#me-password-form button[type=submit]").click()
@@ -754,7 +754,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         page = ctx.new_page()
         guard.page = page
         page.set_default_timeout(5000)
-        page.route("**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
+        safe_route(page, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
         page.goto(URL)
         page.wait_for_selector(".room", timeout=10000)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
@@ -953,7 +953,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     failed fetch asked for words again."""
     page = start_page(new_context, guard, watch, OPEN)
     held = []
-    page.route("**/ui/words-en.txt", lambda route: held.append(route))
+    safe_route(page, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(page)
     assert not fetched(page), "not fetched before a press"
     dice_of(page, "setup-password").click()
@@ -975,7 +975,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     assert fetched(page) == 1, "fetched once"
     # a fetch that fails, on a page of its own
     failing = start_page(new_context, guard, watch, OPEN)
-    failing.route("**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
+    safe_route(failing, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
     owner_card(failing)
     dice_of(failing, "setup-password").click()
     assert wait_until(failing, "document.getElementById('setup-password-rule').textContent === t('password.noList')", 5), "the line says so"
@@ -992,7 +992,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     # a suggestion that comes after the card opened anew: nothing filled, no shown line
     late = start_page(new_context, guard, watch, OPEN)
     held = []
-    late.route("**/ui/words-en.txt", lambda route: held.append(route))
+    safe_route(late, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(late)
     dice_of(late, "setup-password").click()
     wait_held(late, held)
@@ -1011,7 +1011,7 @@ def held_list(page):
     """The word list's request held until the test lets it go: the list of
     held routes."""
     held = []
-    page.route("**/ui/words-en.txt", lambda route: held.append(route))
+    safe_route(page, "**/ui/words-en.txt", lambda route: held.append(route))
     return held
 
 
@@ -1071,7 +1071,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/users/owner", user)
+    safe_route(page, "**/api/v1/users/owner", user)
     page.evaluate(STUB_REGISTER)
     try:
         dice_of(page, "me-new").click()
@@ -1099,7 +1099,7 @@ def test_a_list_of_another_form_is_refused(new_context, case, watch, guard):
         good = f.read()
     for what, body in (("CRLF", good.replace("\n", "\r\n")), ("a word twice", good.replace("zoom\n", "abacus\n"))):
         page = start_page(new_context, guard, watch, OPEN)
-        page.route("**/ui/words-en.txt", (lambda b: lambda route: route.fulfill(status=200, content_type="text/plain", body=b))(body))
+        safe_route(page, "**/ui/words-en.txt", (lambda b: lambda route: route.fulfill(status=200, content_type="text/plain", body=b))(body))
         owner_card(page)
         dice_of(page, "setup-password").click()
         assert wait_until(page, "document.getElementById('setup-password-rule').textContent === t('password.noList')", 5), f"{what}: not loaded"

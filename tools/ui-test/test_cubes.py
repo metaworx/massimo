@@ -116,7 +116,7 @@ def test_redraw_of_an_open_panel_loads_nothing(page, case):
     assert wait_until(page, "!!document.querySelector(%r)" % (PANEL + " .pair-open"), 5), "the pairing is drawn"
     page.wait_for_timeout(500)  # the panel's own loads are in
     held = []
-    page.route("**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
+    safe_route(page, "**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
     try:
         page.evaluate("MassimoParts.cubes.render()")
         panel.locator(".pair-open").click()
@@ -487,7 +487,7 @@ def test_cube_reboot(page, case, reads):
         sent.append(route.request.post_data_json)
         route.fulfill(status=202, content_type="application/json", body='{"sent": true, "answered": true, "status": 2}')
     reads.change(CUBES, pending)
-    page.route("**/api/v1/cubes/KEQ0000100/reboot", reboot)
+    safe_route(page, "**/api/v1/cubes/KEQ0000100/reboot", reboot)
     try:
         show_view(page, "system")
         page.evaluate("loadCubes()")

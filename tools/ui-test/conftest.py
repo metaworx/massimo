@@ -88,7 +88,7 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (PAGE_KIT, USED, ApiReads, Stream, reads_of, report_to, scaled, scroll_width, used_ticket_first,  # noqa: E402
+from helpers import (PAGE_KIT, USED, ApiReads, Stream, reads_of, report_to, safe_route, scaled, scroll_width, used_ticket_first,  # noqa: E402
                      wait_started, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
@@ -342,7 +342,7 @@ def page(context, case, watch, request):
     page.set_default_timeout(scaled(5) * 1000)
     used = request.node.get_closest_marker("used_ticket") is not None
     if used:
-        page.route("**/events/ticket", used_ticket_first(watch.refused))
+        safe_route(page, "**/events/ticket", used_ticket_first(watch.refused))
 
     def on_console(m):
         src = m.location.get("url", "")
