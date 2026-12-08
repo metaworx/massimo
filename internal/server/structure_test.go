@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // structured is the start of the structure changes' tests:
@@ -92,5 +94,43 @@ func TestStructureNotConfirmed(t *testing.T) {
 	if ev.Level != "warn" || ev.Summary["outcome"] != "not_confirmed" || ev.Summary["action"] != "move" || ev.Summary["held"] != float64(3) ||
 		len(flags) != 1 || flags[0] != "0a010a" {
 		t.Fatalf("event %+v", ev)
+	}
+}
+
+// A change at its last check stays read back while the check waits for
+// its reconnect behind another command: the room checks leave its room
+// out until the change's structure line, and take it back then (AP
+// SteadyTests v1.14, Block 62).
+func TestStructureKeptWhileChecked(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, structured(), editOptions(func(o *Options) { o.StructureChecks = []time.Duration{50 * time.Millisecond} }))
+	rt, fc := r.rt, r.fc
+	const device = 0x0a010a
+	c := rt.client.Snapshot().Config(device)
+	if c == nil || c.RoomID == 0 {
+		t.Fatalf("0a010a's config: %+v", c)
+	}
+	room := c.RoomID
+	watched := func() bool { return rt.structureRooms(rt.client.Snapshot())[room] }
+	w := rt.beginStructure("move", device, room)
+	// A re-read the silent Cube holds keeps the queue busy, so that the
+	// last check's reconnect waits behind it.
+	m, sent := logMark(t, r.ts), r.lines.Mark()
+	fc.SetSilent(true)
+	go rt.writer().Reread(t.Context(), device)
+	r.lines.Await(t, sent, "the held re-read", lineIs("c:0a010a"))
+	if !rt.watchStructure(w) {
+		t.Fatal("the move is not read back")
+	}
+	testkit.Eventually(t, "the last check's reconnect waiting", func() bool {
+		return rt.queue.Pending(func(c engine.Command) bool { return c.Reconnect })
+	})
+	if !watched() {
+		t.Errorf("room %d not left out of the room checks while its last check waits", room)
+	}
+	fc.SetSilent(false)
+	structureEvent(t, m, "0a010a")
+	if watched() {
+		t.Errorf("room %d still left out after the change's structure line", room)
 	}
 }
