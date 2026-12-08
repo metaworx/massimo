@@ -14,7 +14,7 @@ import os
 import time
 
 from conftest import TOKEN, URL, clear_preferences
-from helpers import wait_rooms, wait_until
+from helpers import safe_route, wait_rooms, wait_until
 
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
 
@@ -26,7 +26,7 @@ def stub_health(page, tls):
     """/healthz answers with the page's own version and the given
     certificate, and the header is refreshed."""
     body = json.dumps({"ok": True, "version": page.evaluate("state.version"), "started_at": "2026-11-06T12:00:00Z", "tls": tls})
-    page.route("**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=body))
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=body))
     page.evaluate("poll(true)")
 
 

@@ -1588,7 +1588,7 @@ def test_a_refused_removal_says_the_servers_words(page, case, watch):
             route.continue_()
 
     watch.expected.append(("/api/v1/users/" + name, 409))
-    page.route(path, refuse)
+    safe_route(page, path, refuse)
     try:
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
@@ -1820,7 +1820,7 @@ def test_first_owner_name_checked(page, case):
     users, which opens the card, and put back; Skip for now closes it."""
     posts = []
     page.on("request", lambda r: posts.append(r.url) if r.method == "POST" and r.url.endswith("/api/v1/users") else None)
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
     try:
         page.evaluate("loadMe()")
         assert wait_until(page, "document.getElementById('login-dialog').open && "

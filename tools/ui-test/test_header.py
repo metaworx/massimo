@@ -6,7 +6,7 @@ page 👤 opens, the page shown in the address, each page's own scroll
 position, and expert mode's line of the chosen Cube's radio budget."""
 import json
 
-from helpers import (CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
+from helpers import (safe_route, CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
                      settled, show_view, wait_held, wait_rooms, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
@@ -79,7 +79,7 @@ def test_personal_page_on_an_open_server(page, case):
     """On an open server (/me stubbed) the personal page says that it is
     open to everyone and has My settings and Notifications, without My
     profile and without Sign out."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open"}'))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open"}'))
     try:
         page.evaluate("loadMe()")
         open_personal_page(page)
@@ -159,7 +159,7 @@ def test_the_address_names_the_page(page, case):
 def test_an_address_the_user_may_not_open_shows_rooms(page, case):
     """System settings in the address of a viewer (/me stubbed) shows
     Rooms, and the address drops it."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     try:
         page.evaluate("history.replaceState(null, '', location.pathname + '#system')")
         page.reload()
@@ -394,7 +394,7 @@ def test_no_buttons_before_the_session_is_known(page, case, watch):
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "shown once the server has answered"
     assert page.locator(".top-line > .nav").is_visible() and page.locator(".top-line .cube").is_visible(), "the buttons once signed in"
     watch.expected.append(("/api/v1/me", 500))
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
     page.reload()
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 10), "a server that cannot say shows the page all the same"
     page.unroute("**/api/v1/me")

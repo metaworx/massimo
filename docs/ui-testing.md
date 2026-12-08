@@ -1,4 +1,4 @@
-# Testing the web UI (v1.58.0)
+# Testing the web UI (v1.59.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -437,6 +437,20 @@ the server's and the test's, in order,
   and the request is aborted.
   The guard's problems are printed as they come,
   and a test that fails first carries them in its report.
+  A request is answered already where the handler took it up
+  while the page's last route went (`page.unroute`, `unhold`):
+  Playwright then lets the request through itself,
+  and the handler's own answer after it was "Route is already handled!",
+  raised at the test's next step (AP SteadyTests v1.17, Block 65, D73-A).
+  So every route of the suite is `safe_route`'s,
+  the kit's own (`hold`, the ticket's of `used_ticket`) and the tests',
+  but for a context's route set before its page opens.
+  A removal of one such route takes what `safe_route` returned
+  (`page.unroute(pattern, routed)`, `unhold`'s handler),
+  or the pattern alone:
+  the function handed to it was never routed itself,
+  and a removal by it removes nothing and leaves the route on the page;
+  `test_settings.py` fails on such a removal anywhere in the suite.
 - **The host's console lines** (`HOST_NOISE` of `conftest.py`,
   AP SteadyTests, Block 18):
   the guard does not count a console error of the host's as the page's.
@@ -771,6 +785,8 @@ the server's and the test's, in order,
   So a list holds what the files had when the guard came,
   120 fixed pauses in 34 files, 177 plain routes in 45 and no copy (2026-11-26),
   and falls as files move onto the kit.
+  The plain routes went onto `safe_route` with v1.17, Block 65:
+  `page_route.txt` keeps the two context routes of `test_tls.py` (2026-12-09).
   The fills followed by a change came with AP SteadyTests v1.4, Block 23:
   11 in 4 files, which went onto `commit_field` in the same commit,
   so their list is empty (2026-11-29);

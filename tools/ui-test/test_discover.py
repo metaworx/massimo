@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from helpers import FOUND2, SEARCHING, choose_cube, cube_item, found_text, held_timers, open_found, scaled_ms, scroll_width, show_view, wait_held, wait_until
+from helpers import FOUND2, SEARCHING, choose_cube, cube_item, found_text, held_timers, open_found, safe_route, scaled_ms, scroll_width, show_view, wait_held, wait_until
 
 GATEWAY = {"en": "gateway", "de": "Gateway"}
 VIA_PROXY = {"en": "via proxy at {address}", "de": "über Proxy {address}"}
@@ -51,7 +51,7 @@ def test_search_held_then_answered(page, case):
     assert cube_item(page, "__discover").count() == 1, "search entry in the Cube choice"
     serial = page.evaluate("state.serial")
     held = []
-    page.route("**/api/v1/cubes/discover", lambda route: held.append(route))
+    safe_route(page, "**/api/v1/cubes/discover", lambda route: held.append(route))
     choose_cube(page, "__discover")
     assert wait_held(page, held), "the search is asked for and held"
     assert SEARCHING[case.lang] in cube_item(page, "__discover").text_content(), "the entry says searching"
@@ -234,13 +234,13 @@ def test_found_cube_with_removed_rows(page, case, watch, found_event):
         sent.append(json.loads(route.request.post_data))
         route.fulfill(status=409, content_type="application/json", body='{"error":"test"}')
     watch.expected.append(("/api/v1/cubes", 409))
-    page.route("**/api/v1/cubes", refuse)
+    routed = safe_route(page, "**/api/v1/cubes", refuse)
     try:
         first.click()
         assert wait_until(page, "!document.querySelector(\".cube-found-row[data-serial='LEQ0000508'] .restore-cube\").disabled", 5), \
             "the Restores come back after the answer"
     finally:
-        page.unroute("**/api/v1/cubes", refuse)
+        page.unroute("**/api/v1/cubes", routed)
     assert sent == [{"serial": "LEQ0000508", "restore": removed[0]["uuid"]}], "Restore sends the row's uuid"
     assert scroll_width(page) <= case.width, "no horizontal scroll with the Restores"
     show_view(page, "tiles")
@@ -284,7 +284,7 @@ def test_search_toast_shows_the_found(page, case):
 def test_refused_search(page):
     """A refused search (a stubbed 503) shows the server's message in the
     toast, its edge red, and no Show."""
-    page.route("**/api/v1/cubes/discover", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(
         status=503, content_type="application/json", body='{"error": "no discovery socket"}'))
     choose_cube(page, "__discover")
     assert wait_until(page, "document.getElementById('toast').classList.contains('bad')", 5) \

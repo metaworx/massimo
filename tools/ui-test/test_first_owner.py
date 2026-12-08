@@ -13,7 +13,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, server_holds_settings
-from helpers import (NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers, pause_clock, scroll_width,
+from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers, pause_clock, scroll_width,
                      wait_bubble_at, wait_held, wait_rooms, wait_until)
 from test_connect import FAKE_BRIDGE
 
@@ -31,7 +31,7 @@ def me_route(page, answer):
         if body is None:
             return route.continue_()
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    page.route("**/api/v1/me", handle)
+    safe_route(page, "**/api/v1/me", handle)
 
 
 def start_page(new_context, guard, watch, me, app=None, init=None, clock=False, url=URL, **ctx_args):
@@ -220,7 +220,7 @@ def stub_creation(page, posts):
             return route.continue_()
         posts.append(route.request.url)
         route.fulfill(status=201, content_type="application/json", body="{}")
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""(token) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
       signIn = async () => ({ token });
@@ -255,7 +255,7 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     mes = []
     page.on("request", lambda r: mes.append(r.url) if r.method == "GET" and r.url.endswith("/api/v1/me") else None)
-    page.route("**/api/v1/me", me_answer)
+    safe_route(page, "**/api/v1/me", me_answer)
     page.goto(URL)
     owner_card(page)
     stub_creation(page, made)
@@ -298,11 +298,11 @@ def test_a_refusal_turns_the_card_to_the_sign_in(new_context, case, watch, guard
     page = start_page(new_context, guard, watch, OPEN)
     owner_card(page)
     if refusal == "401":
-        page.route("**/api/v1/users/*/register", lambda route: route.fulfill(
+        safe_route(page, "**/api/v1/users/*/register", lambda route: route.fulfill(
             status=401, content_type="application/json", body='{"error":"authentication required"}'))
     else:
         page.evaluate("""() => { registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" }); }""")
-        page.route("**/api/v1/users", lambda route: route.fulfill(
+        safe_route(page, "**/api/v1/users", lambda route: route.fulfill(
             status=409, content_type="application/json", body='{"error":"the first owner exists already: sign in"}'))
     page.locator("#setup-user").fill("owner")
     page.locator("#setup-password").fill("own-secret-1")
@@ -350,9 +350,9 @@ def test_a_page_left_open_learns_of_the_owner(new_context, case, watch, guard, w
         page.locator("#setup-skip").click()
         wait_rooms(page)
         assert wait_until(page, "state.eventsOpen", 10), "the page started"
-    page.route("**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
+    safe_route(page, "**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     if where == "card":
-        page.route("**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json",
+        safe_route(page, "**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json",
                                                                      body='{"error":"authentication required"}'))
         page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
         turned(page)
@@ -502,7 +502,7 @@ def held_creation(page, keep=None):
         if route.request.method != "POST":
             return route.continue_()
         route.fulfill(status=201, content_type="application/json", body="{}")
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""([token, keep]) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
       window.__signIn = signIn;
@@ -583,7 +583,7 @@ def test_a_late_creation_leaves_a_later_sign_in_open(new_context, case, watch, g
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
     wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
-    page.route("**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
+    safe_route(page, "**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     page.evaluate("() => { connectEvents(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "a sign-in opens for the 401"
     page.evaluate("() => { window.__p = loginPromise; window.__p.then((ok) => { window.__answered = ok; }); }")
@@ -667,7 +667,7 @@ def test_the_owner_card_empties_its_passwords_after_the_owner(new_context, case,
             return
         route.continue_()
 
-    page.route("**/api/v1/me/preferences", prefs)
+    safe_route(page, "**/api/v1/me/preferences", prefs)
     fill_owner(page, password="own-secret-1", again="other")
     page.locator("#setup-form button[type=submit]").click()
     mismatch_said_once(page, "setup-again", "#setup-msg", "the passwords differ")
@@ -818,7 +818,7 @@ def created_with(new_context, case, watch, guard, setup):
             return route.continue_()
         made.append(route.request.url)
         route.fulfill(status=201, content_type="application/json", body=json.dumps(answer))
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""() => {
       window.__toasts = [];
       const show = showToast;

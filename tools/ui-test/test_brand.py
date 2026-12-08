@@ -7,7 +7,7 @@ every element marked for it; and the word, which a screen reader reads,
 in view where the sprite never comes."""
 import base64
 
-from helpers import scroll_width, wait_rooms, wait_until
+from helpers import safe_route, scroll_width, wait_rooms, wait_until
 
 ORANGE = (0xED, 0x6E, 0x21)  # the hands, in light and dark alike
 LIGHT_M, DARK_M = "rgb(31, 99, 198)", "rgb(91, 149, 236)"
@@ -84,7 +84,7 @@ def test_word_without_the_sprite(page, case):
     stays in view: its letters where the drawing would be, and no orange of
     its hands. (A refused file would be a console error for the guard, one
     the browser does not name the file in.)"""
-    page.route("**/ui/brand/brand.svg", lambda route: route.fulfill(
+    safe_route(page, "**/ui/brand/brand.svg", lambda route: route.fulfill(
         status=200, content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"></svg>'))
     page.reload()
     wait_rooms(page)

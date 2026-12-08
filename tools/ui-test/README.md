@@ -723,7 +723,11 @@ hence `failed_checks_forgotten`.
   My profile lists the own keys, the suite's among them,
   and Create key and Revoke work there;
   a viewer (`/me` stubbed) has no ⚙, and System settings open as it signs in
-  gives way to Rooms.
+  gives way to Rooms;
+  the kit's `hold` lets be a request that the page's last route,
+  removed meanwhile, has let through already (its handler met on purpose);
+  no file of the suite removes a route by the function it handed to `safe_route`,
+  whose removal would remove nothing (a check of the files, in one case).
 - `test_backup.py`, Cube settings → Backup and restore and Maintenance → Cube backups
   against the fake Cube's store:
   the Cube's backup downloads as YAML,
@@ -974,7 +978,9 @@ hence `failed_checks_forgotten`.
   with a page of 200 lines a new line adds one element and removes none,
   every line drawn again and a load of the same events add and remove none;
   a line that came live keeps its element, with the focus,
-  when a load brings it.
+  when a load brings it;
+  the log shown while nobody is known, the page's read of who is in failed,
+  reads no users, and reads them once when who is in is read.
 - `test_pairing.py`, pairing and removal:
   in System settings → Cubes, Pair a device with 5 seconds,
   the fake Cube's device joins with its serial,
@@ -1257,7 +1263,9 @@ Node is not needed.
   a device that joined by `pairingJoined`, is told to `reads` too,
   so that the page's next read keeps it (`test_pairing_updates.py`).
   A route handler of the test's is routed with `safe_route`,
-  never wrapped in `try`/`except Exception`.
+  never with a plain `page.route` and never wrapped in `try`/`except Exception`:
+  a handler that takes up a request while the page's last route goes
+  answers one that Playwright has let through already.
 - A test of the log that sends events opens the log, calls
   `isolate_log(page, reads)` and `wait_log_live(page)`, then sends them;
   a test that waits for an event the server sends marks the stream before

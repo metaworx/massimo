@@ -5,7 +5,7 @@
 key."""
 import json
 
-from helpers import boxes, wait_until
+from helpers import boxes, safe_route, wait_until
 
 SHOWN = "!document.getElementById('open-banner').classList.contains('hidden')"
 
@@ -14,7 +14,7 @@ def stub_mode(page, mode):
     """GET /api/v1/me answers as a server in the given mode would, to a
     caller that is not on the local network (no first-owner form)."""
     body = json.dumps({"mode": mode, "user": None, "role": None, "capabilities": [], "setup": False})
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=body))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=body))
 
 
 def test_open_server_banner(page):

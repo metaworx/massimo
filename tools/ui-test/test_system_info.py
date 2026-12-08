@@ -72,7 +72,7 @@ def test_system_info_of_a_debian_box(page, case):
     the Debian package, the distribution with the processor; a package
     manager the page has no text for is named as the server names it."""
     box = dict(BOX)
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent === '192.0.2.20'", 5), "System Info filled"
     assert cell(page, "version") == "v0.0.1-test", "the short version"
@@ -112,7 +112,7 @@ def test_system_details_behind_a_proxy(page, case):
                                       "fingerprint": "00", "self_signed": False, "issuer": "Example CA", "trusted": False,
                                       "checked_at": "2026-11-13T09:50:02+01:00"}})
     box.pop("tls")
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent === '192.0.2.20'", 5), "System Info filled"
     clock = cell(page, "now")
@@ -190,7 +190,7 @@ def test_proxy_certificate_followed(page, case):
         asked.append(1)
         body = dict(box, proxy=dict(box["proxy"], certificate=read)) if len(asked) >= 3 else box
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    page.route("**/api/v1/system", answer)
+    safe_route(page, "**/api/v1/system", answer)
     try:
         show_view(page, "info")
         assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % PENDING[case.lang], 5), \
@@ -210,7 +210,7 @@ def test_proxy_certificate_followed(page, case):
         show_view(page, "tiles")
         page.unroute("**/api/v1/system")
         asked.clear()
-        page.route("**/api/v1/system", lambda route: (asked.append(1), route.fulfill(status=200, content_type="application/json", body=json.dumps(box))))
+        safe_route(page, "**/api/v1/system", lambda route: (asked.append(1), route.fulfill(status=200, content_type="application/json", body=json.dumps(box))))
         show_view(page, "info")
         assert run_reads(page, asked, 16, 20), f"the first read and 15 tries ({len(asked)})"
         assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % UNREAD[case.lang], 5), \
@@ -232,7 +232,7 @@ def test_proxy_without_a_scheme(page, case):
     box = dict(BOX, now=time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), time_zone="UTC", interfaces=[],
                proxy={"host": "massimo.example.net"})
     box.pop("tls")
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent === '192.0.2.20'", 5), "System Info filled"
     lines = tls_lines(page)
@@ -256,7 +256,7 @@ def test_system_info_cube_proxies(page, case):
     counted in the page's badge, in its row; none listed, a dash and no
     badge."""
     box = dict(BOX, cube_proxies=[{"serial": "KEQ0000100", "addr": "192.0.2.5:62910", "listening": True}, FAILING])
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.querySelectorAll('#info-proxies .sys-proxy').length === 2", 5), "two listeners listed"
     lines = page.locator("#info-proxies .sys-proxy")

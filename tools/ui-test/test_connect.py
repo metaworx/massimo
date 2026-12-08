@@ -29,7 +29,7 @@ import os
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
+from helpers import (safe_route, OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
                      open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until)
 
 CONNECT = URL + "ui/connect.html"
@@ -1674,7 +1674,7 @@ def test_server_page_first_owner_keeps_the_login(new_context, case, watch, guard
     for plain in (False, True):
         page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": plain}}, token=TOKEN)
         wait_rooms(page)
-        page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
+        safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
         page.evaluate("loadMe()")
         assert wait_until(page, "!document.getElementById('setup').classList.contains('hidden')", 5), "the first owner's form shows"
         if plain:
