@@ -469,7 +469,7 @@ class KeysLeftTest {
 
     @Test
     fun aCheckDuringARealSignOutLeavesTheSessionAlone() {
-        // D130-A: a second fake answers the check that comes while the first holds the logout (its server has one thread)
+        // D130-A: a second fake answers the check that comes while the first holds the logout (the check's requests go apart from the logout's)
         FakeServer().use { other ->
             val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base).put("remote", other.base))
             val checks = Checks()
