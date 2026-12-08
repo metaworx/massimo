@@ -788,7 +788,9 @@ hence `failed_checks_forgotten`.
   with a page of 200 lines a new line adds one element and removes none,
   every line drawn again and a load of the same events add and remove none;
   a line that came live keeps its element, with the focus,
-  when a load brings it.
+  when a load brings it;
+  the log shown while nobody is known, the page's read of who is in failed,
+  reads no users, and reads them once when who is in is read.
 - `test_pairing.py`, pairing and removal:
   in System settings → Cubes, Pair a device with 5 seconds,
   the fake Cube's device joins with its serial,
