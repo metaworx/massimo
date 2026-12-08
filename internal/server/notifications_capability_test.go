@@ -367,6 +367,77 @@ func TestNotificationsThroughIntegrationFollowItsChain(t *testing.T) {
 	}
 }
 
+// An event stream through an integration takes what its chain holds
+// again at each keep-alive, not only as it opens (AP IntegrationLeftovers,
+// D19-A, D35-A): with streams open all along, one through the integration
+// for the linked user at view, the integration's own and the linked
+// user's own, an update reaches all three; once the maximum is narrowed
+// to read and preferences and each stream has had its keep-alive, all
+// three stay, and the next update reaches neither stream through the
+// integration while the linked user's own gets it; with notifications
+// back and a keep-alive, all three again.
+func TestStreamThroughIntegrationTakesItsChainAtAKeepAlive(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	ts, s := r.ts, r.s
+	r.keepAliveByTest()
+	st := s.opts.Store
+	ctx := t.Context()
+	i, key := registerHA(t, st, []string{"read", "preferences", "notifications"})
+	anna := linkedToAnna(t, s, key, i)
+	_, annaKey, err := st.AddToken(ctx, anna.ID, store.TokenAPI, "anna's phone", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := openStream(t, ts, annaKey)
+	bound := map[string]eventStream{
+		"through the integration for anna": openStreamWith(t, ts, key, as(haAnna, LevelView)),
+		"the integration's own":            openStream(t, ts, key),
+	}
+	all := []eventStream{mine, bound["through the integration for anna"], bound["the integration's own"]}
+	maximum := func(caps string) {
+		t.Helper()
+		if rec := sendFrom(s, "PUT", "/api/v1/integrations/"+i.UUID, lan, "secret", `{"max_caps":`+caps+`}`); rec.Code != 200 {
+			t.Fatalf("the maximum %s: %d %s", caps, rec.Code, rec.Body.String())
+		}
+	}
+	// told hands an update to anna and to the integration's own user, as
+	// the rules do: anna's own stream gets it, and each stream through the
+	// integration where chain says. A test event after the notifications
+	// ends a check that they did not come: sent to the streams at once,
+	// they would have come before.
+	marks := 0
+	told := func(what string, chain bool) {
+		t.Helper()
+		at := map[eventStream]testkit.Cursor{}
+		for _, w := range all {
+			at[w] = w.Mark()
+		}
+		for _, user := range []int64{anna.ID, i.UserID} {
+			s.deliverNotification(user, notify.Notification{Kind: notify.KindUpdate, Values: map[string]any{"version": "v2"}, Time: time.Now(), URL: "/"})
+		}
+		mine.Await(t, at[mine], what+": the update on anna's own stream", testkit.Kind("notification"))
+		marks++
+		mark(s.cubes["keq0000100"], marks)
+		for name, w := range bound {
+			if chain {
+				w.Await(t, at[w], what+": the update on the stream "+name, testkit.Kind("notification"))
+			} else {
+				w.Never(t, at[w], what+": a notification on the stream "+name, testkit.Kind("notification"), w.Seen(at[w], testkit.Kind("test")))
+			}
+		}
+	}
+	told("its maximum holding notifications", true)
+
+	maximum(`["read","preferences"]`)
+	r.keepAlive("the maximum narrowed to read and preferences", all, nil)
+	told("its maximum without notifications, after a keep-alive", false)
+
+	maximum(`["read","preferences","notifications"]`)
+	r.keepAlive("notifications back in the maximum", all, nil)
+	told("notifications back, after a keep-alive", true)
+}
+
 // A stream that resumes is replayed a notification of the ring only
 // where its user is still told it, as a delivery asks (AP
 // IntegrationLeftovers, D9-A): a viewer's page that reconnects after her
