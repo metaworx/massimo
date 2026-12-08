@@ -1104,6 +1104,15 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			ev := event{Kind: e.Kind.String(), Time: s.now()}
 			var batteryChanges []battery.Change
+			switch e.Kind {
+			case cubelan.EventDisconnected:
+				// Time the server does not see the Cube does not count
+				// for the battery levels, a held connection's included
+				// (AP BatteryReplay v1.0, Block 3).
+				batteryChanges = rt.battery.Pause(ev.Time)
+			case cubelan.EventConnected:
+				rt.battery.Resume(ev.Time)
+			}
 			var wallBack *event
 			var confirmed []event // writes the state shows after their deadline (confirm.go)
 			if e.Device != 0 {

@@ -22,6 +22,14 @@
 // between them, which is why a Report applies the rules of time up to
 // its own time first, and it restores the levels the log recorded
 // (Restore), which the live tracker decided while it watched.
+//
+// The rules count only the time the server sees the Cube (AP
+// BatteryReplay v1.0, D4-A): while it is down, or the Cube is lost, the
+// tracker is paused (Pause), and once it sees the Cube again after more
+// than GapMin (Resume), a flag that is on needs HoldLow from then to
+// make a device low, one that is off ClearLow from then to make a low
+// one ok, and a weak one a long valve move or a decalcification after
+// it. The level shown stays as it was across the gap.
 package battery
 
 import (
@@ -57,6 +65,10 @@ const (
 	// and MoveQuiet how long after it the flag must stay away.
 	MoveMin   = 50
 	MoveQuiet = 10 * time.Minute
+	// GapMin is the longest gap that counts as seen: a Cube lost for a
+	// minute or less, as most losses are (2 s on the owner's Cubes),
+	// starts no clock again at Resume.
+	GapMin = time.Minute
 )
 
 // Decalc is a radiator thermostat's weekly decalcification: the day, as
@@ -92,6 +104,10 @@ type Tracker struct {
 
 	mu   sync.Mutex
 	devs map[string]*device
+	// paused says that the rules of time stand still since pausedAt,
+	// while the server does not see the Cube (Pause).
+	paused   bool
+	pausedAt time.Time
 }
 
 // device is one device's history, as far as the rules need it.
@@ -120,9 +136,12 @@ type device struct {
 // that brings the flag back to a low device whose flag stayed off an
 // hour makes it ok before it is weak again (AP BatteryReplay v1.0,
 // D1-A). A device Restore made starts its clocks at its first report.
+// A report while paused resumes the tracker at at first, as Resume does:
+// the server sees the Cube again.
 func (t *Tracker) Report(dev string, at time.Time, r Report) []Change {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.resumeLocked(at)
 	d := t.device(dev)
 	if d.unseen {
 		d.unseen = false
@@ -192,15 +211,76 @@ func (t *Tracker) Restore(dev string, level Level) {
 }
 
 // Tick evaluates the rules that depend on time alone, for every device,
-// at the time at, and returns the changes of their levels.
+// at the time at, and returns the changes of their levels; while the
+// tracker is paused it changes nothing.
 func (t *Tracker) Tick(at time.Time) []Change {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.paused {
+		return nil
+	}
+	return t.tickLocked(at)
+}
+
+// tickLocked evaluates every device at the time at; t.mu is held.
+func (t *Tracker) tickLocked(at time.Time) []Change {
 	var out []Change
 	for dev, d := range t.devs {
 		out = append(out, t.evaluate(dev, d, at)...)
 	}
 	return out
+}
+
+// Pause stops the rules of time at the time at, where the server stops
+// seeing the Cube: the Cube lost, or the server down, as its log shows
+// at the next start (AP BatteryReplay v1.0, Block 3). It evaluates every
+// device at at first, and returns the changes; from then on Tick changes
+// nothing until Resume, or a Report, which resumes first. A Pause while
+// paused does nothing: the gap began at the first.
+func (t *Tracker) Pause(at time.Time) []Change {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.paused {
+		return nil
+	}
+	out := t.tickLocked(at)
+	t.paused, t.pausedAt = true, at
+	return out
+}
+
+// Resume starts the rules of time again at the time at, where the server
+// sees the Cube again, and changes no level. The time since Pause does
+// not count where it is more than GapMin: a flag that is on holds from
+// at, one that is off has its ClearLow from at, and a weak device's last
+// flag is taken as at, so that only a long valve move or a
+// decalcification after it counts. A gap of GapMin or less counts as
+// seen, and starts no clock again. A Resume without a Pause does
+// nothing.
+func (t *Tracker) Resume(at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.resumeLocked(at)
+}
+
+// resumeLocked is Resume; t.mu is held.
+func (t *Tracker) resumeLocked(at time.Time) {
+	if !t.paused {
+		return
+	}
+	t.paused = false
+	if at.Sub(t.pausedAt) <= GapMin {
+		return
+	}
+	for _, d := range t.devs {
+		if d.on {
+			d.onSince = at
+		} else {
+			d.offSince = at
+		}
+		if d.level == Weak {
+			d.lastOn = at
+		}
+	}
 }
 
 // Level returns a device's level; OK for a device the tracker has not

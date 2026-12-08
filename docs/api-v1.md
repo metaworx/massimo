@@ -2544,6 +2544,12 @@ once its flag is off (`POST …/devices/{rf}/battery`, below).
 The levels outlive a restart: the server reads back from its log
 the levels it recorded, as they were, and the flag's history
 (docs/cube-protocol.md, "How devices report").
+Time the server did not see does not count:
+while it was down, or the Cube was lost for over a minute,
+a level stays as it was;
+after it, a flag needs 15 minutes seen to make a device `low`,
+a low one is `ok` after an hour seen without the flag,
+and a weak one needs a long valve move or its decalcification after it.
 A change of a device's level is a `battery` event in the log,
 its `summary` the `level` and the one before (`from`); `low` at warn.
 Where someone marked new batteries, its `summary` has `cause` `replaced` too,
