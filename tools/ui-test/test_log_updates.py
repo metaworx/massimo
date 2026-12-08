@@ -662,7 +662,10 @@ def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, cas
     page.locator("#login-token").fill(TOKEN)
     with page.expect_response(lambda r: r.url.endswith("/api/v1/me")):
         page.locator("#login-key-form button[type=submit]").click()
-    assert wait_until(page, "!document.getElementById('login-dialog').open && hasCap('users')", 10), "the owner in"
+    # who is in read anew, not a capability: the sign-in forgets the operator (state.me null) and closes before it
+    # reads who is in, and hasCap answers yes for nobody known (AP SteadyTests v1.14, Block 61)
+    assert wait_until(page, "whoIs(state.me) === 'user:owner'", 10), "the owner in"
+    assert page.evaluate("!document.getElementById('login-dialog').open && hasCap('users')"), "the sign-in closed; the owner may list the users"
     with page.expect_response(lambda r: r.url.endswith("/api/v1/users")) as info:
         show_view(page, "log")
     info.value.finished()
