@@ -1,4 +1,4 @@
-# AP SteadyTests v1.15: Steady tests at their cause
+# AP SteadyTests v1.16: Steady tests at their cause
 
 ## TL;DR
 
@@ -23,7 +23,8 @@ v1.12 adds three: for the soak's two failures,
 and for the re-reads after a write that changes nothing;
 v1.13 adds two for the open points of v1.12's completion gate;
 v1.14 adds two for those of v1.13's;
-v1.15 adds one for the page's side of the log test's cause.
+v1.15 adds one for the page's side of the log test's cause;
+v1.16 adds one for that cause's root, in the sign-in.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -65,6 +66,7 @@ v1.15 adds one for the page's side of the log test's cause.
 - a log test that failed once → its cause found, then fixed;
   a room checked while its change is still read back → left out until the end
 - a log opened before who is in is known → its who choice comes once it is
+- a sign-in card that closes before who is in is read → read first
 
 ### Blocks
 
@@ -131,6 +133,7 @@ v1.15 adds one for the page's side of the log test's cause.
 61. WhoChoice: the log's who choice test fails by its cause no more
 62. WatchKept: a change stays on the read-back list while it is checked
 63. LogWhoFollows: the log's who choice comes once who is in is known
+64. SignInReadsFirst: the sign-in card closes once who is in is read
 
 ## Discussion
 
@@ -399,6 +402,11 @@ The owner, 2026-12-08, on v1.14's completion gate: `PLAN++ D70-B`:
 - **D70-B.** The log that is shown before who is in is known
   gets its who choice once it is: Block 63.
 
+The owner, 2026-12-08, on v1.15's completion gate: `PLAN++ D71-A`:
+
+- **D71-A.** The sign-in card closes only once who is in is read,
+  the root of what Block 63's sweep found: Block 64.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -500,6 +508,11 @@ The owner, 2026-12-08, on v1.14's completion gate: `PLAN++ D70-B`:
   by an Opus sub-agent, and merged upward once the owner has merged it.
   Its CI is watched; nothing is merged or retired.
 - **v1.15's plan commit** goes onto `maint/0.17` and is merged upward.
+- **v1.16's pull request:** Block 64 into `maint/0.17`,
+  by an Opus sub-agent, from `maint/0.17` with Block 63 in it
+  (#578, merged by the owner meanwhile).
+  Its CI is watched; nothing is merged or retired.
+- **v1.16's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -966,6 +979,18 @@ A log opened in between asks for the users for nobody (`logLoadUsers`,
 `internal/server/ui/src/log/store.ts`), records the empty list as read,
 and nothing asks again when who is in arrives while the log is shown:
 the who choice is missing until the log is opened again.
+
+### For Block 64: the card closes before who is in is read
+
+From Block 63's sweep and a reading of `login.js`, not run.
+On a running page `finishSignIn` closes the sign-in card
+and only then reads who is in (`afterLogin`),
+except for the first owner, where it reads first.
+In between nobody is known:
+a "Mark seen" of the log's problems goes to the browser
+instead of the user's record (`loadLogSeen`, `log/alerts.ts`),
+My profile and Notifications shown then stay unread until shown again,
+and pages gated by `can()` read as if it were allowed.
 
 ## Implementation Plan
 
@@ -1982,6 +2007,24 @@ taken onto its branch in their order.
 - **Verification:** the test by name; `make ui-check`; CI.
   A pull request of its own into `maint/0.17`.
 
+### Block 64: SignInReadsFirst
+
+- **Goal:** the page shows no state in which a sign-in's card has closed
+  and who is in is not known.
+- **Changes:** `internal/server/ui/login.js` (`finishSignIn`, `afterLogin`):
+  who is in is read before the card closes, as for the first owner;
+  a read that fails ends the sign-in as it does now;
+  the page's start, and each other way that closes the card,
+  checked for the same order;
+  the comments and documents that describe it.
+- **Tests:** a UI test with the read of who is in held after a sign-in:
+  the card stays until it answers; old fails, new passes, 3 runs.
+  Block 63's behaviour stays covered, its test adapted.
+- **CHANGELOG:** a fragment under `Fixed`.
+- **Commit:** `fix(ui): …`
+- **Verification:** the tests by name; `make ui-check`; CI.
+  A pull request of its own into `maint/0.17`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -2022,7 +2065,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.13`;
 v1.14: `chore(aps): +SteadyTests v1.14`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.14`;
 v1.15: `chore(aps): +SteadyTests v1.15`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.15`.
+then `merge: maint/0.17 into main, with SteadyTests v1.15`;
+v1.16: `chore(aps): +SteadyTests v1.16`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.16`.
 
 Block 1:
 
@@ -2097,3 +2142,4 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.14 (2026-12-08): from the owner's `PLAN++ D67-A D69-A`:
   Blocks 61 and 62; D68-A recorded.
 - v1.15 (2026-12-08): from the owner's `PLAN++ D70-B`: Block 63.
+- v1.16 (2026-12-08): from the owner's `PLAN++ D71-A`: Block 64.
