@@ -290,14 +290,21 @@ def used_ticket_first(refused):
     return handle
 
 
-def hold(page, pattern, method, held, sent):
+def hold(page, pattern, method, held, sent, after=0):
     """Holds the requests of a method to pattern until the test lets them
     go (route.continue_() or route.fulfill()), as a slow server would,
-    and counts them in sent; other methods go through. A held write is
-    cleaned up with unhold."""
+    and counts them in sent; other methods go through. With after, the
+    first after requests of the method go through, neither held nor
+    counted: the read a sign-in makes itself before the page's own read
+    of the same (test_log_updates.py). A held write is cleaned up with
+    unhold."""
+    passed = []
 
     def handle(route):
-        if route.request.method == method:
+        if route.request.method == method and len(passed) < after:
+            passed.append(route.request.url)
+            route.continue_()
+        elif route.request.method == method:
             sent.append(route.request.post_data_json if route.request.post_data else route.request.url)
             held.append(route)
         else:
