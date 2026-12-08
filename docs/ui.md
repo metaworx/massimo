@@ -39,9 +39,9 @@ whichever way signed in (AP SteadyTests, D71-A):
 the sign-in reads it before the card closes, where no read of its own did,
 and a start that waited for the card takes that read,
 so that the page never shows nobody known after a sign-in,
-when a "Mark seen" of the log's problems would go to the browser alone
-and a page for another user's rights would open;
-where that read fails, the card closes as before and the page reads who is in again.
+when a "Mark seen" of the log's problems would go to the browser alone and a
+page for another user's rights would open; where that read fails,
+the card closes as before and the page reads who is in again.
 An answer of any way of the card, the password's, the key's,
 the fingerprint's in the app or a provider's start (below),
 that comes after another way has signed in,

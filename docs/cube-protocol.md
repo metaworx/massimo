@@ -369,19 +369,18 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
     the valve's full travel is the week's heaviest load.
   - A wall thermostat, with no motor,
     went from clear to steady between two reports.
-  - From flickering to steady, on the owner's Cubes from 2026-11-11 to
-    2026-12-08 (Cube firmware 1.1.3): two radiator thermostats of one room
-    flickered for a few minutes about once a day, then, for their last 7
-    and 40 hours, every hour at the same minute (:02 to :07), each time
-    longer, from 2 minutes to 52 and 54, their valves closed; the next one
-    stayed on.
+  - From flickering to steady,
+    on the owner's Cubes from 2026-11-11 to 2026-12-08 (Cube firmware 1.1.3):
+    two radiator thermostats of one room flickered for a few minutes about once a day,
+    then, for their last 7 and 40 hours,
+    every hour at the same minute (:02 to :07), each time longer,
+    from 2 minutes to 52 and 54, their valves closed; the next one stayed on.
     That was at least 5.7 and 4.6 days after their first flicker; they
     stayed on 6.1 and 4.6 days, until new batteries.
-    A third flickered 26 times in 11 days, never longer than 4 minutes and
-    at no fixed minute, mostly with its valve open, and has not shown it
-    since 2026-11-22.
-    In February five devices had it steady for 4 to 7 days, until new
-    batteries.
+    A third flickered 26 times in 11 days,
+    never longer than 4 minutes and at no fixed minute,
+    mostly with its valve open, and has not shown it since 2026-11-22.
+    In February five devices had it steady for 4 to 7 days, until new batteries.
   - A wall thermostat whose batteries go back in starts in auto mode on its
     week programme: one that had been on manual 6 °C came back on auto 5.5 °C
     (2026-11-15), its room's radiator thermostat still on manual; Massimo

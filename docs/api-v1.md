@@ -3896,9 +3896,9 @@ or for a device without a valve a day;
 a low one an hour after the flag went, with new batteries.
 A low or weak device is also `ok` at once when someone marks its new batteries
 once its flag is off (`POST …/devices/{rf}/battery`, below).
-The levels outlive a restart: the server reads back from its log
-the levels it recorded, as they were, and the flag's history
-(docs/cube-protocol.md, "How devices report").
+The levels outlive a restart:
+the server reads back from its log the levels it recorded, as they were,
+and the flag's history (docs/cube-protocol.md, "How devices report").
 Time the server did not see does not count:
 while it was down, or the Cube was lost for over a minute,
 a level stays as it was;
