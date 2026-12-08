@@ -4038,6 +4038,9 @@ why updates cannot be started, and why a release check, a package source,
 a start or the backup before an update failed (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
 a log line's error and a command's step (`log/`),
+a Cube's proxy that does not listen and the certificate
+of the proxy in front of the server (`sysinfo/`, `cubes/`,
+their `error_code`),
 and the server backups' errors, stored and live, a restore's refusals
 and errors among them (`serverbackups/`, `signin/FromBackup.tsx`);
 one kept before the codes by its English `error`;
