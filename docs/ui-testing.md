@@ -1,4 +1,4 @@
-# Testing the web UI (v1.48.0)
+# Testing the web UI (v1.49.0)
 
 An evaluation of a Cypress suite for the web UI, against the alternatives:
 what the Playwright smoke test covers today and what it cannot do well,
@@ -1029,6 +1029,12 @@ the server's and the test's, in order,
   So every route of the suite is `safe_route`'s,
   the kit's own (`hold`, the ticket's of `used_ticket`) and the tests',
   but for a context's route set before its page opens.
+  A removal of one such route takes what `safe_route` returned
+  (`page.unroute(pattern, routed)`, `unhold`'s handler),
+  or the pattern alone:
+  the function handed to it was never routed itself,
+  and a removal by it removes nothing and leaves the route on the page;
+  `test_settings.py` fails on such a removal anywhere in the suite.
 - **Waits and cleanups:**
   a wait that returns whether it was met is asserted where it is called
   (`assert wait_until(…)`, `assert scroll_settled(…)`, `assert wait_held(…)`),

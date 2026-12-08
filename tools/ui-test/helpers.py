@@ -601,8 +601,12 @@ def safe_route(page, pattern, handler):
     which fail the test. Anything else the handler raises (a failed
     assertion, a typo) is the test's too: Playwright would only print it,
     so it goes to the guard's problems and the request is aborted, so
-    that the page does not wait for it. Returns the handler as routed,
-    for page.unroute."""
+    that the page does not wait for it. Returns the handler as routed:
+    a removal of this one route takes it (page.unroute(pattern, routed),
+    unhold's handler), never the handler given, which was never routed
+    and whose removal removes nothing, the route left on the page; or it
+    names the pattern alone (test_settings.py's
+    test_a_route_is_removed_by_what_safe_route_returned)."""
 
     def routed(route):
         try:

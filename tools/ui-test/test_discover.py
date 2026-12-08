@@ -234,13 +234,13 @@ def test_found_cube_with_removed_rows(page, case, watch, found_event):
         sent.append(json.loads(route.request.post_data))
         route.fulfill(status=409, content_type="application/json", body='{"error":"test"}')
     watch.expected.append(("/api/v1/cubes", 409))
-    safe_route(page, "**/api/v1/cubes", refuse)
+    routed = safe_route(page, "**/api/v1/cubes", refuse)
     try:
         first.click()
         assert wait_until(page, "!document.querySelector(\".cube-found-row[data-serial='LEQ0000508'] .restore-cube\").disabled", 5), \
             "the Restores come back after the answer"
     finally:
-        page.unroute("**/api/v1/cubes", refuse)
+        page.unroute("**/api/v1/cubes", routed)
     assert sent == [{"serial": "LEQ0000508", "restore": removed[0]["uuid"]}], "Restore sends the row's uuid"
     assert scroll_width(page) <= case.width, "no horizontal scroll with the Restores"
     show_view(page, "tiles")

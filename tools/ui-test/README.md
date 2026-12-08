@@ -570,7 +570,9 @@ hence `failed_checks_forgotten`.
   a viewer (`/me` stubbed) has no ⚙, and System settings open as it signs in
   gives way to Rooms;
   the kit's `hold` lets be a request that the page's last route,
-  removed meanwhile, has let through already (its handler met on purpose).
+  removed meanwhile, has let through already (its handler met on purpose);
+  no file of the suite removes a route by the function it handed to `safe_route`,
+  whose removal would remove nothing (a check of the files, in one case).
 - `test_backup.py`, System settings → Backup and restore against the fake Cube's store:
   the Cube's backup downloads as YAML,
   one taken by hand shows in the list as "by hand" and downloads,

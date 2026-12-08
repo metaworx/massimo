@@ -4,8 +4,11 @@
 chosen in My settings redraws what the scripts cloned from the page's
 templates; My profile changes the own display name and keys; a role
 without System settings' capabilities has none in ☰."""
+import ast
 import json
+from pathlib import Path
 
+import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
@@ -152,6 +155,81 @@ def test_a_late_handler_of_hold_lets_the_request_be(page):
         assert met == [], f"the late handler lets the request be: {met}"
     finally:
         page.unroute("**/api/v1/settings")
+
+
+# What has names of its own in Python: a function and a comprehension.
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def removals_by_a_handed_function(source, name="<source>"):
+    """The removals of a route in source that name a function handed to
+    safe_route rather than what safe_route returned, as "file:line
+    call": within one function, a name passed to safe_route as its
+    handler and then to .unroute( or unhold( as theirs, where it was not
+    assigned safe_route's return. safe_route routes a wrapper of its own,
+    and Playwright's page.unroute maps a function to a wrapper of its
+    own, never routed: such a removal removes nothing, and the route
+    stays on the page for the test's further steps (AP SteadyTests v1.17,
+    Block 65)."""
+    tree = ast.parse(source, name)
+    found = []
+
+    def calls(scope):
+        """The calls of scope, not those of a function or a comprehension
+        in it, whose names are their own."""
+        todo = list(ast.iter_child_nodes(scope))
+        while todo:
+            node = todo.pop()
+            if node is not scope and isinstance(node, SCOPES):
+                continue
+            if isinstance(node, ast.Call):
+                yield node
+            todo.extend(ast.iter_child_nodes(node))
+
+    def callee(call):
+        f = call.func
+        return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+
+    def handler_arg(call, at):
+        arg = call.args[at] if len(call.args) > at else next((k.value for k in call.keywords if k.arg == "handler"), None)
+        return arg.id if isinstance(arg, ast.Name) else None
+
+    for scope in [tree] + [n for n in ast.walk(tree) if isinstance(n, SCOPES)]:
+        own = list(calls(scope))
+        handed = {handler_arg(c, 2) for c in own if callee(c) == "safe_route"} - {None}
+        returned = set()
+        for node in ast.walk(scope):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and callee(node.value) == "safe_route":
+                returned |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+        for c in own:
+            at = {"unroute": 1, "unhold": 3}.get(callee(c))
+            removed = handler_arg(c, at) if at is not None else None
+            if removed in handed - returned:
+                found.append(f"{name}:{c.lineno} {ast.unparse(c)}")
+    return found
+
+
+@pytest.mark.cases("1100-en")
+def test_a_route_is_removed_by_what_safe_route_returned(case):
+    """No file of the suite removes a route by the function it handed to
+    safe_route: a removal takes what safe_route returned, or the pattern
+    alone (removals_by_a_handed_function). The check itself finds the
+    removal the conversion to safe_route once left in test_discover.py."""
+    broken = ("def test(page):\n"
+              "    def refuse(route):\n"
+              "        route.fallback()\n"
+              "    safe_route(page, '**/api/v1/cubes', refuse)\n"
+              "    page.unroute('**/api/v1/cubes', refuse)\n")
+    assert removals_by_a_handed_function(broken) == ["<source>:5 page.unroute('**/api/v1/cubes', refuse)"], "the check finds it"
+    assert removals_by_a_handed_function(broken.replace("    safe_route(", "    refuse = safe_route(")) == [], "what safe_route returned"
+    listed = ("def test(page, routes):\n"
+              "    routed = [(p, safe_route(page, p, handler)) for p, handler in routes]\n"
+              "    for p, handler in routed:\n"
+              "        page.unroute(p, handler)\n")
+    assert removals_by_a_handed_function(listed) == [], "what safe_route returned, kept in a list (test_backup.py)"
+    here = Path(__file__).parent
+    found = [f for p in sorted(here.glob("*.py")) for f in removals_by_a_handed_function(p.read_text(), p.name)]
+    assert found == [], f"a removal by the function handed to safe_route removes nothing: {found}"
 
 
 def test_my_profile_lists_and_creates_own_keys(page, case):
