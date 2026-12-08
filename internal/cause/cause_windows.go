@@ -14,7 +14,7 @@ import "syscall"
 // own there, which errors.Is matches to no code of Windows. A
 // connection's error can be the socket's (WSAE…) or the system's
 // (ERROR_…), so both are listed, beside syscall.WSAEACCES, a socket
-// refused the permission.
+// refused the permission, and of a listen an address blocked.
 const (
 	errorHandleDiskFull     = syscall.Errno(39)
 	errorDiskFull           = syscall.Errno(112)
@@ -27,16 +27,18 @@ const (
 	wsaeNetUnreach          = syscall.Errno(10051)
 	wsaeTimedOut            = syscall.Errno(10060)
 	wsaeConnRefused         = syscall.Errno(10061)
+	wsaeHostDown            = syscall.Errno(10064)
 	wsaeHostUnreach         = syscall.Errno(10065)
 )
 
 // The errors of Windows a cause is beyond the ones cause.go names.
 var (
 	platformRefused      = []error{wsaeConnRefused, errorConnectionRefused}
-	platformUnreachable  = []error{wsaeHostUnreach, wsaeNetUnreach, errorHostUnreachable, errorNetworkUnreachable}
+	platformUnreachable  = []error{wsaeHostUnreach, wsaeNetUnreach, wsaeHostDown, errorHostUnreachable, errorNetworkUnreachable}
 	platformInUse        = []error{wsaeAddrInUse}
 	platformNotAvailable = []error{wsaeAddrNotAvail}
 	platformNoSpace      = []error{errorDiskFull, errorHandleDiskFull}
 	platformTimeout      = []error{wsaeTimedOut, errorSemTimeout}
 	platformPermission   = []error{syscall.WSAEACCES}
+	platformBlocked      = []error{syscall.WSAEACCES}
 )

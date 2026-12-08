@@ -112,6 +112,7 @@
   "api.noAnswer": "nessuna risposta dal server",
   "api.noAnswerWrite": "nessuna risposta dal server; potrebbe essere stato fatto comunque",
 
+  "err.address_blocked": "Windows non lascia che il server usi l'indirizzo {address}: un altro programma lo occupa, oppure Windows ha riservato la porta ({detail})",
   "err.address_in_use": "l'indirizzo {address} è già in uso ({detail})",
   "err.address_locked_out": "troppi tentativi falliti da questo indirizzo: riprova più tardi",
   "err.address_not_available": "l'indirizzo {address} non è disponibile ({detail})",

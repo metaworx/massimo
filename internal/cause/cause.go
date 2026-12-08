@@ -15,6 +15,7 @@ package cause
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -64,17 +66,20 @@ const (
 	// TLSNotYetValid is a certificate whose validity has not begun.
 	TLSNotYetValid = "tls_not_yet_valid"
 	// UnexpectedStatus is an HTTP answer of a status, status, that the
-	// client does not take (HTTPStatus), 401 and 403 to a request with
-	// credentials aside.
+	// client does not take (HTTPStatus), one of SignInRefused aside.
 	UnexpectedStatus = "http_status"
 	// SignInRefused is an HTTP answer of status 401 or 403 to a request
-	// that carried credentials.
+	// that carried credentials, and that no rate limit held back.
 	SignInRefused = "sign_in_refused"
 	// AddressInUse is an address something listens at already.
 	AddressInUse = "address_in_use"
 	// AddressNotPermitted is an address the system does not permit the
 	// process to use, as a privileged port.
 	AddressNotPermitted = "address_not_permitted"
+	// AddressBlocked is an address Windows does not let the process
+	// listen at: another program holds it for itself alone, or Windows
+	// has reserved the port. It answers both alike (WSAEACCES).
+	AddressBlocked = "address_blocked"
 	// AddressNotAvailable is an address the system cannot assign, as one
 	// a listener names that the host does not carry.
 	AddressNotAvailable = "address_not_available"
@@ -106,6 +111,7 @@ var Codes = []Code{
 	{SignInRefused, []string{"detail"}},
 	{AddressInUse, []string{"address", "detail"}},
 	{AddressNotPermitted, []string{"address", "detail"}},
+	{AddressBlocked, []string{"address", "detail"}},
 	{AddressNotAvailable, []string{"address", "detail"}},
 	{PermissionDenied, []string{"path", "detail"}},
 	{FileMissing, []string{"path", "detail"}},
@@ -131,6 +137,10 @@ type HTTPStatus struct {
 	// answers 403 to a request without a token that its rate limit holds
 	// back.
 	Anonymous bool
+	// RateLimited says that the answer is a rate limit's, so that a 403
+	// to a request with credentials is no sign-in refused but the status
+	// alone: GitHub answers 403 to a token whose requests are used up.
+	RateLimited bool
 }
 
 // Error is Where, a colon and the status line, or the status line alone.
@@ -149,7 +159,7 @@ func (e *HTTPStatus) Error() string {
 // names, and the platform's own (cause_windows.go).
 var (
 	refusedErrs      = append([]error{syscall.ECONNREFUSED}, platformRefused...)
-	unreachableErrs  = append([]error{syscall.EHOSTUNREACH, syscall.ENETUNREACH}, platformUnreachable...)
+	unreachableErrs  = append([]error{syscall.EHOSTUNREACH, syscall.ENETUNREACH, syscall.EHOSTDOWN}, platformUnreachable...)
 	inUseErrs        = append([]error{syscall.EADDRINUSE}, platformInUse...)
 	notAvailableErrs = append([]error{syscall.EADDRNOTAVAIL}, platformNotAvailable...)
 	noSpaceErrs      = append([]error{syscall.ENOSPC}, platformNoSpace...)
@@ -185,11 +195,12 @@ func Of(err error) (Cause, bool) {
 // for a code that names none. The first cause that fits decides: an HTTP
 // status, a certificate, a name not resolved, an address written wrong,
 // a connection refused or unreachable, an address in use or not
-// available, a time run out, and then a permission, a file or a disk.
+// available, a time run out, and then a permission, a listen's address
+// blocked among them, a file or a disk.
 func classify(err error) (code, name string, value any) {
 	var status *HTTPStatus
 	if errors.As(err, &status) {
-		if (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) && !status.Anonymous {
+		if (status.Code == http.StatusUnauthorized || status.Code == http.StatusForbidden) && !status.Anonymous && !status.RateLimited {
 			return SignInRefused, "", nil
 		}
 		return UnexpectedStatus, "status", status.Code
@@ -205,7 +216,7 @@ func classify(err error) (code, name string, value any) {
 	}
 	var invalid x509.CertificateInvalidError
 	if errors.As(err, &invalid) && invalid.Reason == x509.Expired {
-		if notYetValid(invalid) {
+		if notYetValid(invalid, presented(err)) {
 			return TLSNotYetValid, "", nil
 		}
 		return TLSExpired, "", nil
@@ -247,6 +258,9 @@ func classify(err error) (code, name string, value any) {
 		if path := pathOf(err); path != "" {
 			return PermissionDenied, "path", path
 		}
+		if isAny(err, platformBlocked) && isListen(err) {
+			return AddressBlocked, "address", opAddress(err)
+		}
 		return AddressNotPermitted, "address", opAddress(err)
 	case errors.Is(err, fs.ErrNotExist):
 		return FileMissing, "path", pathOf(err)
@@ -280,6 +294,12 @@ func isTimeout(err error) bool {
 	return errors.As(err, &t) && t.Timeout()
 }
 
+// isListen reports whether err is a listen's, as its *net.OpError says.
+func isListen(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "listen"
+}
+
 // opAddress is the address the first *net.OpError in err that names one
 // does, a dial's remote address or a listen's own; empty for none. One
 // can wrap another that names it, as a dial to an HTTP proxy does.
@@ -311,17 +331,36 @@ func pathOf(err error) string {
 	return ""
 }
 
+// presented is the certificates the peer presented, which the error of a
+// handshake that refused them carries; none for another error.
+func presented(err error) []*x509.Certificate {
+	var refused *tls.CertificateVerificationError
+	if errors.As(err, &refused) {
+		return refused.UnverifiedCertificates
+	}
+	return nil
+}
+
 // notYetValid reports whether e, the error of a certificate outside its
 // validity, is of one not valid yet. crypto/x509 gives it the reason of
-// an expired one, x509.Expired; its own verifier says which in Detail,
-// the verifiers of Windows (no Detail) and macOS (the system's words) do
-// not, so that the certificate's start in the future tells it there.
-func notYetValid(e x509.CertificateInvalidError) bool {
+// an expired one, x509.Expired; its own verifier says which in Detail.
+// The verifiers of Windows (no Detail) and macOS (the system's words) do
+// not, and name the server's own certificate whichever of the chain is
+// outside its validity, so that the times tell it there: of chain, the
+// certificates presented, none past its end and one before its start, or
+// else the start of the certificate named in the future.
+func notYetValid(e x509.CertificateInvalidError, chain []*x509.Certificate) bool {
 	switch {
 	case strings.Contains(e.Detail, " is before "):
 		return true
 	case strings.Contains(e.Detail, " is after "):
 		return false
 	}
-	return e.Cert != nil && time.Now().Before(e.Cert.NotBefore)
+	now := time.Now()
+	early := func(c *x509.Certificate) bool { return now.Before(c.NotBefore) }
+	past := func(c *x509.Certificate) bool { return now.After(c.NotAfter) }
+	if slices.ContainsFunc(chain, early) && !slices.ContainsFunc(chain, past) {
+		return true
+	}
+	return e.Cert != nil && early(e.Cert)
 }

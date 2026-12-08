@@ -73,8 +73,18 @@ func TestOf(t *testing.T) {
 	good := ca.leaf(t, now.Add(-time.Hour), now.Add(time.Hour))
 	expired := ca.leaf(t, now.Add(-48*time.Hour), now.Add(-24*time.Hour))
 	early := ca.leaf(t, now.Add(24*time.Hour), now.Add(48*time.Hour))
+	earlyCA := newAuthority(t, now.Add(24*time.Hour), now.Add(48*time.Hour))
 	const name = "backup.example.com"
 	untrusted := verify(t, good, x509.NewCertPool(), name)
+	// refusedChain is the error of a handshake that refused chain with
+	// err; bySystem the one of the system's verifier, which names the
+	// first certificate and says no more than the reason.
+	refusedChain := func(err error, chain ...*x509.Certificate) error {
+		return &tls.CertificateVerificationError{UnverifiedCertificates: chain, Err: err}
+	}
+	bySystem := func(chain ...*x509.Certificate) error {
+		return refusedChain(x509.CertificateInvalidError{Cert: chain[0], Reason: x509.Expired}, chain...)
+	}
 
 	web.Transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()}}
 	ts := httptest.NewUnstartedServer(http.NotFoundHandler())
@@ -107,6 +117,7 @@ func TestOf(t *testing.T) {
 			cause.ConnectionRefused, map[string]any{"address": "192.0.2.2:3128"}},
 		{"a host unreachable", dialError(remote, syscall.EHOSTUNREACH), cause.HostUnreachable, map[string]any{"address": "192.0.2.1:80"}},
 		{"a network unreachable", dialError(remote, syscall.ENETUNREACH), cause.HostUnreachable, map[string]any{"address": "192.0.2.1:80"}},
+		{"a host down", dialError(remote, syscall.EHOSTDOWN), cause.HostUnreachable, map[string]any{"address": "192.0.2.1:80"}},
 		{"a port in use", inUse, cause.AddressInUse, map[string]any{"address": held}},
 		{"a port not permitted", &net.OpError{Op: "listen", Net: "tcp", Addr: low, Err: os.NewSyscallError("bind", syscall.EACCES)},
 			cause.AddressNotPermitted, map[string]any{"address": "127.0.0.1:80"}},
@@ -131,6 +142,8 @@ func TestOf(t *testing.T) {
 			cause.UnexpectedStatus, map[string]any{"status": 401}},
 		{"an HTTP request without credentials forbidden", &cause.HTTPStatus{Code: 403, Anonymous: true},
 			cause.UnexpectedStatus, map[string]any{"status": 403}},
+		{"an HTTP request a rate limit forbids", &cause.HTTPStatus{Code: 403, RateLimited: true},
+			cause.UnexpectedStatus, map[string]any{"status": 403}},
 
 		{"an authority not trusted", untrusted, cause.TLSUntrusted, nil},
 		{"a handshake with an authority not trusted", handshake, cause.TLSUntrusted, nil},
@@ -142,6 +155,13 @@ func TestOf(t *testing.T) {
 		// the certificate's start tells.
 		{"a certificate expired, by the system", x509.CertificateInvalidError{Cert: expired, Reason: x509.Expired}, cause.TLSExpired, nil},
 		{"a certificate not valid yet, by the system", x509.CertificateInvalidError{Cert: early, Reason: x509.Expired}, cause.TLSNotYetValid, nil},
+		// The system's name the server's own certificate: the chain tells.
+		{"an authority not valid yet, by the system", bySystem(good, earlyCA.cert), cause.TLSNotYetValid, nil},
+		{"an authority expired, by the system", bySystem(good, oldCA.cert), cause.TLSExpired, nil},
+		{"one authority expired and one not valid yet, by the system", bySystem(good, oldCA.cert, earlyCA.cert), cause.TLSExpired, nil},
+		{"a chain within its validity, by the system", bySystem(good, ca.cert), cause.TLSExpired, nil},
+		{"a certificate not valid yet under an expired authority, by the system", bySystem(early, oldCA.cert), cause.TLSNotYetValid, nil},
+		{"a certificate expired before an authority not valid yet", refusedChain(verify(t, expired, ca.pool, name), expired, earlyCA.cert), cause.TLSExpired, nil},
 
 		{"a file missing", noFile, cause.FileMissing, map[string]any{"path": missing}},
 		{"a rename of a file missing", noRename, cause.FileMissing, map[string]any{"path": missing}},
@@ -166,7 +186,8 @@ func TestOf(t *testing.T) {
 		})
 	}
 	for _, c := range cause.Codes {
-		if !given[c.Name] {
+		// address_blocked is Windows' alone (TestOfWindowsCodes).
+		if !given[c.Name] && c.Name != cause.AddressBlocked {
 			t.Errorf("no case of %s", c.Name)
 		}
 	}

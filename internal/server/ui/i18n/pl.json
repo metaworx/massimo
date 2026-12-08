@@ -117,6 +117,7 @@
   "api.noAnswer": "brak odpowiedzi serwera",
   "api.noAnswerWrite": "brak odpowiedzi serwera; mogło to jednak zostać wykonane",
 
+  "err.address_blocked": "Windows nie pozwala serwerowi używać adresu {address}: zajmuje go inny program albo system Windows zarezerwował ten port ({detail})",
   "err.address_in_use": "adres {address} jest już zajęty ({detail})",
   "err.address_locked_out": "zbyt wiele nieudanych prób z tego adresu: spróbuj ponownie później",
   "err.address_not_available": "adres {address} jest niedostępny ({detail})",
