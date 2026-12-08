@@ -596,6 +596,46 @@ class SessionsTest {
     }
 
     @Test
+    fun aCheckWhoseSessionWasReplacedMeanwhileSendsNothingWithItsToken() {
+        // D131-A: the replaced session's logout may be running; a list or a revoke with its token would be refused
+        held { fake, servers, st, s ->
+            st.put(s, "session-anna", fake.base)
+            st.check(s, fake.base)
+            // its logout fails: session 7 stays noted as left, for a check to revoke
+            fake.dropLogout = true
+            st.replace(s, "session-anna-fp", fake.base, 42)
+            fake.dropLogout = false
+            assertEquals(listOf(7L), servers.get(s.id)!!.unended.map { it.id })
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/me session-anna-fp") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked who is in", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            // the session it asks about is replaced while the answer is held
+            try {
+                st.replace(s, "session-bob", fake.base)
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            val withOld = fake.requests().filter { it.endsWith(" session-anna-fp") }
+            assertEquals("only the question and the logout used the old token: $withOld", listOf("GET /api/v1/me session-anna-fp", "POST /api/v1/logout session-anna-fp"), withOld)
+            assertEquals("nothing revoked", emptyList<Long>(), found.get().revoked)
+            assertNull("not the user of the session replaced, nor a check of the new one", found.get().user)
+            assertEquals("session-bob", st.held(s))
+            assertEquals("the note stays for the next check of Anna's", listOf(7L), servers.get(s.id)!!.unended.map { it.id })
+        }
+    }
+
+    @Test
     fun aKeysSessionReplacedByAPasswordSessionIsLoggedOutOnceAndNotRevokedByItsId() {
         replaced("session-anna-fp", "session-anna", 0) { fake, servers, _, s ->
             assertEquals(listOf("POST /api/v1/logout session-anna-fp"), fake.requests().filter { it.startsWith("POST /api/v1/logout") })
