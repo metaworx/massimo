@@ -9,7 +9,7 @@ real log where the log shows them."""
 import json
 
 from conftest import api_call
-from helpers import show_view, wait_until
+from helpers import safe_route, show_view, wait_until
 
 
 def alerts_route(page, alerts):
@@ -22,7 +22,7 @@ def alerts_route(page, alerts):
         level = "error" if any(a["level"] == "error" for a in alerts) else ("warn" if alerts else "")
         route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": level, "alerts": alerts}))
 
-    page.route("**/api/v1/log/alerts*", handle)
+    safe_route(page, "**/api/v1/log/alerts*", handle)
     return asked
 
 

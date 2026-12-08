@@ -147,7 +147,7 @@ def test_reboot_follows_the_computer_back(page):
             calls["after"] += 1
         body = later if calls["after"] > 2 else health
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    page.route("**/healthz", healthz)
+    safe_route(page, "**/healthz", healthz)
     try:
         show_view(page, "maint")
         page.locator("#reboot-btn").wait_for(state="visible")
@@ -194,7 +194,7 @@ def test_reboot_row_needs_its_capability(page):
     Maintenance without the reboot."""
     me = {"mode": "users", "user": {"name": "manager1", "role": "manager", "has_password": True},
           "role": {"key": "manager"}, "capabilities": ["read", "preferences", "restart"], "token": {"kind": "session"}}
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
         page.evaluate("loadMe()")
         assert wait_until(page, "document.body.classList.contains('no-reboot')", 5), "no reboot for a manager"

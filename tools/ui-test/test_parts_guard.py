@@ -707,7 +707,7 @@ REBOOT_STUB = {"available": True, "by": "systemd"}
 
 def constant(page, pattern, body):
     """Every GET of pattern answered with body; the other methods go on to Writes."""
-    page.route(pattern, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    safe_route(page, pattern, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
                if route.request.method == "GET" else route.fallback())
 
 
@@ -1305,7 +1305,7 @@ class Writes:
 
     def __init__(self, page):
         self.sent, self.let, self.rounds = [], [], False
-        page.route("**/api/**", self.handle)
+        safe_route(page, "**/api/**", self.handle)
 
     def handle(self, route):
         req = route.request

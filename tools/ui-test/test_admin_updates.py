@@ -130,7 +130,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     assert wait_until(page, "document.activeElement && document.activeElement.closest(%r)" % (OP + " form"), 5), "the focus in its form"
     assert name.input_value() == "Unsaved name", "what is typed kept"
 
-    page.route("**/api/v1/users/operator", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"refused"}')
+    safe_route(page, "**/api/v1/users/operator", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"refused"}')
                if r.request.method == "PUT" else r.continue_())
     try:
         panel.locator("button[type=submit]").click()
@@ -297,7 +297,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
     shows the user's position while the request runs and the capability as
     stored after it, and the roles' line says why. Nothing is stored."""
     held, sent = [], []
-    page.route("**/api/v1/capabilities/*", lambda r: (sent.append(r), held.append(r)))
+    safe_route(page, "**/api/v1/capabilities/*", lambda r: (sent.append(r), held.append(r)))
     try:
         show_view(page, "system")
         switch = page.locator("#caps-list .switch").first

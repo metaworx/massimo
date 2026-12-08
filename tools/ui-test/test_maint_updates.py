@@ -63,7 +63,7 @@ NEXT_ME = {"mode": "users", "user": {"name": "operator", "role": "operator", "ha
 
 def as_next_user(page):
     """The next user's /me stubbed with NEXT_ME and read: they may hold settings, install updates and reboot."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(NEXT_ME)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(NEXT_ME)))
     page.evaluate("loadMe()")
     assert wait_until(page, "hasCap('settings') && hasCap('reboot')", 5), "the next user's capabilities"
 
@@ -149,7 +149,7 @@ def test_a_second_channel_during_the_first_ones_check(page, case):
     check's answer, let go late and saying beta, changes nothing shown."""
     puts = channel_routes(page)
     checks = []
-    page.route("**/api/v1/update?refresh=1", lambda route: checks.append(route) if route.request.method == "GET" else route.fallback())
+    safe_route(page, "**/api/v1/update?refresh=1", lambda route: checks.append(route) if route.request.method == "GET" else route.fallback())
     try:
         show_view(page, "maint")
         sel = page.locator("#update-channel")
@@ -215,7 +215,7 @@ def test_the_channel_keeps_the_focus_while_it_saves(page, case):
         sel = page.locator("#update-channel")
         sel.wait_for(state="visible")
         # the PUT held; the reads go on to the stub of channel_routes
-        page.route("**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
+        safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         sel.focus()
         sel.select_option("beta")
         assert wait_held(page, held), "the PUT sent"
@@ -317,7 +317,7 @@ def counted(page, pattern, method="GET"):
         if route.request.method == method:
             got.append(route.request.url)
         route.fallback()
-    page.route(pattern, handle)
+    safe_route(page, pattern, handle)
     return got
 
 
@@ -369,7 +369,7 @@ def test_a_burst_of_events_makes_one_read_and_one_after_it(page, case):
         show_view(page, "maint")
         page.locator("#update-btn").wait_for(state="visible")
         held = []
-        page.route(UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
+        safe_route(page, UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
         for _ in range(5):
             send(page, "resync")
         assert wait_held(page, held), "the first read"
@@ -395,7 +395,7 @@ def test_a_burst_left_by_its_page_makes_no_second_read(page, case):
         show_view(page, "maint")
         page.locator("#update-btn").wait_for(state="visible")
         held = []
-        page.route(UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
+        safe_route(page, UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
         send(page, "resync")
         send(page, "resync")
         assert wait_held(page, held), "the first read"
@@ -447,7 +447,7 @@ def test_the_channels_own_change_event_reads_nothing_behind_its_back(page, case)
     stable was chosen."""
     puts = channel_routes(page)
     checks = []
-    page.route("**/api/v1/update?refresh=1", lambda route: checks.append(route) if route.request.method == "GET" else route.fallback())
+    safe_route(page, "**/api/v1/update?refresh=1", lambda route: checks.append(route) if route.request.method == "GET" else route.fallback())
     reads = counted(page, "**/api/v1/settings")
     try:
         show_view(page, "maint")
@@ -591,7 +591,7 @@ def test_events_while_the_helper_is_followed_read_nothing(page, case):
         show_view(page, "maint")
         assert wait_until(page, "document.getElementById('update-btn').classList.contains('busy')", 5), "the helper followed"
         held = []
-        page.route(UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
+        safe_route(page, UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
         assert wait_held(page, held, 8), "the reading's next read"
         for kind in ("update", "resync", "resync"):
             send(page, kind, {"to": "v0.0.1-test"})
@@ -613,7 +613,7 @@ def test_a_read_asked_for_before_the_session_ended_is_not_made(new_context, case
     show_view(page, "maint")
     page.locator("#update-btn").wait_for(state="visible")
     held = []
-    page.route(UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
+    safe_route(page, UPDATE, lambda route: held.append(route) if route.request.method == "GET" else route.fallback())
     send(page, "resync")
     send(page, "resync")
     assert wait_held(page, held), "the first read"
@@ -781,7 +781,7 @@ def test_the_session_end_forgets_the_delay_and_the_questions(new_context, case, 
     # the next user may reboot (/me stubbed): the delay's row is drawn again, with 60
     me = {"mode": "users", "user": {"name": "operator", "role": "operator", "has_password": True}, "role": {"key": "operator"},
           "capabilities": ["read", "preferences", "reboot"], "token": {"kind": "session"}}
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")
     assert wait_until(page, "!document.body.classList.contains('no-reboot')", 5), "the next user may reboot"
     show_view(page, "maint")
@@ -1057,7 +1057,7 @@ def test_an_intervals_own_change_event_reads_nothing_behind_its_back(page, case,
         sel = page.locator("#interval-poll")
         assert wait_until(page, "document.querySelector('#interval-poll-text').textContent.length > 0", 5), "the line is filled"
         reads = counted(page, "**/api/v1/settings")
-        page.route("**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
+        safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.evaluate("""() => { window.__seen = []; const sel = document.getElementById('interval-poll');
           window.__watch = setInterval(() => window.__seen.push(sel.value), 5); }""")
         sel.select_option("30")
@@ -1095,7 +1095,7 @@ def test_another_setting_changed_during_the_own_put_is_read_after_it(page, case,
         assert wait_until(page, "document.querySelector('#announce-text').textContent.length > 0", 5), "the settings read"
         assert page.locator("#announce-mode").input_value() == "auto"
         reads = counted(page, "**/api/v1/settings")
-        page.route("**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
+        safe_route(page, "**/api/v1/settings", lambda route: held.append(route) if route.request.method == "PUT" else route.fallback())
         page.locator("#interval-poll").select_option("30")
         assert wait_held(page, held), "the PUT sent"
         m = stream.mark()

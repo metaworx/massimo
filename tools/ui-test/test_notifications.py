@@ -21,7 +21,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import held_timers, show_view, wait_until
+from helpers import held_timers, safe_route, show_view, wait_until
 
 # The fake push of a browser: a service worker container whose register
 # and ready give a registration with a pushManager, whose subscription
@@ -348,7 +348,7 @@ def test_device_error_names_the_flag(page, case):
 def test_guest_has_none(page, case):
     """A guest has no notifications: the page says why and shows no
     rules."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
     reload_with(page)
     show_view(page, "notify")
     none = page.locator("#notify-none")

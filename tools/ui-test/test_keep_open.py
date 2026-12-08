@@ -16,7 +16,7 @@ import json
 import pytest
 
 from conftest import URL
-from helpers import ApiReads, assert_login_card_placed, frames, scroll_width, show_view, wait_held, wait_until
+from helpers import ApiReads, assert_login_card_placed, frames, safe_route, scroll_width, show_view, wait_held, wait_until
 from test_first_owner import APP, DIALOG_OPEN, IN_FIELD, OPEN, dice_pressed, each_language, owner_card, sent, start_page, turned, wrapped
 
 BOX = "(() => { const r = document.getElementById('login-dialog').getBoundingClientRect(); return [r.top, r.height]; })()"
@@ -47,7 +47,7 @@ def put_route(page, bodies, answer=None):
         if answer:
             return answer(route)
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/settings", handle)
+    safe_route(page, "**/api/v1/settings", handle)
 
 
 def rows(origin):
@@ -370,7 +370,7 @@ def test_the_turn_lets_the_card_go(new_context, case, watch, guard):
             return route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}')
         route.fulfill(status=200, content_type="application/json", body=json.dumps(stage["me"]))
     page.unroute("**/api/v1/me")
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/me", me)
     keep_step(page)
     page.locator("#keep-open-address").fill(page.evaluate("location.origin"))
     page.locator(CONFIRM).click()

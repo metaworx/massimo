@@ -12,7 +12,7 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
 from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, frames, hold, named_buttons,
-                     open_personal_page, pause_clock, scroll_settled, show_view, sign_out, undo, wait_held, wait_until)
+                     open_personal_page, pause_clock, safe_route, scroll_settled, show_view, sign_out, undo, wait_held, wait_until)
 from test_connect import server_page
 
 
@@ -424,7 +424,7 @@ def test_sign_in_is_busy_until_answered(new_context, case, watch, guard):
         posts.append(route.request.url)
         held.append(route)
 
-    page.route("**/api/v1/login/start", handle)
+    safe_route(page, "**/api/v1/login/start", handle)
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
     page.locator("#login-user").fill("operator")
@@ -504,7 +504,7 @@ def test_a_keys_second_enter_signs_in_once(new_context, case, watch, guard):
             return
         route.continue_()
 
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/me", me)
     page.on("request", lambda r: tickets.append(r.url) if r.method == "POST" and r.url.endswith("/events/ticket") else None)
     reads = ApiReads(page)
     page.evaluate("() => { const f = document.getElementById('login-key-form'); f.requestSubmit(); f.requestSubmit(); }")
@@ -640,7 +640,7 @@ def test_a_keys_other_answers_are_said(new_context, case, watch, guard, answer):
             return route.abort("connectionrefused")
         route.fulfill(status=status, content_type="application/json", body=json.dumps({"error": error}))
 
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/me", me)
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
     send_key(page, key)
@@ -716,7 +716,7 @@ def test_a_late_key_answer_makes_no_token(new_context, case, watch, guard):
     fails sooner, at the hold: the key sends no read of its own."""
     page = new_page(new_context, guard, watch)
     held = []
-    page.route("**/api/v1/me", lambda route: held.append(route) if route.request.headers.get("authorization") == "Bearer " + TOKEN and not held
+    safe_route(page, "**/api/v1/me", lambda route: held.append(route) if route.request.headers.get("authorization") == "Bearer " + TOKEN and not held
                else route.continue_())
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
@@ -748,7 +748,7 @@ def test_a_late_key_refusal_writes_nothing(new_context, case, watch, guard):
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     held = []
-    page.route("**/api/v1/me", lambda route: held.append(route) if route.request.headers.get("authorization") == "Bearer " + WRONG_KEY
+    safe_route(page, "**/api/v1/me", lambda route: held.append(route) if route.request.headers.get("authorization") == "Bearer " + WRONG_KEY
                else route.continue_())
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
@@ -798,7 +798,7 @@ def test_a_late_password_answer_makes_no_token(new_context, case, watch, guard):
     page = new_page(new_context, guard, watch)
     before = sessions_of("operator")
     held = []
-    page.route("**/api/v1/login/finish", lambda route: held.append(route) if route.request.method == "POST" and not held else route.continue_())
+    safe_route(page, "**/api/v1/login/finish", lambda route: held.append(route) if route.request.method == "POST" and not held else route.continue_())
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
     page.locator("#login-user").fill("operator")
@@ -845,7 +845,7 @@ def test_a_late_password_refusal_writes_nothing(new_context, case, watch, guard)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     held = []
-    page.route("**/api/v1/login/start", lambda route: held.append(route) if not held else route.continue_())
+    safe_route(page, "**/api/v1/login/start", lambda route: held.append(route) if not held else route.continue_())
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
     page.locator("#login-user").fill("operator")
@@ -886,7 +886,7 @@ def test_a_password_answer_after_a_sign_out_does_nothing(new_context, case, watc
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     held = []
-    page.route("**/api/v1/login/finish", lambda route: held.append(route) if route.request.method == "POST" and not held else route.continue_())
+    safe_route(page, "**/api/v1/login/finish", lambda route: held.append(route) if route.request.method == "POST" and not held else route.continue_())
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
     page.locator("#login-user").fill("operator")
@@ -938,7 +938,7 @@ def test_an_answer_after_another_way_set_its_token_makes_none(new_context, case,
             return
         route.continue_()
 
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/me", me)
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
     send_key(page, TOKEN)
@@ -982,7 +982,7 @@ def held_settings(page):
             return
         route.continue_()
 
-    page.route("**/api/v1/me/preferences", me)
+    safe_route(page, "**/api/v1/me/preferences", me)
     return stage, held
 
 

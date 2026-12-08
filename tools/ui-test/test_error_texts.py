@@ -12,7 +12,7 @@ PUT is answered at its route, so that nothing reaches the fake Cube."""
 import json
 from pathlib import Path
 
-from helpers import wait_until
+from helpers import safe_route, wait_until
 
 # Room 2 of greeting.txt, "Büro", whose only thermostat is 0a0109,
 # "Radiator Büro": the room and the thermostat of the Go test's answer.
@@ -36,7 +36,7 @@ def refuse_with(page, watch, body):
     of the route goes on to the server."""
     watch.expected.append(("/rooms/%d/setpoint" % ROOM, 409))
     page.unroute(SETPOINT)
-    page.route(SETPOINT, lambda route: route.fulfill(status=409, content_type="application/json", body=body)
+    safe_route(page, SETPOINT, lambda route: route.fulfill(status=409, content_type="application/json", body=body)
                if route.request.method == "PUT" else route.continue_())
 
 

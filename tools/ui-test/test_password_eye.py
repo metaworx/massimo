@@ -18,7 +18,7 @@ first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
-from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, show_view, wait_until
+from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_until
 from test_connect import server_page
 from test_first_owner import OPEN, owner_card, start_page
 from test_login import sign_in
@@ -69,7 +69,7 @@ def say_reveal(page, reveal):
         body = r.json()
         body["password_reveal"] = reveal
         route.fulfill(response=r, json=body)
-    page.route("**/healthz", healthz)
+    safe_route(page, "**/healthz", healthz)
 
 
 def fresh_page(new_context, guard, watch, reveal=None):
@@ -261,7 +261,7 @@ def test_the_users_password_eye_and_its_switch(page, case):
             return route.continue_()
         bodies.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/settings", settings)
+    safe_route(page, "**/api/v1/settings", settings)
     try:
         show_view(page, "system")
         switch = page.locator("#password-reveal")
@@ -332,7 +332,7 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
         r = route.fetch()
         route.fulfill(response=r, json=dict(r.json(), password_reveal=False))
 
-    page.route("**/healthz", lambda route: held.append(route) if hold[0] else answer(route))
+    safe_route(page, "**/healthz", lambda route: held.append(route) if hold[0] else answer(route))
     page.goto(URL)
     page.locator("#login-dialog[open]").wait_for()
     assert wait_until(page, "!!document.getElementById('login-password')", 5)

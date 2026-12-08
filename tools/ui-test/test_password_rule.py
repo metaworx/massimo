@@ -24,7 +24,7 @@ import json
 import os
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, frames, show_view, wait_until
+from helpers import OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until
 from test_first_owner import OPEN, owner_card, sent, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import fresh_page
@@ -288,7 +288,7 @@ def check_profile(page, name):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route(f"**/api/v1/users/{name}", user)
+    safe_route(page, f"**/api/v1/users/{name}", user)
     page.evaluate(STUB_REGISTER)
     out, stop = writes(page)
     try:
@@ -444,7 +444,7 @@ def test_the_upgrade_at_the_sign_in_takes_a_short_password(page, case):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route(f"**/api/v1/users/{name}", user)
+    safe_route(page, f"**/api/v1/users/{name}", user)
     try:
         version = page.evaluate("""async ([name, token]) => {
           const session = { token, upgrade: "proof", user: { name, auth_version: 1 } };

@@ -6,7 +6,7 @@ day", the copy to other days, the resets, the 13 switch points and the
 day's bar. Nothing is sent: each test leaves the editor with Cancel, and
 the fake Cube's programme stays as the other tests expect it."""
 from test_send import first_tile, open_tab
-from helpers import wait_until
+from helpers import safe_route, wait_until
 
 DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
@@ -142,7 +142,7 @@ def test_a_programme_changed_elsewhere_is_not_overwritten(page, case, watch):
         route.fulfill(status=412, content_type="application/json",
                       body='{"error": "changed", "etag": "pchanged"}')
 
-    page.route("**/rooms/*/program", lambda route: refuse(route) if route.request.method == "PUT" else route.continue_())
+    safe_route(page, "**/rooms/*/program", lambda route: refuse(route) if route.request.method == "PUT" else route.continue_())
     try:
         day_button(tile, "monday").click()
         bump_first_temp(tile)
