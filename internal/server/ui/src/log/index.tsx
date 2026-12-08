@@ -15,6 +15,7 @@
 
 import { effect, untracked } from "@preact/signals";
 import { minuteNow } from "../shared/data";
+import { me } from "../shared/me";
 import { ownAddress } from "../shared/pages";
 import { mounter, register } from "../shared/region";
 import { logRangeStart, upperFirst } from "./text";
@@ -27,7 +28,7 @@ import { Log } from "./Log";
 import { logState } from "./state";
 import {
   appendLogEvent, fillLogSelects, focusHead, forgetLog, loadLog, logChoicesChanged, logCubeChanged, logCubesPolled, logLineMatches, logLoadUsers, logOfChoices,
-  logPollSet, pollLog, pruneLogRange, renderLog,
+  logPollSet, logWhoChanged, pollLog, pruneLogRange, renderLog,
 } from "./store";
 
 export { serverEvent } from "./store";
@@ -44,6 +45,13 @@ const mount = mounter("logview", () => <Log />);
 // Each minute of the page the lines a time range no longer holds go.
 effect(() => {
   if (minuteNow.value) untracked(() => pruneLogRange());
+});
+
+// Who is in, followed while the log is shown: a log opened before who is
+// in was known gets its who choice once it is, and another user's
+// sign-in reads the choice for them (logWhoChanged).
+effect(() => {
+  if (me.value) untracked(() => logWhoChanged()); // nobody known: nothing to read for
 });
 
 // The log's address of its own: read from an address of the log, written
