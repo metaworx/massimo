@@ -358,8 +358,11 @@ owner_password() {
 }
 
 # An operator and a guest with passwords in every set, for the sign-in
-# and the preferences tests: user add opens the store beside the running
-# server.
+# and the preferences tests, and viewer1, a viewer with a password, the
+# user whose /me helpers.py's stub_me answers, so that the personal page
+# of a test that stubs a capability set reads a user the store holds (AP
+# IntegrationLeftovers, D23-A, D38-A): user add opens the store beside the
+# running server.
 n=0
 while [ $n -lt "$workers" ]; do
 	d="$work/set$n"
@@ -368,6 +371,7 @@ while [ $n -lt "$workers" ]; do
 	cd "$d"
 	printf 'op-password\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add operator -role operator -password-stdin >/dev/null 2>>serve.log
 	printf 'visit-pass\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add guest1 -role guest -password-stdin >/dev/null 2>>serve.log
+	printf 'still-pane-3\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add viewer1 -role viewer -password-stdin >/dev/null 2>>serve.log
 	n=$((n + 1))
 done
 
