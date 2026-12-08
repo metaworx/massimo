@@ -388,10 +388,22 @@ func (b endingBody) Close() error {
 // status is not taken, "GET <url>: <status>": a cause.HTTPStatus, so
 // that the server says it by its cause, anonymous where the request that
 // got resp carried no credentials, as a release's file after a redirect
-// to another host carries none (request).
+// to another host carries none (request), and rate limited where resp
+// says so (rateLimited).
 func statusError(url string, resp *http.Response) error {
 	anonymous := resp.Request == nil || resp.Request.Header.Get("Authorization") == ""
-	return &cause.HTTPStatus{Code: resp.StatusCode, Status: resp.Status, Where: "GET " + url, Anonymous: anonymous}
+	return &cause.HTTPStatus{Code: resp.StatusCode, Status: resp.Status, Where: "GET " + url, Anonymous: anonymous, RateLimited: rateLimited(resp)}
+}
+
+// rateLimited says whether resp is a rate limit's answer: a 403 or a 429
+// with X-RateLimit-Remaining: 0, as GitHub's once a token's requests are
+// used up, or with Retry-After, as its limits on requests in quick
+// succession.
+func rateLimited(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	return resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
 }
 
 // attempts is what an error adds after more than one attempt.

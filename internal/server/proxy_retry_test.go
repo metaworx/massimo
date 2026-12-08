@@ -37,12 +37,12 @@ func cubeListening(t *testing.T, s *Server) []string {
 // port the test holds, as the API shows it, f: its error_code and
 // error_params those of the error's cause, address_in_use at addr with
 // the error's own text as detail. Windows may answer a held port as one
-// the process is not permitted to use, address_not_permitted.
+// it does not let the process listen at, address_blocked.
 func wantHeldPort(t *testing.T, what, addr string, f map[string]any) {
 	t.Helper()
 	codes := []string{"address_in_use"}
 	if goruntime.GOOS == "windows" {
-		codes = append(codes, "address_not_permitted")
+		codes = append(codes, "address_blocked")
 	}
 	code, _ := f["error_code"].(string)
 	params, _ := f["error_params"].(map[string]any)

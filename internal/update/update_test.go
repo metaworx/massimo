@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -924,6 +925,48 @@ func TestStatusCause(t *testing.T) {
 		tc.params["detail"] = want
 		if got, ok := cause.Of(err); !ok || err.Error() != want || got.Code != tc.code || !maps.Equal(got.Params, tc.params) {
 			t.Errorf("token %q: %v, cause %+v; want %q, %s %v", tc.token, err, got, want, tc.code, tc.params)
+		}
+	}
+}
+
+// A rate limit's 403 or 429 to a request with a token, which says so
+// with X-RateLimit-Remaining: 0 or Retry-After, is the status alone and
+// not the sign-in refused; a 403 with requests left, and a 401, are the
+// sign-in refused. The error's text is as it was.
+func TestStatusCauseRateLimited(t *testing.T) {
+	pub, _ := testKey(t)
+	list := "/repos/" + Repo + "/releases"
+	for _, tc := range []struct {
+		status        int
+		header, value string
+		limited       bool
+		code          string
+	}{
+		{http.StatusForbidden, "X-RateLimit-Remaining", "0", true, cause.UnexpectedStatus},
+		{http.StatusForbidden, "Retry-After", "60", true, cause.UnexpectedStatus},
+		{http.StatusTooManyRequests, "X-RateLimit-Remaining", "0", true, cause.UnexpectedStatus},
+		{http.StatusTooManyRequests, "Retry-After", "60", true, cause.UnexpectedStatus},
+		{http.StatusForbidden, "X-RateLimit-Remaining", "4999", false, cause.SignInRefused},
+		{http.StatusUnauthorized, "Retry-After", "60", false, cause.SignInRefused},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(tc.header, tc.value)
+			w.WriteHeader(tc.status)
+		}))
+		c := &Client{API: srv.URL, Repo: Repo, HTTP: srv.Client(), Key: pub, Token: "test-token"}
+		_, err := c.Latest(context.Background(), "alpha")
+		srv.Close()
+		want := fmt.Sprintf("GET %s%s?per_page=100: %d %s", srv.URL, list, tc.status, http.StatusText(tc.status))
+		params := map[string]any{"detail": want}
+		if tc.code == cause.UnexpectedStatus {
+			params["status"] = tc.status
+		}
+		var status *cause.HTTPStatus
+		if !errors.As(err, &status) || status.RateLimited != tc.limited {
+			t.Errorf("%d, %s: %s: %v, rate limited want %v", tc.status, tc.header, tc.value, err, tc.limited)
+		}
+		if got, ok := cause.Of(err); !ok || err.Error() != want || got.Code != tc.code || !maps.Equal(got.Params, params) {
+			t.Errorf("%d, %s: %s: %v, cause %+v; want %q, %s %v", tc.status, tc.header, tc.value, err, got, want, tc.code, params)
 		}
 	}
 }

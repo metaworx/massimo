@@ -111,6 +111,7 @@
   "api.noAnswer": "geen antwoord van de server",
   "api.noAnswerWrite": "geen antwoord van de server; het is misschien toch uitgevoerd",
 
+  "err.address_blocked": "Windows laat de server het adres {address} niet gebruiken: een ander programma houdt het bezet, of Windows heeft de poort gereserveerd ({detail})",
   "err.address_in_use": "het adres {address} is al in gebruik ({detail})",
   "err.address_locked_out": "te veel mislukte pogingen vanaf dit adres: probeer het later opnieuw",
   "err.address_not_available": "het adres {address} is niet beschikbaar ({detail})",

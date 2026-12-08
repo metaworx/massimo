@@ -1284,10 +1284,11 @@ each has `detail`, the error's English text:
 | `tls_name_mismatch` | – | `host`, `detail` | the certificate is not for the name `host` |
 | `tls_expired` | – | `detail` | the certificate's validity has ended |
 | `tls_not_yet_valid` | – | `detail` | the certificate's validity has not begun |
-| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, a 401 or 403 to a request without credentials among them, as GitHub's rate limit answers |
-| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 to a request that carried credentials |
+| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, among them a 401 or 403 to a request without credentials and a 403 of GitHub's rate limit |
+| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 to a request that carried credentials, a rate limit's aside |
 | `address_in_use` | – | `address`, `detail` | something listens at `address` already |
 | `address_not_permitted` | – | `address`, `detail` | the system does not permit the server to use `address`, as a privileged port |
+| `address_blocked` | – | `address`, `detail` | Windows does not let the server listen at `address`: another program holds it, or Windows has reserved the port |
 | `address_not_available` | – | `address`, `detail` | the system cannot assign `address`, as one a Cube proxy listens at that the host does not carry |
 | `permission_denied` | – | `path`, `detail` | the system does not permit the server to access the file or directory `path` |
 | `file_missing` | – | `path`, `detail` | the file or directory `path` does not exist |
@@ -6185,7 +6186,9 @@ The hold is kept in memory: a restart is followed by a check.
 `check_error` says why a check failed,
 with `check_error_code` and `check_error_params` where the server knows its cause.
 GitHub is asked without credentials unless `MASSIMO_GITHUB_TOKEN` is set,
-so that its `403` for a rate limit is `http_status`, not `sign_in_refused`.
+so that its `403` is then `http_status`, not `sign_in_refused`;
+with a token the `403` of a rate limit is `http_status` too,
+told by its `X-RateLimit-Remaining: 0` or `Retry-After`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
 absent on a box `massimo install` set up.
