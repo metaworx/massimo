@@ -1,4 +1,4 @@
-# AP ErrorCauses v1.1: Error causes in the page's language
+# AP ErrorCauses v1.2: Error causes in the page's language
 
 ## TL;DR
 
@@ -17,7 +17,7 @@ as AP ErrorCodes did for refusals.
 - stored backup errors → `error_code`, `error_params` columns (D3-A)
 - the restart's start checks → a code each (D2-A)
 - branch → `main`, for 0.18 (D4-A)
-- Blocks 1–5 → merged; Block 6 → the likely leftovers (D6-A)
+- Blocks 1–6 → merged; Block 7 → the classifier's rare limits (D8-D)
 
 ### Blocks
 
@@ -30,6 +30,8 @@ as AP ErrorCodes did for refusals.
 5. System info: the proxy listener's and the proxy certificate's errors
 6. Leftovers: an address not available, the settings file's own refusals,
    a TLS certificate and key that do not load
+7. Limits: GitHub's rate limit with a token, an address Windows blocks,
+   a host that is down, a certificate not valid yet further down the chain
 
 ## Discussion
 
@@ -76,6 +78,23 @@ and the owner answered with "PLAN+ D6-A" (2026-12-07):
   Homebrew's other reasons, the SMB target's errors
   and the update helper's message stay English:
   rare, or other programs' words.
+
+### The rare limits
+
+Block 6 is merged (#569), and the completion gate listed the limits the
+builders had reported, with a gap in `docs/ui.md` (D7-A, #574).
+The owner asked for an EVAL of fixing all five (D8-C)
+and answered it with "PLAN++ D8-D" (2026-12-08):
+
+- **D8-D.**
+  A Block 7 for the four the classifier can mend;
+  the fifth is dropped:
+  after an older binary rewrites a server backup's error,
+  the code of the error before stays beside the new text
+  (documented in migration 0107);
+  it needs an older version run on the file, a backup that fails then,
+  and an upgrade again.
+  The plan retires with Block 7's pull request, as its last commit.
 
 ### Before it
 
@@ -184,6 +203,27 @@ The migration takes the next free number in `main`'s block
   which a test pins; every other failure, a bad PEM among them, is one code
   with the error as its detail.
   The key's path stays a secret: `hideParams` names its variable instead.
+
+### The classifier's limits (Block 7, D8-D)
+
+- **GitHub's rate limit with a token** (`internal/update`, where it builds
+  `cause.HTTPStatus`): a used-up token's request is answered 403 or 429 with
+  `X-RateLimit-Remaining: 0`, or `Retry-After`,
+  and a 403 then reads as `sign_in_refused`; it is `http_status` instead.
+- **An address Windows blocks:** a listen answers `WSAEACCES`
+  both for a port another program holds exclusively
+  and for one Windows has reserved, and both read as
+  `address_not_permitted`.
+  A listen (`net.OpError.Op` "listen") then has the cause `address_blocked`,
+  whose text names both; a dial keeps `address_not_permitted`.
+- **A host that is down:** `EHOSTDOWN`, common on macOS, and Windows'
+  `WSAEHOSTDOWN` (10064) have no cause; both are `host_unreachable`.
+- **A certificate not valid yet further down the chain:**
+  the system verifiers of Windows and macOS name the leaf,
+  so an intermediate whose validity has not begun reads as expired.
+  The handshake's `tls.CertificateVerificationError` carries the chain:
+  with no certificate of it past its validity,
+  one not yet valid makes the cause `tls_not_yet_valid`.
 
 ## Implementation Plan
 
@@ -348,6 +388,29 @@ Placeholders only: `KEQ0000000`, `0a0101`, example hosts of RFC 2606.
 - **Commit:**
   `feat(api): An address not available, the file's refusals and a TLS pair`
 
+### Block 7: Limits
+
+- **Goal:**
+  the four limits of the classifier mended (D8-D).
+- **Changes:**
+  1. `internal/update`: a rate-limited answer is no refused sign-in
+     (a field of `cause.HTTPStatus` beside `Anonymous`).
+  2. `internal/cause`: `address_blocked` for a listen's `WSAEACCES`;
+     `EHOSTDOWN` and 10064 among the unreachable; the chain's validity for
+     a certificate outside it.
+  3. `address_blocked` declared in `errcodes_causes.go`,
+     `err.address_blocked` in all six tables.
+- **Tests:**
+  each case in `internal/cause`'s tests, Windows' in its own file;
+  `internal/update`'s rate-limited answers; all in CI.
+- **Documents:**
+  `docs/api-v1.md` "Error codes".
+- **CHANGELOG:**
+  `Changed`: "A used-up GitHub token, an address Windows blocks, a host that
+  is down and a certificate not valid yet are said as such."
+- **Commit:**
+  `feat(api): A rate limit, a blocked address, a down host and a young chain`
+
 Every block's **Verification,** each by its exit code:
 `make ui`; `gofmt -l .` prints nothing;
 `go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...`;
@@ -361,9 +424,11 @@ The plan's own, onto `main` (D4-A):
 its trailer
 `File-revision-v1: GUIDELINES/wip/2026-11-30_15-59_AP_ErrorCauses_error_causes_in_the_page_language.md::v1.0::2026-11-30::All::first revision`.
 
-This revision: `chore(aps): +ErrorCauses v1.1`, with its trailer.
+This revision: `chore(aps): +ErrorCauses v1.2`, with its trailer.
+The retirement, the last commit of Block 7's pull request:
+`chore(aps): -ErrorCauses`.
 
-Blocks 1–6: as their **Commit** lines,
+Blocks 1–7: as their **Commit** lines,
 each with its Key changes, `For AP ErrorCauses v<X.Y>, Block <n>`
 and `Assisted-by:` naming the model that built it.
 
@@ -374,3 +439,6 @@ and `Assisted-by:` naming the model that built it.
   and "PLAN+ as recommended".
 - v1.1 (2026-12-07): Block 6 for the leftovers a user is likely to meet,
   at the owner's "PLAN+ D6-A"; Blocks 1 to 5 merged.
+- v1.2 (2026-12-08): Block 7 for the classifier's four rare limits,
+  the fifth dropped (D8-D), at the owner's "PLAN++ D8-D";
+  the plan retires with Block 7's pull request.
