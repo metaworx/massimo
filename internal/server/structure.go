@@ -121,21 +121,23 @@ func (rt *runtime) watchStructure(w *structureWatch) bool {
 	return true
 }
 
-// structureStep reads back the structure changes that are due.
+// structureStep reads back the structure changes that are due. A due
+// change stays on f.watches while it is checked, and so its rooms stay
+// left out of the room checks (structureRooms), also while its last
+// check waits for the reconnect in the queue; it takes its next time
+// there, or leaves it before its structure line (AP SteadyTests v1.14,
+// Block 62). Only the follow-up loop runs it, so nextDue does not see a
+// due change's past time while it is checked.
 func (s *Server) structureStep(ctx context.Context, rt *runtime) {
 	f := rt.follow
 	now := time.Now()
 	f.mu.Lock()
 	var due []*structureWatch
-	kept := f.watches[:0]
 	for _, w := range f.watches {
-		if w.next.After(now) {
-			kept = append(kept, w)
-		} else {
+		if !w.next.After(now) {
 			due = append(due, w)
 		}
 	}
-	f.watches = kept
 	f.mu.Unlock()
 	for _, w := range due {
 		last := w.step+1 >= len(f.checks)
@@ -147,17 +149,17 @@ func (s *Server) structureStep(ctx context.Context, rt *runtime) {
 			}
 			b = rt.client.Budget()
 		}
-		switch {
-		case w.back(b):
-			s.structureRead(rt, w, b, true)
-		case last:
-			s.structureRead(rt, w, b, false)
-		default:
+		done := w.back(b)
+		f.mu.Lock()
+		if done || last {
+			f.watches = slices.DeleteFunc(f.watches, func(o *structureWatch) bool { return o == w })
+		} else {
 			w.step++
 			w.next = w.end.Add(f.checks[w.step])
-			f.mu.Lock()
-			f.watches = append(f.watches, w)
-			f.mu.Unlock()
+		}
+		f.mu.Unlock()
+		if done || last {
+			s.structureRead(rt, w, b, done)
 		}
 	}
 }
