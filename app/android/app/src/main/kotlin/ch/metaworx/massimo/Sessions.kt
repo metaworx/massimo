@@ -266,7 +266,9 @@ class Sessions(
      * look is [check], with the ids of the keys and sessions left that the
      * check revoked (`setToken`'s answer). A check whose session was replaced
      * while the server was asked revokes nothing and sends no further request
-     * with that token (D131-A). A server's failure and a broken
+     * with that token (D131-A), and answers what the last check found of the session held now
+     * (null till that one is checked), where the server refused or failed the
+     * one asked about and it was replaced or forgotten meanwhile (D132-A). A server's failure and a broken
      * connection, which it swallows, go to the log as [end]'s do.
      */
     fun look(s: Server, url: String): Look {
@@ -298,13 +300,19 @@ class Sessions(
             learnKeyId(s, me)
             Look(me.user, left?.revoke(s, url, token, me) ?: emptyList())
         } catch (e: ServerApi.Refused) {
-            // a dead session counts as nothing at the server once forgotten
-            forgetIf(s, token)
-            Look(null)
+            // a dead session counts as nothing at the server once forgotten; D132-A: but
+            // only while it is still the one held, as with D131-A's: a refusal about a
+            // session replaced meanwhile (its logout got there first) answers what the one
+            // held now was last found to be
+            Look(if (forgetIf(s, token)) null else user(s))
         } catch (e: ServerApi.Failed) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
-            synchronized(checked) { checked.remove(s.id) }
-            Look(null)
+            // D132-A: its record is removed only while the token is still held, the test and
+            // the write in one step; the record of a session held now stays
+            val removed = synchronized(checked) {
+                (held(s) == token).also { if (it) checked.remove(s.id) }
+            }
+            Look(if (removed) null else user(s))
         } catch (e: IOException) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
             Look(user(s))
@@ -539,8 +547,11 @@ class Sessions(
     // forgetIf forgets the session held for [s] where it is still [token],
     // in one step a put cannot come between: a session the server refused
     // is forgotten, and one handed in meanwhile is not.
-    private fun forgetIf(s: Server, token: String) = synchronized(checked) {
-        if (held(s) == token) forget(s.id)
+    // It answers whether it forgot: the token was still the one held.
+    private fun forgetIf(s: Server, token: String): Boolean = synchronized(checked) {
+        val still = held(s) == token
+        if (still) forget(s.id)
+        still
     }
 
     // unleave takes away the note [leave] made of [was], the session ended.
