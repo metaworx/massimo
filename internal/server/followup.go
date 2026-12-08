@@ -21,6 +21,11 @@ package server
 // still pending, at most every FollowUpReconnectGap and only with the
 // periodic refresh switched on. The changes reach the event stream as
 // config and hello events.
+//
+// A re-read counts only for the write it was due for: a newer write to
+// the device that arrives while it is on its way keeps all its own
+// re-reads, and its expectation is not judged as at the older write's
+// last re-read (AP SteadyTests v1.13, Block 59, D62-B).
 
 import (
 	"context"
@@ -234,35 +239,47 @@ func (f *followUp) nextDue(now time.Time, rt *runtime) time.Time {
 }
 
 // followUpStep re-reads the C lines that are due, and reconnects for the
-// budget when nothing else is left.
+// budget when nothing else is left. A re-read counts for the entry that
+// was due for it only: a write that arrived meanwhile has replaced the
+// entry (afterWrite), and its follow-up is neither counted nor ended. The
+// entry is looked up, the open writes judged (judgeConfig) and the
+// re-read counted under f.mu, so that no newer write comes in between:
+// f.mu is taken before rt.confirms.mu, as in nextDue.
 func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 	s.structureStep(ctx, rt)
 	s.confirmStep(ctx, rt)
 	f := rt.follow
 	now := time.Now()
+	type dueEntry struct {
+		rf cube.RFAddress
+		d  *followed
+	}
 	f.mu.Lock()
-	var due []cube.RFAddress
+	var due []dueEntry
 	for rf, d := range f.devices {
 		if !d.next.After(now) {
-			due = append(due, rf)
+			due = append(due, dueEntry{rf, d})
 		}
 	}
 	f.mu.Unlock()
 	w := rt.writer()
-	for _, rf := range due {
+	for _, e := range due {
+		rf := e.rf
 		w.Reread(ctx, rf)
 		line, _ := rt.client.Snapshot().ConfigLine(rf)
 		f.mu.Lock()
 		d := f.devices[rf]
-		last := d != nil && d.step+1 >= len(f.delays)
-		f.mu.Unlock()
+		if d != e.d {
+			// A newer write, or the device deleted (forget): the newer
+			// write's own re-reads judge what is open.
+			f.mu.Unlock()
+			continue
+		}
+		last := d.step+1 >= len(f.delays)
 		// What was written, compared field by field where it decoded; else
 		// whether the line changed at all.
-		check := s.checkConfig(rt, rf, last)
-		f.mu.Lock()
-		d = f.devices[rf]
+		check := s.judgeConfig(rt, rf, last)
 		switch {
-		case d == nil:
 		case check.expected && !check.waiting && !check.failed:
 			delete(f.devices, rf)
 			delete(f.unseen, rf)
@@ -290,6 +307,7 @@ func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 			d.next = time.Now().Add(f.delays[d.step])
 		}
 		f.mu.Unlock()
+		s.configEvents(rt, &check)
 		for _, ev := range check.events {
 			rt.emit(ev)
 		}
