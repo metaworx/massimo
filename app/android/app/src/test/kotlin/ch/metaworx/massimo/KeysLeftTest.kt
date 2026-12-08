@@ -440,4 +440,63 @@ class KeysLeftTest {
         assertEquals(Sessions.SignedOut(false, true), restarted.signOutWith(s, ""))
         assertEquals(RevokeCode.of("session-anna"), sessionsLeft(s.id).single().code)
     }
+
+    // checking is a KeysLeft and a Sessions that share [checks]' Leaving, as MainActivity makes them.
+    private fun checking(checks: Checks): Sessions {
+        val shared = KeysLeft(servers, logins, api, logged::add, checks.leaving)
+        val keeper = SessionKeeper(TokenStore(File(tmp.root, "tokens-leaving.json"), plain))
+        return Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, shared, logged::add, checks)
+    }
+
+    @Test
+    fun aCheckLeavesASessionAloneWhileItsSignOutRuns() {
+        // D130-A: its code is marked as leaving, so no check revokes its id, and the next one does where the logout failed
+        val s = home()
+        val code = RevokeCode.of("session-anna-old")
+        assertTrue(left.addSession(s.id, "anna", 52, FakeServer.made(52), code))
+        val checks = Checks()
+        val st = checking(checks)
+        st.put(s, "session-anna") // row 7
+        checks.leaving.add(code)
+        assertEquals(emptyList<Long>(), st.look(s, fake.base).revoked)
+        assertFalse("the sign-out's id is not revoked: ${fake.requests()}", fake.requests().any { it.startsWith("DELETE") })
+        assertEquals("still noted", listOf(52L), sessionsLeft(s.id).filter { it.code == code }.map { it.id })
+        checks.leaving.remove(code) // the logout failed, and its mark is cleared
+        assertEquals(listOf(52L), st.look(s, fake.base).revoked)
+        assertTrue(fake.requests().contains("DELETE /api/v1/users/anna/tokens/52 session-anna"))
+        assertTrue(sessionsLeft(s.id).none { it.id == 52L })
+    }
+
+    @Test
+    fun aCheckDuringARealSignOutLeavesTheSessionAlone() {
+        // D130-A: a second fake answers the check that comes while the first holds the logout (its server has one thread)
+        FakeServer().use { other ->
+            val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base).put("remote", other.base))
+            val checks = Checks()
+            val st = checking(checks)
+            st.put(s, "session-anna") // row 7
+            assertEquals("anna", st.check(s, fake.base))
+            var during: Sessions.Look? = null
+            fake.onRequest = { if (it == "POST /api/v1/logout session-anna") during = st.look(s, other.base) }
+            st.replace(s, "session-anna-fp", fake.base, 42)
+            assertEquals("the check ran while the logout was open", emptyList<Long>(), during?.revoked)
+            assertFalse("no revoke of the session being ended: ${other.requests()}", other.requests().any { it.startsWith("DELETE") && it.contains("/tokens/7 ") })
+            assertTrue(fake.requests().contains("POST /api/v1/logout session-anna"))
+        }
+    }
+
+    @Test
+    fun aCheckAfterAFailedSignOutRevokesTheSession() {
+        // D130-A: the logout fails, its mark is cleared by the Ending, and the next check revokes the session left
+        val s = home()
+        val st = checking(Checks())
+        st.put(s, "session-anna") // row 7
+        assertEquals("anna", st.check(s, fake.base))
+        fake.dropLogout = true
+        st.replace(s, "session-anna-fp", fake.base, 42)
+        assertEquals("still noted", listOf(7L), sessionsLeft(s.id).map { it.id })
+        st.look(s, fake.base)
+        assertTrue("the next check asks for it: ${fake.requests()}", fake.requests().contains("DELETE /api/v1/users/anna/tokens/7 session-anna-fp"))
+        assertTrue("and drops it, the fake having none such", sessionsLeft(s.id).none { it.id == 7L })
+    }
 }

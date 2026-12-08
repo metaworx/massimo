@@ -17,8 +17,20 @@ import java.net.HttpURLConnection
  * user's tokens by their ids (`DELETE /api/v1/users/{name}/tokens/{id}`).
  * A failure is written to [log] with the ids, the origin and the status
  * alone.
+ *
+ * A session left whose sign-out is running in this process ([leaving], the
+ * process's, shared with [Sessions] and [Codes]) is not revoked by a check
+ * (AP MobileApp, D130-A): its logout is in flight, and a revoke of its id
+ * by a check on another thread would make the server refuse that logout.
+ * It stays noted, and the next check revokes it where the logout failed.
  */
-class KeysLeft(private val servers: ServerStore, private val logins: LoginStore, private val api: ServerApi, private val log: Logger) {
+class KeysLeft(
+    private val servers: ServerStore,
+    private val logins: LoginStore,
+    private val api: ServerApi,
+    private val log: Logger,
+    private val leaving: Leaving = Leaving(),
+) {
     /**
      * add notes the key [keyId] of [user]'s as left valid on the server [id],
      * with its revoke [code] where the app has one (D112-A), and reports
@@ -65,7 +77,10 @@ class KeysLeft(private val servers: ServerStore, private val logins: LoginStore,
      * or no answer stops it: the rest wait for the next. An entry whose code
      * the server took (D112-A) is checked so too: dropped where the list has
      * it not, the code having ended it, and revoked where it has it, a token
-     * the server had not seen since its update. It returns the ids
+     * the server had not seen since its update. A session left whose code
+     * is marked as leaving ([Leaving]) is skipped, and stays noted (D130-A);
+     * a key left is never marked so (`Leaving.add` takes a session's code
+     * alone: `Sessions.put`, `signOutWith`, `signOutAll`). It returns the ids
      * the server revoked now.
      */
     fun revoke(s: Server, url: String, session: String, me: ServerApi.Me): List<Long> {
@@ -117,7 +132,11 @@ class KeysLeft(private val servers: ServerStore, private val logins: LoginStore,
         }
         run {
             for (k in keys) if (!one("key", k.id, k.id in apiKeys) { keysGone.add(k) }) return@run
-            for (x in sessions) if (!one("session", x.id, x.createdAt.isNotEmpty() && made[x.id] == x.createdAt) { sessionsGone.add(x) }) return@run
+            for (x in sessions) {
+                // its sign-out is running: revoking its id now would make that logout refused (D130-A)
+                if (x.code.isNotEmpty() && leaving.has(x.code)) continue
+                if (!one("session", x.id, x.createdAt.isNotEmpty() && made[x.id] == x.createdAt) { sessionsGone.add(x) }) return@run
+            }
         }
         servers.revoked(s.id, keysGone)
         servers.ended(s.id, sessionsGone)

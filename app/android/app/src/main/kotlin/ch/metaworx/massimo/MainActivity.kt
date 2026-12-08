@@ -153,7 +153,7 @@ class MainActivity : AppCompatActivity() {
         val logins = LoginStore(File(filesDir, "logins.json"))
         val api = ServerApi(agent)
         prober = Prober(agent, texts)
-        val left = KeysLeft(servers, logins, api, log)
+        val left = KeysLeft(servers, logins, api, log, process.checks.leaving)
         // set by the list's Exit (D91-A): nothing more of this activity's goes to a server
         val exited = AtomicBoolean(false)
         val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
