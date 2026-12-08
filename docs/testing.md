@@ -223,7 +223,7 @@ a write on its way, a session, a warning, an integration, a setting.
 | UI | `start_pushed(page)` | two readings of what the server holds compared, or a change that is to be a push of its own: the settings the page's start sends by itself, landed | "Whether the server holds the user's settings" |
 | UI | `Reads`: `reads.cube`, `reads.device`, `reads.room`, `reads.change`, `reads.keep` | what a test shows the page, kept through the page's reads and the server's own events | "The page's reads answered"; "What the reads keep"; "What a test tells of a device or a room" |
 | UI | `isolate_log(page, reads)` | a log of the test's own lines | "A log of the test's own lines" |
-| UI | `stub_me(page, capabilities)` | the page signed in with given capabilities, without a user made on the server | `tools/ui-test/README.md`, "The fixtures" |
+| UI | `stub_me(page, capabilities)` | the page signed in with given capabilities, as `viewer1`, a user the runner makes in every set | `tools/ui-test/README.md`, "The fixtures" |
 
 ### The fake doing less than a Cube
 

@@ -193,7 +193,7 @@ func TestHeldKeyOfAnInactiveIntegration(t *testing.T) {
 			if how == "disabled" {
 				_, err = st.SetIntegration(ctx, i.UUID, func(g *store.Integration) error { g.State = store.IntegrationDisabled; return nil }, 0)
 			} else {
-				err = st.RevokeIntegration(ctx, i.UUID, 0)
+				_, err = st.RevokeIntegration(ctx, i.UUID, 0)
 			}
 			if err != nil {
 				t.Fatal(err)

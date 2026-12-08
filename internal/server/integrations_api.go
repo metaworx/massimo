@@ -276,7 +276,11 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	}
 	// key_from_request: the store reads the request's address in the
 	// approval's transaction (AP KeyLife v1.3, D25-A, D44-A).
-	i, err := st.ApproveIntegrationFrom(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID(), req.KeyFromRequest)
+	i, revoked, err := st.ApproveIntegrationFrom(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID(), req.KeyFromRequest)
+	// The keys an attach revoked, each a row of the audit (AP
+	// IntegrationLeftovers, D29-A), also where the read after the commit
+	// failed: attach names the integration, which i then does not.
+	s.auditRevokedKeys(r, req.Attach, revoked)
 	if errors.Is(err, store.ErrRequestFromUnknown) {
 		return fail(http.StatusBadRequest, "%v", err)
 	}
@@ -398,13 +402,17 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deleteIntegration handles DELETE /api/v1/integrations/{uuid}: its key
-// revoked, the integration disabled; its users and links stay.
+// revoked, the integration disabled; its users and links stay. Each key
+// it revoked is a row of the audit (AP IntegrationLeftovers, D29-A).
 func (s *Server) deleteIntegration(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
 		return err
 	}
-	if err := st.RevokeIntegration(r.Context(), r.PathValue("uuid"), principalOf(r).userID()); err != nil {
+	revoked, err := st.RevokeIntegration(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
+	// Also where only the read after the commit failed: the keys are gone.
+	s.auditRevokedKeys(r, r.PathValue("uuid"), revoked)
+	if err != nil {
 		return integrationFail(err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})

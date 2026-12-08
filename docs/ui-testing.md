@@ -1,4 +1,4 @@
-# Testing the web UI (v1.56.0)
+# Testing the web UI (v1.57.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -702,6 +702,15 @@ the server's and the test's, in order,
   the old announcement's and thresholds' tests failed three runs of three,
   the intervals', which waited for the line already, passed;
   the four new ones passed three of three.
+- **The page's read after one of its own** (`hold`'s `after`,
+  AP SteadyTests v1.15, Block 63):
+  `hold(page, pattern, method, held, sent, after=n)` lets the first n
+  requests of the method go through, neither held nor counted,
+  and holds those after them.
+  A sign-in by key reads who is in with the key itself
+  before the page reads it again once the card is closed:
+  `after=1` holds the page's read alone,
+  so that a test opens a page while nobody is known yet (`test_log_updates.py`).
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:

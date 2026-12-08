@@ -818,7 +818,10 @@ paths:
       description: |
         Every request that changed something, or tried to: who, from
         where, what, the request with its secrets removed, and how it
-        went. Paged by time with before, filtered by user.
+        went; beside an approval with attach and an integration's DELETE,
+        a row token.revoke for each key they revoked (AP
+        IntegrationLeftovers, D29-A). Paged by time with before, filtered
+        by user.
       parameters:
         - {name: before, in: query, description: "Rows before this time, RFC 3339", schema: {type: string, format: date-time}}
         - {name: limit, in: query, description: At most this many rows (100), schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
@@ -1597,12 +1600,13 @@ paths:
         the request that integration again, with its users, links and
         maximum, and gives it the request's installation id, as
         accept-instance does; it revokes that integration's keys, as DELETE
-        does, so that the old key stops working, and the request collects
-        its key as a new one does. Either way the integration collects its
-        key within ten minutes. key_from_request true holds that key to the
-        address the request came from (request_remote; AP KeyLife v1.3,
-        D25-A, D44-A), 400 where none is known; the integration's key_from
-        says it, and without it the key is let in from anywhere.
+        does, each a row token.revoke of the audit, so that the old key
+        stops working, and the request collects its key as a new one does.
+        Either way the integration collects its key within ten minutes.
+        key_from_request true holds that key to the address the request came
+        from (request_remote; AP KeyLife v1.3, D25-A, D44-A), 400 where none
+        is known; the integration's key_from says it, and without it the key
+        is let in from anywhere.
       parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
@@ -1695,7 +1699,7 @@ paths:
     delete:
       summary: Revoke an integration
       x-capability: integrations
-      description: Its key revoked and the integration disabled; its users, links and maximum stay, for a request from the same installation to be attached to it.
+      description: Its key revoked and the integration disabled; its users, links and maximum stay, for a request from the same installation to be attached to it. Each key revoked is a row token.revoke of the audit.
       parameters: [{$ref: "#/components/parameters/integrationUUID"}]
       responses:
         "200": {description: Revoked}

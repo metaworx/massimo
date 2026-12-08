@@ -264,7 +264,7 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   not through another name for the clock;
 - the owner's password, `OWNER_PASSWORD` of `helpers.py` (AP KeyLife v1.3, D41-A):
   `run.sh` sets it through the API on both servers of every set,
-  before it adds the operator and the guest,
+  before it adds the users below,
   while the store has had no way in and the first password is not asked;
   the session-scoped autouse fixture `owner_password` sets it on a server
   started by hand where the owner has none, and stops the run where it cannot;
@@ -272,6 +272,13 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   (`POST api/v1/login` with `"purpose": "proof"`) of `password`,
   the owner's for the suite's token, and sends the request once more
   with `X-Massimo-Password-Proof`;
+- the users `run.sh` adds to every set by `massimo user add`,
+  after the owner's password:
+  `operator` (password `op-password`, `OPERATOR_PASSWORD`),
+  `guest1` (`visit-pass`) and `viewer1`, a viewer with a password,
+  the user whose `/me` `stub_me` answers,
+  so that the personal page of a test that stubs a capability set
+  reads a user the store holds (AP IntegrationLeftovers, D38-A);
 - the mark `fresh_session`: the page holds a session of the owner's
   signed in by its password (`POST api/v1/login`) in place of the key,
   so that a change that gives access made in the page within five minutes
@@ -362,7 +369,7 @@ the first error raised at the end).
 What several test files did alike is there too:
 `load_cubes` (a load of the Cubes' list, its reads answered),
 `same_and_open` (a list that `mark` marked, still the same and open),
-`stub_me` (the page signed in with given capabilities),
+`stub_me` (the page signed in as `viewer1` with given capabilities),
 `open_cube_panel` (the fake Cube's panel in System settings, open),
 `same_box` (the sign-in card where it was, by `LOGIN_BOX`),
 `scrolled_to` (the window scrolled at once, and at rest),

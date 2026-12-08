@@ -7,6 +7,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -75,7 +76,7 @@ func TestIntegrationRegistration(t *testing.T) {
 
 	// A second request from the same installation, attached to the first
 	// after a revoke: the same integration, users and maximum.
-	if err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
+	if _, err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
 		t.Fatal(err)
 	}
 	if tok, ok, _ := s.TokenByHash(ctx, HashToken(k2)); ok && tok.DeletedAt.IsZero() {
@@ -145,7 +146,7 @@ func TestAttachRevokesTheOldKeys(t *testing.T) {
 					t.Fatalf("the key's integration switched off: %+v %v", of, ok)
 				}
 			case "revoked":
-				if err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
+				if _, err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -185,9 +186,10 @@ func TestAttachRevokesTheOldKeys(t *testing.T) {
 
 // An approval with attach that fails after the revoke undoes it with the
 // rest: the old key, its push subscription and the integration's
-// installation stay as they were, and the request still waits, approved
-// once what failed is gone (AP IntegrationLeftovers, D5-A). Fails where
-// the revoke was committed apart from the approval.
+// installation stay as they were, the approval names no key it revoked,
+// and the request still waits, approved once what failed is gone (AP
+// IntegrationLeftovers, D5-A, D39-A). Fails where the revoke was
+// committed apart from the approval.
 func TestAttachUndoneWhenTheApprovalFails(t *testing.T) {
 	t.Parallel()
 	s := open(t, t.TempDir())
@@ -212,8 +214,8 @@ func TestAttachUndoneWhenTheApprovalFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	again, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "Z9Z9Z9")
-	if _, err := s.ApproveIntegration(ctx, again.UUID, nil, i.UUID, 0); err == nil {
-		t.Fatal("the approval went through")
+	if _, revoked, err := s.ApproveIntegrationFrom(ctx, again.UUID, nil, i.UUID, 0, false); err == nil || revoked != nil {
+		t.Fatalf("the approval went through, or names keys it revoked: %+v %v", revoked, err)
 	}
 	if _, alive, _ := s.TokenAlive(ctx, old.ID); !alive {
 		t.Error("the old key revoked by an approval that failed")
@@ -233,6 +235,142 @@ func TestAttachUndoneWhenTheApprovalFails(t *testing.T) {
 	if _, alive, _ := s.TokenAlive(ctx, old.ID); alive {
 		t.Error("the old key alive after the approval")
 	}
+}
+
+// An attach and a revoke return the keys they revoked, oldest first, each
+// with its uuid and label as the store held them and the heirs revoked
+// with it, for the audit's row of each (AP IntegrationLeftovers, D39-A,
+// D40-A): the attach the integration's two live keys, the second with a
+// key it made; the revoke the key the attached request collected, and a
+// second revoke, with no live key left, none. An approval without attach
+// returns none, and so does an attach that fails, its request no longer
+// pending or its address unknown with key_from_request, its keys left
+// alive.
+func TestAttachAndRevokeReturnTheKeysRevoked(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := context.Background()
+	revokedAs := func(keys ...RevokedKey) string { return fmt.Sprintf("%+v", keys) }
+	keyOf := func(tok Token, heirs ...int64) RevokedKey {
+		return RevokedKey{ID: tok.ID, UUID: tok.UUID, Label: tok.Label, Heirs: append([]int64{}, heirs...)}
+	}
+	req, _ := s.AddIntegrationRequest(ctx, haRequest(instanceA), "K7Q2PX")
+	i, revoked, err := s.ApproveIntegrationFrom(ctx, req.UUID, []string{"read"}, "", 0, false)
+	if err != nil || revoked != nil {
+		t.Fatalf("an approval without attach: %+v %v", revoked, err)
+	}
+	key, _, err := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := usedKey(t, s, key)
+	second, _, err := s.addToken(ctx, i.UserID, TokenAPI, "a second key", time.Time{}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anna, err := s.AddUser(ctx, User{Name: "anna", Role: RoleGuest}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heir, _, err := s.AddKey(ctx, anna.ID, KeyOptions{Label: "made with the second key", MadeBy: second.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refused, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "R1R1R1")
+	if err := s.RefuseIntegration(ctx, refused.UUID, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, revoked, err := s.ApproveIntegrationFrom(ctx, refused.UUID, nil, i.UUID, 0, false); !errors.Is(err, ErrNotPending) || revoked != nil {
+		t.Errorf("an attach of a request no longer pending: %+v %v", revoked, err)
+	}
+	unknown := haRequest(instanceB)
+	unknown.Remote = ""
+	nowhere, _ := s.AddIntegrationRequest(ctx, unknown, "U1U1U1")
+	if _, revoked, err := s.ApproveIntegrationFrom(ctx, nowhere.UUID, nil, i.UUID, 0, true); !errors.Is(err, ErrRequestFromUnknown) || revoked != nil {
+		t.Errorf("an attach held to a request's unknown address: %+v %v", revoked, err)
+	}
+	for _, tok := range []Token{first, second, heir} {
+		if _, alive, _ := s.TokenAlive(ctx, tok.ID); !alive {
+			t.Fatalf("key %d revoked by an attach that failed", tok.ID)
+		}
+	}
+
+	again, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "Z9Z9Z9")
+	back, revoked, err := s.ApproveIntegrationFrom(ctx, again.UUID, nil, i.UUID, 0, false)
+	if err != nil || back.UUID != i.UUID {
+		t.Fatalf("attached %+v %v", back, err)
+	}
+	if got, want := revokedAs(revoked...), revokedAs(keyOf(first), keyOf(second, heir.ID)); got != want {
+		t.Errorf("the keys the attach revoked:\n%s\nwant\n%s", got, want)
+	}
+	collected, _, err := s.CollectIntegrationKey(ctx, again.UUID, "Z9Z9Z9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, _, _ := s.TokenByHash(ctx, HashToken(collected))
+	revoked, err = s.RevokeIntegration(ctx, i.UUID, 0)
+	if got, want := revokedAs(revoked...), revokedAs(keyOf(third)); err != nil || got != want {
+		t.Errorf("the keys the revoke revoked: %v\n%s\nwant\n%s", err, got, want)
+	}
+	if revoked, err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil || len(revoked) != 0 {
+		t.Errorf("a revoke without a live key: %+v %v", revoked, err)
+	}
+}
+
+// An attach and a revoke whose read of the integration after their
+// commit fails return the keys they revoked with the error, as those keys
+// are gone all the same and the audit names each (AP IntegrationLeftovers,
+// D39-A): a trigger makes the integration's row unreadable, its version
+// text, at the change of its state, which the commit keeps. Fails where
+// the revoke's keys went with that error.
+func TestKeysRevokedReturnedWhereTheReadAfterTheCommitFails(t *testing.T) {
+	t.Parallel()
+	s := open(t, t.TempDir())
+	ctx := context.Background()
+	req, _ := s.AddIntegrationRequest(ctx, haRequest(instanceA), "K7Q2PX")
+	i, err := s.ApproveIntegration(ctx, req.UUID, []string{"read"}, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, err := s.CollectIntegrationKey(ctx, req.UUID, "K7Q2PX")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := usedKey(t, s, key)
+	unreadable := func(on bool) {
+		t.Helper()
+		q := `DROP TRIGGER unreadable; UPDATE integrations SET version = 1 WHERE version = 'x'`
+		if on {
+			q = `CREATE TRIGGER unreadable AFTER UPDATE OF state ON integrations BEGIN UPDATE integrations SET version = 'x' WHERE id = NEW.id; END`
+		}
+		if _, err := s.db.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(what string, revoked []RevokedKey, err error, tok Token) {
+		t.Helper()
+		if err == nil || len(revoked) != 1 || revoked[0].ID != tok.ID || revoked[0].UUID != tok.UUID {
+			t.Errorf("%s, its read after the commit failing: %+v %v, want key %d with an error", what, revoked, err, tok.ID)
+		}
+		if _, alive, _ := s.TokenAlive(ctx, tok.ID); alive {
+			t.Errorf("%s: key %d alive", what, tok.ID)
+		}
+	}
+
+	unreadable(true)
+	again, _ := s.AddIntegrationRequest(ctx, haRequest(instanceB), "Z9Z9Z9")
+	_, revoked, err := s.ApproveIntegrationFrom(ctx, again.UUID, nil, i.UUID, 0, false)
+	gone("the attach", revoked, err, first)
+	unreadable(false)
+	collected, _, err := s.CollectIntegrationKey(ctx, again.UUID, "Z9Z9Z9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, _ := s.TokenByHash(ctx, HashToken(collected))
+	unreadable(true)
+	revoked, err = s.RevokeIntegration(ctx, i.UUID, 0)
+	gone("the revoke", revoked, err, second)
 }
 
 // The old installation collecting its key again at the moment a request

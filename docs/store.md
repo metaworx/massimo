@@ -848,6 +848,8 @@ Notes on the tables:
   so one hook there records the action,
   the user and the result for every non-GET route; the handlers add the target.
   Login attempts and user changes are recorded as well.
+  Each key an integration's attach or revoke revokes has a row of its own,
+  `token.revoke`, beside the request's (AP IntegrationLeftovers, D29-A).
   Nothing in `detail` is a secret:
   passwords and tokens are removed before the row is written.
   Retention: the events' writer prunes the rows older than `audit.keep_days`

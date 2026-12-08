@@ -24,7 +24,7 @@ from helpers import LOG_CMD_DETAIL as DETAIL
 from helpers import LOG_CMD_LINE as CMD_LINE
 from helpers import LOG_FIRST as FIRST
 from helpers import LOG_TEXT_LINE as TEXT_LINE
-from helpers import OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, owner_page, released, replaced, safe_route, show_view, sign_out, wait_until
+from helpers import OPERATOR_PASSWORD, StubLog, frames, hold, isolate_log, mark, owner_page, released, replaced, safe_route, sent_requests, show_view, sign_out, wait_held, wait_until
 from helpers import log_event as ev
 from helpers import log_lines as lines
 from helpers import stub_log_command as stub_command
@@ -587,6 +587,50 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     held.let_go("window.__read")
     assert page.locator("#log-filter").input_value() == "the-first", "the search as typed"
     assert page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id >= 990000 && l.id < 990010).length") == 3, "the held page drawn"
+
+
+def test_a_log_shown_before_who_is_in_is_known_gets_the_who_choice(new_context, case, watch, guard):
+    """The operator signed in; the owner's key pasted into the sign-in
+    without a sign-out before it, the page's read of who is in after the
+    card closed held (the key's own read goes through), and the log shown
+    before it answers: nothing is read for nobody; once the owner is
+    known, the users are read once and the who choice is there, and who
+    is in read again for the same owner reads them no second time. The
+    plain page recorded the empty list for nobody and kept the choice
+    hidden until the log was opened again (AP SteadyTests v1.15, Block 63)."""
+    ctx = new_context()
+    page = ctx.new_page()
+    guard.page = page
+    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page.goto(URL)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    users = sent_requests(page, "GET", "**/api/v1/users")
+    held, sent = [], []
+    hold(page, "**/api/v1/me", "GET", held, sent, after=1)
+    try:
+        page.evaluate("() => { askLogin(); }")
+        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in"
+        page.locator("#login-ways .login-way[data-way='key']").click()
+        page.locator("#login-token").fill(TOKEN)
+        page.locator("#login-key-form button[type=submit]").click()
+        assert wait_held(page, held), "the page's read of who is in, held"
+        assert wait_until(page, "state.me === null && !document.getElementById('login-dialog').open", 5), "the card closed, nobody known"
+        show_view(page, "log")
+        assert wait_until(page, "MassimoParts.log.state.open", 5), "the log shown"
+        frames(page)
+        assert not users, "nothing read for nobody"
+        with page.expect_response(lambda r: r.url.endswith("/api/v1/me")) as info:
+            held[0].continue_()
+        info.value.finished()
+    finally:
+        page.unroute("**/api/v1/me")  # a held read: let through
+    assert wait_until(page, "whoIs(state.me) === 'user:owner'", 10), "the owner in"
+    assert wait_until(page, "!document.getElementById('log-user').classList.contains('hidden')", 5), "the who choice, for the owner"
+    assert wait_until(page, "Array.isArray(MassimoParts.log.state.users) && MassimoParts.log.state.users.length > 0", 5), "the users listed"
+    page.evaluate("async () => { await loadMe(); }")  # who is in read again, the same owner: its change, if any, is drawn in this turn
+    frames(page)
+    assert len(users) == 1, f"the users read once: {[r.url for r in users]}"
+    show_view(page, "tiles")
 
 
 
