@@ -1587,12 +1587,14 @@ func (s *Server) deleteServerBackupKey(w http.ResponseWriter, r *http.Request) e
 
 // holds reports whether u holds every capability of caps, or one that
 // includes it, as a check of the API would, for a notification
-// (notifiable, admitPush): a regular user, enabled and of a role not
-// disabled, by the role's set less the capabilities disabled for every
-// role. An integration's user never does: what it is told follows the
-// chain of its calls (admitPush, subscriber.bound).
+// (notifiable, admitPush): a regular user, enabled, not past their end
+// and of a role not disabled, as principalFor lets one in (AP
+// IntegrationLeftovers, D37-A), by the role's set less the capabilities
+// disabled for every role. An integration's user never does: what it is
+// told follows the chain of its calls (chainHolds, admitPush,
+// subscriber.bound).
 func (s *Server) holds(ctx context.Context, u store.User, caps ...string) (bool, error) {
-	if u.Disabled || u.IntegrationID != 0 {
+	if u.Disabled || u.IntegrationID != 0 || u.Expired(time.Now()) {
 		return false, nil
 	}
 	list, off, roleOff, err := s.opts.Store.Effective(ctx, u.Role, capabilities)
@@ -1608,9 +1610,57 @@ func (s *Server) holds(ctx context.Context, u store.User, caps ...string) (bool,
 	return true, nil
 }
 
+// chainHolds reports whether a call of u, an integration's user, would
+// hold every capability of caps but for its key and its level, for a
+// notification (notifiable; AP IntegrationLeftovers, D33-A, D36-A): its
+// integration active; u enabled, not past its end and of a role not
+// disabled, and so, for the user of one of its identities, the
+// integration's own user, the holder of its key, as principalFor reads
+// it; and the set their roles leave within the role integration and the
+// maximum (withinIntegration), as principalFor and actingFor narrow a
+// call, holding read, which its event stream and its push need
+// (admittedNow), beside caps. So never a kind of notifyNeeds, the role
+// integration holding none of their capabilities nor one that includes
+// it.
+func (s *Server) chainHolds(ctx context.Context, u store.User, caps ...string) (bool, error) {
+	st := s.opts.Store
+	integ, ok, err := st.IntegrationByID(ctx, u.IntegrationID)
+	if err != nil || !ok || integ.State != store.IntegrationActive {
+		return false, err
+	}
+	chain := []store.User{u}
+	if u.ID != integ.UserID {
+		own, ok, err := st.UserByID(ctx, integ.UserID)
+		if err != nil || !ok {
+			return false, err
+		}
+		chain = append(chain, own)
+	}
+	now := time.Now()
+	set, off := setOf(capabilities), map[string]bool{}
+	for _, v := range chain {
+		if v.Disabled || v.Expired(now) {
+			return false, nil
+		}
+		list, roleOff, disabled, err := st.Effective(ctx, v.Role, capabilities)
+		if err != nil || disabled {
+			return false, err
+		}
+		set, off = intersect(set, list), union(off, roleOff)
+	}
+	set = withinIntegration(set, integ)
+	for _, c := range append([]string{"read"}, caps...) {
+		if !set[c] && !included(set, off, c) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // notifyNeeds are the notifications only a holder of a capability gets,
 // beside notifications, which every notification needs (notifyCaps): the
-// user they are for, asked at each delivery (notifiable, holds), and
+// user they are for, asked at each delivery (notifiable: holds,
+// chainHolds), and
 // through an integration the chain of the call too, on its subscription
 // and its event stream (admitPush, heldNeeds; AP IntegrationLeftovers,
 // D4-A).

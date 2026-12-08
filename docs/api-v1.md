@@ -2677,7 +2677,8 @@ pushed to the user's subscriptions by Web Push (see Delivery below),
 and sent on the user's own event streams as a `notification` event.
 A regular user is told only while she holds `notifications`,
 wherever it goes (AP IntegrationLeftovers, D7-C, D9-A):
-one whose role lacks it, or who is disabled or of a disabled role,
+one whose role lacks it, or who is disabled, past her end date
+or of a disabled role (D37-A),
 is told nothing, neither in the log nor on her streams,
 the replay of one that resumes included, nor by push,
 so an open page shows her no toast;
@@ -2795,11 +2796,19 @@ which takes what its chain holds when it opens and again at each keep-alive:
 `server_backup_failed` never goes through an integration (D4-A).
 A notification for an integration's own user,
 or for one of its users linked to nobody,
-is asked of no capability of that user's own role:
-it has its line in the server's log,
+has its line in the server's log,
 and an app that embeds the server takes it (below),
-every kind but `server_backup_failed`,
-while its subscriptions and event streams follow the chain as above.
+only while a call of that user could be told it,
+but for the call's key and level (D33-A, D36-A):
+the integration active,
+its maximum and that user's role holding `read`,
+which its event stream and its push need,
+`notifications` and what the kind needs beside it,
+and that user enabled, not past its end and of a role not disabled,
+and for one of its users the integration's own user as well,
+whose role bounds the call too;
+so `server_backup_failed` never.
+Its subscriptions and event streams follow the whole chain as above.
 One an earlier version made through an integration for one of its users,
 which names nobody, is never sent to (D1-A).
 The user's own event streams get the same notification at once,
