@@ -9,6 +9,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -16,6 +17,7 @@ import org.junit.Test
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.cert.CertificateException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The adapter's two requests of the login by fingerprint, and the revoke, against a fake server (docs/app.md, docs/api-v1.md). */
 class ServerApiTest {
@@ -185,5 +187,21 @@ class ServerApiTest {
             codes.stop(0)
         }
         assertEquals("a broken connection", ServerApi.Taken.LATER, api.revokeCode("http://127.0.0.1:9/", "", RevokeCode.of("x")))
+    }
+
+    @Test
+    fun nothingIsSentOnceTheListsExitStopped() {
+        // AP MobileApp D134-A: the gate of send, which every request passes; a plain broken connection, never a refusal
+        val exited = AtomicBoolean(true)
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get)
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.me(base, "", "session-1") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.tokens(base, "", "session-1", "anna maria") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.loginKey(base, "", "key-secret") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.logout(base, "", "session-1") }
+        assertThrows(ServerApi.StoppedIO::class.java) { stopped.revokeSelf(base, "", "key-secret", "anna maria", 42) }
+        assertEquals("the code stays", ServerApi.Taken.LATER, stopped.revokeCode(base, "", "ab".repeat(32)))
+        assertTrue("no connection reached the server: $seen", seen.isEmpty())
+        exited.set(false)
+        assertEquals("not stopped: asked as before", "anna maria", stopped.me(base, "", "session-1"))
     }
 }

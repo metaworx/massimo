@@ -306,7 +306,7 @@ the page sees only what follows.
 | `settings()` | the app's settings | reads them (below) |
 | `saveSettings(s)` | the app's settings as saved | keeps what `s` gives, the rest as it was, and applies it; an appearance that is none is refused |
 | `about()` | `{version, can}` | the app's version, the build's `versionName` (Android), which the list's ☰ shows first, and `can`, whether the phone has a strong biometric enrolled, as `login.status()`'s, which Store login needs; asked again as a server's settings open (version 7) |
-| `exit()` | `null` | ends the app as a swipe from the recent apps does (version 7; AP MobileApp, D91-A): drops the sessions held in memory, each one recorded as held moving into its server's `unended` with its revoke code at once (`MassimoApp.exit`), sends nothing to a server from then on, a check the page asked for just before among it, answers the page no more, and ends the task (`finishAndRemoveTask`); the codes go at the next start's contact. Android only |
+| `exit()` | `null` | ends the app as a swipe from the recent apps does (version 7; AP MobileApp, D91-A): drops the sessions held in memory, each one recorded as held moving into its server's `unended` with its revoke code at once (`MassimoApp.exit`), sends nothing to a server from then on, a check the page asked for just before among it, and a run begun before it (a check, Sign out of all, Turn off, Remove, Forget all) ends at its next request, what it left staying noted for the next start (D134-A), answers the page no more, and ends the task (`finishAndRemoveTask`); the codes go at the next start's contact. Android only |
 | `keep(id, url)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there |
 | `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
 | `push` | | push to this phone (Block 8); absent where the app has none |
@@ -675,6 +675,23 @@ Store login then makes its key.
   each key it would have opened left as a dismissed prompt leaves one;
   a prompt that cannot show (the app hidden) counts as dismissed.
   **Remove** turns a kept login off the same way before the server goes.
+- **After the list's Exit** nothing is sent (D91-A, D134-A):
+  the app's requests, its probes included, end before they connect,
+  as a broken connection that forgets nothing.
+  A Sign out of all, Turn off, Remove or Forget all begun before it
+  ends at its next request:
+  Forget all goes to no further server,
+  a code is not posted nor probed for,
+  and what the run left stays noted for the next start.
+  A key Store login made just before it is noted as left, not revoked,
+  and the fingerprint prompt is not shown.
+  A key Store login made that its undo could not revoke is noted so too (D135-A).
+  A fingerprint sign-in whose request was already sent when the Exit came
+  can leave a session at the server that the app does not record (D136-A):
+  the next fingerprint sign-in with the same key ends it,
+  a new session by a key ending that key's earlier one (D31-A),
+  and so do Turn off, Forget all and Remove,
+  whose revoke of the key ends its sessions.
 - **The keys left.**
   A key Turn off or Forget all could not revoke,
   or a kept login's that the phone no longer opens or whose certificate was trusted anew,
@@ -775,7 +792,9 @@ Store login then makes its key.
   A replacement or a forgetting during the check's revoke answers so too,
   not the replaced user (D133-A);
   once the list's Exit has come,
-  a refusal or a failure writes nothing (D91-A, D133-A).
+  a refusal or a failure writes nothing (D91-A, D133-A),
+  and the learning of the login's key id is not done,
+  nor is a revoke of what was left sent (D134-A).
   The next check, with the session held, revokes what was left.
   `204` marks the entry taken,
   hidden from the page until the next session there for that user checks it

@@ -659,4 +659,67 @@ class RevokerTest {
         val line = logged.single { it.startsWith("remove:") }
         assertTrue(line, line.contains(s.id) && !line.contains(RevokeCode.of("session-anna")))
     }
+
+    // exitable is a Revoker as start's, that stops once [exited] is set (AP MobileApp D134-A).
+    private fun exitable(exited: java.util.concurrent.atomic.AtomicBoolean) =
+        Revoker(servers, logins, sessions, left, { urls, _ -> urls.map { u -> if (u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false) } }, Executor { it.run() }, stopped = exited::get) { id ->
+            logins.forget(id)
+            forgotten.add(id)
+        }
+
+    @Test
+    fun forgetAllAsksNoFurtherServerOnceTheListsExitStopped() {
+        // D134-A: the Exit lands during the first server's turn-off; the second, which holds a session and would be asked, is not
+        FakeServer().use { second ->
+            val exited = java.util.concurrent.atomic.AtomicBoolean(false)
+            val a = server("home", node = "node-home")
+            val b = server("cabin", lan = second.base, node = "node-cabin")
+            keep(a, 42)
+            keep(b, 45)
+            sessions.put(b, "session-anna")
+            var summary: Revoker.Summary? = null
+            var closed = false
+            val first = Revoker.ByKey { s, _, then ->
+                prompts.add(s.name)
+                exited.set(true) // the Exit, during the first server's turn-off (a seam: the prompt itself is modal)
+                then(null)
+            }
+            val track = object : Revoker.ByKey by first {
+                override fun close() {
+                    closed = true
+                }
+            }
+            exitable(exited).forgetAll(track) { summary = it }
+            assertNull("the run ended quietly, without a summary", summary)
+            assertTrue("its prompts closed", closed)
+            assertTrue("no request to the second server: ${second.requests()}", second.requests().isEmpty())
+            assertEquals("the second login as it was", 45L, logins.get(b.id)!!.keyId)
+            assertEquals("the second session still held", "session-anna", sessions.held(servers.get(b.id)!!))
+            assertEquals("the first server's key left, noted for the next start", listOf(KeyLeft("anna", 42)), left(a))
+        }
+    }
+
+    @Test
+    fun turnOffAfterTheListsExitSendsNothing() {
+        // D134-A: off ends the run before its first request once stopped
+        val exited = java.util.concurrent.atomic.AtomicBoolean(true)
+        val s = server("home")
+        keep(s, 42)
+        sessions.put(s, "session-anna")
+        var got: Revoker.Off? = null
+        var closed = false
+        val byKey = object : Revoker.ByKey {
+            override fun open(s: Server, kept: KeptLogin, then: (LoginSecret?) -> Unit) = then(null)
+
+            override fun close() {
+                closed = true
+            }
+        }
+        exitable(exited).turnOff(s.id, fake.base, byKey) { got = it }
+        assertNull("no outcome", got)
+        assertTrue("its prompts closed", closed)
+        assertTrue("nothing sent: ${fake.requests()}", fake.requests().isEmpty())
+        assertEquals("the key not revoked nor forgotten", 42L, logins.get(s.id)!!.keyId)
+        assertEquals("the session still held", "session-anna", sessions.held(servers.get(s.id)!!))
+    }
 }

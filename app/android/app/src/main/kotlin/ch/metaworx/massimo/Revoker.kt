@@ -25,7 +25,9 @@ import java.util.concurrent.RejectedExecutionException
  * [ByKey] calls back there too, and Forget all goes on to the next server
  * on [run]; where [run] takes nothing more (the activity went), Forget all
  * stops quietly where it is. A run ends its [ByKey] ([ByKey.close]) once it
- * is done or stops.
+ * is done or stops. Once [stopped] (the list's Exit, AP MobileApp D91-A) it
+ * is no different: a run goes on to no further server, and what its last
+ * request left stays noted for the next start (D134-A).
  */
 class Revoker(
     private val servers: ServerStore,
@@ -37,6 +39,7 @@ class Revoker(
     private val codes: Codes? = null,
     private val gone: GoneStore? = null,
     private val log: Logger = Logger {},
+    private val stopped: () -> Boolean = { false },
     private val forgetLogin: (String) -> Unit,
 ) {
     /**
@@ -191,6 +194,11 @@ class Revoker(
         // that a step that throws ends the run's ByKey before it goes on up.
         fun next() {
             try {
+                if (stopped()) {
+                    // D134-A: the list's Exit meanwhile: no further server, as where [run] takes nothing more
+                    byKey.close()
+                    return
+                }
                 val id = ids.removeFirstOrNull()
                 if (id == null) {
                     byKey.close()
@@ -259,6 +267,11 @@ class Revoker(
     // with the key after the prompt; then leaves a key it could not revoke,
     // signs the session out and forgets the login.
     private fun off(s: Server, kept: KeptLogin, url: String, byKey: ByKey, done: (Off) -> Unit) {
+        if (stopped()) {
+            // D134-A: the list's Exit meanwhile: nothing more is sent, the run ends as later's does
+            byKey.close()
+            return
+        }
         if (!s.has(url)) {
             finish(s, kept, "", false, kept.keyId, done)
             return
@@ -270,6 +283,11 @@ class Revoker(
             Sessions.Revoke.BY_KEY -> {
                 if (Origins.plainOutside(url)) {
                     finish(s, login, url, false, login.keyId, done)
+                    return
+                }
+                if (stopped()) {
+                    // D134-A: the Exit came after off's first test: no prompt on a finishing activity
+                    byKey.close()
                     return
                 }
                 byKey.open(s, login) { secret ->

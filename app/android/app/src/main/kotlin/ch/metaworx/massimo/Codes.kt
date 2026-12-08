@@ -86,6 +86,10 @@ class Codes(
                 rest.add(c)
                 continue
             }
+            if (stopped()) {
+                rest.add(c) // D134-A: the list's Exit meanwhile: nothing posted, the code is kept
+                continue
+            }
             when (revoke(url, s.fp, c.code)) {
                 ServerApi.Taken.TAKEN -> taken.add(c.code)
                 ServerApi.Taken.NONE -> Unit
@@ -117,6 +121,7 @@ class Codes(
         }
         try {
             for (g in gone.list()) {
+                if (stopped()) return // D134-A: the list's Exit meanwhile: not even a probe
                 val (url, fp) = found(g) ?: continue
                 for (c in g.codes) {
                     if (stopped()) return // the list's Exit meanwhile: nothing more posted
@@ -141,6 +146,7 @@ class Codes(
     // else, where it has a node, a server of the list with that node at its
     // addresses with its own pin (D117-A); null where none answers.
     private fun found(g: GoneServer): Pair<String, String>? {
+        if (stopped()) return null // D134-A: no probe after the list's Exit
         val own = g.server()
         answering(own)?.let { return it to own.fp }
         if (g.node.isEmpty()) return null

@@ -108,12 +108,15 @@ data class ProbeResult(
  * Prober asks addresses for `/healthz`, in parallel, within four seconds.
  * A certificate counts where the system trusts it for the address's host,
  * or where its fingerprint is the one given; for any other the probe
- * reports its fingerprint and reads nothing from the server.
+ * reports its fingerprint and reads nothing from the server. Once [stopped]
+ * (the list's Exit, AP MobileApp D91-A), an address is not asked: its result
+ * is not ok, without a connection (D134-A).
  */
 class Prober(
     private val userAgent: String,
     private val texts: Texts,
     private val systemTrust: SystemTrust = AndroidTrust(),
+    private val stopped: () -> Boolean = { false },
 ) {
     /** SystemTrust checks a chain as the system does, for [host]. */
     fun interface SystemTrust {
@@ -145,6 +148,8 @@ class Prober(
     }
 
     internal fun one(url: String, accept: String?): ProbeResult {
+        // D134-A: after the list's Exit nothing connects
+        if (stopped()) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_unreachable, "after Exit"))
         val target = healthz(url) ?: return ProbeResult(url, ok = false, error = texts.get(R.string.err_bad_address, url))
         val conn = try {
             URL(target).openConnection() as HttpURLConnection

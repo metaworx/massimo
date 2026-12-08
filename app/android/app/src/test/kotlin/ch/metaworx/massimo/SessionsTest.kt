@@ -948,4 +948,60 @@ class SessionsTest {
         codes.postGone()
         assertEquals(listOf(code), posted)
     }
+
+    @Test
+    fun aCheckWhoseListIsHeldWhenTheListsExitComesRevokesNothing() {
+        // AP MobileApp D134-A: the Exit lands while the list of the keys left is asked; the answer
+        // comes, and the revoke after it is not sent: the key stays noted for the next start
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val exited = AtomicBoolean(false)
+            val gated = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get)
+            val left = KeysLeft(servers, logins, gated, logged::add)
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            val st = Sessions(keeper, logins, gated, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), exited::get)
+            st.put(s, "session-anna-fp", fake.base)
+            servers.leave(s.id, "anna", 45) // a key the fake would revoke
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/users/anna/tokens session-anna-fp") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked for the list", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            try {
+                exited.set(true)
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            assertTrue("no revoke sent: ${fake.requests()}", fake.requests().none { it.startsWith("DELETE ") })
+            assertEquals("nothing revoked", emptyList<Long>(), found.get().revoked)
+            assertEquals("the key stays noted", listOf(45L), servers.get(s.id)!!.unrevoked.map { it.id })
+            assertTrue("the stop is logged as after Exit, never as a class name: $logged", logged.none { it.contains("StoppedIO") } && logged.any { it.contains("after Exit") })
+        }
+    }
+
+    @Test
+    fun aCheckThatTheListsExitStoppedLearnsNoKeyIdOfTheLogin() {
+        // AP MobileApp D134-A: learnKeyId writes the login; after the Exit it writes nothing (a guard: D133-A's test of
+        // the answer after the Exit passed this on origin/main already)
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            logins.put(s.id, kept(0))
+            val exited = AtomicBoolean(false)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get)
+            st.put(s, "session-anna-fp", fake.base)
+            fake.onRequest = { r -> if (r == "GET /api/v1/me session-anna-fp") exited.set(true) }
+            assertNull(st.look(s, fake.base).user)
+            assertEquals("the login's key id not learnt", 0L, logins.get(s.id)!!.keyId)
+        }
+    }
 }
