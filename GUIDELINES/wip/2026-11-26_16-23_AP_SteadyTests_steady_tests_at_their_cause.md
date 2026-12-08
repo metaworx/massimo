@@ -1,4 +1,4 @@
-# AP SteadyTests v1.16: Steady tests at their cause
+# AP SteadyTests v1.17: Steady tests at their cause
 
 ## TL;DR
 
@@ -24,7 +24,8 @@ and for the re-reads after a write that changes nothing;
 v1.13 adds two for the open points of v1.12's completion gate;
 v1.14 adds two for those of v1.13's;
 v1.15 adds one for the page's side of the log test's cause;
-v1.16 adds one for that cause's root, in the sign-in.
+v1.16 adds one for that cause's root, in the sign-in;
+v1.17 adds one for a flake and a missing test found before retiring.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -67,6 +68,7 @@ v1.16 adds one for that cause's root, in the sign-in.
   a room checked while its change is still read back → left out until the end
 - a log opened before who is in is known → its who choice comes once it is
 - a sign-in card that closes before who is in is read → read first
+- a held route answering after the test's cleanup → the kit lets it go
 
 ### Blocks
 
@@ -134,6 +136,7 @@ v1.16 adds one for that cause's root, in the sign-in.
 62. WatchKept: a change stays on the read-back list while it is checked
 63. LogWhoFollows: the log's who choice comes once who is in is known
 64. SignInReadsFirst: the sign-in card closes once who is in is read
+65. HoldLetsGo: the kit's held route lets a late request go
 
 ## Discussion
 
@@ -188,8 +191,8 @@ Open, for the plan gate of v1.1:
   - **B.** It warns in the log and fails nothing.
 
 The owner, 2026-11-27 and 2026-11-28, recorded in the NOTEs
-`wip/2026-11-27_15-15_NOTE_SteadyTests_v1.1_the_gates_decisions.md` and
-`wip/2026-11-28_10-40_NOTE_SteadyTests_v1.1_the_refused_change_and_block_7.md`:
+"NOTE SteadyTests v1.1: the gate's decisions" and
+"NOTE SteadyTests v1.1: the refused change and block 7":
 D10-A, D11-A, D14-A (#498, merged into `maint/0.17`), D15-A (Block 7 on #473),
 and D16 for planning.
 
@@ -407,6 +410,25 @@ The owner, 2026-12-08, on v1.15's completion gate: `PLAN++ D71-A`:
 - **D71-A.** The sign-in card closes only once who is in is read,
   the root of what Block 63's sweep found: Block 64.
 
+The owner, 2026-12-08: `EXEC D72-A`, and then,
+on the open points put before any retirement (D73 to D81),
+"PLAN++ with Block 65 in the old plan
+and the Carry checks in a v2 of the same plan once 65 is built,
+dropping all existing blocks and restart numbering":
+
+- **D72-A.** #583 reached `main` by a pull request into `main` (#585),
+  as #567 had.
+- **D73-A.** The kit's `hold()` lets a late request go: Block 65.
+- **D74-A.** A test of the log reading nothing while nobody is known: Block 65.
+- **D75 to D80, carried:** v2.0 of this plan holds them as its checks,
+  written once Block 65 is built.
+- **D81-A.** The small leftovers are dropped as open points:
+  the unscaled 10 s of `eventsQuiet`,
+  a newer write judged without its own expectation after 15 s,
+  the two optional test guards,
+  the causes shown only by a planted delay,
+  and `hold()`'s `after`, which has no user.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -513,6 +535,13 @@ The owner, 2026-12-08, on v1.15's completion gate: `PLAN++ D71-A`:
   (#578, merged by the owner meanwhile).
   Its CI is watched; nothing is merged or retired.
 - **v1.16's plan commit** goes onto `maint/0.17` and is merged upward.
+- **v1.17's pull request:** Block 65 into `maint/0.17`, by an Opus sub-agent.
+  Its CI is watched; the session merges no pull request, and retires nothing.
+- **v1.17 folds the plan's NOTEs,** as AP NotesAndMerges v1.1
+  of the shared guidelines asks, on the owner's word before its release.
+  Their files go with this revision, but two,
+  which two NOTEs of AP MobileApp on `main` name by file name.
+- **v1.17's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -552,7 +581,7 @@ the first pull request merges `origin/main` before it is opened, as always.
 `wip/2026-11-27_13-12_ANALYSIS_SteadyTests_eval_and_soak.md` holds the
 causes and proofs of the owner's eight, the pairing test and the soak's
 first run; the NOTE of v1.0's run lists the rest
-(`wip/2026-11-26_22-05_NOTE_SteadyTests_v1.0_how_the_run_went.md`,
+("NOTE SteadyTests v1.0: how the run went",
 "Found outside the plan").
 Grouped by pattern, not by test:
 
@@ -636,7 +665,7 @@ CI fix and of #498 found the page defects. Each passed on a rerun.
 
 ### For Blocks 22 to 26: what v1.2's run found
 
-`wip/2026-11-28_16-20_NOTE_SteadyTests_v1.2_how_the_run_went.md`,
+"NOTE SteadyTests v1.2: how the run went",
 "Found outside the plan", holds them; by pattern:
 
 - **A product timer inside a slow test** (Block 22):
@@ -991,6 +1020,41 @@ a "Mark seen" of the log's problems goes to the browser
 instead of the user's record (`loadLogSeen`, `log/alerts.ts`),
 My profile and Notifications shown then stay unread until shown again,
 and pages gated by `can()` read as if it were allowed.
+
+### For Block 65: a late request, and a case without a test
+
+`main`'s CI run 48136428666 failed in "UI test (1100-de)"
+on `test_limits.py::test_a_shorter_log_asks_first`
+with "Route is already handled", and passed on the retry.
+From the log and the code, not reproduced:
+the handler of the kit's `hold()` lets another method's request through,
+and can run after the test's cleanup has removed the route;
+the kit's `safe_route` allows for that.
+
+Block 63's case, the log shown while nobody is known,
+lost its test with Block 64.
+A failed read of who is in still leaves nobody known.
+
+### Folded in from the NOTEs
+
+What still binds, and is not said elsewhere here:
+
+- **Upward merges:** `main`'s tree guards (`tools/ui-test/idioms`)
+  run on the merged tree before the push; `maint/0.17` has none.
+- **D14-A:** a settings change refused with a 401 and reported "not sent"
+  is never sent later by the page; the user makes it again.
+- **The retry's scale** is 4, where this plan elsewhere says 3
+  unless measured otherwise.
+- **The soak** also runs on a pull request
+  that changes `ui-soak.yml` or `soak_summary.py`.
+- **Block 11's rule changed:** a seen alert stays open,
+  so `clear_preferences` also returns the newest alert's id,
+  and the page fixture leaves out alerts up to it (`helpers.alerts_after`).
+  A test's own alerts route answers first.
+- **AP EmulatorRuns D5-A** is not revisited:
+  SystemUI's kill loop follows the host's load, and the AVD keeps 2 CPUs.
+- **D28-A:** a plan of their own about CI's speed, never written;
+  carried to v2.0.
 
 ## Implementation Plan
 
@@ -2025,6 +2089,24 @@ taken onto its branch in their order.
 - **Verification:** the tests by name; `make ui-check`; CI.
   A pull request of its own into `maint/0.17`.
 
+### Block 65: HoldLetsGo
+
+- **Goal:** a request that reaches the kit's held route
+  after the test's cleanup fails nothing,
+  and the log's wait for who is in is tested.
+- **Changes:** `tools/ui-test/helpers.py`
+  (`hold`, and each handler the sweep finds with the same pattern);
+  the kit's description in `docs/ui-testing.md`.
+- **Tests:** the late request made to happen: old fails, new passes, 3 runs.
+  The log with nobody known after a failed read of who is in:
+  fails without Block 63's fix, passes with it.
+- **CHANGELOG:** none, tests only.
+- **Commit:** `test(ui-test): …`
+- **Verification:** the tests by name in the four cases;
+  `main`'s idiom guard on a trial merge; CI.
+  A pull request of its own into `maint/0.17`,
+  its text written and checked as its commit.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -2067,7 +2149,9 @@ then `merge: maint/0.17 into main, with SteadyTests v1.14`;
 v1.15: `chore(aps): +SteadyTests v1.15`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.15`;
 v1.16: `chore(aps): +SteadyTests v1.16`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.16`.
+then `merge: maint/0.17 into main, with SteadyTests v1.16`;
+v1.17: `chore(aps): +SteadyTests v1.17`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.17`.
 
 Block 1:
 
@@ -2143,3 +2227,23 @@ Assisted-by: claude-code:claude-opus-5-5
   Blocks 61 and 62; D68-A recorded.
 - v1.15 (2026-12-08): from the owner's `PLAN++ D70-B`: Block 63.
 - v1.16 (2026-12-08): from the owner's `PLAN++ D71-A`: Block 64.
+- v1.17 (2026-12-08): from the owner's `PLAN++` with Block 65:
+  Block 65, D72 to D81 recorded, and the NOTEs folded in:
+  - NOTE SteadyTests v1.0: how the run went;
+  - NOTE SteadyTests v1.1: the gate's decisions;
+  - NOTE SteadyTests v1.1: the refused change and block 7;
+  - NOTE SteadyTests v1.2: how the run went;
+  - NOTE SteadyTests v1.4: warnings left out of the page;
+  - NOTE SteadyTests v1.4: how the run went;
+  - NOTE SteadyTests v1.5: how the run went;
+  - NOTE SteadyTests v1.7: how the run went;
+  - NOTE SteadyTests v1.9: how the run went;
+  - NOTE SteadyTests v1.10: how the run went;
+  - NOTE SteadyTests v1.12: how the run went;
+  - NOTE SteadyTests v1.13: how the run went;
+  - NOTE SteadyTests v1.14: how the run went;
+  - NOTE SteadyTests v1.15: how the run went;
+  - NOTE SteadyTests v1.16: how the run went;
+  - NOTE SteadyTests v1.16: the way to main (D72-A).
+  The files of v1.2's and v1.7's runs stay
+  while the NOTEs of AP MobileApp that name them do.
