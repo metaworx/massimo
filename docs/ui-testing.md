@@ -1096,8 +1096,7 @@ the server's and the test's, in order,
   A sign-in by key reads who is in with the key itself
   before the page reads it again once the card is closed:
   `after=1` holds the page's read alone,
-  so that a test opens a page while nobody is known yet
-  (`test_log_updates.py`).
+  so that a test opens a page while nobody is known yet (`test_log_updates.py`).
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:
