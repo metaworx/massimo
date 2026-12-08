@@ -11,8 +11,8 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, frames, named_buttons,
-                     open_personal_page, pause_clock, scroll_settled, show_view, sign_out, wait_held, wait_until)
+from helpers import (OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, frames, hold, named_buttons,
+                     open_personal_page, pause_clock, scroll_settled, show_view, sign_out, undo, wait_held, wait_until)
 from test_connect import server_page
 
 
@@ -133,6 +133,67 @@ def test_sign_in_starts_the_page_once(new_context, case, watch, guard):
     assert (len(tickets), len(mes)) == (2, 2), f"one start after the sign-in after Log out: {len(tickets)} ticket(s), {len(mes)} /me"
     sign_out(page)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out at the end"
+
+
+# who_at_close notes who is in (whoIs) as the sign-in's card closes, in window.whoAtClose: an observer of the dialog's
+# open attribute, whose callback runs in the microtask after the close, before anything the close resolves goes on.
+WHO_AT_CLOSE = """() => {
+  const d = document.getElementById('login-dialog');
+  window.whoAtClose = undefined;
+  new MutationObserver(() => {
+    if (!d.open && window.whoAtClose === undefined) window.whoAtClose = whoIs(state.me);
+  }).observe(d, { attributes: true, attributeFilter: ['open'] });
+}"""
+
+
+@pytest.mark.parametrize("way", ["start", "password", "key"])
+def test_the_card_closes_once_who_is_in_is_read(new_context, case, watch, guard, way):
+    """A sign-in's card closes only once who is in is read: at the page's
+    start by the password (start), and on a running page, signed in as
+    the operator, by another user's password (password) or the owner's
+    key (key), each without a sign-out before it. The page's reads of who
+    is in after the submit are held: the card stays open while the first
+    is held, and who is in is known as it closes. Fails on the page
+    before: the card closed first and read who is in after it, nobody
+    known in between, when "Mark seen" went to the browser and pages
+    gated by a capability read as allowed (AP SteadyTests v1.16, Block
+    64, D71-A)."""
+    name = "firstreads"
+    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "admin-pass-1"})
+    try:
+        page = new_page(new_context, guard, watch)
+        page.goto(URL)
+        if way != "start":
+            sign_in(page, "operator", OPERATOR_PASSWORD)
+            page.evaluate("() => { askLogin(); }")
+        assert wait_until(page, DIALOG_OPEN, 5), "the sign-in's card open"
+        page.evaluate(WHO_AT_CLOSE)
+        held, sent = [], []
+        hold(page, "**/api/v1/me", "GET", held, sent)
+        try:
+            if way == "key":
+                page.locator("#login-ways .login-way[data-way='key']").click()
+                page.locator("#login-token").fill(TOKEN)
+                page.locator("#login-key-form button[type=submit]").click()
+            else:
+                page.locator("#login-user").fill("operator" if way == "start" else name)
+                page.locator("#login-password").fill(OPERATOR_PASSWORD if way == "start" else "admin-pass-1")
+                page.locator("#login-form button[type=submit]").click()
+            assert wait_held(page, held), "a read of who is in, held"
+            frames(page)
+            assert page.evaluate(DIALOG_OPEN), "the card stays while who is in is read"
+            held[0].continue_()
+        finally:
+            page.unroute("**/api/v1/me")  # held reads: let through
+        assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closed"
+        expected = {"start": "user:operator", "password": "user:" + name, "key": "user:owner"}[way]
+        assert page.evaluate("window.whoAtClose") == expected, f"who is in known as the card closed: {page.evaluate('window.whoAtClose')!r}"
+        assert wait_until(page, "!!document.querySelector('.room') && state.eventsOpen", 10), "the page started"
+        sign_out(page)
+        assert wait_until(page, DIALOG_OPEN, 5), "signed out at the end"
+    finally:
+        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
 def test_no_poll_behind_the_sign_in_card(new_context, case, watch, guard):
@@ -417,11 +478,11 @@ def test_a_wrong_password_in_the_pages_language(new_context, case, watch, guard)
 def test_a_keys_second_enter_signs_in_once(new_context, case, watch, guard):
     """Two Enters in the API key's form, the card opened on a running page
     as a refused request opens it: Sign in turns while the key signs in,
-    and the sign-in's reads of who is in go once each, the check of who
-    signed in (settleSignIn) and the page's read after it (afterLogin):
-    two, counted once the page has started again. The test holds the
-    first. Fails on the page before: no busy state, and each Enter settled
-    the sign-in, three reads."""
+    and who is in is read once, the key's try, which the sign-in takes
+    before its card closes (finishSignIn; AP SteadyTests v1.16, Block 64,
+    D71-A), counted once the page has started again. The test holds it.
+    Fails on the page before: no busy state, and each Enter settled the
+    sign-in, three reads."""
     page = new_context().new_page()
     guard.page = page
     page.set_default_timeout(5000)
@@ -455,7 +516,7 @@ def test_a_keys_second_enter_signs_in_once(new_context, case, watch, guard):
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "signed in with the key"
     assert wait_held(page, tickets, 10), "the page started again: its stream's ticket"
     assert reads.answered(), f"the page's reads answered: {reads.open}"
-    assert len(mes) == 2, f"one check of who signed in and one read after it: {len(mes)} reads of /api/v1/me"
+    assert len(mes) == 1, f"one read of who is in, the key's try: {len(mes)} reads of /api/v1/me"
     assert page.evaluate("state.me.token.kind") == "api", "in with the key"
     assert not submit.evaluate("(b) => b.classList.contains('busy')"), "Sign in stops turning"
     page.unroute("**/api/v1/me")
@@ -518,8 +579,9 @@ def test_a_refused_key_is_said(new_context, case, watch, guard):
     on the key's way, in the page's language and in the colour of the
     password's refusal, the field empty and in focus, and nothing of it is
     kept: no token in the page or in the browser's storage. The right key
-    then signs in once: one stream ticket, and two reads of who is in, the
-    card's try and the start's read that waited for the card. Fails on the
+    then signs in once: one stream ticket, and one read of who is in, the
+    card's try, which the start that waited for the card takes (AP
+    SteadyTests v1.16, Block 64, D71-A). Fails on the
     page before: the card opened anew on the password's way, without a
     word (AP LooseEnds, D43)."""
     page = new_page(new_context, guard, watch)
@@ -544,7 +606,7 @@ def test_a_refused_key_is_said(new_context, case, watch, guard):
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert reads.answered(), f"the page's reads answered: {reads.open}"
     assert page.evaluate("state.me.token.kind") == "api", "in with the right key"
-    assert (len(tickets), len(mes)) == (1, 2), f"signed in once: {len(tickets)} ticket(s), {len(mes)} reads of /api/v1/me"
+    assert (len(tickets), len(mes)) == (1, 1), f"signed in once: {len(tickets)} ticket(s), {len(mes)} reads of /api/v1/me"
     assert page.locator("#login-key-error").is_hidden(), "the refusal's line gone"
     sign_out(page)
     assert wait_until(page, DIALOG_OPEN, 5), "signed out at the end"
@@ -903,28 +965,39 @@ def test_an_answer_after_another_way_set_its_token_makes_none(new_context, case,
     assert wait_until(page, DIALOG_OPEN, 5), "signed out at the end"
 
 
-def held_me(page):
-    """GET /api/v1/me held once the test asks (stage["hold"]), the one
-    request after that; the others go through. Returns the stage and the
-    list the held route lands in."""
+def held_settings(page):
+    """GET /api/v1/me/preferences held while the test asks (stage["hold"]),
+    every request of it until the test lets them go (release_settings);
+    the others go through: the read of the user's settings that follows a
+    sign-in once its card has closed, who is in having been read before
+    it closed (AP SteadyTests v1.16, Block 64, D71-A), with any a part
+    sends as who is in changes. Returns the stage and the list the held
+    routes land in."""
     stage = {"hold": False}
     held = []
 
     def me(route):
         if stage["hold"] and route.request.method == "GET":
-            stage["hold"] = False
             held.append(route)
             return
         route.continue_()
 
-    page.route("**/api/v1/me", me)
+    page.route("**/api/v1/me/preferences", me)
     return stage, held
+
+
+def release_settings(stage, held):
+    """The reads held_settings holds let go, and none held after them."""
+    stage["hold"] = False
+    while held:
+        held.pop(0).continue_()
 
 
 def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, guard):
     """A refused sign-in keeps what was typed for the retry. Once the card
     has closed on a sign-in, the password and the API key stay while the
-    page's first read after it is held, and go once it has settled: both
+    page's first read after it, of the user's settings, is held, and go
+    once it has settled: both
     empty, the password hidden, the name kept (AP LooseEnds, D13, D41-A).
     A card opened again while that read is held, typed in and left keeps
     what was typed once the read has settled and the page has started:
@@ -934,7 +1007,7 @@ def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, 
     guard.page = page
     page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    stage, held = held_me(page)
+    stage, held = held_settings(page)
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
     page.locator("#login-ways .login-way[data-way='key']").click()
@@ -959,7 +1032,7 @@ def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, 
     frames(page)
     assert page.locator("#login-password").input_value() == OPERATOR_PASSWORD and page.locator("#login-token").input_value() == "typed-key", \
         "kept while the read after the sign-in has not settled"
-    held.pop().continue_()
+    release_settings(stage, held)
     assert wait_until(page, "document.getElementById('login-password').value === '' && document.getElementById('login-token').value === ''", 10), \
         "the password and the key emptied once it has"
     assert page.locator("#login-password").get_attribute("type") == "password", "the password hidden"
@@ -982,13 +1055,13 @@ def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, 
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
     assert wait_until(page, f"!({DIALOG_OPEN})", 5), "and left"
     reads = ApiReads(page)
-    held.pop().continue_()
+    release_settings(stage, held)
     page.wait_for_selector(".room", timeout=10000)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert reads.answered(), f"the page's reads answered: {reads.open}"
     frames(page)
     assert page.locator("#login-password").input_value() == "typed-later", "what was typed after the close stays"
-    page.unroute("**/api/v1/me")
+    page.unroute("**/api/v1/me/preferences")
     sign_out(page)
     assert wait_until(page, DIALOG_OPEN, 5), "signed out at the end"
     assert page.locator("#login-password").input_value() == "", "emptied at the opening, as before"

@@ -295,9 +295,8 @@ def hold(page, pattern, method, held, sent, after=0):
     go (route.continue_() or route.fulfill()), as a slow server would,
     and counts them in sent; other methods go through. With after, the
     first after requests of the method go through, neither held nor
-    counted: the read a sign-in makes itself before the page's own read
-    of the same (test_log_updates.py). A held write is cleaned up with
-    unhold."""
+    counted, for a read the page makes after one the test lets through.
+    A held write is cleaned up with unhold."""
     passed = []
 
     def handle(route):
