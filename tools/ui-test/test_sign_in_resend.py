@@ -12,9 +12,9 @@ the address; the requests of the route's method and path are counted.
 No write reaches the server: each is refused, or answered by the route.
 
 How a test knows that nothing more is coming: the page sends what
-waited for a sign-in at the moment the sign-in is in, before its own
-restart (afterLogin) reads who is in, the rooms, and then asks for the
-stream's ticket. So once the ticket asked for after the sign-in is seen
+waited for a sign-in at the moment the sign-in is in, its card closed
+once who is in was read, before its own restart (afterLogin) reads the
+rooms and then asks for the stream's ticket. So once the ticket asked for after the sign-in is seen
 and the stream is open, a write sent again would have been seen; where
 a read waited too, its second request is the moment the write would
 have gone with it. The settings are the exception: the page pushes them

@@ -510,19 +510,21 @@ function lateNotSent() {
 // api is apiRequest with the token, asking for a sign-in on a 401: a read
 // is sent again once one is in, a write fails at once (sentAgain); a 401
 // of an earlier sign-in asks for none (earlierSignIn); headers are added
-// to the request's own.
-async function api(method, path, body, headers) {
+// to the request's own. again, where given, answers in place of the read
+// sent again after the sign-in: the read of who is in, which the sign-in
+// read before its card closed (loadMe, login.js).
+async function api(method, path, body, headers, again) {
   try {
     return await apiRequest(method, path, body, { headers });
   } catch (e) {
     if (e.status !== 401) throw e;
     if (earlierSignIn(e.sentWith)) {
       if (!sentAgain(method, path)) throw lateNotSent();
-      return api(method, path, body, headers);
+      return api(method, path, body, headers, again);
     }
     dropToken(e.sentWith);
     if (!sentAgain(method, path)) throw notSent();
-    if (await askLogin()) return api(method, path, body, headers); // login.js
+    if (await askLogin()) return again ? again() : api(method, path, body, headers); // login.js
     throw new Error(t("api.badToken"));
   }
 }

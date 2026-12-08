@@ -141,9 +141,9 @@ let sawOpen = false;
 
 // A sign-in waits for none of its reads to come back in this session:
 // askLogin settles before forgetSession raises the session's number, and
-// the start that waited for it (loadMeAndPreferences) and afterLogin each
-// read who is in again after it, in the new session, so that a late
-// answer here, which writes nothing, leaves who is in to that read.
+// the sign-in reads who is in itself, in the new session, before its card
+// closes (finishSignIn), so that a late answer here, which writes
+// nothing, leaves who is in to that read.
 // loadMe reads who the page is signed in as and applies it; a server
 // that refuses opens the sign-in dialog through api(). The page starts
 // signed out (index.html), so that no button of the header shows before
@@ -157,22 +157,45 @@ let sawOpen = false;
 // behind it (AP FirstOwner, D27); with asks false the read asks for
 // nobody, for the read that follows keeping the server open turned off,
 // after which the next load asks (D31, D44).
+// A read refused with a 401 opens the sign-in, whose card closes only once
+// it has read who is in (finishSignIn): loadMe takes that read in place of
+// sending its own again (meAfterSignIn).
 async function loadMe(asks = true) {
   const n = MassimoParts.session();
   let me = null;
   try {
-    me = await api("GET", "api/v1/me");
+    me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
   } catch (e) {
     me = null;
   }
   if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
+  takeMe(me);
+  if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
+  if (!$("login-dialog").open) document.body.classList.remove("signed-out");
+  return state.me;
+}
+
+// takeMe applies who is in, /me's answer or null for not known, as loadMe
+// read it or a sign-in before its card closed (finishSignIn): the token it
+// was read with, the server seen open, and what the user may do.
+function takeMe(me) {
   meToken = state.token || ""; // a read sent again after a sign-in carried the token held now (api, app.js)
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
-  if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
-  if (!$("login-dialog").open) document.body.classList.remove("signed-out");
-  return state.me;
+}
+
+// signInMe is who is in as the card's last sign-in read it before the
+// card closed, with the token it was read with: {token, me}; null where
+// that read failed. meAfterSignIn answers it to a read of who is in that
+// waited for the sign-in (loadMe, the page's start and Log out's), in
+// place of a second read, while the page holds that token; else it reads
+// who is in again (api, app.js).
+let signInMe = null;
+
+function meAfterSignIn() {
+  if (signInMe && signInMe.token === state.token) return Promise.resolve(signInMe.me);
+  return api("GET", "api/v1/me");
 }
 
 // applyCaps hides what the signed-in user may not do: the body gets a
@@ -317,9 +340,14 @@ function resumePushes(held) {
 // anything of the last. A sign-in that nobody was signed in before has
 // nothing to forget. known is who is in as the sign-in read it already
 // (the API key's way reads it with the key first, AP LooseEnds, D43), so
-// that it is not read twice; undefined reads it.
+// that it is not read twice; undefined reads it. It answers who is in as
+// known or read here, for finishSignIn to take before the card closes:
+// null where the read failed, undefined where nothing was read.
 async function settleSignIn(was, held, known) {
-  if (!was) return resumePushes(held);
+  if (!was) {
+    resumePushes(held);
+    return known;
+  }
   let me = known === undefined ? null : known;
   if (known === undefined) {
     try {
@@ -328,8 +356,12 @@ async function settleSignIn(was, held, known) {
       // not known: forgotten, to be safe
     }
   }
-  if (whoIs(me) === was) return resumePushes(held);
+  if (whoIs(me) === was) {
+    resumePushes(held);
+    return me;
+  }
   await forgetSession(canSync());
+  return me;
 }
 
 // forgetSession forgets on the page all that was of whoever was signed
@@ -498,24 +530,46 @@ function askLogin(on) {
 // finishSignIn follows a sign-in of the card, by the password, a key or
 // the fingerprint, once its token is set (ask, the sign-in askLogin
 // opened): the sign-in settled (the same user goes on, another starts
-// anew), the dialog closed, askLogin answered, and the page started where
-// no start waits for who is in. The first owner's opening reads who is in
-// before the card closes, so that the page shows the owner at once and
-// not the open server for a moment, and Create the owner turns until
-// then (AP FirstOwner); on a running page the page it was opened on is
-// shown again, read anew under the owner (D37). An ask closed meanwhile (dismissed, or ended by
-// another way) is left as it is: nothing is closed or started twice. me,
-// where given, is who is in as the sign-in read it (settleSignIn). It
-// reports whether it ended the ask.
+// anew), who is in read and taken, the dialog closed, askLogin answered,
+// and the page started where no start waits for who is in. Who is in is
+// known before the card closes, on a running page and at a start alike
+// (AP SteadyTests, D71-A): the page shows no moment in which the card has
+// closed and nobody is known, when a "Mark seen" would go to the browser
+// instead of the user's record, My profile and Notifications would stay
+// unread, and a page a capability gates would read as allowed. It is read
+// once: as the sign-in read it already (me, the key's way; settleSignIn,
+// for a sign-in after another's), else here, without asking for a sign-in
+// on a refusal, which would wait for this very card; a start that waited
+// for the sign-in takes it (meAfterSignIn). A read that failed closes the
+// card as before, and who is in is read once it has closed (afterLogin),
+// through api, whose 401 opens the sign-in anew. The first owner's
+// opening reads who is in by loadMe, so that the page shows the owner at
+// once and not the open server for a moment, and Create the owner turns
+// until then (AP FirstOwner); on a running page the page it was opened on
+// is shown again, read anew under the owner (D37). An ask closed
+// meanwhile (dismissed, or ended by another way) is left as it is:
+// nothing is closed, taken or started twice. It reports whether it ended
+// the ask.
 async function finishSignIn(ask, me) {
   if (ask.closed) return false;
-  await settleSignIn(ask.was, ask.held, me);
+  let who = await settleSignIn(ask.was, ask.held, me);
   if (ask.closed) return false;
-  if (ask.owner) await loadMe();
+  if (ask.owner) {
+    await loadMe();
+    who = state.me;
+  } else if (who === undefined) {
+    try {
+      who = await apiRequest("GET", "api/v1/me");
+    } catch (e) {
+      who = null; // read again once the card has closed (afterLogin, the start's loadMe)
+    }
+  }
   if (ask.closed) return false;
+  if (who && !ask.owner) takeMe(who);
+  signInMe = who ? { token: state.token, me: who } : null;
   ask.done(true);
   if (!startWaits) {
-    afterLogin(!ask.owner);
+    afterLogin(!who && !ask.owner);
     if (ask.still) MassimoParts.pages.showView(MassimoParts.pages.shown(), "replace"); // the page it was opened on, read anew
   }
   return true;
@@ -626,8 +680,9 @@ async function currentPassword(user, password) {
   return { current_password: password };
 }
 
-// afterLogin reads who is in, unless read is false (the first owner's
-// card read it before it closed), and starts the poll, the stream and the
+// afterLogin reads who is in, unless read is false (the sign-in read it
+// before its card closed, finishSignIn; read is true only where that read
+// failed), and starts the poll, the stream and the
 // data again, for a sign-in that no start waited for: a session that
 // ended while the page ran, a key pasted, the first owner. A write that
 // was not sent while the sign-in was open (notSent, app.js) and said so

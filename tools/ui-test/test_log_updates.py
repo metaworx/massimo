@@ -16,7 +16,7 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL
+from conftest import TOKEN, URL, api_call
 from helpers import LOG_ALERT_A as ALERT_A
 from helpers import LOG_ALERT_B as ALERT_B
 from helpers import LOG_CMD as CMD
@@ -24,7 +24,7 @@ from helpers import LOG_CMD_DETAIL as DETAIL
 from helpers import LOG_CMD_LINE as CMD_LINE
 from helpers import LOG_FIRST as FIRST
 from helpers import LOG_TEXT_LINE as TEXT_LINE
-from helpers import OPERATOR_PASSWORD, StubLog, frames, hold, isolate_log, mark, owner_page, replaced, safe_route, sent_requests, show_view, sign_out, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, owner_page, replaced, safe_route, sent_requests, show_view, sign_out, undo, wait_until
 from helpers import log_event as ev
 from helpers import log_lines as lines
 from helpers import stub_log_command as stub_command
@@ -592,50 +592,47 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     assert page.evaluate("MassimoParts.log.state.lines.filter((l) => l.id >= 990000 && l.id < 990010).length") == 3, "the held page drawn"
 
 
-def test_a_log_shown_before_who_is_in_is_known_gets_the_who_choice(new_context, case, watch, guard):
-    """The operator signed in; the owner's key pasted into the sign-in
-    without a sign-out before it, the page's read of who is in after the
-    card closed held (the key's own read goes through), and the log shown
-    before it answers: nothing is read for nobody; once the owner is
-    known, the users are read once and the who choice is there, and who
+def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, guard):
+    """A viewer signed in, the log shown without the who choice, which a
+    viewer may not have; the viewer made an owner at the server and who
+    is in read again while the log stays shown: the users are read once
+    and the who choice is there, without the log opened again, and who
     is in read again for the same owner reads them no second time. The
-    plain page recorded the empty list for nobody and kept the choice
-    hidden until the log was opened again (AP SteadyTests v1.15, Block 63)."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.set_default_timeout(5000)
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.goto(URL)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
-    users = sent_requests(page, "GET", "**/api/v1/users")
-    held, sent = [], []
-    hold(page, "**/api/v1/me", "GET", held, sent, after=1)
+    plain page kept the choice hidden until the log was opened again (AP
+    SteadyTests v1.15, Block 63). The window Block 63 was found in, the
+    log shown while a sign-in had closed its card and nobody was known,
+    is closed since (Block 64, D71-A): a change of who is in on a page
+    that stays shown is the moment left."""
+    name = "logwho"
+    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "admin-pass-1"})
     try:
-        page.evaluate("() => { askLogin(); }")
-        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in"
-        page.locator("#login-ways .login-way[data-way='key']").click()
-        page.locator("#login-token").fill(TOKEN)
-        page.locator("#login-key-form button[type=submit]").click()
-        assert wait_held(page, held), "the page's read of who is in, held"
-        assert wait_until(page, "state.me === null && !document.getElementById('login-dialog').open", 5), "the card closed, nobody known"
+        ctx = new_context()
+        page = ctx.new_page()
+        guard.page = page
+        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page.goto(URL)
+        sign_in(page, name, "admin-pass-1")
+        assert not page.evaluate("hasCap('users')"), "a viewer may not list the users"
         show_view(page, "log")
         assert wait_until(page, "MassimoParts.log.state.open", 5), "the log shown"
+        assert wait_until(page, "Array.isArray(MassimoParts.log.state.users) && MassimoParts.log.state.users.length === 0", 5), "no users for a viewer"
+        assert page.locator("#log-user").is_hidden(), "no who choice"
+        users = sent_requests(page, "GET", "**/api/v1/users")
+        api_call("PUT", "api/v1/users/" + name, {"role": "owner"})
+        page.evaluate("async () => { await loadMe(); }")  # who is in read again, the log still shown
+        assert page.evaluate("whoIs(state.me) === 'user:%s' && hasCap('users')" % name), \
+            f"an owner now, who may list the users: {page.evaluate('JSON.stringify(state.me)')}"
+        assert page.evaluate("MassimoParts.pages.isShown('log')"), "the log still shown"
+        assert wait_until(page, "!document.getElementById('log-user').classList.contains('hidden')", 5), "the who choice, for the owner"
+        assert wait_until(page, "Array.isArray(MassimoParts.log.state.users) && MassimoParts.log.state.users.length > 0", 5), "the users listed"
+        page.evaluate("async () => { await loadMe(); }")  # who is in read again, the same owner: its change, if any, is drawn in this turn
         frames(page)
-        assert not users, "nothing read for nobody"
-        with page.expect_response(lambda r: r.url.endswith("/api/v1/me")) as info:
-            held[0].continue_()
-        info.value.finished()
+        assert len(users) == 1, f"the users read once: {[r.url for r in users]}"
+        show_view(page, "tiles")
+        sign_out(page)
     finally:
-        page.unroute("**/api/v1/me")  # a held read: let through
-    assert wait_until(page, "whoIs(state.me) === 'user:owner'", 10), "the owner in"
-    assert wait_until(page, "!document.getElementById('log-user').classList.contains('hidden')", 5), "the who choice, for the owner"
-    assert wait_until(page, "Array.isArray(MassimoParts.log.state.users) && MassimoParts.log.state.users.length > 0", 5), "the users listed"
-    page.evaluate("async () => { await loadMe(); }")  # who is in read again, the same owner: its change, if any, is drawn in this turn
-    frames(page)
-    assert len(users) == 1, f"the users read once: {[r.url for r in users]}"
-    show_view(page, "tiles")
-
+        undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
 def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, case, watch, guard):
@@ -662,8 +659,8 @@ def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, cas
     page.locator("#login-token").fill(TOKEN)
     with page.expect_response(lambda r: r.url.endswith("/api/v1/me")):
         page.locator("#login-key-form button[type=submit]").click()
-    # who is in read anew, not a capability: the sign-in forgets the operator (state.me null) and closes before it
-    # reads who is in, and hasCap answers yes for nobody known (AP SteadyTests v1.14, Block 61)
+    # who is in, not a capability: hasCap answers yes for nobody known (AP SteadyTests v1.14, Block 61), which the page
+    # showed after a sign-in until its card closed only once who is in was read (v1.16, Block 64)
     assert wait_until(page, "whoIs(state.me) === 'user:owner'", 10), "the owner in"
     assert page.evaluate("!document.getElementById('login-dialog').open && hasCap('users')"), "the sign-in closed; the owner may list the users"
     with page.expect_response(lambda r: r.url.endswith("/api/v1/users")) as info:
