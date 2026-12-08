@@ -702,6 +702,73 @@ class SessionsTest {
     }
 
     @Test
+    fun aCheckWhoseSessionWasReplacedDuringItsRevokeDoesNotAnswerTheReplacedUser() {
+        // D133-A: the session is still held when the whoami is answered; the replacement comes
+        // while KeysLeft asks for the user's list, so only the answer after the revoke can know
+        held { fake, servers, st, s ->
+            st.put(s, "session-anna", fake.base)
+            servers.leave(s.id, "anna", 42) // a key left there, so that the check sends its list request
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/users/anna/tokens session-anna") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked for the list", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            try {
+                st.replace(s, "session-bob", fake.base)
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            assertEquals("session-bob", st.held(s))
+            // the fake keeps a logged-out session alive, so the list and the revoke of 42 succeed
+            // here, where a real server would refuse them (KeysLeft swallows that and returns [])
+            assertEquals("the ids revoked stay as returned", listOf(42L), found.get().revoked)
+            assertNull("not anna, whose session was replaced; nothing of bob's is checked yet", found.get().user)
+            assertNull("no record of the replaced session", st.user(s))
+            assertEquals("bob", st.check(s, fake.base))
+        }
+    }
+
+    // exitDuringAnswer is a check of Anna's session, already checked, whose
+    // answer to `GET /api/v1/me` is [status] and comes after the list's Exit
+    // (D133-A).
+    private fun exitDuringAnswer(status: Int) {
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            val exited = AtomicBoolean(false)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get)
+            st.put(s, "session-anna-fp", fake.base)
+            assertEquals("anna", st.check(s, fake.base))
+            fake.onRequest = { r -> if (r == "GET /api/v1/me session-anna-fp") exited.set(true) }
+            fake.answering = { r -> if (r == "GET /api/v1/me session-anna-fp") status else null }
+            assertNull("stopped: nothing answered", st.look(s, fake.base).user)
+            assertEquals("the session is still held", "session-anna-fp", st.held(s))
+            assertEquals("its record is still there", "anna", st.user(s))
+        }
+    }
+
+    @Test
+    fun aRefusalOfACheckThatTheListsExitStoppedForgetsNothing() {
+        // D133-A: D91-A's "writes nothing more" holds for the refusal's catch too
+        exitDuringAnswer(401)
+    }
+
+    @Test
+    fun aFailureOfACheckThatTheListsExitStoppedRemovesNoRecord() {
+        // D133-A: and for the failure's
+        exitDuringAnswer(500)
+    }
+
+    @Test
     fun aKeysSessionReplacedByAPasswordSessionIsLoggedOutOnceAndNotRevokedByItsId() {
         replaced("session-anna-fp", "session-anna", 0) { fake, servers, _, s ->
             assertEquals(listOf("POST /api/v1/logout session-anna-fp"), fake.requests().filter { it.startsWith("POST /api/v1/logout") })
