@@ -408,6 +408,10 @@ waits until the first one closes its connection or times out (observed with
 `status` and the original software all hung until `serve` was stopped).
 Every client therefore either shares one connection or takes turns,
 which is why Massimo's server should also act as a Cube for other clients.
+A turn wants a pause (2026-12-08, Cube firmware 1.1.3):
+a client that connected in the second `serve` stopped
+got the greeting only after 17 s, and its `l:` went unanswered for 10 s;
+one that connected 10 s after the stop got both at once.
 
 ## LAN commands verified against the original software (1.4.6)
 
@@ -1295,6 +1299,23 @@ kept here because they cost time to learn.
   A room's radio command, which may carry 000000 with the room flag,
   is not refused.
   Clearing the entry is left to the owner, outside Massimo.
+  It was cleared so on 2026-12-08 (Cube firmware 1.1.3, the same Cube),
+  with `serve` stopped and a plain TCP client on the Cube's own address:
+  after the greeting, `l:` was answered at once,
+  `t:01,1,AAAA` with `A:` and nothing else within 30 s,
+  and the next `l:` listed 25 entries instead of 26, none at 000000;
+  the next greeting had neither that entry nor the C line.
+  A paired device that never answers stays after the same `t:`
+  ("Pairing a device, as the original software does it");
+  this entry went at once.
+  The duty cycle rose from 13 to 24 % within those 34 s,
+  and the free memory slots stayed at 50.
+  The other 25 entries read as before, one's temperature byte aside,
+  their error and link-error flags as they were,
+  and in the 17 minutes after, two devices went on reporting temperatures
+  and none showed a new error.
+  An attempt of 2026-11-30 got no reply and left the entry:
+  its `t:` went out on a timer, before the greeting had ended.
 - Repairs, moves and a pairing through Massimo, read from its log (2026-11-16,
   Cube firmware 1.1.3, two of the owner's Cubes):
   - A room's re-link, adding only (a room of a wall thermostat and two
