@@ -1,4 +1,4 @@
-# AP SteadyTests v1.13: Steady tests at their cause
+# AP SteadyTests v1.14: Steady tests at their cause
 
 ## TL;DR
 
@@ -21,7 +21,8 @@ v1.10 adds three for the open points of v1.9's completion gate;
 v1.11 adds two for what v1.10 and its upward merge left;
 v1.12 adds three: for the soak's two failures,
 and for the re-reads after a write that changes nothing;
-v1.13 adds two for the open points of v1.12's completion gate.
+v1.13 adds two for the open points of v1.12's completion gate;
+v1.14 adds two for those of v1.13's.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -60,6 +61,8 @@ v1.13 adds two for the open points of v1.12's completion gate.
   a write that changes nothing → followed no longer than needed
 - a re-read counted for a write that came during it → left to that write;
   lines the guidelines check warns of → broken anew
+- a log test that failed once → its cause found, then fixed;
+  a room checked while its change is still read back → left out until the end
 
 ### Blocks
 
@@ -123,6 +126,8 @@ v1.13 adds two for the open points of v1.12's completion gate.
 58. UnchangedWrite: a write that changes nothing is not re-read five times
 59. NewerWrite: a write during its device's re-read keeps all its re-reads
 60. LineBreaks: the lines the guidelines check warns of, broken anew
+61. WhoChoice: the log's who choice test fails by its cause no more
+62. WatchKept: a change stays on the read-back list while it is checked
 
 ## Discussion
 
@@ -374,6 +379,18 @@ The owner, 2026-12-08, on v1.12's completion gate:
   passed on `main` with #568, #570 and #571.
 - **D66-A.** The two builder worktrees and their branches are removed.
 
+The owner merged #572 and #573 that day,
+and answered v1.13's completion gate with
+`EXEC D68A directly onto main`, `PLAN D69A find the cause`
+and then `PLAN++ D67-A D69-A`:
+
+- **D67-A.** `test_the_who_choice_follows_another_user_without_a_sign_out`,
+  failed once in #572's first CI run: Block 61, the cause found first.
+- **D68-A.** The warned line of the CI conventions is broken anew,
+  committed straight onto `main`.
+- **D69-A.** The structure change that leaves the read-back list
+  while it is checked: Block 62.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -466,6 +483,11 @@ The owner, 2026-12-08, on v1.12's completion gate:
   Block 60 against `main`, where all its lines are.
   Their CI is watched; nothing is merged or retired.
 - **v1.13's plan commit** goes onto `maint/0.17` and is merged upward.
+- **v1.14's pull requests,** two, an Opus sub-agent each:
+  Blocks 61 and 62, each into `maint/0.17`, whose code has both,
+  and merged upward once the owner has merged it.
+  Their CI is watched; nothing is merged or retired.
+- **v1.14's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -897,6 +919,31 @@ so it loses its first,
 or, before its own expectation is registered,
 it is ended by what the older write expected.
 Older than Block 58; found by reading, not run.
+
+### For Block 61: the log's who choice test
+
+CI run 48064129182, job "UI test (390-en)", on #572, 2026-12-08:
+`test_log_updates.py::test_the_who_choice_follows_another_user_without_a_sign_out`
+waited 5 s for the answer of `GET /api/v1/users` and got none;
+it passed on the job's second try, and the failed job on its re-run.
+No earlier sighting was found.
+The page reads the users when the log is opened,
+once for each user signed in (`logLoadUsers`),
+and the test opens the log inside its wait.
+The cause is not known.
+
+### For Block 62: a watch off the list while it is checked
+
+`structureStep` takes a due watch off `f.watches`, works on it,
+and puts it back with its next time.
+The list also says which rooms the room checks leave out
+(`structureRooms`, added the same day, 2026-11-15).
+So a room looks settled while its change is checked:
+a moment as a rule,
+and at the last check as long as the budget's reconnect waits in the queue,
+in which a room check can judge the room and send it its state again.
+Reproduced with the fake Cube, the reconnect waiting behind a held re-read:
+the room was not left out, 3 of 3.
 
 ## Implementation Plan
 
@@ -1865,6 +1912,37 @@ taken onto its branch in their order.
 - **Verification:** the guidelines check; CI.
   A pull request of its own against `main`.
 
+### Block 61: WhoChoice
+
+- **Goal:** `test_the_who_choice_follows_another_user_without_a_sign_out`
+  passes by its cause.
+- **Changes:** the cause first, from the run's log and a plant;
+  then the fix at the cause, a helper of the kit where it is a pattern,
+  with each other test that has it.
+- **Tests:** a plant that reproduces the failure: old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment only where shipped code changes.
+- **Commit:** `test(ui-test): …`, or `fix(ui): …` where the page is at fault.
+- **Verification:** the plant; CI.
+  A cause not found, or one that needs a product decision,
+  stops the block, with a gate.
+  A pull request of its own into `maint/0.17`.
+
+### Block 62: WatchKept
+
+- **Goal:** a room whose structure change is read back is left out of the room
+  checks until the change is done or not confirmed,
+  also while a check of it is under way.
+- **Changes:** `internal/server/structure.go` (`structureStep`):
+  a due watch stays on the list while it is checked,
+  takes its next time there,
+  and leaves it before the change's line is logged.
+- **Tests:** with the fake Cube, a last check whose reconnect waits behind
+  another command: old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment under `Fixed`.
+- **Commit:** `fix(server): …`
+- **Verification:** the test by name; `go vet`; CI.
+  A pull request of its own into `maint/0.17`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1901,7 +1979,9 @@ v1.12: `chore(aps): +SteadyTests v1.12`
 and `chore(aps): +ANALYSIS LeftOpen`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.12`;
 v1.13: `chore(aps): +SteadyTests v1.13`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.13`.
+then `merge: maint/0.17 into main, with SteadyTests v1.13`;
+v1.14: `chore(aps): +SteadyTests v1.14`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.14`.
 
 Block 1:
 
@@ -1973,3 +2053,5 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.13 (2026-12-08): from the owner's "62b", "63a", "64b", "66a" and `EXEC`
   on v1.12's completion gate: Blocks 59 and 60;
   D63-A and D66-A recorded, D65's soak checked.
+- v1.14 (2026-12-08): from the owner's `PLAN++ D67-A D69-A`:
+  Blocks 61 and 62; D68-A recorded.
