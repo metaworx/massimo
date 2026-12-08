@@ -846,8 +846,8 @@ the server's and the test's, in order,
   and the limits set once by `run.sh` would not come back after a file that changed them.
   A test that checks a warning sets its own times: through the API,
   as `test_limits.py` does,
-  whose cleanup puts the window's back to the kit's and the others to their
-  defaults, or through the page's reads (`test_rooms.py`'s `window_times`).
+  whose cleanup puts the window's back to the kit's and the others to their defaults,
+  or through the page's reads (`test_rooms.py`'s `window_times`).
   Planted in `test_unsaved.py`'s count without its clock held,
   a warning 1 s into the count failed the old kit three runs of three,
   and passed the new three.
