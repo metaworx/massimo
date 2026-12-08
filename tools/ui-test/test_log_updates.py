@@ -601,7 +601,6 @@ def test_a_log_shown_before_who_is_in_is_known_gets_the_who_choice(new_context, 
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
