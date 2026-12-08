@@ -1,0 +1,1009 @@
+# ANALYSIS LeftOpen v7: what retired plans left open, and what open plans carried here
+
+This revision, of 2026-12-08, adds three proposals of AP RadioHealth's run
+that the plan never took in, carried here at the owner's word
+("Yes, LeftOpen v7", in the session that ran the plan),
+checked on `main` that day,
+read at "merge: maint/0.17 into main, with SteadyTests v1.14";
+every item of the sixth revision is carried as it stood, not checked again.
+It replaces the sixth revision, which stays until the owner removes it.
+The sixth revision, of 2026-12-07, added the one point AP SteadyTests carried
+here at the owner's word (D60-A on its v1.11 completion gate),
+checked on `main` that day,
+read at "chore(aps): +NOTE ErrorCauses v1.0, how the run went".
+The fifth revision, of 2026-12-06, added the six points AP SteadyTests carried
+here at the owner's word (D52-A on its v1.9 completion gate),
+checked on `main` that day.
+The fourth revision, of 2026-12-05, added the one point AP ChangeRaces carried
+here at the owner's word (D16-A, after its Block 6),
+checked on `main` that day.
+The third revision, of 2026-12-04, added the two points AP SteadyTests carried
+here at the owner's word (D42-A on its v1.7 completion gate),
+checked on `main` that day.
+
+Two retirements left open items behind.
+On 2026-11-28 the owner retired AP UiParts, AP UnsavedMarks, AP LogCursor,
+AP FirstOwner and AP LinkedRemoval:
+"note the open items into a new ANALYSIS if there's anything left from the plans
+to be retired."
+On 2026-11-29 the owner asked to "evaluate the other open plans and check if
+they're still in active development or stale. if the latter,
+compact and retire them the same way as before,
+extending the ANALYSIS with the open points"; eleven were stale and retire:
+AP Packaging, AP HookDeps, AP SiteOnly, AP RoomApi, AP IntegrationUsers,
+AP StoreRaise, AP SignInResend, AP LegacyLogs, AP RadioHealth,
+AP DeviceUnPairingFix and AP RoomConfirm, with AP RefreshBatteries' two files,
+retired on `main` on 2026-11-26 and left on `maint/0.17`.
+Their plans, NOTEs and analyses go with the retirement;
+the second revision, of 2026-11-29,
+kept what of all of them was still open on `main`,
+read at "chore(aps): +NOTE IntegrationLeftovers v1.0, gate decisions".
+It replaced the first revision, of 2026-11-28;
+every item of that one is here, checked on `main` on 2026-11-29.
+No plan rests on it yet:
+a plan that takes an item restates it in its own words,
+so that nothing here has to be cited.
+LinkedRemoval's D3-A and D5-A are AP IntegrationLeftovers' and are not repeated here.
+
+`ui/` stands for `internal/server/ui/`.
+Each item says what it is, where it came from, what is true on `main`,
+and where it could go, with whose it is.
+
+## The web UI
+
+- **The certificate's line says "expired" where an ACME certificate is not issued yet.**
+  From AP UiParts, NOTE "how block 6 went" ("likely, not verified").
+  Confirmed by reading:
+  before the first certificate the ACME and DNS-01 sources give a status
+  without an end (`internal/certs/acme.go:90`, `internal/certs/dns01.go:105`),
+  `/healthz` sends it as it is (`internal/server/server.go:1479`),
+  and `NotAfter` has no `omitzero` (`internal/certs/certs.go:67`),
+  so the page gets `0001-01-01T00:00:00Z`;
+  `Date.parse` reads that as a time long past,
+  `tlsTexts` takes the expired branch (`ui/src/header/Tls.tsx:28-34`),
+  and `header.certMissing` ("no certificate yet") never shows;
+  System info's `certText` writes that year as the end (`ui/header.js:128-133`).
+  Home: roadmap item 12,
+  a small fix with its test (the zero time left out by the server,
+  or read as none by the page); nobody's yet.
+- **The OpenAPI file's `Budget` lacks `max_memory_slots`.**
+  From AP UiParts, NOTE "how block 5 went" ("Defects found outside the block").
+  The server sends it where known (`internal/cubelan/budget.go:25-27`);
+  the schema names `duty_cycle_pct`, `free_memory_slots` and `updated_at` alone
+  (`docs/api-v1-openapi.yaml:6641-6648`), so `ui/src/api.d.ts` lacks it too.
+  Home: roadmap item 12; nobody's yet.
+- **Shared pieces still made in two or three places,** kept as "Known gaps" in
+  `docs/ui.md:3886-3912`, "for the blocks that meet them":
+  - a device's type and identifiers,
+    in a device row and in a joined device's head (AP UiParts,
+    NOTEs "how block 7 went" and "how block 9 went");
+  - a Cube's rooms read three ways: the pairing's `cubeRooms`,
+    the log's `logState.cubeRooms` and `fetchRooms` of `ui/app.js`
+    (NOTEs "how block 9 went" and "how block 15 went");
+  - the stepped setpoint's end, `apiUntil` of `ui/rooms.js`, beside `time.ts`
+    (NOTE "how block 7 went", the `DateTime`'s conversion);
+  - a room write's outcome in words,
+    built in three places (NOTE "how block 7 went");
+  - a failed save's error,
+    which `actionRunner`'s `run` does not hand to its form's item in the forms'
+    list (AP UnsavedMarks, NOTE "how Block 1 went");
+  - the page's modal dialog,
+    whose shell is still `FormsDialog`'s (AP UnsavedMarks,
+    NOTE "how Block 3 went").
+
+  Home: the block that first needs each, as `docs/ui.md` says; nobody's yet.
+- **A value the server refused outlines no field.**
+  From AP UnsavedMarks, D5-A ("would be a plan of its own"),
+  and its analysis of findings ("A refused value on its field").
+  Since AP ErrorCodes a refusal carries a `code` and its `params`,
+  but two codes of about 200 name their field (`config_valve_pct_invalid`,
+  `internal/server/errcodes_rooms.go:39`; `temp_invalid`,
+  `internal/server/errcodes_passed.go:44`);
+  the page outlines a field only for its own checks (`Limit`,
+  `ui/src/shared/field.tsx:119-124`).
+  Home: a plan of its own, on ErrorCodes' `params`; the owner's word.
+- **The virtual thermostat's address field** sits indented under its label,
+  its box a few pixels past the row's right edge.
+  From AP UiParts, NOTE "how block 7 went" ("Not fixed").
+  No commit since names it;
+  the field is now a `TextField` with `wide={false}`
+  (`ui/src/rooms/Devices.tsx:274-277`),
+  its style the one rule at `ui/style.css:982`;
+  not looked at in a browser for this analysis.
+  Home: a look at 1100 and 390 px, then roadmap item 12 where it is still so;
+  nobody's yet.
+- **A certificate reading from before a sign-out can clear the next user's flag.**
+  From AP UiParts, NOTE "how block 12 went" ("Seen and left").
+  `certRead` sets and clears `cert.reading` without the session's number
+  (`ui/src/sysinfo/store.ts:115-121`): at most one overlapping request.
+  Home: the next change of System info's store; nobody's yet.
+- **A restore plan's notes are English only.**
+  From AP ChangeRaces, NOTE "how block 6 went" (the note on the time server).
+  Read on `main` on 2026-12-05:
+  where the Cube's NTP servers could not be read, a restore's plan says
+  "the cube's NTP servers were not read (…); they are not compared",
+  with the error's English text (`internal/server/restore_api.go:306`);
+  the plan's other notes are written the same way
+  (`internal/backup/plan.go:80-514`), its `Notes` a list of strings without codes
+  (`internal/backup/plan.go:31`),
+  which the page shows as they come (`ui/src/backups/Backups.tsx:133`).
+  AP ErrorCauses names no field of them.
+  Home: codes for the plan's notes, said in the page's language,
+  a piece of work of its own; nobody's yet.
+- **A change in My settings made before the server's preferences come is
+  overwritten by their answer.**
+  From AP SteadyTests v1.9, NOTE "how the run went"
+  ("Found, for the completion gate", 7), carried by D52-A.
+  Read on `main` on 2026-12-06, not tried in a browser:
+  the page's start applies the browser's stored copy (`loadSettings`,
+  `ui/app.js:195-201`, called at `:1322`),
+  and `loadPreferences` reads the server's afterwards (`ui/login.js:846-873`,
+  called at `:288` at a start and at `:645` after a sign-in);
+  no control of My settings is held meanwhile
+  (`ui/src/prefs/Settings.tsx` and `Appearance.tsx` give none `disabled`).
+  Where the server holds the user's settings,
+  the answer writes each over the browser's and applies it (`:862-872`),
+  and its colour schemes likewise (`:856-858`).
+  A change made before that sets the browser's copy and schedules a push a
+  second later (`setSetting`, `ui/app.js:222-233`; `PREFS_DELAY`,
+  `ui/login.js:730`);
+  a push still waiting when the answer comes sends what the answer wrote
+  (`:814`), so that the change is lost,
+  and one already sent may leave the page showing the older value.
+  A setting kept on this device alone is not overwritten (`readSetting`,
+  `ui/app.js:186-193`).
+  By the same reading, a push held across a sign-in of the same user is
+  scheduled again (`resumePushes`,
+  `ui/login.js:310-313`) before the preferences are read,
+  and meets the same where that read answers within the second.
+  AP SteadyTests' Block 50 (#557, open against `maint/0.17`) leaves it so.
+  The notification rules have both guards:
+  disabled until their first read (`ui/src/notify/Notify.tsx:66`),
+  and a change waiting kept through a read (`ui/src/notify/send.ts:91`).
+  Home: what such a change should do is a choice of its own,
+  such as the controls held until the answer, or the change kept over it;
+  the owner's; nobody's yet.
+- **Where a switch's setting is not read, the page does not say so,
+  and on `main` the switch stays enabled.**
+  From the same NOTE, 8, carried by D52-A with the item above.
+  The NOTE speaks of the page as Block 50 leaves it,
+  a control disabled until its value is read,
+  and, where the read fails, until the page is shown again;
+  that is not on `main` (#557 is open).
+  On `main` on 2026-12-06 three switches are enabled while unread and stay so
+  where the read fails: **Password sign-in**, drawn off,
+  **Show password button**, drawn on (`ui/src/admin/Users.tsx:321-329`),
+  and **Integrations may ask to be registered**,
+  drawn off (`ui/src/integrations/Integrations.tsx:410`, `:424`).
+  The announcement and the Cube intervals, these with no choice,
+  are enabled while unread too (`ui/src/maintenance/Maintenance.tsx:53-65`,
+  `:93`; `ui/src/shared/steps.tsx:96-102`),
+  which the same NOTE's finding 11 leaves to #557's upward merge.
+  The three switches are read after their cards' lists
+  (`ui/src/integrations/index.tsx:32-34`, `ui/src/admin/index.tsx:56-61`),
+  so that a failing list read skips their read.
+  The card's message line then gives the list read's error
+  (`integrations/index.tsx:34`, `admin/index.tsx:61`), nothing of the switches;
+  a failing read of the settings themselves says nothing at all
+  (`ui/src/integrations/store.ts:231-242`, `ui/src/admin/sendUsers.ts:193-208`).
+  Home: after Block 50, which disables them, is on `main`:
+  that is safe, and a message where a read fails is a choice about the page;
+  the owner's; nobody's yet.
+- **Small leftovers in the code,** each the next change of its file's:
+  - two parts look up the skeleton's message lines by id, left and named as D223
+    (`ui/src/cubes/send.ts:21`, `ui/src/rooms/Unlisted.tsx:34`;
+    AP UiParts, NOTEs "how block 14 began" and "how block 15 went");
+  - `base()` of `ui/app.js:258-260` writes a Cube's API path itself,
+    where `cubePath` (`ui/src/shared/path.ts:14`) was made for it
+    (NOTE "how block 9 went");
+  - `serverSkew` is declared in `ui/src/plain/app.d.ts:105`
+    and defined in `ui/header.js:58` (NOTE "how block 12 went");
+  - the previews' ids `icon-window-preview` and `icon-radio-preview` have no user
+    (`ui/src/prefs/Appearance.tsx:79`, `:83`; NOTE "how block 13 went");
+  - the leaving dialog's header still gives the plain chrome as its reason for a
+    region of its own (`ui/src/leaving/index.tsx:15-17`),
+    where `docs/ui.md:4356-4359` says it is no part of the chrome (AP
+    UnsavedMarks, NOTE "how Block 3 went", difference 3).
+
+## Sign-in and the first owner
+
+- **A sign-in through a provider after a `401` leaves the page while drafts are kept:**
+  the browser's prompt asks there too,
+  and staying shows the leaving dialog above the sign-in,
+  whose forms cannot be shown while signed out.
+  From AP UnsavedMarks, NOTE "how Block 3 went" ("Not fixed").
+  Still so, kept as a known gap in `docs/ui.md:3909-3912`.
+  Home: a change of the leaving dialog or of the provider's sign-in;
+  nobody's yet.
+
+Of the first owner nothing is open: see the last section.
+
+## The log
+
+- **Older does not wait for a read on under way.**
+  From AP UiParts, NOTE "how block 11 went" ("Seen and left").
+  `loadOlder` holds back only while a load runs (`ui/src/log/store.ts:359`),
+  not while `readOn` runs (`logState.polling`, `:461`),
+  the poll under All Cubes or a Cube's read on at a `resync`:
+  Older's put-back of the scroll can then be off by the lines the read adds.
+  Home: the next change of the log's part; nobody's yet.
+- **A level the store does not know is stored as info.**
+  From AP LogCursor, NOTE "how the run went" ("Found, not changed", 2).
+  `ParseLevel` answers `0, false` for a name it does not know
+  (`internal/store/events.go:86-98`), and `0` is `LevelInfo`;
+  four callers drop the `false` (`internal/server/log.go:62`, `:450`,
+  `internal/server/eventline.go:176`, `internal/server/logalerts.go:242`),
+  where the API's `level=` checks it (`log.go:166`).
+  The server writes its own levels, so only a misspelt one in the code meets it.
+  Home: roadmap item 12; nobody's yet.
+- **A box that starts at 1970 gives its rings small ids.**
+  From AP LogCursor, NOTE "how the run went" ("Found, not changed", 5).
+  The rings' ids start at the server's start in microseconds
+  (`internal/server/server.go:888`),
+  and `packaging/systemd/massimo.service:9` orders the unit after
+  `network-online.target` alone, not `time-sync.target`:
+  a Pi without a clock chip that starts before its clock is set
+  can give ring ids that equal the store's in the log of every Cube.
+  Home: packaging, the owner's word on the unit's order or on another seed;
+  nobody's yet.
+
+## Integrations
+
+- **A store that cannot be read ends a stream or refuses a ticket without a line.**
+  From AP LinkedRemoval, NOTE "how block 2 went" ("Seen and left":
+  "A line for both, at Error, is for a later change of `stillAdmitted`").
+  `stillAdmitted` takes a store error as "not let in" and logs nothing
+  (`internal/server/auth.go:953-960`),
+  at each keep-alive and at a ticket's redemption (`:1085`).
+  AP IntegrationLeftovers' Block 2 makes a delivery ask `stillAdmitted`,
+  and does not take this.
+  Home: AP IntegrationLeftovers, should it take it, else roadmap item 12;
+  nobody's yet.
+- **The link route's `404` for a target removed between its lookup and its write**
+  has a store test (`TestLinkToARemovedUser`) and no route test:
+  only a race reaches it.
+  From AP LinkedRemoval, NOTE "how block 1 went" ("Seen and left").
+  `putIntegrationUser` (`internal/server/integrations_api.go:448`) is unchanged
+  since.
+  Home: the next change of `putIntegrationUser`; nobody's yet.
+
+## The radio and the Cube
+
+- **Two findings of the original software's logs are missing from
+  `docs/cube-protocol.md`.**
+  From AP LegacyLogs' protocol findings (N2, and "the factory fallback",
+  both in its proposed text).
+  Byte 5's 0x04, seen only with the error flag (0x0c, 0x0e, 0x1e),
+  is only in the comment at `internal/protocol/cube/devicelist.go:21`;
+  that a Cube with DHCP on and no lease answers discovery from 192.168.0.222/16
+  and refuses TCP from another subnet (2026-02-12) is stated in
+  `docs/api-v1.md:2571-2573`, which cites `docs/cube-protocol.md` for it,
+  where only the stored fallback is (`:985-986`).
+  Home: a `docs(cube)` commit; nobody's yet.
+- **The window contact's state bits are read differently from the original software.**
+  From AP LegacyLogs' protocol findings, "Open, not decidable from the data".
+  Massimo reads bit 0x02 of byte 6 (`internal/protocol/cube/devicelist.go:101`);
+  the original software counts bits 0-1 at 1 or 2 as open,
+  so the two differ at 1 and 3; `docs/cube-protocol.md` does not say so.
+  Home: a line in the protocol notes' open questions,
+  a contact's raw entries to settle it; nobody's yet.
+- **`docs/api-v1.md` still gives 24 hours as the stale threshold of both
+  thermostat types.**
+  From AP LegacyLogs, Block 10 (D136-A).
+  `docs/api-v1.md:3257-3258` says "for radiator and wall thermostats,
+  `stale: true` once that is more than 24 hours ago",
+  where the code (`internal/view/view.go:288-289`) and the same document
+  (`:2870-2873`, `:3284-3286`) give 50 hours for radiator thermostats.
+  Home: roadmap item 12; nobody's yet.
+- **The automatic re-link of a room whose link error lasts is not built.**
+  From AP RadioHealth, Block 13 (D157-B).
+  Its condition is half met:
+  the re-link ran on one of the owner's Cubes on 2026-11-16,
+  every radiogram accepted and the slots back within 6 minutes,
+  but the radiator thermostat behind the trouble kept failing its wakeups,
+  "a re-link mends links,
+  not a weak radio path" (`docs/cube-protocol.md:1272-1281`);
+  there was no spare-Cube run.
+  Home: the owner's word, after the spare-Cube run; nobody's yet.
+- **A repair's preview still counts 1.25 % a radiogram and nothing for a wakeup.**
+  From AP RadioHealth, D184-A ("until the spare-Cube run measures it").
+  `internal/server/restore_api.go:48`, `internal/server/repair_api.go:105-106`,
+  `docs/api-v1.md:4620`;
+  measured since on the test Cube (2026-11-26 and 27,
+  `docs/cube-protocol.md:1366-1372`): a wakeup about 3 points,
+  a radiogram within its minute 0 to 1, one to a sleeping device 8 to 11;
+  no repair's own cost was recorded.
+  Home: nobody's yet.
+- **The guided re-pair that keeps a device's name,
+  room and configuration is not built.**
+  From AP DeviceUnPairingFix, Block 4 (D168-A).
+  No route, panel action or text for it in `internal/` or `docs/`:
+  a device is re-paired by hand, removed and then paired, as D159-A keeps it.
+  Home: the owner's word; nobody's yet.
+
+- **Protocol lines are still built by hand outside `internal/protocol/cube`.**
+  From AP SteadyTests v1.7, NOTE "how the run went" ("Found outside the plan"),
+  carried by D42-A.
+  On `main` on 2026-12-04:
+  the proxy's virtual Cube rewrites a client's `s:` payload
+  and builds the `s:` message itself
+  (`internal/proxy/virtual.go:208`, `:228`),
+  and `massimo legacy` builds a radiogram line,
+  its op code taken from the original software's log,
+  and the `m:00,` line (`cmd/massimo/legacy.go`, `derivedLANLine`);
+  the contract asks for protocol bytes in `internal/protocol/cube` alone.
+  Home: a `refactor(cube)` commit; nobody's yet.
+- **The bare `f:` read has no recorded form in `docs/cube-protocol.md`.**
+  From the same, D42-A.
+  `cube.CmdGetNTP` sends it, and the server, its restore
+  and `massimo backup` use it;
+  the notes name `f:` only for the NTP servers a Cube is told
+  (`docs/cube-protocol.md`, "Commands in the reply are ignored").
+  Home: a line in the protocol notes with a captured reply; nobody's yet.
+- **A state event handled late can take the place of the device's first report
+  after an automatic reset.**
+  From AP SteadyTests v1.9, NOTE "how the run went"
+  ("Found, for the completion gate", 12),
+  met through `TestErrorWatchBack` failing on armv6;
+  the NOTE proposed to carry it to AP RadioHealth, which is retired,
+  and D52-A carries it here.
+  Read on `main` on 2026-12-06, not run:
+  the pump builds an event's changes from the snapshot as it is when it handles
+  the event (`internal/server/server.go:1198-1218`),
+  and `watchErrors` reads the entry and its time there too
+  (`internal/server/errorwatch.go:228`, `:237`).
+  An entry counts as read before the Cube's answer to the `r:`
+  only where it has not changed since that answer (`:290`,
+  kept at `internal/server/autoreset.go:164-165`).
+  So a report from before the answer, handled after a poll changed the entry,
+  is noted as the first report after the reset (`errorwatch.go:293-296`);
+  a flag found back later is logged with `next_report` false (`:306-307`),
+  and the log reads "communication error back N min after the automatic reset"
+  where it would read "… at the device's next report, N min after …"
+  (`ui/src/log/text.ts:485`, `ui/i18n/en.json:1464-1465`).
+  The warning, its alert and the hold are as they would be
+  (`errorwatch.go:297-307`).
+  It needs the pump to lag by seconds.
+  No product code was changed;
+  the test's own fix is on the branch of AP SteadyTests' Blocks 33 to 44 (#544),
+  not on `main`.
+  Home: the next change of the error watch; nobody's yet.
+- **After a restart the error watch no longer knows that a device has reported
+  since its automatic reset.**
+  From the same NOTE, 13 ("from reading only"),
+  proposed for AP RadioHealth with the item above,
+  and carried here the same way.
+  Read on `main` on 2026-12-06:
+  the reset a device last reported after is held in memory alone (`reported`,
+  `internal/server/errorwatch.go:106`, set at `:294-295`);
+  `seedErrorWatch` takes the last warning, its reset, the hold and the runs of
+  the flags from the log (`:509-576`), not that,
+  while the reset itself is read back (`seedResets`,
+  `internal/server/autoreset.go:190`).
+  So after a restart within a day of a reset that has had no flag-back warning
+  yet, the first report handled counts as the first after the reset again,
+  and a flag back at it is logged with `next_report` true,
+  though the device may have reported without it before the restart.
+  Home: with the item above; nobody's yet.
+
+- **No repair re-links a single device.**
+  From AP RadioHealth, D205-A, proposed on 2026-11-16 after the owner had
+  moved an RT into an empty room and back on one of the owner's Cubes,
+  and never taken into a revision (the owner: "let's wait for the repair
+  turn").
+  D205-A: the radiograms of such a move, sent in place, with no room-list
+  write and no temporary room: the RT's unlink half, read back until done,
+  then its link half and its group again,
+  as one repair "Re-link this device", previewed like the others;
+  AP RadioHealth's Block 13 (above) would use it for the member whose link
+  error lasts.
+  On `main` a device's repairs are `config`, `place` and `list`
+  (`docs/api-v1.md:5322-5324`), and only a room is re-linked
+  (`…/rooms/{id}/repair/relink` and `unlink-relink`, `:5320-5321`).
+  Home: a plan of the repairs, with Block 13's item; nobody's yet.
+- **No repair sets an RT or a WT to its room's state.**
+  From AP RadioHealth's run, 2026-11-16: a moved RT came out in auto while
+  the room's other RT and its WT were in manual,
+  and only the room checks' automatic re-send set it, half an hour later;
+  "Re-send the configuration" (`…/devices/{rf}/repair/config`) sends the
+  temperatures and the week programme, not the mode and the setpoint.
+  Proposed then and not taken in: a repair "Set to the room's state",
+  the state in the room checks' order (Massimo's setpoint within 15 minutes,
+  else what most of the room's RTs and WTs show, else the WT's),
+  as one room command, offered among a room's repairs and a disagreeing
+  device's, previewed.
+  RoomMajority.D15-A has since made a move keep the room's state from before
+  it (`docs/api-v1.md:5323`), which removes that night's cause, not the need.
+  Home: with the item above; nobody's yet.
+- **One device that never shows a write keeps the room checks off its room.**
+  From AP RadioHealth, Block 8 (D199-A), seen in its review on 2026-11-16
+  and never taken in.
+  The room checks leave a room out while `rt.roomConfirmation(room)` is not
+  nil (`internal/server/drift.go:761`, `leftOutConfirming` at `:697`),
+  and an unconfirmed write stays open until its devices show it or a newer
+  write of the same kind replaces it (`docs/api-v1.md:4403-4404`),
+  held in memory only.
+  So a device that never answers keeps its room out of the checks until a
+  restart of `serve` or a newer write.
+  Proposed then: leave a room out only while a write is pending,
+  or while Block 8's re-send of it has not ended.
+  Home: the room checks; nobody's yet.
+
+## The store
+
+- **Two texts still say that `proxy_virtual` is kept apart from the Cube's row.**
+  From AP StoreRaise, Block 3 (migration 0024 made it the row's column).
+  `docs/api-v1.md:2796-2799` ("kept apart from the Cube's row and off by default")
+  and the field's comment at `internal/server/cubes_api.go:47`;
+  the option is the row's column since 0024 (`docs/store.md:444`, `:909-912`,
+  `internal/server/proxy_virtual.go:17-21`).
+  Home: roadmap item 12, a line in each; nobody's yet.
+- **A Cube added as new or restored names nobody in `updated_by`,
+  and a restored one keeps its remover's.**
+  From AP StoreRaise, Block 2,
+  and NOTE StoreRaise v1.2 "how blocks 1 and 2 went" ("`AddCube` has none (Block
+  5 reworks it)"); Block 5 did not add it.
+  `AddCube` writes `updated_by` neither in its insert nor in its restore
+  (`internal/store/cubes.go:182-197`), where `RemoveCube` sets it (`:332`)
+  and `UpdateCube` takes `by` (`:276`);
+  `POST /api/v1/cubes` reaches `AddCube` for a serial with removed rows
+  (`internal/server/cubes_api.go:203`, `:214`).
+  Home: roadmap item 12, `AddCube` taking `by` with a test; nobody's yet.
+- **The copies `massimo.db.before-<version>` and `massimo.db.before-downgrade-<version>`
+  are never removed, and no document says when they may go.**
+  From AP StoreRaise's analysis ("The docs say when it may go").
+  The store makes the first before a raise
+  (`internal/store/migrate.go:433-441`),
+  a downgrade the second (`internal/store/downgrade.go:236-240`);
+  `docs/store.md:1229-1233`,
+  `:1254-1258` and `packaging/README.md:938-952` name them as the way back,
+  and nothing says when to delete them;
+  a box keeps the store's size of before 0024 for good, on a Pi on its SD card.
+  Home: `docs/store.md` section 8 and `packaging/README.md` ("The store"),
+  or a prune of its own; nobody's yet.
+- **The schema's other names, put off for a later raise, have no home.**
+  From AP StoreRaise, "Not in this plan", and its analysis, finding 14.
+  `cubes.first_seen` (`docs/store.md:452`),
+  `auth_failures.window_start` and `locked_until` (`:574-576`) beside the `*_at` names,
+  `enabled` (`:593`, `:668`) beside `disabled` (`:395`),
+  `log.device` (`:501`) beside `rf_address`, and the backups' other columns;
+  `docs/store.md` section 11 ("Future improvements") names none of them.
+  Home: `docs/store.md` section 11,
+  "with the next migration that makes the table again anyway"; nobody's yet.
+- **`feat/apartments` changes `restore.go`,
+  which AP SteadyTests' Block 49 fixes.**
+  From AP SteadyTests v1.9, NOTE "how the run went"
+  ("Found, for the completion gate", 6), carried by D52-A to that branch's work.
+  Read on 2026-12-06, the branch not checked out:
+  its one change to `internal/store/restore.go` is a line in the restore's scopes,
+  its new table `devices` under the Cubes' scope (`:211` there;
+  "feat(store): Devices and their lives, room and life on log rows").
+  Block 49's fixes are not on `main` yet (D49-A gives them a pull request of
+  their own): `Restore` still runs its pragma,
+  its attach and its transaction on the request's context
+  (`internal/store/restore.go:392`, `:396`, `:400`),
+  and its four queries that search by two `IN` lists are as they were (`:914`,
+  `:917`, `:976`, `:978`).
+  The new table's rows have an id and a uuid of their own (`identified`,
+  `:497-500`), so that the first two of those queries will run for it too.
+  `main` has not changed the file since the branch last merged `main`,
+  and a merge preview of the two conflicts in
+  `internal/store/migrations/store.sql` alone;
+  the branch also numbers its migration 0106,
+  which `main` has since given to `0106_token_secret_at.sql`.
+  `restore.go` is not on `maint/0.17`.
+  Home: the next merge of `main` into `feat/apartments` once Block 49's fixes
+  are on it; AP Apartments' work.
+
+## Packaging and the site
+
+- **Six of AP Packaging's blocks wait for a condition,**
+  and roadmap item 3 names each without it:
+  - Windows code signing (Block 4, D5, D23-A):
+    SignPath Foundation once its Reputation field has something to name (the
+    site with its download and privacy pages is live;
+    a thread or two where MAX! users are, FHEM, LoxBerry, ioBroker, openHAB;
+    some stars and links from outside, none yet),
+    its application under a name a search finds, such as "Massimo,
+    a server for eQ-3 MAX!
+    Cubes"; declined, or no answer two months after it,
+    Certum's open-source certificate in the cloud, 49 EUR a year,
+    in a job of its own under `signing`;
+    with it the README's "Code signing policy" section SignPath asks for,
+    the Authenticode signature checked in the sign job before the manifest,
+    and the Windows CI job checking the newest release's signature;
+    today the binaries are unsigned and `README.md:355-357` describes
+    SmartScreen's dialog; the application and the threads are the owner's;
+  - the rpm (Block 5, D8): a request from a dnf box;
+    nfpm gives one with a second target (`packaging/nfpm.yaml` builds the deb alone);
+  - the MSI and winget (Block 6, D6): a beta or stable channel,
+    with `massimo install -service-only`, `wingetcreate` in `publish.yml`,
+    the registry's `DisplayVersion` written again after a self-update,
+    and a Scoop bucket after winget if anyone asks;
+  - the container image (Block 8, D8): a NAS user;
+    a multi-arch `FROM scratch` image on ghcr.io, `--network host`,
+    the marker `image`;
+  - the LoxBerry plugin (Block 9, D8): a LoxBerry user;
+    a thin wrapper around the deb;
+  - the notarized `.pkg` with a cask (Block 10, D8): Mac users off Homebrew;
+    the Apple Developer Program at 99 USD a year, a macOS job, five secrets;
+    roadmap item 9 names macOS notarization too.
+
+  Home: roadmap item 3, with each condition written into it; the owner's.
+- **The site says nothing of the apps,
+  and their listings name nothing of the site.**
+  From AP Packaging's Analysis ("What the apps take from it"), D10,
+  and NOTE Packaging v1.1 "block 11 site".
+  `packaging/site/index.html` has no line for the apps;
+  `packaging/site/privacy.html` is in English and German,
+  "As of 9 November 2026",
+  and describes the apps' push as AP MobileApp's Block 11 plans it,
+  not built yet; the site has no `.well-known/` for App Links;
+  AP MobileApp's Blocks 5,
+  6 and 9 (the stores) name neither the privacy page as the listings' policy,
+  nor the apps' line, the other four languages or `.well-known/`.
+  Home: AP MobileApp, Blocks 5, 6, 9 and 11; nobody's yet.
+- **The release notes' install line names neither the apt repository nor the tap.**
+  From AP Packaging's analysis of packages, signing and channels, section 6.2.
+  `.github/workflows/release.yml:173` names `massimo update` and
+  `apt install ./massimo_<version>_<arch>.deb`,
+  not `sudo apt install massimo` nor `brew install metaworx/massimo/massimo-alpha`.
+  Home: roadmap item 12; nobody's yet.
+
+## The pipeline
+
+- **The pipeline's site and verdict paths have no standing test.**
+  From AP SiteOnly, Blocks 1, 5, 6 and 9,
+  each verified by hand on `main`'s real runs; D74-A, D76-A, D77-A, D81-A.
+  `packaging/code-result.sh` has one Go test, `TestCodeResultUnrun`
+  (`packaging/ci_retry_test.go:692`), for a job no runner took;
+  its fake `gh` answers every run completed and no Tested status (`:607-631`),
+  so the wait for a run still going (`code-result.sh:167-180`),
+  the record where no run gives a verdict, a carried verdict and `CODE_CHECK=1`
+  are tested by nothing;
+  What to test's site answer is inline in `ci.yml` and tested by nothing either.
+  Home: the next change of `code-result.sh` or of What to test's site check;
+  nobody's yet.
+
+## Tests
+
+- **Five UI tests failed now and then, and no plan names them;**
+  each passed alone and in the next whole run:
+  - `test_the_choice_in_my_settings` (`tools/ui-test/test_icon_choice.py:134`),
+    1100-en,
+    a click on the page menu that timed out beside a cross-compile (AP UiParts,
+    NOTE "how block 5 went"); the test changed since for another cause,
+    "test(ui-test): A test sets whether the server holds the user's settings";
+  - `test_the_session_end_forgets_system_info` (`test_maint_updates.py:1177`),
+    `test_leaving_with_a_changed_form_asks` (`test_unsaved.py:1146`)
+    and `test_users_on_an_open_server_list_an_integrations_users`
+    (`test_ways.py:350`),
+    in one whole run at a load of about 60 that the timeout cut (AP
+    LinkedRemoval, NOTE "how block 1 went");
+    the first waits with `taken` since "test(ui-test):
+    A test waits until the page has taken an answer,
+    not until Playwright has it";
+  - `test_search_held_then_answered` (`test_discover.py:42`,
+    its last check at `:99`),
+    now and then on its first pass at 1100-en (AP LegacyLogs,
+    NOTE "how block 14 went", older than the block).
+
+  Home: AP SteadyTests' nightly soak (its Block 8) shows one that comes back,
+  and AP SteadyTests takes it then.
+- **Two more UI tests failed on a second local pass,
+  at lines timed by a clock.**
+  From AP SteadyTests v1.9, NOTE "how the run went"
+  ("Found, for the completion gate", 10), carried by D52-A:
+  `test_revoke_ends_after_the_limit`
+  and `test_leaving_dialog_shows_a_failed_form_and_closes_itself` failed on a
+  second local pass over used servers, with video and trace,
+  ahead of the cleanups Block 50 changes, and passed in first passes,
+  alone and in CI; possibly flaky on slow runs.
+  The NOTE names no line.
+  On `main` on 2026-12-06 both are there (`tools/ui-test/test_users.py:1347`,
+  `test_unsaved.py:1276`),
+  their cleanups still `page.unroute` (`test_users.py:1391`;
+  `test_unsaved.py:1306`).
+  By reading, not reproduced:
+  both run under Playwright's clock, installed and not paused
+  (`tools/ui-test/conftest.py:766-767`; `test_users.py:1346`,
+  `test_unsaved.py:45`).
+  In the first, real time counts beside `run_for(19_000)`,
+  so that its check before the page's limit of about 20 seconds
+  has about a second to spare (`test_users.py:1379-1383`).
+  The second waits for Save and for the browser's prompt in loops of 25 looks
+  200 ms apart,
+  which `UI_TEST_SCALE` does not lengthen (`test_unsaved.py:77-80`,
+  `:1099-1102`).
+  AP SteadyTests' Block 46, built and not on `main`,
+  takes the suite's waits to that scale.
+  Home: AP SteadyTests, a block once its nightly soak shows one.
+- **The count of the reads at the page's start can take a server event.**
+  From AP SteadyTests v1.10, NOTE "how the run went"
+  ("Found, for the completion gate", 2), carried by D60-A:
+  `test_the_start_reads_the_rooms_once`
+  (`tools/ui-test/test_shell_updates.py:221`)
+  counts the reads of the rooms and the devices across a reload,
+  and a `metadata` or `connected` event of the server's meanwhile adds a read.
+  The helper that holds the server's events during a count, `held_stream`
+  (AP SteadyTests' Block 52, built and not on `main`), cannot span a reload.
+  By reading; not seen to fail.
+  Home: AP SteadyTests, a block once its nightly soak shows it.
+- **No test shows that a typed password or secret is never a draft.**
+  From AP UiParts, NOTE "how block 10 went" (difference 10).
+  The rule is a comment (`ui/src/shared/field.tsx:218-224`);
+  the sign-out tests check only that a password typed is gone after the sign-out
+  (`tools/ui-test/test_admin_updates.py:194-203`),
+  and nothing reads the forms' drafts while a form is drawn.
+  Home: a test beside `tools/ui-test/test_unsaved.py`; nobody's yet.
+- **Paths without a test of their own:**
+  - the update channel's read remembered while its own change runs
+    (`channelMissed`, `ui/src/software/store.ts:106-113`; AP UiParts,
+    NOTE "how block 12 went"):
+    `test_the_channels_own_change_event_reads_nothing_behind_its_back`
+    (`test_maint_updates.py:438`) checks the read held back, not the read after;
+  - the same user signing in after an expired session sends a waiting
+    notification rule once (`ui/src/notify/send.ts:12`, `:224`;
+    NOTE "how block 13 went"):
+    `test_a_rule_changed_before_another_users_sign_in_is_dropped`
+    (`test_personal_updates.py:568`) covers another user's alone;
+  - the log's who choice where nobody signed out before (the first owner made on
+    an open server, a key given to a dialog no start waited for;
+    NOTE "how block 11 went"): out of the suite's reach then,
+    which has an open server's tests now (`test_first_owner.py`,
+    `test_open_banner.py`);
+  - every sign's `<symbol>` in the page (AP UnsavedMarks' analysis of findings,
+    "The icon": "No Go test checks that a symbol exists"):
+    `internal/server/ui_test.go:305` checks the brand sprite's two alone;
+  - the log routes' documented query parameters against `parseLogQuery`'s keys,
+    which AP LogCursor's analysis named as optional:
+    `internal/server/openapi_test.go` compares routes and capabilities alone
+    (`:61`, `:248`).
+
+  Home: the next change of each part; nobody's yet.
+
+## The owner's checks by hand
+
+Each sends nothing to a real Cube without the owner's go;
+roadmap item 1 lists the hardware checks,
+and each item says whether it holds it.
+
+- **The browser's prompt when a page with a form not saved is left,** as a
+  person sees it in Chrome, Firefox and Safari, and the dialog after staying:
+  a headless browser cannot show the prompt,
+  and the tests answer its event alone.
+  From AP UnsavedMarks, NOTE "how Block 3 went".
+  Home: roadmap item 1, step 5 (the UI on the boxes).
+- **The original software through the proxy with `proxy_virtual` on.**
+  From AP RoomApi, Block 8 and D7-A.
+  The option is off by default (`docs/store.md:444`)
+  and stays off "until the test with the original software has passed"
+  (`docs/proxy.md:204-205`); nobody has run, from the original software with the
+  option on, the greeting, a setpoint, a programme, a configuration,
+  a move of a radiator thermostat into a room with a virtual wall thermostat,
+  a rename and a metadata write,
+  nor checked that nothing it sends reaches a device it would not reach without it;
+  once it passes, the option defaults to on (D7-A).
+  Home: roadmap item 1, step 4,
+  which is older than the virtual wall thermostat and names no option:
+  it does not hold this until it does.
+- **A boost from auto, and its return to auto.**
+  From AP RoomApi, Block 9 ("Once from auto");
+  the one hardware run started from manual,
+  and both devices went back to manual (`docs/cube-protocol.md:654-668`),
+  from which `docs/api-v1.md:3668` and `:3690-3696` generalise ("then back to
+  the mode they had").
+  Home: the owner's, one radio write; roadmap item 1 does not hold it.
+- **The formula with `brew services` on a real Mac.**
+  From AP Packaging, Block 3, and NOTE Packaging v1.1 "apt upgrade check".
+  CI's macOS job builds, tests and checks the formula on every run
+  (`GUIDELINES/project/CI.md:121`), and the tap holds `massimo-alpha.rb`.
+  Home: roadmap item 1, step 7.
+- **The boxes on the old apt address.**
+  From AP Packaging, Block 11, and NOTE Packaging v1.1 "block 11 site".
+  The old address answers `301` to `https://massimo.metaworx.ch/apt/…`,
+  so apt follows it today;
+  `packaging/README.md:701-718` ("Moving from the old address") keeps the edit
+  by hand recommended, since the redirect is GitHub's and undocumented;
+  nothing tracked says that the sources line was edited on each of the owner's
+  three Pis, nor that `sudo apt update` lists the suite on one after the edit.
+  Home: the owner's; roadmap items 1 and 13 do not hold it.
+- **The store's raise timed on a Raspberry Pi.**
+  From AP StoreRaise, Block 3, and NOTE StoreRaise v1.2 "how block 3 went".
+  `docs/store.md:1214-1218` gives a desktop's 2.0 s up and 2.2 s down for 500 000
+  log rows, "not measured on a Raspberry Pi yet"
+  (`TestRaiseTimes` with `MASSIMO_STORE_RAISE_ROWS`).
+  Home: the owner's; roadmap item 1 does not hold it.
+- **The rollback's store downgrade on macOS.**
+  From NOTE StoreRaise v1.2 "how blocks 1 and 2 went" ("macOS not tried on a Mac").
+  The rollback stops the service with `install.StopLaunchd` and brings it back
+  with `RestartLaunchd` (`cmd/massimo/update_store.go:43`,
+  `cmd/massimo/update.go:329`, `internal/install/darwin.go:551-580`);
+  CI's macOS job rolls back between binaries of one `min_reader`
+  (`.github/workflows/platforms.yml:450-526`), never reaching the downgrade.
+  Home: the owner's, on a Mac, at the next raise of `min_reader` at the latest;
+  roadmap item 1, step 7, does not hold it.
+- **Whether an idle radiator thermostat's daily report follows its
+  decalcification hour or noon.**
+  From AP LegacyLogs (T132; D132 was never decided,
+  D132-A advised not to run it).
+  `docs/cube-protocol.md:332` says it is open; every device watched had 12:00.
+  Home: the owner's, one radiator thermostat's decalcification hour moved,
+  about 6 % duty; roadmap item 1 does not hold it.
+- **How long a battery flag flickers before it stays.**
+  From AP LegacyLogs (T133, the owner's question in D137).
+  `docs/cube-protocol.md:372-373` says no device was seen going from flickering
+  to steady;
+  `docs/api-v1.md:3237-3238` says a radiator thermostat flickers "days before it
+  stays".
+  Home: a read-only look at the owner's server's store, on the owner's word.
+- **"Unlink all and re-link" on hardware.**
+  From AP RadioHealth, Block 12 ("its spare-Cube run to come").
+  The repair is still marked untested (`internal/server/repair_api.go:614`,
+  `docs/api-v1.md:4630`); the hardware day of 2026-11-16 ran the re-link,
+  not this.
+  Home: the owner's, on the spare Cube; roadmap item 1 does not hold it.
+- **A removal through Massimo, read back on hardware.**
+  From AP DeviceUnPairingFix, Block 5, item 2.
+  `docs/cube-protocol.md:823-824` says Massimo's removal with the original software's
+  sequence is *unverified*; the original's own removal of 2026-11-15 is the one
+  recorded (`:1227-1245`).
+  Home: roadmap item 1, step 3, which holds it ("`t:` on a device that answers",
+  the assumptions marked unverified).
+- **A move through Massimo, read back on hardware.**
+  From AP DeviceUnPairingFix, Block 5, item 1.
+  The two moves of 2026-11-16 ran before AP FakeGroup's Block 4 changed the move,
+  and one failed its 0x23 (`docs/cube-protocol.md:1282-1297`);
+  the move now names the C line's room and wakes the device itself (`:621-641`),
+  and a device's wakeup right after its room's is *unverified* (`:640-641`).
+  Home: AP FakeGroup, Block 4's verification for the C line; a room setpoint,
+  a partner's wheel turn and a window contact's check beyond it are the owner's,
+  which roadmap item 1 does not hold.
+- **A wall thermostat's C line after a 0x12, its boost settings.**
+  From AP RoomConfirm, NOTE "how the run went", difference 10
+  ("a false 'not confirmed' would show it").
+  `docs/cube-protocol.md:688-696` says a wall thermostat's C line took a 0x11 within
+  15 s and "0x12 to a wall thermostat was not tried";
+  the room's confirmation compares a wall thermostat's boost all the same.
+  Home: the owner's; roadmap item 1 does not hold it.
+
+## What the retirements leave behind
+
+- **`docs/proxy.md:204-205` waits for "AP RoomApi, Block 8".**
+  The option `proxy_virtual` "is off until the test with the original software has
+  passed (AP RoomApi, Block 8)": the plan is gone, its check is above.
+  Home: the retirement, naming roadmap item 1 or the check above in its place.
+- **Decisions and test labels cited without their plan.**
+  Code and documents that stay name a retired plan's decision by its bare number,
+  which loses its owner with the plan:
+  AP RadioHealth's in `docs/ui.md`, `docs/api-v1.md`,
+  `docs/cube-protocol.md:724` (D181) and `:1208` (D182-A), and
+  `internal/notify/rules.go:160` (D180-B);
+  "(D167)" at `internal/cubeio/repair.go:169`, AP DeviceUnPairingFix's,
+  which RoomMajority.D9 replaced;
+  AP StoreRaise's in `docs/store.md` (D11-A at `:458`, D20-B at `:714`);
+  and AP LegacyLogs' test labels T130, T131, T134 and T135
+  in `docs/api-v1.md:4622` and in `internal/server/confirm.go:10-18`,
+  `confirm_config.go:8`, `repair_api.go:110`, `structure.go:9`,
+  `internal/engine/queue.go:637` and `internal/cubeio/rooms.go:20`,
+  whose findings `docs/cube-protocol.md` has by date alone.
+  RadioHealth.D188 and DeviceUnPairingFix.D167 written with their plan's name
+  stay readable, each beside the RoomMajority rule that changed it.
+  Home: the retirement, writing each as `<Name>.D<n>` or the finding's date,
+  or the next change of each file; nobody's yet.
+- **Roadmap entries the retired plans answer.**
+  Item 2 (the owner's packaging steps) is done as a whole:
+  the ruleset's required All tests passed needs the job `deb`,
+  and the tap has been pushed at every release; item 3 names AP Packaging,
+  as `GUIDELINES/wip/HANDOVER.md:39` does; item 7's tail,
+  "the DNS hooks checking for `curl` and `jq` … (HookDeps)", is done (#181);
+  item 12's "the stale threshold once real data shows what fits" is answered by
+  AP LegacyLogs' Block 10 (50 h and 24 h), the threshold now being two settings;
+  item 6 reads as built by AP ServerLimits,
+  which stays and prunes it at its own retirement.
+  Home: the retirement, for items 2, 3, 7 and 12 and the handover's line.
+
+## Weighed and found settled
+
+From the first retirement, checked again on `main` today: none of its open items
+was settled since, and none of these came open again.
+
+AP UiParts:
+
+- the workflows, the Homebrew build and Dependabot's two new entries (Block 2):
+  CI's runs since, and Dependabot's update runs of `/tools/uibundle` and
+  `/tools/ui-check`, each a success since 2026-11-15;
+  the formula on the owner's Mac is roadmap item 1, step 7;
+- the guard's cost in a CI job (Block 3): shown by every run since;
+  nothing waits on it;
+- the 63 answers without a named type (Block 4): the rule of
+  `tools/apitypes/README.md` ("The routes' inline schemas … get no names");
+- the Cubes list after a sign-out (Block 5):
+  `clearCubeData` (`ui/app.js:1032-1042`, called at `ui/login.js:359`);
+- the header's coming change (Block 6): AP GlobalMenu, Block 12 (#351),
+  and `Problems`' `lead`, `always` and an entry's `action`
+  (`ui/src/shared/problems.tsx:41`, `:204`);
+- Repair… built again at a rename (Block 7):
+  one button whose label follows the name,
+  in a row keyed by the radio address (`ui/src/shared/repair.tsx:276-285`,
+  `ui/src/rooms/Devices.tsx:358`, `:380`);
+- a `Select` beside another control, a `ResultLine` with something after it,
+  choosing rooms (Block 7): `Select`'s `row={false}` (`docs/ui.md:3769`),
+  and "fix(ui):
+  A tile's configuration is no longer built again around the user";
+- `TestLogOfEveryCubeWithoutStore`
+  (Block 8): "test(server): Four tests wait for what they check,
+  not for a fixed time" (AP LooseEnds, Block 5);
+- `Limit` for `markRange`, `Question` for `confirmInPlace` (Block 9):
+  `markRange` is gone, users and roles are parts,
+  and `ui/providers.js` calls no `confirmInPlace`;
+- the scroll tests open to the pending notice (Block 10): the UI runs' fake Cube
+  has every slot free (`-free-slots 50`, AP ServerTraffic, D1-A,
+  `docs/ui-testing.md:494-501`), so the notice that changed the page's height
+  no longer comes, and `test_slow_scroll_goes_down` reads the content's movement
+  ("test(ui-test): The slow scroll test reads the content's movement");
+- `channelMissed` and `owns.*.missed` at a sign-out (Block 12): reset
+  (`ui/src/software/store.ts:533`, `ui/src/maintenance/store.ts:864`);
+- D202, the plain `serverEvent` (Block 12): `MassimoParts.serverEvent`,
+  `update.js` gone;
+- `logout` without a time limit (Block 13):
+  every request ends at `waitOf`'s limit (`ui/app.js:266-331`, AP MobileApp,
+  F32, D82-A);
+- `FileButton`'s one caller (Block 13): five callers now;
+- the two held-answer tests (Block 13): they wait with `taken` ("test(ui-test):
+  A test waits until the page has taken an answer,
+  not until Playwright has it");
+- the Integrations card's general text and its reads (Blocks 10, 13 and 15):
+  "fix(ui): Integrations shows its newest reads and waits for the LAN's answer";
+- the phone's checks of the hidden password form and F31 (Block 14):
+  AP MobileApp, Block 15's phone check, passed;
+- the first owner's form among the rooms, F30 (Block 14): AP FirstOwner;
+- the keep switch of the first owner's form (Block 14):
+  drawn off and not acted on while the app offers none
+  (`ui/src/signin/Owner.tsx:223`, `:263`);
+- `tiles.js`' fallback for a room's name (Block 11): `roomName`, one copy
+  (`ui/src/model/device.ts:129-131`);
+- a rooms load answered for the Cube before (Block 15):
+  dropped (`ui/app.js:954`);
+- the certificate's line and the leaving dialog outside the guard (Block 15):
+  no region by design (`tools/ui-test/test_parts_guard.py:34-37`);
+- the analysis of the redraws: its two defects of Cube settings are tested
+  (`tools/ui-test/test_cube_updates.py:66`, `:105`),
+  its check that build and update agree was decided away (D124-A),
+  and D122-D, Preact, made the rest of its proposals moot;
+- the analysis of the room tile: D130, the guard types, is the guard's check 3
+  (`test_parts_guard.py:22-23`).
+
+AP UnsavedMarks:
+
+- a write sent again under another user's sign-in (Block 3): "SignInResend:
+  a write that met an expired session is not sent again after a sign-in (#353)";
+- the leaving dialog with the chrome (Block 3):
+  a region of its own, no part of the chrome (`docs/ui.md:4356-4359`);
+- the chrome's region and the log's mark (Block 5):
+  the chrome is parts (AP UiParts, Block 14),
+  and the log's mark comes from `ui/src/log/alerts.ts`;
+- the page when the server is gone (D7-A): roadmap item 5;
+- the plain forms (What stays as it is): every region a part since AP UiParts,
+  Block 15;
+- the test of a form taken away after a Reset or a save (Block 1):
+  it takes the form away in the task of the click (`test_unsaved.py:241-268`),
+  where it bites; no planted fault is on record;
+- its analysis of findings: built by its five blocks, its rest above.
+
+AP FirstOwner:
+
+- integration users counting as users (D17-A):
+  their users do not count (AP LooseEnds, D1; `docs/ui.md:304-305`);
+- the phone as its own server (D18-A): AP MobileApp, Block 7, item 2;
+- the typed password in the unseen fields (D43-A): "feat(ui):
+  The sign-in card empties its secrets after a success" (AP LooseEnds, Block 2);
+- `test_a_late_question_of_older_reaches_nothing_of_the_next`:
+  "test(ui-test): The late Older test counts the first user's lines alone";
+- `TestLogAfterReadsABurstOnce/store`:
+  "test(server): Four tests wait for what they check, not for a fixed time".
+
+AP LogCursor:
+
+- a Cube's own view at a `resync` (Found, not changed, 1): AP UiParts, D208,
+  "fix(ui): A Cube's log reads on when the stream starts over";
+- `TestNewerWriteReplaces`' sleep (Found, not changed, 3): "test(server):
+  The newer write's test reads on to the re-send's report" (AP LogEdges,
+  Block 3);
+- ids given out again after a prune (Found, not changed, 4): AP LogEdges, D5-A,
+  the prune keeps the newest row (`docs/store.md:748-759`);
+  a restored store's reuse is `docs/store.md` section 11's;
+- `test_a_jump_down_stays_where_it_went[1100-en]`
+  (Block 1's CI): "test(ui-test):
+  The jump test reads the page's end at each jump";
+  its cause was the pending notice, not the week programme.
+
+From the second retirement, each plan's candidates weighed and found done,
+by the pull requests named, or taken elsewhere:
+
+- AP Packaging (13): the ruleset's Debian checks (All tests passed needs `deb`),
+  the apt key, its secrets and Pages, the tap and its deploy key,
+  the package's start and restart on a real box, Block 7 (AP AptUpdate, #128),
+  Block 11's check after a release, the domain's verification,
+  one install text for the page and the README, the hooks' tools (AP HookDeps,
+  #181), the toolchain in the manifest, the build provenance,
+  and a reflow warning;
+  the Pi moved to the package is recorded by no tracked document,
+  only reported done;
+- AP HookDeps (6): both blocks (#181): the hooks' check for `curl` and `jq`,
+  `Suggests:` in the package, the providers through an ACME client;
+  roadmap item 7's tail; the install warning, roadmap item 12 (AuthWarning);
+- AP SiteOnly (7): all nine blocks (#199, #214, #269, #280, #284, #299),
+  as `GUIDELINES/project/CI.md` describes them, Block 2's check by a real run of
+  2026-11-27;
+- AP RoomApi (6): every block but 8 (#197 to #210), the `features` map,
+  a queue command meeting `ErrBusy`, the pump's data race,
+  the slow-scroll test's setup,
+  `proxy_virtual` in the Cube's row (AP StoreRaise),
+  the thermostats in a release;
+- AP IntegrationUsers (7): Blocks 1 to 8 (#235 to #244, #322);
+  the attach's key collection and the chain not reaching push subscriptions are
+  AP IntegrationLeftovers' Blocks 3, 1 and 2;
+  integration users on an open server (AP LooseEnds, D1);
+  the owner's checks on the Pi, Home Assistant registered and seen on the LAN,
+  a real Home Assistant's first call with it;
+  two plain scripts declaring one name ("test(server/ui):
+  Fail on a top-level name two scripts of a page declare"); the chat's D23,
+  D29 and D32, built in AP StoreRaise's Blocks 3 and 4;
+- AP StoreRaise (10): Blocks 1 to 5 (#321, #323, #335, #338, #339, #343),
+  documented in `docs/store.md:705-715` and `:913-918`; two tests' faults fixed;
+  a down part for every migration; root never opening the store;
+  the title from `display_name`; `proxy_virtual`'s table gone;
+- AP SignInResend (1): its one block (#353);
+  the late `401` of an earlier sign-in, "fix(ui):
+  A 401 of an earlier sign-in opens no second card,
+  and a session a sign-in replaces is ended";
+- AP LegacyLogs (11): Blocks 1 to 4, 6 to 14 (#286, #290, #291, #295, #303),
+  Block 15 as AP RoomConfirm (#316),
+  its docs corrections in `docs/cube-protocol.md`, T133's duty window,
+  K7 (AP ClockWakeup, Block 1), K8, the found Cube in another network,
+  the discovery test's ports, a test's count, the docs pull request #283,
+  and roadmap item 12's stale threshold (above);
+- AP RadioHealth (11): Blocks 1 to 12 and 14 (#309, #311 to #313, #315, #317,
+  #318, #327, #328), the re-link's first run, the repairs' log line (#330),
+  a test's flake under `-race`, the review's bug, the analyses' questions, the
+  FrameType list, byte 4 after `r:`, D113 (#283) and D116 (#317);
+- AP DeviceUnPairingFix (6): Blocks 1 to 3 (#300, #302),
+  the shared addressee for room commands,
+  D167 and D169-A's order (now RoomMajority.D9),
+  the failed 0x23 of 2026-11-16 (AP FakeGroup, Block 4),
+  `t:` and the factory reset;
+- AP RoomConfirm (5): Blocks 1 to 3 (#316) and their hardware check by the L entry
+  and the C line, LegacyLogs' Block 15, its overlap with RadioHealth's Block 8,
+  and the suite CI has run since.
+
+Weighed and left out, as no item:
+
+- decisions taken and not asked back: AP UiParts D223 (its sites are above),
+  D124-A; AP UnsavedMarks D24 (a room's form without an item in ☰)
+  and "the changed meanwhile notice stays";
+  AP FirstOwner D19 to D45, D33-A (the address table's rows by reading) and
+  D35-B (what goes on behind a card);
+  AP LogCursor D4-A, D7-A and D10-A, the last since reversed;
+  AP LinkedRemoval's choices and a remade user's role (AccessEnds.D54-A);
+  AP HookDeps D14-A and D15-A; and the eleven plans' other decisions,
+  each in force as its blocks built it;
+- documented and accepted:
+  the window of an older version's process (`docs/store.md:1624-1628`);
+  the address check's odd spellings, the same origin each (`docs/ui.md`,
+  "as the browser reads it"); `state.device`'s two writers (`docs/ui.md:3417`);
+- harmless, as their NOTEs say, not checked again:
+  a Yes in the same turn as another browser's `update`,
+  which the server refuses; a change read once more through its own event;
+  a scheme deleted elsewhere while edited;
+  Close right after a refused hex value;
+  a failed notification read keeping the rules off until one succeeds;
+  `spellcheck` on a password; a cancelled user's late answer and its round trip;
+  no virtualising of 5000 lines; ids only tests read;
+  older comments naming earlier blocks; `docs/store.md`,
+  a design record of its time, naming three scripts that are gone;
+  the pending installation's text, which does not name streams;
+  `Namer.Current`'s filter; the keep-alive's lag of up to 30 s;
+  Safari before 17.4, whose check every browser now has;
+- "not run here, left to CI": CI has run every one since;
+- the retirements themselves.
