@@ -433,7 +433,7 @@ func TestOpenWarningAtTheStart(t *testing.T) {
 		}},
 		{name: "a revoked integration's users", integration: true, mode: "open", warns: true, make: func(t *testing.T, st *store.Store) {
 			list, _ := st.Integrations(t.Context())
-			if err := st.RevokeIntegration(t.Context(), list[0].UUID, 0); err != nil {
+			if _, err := st.RevokeIntegration(t.Context(), list[0].UUID, 0); err != nil {
 				t.Fatal(err)
 			}
 		}},

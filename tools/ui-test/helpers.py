@@ -1877,7 +1877,8 @@ def assert_login_row(page, what):
 
 # /me of a viewer signed in, for a test that stubs it: no capability of
 # System settings; read, preferences and notifications, as the role
-# viewer is seeded.
+# viewer is seeded. viewer1 is a user of every set, a viewer with a
+# password, which run.sh adds beside the operator and the guest.
 VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_password": True},
           "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
 
@@ -1885,8 +1886,11 @@ VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_pa
 def stub_me(page, capabilities):
     """The page signed in with these capabilities: GET /api/v1/me answered
     as VIEWER's with them (safe_route), and read (loadMe()); the owner's
-    token still answers the other reads. The route as routed; a test
-    takes it away with page.unroute("**/api/v1/me")."""
+    token still answers the other reads. Its user, viewer1, is in the
+    store (run.sh), so that the personal page, whose profile reads the
+    user by name, reads it as a real one's (AP IntegrationLeftovers,
+    D38-A). The route as routed; a test takes it away with
+    page.unroute("**/api/v1/me")."""
     me = dict(VIEWER, capabilities=capabilities)
     routed = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")

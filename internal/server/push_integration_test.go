@@ -185,18 +185,19 @@ func TestPushLinkEndedRefusal(t *testing.T) {
 // A subscription made through an integration for one of its users is sent
 // to only while a call of it would be let in now, as its event stream at
 // a keep-alive. For the user linked to a Massimo user: nothing while that
-// integration's user is disabled or of a disabled role, the linked user is
-// disabled or of a disabled role, the integration is disabled, its
-// maximum lacks read, its own user, the holder of its key, is disabled,
-// or another installation id is accepted; again once each is undone. One
-// made for an unlinked user of the integration follows the same chain
-// without the link; the integration's own, made with its key without the
-// header, follows its key; the linked user's own subscription the store's
-// rule and her role's notifications, none while her role is disabled (AP
-// IntegrationLeftovers, D9-A; docs/api-v1.md, "The subscription"); and one
-// an earlier version made through the integration, which names no
-// identity, is never sent to (AP IntegrationLeftovers, Block 2; D1-A,
-// D2-A).
+// integration's user is disabled, past its end or of a disabled role, the
+// linked user is disabled, past its end or of a disabled role, the
+// integration is disabled, its maximum lacks read, its own user, the
+// holder of its key, is disabled, or another installation id is accepted;
+// again once each is undone; at either end a call for her through the
+// integration is refused as well. One made for an unlinked user of the
+// integration follows the same chain without the link; the integration's
+// own, made with its key without the header, follows its key; the linked
+// user's own subscription the store's rule and her role's notifications,
+// none while her role is disabled (AP IntegrationLeftovers, D9-A;
+// docs/api-v1.md, "The subscription"); and one an earlier version made
+// through the integration, which names no identity, is never sent to (AP
+// IntegrationLeftovers, Block 2; D1-A, D2-A; the ends, D20-A).
 func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -259,6 +260,14 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// ends gives the user who an end date, the zero time for none.
+	ends := func(who string, end time.Time) {
+		t.Helper()
+		if _, err := st.UpdateUser(ctx, who, func(u *store.User) error { u.ExpiresAt = end; return nil }, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	passed := time.Now().Add(-time.Minute)
 	holder := func(disabled bool) {
 		t.Helper()
 		if _, err := st.UpdateUser(ctx, i.UUID+":", func(u *store.User) error { u.Disabled = disabled; return nil }, 0); err != nil {
@@ -274,12 +283,26 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 			t.Fatalf("accept %s: %d %s", instance, rec.Code, rec.Body.String())
 		}
 	}
+	// At an end, a call for anna through the integration is refused too,
+	// as user_disabled: the store's rule passes over a row of a user past
+	// her end on its own, so the push alone would not show the chain's
+	// check of the linked user's end (actingFor).
+	ended := map[string]bool{"the integration's user past its end": true, "the linked user past its end": true}
+	called := func(what string, status int, code string) {
+		t.Helper()
+		rec := sendFromWith(s, "GET", "/api/v1/me", lan, key, "", as(haAnna, LevelView))
+		if rec.Code != status || status != 200 && answerCode(rec.Body.String()) != code {
+			t.Errorf("%s: a call for anna through the integration: %d %s, want %d %s", what, rec.Code, rec.Body.String(), status, code)
+		}
+	}
 	for _, c := range []struct {
 		what                          string
 		do, undo                      func()
 		anna, unlinked, ofIntegration []string
 	}{
 		{"the integration's user disabled", func() { put("/api/v1/users/"+name, `{"disabled":true}`) }, func() { put("/api/v1/users/"+name, `{"disabled":false}`) },
+			own, unlinked, integration},
+		{"the integration's user past its end", func() { ends(name, passed) }, func() { ends(name, time.Time{}) },
 			own, unlinked, integration},
 		{"its role disabled", func() { put("/api/v1/users/"+name, `{"role":"viewer"}`); role(store.RoleViewer, true) }, func() { role(store.RoleViewer, false) },
 			own, unlinked, integration},
@@ -291,6 +314,8 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 			func() { put("/api/v1/integrations/"+i.UUID, `{"max_caps":["read","preferences","notifications"]}`) }, own, none, none},
 		{"the linked user disabled", func() { put("/api/v1/users/anna", `{"disabled":true}`) }, func() { put("/api/v1/users/anna", `{"disabled":false}`) },
 			none, unlinked, integration},
+		{"the linked user past its end", func() { ends("anna", passed) }, func() { ends("anna", time.Time{}) },
+			none, unlinked, integration},
 		{"its own user disabled", func() { holder(true) }, func() { holder(false) },
 			own, none, none},
 		{"another installation accepted", func() { accept("fedcba9876543210fedcba9876543210") }, func() { accept(haInstance) },
@@ -298,8 +323,14 @@ func TestPushThroughIntegrationWhileItsCallIsLetIn(t *testing.T) {
 	} {
 		c.do()
 		check(c.what, c.anna, c.unlinked, c.ofIntegration)
+		if ended[c.what] {
+			called(c.what, 403, "user_disabled")
+		}
 		c.undo()
 		check(c.what+", undone", both, unlinked, integration)
+		if ended[c.what] {
+			called(c.what+", undone", 200, "")
+		}
 	}
 	if subs, err := st.PushSubscriptions(ctx, 0); err != nil || len(subs) != 5 {
 		t.Errorf("the subscriptions after the deliveries: %+v %v", subs, err)

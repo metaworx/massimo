@@ -213,7 +213,7 @@ func TestBootstrapTakesARevokedKeyFromAnIntegrationsUser(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
+			if _, err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
 				t.Fatal(err)
 			}
 			if got, _, _ := s.Token(ctx, held.ID); got.DeletedAt.IsZero() {

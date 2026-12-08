@@ -386,7 +386,7 @@ func TestCountUsersRegular(t *testing.T) {
 	if n, err := s.CountIntegrationUsers(ctx); n != 3 || err != nil {
 		t.Fatalf("the integration's: %d %v", n, err)
 	}
-	if err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
+	if _, err := s.RevokeIntegration(ctx, i.UUID, 0); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := s.CountUsers(ctx); n != 1 {

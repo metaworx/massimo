@@ -22,7 +22,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, wait_rooms, wait_until
+from helpers import commit_field, held_timers, own_id, scaled_ms, settled, show_view, stub_me, wait_rooms, wait_until
 
 # The fake push of a browser: a service worker container whose register
 # and ready give a registration with a pushManager, whose subscription
@@ -356,10 +356,8 @@ def test_preferences_without_notifications(page, case):
     """A role with preferences and without notifications has no
     notifications: the card says why and shows no rules, while the
     settings still follow the user (AP IntegrationLeftovers, D7-C)."""
-    me = dict(GUEST, capabilities=["read", "preferences"])
-    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
-        page.evaluate("loadMe()")
+        stub_me(page, ["read", "preferences"])
         show_view(page, "notify")
         none = page.locator("#notify-none")
         none.wait_for(state="visible")
@@ -378,10 +376,8 @@ def test_notifications_without_preferences(page, case):
     settings stay in the browser (AP IntegrationLeftovers, D7-C, D14-A).
     Only /me is stubbed, so the owner's session makes the write: the
     capability the route asks is the Go tests' (TestNotificationsRoutes)."""
-    me = dict(GUEST, capabilities=["read", "notifications"])
-    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
-        page.evaluate("loadMe()")
+        stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
         assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
         assert page.locator("#notify-none").is_hidden() and page.locator("#notify-body").is_visible()
@@ -401,10 +397,8 @@ def test_server_backup_failed_for_backup_retry_alone(page, case):
     """A server backup that failed is told only to a holder of
     backup.retry (AP ServerBackup, Block 2), and offered to them alone: a
     user with notifications and no backup.retry has every other row."""
-    me = dict(GUEST, capabilities=["read", "notifications"])
-    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
-        page.evaluate("loadMe()")
+        stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
         assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
         assert rule_row(page, "server_backup_failed").count() == 0, "not offered without backup.retry"

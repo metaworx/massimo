@@ -511,10 +511,11 @@ func (s *Server) vapid(ctx context.Context) (push.VAPID, error) {
 const maxDeliveries = 8
 
 // deliverNotification takes what a rule decided, on the rules'
-// goroutine: for a user it may go to (notifiable), it logs it, sends it
-// on the user's own event streams, and hands it to Web Push and to the
-// other deliverers on goroutines of their own, which the server's stop
-// ends.
+// goroutine: for a user it may go to (notifiable: a regular user who
+// holds what it needs, an integration's user whose calls would but for
+// their key and level), it logs it, sends it on the user's own event
+// streams, and hands it to Web Push and to the other deliverers on
+// goroutines of their own, which the server's stop ends.
 func (s *Server) deliverNotification(userID int64, n notify.Notification) {
 	if !s.notifiable(context.Background(), userID, n.Kind) {
 		return
@@ -548,12 +549,16 @@ func (s *Server) deliverNotification(userID int64, n notify.Notification) {
 // userID at all, before it is logged, streamed or handed to a deliverer
 // (AP IntegrationLeftovers, D9-A): to a regular user who holds the
 // capabilities it needs (notifyCaps, holds), so that a user without
-// notifications is told nothing, on the page neither; to an
-// integration's user, whom holds never takes, every kind but those of
-// notifyNeeds, its subscriptions and event streams being held to the
-// chain of its calls (admitPush, subscriber.bound). A store that cannot
-// be read tells nobody, with one Error line of the push's log, as
-// admitPush passes a subscription over, none while the server stops.
+// notifications, disabled, past their end or of a disabled role is told
+// nothing, on the page neither (D37-A); to an integration's user, whom
+// holds never takes, only where a call of it would hold them but for
+// its key and its level (chainHolds; D33-A, D36-A), so that nothing is
+// logged or handed to an app that embeds the server which no call of it
+// could be told, its subscriptions and event streams being held to the
+// whole chain of its calls besides (admitPush, subscriber.bound). A
+// store that cannot be read tells nobody, with one Error line of the
+// push's log, as admitPush passes a subscription over, none while the
+// server stops.
 func (s *Server) notifiable(ctx context.Context, userID int64, kind string) bool {
 	st := s.opts.Store
 	if st == nil {
@@ -572,11 +577,11 @@ func (s *Server) notifiable(ctx context.Context, userID int64, kind string) bool
 	if !ok {
 		return false
 	}
+	told := s.holds
 	if u.IntegrationID != 0 {
-		_, needs := notifyNeeds[kind]
-		return !needs
+		told = s.chainHolds
 	}
-	held, err := s.holds(ctx, u, notifyCaps(kind)...)
+	held, err := told(ctx, u, notifyCaps(kind)...)
 	if err != nil {
 		return unread(err)
 	}
