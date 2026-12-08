@@ -309,9 +309,10 @@ class SessionsTest {
     // address, and its Sessions.
     private fun held(test: (FakeServer, ServerStore, Sessions, Server) -> Unit) = FakeServer().use { fake ->
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val left = KeysLeft(servers, logins, api, logged::add)
+        val checks = Checks()
+        val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
         val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
-        test(fake, servers, Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add), s)
+        test(fake, servers, Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks), s)
     }
 
     @Test
@@ -617,9 +618,9 @@ class SessionsTest {
     // post, for the tests of a code post that comes while a sign-out runs.
     private fun racing(fake: FakeServer, answering: Boolean = false, test: (ServerStore, Sessions, Codes, List<String>, Server) -> Unit) {
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val left = KeysLeft(servers, logins, api, logged::add)
-        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
         val checks = Checks()
+        val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
         val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = answering, node = "node-a") } }
         val st = Sessions(keeper, logins, api, none, left, logged::add, checks)
         val posted = java.util.Collections.synchronizedList(mutableListOf<String>())

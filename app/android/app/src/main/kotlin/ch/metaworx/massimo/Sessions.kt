@@ -29,7 +29,7 @@ data class Checked(val user: String, val id: Long, val kind: String, val created
  * Leaving holds the revoke codes of the sessions whose sign-out is running in
  * this process, from before [Sessions] notes them in `unended` until
  * their logout has answered (AP MobileApp, D126-A). [Codes] posts none of
- * them: a code that came between the noting and the logout would end the
+ * them, and [KeysLeft] revokes none of them by its id (D130-A): a code that came between the noting and the logout would end the
  * session first, and the logout would be refused. Where the logout ends the
  * session its entry goes; where it fails, the code stays for the next
  * contact. A count per code, so that two sign-outs of one session at once
