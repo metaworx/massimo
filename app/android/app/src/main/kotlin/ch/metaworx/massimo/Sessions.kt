@@ -235,8 +235,9 @@ class Sessions(
 
     /** user is the user the last check found for the session held for [s], null where none is held or none was checked. */
     fun user(s: Server): String? {
-        val u = synchronized(checked) { checked[s.id] } ?: return null
-        return if (held(s) != null) u.user else null
+        // D133-A: the record and the token read in one step, so that a put between the two
+        // reads cannot answer the record of the session just replaced
+        return synchronized(checked) { if (held(s) != null) checked[s.id]?.user else null }
     }
 
     /** forget forgets the session held for the server [id], what was checked of it, and its record as held, in one step a check's record cannot come between. */
@@ -268,7 +269,10 @@ class Sessions(
      * while the server was asked revokes nothing and sends no further request
      * with that token (D131-A), and answers what the last check found of the session held now
      * (null till that one is checked), where the server refused or failed the
-     * one asked about and it was replaced or forgotten meanwhile (D132-A). A server's failure and a broken
+     * one asked about and it was replaced or forgotten meanwhile (D132-A). One
+     * whose session was replaced or forgotten while its revoke ran answers the
+     * same, not the replaced session's user (D133-A); once [stopped], a refusal
+     * or a failure writes nothing and answers null (D133-A). A server's failure and a broken
      * connection, which it swallows, go to the log as [end]'s do.
      */
     fun look(s: Server, url: String): Look {
@@ -298,17 +302,26 @@ class Sessions(
             // of the one held now learns it.
             if (!still) return Look(user(s))
             learnKeyId(s, me)
-            Look(me.user, left?.revoke(s, url, token, me) ?: emptyList())
+            // D133-A: the revoke is I/O, so it runs outside the lock; a replacement during it (or
+            // during learnKeyId) must not leave the replaced session's user as the answer: me.user
+            // only while the token is still held, else what the session held now was last found
+            // to be. The ids revoked stay as returned, they were revoked.
+            val revoked = left?.revoke(s, url, token, me) ?: emptyList()
+            Look(if (held(s) == token) me.user else user(s), revoked)
         } catch (e: ServerApi.Refused) {
             // a dead session counts as nothing at the server once forgotten; D132-A: but
             // only while it is still the one held, as with D131-A's: a refusal about a
             // session replaced meanwhile (its logout got there first) answers what the one
             // held now was last found to be
+            // D133-A: once stopped (the list's Exit, D91-A), nothing is forgotten
+            if (stopped()) return Look(null)
             Look(if (forgetIf(s, token)) null else user(s))
         } catch (e: ServerApi.Failed) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
             // D132-A: its record is removed only while the token is still held, the test and
             // the write in one step; the record of a session held now stays
+            // D133-A: once stopped (the list's Exit, D91-A), the record stays and the answer is null
+            if (stopped()) return Look(null)
             val removed = synchronized(checked) {
                 (held(s) == token).also { if (it) checked.remove(s.id) }
             }
