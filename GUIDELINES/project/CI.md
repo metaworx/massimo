@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.80.1)
+# Massimo — CI Conventions (v1.80.2)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -912,8 +912,8 @@ placeholder (the contract, "Secrets and identities").
 Where CI differs, and why:
 
 - Every wait of the tests runs at scale 1 (AP SteadyTests, Blocks 28 and 33):
-  `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to `'1'` in its
-  workflow's `env`, for every job, and `ui-soak.yml` sets `UI_TEST_SCALE`.
+  `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to `'1'` in its workflow's `env`,
+  for every job, and `ui-soak.yml` sets `UI_TEST_SCALE`.
   Where neither is set, the Go kit and the UI suite's `run.sh` take the host's
   load per core, the rule for a local run beside other runs (`docs/testing.md`,
   "The scale"), and a runner's own load is no reason to wait longer:
