@@ -244,10 +244,12 @@ func (rt *runtime) proxyConfigConfirm(c cube.RadioCommand) {
 // configCheck is how a device's C line compared with the configuration
 // writes to it: expected, some were open and not yet judged; waiting,
 // some of those are still not shown; failed, the last re-read judged some
-// not confirmed. The events are the lines to emit.
+// not confirmed. The events are the lines to emit, made from late and due
+// (configEvents).
 type configCheck struct {
 	expected, waiting, failed bool
 	events                    []event
+	late, due                 []confirmReport
 }
 
 // checkConfig compares the open configuration writes to rf with its C
@@ -256,6 +258,14 @@ type configCheck struct {
 // before; at the follow-up's last re-read (end) the rest are not
 // confirmed, a warning each.
 func (s *Server) checkConfig(rt *runtime, rf cube.RFAddress, end bool) configCheck {
+	out := s.judgeConfig(rt, rf, end)
+	s.configEvents(rt, &out)
+	return out
+}
+
+// judgeConfig is checkConfig without the events, which configEvents makes
+// once the follow-up's lock is released (followUpStep holds it here).
+func (s *Server) judgeConfig(rt *runtime, rf cube.RFAddress, end bool) configCheck {
 	snap := rt.client.Snapshot()
 	c := &rt.confirms
 	var out configCheck
@@ -287,11 +297,17 @@ func (s *Server) checkConfig(rt *runtime, rf cube.RFAddress, end bool) configChe
 		return len(w.open) == 0
 	})
 	c.mu.Unlock()
-	for _, r := range due {
+	out.late, out.due = late, due
+	return out
+}
+
+// configEvents makes the lines of what judgeConfig judged.
+func (s *Server) configEvents(rt *runtime, out *configCheck) {
+	for _, r := range out.due {
 		out.events = append(out.events, s.unconfirmed(rt, r))
 	}
-	for _, r := range late {
+	for _, r := range out.late {
 		out.events = append(out.events, s.confirmedLate(rt, r))
 	}
-	return out
+	out.late, out.due = nil, nil
 }
