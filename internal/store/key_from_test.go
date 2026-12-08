@@ -140,7 +140,7 @@ func TestKeyFrom(t *testing.T) {
 		t.Fatal(err)
 	}
 	from := []netip.Prefix{netip.MustParsePrefix("192.0.2.50/32")}
-	approved, err := s.ApproveIntegrationFrom(ctx, req.UUID, []string{"read"}, "", anna.ID, true)
+	approved, _, err := s.ApproveIntegrationFrom(ctx, req.UUID, []string{"read"}, "", anna.ID, true)
 	if err != nil || !slices.Equal(approved.KeyFrom, from) {
 		t.Fatalf("an approval held to an address: %+v %v", approved.KeyFrom, err)
 	}
@@ -150,7 +150,7 @@ func TestKeyFrom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApproveIntegrationFrom(ctx, other.UUID, []string{"read"}, "", anna.ID, true); !errors.Is(err, ErrRequestFromUnknown) {
+	if _, _, err := s.ApproveIntegrationFrom(ctx, other.UUID, []string{"read"}, "", anna.ID, true); !errors.Is(err, ErrRequestFromUnknown) {
 		t.Errorf("an approval held to a request's unknown address: %v, want ErrRequestFromUnknown", err)
 	}
 	if still, ok, err := s.IntegrationByUUID(ctx, other.UUID); err != nil || !ok || still.State != IntegrationPending {

@@ -57,7 +57,7 @@ func TestOpenSetup(t *testing.T) {
 	}
 	garage := approve("Garage", false)
 	revoked := approve("Shed", true)
-	if err := s.RevokeIntegration(ctx, revoked.UUID, 0); err != nil {
+	if _, err := s.RevokeIntegration(ctx, revoked.UUID, 0); err != nil {
 		t.Fatal(err)
 	}
 	refused := request("Attic")

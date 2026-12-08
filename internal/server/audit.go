@@ -535,6 +535,48 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	}
 }
 
+// auditRevokedKeys writes a row token.revoke for each key the request
+// revoked on its way, an approval with attach or an integration's revoke,
+// beside the request's own row (AP IntegrationLeftovers, D29-A, D39-A):
+// the request's principal, address and time, the result ok and the key as
+// its target, as a revoke of that key through the API has them, and in
+// detail the cause, which is the request's action, the integration's
+// uuid, the key's id, uuid and label (name, as tokenSubject names a key)
+// and its heirs, [] for none. Each key has the Info line token revoked,
+// as that revoke writes it. It is called with the keys the store's call
+// returned, whatever it answers: none where its transaction rolled back,
+// and those it revoked where only its read after the commit failed.
+func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []store.RevokedKey) {
+	st := s.opts.Store
+	a := auditOf(r)
+	if st == nil || a == nil {
+		return
+	}
+	remote := s.clientIP(r)
+	for _, k := range keys {
+		heirs := k.Heirs
+		if heirs == nil {
+			heirs = []int64{}
+		}
+		raw, _ := json.Marshal(map[string]any{"cause": a.action, "integration": integration,
+			"key": map[string]any{"id": k.ID, "uuid": k.UUID, "name": k.Label}, "heirs": heirs})
+		e := store.AuditEntry{Time: a.started, Remote: remote, Action: "token.revoke", Target: "token:" + strconv.FormatInt(k.ID, 10), Detail: raw,
+			Result: store.ResultOK}
+		if a.p.named() {
+			e.EffectiveUserID, e.RealUserID, e.TokenID = a.p.user.ID, a.p.realUserID(), a.p.token.ID
+		}
+		// The request's context may be over; the row is written anyway.
+		if _, err := st.Audit(context.WithoutCancel(r.Context()), e); err != nil {
+			s.log.Error("api: audit row of a revoked key not written", "token", k.ID, "cause", a.action, "error", err)
+		}
+		line := []any{"token", k.ID, "cause", a.action, "integration", integration, "remote", remote}
+		if len(k.Heirs) > 0 {
+			line = append(line, "heirs", k.Heirs)
+		}
+		s.log.Info("token revoked", line...)
+	}
+}
+
 // logChange writes the change line of a request that changed something:
 // its action, its target (a device by its serial), what it set (the
 // request's body, its secrets removed), what changed from and to and the
