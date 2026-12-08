@@ -635,6 +635,72 @@ class SessionsTest {
         }
     }
 
+    // replacedWhileAnswering is a check of Anna's session whose answer to
+    // `GET /api/v1/me` is held and then [status]; the session is replaced by
+    // Bob's, which is checked, while it is held (D132-A).
+    private fun replacedWhileAnswering(status: Int, test: (Sessions.Look, Sessions, Server) -> Unit) {
+        held { fake, _, st, s ->
+            st.put(s, "session-anna-fp", fake.base)
+            st.check(s, fake.base)
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/me session-anna-fp") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            fake.answering = { r -> if (r == "GET /api/v1/me session-anna-fp") status else null }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked who is in", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            try {
+                st.replace(s, "session-bob", fake.base)
+                assertEquals("the new session is checked", "bob", st.check(s, fake.base))
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            assertEquals("session-bob", st.held(s))
+            test(found.get(), st, s)
+        }
+    }
+
+    @Test
+    fun aRefusalOfACheckWhoseSessionWasReplacedMeanwhileAnswersTheSessionHeldNow() {
+        // D132-A: the logout of the replaced session got there first; that is no sign-out of the new one
+        replacedWhileAnswering(401) { found, st, s ->
+            assertEquals("the user of the session held now, not null", "bob", found.user)
+            assertEquals("its record stays", "bob", st.user(s))
+            assertTrue("the refusal's catch ran, not the connection's: $logged", logged.none { it.contains("not checked") })
+        }
+    }
+
+    @Test
+    fun aFailureOfACheckWhoseSessionWasReplacedMeanwhileKeepsTheRecordOfTheSessionHeldNow() {
+        // D132-A: a 5xx about the replaced session wipes nothing of the new one
+        replacedWhileAnswering(500) { found, st, s ->
+            assertEquals("the user of the session held now, not null", "bob", found.user)
+            assertEquals("its record stays", "bob", st.user(s))
+            assertTrue("the failure's catch ran, not the connection's: $logged", logged.last().let { it.contains("not checked") && it.contains("status 500") })
+        }
+    }
+
+    @Test
+    fun aFailureOfACheckOfTheSessionStillHeldRemovesItsRecord() {
+        // D132-A: the record is removed while the token is still held, as before it
+        held { fake, _, st, s ->
+            st.put(s, "session-anna-fp", fake.base)
+            assertEquals("anna", st.check(s, fake.base))
+            fake.answering = { r -> if (r == "GET /api/v1/me session-anna-fp") 500 else null }
+            assertNull("nothing known of a session the server failed", st.look(s, fake.base).user)
+            assertNull("its record is gone", st.user(s))
+            assertEquals("session-anna-fp", st.held(s))
+        }
+    }
+
     @Test
     fun aKeysSessionReplacedByAPasswordSessionIsLoggedOutOnceAndNotRevokedByItsId() {
         replaced("session-anna-fp", "session-anna", 0) { fake, servers, _, s ->

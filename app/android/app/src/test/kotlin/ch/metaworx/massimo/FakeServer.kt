@@ -63,6 +63,10 @@ class FakeServer : Closeable {
     @Volatile
     var onRequest: ((String) -> Unit)? = null
 
+    /** answering is the status a request is answered with instead of its usual answer, by its line as [requests] records it, or null for the usual: a test's refusal or failure of one request. */
+    @Volatile
+    var answering: ((String) -> Int?)? = null
+
     /** dropLogout makes `POST /api/v1/logout` end without an answer, a connection that fails. */
     @Volatile
     var dropLogout = false
@@ -78,6 +82,10 @@ class FakeServer : Closeable {
         synchronized(seen) { seen.add("${ex.requestMethod} $path $bearer") }
         onRequest?.invoke("${ex.requestMethod} $path $bearer")
         val m = ex.requestMethod
+        answering?.invoke("$m $path $bearer")?.let { code ->
+            answer(ex, code, """{"error":"answered $code on request"}""")
+            return
+        }
         if (dropLogout && m == "POST" && path == "/api/v1/logout") {
             ex.close()
             return
