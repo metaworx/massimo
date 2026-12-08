@@ -7,7 +7,7 @@ Two of the four decisions come from Block 20's review
 "For the owner at the completion gate").
 The other two come from AP SteadyTests' run, handed to this plan at the
 owner's word (SteadyTests.D21-A, D22-A;
-`wip/2026-11-28_16-20_NOTE_SteadyTests_v1.2_how_the_run_went.md`,
+"NOTE SteadyTests v1.2: how the run went",
 "Found outside the plan").
 Three of them are each built in a small pull request of their own,
 from `main`, for 0.18.

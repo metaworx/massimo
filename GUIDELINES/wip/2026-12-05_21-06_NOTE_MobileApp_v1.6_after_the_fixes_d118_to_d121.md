@@ -6,7 +6,7 @@ on 2026-12-05, was "D122A D123A D124A D125A D126A", with
 The last three decisions come from AP SteadyTests,
 handed to this plan at the owner's word:
 D124 and D125 by SteadyTests.D39-A
-(`wip/2026-12-04_19-55_NOTE_SteadyTests_v1.7_how_the_run_went.md`,
+("NOTE SteadyTests v1.7: how the run went",
 "Found outside the plan"), and D126 by SteadyTests.D48-A.
 D122-A, D124-A, D125-A and D126-A are each built in a small pull request
 of their own, from `main`, for 0.18.
