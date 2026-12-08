@@ -1,4 +1,4 @@
-# AP SteadyTests v1.12: Steady tests at their cause
+# AP SteadyTests v1.13: Steady tests at their cause
 
 ## TL;DR
 
@@ -20,7 +20,8 @@ v1.9 adds three for what the soak and another session found since;
 v1.10 adds three for the open points of v1.9's completion gate;
 v1.11 adds two for what v1.10 and its upward merge left;
 v1.12 adds three: for the soak's two failures,
-and for the re-reads after a write that changes nothing.
+and for the re-reads after a write that changes nothing;
+v1.13 adds two for the open points of v1.12's completion gate.
 
 - fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
   by the test, timed UI states held
@@ -57,6 +58,8 @@ and for the re-reads after a write that changes nothing.
   kit's cleanup cannot abort → corrected, the write's route kept
 - two tests that the soak failed → fixed at their cause;
   a write that changes nothing → followed no longer than needed
+- a re-read counted for a write that came during it → left to that write;
+  lines the guidelines check warns of → broken anew
 
 ### Blocks
 
@@ -118,6 +121,8 @@ and for the re-reads after a write that changes nothing.
 56. ReadBeforeFixed: a test waits for a setting's read, not for "disabled"
 57. IconSigns: the icon choice's test fails by its cause no more
 58. UnchangedWrite: a write that changes nothing is not re-read five times
+59. NewerWrite: a write during its device's re-read keeps all its re-reads
+60. LineBreaks: the lines the guidelines check warns of, broken anew
 
 ## Discussion
 
@@ -356,6 +361,19 @@ then "59B in a separate PR", "60A", "61A" and `PLAN++`:
 - **D61-A.** The line layout that Block 54 left in the emulator's README
   is fixed with Blocks 56 and 57.
 
+The owner, 2026-12-08, on v1.12's completion gate:
+"62b", "63a", "64b", "65 should have run by now. check.",
+"66a both branches and worktrees" and `EXEC`:
+
+- **D62-B.** The re-read that a write can lose is fixed now: Block 59.
+- **D63-A.** A device whose follow-up ended without a change seen
+  keeps all its re-reads until one is seen: recorded, no action.
+- **D64-B.** The warned lines are broken anew in one documentation commit:
+  Block 60.
+- **D65,** checked: the nightly soak of 2026-12-08, run 48045404659,
+  passed on `main` with #568, #570 and #571.
+- **D66-A.** The two builder worktrees and their branches are removed.
+
 ### Decided in the writing
 
 - **Builders:** Opus sub-agents, each on a branch of its own in an isolation
@@ -441,6 +459,13 @@ then "59B in a separate PR", "60A", "61A" and `PLAN++`:
   stops with a gate; nothing is merged or retired.
 - **v1.12's plan commit** and the analysis' sixth revision go onto
   `maint/0.17` and are merged upward.
+- **v1.13's pull requests,** two, built by one Opus sub-agent:
+  Block 59 into `maint/0.17`, whose code has the race too,
+  as a fix for 0.17 targets that branch, and is merged upward
+  once the owner has merged it;
+  Block 60 against `main`, where all its lines are.
+  Their CI is watched; nothing is merged or retired.
+- **v1.13's plan commit** goes onto `maint/0.17` and is merged upward.
 
 ## Analysis
 
@@ -861,6 +886,17 @@ A value changed and then changed back before the device has taken the first
 change leaves the C line holding the value written back,
 and the line still changes when the device takes the first.
 A write that does not decode says nothing of what it changes.
+
+### For Block 59: a re-read counted for a newer write
+
+`followUpStep` lists the devices that are due, re-reads one after another,
+and only then looks up the device's entry again to count the re-read.
+A write that arrives in between has replaced the entry (`afterWrite`):
+the new one is counted a re-read that it never waited for,
+so it loses its first,
+or, before its own expectation is registered,
+it is ended by what the older write expected.
+Older than Block 58; found by reading, not run.
 
 ## Implementation Plan
 
@@ -1800,6 +1836,35 @@ taken onto its branch in their order.
 - **Verification:** the tests by name, old against new; `go vet`; CI.
   A pull request of its own against `main`.
 
+### Block 59: NewerWrite
+
+- **Goal:** a re-read counts only for the follow-up that was due for it;
+  a write that arrives meanwhile keeps all its re-reads.
+- **Changes:** `internal/server/followup.go` (`followUpStep`):
+  the entry that is due is remembered,
+  one that has replaced it is neither counted nor ended,
+  and the open writes are not judged as at their last re-read;
+  `structureStep` and `confirmStep` checked for the same pattern,
+  and what is found reported.
+- **Tests:** with the fake Cube, a write that arrives while its device
+  is re-read: old fails, new passes, 3 runs.
+- **CHANGELOG:** a fragment under `Fixed`.
+- **Commit:** `fix(server): …`
+- **Verification:** the test by name; `go vet`; CI.
+  A pull request of its own into `maint/0.17`.
+
+### Block 60: LineBreaks
+
+- **Goal:** the guidelines check warns no more of the lines
+  that v1.12's run NOTE lists (findings 3 and 4).
+- **Changes:** `docs/testing.md`, `docs/ui-testing.md`, `docs/api-v1.md`
+  and `docs/proxy.md`: those lines broken anew, no word changed.
+- **Tests:** none: texts; the guidelines check before and after.
+- **CHANGELOG:** none.
+- **Commit:** `docs: …`, one commit.
+- **Verification:** the guidelines check; CI.
+  A pull request of its own against `main`.
+
 ### Before each pull request
 
 The branch merges `origin/main`;
@@ -1834,7 +1899,9 @@ v1.11: `chore(aps): +SteadyTests v1.11`, onto `maint/0.17`,
 then `merge: maint/0.17 into main, with SteadyTests v1.11`;
 v1.12: `chore(aps): +SteadyTests v1.12`
 and `chore(aps): +ANALYSIS LeftOpen`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.12`.
+then `merge: maint/0.17 into main, with SteadyTests v1.12`;
+v1.13: `chore(aps): +SteadyTests v1.13`, onto `maint/0.17`,
+then `merge: maint/0.17 into main, with SteadyTests v1.13`.
 
 Block 1:
 
@@ -1903,3 +1970,6 @@ Assisted-by: claude-code:claude-opus-5-5
 - v1.12 (2026-12-07): from the owner's "D58A", "59B in a separate PR",
   "60A", "61A" and `PLAN++`: Blocks 56 to 58;
   D55 replaced by D59 and D60.
+- v1.13 (2026-12-08): from the owner's "62b", "63a", "64b", "66a" and `EXEC`
+  on v1.12's completion gate: Blocks 59 and 60;
+  D63-A and D66-A recorded, D65's soak checked.
