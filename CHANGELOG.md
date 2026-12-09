@@ -8,6 +8,14 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.18.0-alpha.2] - 2026-12-09
+
+### Fixed
+
+- A release run that was re-run many times no longer fails the apt,
+  Homebrew and Android publish jobs with an HTTP 502 while they wait
+  for the signing job.
+
 ## [0.18.0-alpha.1] - 2026-12-09
 
 ### Added
