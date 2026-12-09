@@ -30,7 +30,7 @@ func rePair(t *testing.T, r *rig, rf string) {
 	ctx := context.Background()
 	id := r.rt.storeID.Load()
 	md := r.rt.client.Snapshot().Metadata()
-	in := slices.DeleteFunc(deviceInputs(md), func(d store.DeviceInput) bool { return d.RFAddress == rf })
+	in := slices.DeleteFunc(deviceInputs(md, nil), func(d store.DeviceInput) bool { return d.RFAddress == rf })
 	r.rt.livesMu.Lock()
 	_, err := r.st.SyncDevices(ctx, id, "KEQ0000100", in)
 	r.rt.livesMu.Unlock()
@@ -179,11 +179,17 @@ func TestDeviceLifeNew(t *testing.T) {
 	if code != 200 || life["life"] != float64(1) || life["provisional"] != nil || life["revivable"] != nil {
 		t.Fatalf("new: %d %v", code, out)
 	}
+	// R15: a "new" answer writes no device_replaces line.
+	if rows := linesOf(t, r, "device_replaces"); len(rows) != 0 {
+		t.Fatalf("device_replaces after new: %+v", rows)
+	}
 }
 
-// replaces links a predecessor and offers its name and room; it refuses
-// an unknown uuid, the device itself, a life of its own key, a loop and
-// a predecessor another device replaces already.
+// replaces links a hidden predecessor, ends its life and offers its name
+// and room, none applied; it refuses an unknown uuid, the device itself,
+// a life of its own key, a loop and a predecessor another device
+// replaces already. The hidden device shown again is back with a new
+// life, which may not replace its own successor.
 func TestDeviceLifeReplaces(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, rooms(), stored())
@@ -195,22 +201,31 @@ func TestDeviceLifeReplaces(t *testing.T) {
 			code: "replaces_unknown", params: `{"uuid": "00000000-0000-8000-8000-000000000000"}`},
 		{method: "POST", path: path("0a0205"), body: `{"replaces": "` + u5 + `"}`, status: 409, code: "replaces_self", params: `{"device": "0a0205"}`},
 	})
+	setHidden(t, r, 0x0a0204)
 	code, out := do(t, r.ts, "POST", path("0a0205"), `{"replaces": "`+u4+`"}`)
 	if code != 200 {
 		t.Fatalf("replaces: %d %v", code, out)
 	}
 	offer, _ := out["offer"].(map[string]any)
 	room, _ := offer["room"].(map[string]any)
-	if offer["uuid"] != u4 || offer["name"] != "Heizung Schlafen 1" || room["cube"] != "KEQ0000100" || room["room_id"] != float64(2) || room["room_uid"] == "" {
+	if applied, _ := offer["applied"].([]any); offer["uuid"] != u4 || offer["name"] != "Heizung Schlafen 1" || room["cube"] != "KEQ0000100" ||
+		room["room_id"] != float64(2) || room["room_uid"] == "" || applied == nil || len(applied) != 0 {
 		t.Fatalf("the offer: %v", out)
 	}
 	if life, _ := out["life"].(map[string]any); life["replaces"] != u4 {
 		t.Fatalf("the life: %v", out)
 	}
-	// 0a0206 cannot take 0a0204, which 0a0205 replaces; 0a0204 cannot
-	// replace 0a0205, which replaces it.
+	// 0a0206 cannot take 0a0204, which 0a0205 replaces.
 	checkRefusals(t, r.ts, []refusalCase{
 		{method: "POST", path: path("0a0206"), body: `{"replaces": "` + u4 + `"}`, status: 409, code: "replaces_taken", params: `{"uuid": "` + u4 + `"}`},
+	})
+	// 0a0204 shown again is back with a new life; it cannot replace
+	// 0a0205, whose predecessor it was.
+	setHidden(t, r)
+	if back := lifeOfDevice(t, r, "0a0204"); back["uuid"] == u4 || back["provisional"] != nil || back["revivable"] != nil {
+		t.Fatalf("the device back: %v", back)
+	}
+	checkRefusals(t, r.ts, []refusalCase{
 		{method: "POST", path: path("0a0204"), body: `{"replaces": "` + u5 + `"}`, status: 409, code: "replaces_loop", params: `{"device": "0a0204", "uuid": "` + u5 + `"}`},
 	})
 	// A life of its own key: 0a0206 re-paired and answered new, then
@@ -424,7 +439,7 @@ func TestDeviceMoveLifeNotStarted(t *testing.T) {
 	le, _ := out["life_error"].(map[string]any)
 	params, _ := le["params"].(map[string]any)
 	if code != 200 || out["life"] != nil || le["code"] != "device_life_not_started" || params["device"] != "0a0204" ||
-		params["reason"] != "its life ended or changed meanwhile" || !strings.HasPrefix(le["error"].(string), "device 0a0204 moved, but its new life was not started") {
+		params["reason"] != "ended" || !strings.HasPrefix(le["error"].(string), "device 0a0204 moved, but its new life was not started") {
 		t.Fatalf("the move: %d %v", code, out)
 	}
 }
@@ -448,6 +463,9 @@ func TestDeviceLifeRestore(t *testing.T) {
 	restore := confirmBase + "/devices/0a0205/life/restore"
 	checkNothing(t, r.ts, restore, "life_restore_no_source", `{"device": "0a0205"}`)
 	u4 := lifeOfDevice(t, r, "0a0204")["uuid"].(string)
+	// The predecessor hidden, replaced without a question; its settings
+	// are still its C line's.
+	setHidden(t, r, 0x0a0204)
 	if code, out := do(t, r.ts, "POST", confirmBase+"/devices/0a0205/life", `{"replaces": "`+u4+`"}`); code != 200 {
 		t.Fatalf("replaces: %d %v", code, out)
 	}
@@ -506,6 +524,7 @@ func TestDeviceLifeRestoreStale(t *testing.T) {
 		return c != nil && c.Thermostat != nil && c.Thermostat.ComfortTemp == 23.5
 	})
 	u4 := lifeOfDevice(t, r, "0a0204")["uuid"].(string)
+	setHidden(t, r, 0x0a0204)
 	if code, out := do(t, r.ts, "POST", confirmBase+"/devices/0a0205/life", `{"replaces": "`+u4+`"}`); code != 200 {
 		t.Fatalf("replaces: %d %v", code, out)
 	}
@@ -514,6 +533,7 @@ func TestDeviceLifeRestoreStale(t *testing.T) {
 	if code != 200 || p.Plan == "" || p.Radiograms != 1 {
 		t.Fatalf("preview: %d %s", code, body)
 	}
+	setHidden(t, r) // shown again, so that its settings may change
 	setComfort("24")
 	testkit.Eventually(t, "the predecessor's changed settings", func() bool {
 		c := r.rt.client.Snapshot().Config(0x0a0204)
@@ -582,6 +602,10 @@ func TestDeviceLifeRestoreUnread(t *testing.T) {
 	}
 	if code, _ := codeOf(restoreNothing(deviceNotes([]string{"device 0a0206 \"x\": no configuration (C line) received yet; settings not compared"}, rf), rf)); code != "life_restore_same" {
 		t.Fatalf("an empty plan with a note of another device: %s", code)
+	}
+	// S5: another note of the device is no unread C line.
+	if code, _ := codeOf(restoreNothing([]string{"device 0a0205 \"x\": no live state from the cube yet; mode and setpoint not compared"}, rf)); code != "life_restore_same" {
+		t.Fatalf("an empty plan with another note of the device: %s", code)
 	}
 }
 

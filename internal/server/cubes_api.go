@@ -10,13 +10,16 @@ package server
 // restarts that listener, a changed hidden list applies at once.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -354,6 +357,21 @@ func auditCubeChanges(r *http.Request, before, after store.Cube) {
 	}
 }
 
+// hiddenSyncTimeout bounds the sync of a Cube's device lives after its
+// hidden list changed (applyCube): one short transaction of the store.
+const hiddenSyncTimeout = 30 * time.Second
+
+// cubesContext is the Cubes' context (Run), for work that outlives a
+// request; Background before Run.
+func (s *Server) cubesContext() context.Context {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.cubesCtx == nil {
+		return context.Background()
+	}
+	return s.cubesCtx
+}
+
 // applyCube brings a running Cube in line with its changed row.
 func (s *Server) applyCube(rt *runtime, row store.Cube) error {
 	cfg, err := CubeFromRow(row)
@@ -362,6 +380,19 @@ func (s *Server) applyCube(rt *runtime, row store.Cube) error {
 	}
 	old := rt.config()
 	rt.setConfig(func(c *CubeConfig) { *c = cfg })
+	if !slices.Equal(old.Hidden, cfg.Hidden) {
+		// A device the list shows again may be a replaced one back (AP
+		// Apartments v1.2, D24.5): its lives follow the list (devices.go).
+		// This is the one path that changes a running Cube's hidden list:
+		// setConfig's only caller, and the settings file's IGNORE lines
+		// add only Cubes the store does not know, whose first sync comes
+		// with their connection. setConfig itself could not run it, as it
+		// holds cfgMu, which the sync's rt.hidden() reads. The sync runs
+		// on the Cubes' context, bounded, not the request's.
+		ctx, cancel := context.WithTimeout(s.cubesContext(), hiddenSyncTimeout)
+		s.syncDevices(ctx, rt)
+		cancel()
+	}
 	addr := cfg.Addr
 	if addr == "" {
 		if f, ok := s.foundInfo(rt.cubeSerial()); ok && f.Address != "" {

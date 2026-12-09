@@ -400,7 +400,7 @@ function refusalText(obj, serial, fallback) {
   if (typeof o.code === "string" && o.code) {
     const key = "err." + o.code;
     if (t(key) !== key) {
-      const params = refusalParams(o.params, serial);
+      const params = refusalParams(o.params, serial, o.code);
       const durations = Object.prototype.hasOwnProperty.call(REFUSAL_DURATIONS, o.code) ? REFUSAL_DURATIONS[o.code] : [];
       for (const k of durations) {
         if (typeof params[k] === "string") params[k] = MassimoParts.apiDuration(params[k]);
@@ -417,9 +417,12 @@ function refusalText(obj, serial, fallback) {
 // (deviceName), and each of devices so, where serial is the selected
 // Cube's and its rooms are loaded; a refusal that stopped this one (an
 // object with its error, code and params, as reason) by its own text
-// (refusalText); every other value, and these of another Cube, as given,
-// a list joined by commas.
-function refusalParams(params, serial) {
+// (refusalText); a token, a string a code's text names, by its text,
+// err.<code>.<token>, where the page has one (AP Apartments v1.2, S1,
+// T10: err.device_life_not_started.stayed), and each of a list so; every
+// other value, and these of another Cube, as given, a list joined by
+// commas.
+function refusalParams(params, serial, code) {
   const out = {};
   const own = !!serial && !!state.serial && state.roomsOf === state.serial && String(serial).toLowerCase() === String(state.serial).toLowerCase();
   const devices = own ? state.rooms.flatMap((r) => (r.vwt ? r.devices.concat([r.vwt]) : r.devices)).concat(state.unlisted) : [];
@@ -428,6 +431,12 @@ function refusalParams(params, serial) {
     const d = devices.find((x) => x.rf_address === k || (!!x.serial && x.serial.toLowerCase() === k));
     return d ? deviceName(d) : String(v);
   };
+  const token = (v) => {
+    if (typeof v !== "string" || !code) return String(v);
+    const key = "err." + code + "." + v;
+    const text = t(key);
+    return text !== key ? text : v;
+  };
   for (const [k, v] of Object.entries(params && typeof params === "object" ? params : {})) {
     if ((k === "room" || k.endsWith("_room")) && own) {
       const r = state.rooms.find((x) => x.id === Number(v));
@@ -435,9 +444,11 @@ function refusalParams(params, serial) {
     } else if (k === "device" && own) {
       out[k] = device(v);
     } else if (Array.isArray(v)) {
-      out[k] = v.map((x) => (k === "devices" && own ? device(x) : String(x))).join(", ");
+      out[k] = v.map((x) => (k === "devices" && own ? device(x) : token(x))).join(", ");
     } else if (v && typeof v === "object") {
       out[k] = refusalText(v, serial, "");
+    } else if (typeof v === "string") {
+      out[k] = token(v);
     } else {
       out[k] = v;
     }

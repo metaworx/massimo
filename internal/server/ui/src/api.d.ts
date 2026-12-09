@@ -846,8 +846,13 @@ export interface RestoreStepResult {
 }
 
 export interface RepairPlan {
-  action?: "reset" | "master" | "relink" | "unlink_relink" | "config" | "move" | "list";
-  /** SHA-256 over the action and the lines; the run takes it */
+  action?: "reset" | "master" | "relink" | "unlink_relink" | "config" | "move" | "list" | "life_restore" | "replace";
+  /**
+   * SHA-256 over the action, the lines and, for a replacement, what it binds
+   * beside them (the device, its life, the predecessor, its state, the choice,
+   * the end the store step writes and the name, room and master the list
+   * leaves); the run takes it
+   */
   plan: string;
   steps: {
     what?: string;
@@ -948,6 +953,21 @@ export interface RepairResult {
    * shows
    */
   still_flagged?: string[];
+  /**
+   * Where the repair stopped: whether the Cube took a line of the run; false
+   * where it confirmed none, though a write that timed out may still have
+   * changed it
+   */
+  cube_changed?: boolean;
+  /**
+   * Where a replacement stopped: the predecessor's state on the Cube then;
+   * unlinked out of its room's links, still listed in its room; unpaired no
+   * longer paired, still in the room and device list; parked in room 0 under
+   * its parked name, paired. For remove, an earlier run's unlink leaves no
+   * trace in the Cube's lines, so a retry after one that stopped there says
+   * unchanged
+   */
+  predecessor_left?: "unchanged" | "unlinked" | "unpaired" | "parked" | "removed";
 }
 
 export interface RestorePlan {
@@ -2479,6 +2499,23 @@ export interface DeviceDetail extends Device {
     /** The address the owner gave it; absent for its room number */
     rf_address?: string;
   };
+}
+
+/**
+ * What a replacing device is offered of its predecessor; applied, the parts a
+ * replacement's run applies (none for POST …/life)
+ */
+export interface LifeOffer {
+  uuid: string;
+  name: string;
+  type: string;
+  labels: string[];
+  room: {
+    cube?: string;
+    room_id?: number;
+    room_uid?: string;
+  } | null;
+  applied: ("name" | "room")[];
 }
 
 /**

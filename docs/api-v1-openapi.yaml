@@ -2342,7 +2342,7 @@ paths:
                         type: object
                         properties:
                           device: {type: string}
-                          reason: {type: string}
+                          reason: {type: string, enum: [stayed, ended, unanswered, store], description: "Why, a token the page says as err.device_life_not_started.<token>"}
                   copied:
                     type: object
                     description: What of the room's state and settings was sent; present where the copy ran.
@@ -2436,11 +2436,20 @@ paths:
         written, and no line of the log changes. new, which needs pair,
         keeps the provisional life as a new one. replaces, which needs
         structure, links the life of another device the device replaces,
-        answers a provisional life as new, and offers the predecessor's
-        name, labels and room in offer; it refuses an unknown uuid (404
-        replaces_unknown), the device itself (replaces_self), a life of its
-        own device_key (replaces_same_device), a loop (replaces_loop) and a
-        predecessor another device replaces (replaces_taken).
+        ended or hidden, ends a hidden one's life, answers a provisional
+        life as new, writes a device_replaces line, and offers the
+        predecessor's name, labels and room in offer; an active predecessor
+        is refused with 409 replaces_needs_preview, for GET/POST
+        …/life/replace. It refuses an unknown uuid (404 replaces_unknown),
+        the device itself (replaces_self), a life of its own device_key or
+        serial (replaces_same_device; on another Cube
+        replaces_other_cube_same_device), a loop by the life, its key or its
+        serial (replaces_loop), a predecessor another device replaces
+        (replaces_taken), a re-pairing not yet answered
+        (replaces_unanswered) and one active on another Cube
+        (replaces_active_other_cube); 503 cube_not_connected_yet, where
+        the server serves the predecessor's Cube, until the Cube's first
+        greeting is complete.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/idempotencyKey"}]
       requestBody:
         required: true
@@ -2463,20 +2472,7 @@ paths:
                 properties:
                   ok: {type: boolean}
                   life: {$ref: "#/components/schemas/DeviceLife"}
-                  offer:
-                    type: object
-                    description: "With replaces: what the predecessor had, for a client to offer"
-                    properties:
-                      uuid: {type: string}
-                      name: {type: string}
-                      type: {type: string}
-                      labels: {type: array, items: {type: string}}
-                      room:
-                        type: object
-                        properties:
-                          cube: {type: string}
-                          room_id: {type: integer}
-                          room_uid: {type: string}
+                  offer: {$ref: "#/components/schemas/LifeOffer"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
@@ -2501,11 +2497,12 @@ paths:
         preview sends nothing and shows the lines, their cost and the
         plan's hash, as a repair's preview does; details say where the
         settings came from (source cube with cube, or backup with
-        backup_id and taken_at; uuid; revived). 409
-        life_restore_no_source, life_restore_no_settings,
-        life_restore_types_differ, life_restore_same,
-        life_restore_unread (the device's own configuration not read yet)
-        or device_room_needed say why nothing is to be sent.
+        backup_id and taken_at; uuid; revived), cube and backup_id for a
+        caller with backup alone. 409 life_restore_no_source,
+        life_restore_no_settings, life_restore_types_differ,
+        life_restore_same, life_restore_unread (the planner noted the
+        device's own configuration not read yet) or device_room_needed say
+        why nothing is to be sent.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}]
       responses:
         "200": {$ref: "#/components/responses/RepairPreview"}
@@ -2524,6 +2521,76 @@ paths:
         wakeup of the device's room. Without plan 400; with a plan that
         differs from the preview's 409 repair_changed, and nothing sent.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/repairPlan"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200": {$ref: "#/components/responses/RepairRun"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/RepairRefused"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/RepairStopped"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/life/replace:
+    get:
+      summary: Preview replacing a predecessor by the device
+      x-capability: structure
+      description: >-
+        docs/api-v1.md, "Device lives". The predecessor of replaces is ended,
+        hidden, active or unpaired (a removal that stopped after its t:);
+        for an active one predecessor is required (400
+        replaces_choice_needed): room0 takes it out of its room, kept
+        paired, in room 0 named "<serial> <type word>" (409
+        replaces_unparkable for a type without a word); remove unpairs it
+        (the unlink, t: with the force flag, the list without it). An
+        unpaired one takes remove alone (400 replaces_choice_needed, choices
+        remove), which writes the list without it. For any other it is
+        refused (400 replaces_choice_unused). Then the device is moved into
+        the predecessor's room on this Cube, one that only hidden devices
+        hold included, and takes its name, the room and device list written
+        once. details: replaces, state, predecessor, parked_name for room0,
+        and offer with applied; untested for an active or unpaired
+        predecessor. A radio write: the preview sends nothing and shows the
+        lines, their cost and the plan's hash, as a repair's preview does;
+        the hash covers what the run writes to the store too. The refusals
+        of POST …/life's replaces apply, but replaces_needs_preview; 503
+        cube_not_connected_yet, where the server serves the predecessor's
+        Cube, until the Cube's first greeting is complete.
+      parameters:
+        - {$ref: "#/components/parameters/sn"}
+        - {$ref: "#/components/parameters/rf"}
+        - {name: replaces, in: query, required: true, schema: {type: string, format: uuid}, description: The predecessor's life}
+        - {name: predecessor, in: query, schema: {type: string, enum: [room0, remove]}, description: "For an active predecessor: out of its room, or off the Cube; remove alone for an unpaired one"}
+      responses:
+        "200": {$ref: "#/components/responses/RepairPreview"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+    post:
+      summary: Replace a predecessor by the device
+      x-capability: structure
+      description: >-
+        Runs what the preview of the same path and query showed, once the
+        plan it computes again has the preview's hash, under the Cube's
+        structure lock; then links the predecessor and ends its life in one
+        transaction, with a device_replaces line, its last step. Without
+        plan 400; with a plan that differs from the preview's 409
+        repair_changed, and nothing sent. A run that stops part-way writes
+        no link (repair_stopped) and says cube_changed and predecessor_left;
+        the store's step refused after every write to the Cube went through
+        is 502 where the Cube took a line of the run (cube_changed true);
+        where it took none, the store's own status. Its preview, asked for
+        again, completes it.
+      parameters:
+        - {$ref: "#/components/parameters/sn"}
+        - {$ref: "#/components/parameters/rf"}
+        - {name: replaces, in: query, required: true, schema: {type: string, format: uuid}, description: The predecessor's life}
+        - {name: predecessor, in: query, schema: {type: string, enum: [room0, remove]}, description: "For an active predecessor: out of its room, or off the Cube; remove alone for an unpaired one"}
+        - {$ref: "#/components/parameters/repairPlan"}
+        - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200": {$ref: "#/components/responses/RepairRun"}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -3898,7 +3965,13 @@ paths:
         device_forgotten (a device deleted from the Cube left the server's
         copy; its "state" is the device as the server knew it),
         device_revived (a re-paired device continues its last ended life:
-        uuid, life and provisional in "summary"), cube_found (with a Cube that is not configured in "cube"),
+        uuid, life and provisional in "summary"), device_replaces (a device
+        replaces another: uuid, replaces, replaces_serial and predecessor,
+        one of ended, hidden, room0 and remove, in "summary"),
+        device_returned (at warn, a replaced device back with a new life:
+        uuid, replaced, successor, replaced_as, room and room_uid in
+        "summary"; settled by its move into another room, its removal, or a
+        person), cube_found (with a Cube that is not configured in "cube"),
         restore_step and restore_done (with the progress of a restore in
         "restore", see POST …/restore), notification (with what the
         stream's user is told in "notification", on that user's streams
@@ -5794,7 +5867,7 @@ components:
         application/json:
           schema: {$ref: "#/components/schemas/RepairResult"}
     RepairStopped:
-      description: The Cube discarded a line or the connection failed; the steps say how far the repair got
+      description: The Cube discarded a line or the connection failed, or a store step refused after every write to the Cube went through, where the Cube took a line of the run; the steps say how far the repair got, cube_changed whether the Cube changed
       content:
         application/json:
           schema: {$ref: "#/components/schemas/RepairResult"}
@@ -6504,8 +6577,8 @@ components:
       type: object
       required: [plan, steps, radiograms, duty_cost_pct, slots, held_slots, resets, wakeups, metadata, notes]
       properties:
-        action: {type: string, enum: [reset, master, relink, unlink_relink, config, move, list]}
-        plan: {type: string, description: "SHA-256 over the action and the lines; the run takes it"}
+        action: {type: string, enum: [reset, master, relink, unlink_relink, config, move, list, life_restore, replace]}
+        plan: {type: string, description: "SHA-256 over the action, the lines and, for a replacement, what it binds beside them (the device, its life, the predecessor, its state, the choice, the end the store step writes and the name, room and master the list leaves); the run takes it"}
         steps:
           type: array
           items:
@@ -6560,6 +6633,11 @@ components:
         budget: {$ref: "#/components/schemas/Budget"}
         confirmation: {type: string, enum: [pending], description: "Radiograms were sent: the log's device change line says when the Cube's free slots are back, or names the slots still held and the members left flagged"}
         still_flagged: {type: array, items: {type: string}, description: "The devices reset whose flag the device list read after the resets still shows"}
+        cube_changed: {type: boolean, description: "Where the repair stopped: whether the Cube took a line of the run; false where it confirmed none, though a write that timed out may still have changed it"}
+        predecessor_left:
+          type: string
+          enum: [unchanged, unlinked, unpaired, parked, removed]
+          description: "Where a replacement stopped: the predecessor's state on the Cube then; unlinked out of its room's links, still listed in its room; unpaired no longer paired, still in the room and device list; parked in room 0 under its parked name, paired. For remove, an earlier run's unlink leaves no trace in the Cube's lines, so a retry after one that stopped there says unchanged"
     RestorePlan:
       type: object
       required: [plan, radio_commands, duty_cost_pct, budget]
@@ -7519,6 +7597,23 @@ components:
               properties:
                 temp_method: {type: string, enum: [median, mean], description: How a room without a wall thermostat takes its temperature from its radiator thermostats}
                 rf_address: {type: string, description: The address the owner gave it; absent for its room number}
+    LifeOffer:
+      type: object
+      description: "What a replacing device is offered of its predecessor; applied, the parts a replacement's run applies (none for POST …/life)"
+      required: [uuid, name, type, labels, room, applied]
+      properties:
+        uuid: {type: string}
+        name: {type: string}
+        type: {type: string}
+        labels: {type: array, items: {type: string}}
+        room:
+          type: object
+          nullable: true
+          properties:
+            cube: {type: string}
+            room_id: {type: integer}
+            room_uid: {type: string}
+        applied: {type: array, items: {type: string, enum: [name, room]}}
     DeviceLife:
       type: object
       description: "A device's life the store keeps (docs/api-v1.md, \"Device lives\"); absent without a store"

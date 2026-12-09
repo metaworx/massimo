@@ -4,15 +4,13 @@
 package server
 
 // Device lives in the API (AP Apartments v1.1, Block 2; docs/api-v1.md,
-// "Device lives"): a device's life as GET …/devices/{rf} shows it, the
-// answer to a re-pairing (POST …/devices/{rf}/life: revive the last
-// ended life, keep the new one, or name the device it replaces), and
-// the restore of the predecessor's settings to a revived or replacing
-// device (GET and POST …/devices/{rf}/life/restore), a preview with its
-// radio cost first and a run of what it showed, through the repairs'
-// preview and run and the restore planner's configuration writes. A move
-// between rooms answered "new" is PUT …/devices/{rf} with "life": "new"
-// (config_api.go).
+// "Device lives"): a device's life as GET …/devices/{rf} shows it, and
+// the answer to a re-pairing (POST …/devices/{rf}/life: revive the last
+// ended life, keep the new one, or name the device it replaces). The
+// restore of the predecessor's settings is devicelife_restore.go, the
+// replacement of an active predecessor devicelife_replace.go (AP
+// Apartments v1.2, Block 2a). A move between rooms answered "new" is
+// PUT …/devices/{rf} with "life": "new" (config_api.go).
 
 import (
 	"context"
@@ -23,17 +21,10 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
-	"time"
 
-	"go.metaworx.ch/massimo/internal/backup"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 )
-
-// maxRestoreBackups bounds how many of a Cube's stored backups the
-// restore of a life's settings reads for the predecessor's, newest
-// first.
-const maxRestoreBackups = 50
 
 // lifeUUID is the form of a device life's uuid in a request: 32
 // lower-case hex digits in the groups 8-4-4-4-12, as the store writes
@@ -121,14 +112,18 @@ func (s *Server) lifeOf(ctx context.Context, rt *runtime, d store.Device) *lifeV
 }
 
 // deviceInputs is what the store's SyncDevices takes of the Cube's
-// metadata: every device but the Cube itself.
-func deviceInputs(md *cube.Metadata) []store.DeviceInput {
+// metadata: every device but the Cube itself, each saying whether the
+// Cube's visible list leaves it out (hidden: the hidden list and the
+// hidden room, view.Hidden), and whether a replacement parked it in room
+// 0 (parkedEntry, T2), whose row then keeps the name and the room it had.
+func deviceInputs(md *cube.Metadata, hidden map[cube.RFAddress]bool) []store.DeviceInput {
 	var in []store.DeviceInput
 	for _, d := range md.Devices {
 		if d.RFAddress == cube.ZeroAddress {
 			continue
 		}
-		in = append(in, store.DeviceInput{Serial: d.Serial, RFAddress: d.RFAddress.String(), Type: d.Type.String(), Name: d.Name, RoomID: d.RoomID})
+		in = append(in, store.DeviceInput{Serial: d.Serial, RFAddress: d.RFAddress.String(), Type: d.Type.String(), Name: d.Name, RoomID: d.RoomID,
+			Hidden: hidden[d.RFAddress] || d.RoomID == cube.HiddenRoom, Parked: parkedEntry(d)})
 	}
 	return in
 }
@@ -193,8 +188,11 @@ type lifeRequest struct {
 // is marked merged_into it, a device_revived line is written and no
 // line of the log changes. {"new": true} keeps the new life, which
 // needs pair. {"replaces": "<uuid>"} links the life of another device
-// it replaces and offers its name, labels and room, which needs
-// structure. It answers the life as it is then.
+// it replaces, ended or hidden, ends a hidden one's life, writes a
+// device_replaces line and offers its name, labels and room, which
+// needs structure; an active predecessor is refused for the
+// replacement's route (devicelife_replace.go). It answers the life as
+// it is then.
 func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
@@ -275,25 +273,12 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 		s.log.Info("device life kept as new", "cube", rt.cubeSerial(), "device", rf, "life", answered.Life, "remote", s.clientIP(r))
 		d = answered
 	default:
-		linked, pred, err := st.SetReplaces(ctx, d.ID, *req.Replaces)
-		switch {
-		case errors.Is(err, store.ErrNoPredecessor):
-			return refuse(http.StatusNotFound, codeReplacesUnknown, *req.Replaces)
-		case errors.Is(err, store.ErrReplacesSelf):
-			return refuse(http.StatusConflict, codeReplacesSelf, rf.String())
-		case errors.Is(err, store.ErrReplacesSameDevice):
-			return refuse(http.StatusConflict, codeReplacesSame, rf.String())
-		case errors.Is(err, store.ErrReplacesLoop):
-			return refuse(http.StatusConflict, codeReplacesLoop, rf.String(), *req.Replaces)
-		case errors.Is(err, store.ErrReplacesTaken):
-			return refuse(http.StatusConflict, codeReplacesTaken, *req.Replaces)
-		case errors.Is(err, store.ErrNotLive):
-			return refuse(http.StatusConflict, codeLifeUnknown, rf.String())
-		case err != nil:
-			return fail(http.StatusInternalServerError, "%v", err)
+		// An ended or a hidden predecessor; an active one goes through
+		// the replacement's route (devicelife_replace.go).
+		linked, pred, err := s.answerReplaces(r, rt, rf, d, *req.Replaces)
+		if err != nil {
+			return err
 		}
-		s.reloadDevices(ctx, rt)
-		s.log.Info("device replaces another", "cube", rt.cubeSerial(), "device", rf, "replaces", pred.UUID, "remote", s.clientIP(r))
 		answer["offer"] = s.offerOf(ctx, rt, pred)
 		d = linked
 	}
@@ -304,13 +289,16 @@ func (s *Server) answerLife(w http.ResponseWriter, r *http.Request) error {
 
 // offerView is what a replacing device is offered of its predecessor:
 // its name, its labels (none until labels exist, AP Apartments v1.1,
-// Block 5) and its room, where the room is still there.
+// Block 5) and its room, where the room is still there, null where not;
+// and Applied, the parts a replacement's run applies (D25): the name,
+// and the room where there is one; none for POST …/life's link.
 type offerView struct {
-	UUID   string     `json:"uuid"`
-	Name   string     `json:"name"`
-	Type   string     `json:"type"`
-	Labels []string   `json:"labels"`
-	Room   *offerRoom `json:"room,omitempty"`
+	UUID    string     `json:"uuid"`
+	Name    string     `json:"name"`
+	Type    string     `json:"type"`
+	Labels  []string   `json:"labels"`
+	Room    *offerRoom `json:"room"`
+	Applied []string   `json:"applied"`
 }
 
 // offerRoom is a predecessor's room: its Cube's serial, its number and
@@ -323,7 +311,7 @@ type offerRoom struct {
 
 // offerOf is the offer of a predecessor's name, labels and room.
 func (s *Server) offerOf(ctx context.Context, rt *runtime, pred store.Device) offerView {
-	v := offerView{UUID: pred.UUID, Name: pred.CubeName, Type: pred.Type, Labels: []string{}}
+	v := offerView{UUID: pred.UUID, Name: pred.CubeName, Type: pred.Type, Labels: []string{}, Applied: []string{}}
 	if pred.RoomID == 0 {
 		return v
 	}
@@ -345,148 +333,6 @@ func (s *Server) offerOf(ctx context.Context, rt *runtime, pred store.Device) of
 	}
 	v.Room = &offerRoom{Cube: c.Serial, RoomID: room.RoomID, UID: room.UUID}
 	return v
-}
-
-// buildLifeRestore is the restore of a revived or replacing device's
-// predecessor's settings, as a repair is built: the comfort, eco and
-// other temperatures with the offset, the valve settings and the week
-// programme, each radiogram where it differs from the device's own, by
-// the restore planner (backup.NewPlan) and sent through the queue as a
-// configuration write is. The settings are the predecessor's C line
-// where it is still a device of a Cube the server serves, else those of
-// the newest stored backup of its Cube from before its end.
-func (s *Server) buildLifeRestore(r *http.Request, rt *runtime) (*repairAction, error) {
-	c, _, md, err := s.repairDevice(r, rt)
-	if err != nil {
-		return nil, err
-	}
-	if !c.Type.IsThermostat() {
-		return nil, fail(http.StatusBadRequest, "device %s is a %s and has no settings to restore", c.RFAddress, c.Type)
-	}
-	_, _, d, err := s.liveDevice(r, rt)
-	if err != nil {
-		return nil, err
-	}
-	// Without the device's own settings there is nothing to compare, and
-	// an empty plan would claim the settings are there already.
-	if c.Thermostat == nil && c.Wall == nil {
-		return nil, refuse(http.StatusConflict, codeRestoreUnread, c.RFAddress.String())
-	}
-	room := c.RoomID
-	if room == 0 {
-		return nil, refuse(http.StatusConflict, codeDeviceRoomNeeded, c.RFAddress.String())
-	}
-	src, ok, err := rt.store.LifeSourceOf(r.Context(), d)
-	if err != nil {
-		return nil, fail(http.StatusInternalServerError, "%v", err)
-	}
-	if !ok {
-		return nil, refuse(http.StatusConflict, codeRestoreNoSource, c.RFAddress.String())
-	}
-	want, from, err := s.settingsOf(r.Context(), src)
-	if err != nil {
-		return nil, err
-	}
-	if (want.Thermostat != nil) != (c.Thermostat != nil) || (want.Wall != nil) != (c.Wall != nil) {
-		return nil, refuse(http.StatusConflict, codeRestoreTypes, c.RFAddress.String(), c.Type.String(), want.Type.String())
-	}
-	want.RFAddress, want.Type, want.Serial, want.RoomID = c.RFAddress, c.Type, c.Serial, room
-	if want.Wall != nil {
-		w := *want.Wall
-		w.DisplayActual = nil // the display's mode is the device's own
-		want.Wall = &w
-	}
-	f := &backup.File{Rooms: md.Rooms, Devices: []backup.Device{want}}
-	plan, err := backup.NewPlan(f, backup.Current{Snapshot: rt.client.Snapshot()},
-		backup.PlanOptions{SkipNames: true, SkipClock: true, Hidden: rt.config().Hidden, ShowHidden: rt.showHidden})
-	if err != nil {
-		return nil, passed(http.StatusBadRequest, err, codeConfigNotEncodable)
-	}
-	notes := deviceNotes(plan.Notes, c.RFAddress)
-	if plan.Empty() {
-		return nil, restoreNothing(notes, c.RFAddress)
-	}
-	from["uuid"], from["revived"] = src.Device.UUID, src.Revived
-	a := &repairAction{name: "life_restore", device: c.RFAddress, rooms: []uint8{room}, reread: []cube.RFAddress{c.RFAddress}, details: from, notes: notes}
-	for _, step := range plan.Steps {
-		a.steps = append(a.steps, repairCmd{what: step.What, cmd: step.Command})
-	}
-	return a, nil
-}
-
-// deviceNotes are the notes of the restore planner that concern the
-// device rf: the planner names it first ("device <rf> …"); its notes of
-// the Cube's other devices, which the restore leaves as they are, are
-// not the restore's.
-func deviceNotes(notes []string, rf cube.RFAddress) []string {
-	var out []string
-	for _, n := range notes {
-		if strings.HasPrefix(n, "device "+rf.String()+" ") {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
-// restoreNothing is the refusal of a restore whose plan has nothing to
-// send: the device has its predecessor's settings already
-// (life_restore_same), unless the planner noted something of the device,
-// which it does where it could not compare its settings
-// (life_restore_unread).
-func restoreNothing(notes []string, rf cube.RFAddress) error {
-	if len(notes) > 0 {
-		return refuse(http.StatusConflict, codeRestoreUnread, rf.String())
-	}
-	return refuse(http.StatusConflict, codeRestoreSame, rf.String())
-}
-
-// settingsOf finds the settings of a life's source: the C line of the
-// predecessor where it is a live device of a served Cube, else the
-// newest stored backup of its Cube taken before src.Before that holds a
-// thermostat of its serial. It returns them with what the preview says
-// of where they came from.
-func (s *Server) settingsOf(ctx context.Context, src store.LifeSource) (backup.Device, map[string]any, error) {
-	p := src.Device
-	if !src.Revived && p.EndedAt == "" && p.MergedInto == 0 {
-		if rt := s.runtimeOfRow(p.CubeID); rt != nil {
-			snap := rt.client.Snapshot()
-			if rf, ok := snap.BySerial(p.Serial); ok {
-				if c := snap.Config(rf); c != nil && (c.Thermostat != nil || c.Wall != nil) {
-					return backup.Device{Type: c.Type, Thermostat: c.Thermostat, Wall: c.Wall}, map[string]any{"source": "cube", "cube": rt.cubeSerial()}, nil
-				}
-			}
-		}
-	}
-	st := s.opts.Store
-	list, err := st.Backups(ctx, p.CubeID)
-	if err != nil {
-		return backup.Device{}, nil, fail(http.StatusInternalServerError, "%v", err)
-	}
-	read := 0
-	for _, b := range list {
-		if !src.Before.IsZero() && b.TakenAt.After(src.Before) {
-			continue
-		}
-		if read++; read > maxRestoreBackups {
-			break
-		}
-		body, ok, err := st.BackupBody(ctx, p.CubeID, b.ID)
-		if err != nil || !ok {
-			s.log.Error("backup not read for a device's settings", "backup", b.ID, "found", ok, "error", err)
-			continue
-		}
-		f, err := backup.Unmarshal(body, b.Format == "yaml")
-		if err != nil {
-			s.log.Error("backup not read for a device's settings", "backup", b.ID, "error", err)
-			continue
-		}
-		for _, dv := range f.Devices {
-			if strings.EqualFold(dv.Serial, p.Serial) && (dv.Thermostat != nil || dv.Wall != nil) {
-				return dv, map[string]any{"source": "backup", "backup_id": b.ID, "taken_at": b.TakenAt.UTC().Format(time.RFC3339)}, nil
-			}
-		}
-	}
-	return backup.Device{}, nil, refuse(http.StatusConflict, codeRestoreNoSettings, p.UUID)
 }
 
 // runtimeOfRow is the runtime of the Cube of store row id, nil for one
@@ -575,17 +421,21 @@ func (s *Server) finishLifeOnMove(ctx context.Context, rt *runtime, rf cube.RFAd
 // errRoomStayed is a move answered "new" whose room stayed.
 var errRoomStayed = errors.New("the device stayed in its room")
 
-// lifeNotStartedReason is why a new life was not started, in words.
+// lifeNotStartedReason is why a new life was not started, as a token
+// the page says in its words, err.device_life_not_started.<token> (S1):
+// stayed, it stayed in its room; ended, its life ended or changed
+// meanwhile; unanswered, it is a re-pairing waiting for an answer; store,
+// the store did not take it.
 func lifeNotStartedReason(err error) string {
 	switch {
 	case errors.Is(err, errRoomStayed):
-		return "it stayed in its room"
+		return "stayed"
 	case errors.Is(err, store.ErrNotLive), errors.Is(err, store.ErrNoDevice):
-		return "its life ended or changed meanwhile"
+		return "ended"
 	case errors.Is(err, store.ErrUnanswered):
-		return "it is a re-pairing waiting for an answer"
+		return "unanswered"
 	default:
-		return "the store did not take it"
+		return "store"
 	}
 }
 

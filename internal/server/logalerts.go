@@ -154,6 +154,37 @@ var settleRules = map[string]settleRule{
 	// person, since a room put right before that check, or a line
 	// without a room, has no agreement that settles it (D16-A)
 	"wall_reset": {by: []string{"disagree"}, match: wallAgreed, hand: true},
+	// a replaced device back with a new life (devices.go, AP Apartments
+	// v1.2, D24.5): the same device put into a room other than the
+	// alert's, or removed from the Cube, by the room and device list's
+	// change or its forget; or a person, where neither comes
+	"device_returned": {by: []string{"metadata", "device_forgotten"}, match: returnSettles, any: true, hand: true},
+}
+
+// returnSettles: a later line that puts the returned device into a room
+// other than the alert's room (a move or a placement, the room and
+// device list's device_moved or device_added), takes it out of the list
+// (device_left), or forgets it (device_forgotten). A change into the
+// alert's own room does not settle it.
+func returnSettles(alert, later *event) bool {
+	if later.Kind == "device_forgotten" {
+		return later.Device == alert.Device
+	}
+	room := summaryText(alert, "room")
+	for _, c := range later.ListChanges {
+		if c.Device != alert.Device {
+			continue
+		}
+		switch c.What {
+		case "device_left":
+			return true
+		case "device_moved", "device_added":
+			if c.Room != 0 && fmt.Sprint(c.Room) != room {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // batteryOK: a later battery event of the same device whose level is ok.

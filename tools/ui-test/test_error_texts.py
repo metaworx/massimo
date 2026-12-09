@@ -17,7 +17,11 @@ restart_unavailable and a cause's own code, restart_no_service_manager
 (AP BlockedCauses), and the reboot's, the cause reboot_no_service, say
 their reason once after the row's own words; so does the Software
 page's version line for update_no_health_url, its params as text, and
-the generic update_helper_unstartable."""
+the generic update_helper_unstartable.
+
+A code's token, a param the code's text names, is said by its own text,
+err.<code>.<token>, where the page has one (AP Apartments v1.2, S1 and
+T10), each of a list so; one it has none for, as given."""
 import json
 from pathlib import Path
 
@@ -311,3 +315,36 @@ def test_update_cause_said_once(page, case):
     finally:
         page.unroute(UPDATE)
         show_view(page, "tiles")
+
+
+# A code's tokens, each answer with its text in English and German.
+TOKENS = [
+    ({"error": "device 0a0204 moved, but its new life was not started: stayed", "code": "device_life_not_started",
+      "params": {"device": "0a0204", "reason": "stayed"}},
+     {"en": "0a0204 moved, but its new life was not started: it stayed in its room",
+      "de": "0a0204 ist umgezogen, aber sein neues Leben wurde nicht begonnen: es blieb in seinem Raum"}),
+    ({"error": "the predecessor 0123 is still in the cube's list: give predecessor as one of [room0 remove]",
+      "code": "replaces_choice_needed",
+      "params": {"uuid": "0123", "choices": ["room0", "remove"]}},
+     {"en": "the predecessor 0123 is still in the cube's list; choose one of: out of its room (room 0), off the cube",
+      "de": "der Vorgänger 0123 steht noch in der Liste des Cubes; wähle eine Möglichkeit: aus dem Raum nehmen (Raum 0), vom Cube entfernen"}),
+    ({"error": "the predecessor 0123 is hidden: there is nothing to choose for it, leave predecessor out",
+      "code": "replaces_choice_unused",
+      "params": {"uuid": "0123", "state": "hidden"}},
+     {"en": "the predecessor 0123 is hidden: there is nothing to choose for it",
+      "de": "der Vorgänger 0123 ist ausgeblendet: für ihn gibt es nichts zu wählen"}),
+    ({"error": "device 0a0204 moved, but its new life was not started: later", "code": "device_life_not_started",
+      "params": {"device": "0a0204", "reason": "later"}},
+     {"en": "0a0204 moved, but its new life was not started: later",
+      "de": "0a0204 ist umgezogen, aber sein neues Leben wurde nicht begonnen: later"}),
+]
+
+
+def test_token_said_by_its_text(page, case):
+    """device_life_not_started's reason stayed, replaces_choice_needed's
+    choices and replaces_choice_unused's state are said by their texts,
+    err.<code>.<token>, in the page's language, German at de; a token
+    without a text, as the server gave it."""
+    for answer, said in TOKENS:
+        text = page.evaluate("(a) => refusalText(a, '', '')", answer)
+        assert text == said[case.lang], f"{answer['code']} {answer['params']}: {text!r}"

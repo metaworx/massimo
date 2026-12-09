@@ -16,11 +16,12 @@ import (
 )
 
 // syncDevices brings the runtime's device cache in step with the Cube's
-// metadata: the store's SyncDevices, then the cache by radio address. A
-// device of a hidden room is taken too (the pump drops its events), so
-// that its lives are kept (B13). It holds livesMu, so that an answer to a
-// device's life (devicelife_api.go) runs before or after it, never
-// between its sync and the cache.
+// metadata: the store's SyncDevicesReturns, then the cache by radio
+// address. A device of a hidden room is taken too (the pump drops its
+// events), so that its lives are kept (B13). It holds livesMu, so that an
+// answer to a device's life (devicelife_api.go) runs before or after it,
+// never between its sync and the cache. A replaced device seen again with
+// a new life writes device_returned (returned).
 func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 	md := rt.client.Snapshot().Metadata()
 	if md == nil {
@@ -31,13 +32,41 @@ func (s *Server) syncDevices(ctx context.Context, rt *runtime) {
 		return
 	}
 	rt.livesMu.Lock()
-	defer rt.livesMu.Unlock()
-	rows, err := st.SyncDevices(ctx, id, rt.cubeSerial(), deviceInputs(md))
+	rows, back, err := st.SyncDevicesReturns(ctx, id, rt.cubeSerial(), deviceInputs(md, rt.hidden()))
 	if err != nil {
+		rt.livesMu.Unlock()
 		s.log.Error("devices not kept in step with the cube", "cube", rt.cubeSerial(), "error", err)
 		return
 	}
 	rt.setDevices(rows)
+	rt.livesMu.Unlock()
+	for _, b := range back {
+		s.returned(ctx, rt, b)
+	}
+}
+
+// returned writes device_returned at warn (AP Apartments v1.2, Block 2a,
+// D24.5): a device a replacement ended while it was hidden or kept paired
+// in room 0 is seen again, with a new life; the line names the device,
+// its serial, room, the room of its life when it ended, the one its
+// successor took (null for none), with that room's uid, and the uuids of
+// the successor and of the new life. The device's move into another room
+// settles it, its removal too, and a person (logalerts.go).
+func (s *Server) returned(ctx context.Context, rt *runtime, b store.Return) {
+	var room any
+	summary := map[string]any{"uuid": b.Device.UUID, "replaced": b.Replaced.UUID, "successor": b.Successor, "replaced_as": b.Replaced.ReplacedAs}
+	if b.Replaced.RoomID != 0 {
+		if rm, ok, err := rt.store.RoomByRowID(ctx, b.Replaced.RoomID); err != nil {
+			s.log.Error("returned device's room not read", "cube", rt.cubeSerial(), "error", err)
+		} else if ok {
+			room, summary["room_uid"] = int(rm.RoomID), rm.UUID
+		}
+	}
+	summary["room"] = room
+	// A user's event, nothing the Cube refused: Info in the server's
+	// log, though the line is at warn, an alert (T13).
+	s.log.Info("replaced device returned", "cube", rt.cubeSerial(), "device", b.Device.RFAddress, "successor", b.Successor)
+	rt.emit(event{Kind: "device_returned", Device: b.Device.RFAddress, Serial: b.Device.Serial, Source: "device", Level: "warn", Time: s.now(), Summary: summary})
 }
 
 // deviceOf returns the device's life and room, by radio address, from the
