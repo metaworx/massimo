@@ -8,6 +8,340 @@ the next minor, a fix counts the suffix up.
 
 ## [Unreleased]
 
+## [0.18.0-alpha.1] - 2026-12-09
+
+### Added
+
+- `massimo fakecube -control`: `POST /reset` puts the fake back as it
+  started and drops its clients, which read it anew, so that each UI
+  test file starts from the recorded Cube (AP SteadyTests).
+
+- A nightly CI run, UI soak, runs every web UI test three times in a
+  shuffled order and lists the tests that failed once; it gates nothing
+  (`GUIDELINES/project/CI.md`, section 2; AP SteadyTests).
+
+- `massimo store keygen`, `inspect` and `decrypt` make a key for the
+  server's backups, encrypted zips with a signed manifest, read one
+  without the key and open one with it, saying which box made it.
+
+- The server backs itself up each night, encrypted, onto its targets,
+  each with its own retention, retries and alerts; `massimo store
+  backups`, `backup`, `push` and `pull` reach them.
+
+- An API key ends when unused for the days the owner sets under
+  System settings → Users, off by default; a key may be kept from it,
+  an integration's never, with the password.
+
+- The server's backups go to a WebDAV folder too, such as Nextcloud's,
+  each copy put by a temporary name and moved, plain http warned of.
+
+- An SFTP target for the server's backups: the server makes its key,
+  shown in the card to copy, and pins the host's key once the owner
+  trusts its fingerprint there.
+
+- The server's backups go to an SMB share too, on a NAS or a Windows
+  computer, signed in with a user and password, with no share mounted
+  on the box.
+
+- `make target-test` tests the server backup's targets against Samba
+  and MinIO in Docker, and CI runs it for a change to a target, a test
+  skipped failing it (`tools/target-test/README.md`).
+
+- The server's backups also go to an S3 bucket, of AWS, MinIO, B2, R2
+  or another S3-compatible store, a copy that the bucket's lock refuses
+  to delete kept rather than failed.
+
+- Maintenance's new card Server backups lists the backups with their
+  copies, deleting one no target holds, the targets and the owner's
+  keys, a key made shown only once (docs/ui.md, "Maintenance").
+
+- The owner restores a server backup by scope from its card, the API or
+  `massimo store restore`, each scope replaced whole after a pinned
+  backup, the key held in memory only while needed, and checks a backup.
+
+- An API key may take an end date, at Create key or later on its row,
+  an integration's key too; only who manages its user moves it later
+  or removes it, and the key itself changes it with the password.
+
+- API: `POST /api/v1/log/alerts/{id}/settle` settles, for everyone, a
+  failed command, an unconfirmed write, a wall thermostat's mode reset
+  and an alert nothing else settles; the alerts list seen ones and lines.
+
+- New secret on an API key's row gives it a new secret, shown once, its
+  id kept and its idle clock started again; what held the old one is
+  refused; a kept key takes one only from who manages its user.
+
+- Every update first takes a backup of the server, kept 30 days, and
+  stops where it fails, unless started without one, which Software
+  update offers then and `massimo update -no-backup` does.
+
+- A new box starts from another box's backup in the first-owner card
+  or by `massimo store restore`, the file uploaded or fetched from a
+  target, the key held in memory alone; every scope, then a restart.
+
+- The log shows its open alerts, ☰ counts the unseen and open ones in
+  its one badge, 99+ above 99, Mark shown as seen marks the alerts
+  shown, and Settle settles one that nothing else does.
+
+- `POST /api/v1/tokens/revoke` ends a token by its revoke code, without
+  the token, for an app that forgot it while its server did not answer
+  (`docs/api-v1.md`); the store keeps each code's hash (migration 0100).
+
+- The Android app ends a token it forgot while its server did not answer
+  by its revoke code at the next contact, a removed server's wherever its
+  node answers, for 90 days at most; the list says so (`docs/app.md`).
+
+- The app's list has its ☰ in the header, with the app's version and
+  Exit, Store login in a server's settings, pull down and Back, its
+  servers by name across the page's width (docs/app.md, docs/ui.md).
+
+- The Maintenance page's Limits card sets the stale thresholds, the
+  window limits and the days the log, the audit and the finished
+  commands are kept; a shorter time asks first.
+
+- The server's backups go to a folder in a Nextcloud user's files too,
+  given by the server's address, the user, the folder and an app
+  password, its WebDAV URL made from them.
+
+- `massimo serve -backup-catch-up=false` leaves a night's server backup
+  missed while it was down to the next night, as the UI tests do.
+
+- The web UI's clock, its minute and an open window's next time, can be
+  held by the UI tests while they count what the page draws
+  (`MassimoParts.clock`; AP SteadyTests).
+
+- The page tells a person about failed sign-ins on their name,
+  to confirm, hide or answer with a new password.
+
+- An API key may be held to a list of addresses, which its sessions and
+  the keys it makes keep; an integration's key to its request's address,
+  where its approval says so.
+
+- A key held to addresses may manage other users without the password:
+  add them, set their passwords and give them roles.
+
+- The audit names each key that attaching a new installation to an
+  integration, or revoking the integration, revokes, in a row of its own.
+
+- A user's list of keys shows when a key last took a new secret and, to
+  the user and who manages it, who gave it and from which address.
+
+- The owner renames a server backup key in its row, a pasted SSH line
+  named by its comment where no label is typed, and Make a key offers
+  only the kind the box's keys take (docs/ui.md, "Maintenance").
+
+- A server backup's row shows its SHA-256 and holds its actions in a
+  menu, each target a button in its copy's state whose menu shows the
+  copy's file and SHA-256 and verifies that copy alone.
+
+- A server backup target asks for its password again only where it
+  would go to another server or domain, its Test, off until a change
+  is saved, clears an old error, and its head says active when on.
+
+### Changed
+
+- `serve -poll 0` asks the Cubes for their device lists never, as
+  `watch -poll 0` does, where it meant the default of 10 s; the setting
+  `poll_interval` keeps its range of 10 s to 1 h (AP SteadyTests).
+
+- `massimo fakecube` takes set group and remove group as the Cube does:
+  a device put into a room names it in its C line, and a 0x23 naming
+  another room flags the device (README.md).
+
+- "Copied" stays inside the window at its edges, shows below what was
+  copied at the window's top, over the header, and goes at a scroll.
+
+- Maintenance's Cube backups replace System settings' Backup and restore,
+  so the operator's role, which holds `backup`, no longer has System
+  settings (docs/ui.md, "Maintenance").
+
+- Every refusal and failed run the API answers or stores is said in the
+  page's language by its `code` and `params`, its cause named where one
+  is known, the restart's and the update's too (docs/api-v1.md).
+
+- In the app a server's settings are in three sections, Connection,
+  Login and Certificate, the certificate shown in place of its dialog,
+  Save and Cancel off until a change (docs/app.md, docs/ui.md).
+
+- The room checks read why they leave a room out in one place, which
+  the tests wait on before a check, so that a test's ten minutes
+  start when it says (AP SteadyTests).
+
+- In the app a server's ☰ has App settings, This server's settings and
+  Select server after Personal settings, without "…", between two
+  rules; Sign out shows the app's list (docs/ui.md, docs/app.md).
+
+- ☰'s version copies by its icon too, closes ☰ and says "Copied" at the
+  window's foot, as the app's list does (docs/ui.md).
+
+- My profile says a change that failed in the toast too, in red, as well
+  as on the card's line (docs/ui.md).
+
+- A new password typed twice has one eye for both fields; while the two
+  differ, the second turns red and says so under it, and the form's own
+  line no longer does (docs/ui.md).
+
+- The sign-in card names its server above the title, each fact of its ⓘ
+  with a copy icon; the first owner's card has `massimo user add` on a
+  line of its own to copy (docs/ui.md).
+
+- `make test` runs the tests with `MASSIMO_ENV_FILE=/dev/null`, as
+  `make race` and `make test-armv6` do: no settings file of the
+  checkout's is read (AP SteadyTests, docs/testing.md).
+
+- The app's choice of a server's address tells its tests which answer it
+  took first, so that they order the answers instead of timing them,
+  which a loaded host overran (AP SteadyTests).
+
+- The Rooms page, shown from another page, reads the rooms again, so that
+  its tiles are fresh after time spent elsewhere.
+
+- The Maintenance page's lists say the value they saved, and the line
+  goes after a few seconds; their times read alike, and the Cube
+  intervals offer their default first.
+
+- Notifications need a capability of their own, `notifications`, which
+  the update gives every role and integration that had `preferences`.
+
+- The server's tests can hold a Cube queue's hold of its radio commands
+  until they let it go, so that a test acts within it for as long as it
+  needs (AP SteadyTests).
+
+- An event stream's keep-alive question can be asked of every stream at
+  once, which the tests of a stream's end do after their change rather
+  than counting keep-alives every 30 ms (AP SteadyTests).
+
+- `make ui-test` waits longer on a loaded host, as `go test` does, and
+  says by how much in its first line; CI runs every wait of the tests at
+  its own length.
+
+- Local test runs (`make test`, `race`, `test-armv6`, `fuzz`, `ui-test`)
+  run at nice 10, giving way to the machine's other work; `TEST_NICE`
+  sets the level, 0 none, and CI runs them at normal priority.
+
+- The emulator test's device log holds the radio's lines in every run,
+  and its CI job's notes give the run times measured
+  (`tools/app-emulator/README.md`).
+
+- A configuration write that changes nothing is read back from the Cube
+  once, no longer five times over six minutes (docs/api-v1.md).
+
+- The update removes the push subscriptions an integration made for its
+  users before it, and the integration's next subscription makes them
+  anew.
+
+### Fixed
+
+- On Windows, `massimo store downgrade` of a kept binary whose run link
+  cannot be removed names that link, where it said only "file exists".
+
+- A move, a placement repair and a restore remove the group the
+  device's C line names, and an add or a move wakes the device itself
+  where its room's wakeup misses it (docs/cube-protocol.md).
+
+- The API key shown once after Create key copies with a click, Enter
+  or its copy icon, as every copyable text of the page does.
+
+- An end date of 0001-01-01T00:00:00Z for a user is refused as a passed
+  date, where it made the user without an end.
+
+- A request the client gave up on is audited as a client that went away,
+  not as "too many password checks at once", but on the password routes.
+
+- The Android app keeps its sessions across dark mode and language, ends
+  a session it held when its process ended, and sends no logout for a
+  session the server ended itself, also after a restart (`docs/app.md`).
+
+- In the app a server's page that fails to load shows the list, which
+  says the server does not answer, and Show in My profile checks the
+  server first (docs/app.md).
+
+- With `-stale-after` given, a stale threshold set through the API
+  no longer changes the value in effect: the flag decides, as the
+  settings say.
+
+- Android app: it loads no emoji font from Google Play services at its
+  start, one of two ways Android ended it with that app's persistent
+  process; the WebView's own fonts are the other (`app/README.md`).
+
+- Android app: closing the list while it searches the LAN no longer holds
+  the app up until Android ends it as not responding: the search's calls
+  into the system are made off the main thread (`app/README.md`).
+
+- The header's Cube choice, ☰, the sections menu, a room's MORE and the
+  app's list's ☰ open at the arrow keys; in ☰ and the sections menu the
+  arrow keys move between the entries.
+
+- A shorter `commands.keep_days` removes the older finished commands at
+  once, where it waited for the next command, up to an hour.
+
+- A Cube that closes the connection, or a reconnect, while the server
+  waits for its device list is dialled again at once rather than after
+  the reply timeout of 10 s; commands waiting then fail at once.
+
+- The app asks for the fingerprint at a return once it is resumed with
+  the window's focus, no longer while the launcher is still on top,
+  where it was dropped and left drawn, where touches reached nothing.
+
+- The Android app no longer revokes by a check a session whose logout,
+  its own or that of a sign-in replacing it, is on its way, which the
+  server then refused; one whose logout failed goes at the next check.
+
+- The Android app keeps the cover of a page asked at each return when
+  the system's theme, language or font size changes while the app is
+  hidden, and asks for the fingerprint at the return.
+
+- The Android app no longer crashes when the list calls the app after
+  opening a server: the channel is added once for each WebView.
+
+- A notification for a user who may not be told it, an integration's
+  user whose integration or maximum refuses it or a user past their end
+  date, is no longer logged or handed to an app that embeds the server.
+
+- The Android app's check of a session a sign-in replaced meanwhile no
+  longer revokes keys with its token, says "signed out", wipes the new
+  session's record or lists the old session's user for the new one.
+
+- The app's Turn off no longer says a key was revoked where the server
+  refused it, and asks at the next sign-in before it revokes a key that
+  still works.
+
+- A move, an add or a removal now leaves each room it touches with a
+  master: the one it had if still a radiator or wall thermostat there,
+  else its wall thermostat, else a radiator thermostat, else none.
+
+- `massimo fakecube` clears the communication error of the devices an
+  `r:` lists, as a Cube does, and keeps the failed radiogram's type.
+
+### Security
+
+- Revoking an API key also revokes the keys it made, and theirs, but
+  never the settings file's key.
+
+- A push subscription made through an integration for a Massimo user
+  ends with that link, where it was still sent to after an unlink, a
+  new link or the integration user's removal.
+
+- Attaching a new installation to an integration revokes the old
+  installation's keys, so that the new one collects its key.
+
+- On the page, a request approved as an integration registered before
+  keeps that integration's maximum instead of every capability.
+
+- A push subscription made through an integration gets nothing while
+  the integration's calls for that user would be refused.
+
+- Setting the days the audit keeps needs the capability audit too,
+  so that a holder of settings alone cannot clear the audit.
+
+- A failed sign-in stays open until someone settles it by hand:
+  a user admin, a guest manager for a guest, or the person named;
+  a sign-in no longer clears it.
+
+- A change that gives access, or to an API key, the idle limit or one's
+  own sign-in, asks for the password 5 minutes after it was last given
+  and at each change made with a pasted key; taking access away never.
+
 ## [0.17.0-alpha.1] - 2026-12-09
 
 ### Added
