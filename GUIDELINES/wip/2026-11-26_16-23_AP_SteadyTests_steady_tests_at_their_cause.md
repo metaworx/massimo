@@ -1,4 +1,4 @@
-# AP SteadyTests v2.1: The checks carried from v1, and the stop flake
+# AP SteadyTests v2.2: The checks run, and the stop flake
 
 ## TL;DR
 
@@ -6,18 +6,26 @@ v1 fixed flaky tests at their cause, in 65 blocks (v1.0 to v1.17).
 v2 replaces it and holds what v1 left to look into:
 one check for each point,
 ending in a finding and, where one is due, a proposed change.
-v2.1 adds a flake seen since, with its fix:
+v2.1 added a flake seen since, with its fix:
 the one block that changes code.
+v2.2 records the findings of five checks,
+run on the owner's "EXEC D82-A" of 2026-12-09, and carries D86-A.
 
-- the nightly soak with v1's last blocks → read, each failure given its cause
-- two failures seen once → looked into
-- the sign-in card that reopens after a dismissal → tried in a browser
-- the device row in the DejaVu font → measured
-- three server changes → observed on a real Cube
-- UI waits on Playwright's `expect` → evaluated
-- CI's speed → evaluated
+- the nightly soak with v1's last blocks → not read yet (Block 1)
+- two failures seen once → neither reproduced in 30 runs;
+  the first one's trace was never kept
+- the sign-in card that reopens after a dismissal → no user can reach it;
+  a change dropped on leaving the page is what a user can meet
+- the device row in the DejaVu font → reproduced and measured,
+  a second cause found; cosmetic, seen only under a Linux font fallback
+- three server changes → not run (Block 5, a real Cube)
+- UI waits on Playwright's `expect` → a migration is not worth it;
+  one small change to `wait_until` is
+- CI's speed → measured again; the caches are in;
+  only sharding moves the wall time
 - the request in flight at serve's stop, which failed once on macOS
-  → its times logged, its sleeps replaced by waits, proved under load
+  → its times logged, its sleeps replaced by waits, proved under load;
+  built, in #595 into `maint/0.18`
 
 ### Blocks
 
@@ -48,6 +56,13 @@ failed once on `main` after the v0.17.0-alpha.1 merge.
 Then "PLAN++ D85-A": Block 8, built now,
 in a pull request into `maint/0.18`.
 
+The owner, 2026-12-09, on v2.1's gate:
+"EXEC D82-A": Blocks 2, 3, 4, 6 and 7 run, as checks;
+Blocks 1 and 5 not.
+And "D86 as recommended": D86-A, the 100 ms sleep
+that `TestServiceStopClosesTheStore` keeps after `fc.Close()` is carried,
+as a block for a second sighting of a stop-test flake.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -57,7 +72,12 @@ in a pull request into `maint/0.18`.
   Block 8 is the exception: the owner chose its fix with D85-A.
 - **No block but 8 runs without the owner's go:**
   the `PLAN++` of 2026-12-08 covered writing v2.0,
-  and D85-A covers writing this revision and building Block 8.
+  and D85-A covers writing v2.1 and building Block 8.
+  D82-A covered running Blocks 2, 3, 4, 6 and 7 as checks (done, v2.2);
+  Blocks 1 and 5 wait for a go of their own.
+- **A change a check proposes is not a block yet:**
+  v2.2 records the findings and the changes they propose;
+  a change becomes a block of a later revision when the owner chooses it.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
@@ -96,6 +116,8 @@ shuffled by the run's id, the retry at four times the scale.
 A job is red where a test failed once, even when its retry passed;
 its artifacts last 14 days, and it gates nothing.
 The run of 2026-12-08 that passed (48045404659) is older than v1's Block 59.
+The run of 2026-12-09 (48293918600, 11:41 UTC, `main` with Blocks 59 to 65) failed;
+it is unread, and the first for Block 1.
 
 ### For Block 2: two failures seen once
 
@@ -107,6 +129,39 @@ The run of 2026-12-08 that passed (48045404659) is older than v1's Block 59.
 - `test_sign_in_updates.py::test_a_desktop_keeps_the_focus_and_no_move`
   in the case 1100-de-app: "page errors at load",
   in a local run during v1's Block 4; the retry passed, and no log was kept.
+
+**Finding (2026-12-09, D82-A):** neither failure is reproduced.
+
+- The soak's artifact was still there.
+  It holds the first try's screenshot and four server and fake Cube logs,
+  no trace and no video:
+  a soak's first pass records none, and the retry, which would have, passed.
+- `test_the_card_empties_its_secrets_after_a_sign_in[390-de]` failed
+  at the wait for "the card opened again",
+  after the second sign-in had closed the card, while a read of `/me` was held.
+  The screenshot shows the card closed, the header drawn and "no Cube set up":
+  the page drawn while nobody was known and nothing was loaded.
+  In the code of that day `askLogin` opens nothing while `loginPromise` is set,
+  and the promise stays set if the code inside it throws before `dlg.show()`.
+  Without a trace, which of these happened is not shown.
+  v1's Block 64 (the card closes only once who is in is read)
+  removed the state of the screenshot,
+  and the test holds the settings read now, not `/me`.
+  Repeated by name on `main`: 30 runs, 30 passed (114 s, nice 10, one worker).
+- `test_a_desktop_keeps_the_focus_and_no_move[1100-de-app]`:
+  30 runs, 30 passed.
+  The text "page errors at load" is not in today's code (the guard says `page error: …`);
+  the app case counts uncaught exceptions and unhandled rejections, not the console.
+  No source was observed.
+  Plausible: an uncaught error at load beside `fake_bridge.js`,
+  or a bridge call that is not awaited and fails.
+- No pattern is proven, so no helper is proposed.
+  Calling `askLogin()` by script while a read is held
+  appears about 27 times in 8 test files; the idiom lists do not name it.
+- A change, if wanted: SoakFirstTrace.
+  The soak's first pass keeps a trace of a failure,
+  so a failure the retry passes leaves more than a screenshot.
+  Size S (the soak's workflow and its summary); low risk: the soak gates nothing.
 
 ### For Block 3: the card that reopens
 
@@ -123,6 +178,49 @@ Whether Android's back gesture closes it is not known.
 `test_sign_in_resend.py::test_dismissed_then_a_later_sign_in`
 closes the dialog by script and holds the push's timer, to keep clear of this.
 
+**Finding (2026-12-09, D82-A):** no user can reach the card that reopens.
+It was tried in a browser (390 and 1100 px, English, against the fake Cube,
+by a throwaway probe kept out of the repo)
+and on an emulator (the debug app on a `google_apis` image, not the pinned `default` one).
+
+- The card opens with `show()`, so it is not modal, and `dlg.onclose` is `dismiss`.
+  The only code that calls `dlg.close()` is `done()`, which clears `onclose` first.
+  The dialog has no `method=dialog` form and no `closedby` attribute.
+- Skip for now, Escape and Keep it open call `resumePushes`,
+  but belong to the first owner's card: `toSignIn` switches them off for a plain card.
+  The app's Cancel and Select server unload the page;
+  the browser's back and forward change only the view behind the card;
+  Android's Back goes to `web.goBack()` and then leaves the app.
+  None of these resumes the pushes.
+- In the browser, Escape, a click outside, a dispatched `cancel` event
+  and the browser's back left the card open, its push held, no PUT sent.
+  Only `dlg.requestClose()`, a call by script, brought the loop:
+  card closed, push sent, 401, card open again, the setting taken back,
+  "not sent, since you were signed out" behind the card.
+  The existing test closes by script and so stands for no control a user has.
+- What a user can meet instead:
+  leaving the page with the card open
+  (a reload, closing the tab, Android's Back, the app's Cancel)
+  drops the waiting change without a word.
+  On 390-en, where the server held the user's settings already,
+  the field and the server both showed the old value after the next sign-in;
+  on 1100-en, where the server held none, the browser's value was kept.
+  On the emulator the first Back took the WebView to the list of servers
+  and the held push went with the page; the second Back left the app.
+  The window is narrow:
+  the session must end within the one-second push delay after a settings change.
+  Waiting notification rules go the same way (read from code, not run).
+- Not tried: Chrome's back gesture on an Android phone, a German run,
+  the app's Cancel by running (code only).
+- Changes proposed:
+  the reopen loop is left, unless a dismissable card is ever added
+  (a dismissal would then take the held change back and say "not sent" once:
+  `login.js` about 10 lines and a test);
+  the silent drop on leaving: on `pagehide` with pushes held, a mark in `localStorage`,
+  and the same user's next sign-in pushes the browser's value or says "not sent":
+  `login.js` 20 to 30 lines, a UI test, a docs line;
+  risk medium-low, since it changes which value wins at `loadPreferences` (v1's D14-A rules).
+
 ### For Block 4: the device row in DejaVu
 
 As the builder of v1's Block 14 measured it, not since:
@@ -137,6 +235,54 @@ and `test_room_more.py::test_a_holiday_keeps_the_tools_up_and_the_values_at_the_
 The page's font is `system-ui, sans-serif`;
 a `FONTCONFIG_FILE` that includes `/etc/fonts/fonts.conf` and puts "DejaVu Sans"
 first for `sans-serif`, `system-ui` and `sans` brings the case up.
+
+**Finding (2026-12-09, D82-A):** reproduced, the numbers confirmed,
+and a second cause found.
+
+- DejaVu Sans is installed here; `fc-match sans-serif` gives Noto Sans.
+  `FONTCONFIG_FILE` exported to `run.sh` reaches Chromium through pytest's environment;
+  conftest needs nothing.
+  CI runs the suite in `mcr.microsoft.com/playwright/python:v1.64.1-noble`,
+  and the repo sets no font.
+  The tile's computed font is `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`.
+- Under DejaVu, in 1100-de and 1100-en, 3 runs each:
+  12 of 12 failed, and the retry at scale 4 failed all 12.
+  Under Noto, the same cases once: 4 of 4 passed.
+- Measured at 1100 px: the right column's values end 3.5 px past the row's edge at every age,
+  6.7 px in German expert mode (the exact time causes it, already at "jetzt"),
+  3.5 px in English expert mode.
+  390 px, and Noto at any width: 0.
+- Cause 1, the device row:
+  the aged left cell is a grid of four tracks;
+  the fourth is empty for a valve and still costs an 8 px gap;
+  DejaVu's digits are wider (44.8 px for the value, Noto's 40.3).
+- Cause 2, not named before: only the holiday test at 1100-en fails on it.
+  "Holiday until 12/24, 18:00" is 239.1 px wide in DejaVu,
+  the mode group has 231.3 px,
+  so the group grows and the tile's tools wrap onto their own line, 83.4 px below AUTO.
+  German ("Urlaub bis 24.12., 18:00", 224.8 px) and 390 px stay level.
+- Lever A, the one named above (drop the empty track):
+  plain mode is fixed in both languages, expert mode not (German 6.7 px, English 2.9 px);
+  the tests still failed 3 of 4.
+  It does not fix both.
+- Lever C (the row's column gap from 16 to 8 px):
+  the row fits everywhere under both fonts and the age test passes in both languages;
+  the holiday test still fails at 1100-en (cause 2).
+  Cost: in a tight row the columns can come 8 px apart,
+  against style.css's rule of at least 16 px.
+- Not tried: letting More's label wrap or shrink (cause 2);
+  a smaller or wrapping exact time.
+- Can a user meet it?
+  Windows (Segoe UI), macOS (SF) and Android (Roboto) do not use DejaVu for `system-ui`
+  (general knowledge, not measured).
+  A Linux desktop that falls back to DejaVu Sans does:
+  a few px of the value under the tile's edge at 1100 px,
+  and in English holiday mode the tools on their own line.
+  Phones are not affected.
+  CI cannot see it, its fonts fit; the CI container's fonts were not looked at.
+- A change, if wanted: RowFitsAnyFont, `style.css` only, size S:
+  lever A with a narrower gap in tight rows or a smaller exact time,
+  a separate fix for the holiday label, the pictures taken again.
 
 ### For Block 5: three server changes
 
@@ -167,6 +313,47 @@ calls in 28 files and 41 writes of the page's state in 13;
 their plain `.route(` calls fall to two once v1's Block 65 is merged up.
 No test calls `expect(`; about 31 of 85 test files use `Reads`,
 and `wait_until` is called some 1466 times.
+
+**Finding (2026-12-09, D82-A):** a migration to `expect` is not worth it;
+one small change to `wait_until` is.
+
+- Counted again on `main`: `wait_for_timeout` 83 in 28 files;
+  writes of the page's state 41 in 13; plain `.route(` 2, in `test_tls.py`;
+  `expect(` 0; 42 files use `Reads` (29 take the `reads` fixture in a test's signature);
+  `wait_until` 1470 calls in 83 test files,
+  1448 asserted at the call, 1397 of those with a message.
+- What the calls look at (regex counts, approximate):
+  about 852 (58 %) have one simple form that a locator assertion could state
+  (text, disabled, class, visible, count);
+  230 read the app's own state and cannot move
+  (Python Playwright 1.64.1 has no `expect.poll`,
+  and the page's CSP rules out `wait_for_function` with a string);
+  220 are compound, 7 measure geometry, 161 are not classified.
+- The one real gap: `wait_until` does not retry when `page.evaluate` throws,
+  which `settled` already does.
+  647 calls in 66 files read an element without a guard
+  and fail at once when it is not there yet;
+  one fixed flake was exactly this (`test_password_suggest::test_copy`).
+- Of about 35 UI flakes fixed in v1 and before:
+  none came from `wait_until`'s polling itself, one from its not retrying a throw,
+  about ten from a wait on the wrong condition or moment (`expect` would not choose it better),
+  about five from unscaled or missing waits (`expect` needs the same scaling),
+  the rest from data, traffic, timers, routes and product defects.
+- The region with the most simple-form waits is backup, restore and update
+  (9 files, 181 of its 192 waits);
+  the regions with the most flakes, rooms and settings, are those `expect` covers least.
+- Recommended: drop the migration plan
+  (two idioms in one suite, about 850 rewrites, a review risk at each,
+  no class of flake ended).
+  A change, if wanted: ThrowingWaits.
+  `wait_until` treats an evaluate error as "not yet"
+  and at its timeout raises with the last JS error;
+  about 15 lines in `helpers.py` and a paragraph in `docs/ui-testing.md`,
+  no call site changed; low risk.
+  Proof: an element planted 1 s late; the old wait fails, the new one passes,
+  3 runs at 1100-de.
+  Carried: showing the last value seen in a wait's failure;
+  `expect` allowed in new tests only.
 
 ### For Block 7: CI's speed
 
@@ -199,6 +386,70 @@ On 2026-12-08 (run 48137305205): 14.4 min,
 the UI cases 11.0 to 13.7, the emulator 12.6, armv6 11.6,
 the Debian jobs 4.6 and 5.0; nothing is sharded,
 and the Debian jobs build their own packages.
+
+**Finding (2026-12-09, D82-A):** a full run takes 17 min at the median;
+the caches are in; only sharding moves the wall time;
+queueing is the new factor.
+
+- Measured: 50 runs (40 on `main`, 7 on `maint/0.18`, #595's run 48342116028,
+  run 48137305205 and the first evaluation's 46192151791).
+  Medians are over runs where the whole suite ran (the UI cases and the emulator both).
+  - `main`, the 10 latest full runs:
+    17.1 min (13.9 to 20.9) to "All tests passed", 15.2 without the queue,
+    125.5 runner minutes (115 to 139).
+  - `maint/0.18`, its 3 full runs:
+    20.2 min (18.4 to 23.4), 15.5 without the queue, 118 runner minutes.
+  - #595's run (UI and emulator not needed): 8.0 min, armv6 last; 32 runner minutes.
+- Jobs, median: the UI cases 11.4 to 13.6; the emulator 12.9 (15.9 on 11-28, the cause not shown);
+  armv6 7.8; the Android app 6.8; Race 5.2; the Debian jobs 4.9 and 4.4;
+  the build job 4.5 (3.9 on 11-28).
+- Critical path: every test job waits only for "What to test",
+  so the longest job decides.
+  In 17 full runs the last job was a UI case 9 times, the emulator 5, macOS 3.
+- Queueing: when `main` and `maint/0.18` are pushed within minutes,
+  as upward merges do, jobs queue 4 to 12 min:
+  1.9 min added to the median wall time, up to 8 in the worst run.
+  A run alone queues under a minute.
+  The repo is public, so runner minutes are not billed;
+  the account's concurrency limit could not be read.
+- The advice of 11-28 against today's numbers:
+  - the Go modules' and esbuild's caches in the UI and emulator jobs:
+    in effect already (setup-go's cache is restored in both;
+    the UI bundle takes 4 s against 21 s on 11-28): drop, done;
+  - building once: the tests would wait about 4.5 min for the build,
+    5 to 6 runner minutes saved at most: drop, as before;
+  - the Debian jobs installing the build job's packages:
+    the wall time is unchanged, about 4 runner minutes saved on `main` only,
+    and the build job does not run on pull requests or on `maint`,
+    so two paths are needed: carry, for "test what ships", not for speed;
+  - shards for the UI cases and the emulator's suite,
+    the only lever that moves the wall time much:
+    both together (the four UI cases twice, the emulator twice) take about 6 to 7 min off,
+    either alone at most 1; armv6 then leads.
+    Costs: about 6 % more runner minutes, 5 more jobs a run
+    (more queueing on overlapping pushes), a second emulator boot,
+    and changes to `ci.yml` and both `run.sh` files.
+    The figures are arithmetic on measured step times; no run measured a shard.
+- Wall time or runner minutes, the question left open then, is not decided here:
+  - for the wall time, sharding both is the one big cut,
+    and the overlap queue (2 min at the median) is worth a look first, since sharding deepens it;
+  - for runner minutes, a run uses about 125, which cost nothing on a public repo,
+    the Tested record already skips jobs that passed for the same code,
+    and no lever left saves more than about 5 %.
+- Re-running a failed job costs its own minutes:
+  macOS 4 to 9 runner minutes; armv6 together with macOS 26.6; 6 to 19 min of wall time each.
+  A whole re-run would cost 120 to 130 runner minutes and about 17 min.
+  3 of the last 30 completed CI runs were re-run, all as failed jobs only:
+  48200866947 (`main`, macOS), 48333249275 (`maint/0.18`, macOS)
+  and the tag run of v0.18.0-alpha.1, 48332053039, with 6 attempts.
+- Found on the way, not this plan's:
+  the macOS job is in 3 of the 4 re-runs;
+  it was cancelled at 15.2 and 17.0 min in 48333249275 and 48321613591
+  (probably its timeout; the logs were not read)
+  and queued 10 to 12 min in 3 of the last 12 full `main` runs.
+  The tag run's last attempt failed three Release jobs:
+  the apt repository, the Android app's publishing and the Homebrew formula;
+  that is the release session's.
 
 ### For Block 8: the stop flake
 
@@ -252,6 +503,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 1: SoakRead
 
+- **Status:** not run; it waits for the owner's go.
 - **Goal:**
   each failure of a nightly soak on `main` that holds v1's Blocks 59 to 65 has a cause,
   or the soak passed.
@@ -263,6 +515,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 2: SeenOnce
 
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
 - **Goal:**
   each of the two failures has a cause, or is recorded as not reproduced.
 - **Steps:**
@@ -273,6 +526,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 3: CardReopens
 
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
 - **Goal:**
   known whether a user can meet it.
 - **Steps:**
@@ -283,6 +537,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 4: DejaVuRow
 
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
 - **Goal:**
   the case reproduced today and measured, with pictures.
 - **Steps:**
@@ -292,6 +547,8 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 5: RealCube
 
+- **Status:** not run; a write to a real Cube needs the owner's go,
+  naming the room and the Cube.
 - **Goal:**
   the three changes observed on a real Cube, or recorded as not observed.
 - **Steps:**
@@ -303,6 +560,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 6: ExpectWaits
 
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
 - **Goal:**
   what moving the waits to `expect` would change and cost, region by region.
 - **Result:**
@@ -310,6 +568,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 7: CiSpeed
 
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
 - **Goal:**
   the evaluation's numbers measured again,
   and what of its advice is worth doing.
@@ -318,6 +577,12 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 8: StopInFlight
 
+- **Status:** built 2026-12-09, #595 into `maint/0.18`: CI green, the owner merges.
+  The proof, 1200 runs before and 1200 after under load, saw no failure either way,
+  so the cause of the macOS failure is not shown;
+  the change stands on the race read from the code,
+  and its logged times will show on the next failure where the time went.
+  D86-A: the 100 ms sleep `TestServiceStopClosesTheStore` keeps is carried.
 - **Goal:**
   `TestServeAnswersRequestInFlightAtStop` and its Windows twin
   leave no cause but the product's,
@@ -351,12 +616,21 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.1`, onto `maint/0.18`, where it stays.
+This revision: `chore(aps): +SteadyTests v2.2`, onto `maint/0.18`, where it stays.
 Block 8 is one commit of its own in its pull request,
 `test(cli): …`, with its message under the owner's merge go.
-A block of 1 to 7 commits its finding on its own, with its message under its go.
+A change a check proposes is a block of a later revision,
+with its message under the owner's go for that block.
 
 ## Change History
+
+- v2.2 (2026-12-09): records the findings of Blocks 2, 3, 4, 6 and 7,
+  run on the owner's "EXEC D82-A" by three sub-agents from `origin/main`:
+  nothing committed, nothing pushed, no load planted, nothing sent to a Cube.
+  It records D86-A ("D86 as recommended"),
+  and Block 8's status (#595 open, CI green).
+  Blocks 1 and 5 are marked not run.
+  The changes the findings propose are not blocks yet.
 
 - v2.1 (2026-12-09): adds Block 8, StopInFlight, on the owner's "PLAN++ D85-A":
   the macOS flake `TestServeAnswersRequestInFlightAtStop`, to be built now.
