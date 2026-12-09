@@ -337,9 +337,9 @@ func belowWarn(ev *event) bool {
 }
 
 // unsettled are the warnings and errors of lines (oldest first) that no
-// later event of settling settles, or that have not ended by now; of a
-// kind a person settles, no later settled line names (settledBy), nor,
-// where it has one, its counterpart.
+// later event of settling, later by its id, settles, or that have not
+// ended by now; of a kind a person settles, no later settled line names
+// (settledBy), nor, where it has one, its counterpart.
 func unsettled(lines, settling []event, now time.Time) []logAlert {
 	var out []logAlert
 	for i := range lines {
@@ -427,8 +427,11 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) (
 }
 
 // settlingLines are the later lines that may settle lines (oldest
-// first), of the Cubes of cubes and the server's, since the first of
-// lines: those of the kinds that settle one of them, audit's for an
+// first), of the Cubes of cubes and the server's, logged after the
+// first of lines: after by the log's ids, as unsettled tells a later
+// line, not by the lines' times, which a clock set back between them
+// turns round (AP ClockWakeup v1.1, Block 5). They are the newest
+// settleScan of each kind that settles one of lines, audit's for an
 // auditor only; and, where one is of a kind a person settles, the
 // settled lines whatever the reader may see, a failed sign-in's being
 // the audit's, so that a settle holds for everyone (AP FailedSignIns
@@ -437,8 +440,10 @@ func (s *Server) settlingLines(ctx context.Context, st *store.Store, cubes map[i
 	if len(lines) == 0 {
 		return nil, nil
 	}
+	first := lines[0].ID
 	kinds := map[string]bool{}
 	for _, ev := range lines {
+		first = min(first, ev.ID)
 		for _, k := range settleRules[ev.Kind].by {
 			kinds[k] = true
 		}
@@ -448,7 +453,7 @@ func (s *Server) settlingLines(ctx context.Context, st *store.Store, cubes map[i
 	}
 	var out []event
 	for _, k := range slices.Sorted(maps.Keys(kinds)) {
-		later, err := s.storedLog(ctx, st, cubes, logQuery{kind: k, since: lines[0].Time, minLevel: store.LevelDebug, audit: audit || k == "settled", limit: settleScan})
+		later, err := s.storedLog(ctx, st, cubes, logQuery{kind: k, after: first, minLevel: store.LevelDebug, audit: audit || k == "settled", limit: settleScan})
 		if err != nil {
 			return nil, err
 		}

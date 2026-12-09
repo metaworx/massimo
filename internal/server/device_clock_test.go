@@ -239,7 +239,7 @@ func TestDeviceClockResetsAndSettles(t *testing.T) {
 	if n := len(evs); n != 3 || evs[n-1].Device != "0a0204" || evs[n-1].Level != "info" || evs[n-1].Summary["level"] != clockOK || evs[n-1].Summary["from"] != clockWarn {
 		t.Fatalf("clock events %+v", evs)
 	}
-	if got := alertKinds(t, r.ts); len(slices.DeleteFunc(got, func(k string) bool { return k != "clock" })) != 1 {
+	if got := alertKinds(t, r.ts); len(slices.DeleteFunc(slices.Clone(got), func(k string) bool { return k != "clock" })) != 1 {
 		t.Fatalf("alerts %v, want the other device's clock alone", got)
 	}
 }

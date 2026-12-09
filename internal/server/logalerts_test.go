@@ -851,6 +851,53 @@ func TestSettledSettles(t *testing.T) {
 	}
 }
 
+// An alert is settled by a line logged after it whatever their times,
+// as where the server's clock was set back between them (AP ClockWakeup
+// v1.1, Block 5): a disconnect by a connect stamped an hour before it,
+// and a failed sign-in stamped an hour ahead by its settle, among the
+// alerts and among the person's own (GET /api/v1/me).
+func TestAlertsSettledByOrder(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	row, _, _ := st.Cube(t.Context(), "KEQ0000100")
+	anna := userToken(t, st, "anna", store.RoleOwner)
+	now := time.Now()
+	insertLine(t, st, row.ID, event{Kind: "disconnected", Time: now})
+	if got, _ := alertsOf(t, ts, anna, ""); len(got) != 1 || got[0].Kind != "disconnected" {
+		t.Fatalf("the alerts: %+v, want the disconnect", got)
+	}
+	insertLine(t, st, row.ID, event{Kind: "connected", Time: now.Add(-time.Hour), Summary: map[string]any{"cause": "loss"}})
+	if got, _ := alertsOf(t, ts, anna, ""); len(got) != 0 {
+		t.Errorf("the alerts: %+v, want the disconnect settled by the connect logged after it, an hour earlier by its time", got)
+	}
+
+	own := func() []failedSignIn {
+		t.Helper()
+		code, body := callAPI(t, ts, "GET", "/api/v1/me", anna, "")
+		var me struct {
+			FailedSignIns []failedSignIn `json:"failed_sign_ins"`
+		}
+		if err := json.Unmarshal([]byte(body), &me); code != 200 || err != nil {
+			t.Fatalf("GET /api/v1/me: %d %v %s", code, err, body)
+		}
+		return me.FailedSignIns
+	}
+	failed := addFailedSignIn(t, st, "anna", now.Add(time.Hour))
+	if got := own(); len(got) != 1 || got[0].ID != failed {
+		t.Fatalf("anna's own failed sign-ins: %+v, want %d", got, failed)
+	}
+	if code, e := settleAlert(t, ts, anna, failed); code != 200 {
+		t.Fatalf("anna settles her failed sign-in: %d %s", code, e)
+	}
+	if got, _ := alertsOf(t, ts, anna, ""); slices.Contains(alertIDs(got), failed) {
+		t.Errorf("the alerts after the settle: %+v, want no %d", got, failed)
+	}
+	if got := own(); len(got) != 0 {
+		t.Errorf("anna's own failed sign-ins after the settle: %+v, want none: the settle is logged after it, an hour earlier by its time", got)
+	}
+}
+
 // addFailedSignIn writes into the store a failed sign-in on name, at at
 // or now for the zero time, as logSignIn writes one, and answers its
 // line's id.
