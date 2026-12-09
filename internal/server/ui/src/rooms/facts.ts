@@ -24,7 +24,7 @@ import { cfgFormKey, vwtFormKey } from "./store";
 import { confirmItem, staleText } from "../model/room";
 
 /** The kinds of problems a tile's head and a device's row name, in their order there; a holiday is listed with its end. */
-const KINDS = ["radio", "battery", "window", "unconfirmed", "mixed", "unsaved", "notready", "stale", "mismatch"];
+const KINDS = ["radio", "battery", "clock", "window", "unconfirmed", "mixed", "unsaved", "notready", "stale", "mismatch"];
 
 /** MODE_TONE colours a mode's badge: auto green, manual (and boost) amber, holiday violet. */
 const MODE_TONE: Record<string, string> = { auto: "fill-ok", manual: "fill-warn", holiday: "fill-info" };

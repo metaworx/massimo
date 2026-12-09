@@ -1183,6 +1183,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
 | `setting_duration_range_off` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range, which `0` switches off |
 | `setting_alert_under_warning` | 400 | `alert`, `warning` | `window_alert_after`, its duration `alert`, under `window_warn_after`, its duration `warning`, each as the request leaves it in effect |
+| `setting_error_not_above_warning` | 400 | `error`, `warning` | `clock_error`, its duration `error`, not above `clock_warn`, its duration `warning`, each as the request leaves it in effect |
 | `capability_required_to_set` | 403 | `capability`, `setting` | the request sets `setting`, a value or `null`, which needs `capability` of the caller besides `settings`: `audit.keep_days` needs `audit`; refused before any of its keys is written |
 | `update_window_bad` | 400 | `window`, `example` | `update.auto_window` is no window `HH:MM-HH:MM`, such as `example` |
 | `update_window_short` | 400 | `window`, `min` | `update.auto_window` is shorter than `min` minutes |
@@ -3522,6 +3523,8 @@ The server's settings in the store:
   "duty_wait":         {"value": "10m", "default": "10m", "set": false, "in_effect": "10m", "applies": "restart"},
   "window_warn_after": {"value": "5m",  "default": "5m",  "set": false, "in_effect": "5m",  "applies": "now"},
   "window_alert_after": {"value": "10m", "default": "10m", "set": false, "in_effect": "10m", "applies": "now"},
+  "clock_warn":        {"value": "15m", "default": "15m", "set": false, "in_effect": "15m", "applies": "now"},
+  "clock_error":       {"value": "30m", "default": "30m", "set": false, "in_effect": "30m", "applies": "now"},
   "update.channel":    {"value": "alpha", "default": "alpha", "set": false, "in_effect": "alpha", "applies": "now"},
   "update.auto":       {"value": "off", "default": "off", "set": false, "in_effect": "off", "applies": "now"},
   "update.auto_window": {"value": "03:00-05:00", "default": "03:00-05:00", "set": false, "in_effect": "03:00-05:00", "applies": "now"},
@@ -3563,6 +3566,10 @@ both apply at once, the intervals at the next start.
 before it counts as open too long,
 a warning and then an alert (5 and 10 minutes, 1m to 24h,
 the alert not under the warning, at once; a device's `window`, above).
+`clock_warn` and `clock_error` are how far off a device's clock may be
+before it counts as a warning and then an error (15 and 30 minutes, 5m to 3h,
+the error above the warning, at once; a device's `clock`, above):
+a device's level follows a change at once, its log at its next switch point.
 `commands.keep_days` is how many days finished commands are kept (see Commands),
 a number, 0 for ever, the default, at most 3650, and applies at once:
 a lower value removes the older finished commands within moments;
@@ -3661,7 +3668,8 @@ and `serverbackup.time` a time `HH:MM`.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,
-`window_warn_after` and `window_alert_after` 1m to 24h.
+`window_warn_after` and `window_alert_after` 1m to 24h,
+`clock_warn` and `clock_error` 5m to 3h.
 Every value is checked before any is written.
 The answer is that of `GET`.
 
@@ -4004,6 +4012,44 @@ A change of a device's level is a `battery` event in the log,
 its `summary` the `level` and the one before (`from`); `low` at warn.
 Where someone marked new batteries, its `summary` has `cause` `replaced` too,
 and `by` names who marked them.
+
+`clock`, beside `state`, is a radiator or wall thermostat's clock
+as the server estimates it (AP ClockWakeup v1.1, Block 5);
+no line of the Cube carries a device's time.
+In auto mode, a device changes its setpoint from one period's temperature
+to the next at the switch points of its week programme, by its own clock:
+a change seen within 3 hours of such a switch point,
+read by the server's clock in the Cube's time zone,
+says how far the device's clock is off,
+`offset_s`, ahead positive, behind negative, in whole minutes.
+Two such offsets within 5 minutes of each other make it known.
+The poll and a wall thermostat's 3 minutes between reports leave a few minutes of doubt,
+so a smaller offset says nothing.
+A change by hand to a temperature the programme does not switch between
+says nothing either.
+`level` is `ok`, or `warn` and `error` once the offset reaches
+`clock_warn` and `clock_error` (15 and 30 minutes, see the settings);
+`seen` is when the server saw the switch point that told it.
+A clock not known is `unknown`, with `why`:
+since an event that can change it, with its `since`,
+new batteries marked or a low level `ok` again (`batteries`),
+a wall thermostat back after 5 minutes or more without reports (`wall_return`),
+the Cube's change of summer or winter time for a device that does not switch
+by itself (`time_change`), a Cube restart (`cube_restart`),
+the clocks set through the server (`clock_set`, `POST …/clock`);
+else what gives no estimate yet:
+no current report (`no_report`), not in auto mode (`not_auto`),
+a programme of one temperature (`no_switch`),
+or no two switch points that agree yet (`waiting`).
+A clock not known alarms no one.
+The server keeps the estimates in memory
+and rebuilds them at a start from its log's last week.
+At `warn` and `error` the device is among its Cube's `problems` (`GET /api/v1/cubes`),
+and the web UI marks its row and tile;
+the remedy is Set the clocks on the Cube's page (`POST …/clock`).
+An offset that changes a device's level from its last `clock` event's
+is a `clock` event in the log (below).
+Absent for a virtual wall thermostat and a device that is no thermostat.
 
 How old the values are: a device with state also has `received`,
 the time per value of `state` (same names) at which the server saw its current
@@ -5738,6 +5784,7 @@ of the same Cube, or of the server for the server's own:
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
 | `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
+| `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
@@ -6014,6 +6061,18 @@ and in its `summary` the `line`, the `time` it carries,
 the `devices` and the `estimate_pct` of the duty cycle,
 and the `duty_pct` the Cube last reported before it,
 against which the read-back's greeting shows what the push cost.
+`clock`, source `device`, a device's clock at its switch points
+(see the devices' `clock`), written when an offset changes the device's level
+from its last `clock` event's, none counting as `ok`:
+at `warn` for `warn` and `error`, an alert,
+at `info` for `ok`, which settles it;
+the same device's next `clock` settles it at any level,
+so that the newest is the alert.
+A clock not known writes nothing.
+Its `summary` has the `level`, the one before (`from`),
+the `offset_s` in whole minutes, ahead positive,
+when the switch point was `seen`, and the switch point itself, `switch_at`,
+`YYYY-MM-DD HH:MM` by the Cube's time.
 `mismatch`, source `cube`, a C line and the room list, or the members of a room,
 that differ (see "The Cube's lines against its room list" under the devices):
 at `warn` with `state` `found`, once, a room master's again once read,

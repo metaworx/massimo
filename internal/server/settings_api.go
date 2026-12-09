@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/devclock"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/update"
@@ -141,6 +142,15 @@ var durationSettings = []durationSetting{
 		inEffect: func(s *Server) time.Duration { w, _ := s.windowLimits(); return w }},
 	{key: store.WindowAlertKey, def: view.WindowAlertAfter, min: time.Minute, max: 24 * time.Hour, now: true,
 		inEffect: func(s *Server) time.Duration { _, a := s.windowLimits(); return a }},
+	// How far off a device's clock may be before it counts as a warning,
+	// then an error, the second above the first (AP ClockWakeup v1.1,
+	// Block 5, D9-A): from 5 minutes, past a wall thermostat's 3 between
+	// its reports, to 3 hours, the farthest a clock is estimated
+	// (devclock.Window).
+	{key: store.ClockWarnKey, def: devclock.DefaultWarn, min: 5 * time.Minute, max: devclock.Window, now: true,
+		inEffect: func(s *Server) time.Duration { w, _ := s.clockLimits(); return w }},
+	{key: store.ClockErrorKey, def: devclock.DefaultError, min: 5 * time.Minute, max: devclock.Window, now: true,
+		inEffect: func(s *Server) time.Duration { _, e := s.clockLimits(); return e }},
 }
 
 // AnnounceState is a run's announcement on the LAN: whether the server
@@ -468,6 +478,23 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if alert < warn {
 		return refuse(http.StatusBadRequest, codeSettingAlertUnderWarning, fmtDuration(alert), fmtDuration(warn))
 	}
+	// A device clock's error comes above its warning (D9-A).
+	cwarn, cerr := s.clockLimits()
+	for _, wr := range writes {
+		lim := map[string]*time.Duration{store.ClockWarnKey: &cwarn, store.ClockErrorKey: &cerr}[wr.key]
+		switch {
+		case lim == nil:
+		case wr.clear && wr.key == store.ClockWarnKey:
+			*lim = devclock.DefaultWarn
+		case wr.clear:
+			*lim = devclock.DefaultError
+		default:
+			*lim = *wr.duration
+		}
+	}
+	if cerr <= cwarn {
+		return refuse(http.StatusBadRequest, codeSettingErrorNotAbove, fmtDuration(cerr), fmtDuration(cwarn))
+	}
 	// The idle limit of API keys gives access, keeping a leaked key alive,
 	// and so does the password sign-in turned on (Block 10): a change asks
 	// for the password, once for the request, and a call through an
@@ -583,6 +610,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) error {
 		}
 		if wr.key == store.WindowWarnKey || wr.key == store.WindowAlertKey {
 			s.loadWindowLimits(r.Context())
+		}
+		if wr.key == store.ClockWarnKey || wr.key == store.ClockErrorKey {
+			s.loadClockLimits(r.Context())
 		}
 		if wr.key == store.ServerBackupTimeKey {
 			s.wakeServerBackups()

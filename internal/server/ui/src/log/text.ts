@@ -425,6 +425,16 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
       const by = num(Math.max(1, Math.round(Math.abs(Number(s.offset_s)) / 60)));
       return t(ahead ? "log.sum.cubeClockAhead" : "log.sum.cubeClockBehind", { ...said, by });
     }
+    case "clock": {
+      // a device's clock at its switch points (AP ClockWakeup v1.1, Block
+      // 5): the level, how far off in whole minutes, and the switch point
+      // that told it by the Cube's time
+      if (s.level !== "warn" && s.level !== "error") return t("log.sum.clockOk", { at: s.switch_at || "–" });
+      const ahead = Number(s.offset_s) > 0;
+      const by = num(Math.max(1, Math.round(Math.abs(Number(s.offset_s)) / 60)));
+      const key = (s.level === "error" ? "log.sum.clockError" : "log.sum.clockWarn") + (ahead ? "Ahead" : "Behind");
+      return t(key, { by, at: s.switch_at || "–" });
+    }
     case "clock_set":
       return t("log.sum.clockSet", { time: s.time ? fmtTimeOfDay(new Date(s.time)) : "–", devices: num(s.devices), estimate: num(s.estimate_pct) });
     case "mismatch": {

@@ -277,6 +277,46 @@ func TestCubeConfigLocal(t *testing.T) {
 	}
 }
 
+// The Cube's last change of summer or winter time (AP ClockWakeup v1.1,
+// Block 5): the example's at 01:00 UTC on the last Sundays of March and
+// October 2026, the one before a new year in the year before; none
+// without months; a southern rule's on the last Sundays of October and
+// April.
+func TestCubeConfigLastSwitch(t *testing.T) {
+	t.Parallel()
+	c, err := ParseConfig("03f25d," + cubeConfigExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	south := CubeConfig{Winter: TimeZoneRule{"AEST", 4, 0, 3, 36000}, Summer: TimeZoneRule{"AEDT", 10, 0, 2, 39600}}
+	for _, k := range []struct {
+		name string
+		cfg  CubeConfig
+		utc  string
+		want string // "" for none
+	}{
+		{"winter's start", *c.Cube, "2026-10-25T01:00:00Z", "2026-10-25T01:00:00Z"},
+		{"in winter", *c.Cube, "2026-12-09T12:00:00Z", "2026-10-25T01:00:00Z"},
+		{"a second before summer", *c.Cube, "2026-03-29T00:59:59Z", "2025-10-26T01:00:00Z"},
+		{"in summer", *c.Cube, "2026-07-01T12:00:00Z", "2026-03-29T01:00:00Z"},
+		{"no months", CubeConfig{Winter: TimeZoneRule{Name: "UTC"}, Summer: TimeZoneRule{Name: "UTC", OffsetSeconds: 3600}}, "2026-07-01T12:00:00Z", ""},
+		{"southern summer", south, "2026-01-15T00:00:00Z", "2025-10-25T16:00:00Z"},
+		{"southern winter", south, "2026-06-15T00:00:00Z", "2026-04-25T16:00:00Z"},
+	} {
+		at, err := time.Parse(time.RFC3339, k.utc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := k.cfg.LastSwitch(at)
+		switch {
+		case k.want == "" && ok:
+			t.Errorf("%s: %s gives %s, want none", k.name, k.utc, got.Format(time.RFC3339))
+		case k.want != "" && (!ok || got.Format(time.RFC3339) != k.want):
+			t.Errorf("%s: %s gives %s (%v), want %s", k.name, k.utc, got.Format(time.RFC3339), ok, k.want)
+		}
+	}
+}
+
 // thermostatConfig builds a radiator thermostat C payload using the example
 // values from the protocol docs.
 func thermostatConfig() []byte {

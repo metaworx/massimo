@@ -2395,6 +2395,37 @@ export interface Device {
    */
   battery?: "ok" | "weak" | "low";
   /**
+   * A radiator or wall thermostat's clock as the server estimates it at the
+   * switch points of its week programme in auto mode: known, with its offset
+   * and level by clock_warn and clock_error, or unknown with why. Absent for a
+   * virtual wall thermostat and a device that is no thermostat
+   */
+  clock?: {
+    level: "ok" | "warn" | "error" | "unknown";
+    /**
+     * How far the device's clock is ahead of the server's, negative behind, in
+     * whole minutes as seconds; with a known level only
+     */
+    offset_s?: number;
+    /**
+     * When the server saw the switch point that told it; with a known level
+     * only
+     * @format date-time
+     */
+    seen?: string;
+    /**
+     * With unknown: the event since which it is not known (batteries,
+     * wall_return, time_change, cube_restart, clock_set), or what gives no
+     * estimate yet (no_report, not_auto, no_switch, waiting)
+     */
+    why?: "batteries" | "wall_return" | "time_change" | "cube_restart" | "clock_set" | "no_report" | "not_auto" | "no_switch" | "waiting";
+    /**
+     * With an event's why, when it came
+     * @format date-time
+     */
+    since?: string;
+  };
+  /**
    * A radiator or wall thermostat's comfort temperature, from its configuration
    * (C line); absent for another device and where the Cube sent none
    */

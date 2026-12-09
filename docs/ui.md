@@ -903,6 +903,17 @@ Every room has a tile:
   a battery, by the level the server keeps, in words that say what to do:
   "Batteries weak, replace soon" in amber, "Batteries low, replace now" in red
   (their kind in the problems' tooltip: "batteries to replace");
+  an alarm clock, a thermostat whose clock is off by the server's estimate
+  at the switch points of its week programme (`clock` of a device,
+  AP ClockWakeup v1.1, Block 5): **clock 20 min behind** or **ahead**,
+  amber from 15 minutes, red from 30
+  (the server's settings `clock_warn` and `clock_error`),
+  its tooltip that the programme switches early or late and that
+  **Set the clocks** on the Cube's page gives the Cube and its devices the server's time,
+  its age when the switch point that told it was seen (its kind in the problems' tooltip:
+  "clock off");
+  a clock not known, as after new batteries or before two switch points agree,
+  shows nothing;
   an open window, the opening sash or the paned window as you choose,
   a window contact reporting it:
   blue for its first 5 minutes, then amber with a triangle,

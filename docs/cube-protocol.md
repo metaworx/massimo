@@ -552,6 +552,21 @@ straight to the Cube with serve stopped, with the time 7 minutes ahead:
   the value every device shows after a Cube restart:
   most likely the Cube restarted and pushed its time, which is not confirmed.
 
+No line of the Cube carries a device's time, so Massimo estimates it:
+AP ClockWakeup v1.1, Block 5, and `docs/api-v1.md`, the devices' `clock`.
+In auto mode a thermostat changes its setpoint from one period's temperature
+to the next at the switch points of its week programme, by its own clock.
+The minutes between a switch point by the server's clock in the Cube's time zone
+and the state that shows the change say how far it is off,
+give or take the poll's 10 s and a wall thermostat's 3 minutes between reports.
+The log of a household's five Cubes from 2026-12-02 to 12-09,
+15,283 state events, gave no estimate:
+every thermostat was in manual mode at 5 to 5.5 °C,
+its 17 setpoint changes were holds and returns from a link error,
+and no switch point was crossed in auto mode.
+A device without an estimate shows nothing alarming:
+its `clock` says it is not known, and why.
+
 ### Verified on hardware with Massimo (2026-11-04, Cube JEQ…, live devices)
 
 Through `massimo restore` on a radiator thermostat:
@@ -1692,3 +1707,8 @@ kept here because they cost time to learn.
 - Does the Cube's push after a `v:` with the time reach every device,
   and what does it cost each?
   A radiator thermostat shows no clock, so it was not seen (2026-11-27).
+- Do radiator thermostats in a room with a wall thermostat switch at their
+  programme's points by their own clocks, or follow the wall thermostat?
+  The estimate of a device's clock takes each device's changes as its own clock's;
+  a radiator thermostat that follows would show the wall thermostat's clock instead
+  (2026-12-09).

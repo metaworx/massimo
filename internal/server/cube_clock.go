@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/devclock"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
@@ -332,6 +333,9 @@ func (s *Server) clockSet(r *http.Request, rt *runtime, line cube.Message, at ti
 		ev.Command = a.commandID
 	}
 	s.emitBy(rt, ev)
+	// The push can change every device's clock (AP ClockWakeup v1.1,
+	// Block 5): on the server's clock of the devices' states.
+	rt.devClocks.ResetAll(s.now(), devclock.ClockSet)
 	s.readBackClock(rt)
 }
 

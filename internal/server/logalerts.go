@@ -107,6 +107,10 @@ var settleRules = map[string]settleRule{
 	// greeting: the next cube_clock event, the greeting that has it within
 	// (cube_clock.go)
 	"cube_clock": {by: []string{"cube_clock"}, any: true},
+	// a device's clock off by clock_warn or clock_error at its switch
+	// points: the same device's next clock event, at ok, or at the other
+	// level, which is the alert then (device_clock.go)
+	"clock": {by: []string{"clock"}, match: sameClock, any: true},
 	// a C line and the metadata, or the members of a room, that differ:
 	// the check that finds them agree again (congruence.go)
 	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
@@ -172,6 +176,11 @@ var settleRules = map[string]settleRule{
 	// person, since a room put right before that check, or a line
 	// without a room, has no agreement that settles it (D16-A)
 	"wall_reset": {by: []string{"disagree"}, match: wallAgreed, hand: true},
+}
+
+// sameClock: a later clock event of the same device.
+func sameClock(alert, later *event) bool {
+	return later.Device == alert.Device
 }
 
 // batteryOK: a later battery event of the same device whose level is ok.

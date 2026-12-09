@@ -4109,7 +4109,10 @@ paths:
         at a used-up duty cycle before the budget is read again), the
         intervals at the next start;
         window_warn_after and window_alert_after (1m to 24h, the alert not
-        under the warning, at once), how long a window may stay open; the whole
+        under the warning, at once), how long a window may stay open;
+        clock_warn and clock_error (5m to 3h, 15m and 30m by default, the
+        error above the warning, at once), how far off a device's clock
+        may be before it is a warning, then an error; the whole
         numbers, auth.key_idle_days among them (0 to 3650, 0 by default
         for off: an API key unused for that many days ends, its session
         with it, at once; a key kept from it and the settings file's key
@@ -7460,6 +7463,42 @@ components:
             it (low), or at once when someone marks new batteries (POST
             …/devices/{rf}/battery). Absent for a virtual wall thermostat and a
             device without state
+        clock:
+          type: object
+          required: [level]
+          description: >-
+            A radiator or wall thermostat's clock as the server estimates it at
+            the switch points of its week programme in auto mode: known, with
+            its offset and level by clock_warn and clock_error, or unknown with
+            why. Absent for a virtual wall thermostat and a device that is no
+            thermostat
+          properties:
+            level:
+              type: string
+              enum: [ok, warn, error, unknown]
+            offset_s:
+              type: integer
+              description: >-
+                How far the device's clock is ahead of the server's, negative
+                behind, in whole minutes as seconds; with a known level only
+            seen:
+              type: string
+              format: date-time
+              description: >-
+                When the server saw the switch point that told it; with a known
+                level only
+            why:
+              type: string
+              enum: [batteries, wall_return, time_change, cube_restart, clock_set,
+                no_report, not_auto, no_switch, waiting]
+              description: >-
+                With unknown: the event since which it is not known (batteries,
+                wall_return, time_change, cube_restart, clock_set), or what gives no
+                estimate yet (no_report, not_auto, no_switch, waiting)
+            since:
+              type: string
+              format: date-time
+              description: With an event's why, when it came
         comfort_temp: {type: number, description: "A radiator or wall thermostat's comfort temperature, from its configuration (C line); absent for another device and where the Cube sent none"}
         eco_temp: {type: number, description: "A radiator or wall thermostat's eco temperature, from its configuration (C line); absent for another device and where the Cube sent none"}
         stale: {type: boolean, description: "Radiator or wall thermostat whose entry has not changed for its stale threshold (stale_after, 50 hours, or stale_after_wall, 24 hours): out of range, flat battery, or just quiet. Present when true. A virtual wall thermostat is stale when every source of its actual_temp is"}

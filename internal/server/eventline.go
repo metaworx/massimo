@@ -158,6 +158,14 @@ func eventMessage(ev event) string {
 			return "the cube's clock is more than 5 minutes off the server's: set the clocks"
 		}
 		return "the cube's clock agrees with the server's again"
+	case "clock":
+		switch ev.Summary["level"] {
+		case clockWarn:
+			return "the device's clock is off the server's by the warning's limit or more: set the clocks"
+		case clockError:
+			return "the device's clock is off the server's by the error's limit or more: set the clocks"
+		}
+		return "the device's clock agrees with the server's again"
 	case "hold":
 		switch ev.Summary["reason"] {
 		case engine.HoldDutyCycle:

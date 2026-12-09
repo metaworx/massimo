@@ -83,6 +83,29 @@ func (c CubeConfig) Local(t time.Time) time.Time {
 	return t.UTC().Add(c.Offset(t))
 }
 
+// LastSwitch is the last change between the Cube's winter and summer
+// time at or before t by its rules (Offset); false where they have none.
+// A device that does not switch by itself keeps its time across it, an
+// hour off from then on (AP ClockWakeup v1.1, Block 5).
+func (c CubeConfig) LastSwitch(t time.Time) (time.Time, bool) {
+	w, s := c.Winter, c.Summer
+	winter, summer := time.Duration(w.OffsetSeconds)*time.Second, time.Duration(s.OffsetSeconds)*time.Second
+	if w.Month == 0 || s.Month == 0 || winter == summer {
+		return time.Time{}, false
+	}
+	t = t.UTC()
+	year := t.Add(winter).Year()
+	var last time.Time
+	for y := year - 1; y <= year; y++ {
+		for _, at := range []time.Time{s.switchAt(y, winter), w.switchAt(y, summer)} {
+			if !at.After(t) && at.After(last) {
+				last = at
+			}
+		}
+	}
+	return last, !last.IsZero()
+}
+
 // switchAt is when the rule takes effect in year: its month's last
 // weekday at its hour, local time at the offset in force before it.
 func (z TimeZoneRule) switchAt(year int, before time.Duration) time.Time {
