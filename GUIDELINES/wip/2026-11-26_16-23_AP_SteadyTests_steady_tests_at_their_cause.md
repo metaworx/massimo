@@ -1,4 +1,4 @@
-# AP SteadyTests v2.0: The checks carried from v1
+# AP SteadyTests v2.1: The checks carried from v1, and the stop flake
 
 ## TL;DR
 
@@ -6,6 +6,8 @@ v1 fixed flaky tests at their cause, in 65 blocks (v1.0 to v1.17).
 v2 replaces it and holds what v1 left to look into:
 one check for each point,
 ending in a finding and, where one is due, a proposed change.
+v2.1 adds a flake seen since, with its fix:
+the one block that changes code.
 
 - the nightly soak with v1's last blocks → read, each failure given its cause
 - two failures seen once → looked into
@@ -14,6 +16,8 @@ ending in a finding and, where one is due, a proposed change.
 - three server changes → observed on a real Cube
 - UI waits on Playwright's `expect` → evaluated
 - CI's speed → evaluated
+- the request in flight at serve's stop, which failed once on macOS
+  → its times logged, its sleeps replaced by waits, proved under load
 
 ### Blocks
 
@@ -24,6 +28,7 @@ ending in a finding and, where one is due, a proposed change.
 5. RealCube: v1's Blocks 58, 59 and 62 on a real Cube
 6. ExpectWaits: waits on Playwright's `expect`
 7. CiSpeed: where CI's time goes
+8. StopInFlight: `TestServeAnswersRequestInFlightAtStop` on macOS
 
 ## Discussion
 
@@ -37,24 +42,27 @@ dropping all existing blocks and restart numbering".
 - v1.17's D75 to D80, carried, are Blocks 2 to 7 here.
 - v1.17's D81-A holds: its small leftovers stay dropped.
 
+The owner, 2026-12-09, through the release session:
+the macOS test `TestServeAnswersRequestInFlightAtStop`
+failed once on `main` after the v0.17.0-alpha.1 merge.
+Then "PLAN++ D85-A": Block 8, built now,
+in a pull request into `maint/0.18`.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
   v1's last gate said the soak is read before any retirement.
 - **A check ends in a finding,** not in a change:
   a change it proposes is the owner's to choose, as a block of a later revision.
-- **No block runs without the owner's go:**
-  the `PLAN++` covered writing this revision.
+  Block 8 is the exception: the owner chose its fix with D85-A.
+- **No block but 8 runs without the owner's go:**
+  the `PLAN++` of 2026-12-08 covered writing v2.0,
+  and D85-A covers writing this revision and building Block 8.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
-- **This revision's commit** goes onto `maint/0.17` and is merged upward.
-
-### Open from v1
-
-v1's Block 65 is built,
-in a pull request into `maint/0.17` that the owner merges (#589).
-Its upward merge conflicts with `main`'s tests and goes as a pull request into `main`,
-as v1.17's D72-A did;
-there `tools/ui-test/idioms/page_route.txt` keeps only `test_tls.py 2`.
+- **Block 8 changes tests, not the product.**
+  If its proof shows the product slow, that is a finding and a decision for the owner.
+- **This revision's commit** goes onto `maint/0.18`, where Block 8 ships,
+  and stays there: the plan is not shared (the contract, 2026-12-09).
 
 ### What v1 leaves in force
 
@@ -192,6 +200,54 @@ the UI cases 11.0 to 13.7, the emulator 12.6, armv6 11.6,
 the Debian jobs 4.6 and 5.0; nothing is sharded,
 and the Debian jobs build their own packages.
 
+### For Block 8: the stop flake
+
+`TestServeAnswersRequestInFlightAtStop` (`cmd/massimo/serve_stop_test.go`)
+failed in the job "Platforms / macOS LaunchDaemon" of the CI run 48200866947
+(`main`, the merge of v0.17.0-alpha.1; job 147952673242, attempt 1):
+`no answer to the request in flight at the stop: unexpected EOF`, after 8.45 s.
+The owner's rerun of the job passed.
+In the macOS jobs of the last 120 CI runs (21, each as its last attempt)
+18 passed, 2 were cancelled without running a test and 1 was still running;
+the one failure is that first attempt, whose rerun passed.
+
+What the test does:
+it starts the built `massimo serve`, sends a `PUT /api/v1/settings` with its header and 8 bytes of its body,
+sleeps 300 ms, sends SIGTERM, sleeps 500 ms, sends the rest of the body,
+and reads an answer for up to 10 s (scaled).
+The server is to answer, write the setting and its audit row, and exit.
+`serveHTTP` (`internal/serve/tls.go`) shuts the HTTP server down
+with a grace of 5 s, which a request still being answered may use.
+
+What the failed run's log shows:
+"server started" at 01:00:47.324, "server stopping" at 47.623
+(the test's 300 ms), "store closed" at 55.690, 8.07 s later;
+no "setting changed" line.
+The 5 s grace and the other stop steps fit those 8 s only if the connection stayed active throughout.
+`http.ReadResponse` returns "unexpected EOF" when the connection closed before any byte:
+here, when the process exited.
+So for the whole stop no answer was written.
+
+Two causes fit, and the log tells them apart in neither direction:
+
+- **The test's times are wall-clock guesses.**
+  On a loaded runner the server may not have read the header after 300 ms,
+  or may not have been stopping when the body came 500 ms after the signal:
+  a connection not yet accepted when the listener closes is dropped,
+  and a request whose body comes late is not a request in flight.
+- **The handler was slow:**
+  a write to the store (SQLite's sync on macOS) or the audit row took longer than the grace.
+  That would be a defect of the product's stop on a slow disk, not of the test.
+
+`serve_stop_windows_test.go` holds the same test for the Windows service,
+with the same two sleeps (300 and 500 ms).
+The other built-serve tests sleep only to wait for a log or a file (100 ms steps).
+
+A candidate for a sign that the server holds the request,
+in place of the first sleep: a request with `Expect: 100-continue`,
+which Go's server answers with `100 Continue` when the handler first reads the body.
+For the second sleep, the log's "server stopping", through the kit's `Watch.Await`.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -260,14 +316,54 @@ and the Debian jobs build their own packages.
 - **Result:**
   an analysis with a recommendation.
 
+### Block 8: StopInFlight
+
+- **Goal:**
+  `TestServeAnswersRequestInFlightAtStop` and its Windows twin
+  leave no cause but the product's,
+  and a failure of either says where the time went.
+- **Steps:**
+  1. Time first: the test logs, as it goes,
+     when the header went, when the server held the request,
+     when it signalled, when "server stopping" appeared,
+     when the rest of the body went, when the answer or the EOF came.
+     A failure prints them.
+  2. Wait, do not sleep:
+     the signal only once the server holds the request
+     (the candidate above, or another sign the builder finds and checks),
+     the rest of the body only once "server stopping" is in the log.
+  3. One helper for the test and its Windows twin, in the kit,
+     documented where the kit is, as the owner's rule asks.
+     Read the other tests that wait for a state of the server by a fixed time;
+     one that does gets the helper too.
+  4. Prove it under load, at nice 10, bounded, the jobs stopped at the end:
+     the test at least 200 times before the change and after it,
+     with the times logged.
+     Before, a failure shows the cause; none is said so.
+     After, none fails.
+     Where it does not fail before, the change stands on the race read from the code,
+     and the times are for the next failure.
+  5. A run that shows the answer coming after the 5 s grace is a finding:
+     the grace or the handler is proposed as a decision, not changed here.
+- **Result:**
+  a pull request into `maint/0.18`, for the owner to merge,
+  with the finding in its text; no CHANGELOG bullet (tests only).
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.0`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v2.0`.
-A block commits its finding on its own, with its message under its go.
+This revision: `chore(aps): +SteadyTests v2.1`, onto `maint/0.18`, where it stays.
+Block 8 is one commit of its own in its pull request,
+`test(cli): …`, with its message under the owner's merge go.
+A block of 1 to 7 commits its finding on its own, with its message under its go.
 
 ## Change History
 
+- v2.1 (2026-12-09): adds Block 8, StopInFlight, on the owner's "PLAN++ D85-A":
+  the macOS flake `TestServeAnswersRequestInFlightAtStop`, to be built now.
+  It drops "Open from v1", done: v1's Block 65 is merged,
+  into `maint/0.17` (#589) and up into `main` (#591).
+  It moves this revision's home from `maint/0.17` to `maint/0.18`,
+  where 0.18's fixes go since its freeze.
 - v2.0 (2026-12-08): replaces v1.17 in its own file, on the owner's word
   ("PLAN++ with Block 65 in the old plan
   and the Carry checks in a v2 of the same plan once 65 is built,
