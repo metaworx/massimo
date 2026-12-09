@@ -31,9 +31,12 @@ class Host(private val target: Target) {
     private val pinned = Pinned(target.fp)
     private val ssl = SSLContext.getInstance("TLS").apply { init(null, arrayOf(pinned), null) }
 
-    /** get sends `GET <path>` with [bearer] and returns the status and the body. */
-    fun get(path: String, bearer: String): Pair<Int, String> {
-        val c = open(path, bearer)
+    /**
+     * get sends `GET <path>` with [bearer], and with [proof] the phone's signature in `X-Massimo-Key-Proof`, which a
+     * key bound to the phone and its sessions ask (AP MobileApp v1.7, Block 22); it returns the status and the body.
+     */
+    fun get(path: String, bearer: String, proof: String? = null): Pair<Int, String> {
+        val c = open(path, bearer, proof)
         try {
             val code = c.responseCode
             val body = (if (code < HTTP_ERRORS) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
@@ -43,14 +46,15 @@ class Host(private val target: Target) {
         }
     }
 
-    // open is a connection for `GET <path>` with [bearer], over the pinned certificate.
-    private fun open(path: String, bearer: String): HttpsURLConnection {
+    // open is a connection for `GET <path>` with [bearer], and [proof] where given, over the pinned certificate.
+    private fun open(path: String, bearer: String, proof: String? = null): HttpsURLConnection {
         val c = URL(target.url + path).openConnection() as HttpsURLConnection
         c.sslSocketFactory = ssl.socketFactory
         c.hostnameVerifier = pinned // the certificate is the pinned one, whatever names it holds
         c.connectTimeout = TIMEOUT_MS
         c.readTimeout = TIMEOUT_MS
         c.setRequestProperty("Authorization", "Bearer $bearer")
+        if (proof != null) c.setRequestProperty(KeyProof.HEADER, proof)
         return c
     }
 
@@ -144,9 +148,9 @@ class Host(private val target: Target) {
         if (!revoked) fail("the token $tokenId not revoked by its code: $rows")
     }
 
-    /** sessionId is the row of the session [token] at the server (`GET /api/v1/me`'s `token.id`). */
-    fun sessionId(token: String): Long {
-        val (code, body) = get("api/v1/me", token)
+    /** sessionId is the row of the session [token] at the server (`GET /api/v1/me`'s `token.id`), with [proof] for a bound session. */
+    fun sessionId(token: String, proof: String? = null): Long {
+        val (code, body) = get("api/v1/me", token, proof)
         assertEquals("GET /api/v1/me at ${target.url}", 200, code)
         val id = JSONObject(body).optJSONObject("token")?.optLong("id") ?: 0
         if (id <= 0) fail("no session's id in GET /api/v1/me at ${target.url}")
@@ -155,6 +159,18 @@ class Host(private val target: Target) {
 
     /** status is the status `GET /api/v1/me` answers to [token]: 200 while it is valid, 401 once it ended. */
     fun status(token: String): Int = get("api/v1/me", token).first
+
+    /**
+     * listed says whether the live sessions and keys of the suite's user (`GET /api/v1/users/{name}/tokens`, with the
+     * owner's key) hold the token [tokenId]: how a bound session is seen ended once the phone's signing key is gone
+     * with its login, since no request of it can be signed then.
+     */
+    fun listed(tokenId: Long): Boolean {
+        val (code, body) = get("api/v1/users/" + URLEncoder.encode(Rig.user, "UTF-8") + "/tokens", Rig.auditKey)
+        assertEquals("GET /api/v1/users/${Rig.user}/tokens at ${target.url}", 200, code)
+        val a = JSONArray(body)
+        return (0 until a.length()).any { a.getJSONObject(it).optLong("id") == tokenId }
+    }
 
     // Pinned trusts the one certificate whose fingerprint is the server's
     // (Fingerprint, as the server writes it), for any host name.

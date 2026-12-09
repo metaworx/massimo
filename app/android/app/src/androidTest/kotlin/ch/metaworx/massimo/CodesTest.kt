@@ -61,7 +61,8 @@ class CodesTest : EmulatorTest() {
         Prompt.pass(Prompt.login(A)) // a fingerprint tap's session, checked at once (F43)
         signedIn(t)
         val token = token()
-        val session = h.sessionId(token)
+        // the session of a key bound to the phone: read with the phone's signature, by the key's id (AP MobileApp v1.7, Block 22)
+        val session = h.sessionId(token, (Rig.app.applicationContext as MassimoApp).keyProof.header(BindKey.alias(id), t.url, key))
         toList()
         down(id)
         settings(id)
@@ -73,8 +74,8 @@ class CodesTest : EmulatorTest() {
         up(id, t)
         // the key's code first, which ends the key's session with it; the session's then matches nothing
         h.revokedByCode(mark, key)
-        assertEquals("the session made from the key still valid", 401, h.status(token))
-        assertTrue("$session", session > 0)
+        // Turn off took the signing key with the login, so the session is read in the user's list, not by a request of its own
+        assertFalse("the session made from the key still valid", h.listed(session))
     }
 
     @Test

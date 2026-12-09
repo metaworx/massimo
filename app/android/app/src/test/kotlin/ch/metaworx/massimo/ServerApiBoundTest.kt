@@ -18,6 +18,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.Signature
 import java.security.cert.CertificateException
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Base64
 
 /**
@@ -30,9 +32,11 @@ class ServerApiBoundTest {
     private val id = "0123456789abcdef01234567"
     private val alias = BindKey.alias(id)
 
-    // the phone's clock is 90 s ahead of the server's, which stands at 2026-12-09 12:00:00 GMT (1796817600 s)
-    private val serverMs = 1_796_817_600_000L
-    private var phoneMs = serverMs + 90_000
+    // the server's clock is the real one, since the JDK's HttpServer writes its own Date on every answer, whatever a
+    // handler sets: the fake keeps the Date each answer carried ([dates]); the phone's clock stands still, 90 s ahead of
+    // the real one at the start
+    private val phoneMs = System.currentTimeMillis() + 90_000
+    private val phoneS = phoneMs / 1000
     private val proof = KeyProof(keys) { phoneMs }
     private var bound = true
 
@@ -54,17 +58,24 @@ class ServerApiBoundTest {
     private val seen = mutableListOf<String>() // "<method> <path>"
     private val headers = mutableListOf<String>()
     private val bodies = mutableListOf<String>()
+    private val dates = mutableListOf<Long>() // the Date of each answer, in Unix seconds
 
-    // what the fake does: the number of requests with a proof it answers clock_off first, and whether it says its Date
+    // what the fake does: the number of requests with a proof it answers clock_off first, and the offset it names
     private var clockOffs = 0
     private var offset = 90
 
     private fun answer(ex: HttpExchange, code: Int, body: String) {
         val b = body.toByteArray()
         ex.responseHeaders.add("Content-Type", "application/json")
-        ex.responseHeaders.add("Date", "Wed, 09 Dec 2026 12:00:00 GMT")
         ex.sendResponseHeaders(code, b.size.toLong())
+        dated(ex)
         ex.responseBody.use { it.write(b) }
+    }
+
+    // dated keeps the Date the server wrote on the answer of [ex], once its headers are sent
+    private fun dated(ex: HttpExchange) {
+        val d = ZonedDateTime.parse(ex.responseHeaders.getFirst("Date"), DateTimeFormatter.RFC_1123_DATE_TIME).toEpochSecond()
+        synchronized(seen) { dates.add(d) }
     }
 
     @Before
@@ -93,6 +104,7 @@ class ServerApiBoundTest {
                 ex.requestMethod == "POST" && path == "/api/v1/users/anna/tokens" -> answer(ex, 201, """{"token":"key-secret","id":42,"kind":"api","bound":true}""")
                 ex.requestMethod == "POST" && path == "/api/v1/tokens/revoke" -> {
                     ex.sendResponseHeaders(204, -1)
+                    dated(ex)
                     ex.close()
                 }
                 else -> answer(ex, 401, """{"error":"missing or wrong token","code":"token_wrong"}""")
@@ -114,7 +126,7 @@ class ServerApiBoundTest {
         assertEquals(2, headers.size)
         assertTrue(headers.toString(), headers.all { it.isNotEmpty() })
         // the first request is read by the phone's own clock: 90 s ahead
-        assertEquals((serverMs / 1000 + 90).toString(), field(headers[0], "t"))
+        assertEquals(phoneS.toString(), field(headers[0], "t"))
         assertEquals("0", field(headers[0], "d"))
     }
 
@@ -147,9 +159,9 @@ class ServerApiBoundTest {
     fun theDateOfEveryAnswerTeachesTheServersClock() {
         api.me(base, "", "session-1") // read by the phone's clock, 90 s ahead
         api.me(base, "", "session-1") // read by the server's, from the first answer's Date
-        assertEquals((serverMs / 1000 + 90).toString(), field(headers[0], "t"))
-        assertEquals(serverMs / 1000, field(headers[1], "t").toLong())
-        assertEquals("90", field(headers[1], "d"))
+        assertEquals(phoneS.toString(), field(headers[0], "t"))
+        assertEquals("the first answer's Date", dates[0], field(headers[1], "t").toLong())
+        assertEquals("the phone's clock less the server's", (phoneS - dates[0]).toString(), field(headers[1], "d"))
     }
 
     @Test
@@ -158,9 +170,9 @@ class ServerApiBoundTest {
         assertEquals("anna", api.me(base, "", "session-1"))
         assertEquals(2, headers.size)
         // the first by the phone's clock, 90 s ahead of the server; the retry by the server's own, from the refusal's Date
-        assertEquals((serverMs / 1000 + 90).toString(), field(headers[0], "t"))
-        assertEquals(serverMs / 1000, field(headers[1], "t").toLong())
-        assertEquals("90", field(headers[1], "d"))
+        assertEquals(phoneS.toString(), field(headers[0], "t"))
+        assertEquals("the refusal's Date", dates[0], field(headers[1], "t").toLong())
+        assertEquals("the phone's clock less the server's", (phoneS - dates[0]).toString(), field(headers[1], "d"))
     }
 
     @Test
@@ -200,14 +212,13 @@ class ServerApiBoundTest {
     fun theMakeProofIsMadeAnewForTheRetryAfterAClockOff() {
         bound = false // a session of the password: no header of its own, only the body's proof
         val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(keys.make(alias))
-        phoneMs = serverMs + 90_000
         clockOffs = 1
         api.createKey(base, "", "session-1", "anna", "Phone", spki, alias)
         assertEquals(2, bodies.size)
         val first = JSONObject(bodies[0]).getString("bind_proof")
         val second = JSONObject(bodies[1]).getString("bind_proof")
-        assertEquals((serverMs / 1000 + 90).toString(), field(first, "t"))
-        assertEquals("corrected by the refusal's Date", (serverMs / 1000).toString(), field(second, "t"))
+        assertEquals(phoneS.toString(), field(first, "t"))
+        assertEquals("corrected by the refusal's Date", dates[0].toString(), field(second, "t"))
     }
 
     @Test
