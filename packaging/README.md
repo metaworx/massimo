@@ -432,6 +432,9 @@ The Cubes are added there too, under System settings → Cubes,
 "Found on the LAN";
 `/etc/massimo/env` takes what the web UI does not,
 as "Install by hand" describes.
+A new password that is one of the commonest is refused
+(`MASSIMO_COMMON_PASSWORDS=off` there takes them, for a test server;
+README.md, "Server").
 The service listens on the LAN, so it announces itself by mDNS (README.md,
 "Server"; `MASSIMO_ANNOUNCE=off` stops it);
 a firewall on the box lets in 5353/udp for that,

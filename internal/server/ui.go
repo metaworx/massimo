@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/credits"
+	"go.metaworx.ch/massimo/internal/password"
 )
 
 // The web UI: HTML, CSS and plain JavaScript, and the page's parts,
@@ -30,9 +31,10 @@ import (
 // start) and /ui/ (the files, the translations under /ui/i18n/, Massimo's
 // mark under /ui/brand/, which make ui-brand writes from tools/brand,
 // the vendored OPAQUE client under /ui/vendor/, ui/vendor/README.md, the
-// credits and licences at /ui/credits.json, internal/credits, and EFF's
+// credits and licences at /ui/credits.json, internal/credits, EFF's
 // long word list a suggested password draws from, /ui/words-en.txt,
-// third_party/eff-wordlist/) and
+// third_party/eff-wordlist/, and the list of common passwords a new one
+// is held to, /ui/common-passwords.bin, internal/password) and
 // talks to the API; beside the page, /sw.js is its service worker, whose
 // scope is the page's, /manifest.webmanifest makes it installable, and
 // /favicon.ico is where browsers look for an icon. /ui/connect.html is the
@@ -199,6 +201,15 @@ func (s *Server) uiRoutes(mux *http.ServeMux) {
 		cache(w, "credits.json/"+creditsDigest())
 		http.ServeContent(w, r, "credits.json", time.Time{}, bytes.NewReader(credits.JSON()))
 	})
+	// The list of common passwords, the bytes the server checks a new
+	// password against (password.Common), which the page asks alike; the
+	// first owner's form has no token. Its ETag holds the list's digest.
+	mux.HandleFunc("GET /ui/common-passwords.bin", func(w http.ResponseWriter, r *http.Request) {
+		securityHeaders(w)
+		cache(w, "common-passwords.bin/"+commonDigest())
+		w.Header().Set("Content-Type", "application/octet-stream")
+		http.ServeContent(w, r, "common-passwords.bin", time.Time{}, bytes.NewReader(password.Common()))
+	})
 	mux.HandleFunc("GET /ui/vendor/{file}", func(w http.ResponseWriter, r *http.Request) {
 		securityHeaders(w)
 		serve(w, r, "vendor/"+r.PathValue("file"))
@@ -219,6 +230,13 @@ func (s *Server) uiRoutes(mux *http.ServeMux) {
 // Go and of the modules the binary was built with (internal/credits).
 var creditsDigest = sync.OnceValue(func() string {
 	sum := sha256.Sum256(credits.JSON())
+	return hex.EncodeToString(sum[:8])
+})
+
+// commonDigest is the start of the SHA-256 of the list of common
+// passwords, in hex, which its ETag holds.
+var commonDigest = sync.OnceValue(func() string {
+	sum := sha256.Sum256(password.Common())
 	return hex.EncodeToString(sum[:8])
 })
 

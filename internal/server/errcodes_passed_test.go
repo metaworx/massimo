@@ -118,6 +118,7 @@ func TestPasswordRefusalCodes(t *testing.T) {
 	}{
 		{password.ErrTooShort, "password_too_short", `{"min":8}`},
 		{password.ErrTooLong, "password_too_long", `{"max":64}`},
+		{password.ErrCommon, "password_common", ""},
 		{password.ErrContext, "password_has_name", ""},
 	} {
 		if status, body := refusalBody(t, passwordRefusal(c.err)); !isRefusal(status, body, 400, c.code, c.params, c.err.Error()) {
@@ -150,6 +151,7 @@ func TestPassedStoreCodes(t *testing.T) {
 		{"POST", "/api/v1/users", "secret", `{"name": "bert", "role": "viewer", "password": "short"}`, 400, "password_too_short", `{"min":8}`, "password: at least 8 characters"},
 		{"POST", "/api/v1/users", "secret", `{"name": "bert", "role": "viewer", "password": "` + strings.Repeat("x", 65) + `"}`, 400, "password_too_long", `{"max":64}`, ""},
 		{"POST", "/api/v1/users", "secret", `{"name": "bert", "role": "viewer", "password": "bert-and-massimo"}`, 400, "password_has_name", "", ""},
+		{"POST", "/api/v1/users", "secret", `{"name": "bert", "role": "viewer", "password": "password1"}`, 400, "password_common", "", ""},
 		{"POST", "/api/v1/users", "secret", `{"name": "bert", "role": "nosuch"}`, 400, "role_not_found", "", ""},
 		{"POST", "/api/v1/users", "secret", `{"name": "anna", "role": "viewer"}`, 409, "user_exists", "", ""},
 		{"PUT", "/api/v1/users/anna", "secret", `{"expires_at": "tomorrow"}`, 400, "user_expires_at_bad", "", ""},

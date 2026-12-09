@@ -4,10 +4,19 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"flag"
 	"io"
+	"log/slog"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A switch is on or off in the usual spellings, enabled and disabled
@@ -87,5 +96,54 @@ func TestServeRefusesAStrayArgument(t *testing.T) {
 		if err != nil && c.args[len(c.args)-1] == "extra" && strings.Contains(err.Error(), "write -") {
 			t.Errorf("%v: a hint for no switch: %v", c.args, err)
 		}
+	}
+}
+
+// serve takes the switch of the common passwords from its flag and from
+// its variable, the flag first: off, the log warns at the start and the
+// server says so; without either it is on. A value the flag does not
+// take is refused before anything is opened.
+func TestServeCommonPasswordsSwitch(t *testing.T) {
+	t.Parallel()
+	skipBuilt(t)
+	const warned = "common passwords are not refused: the list is off"
+	for _, c := range []struct {
+		what string
+		env  []string
+		args []string
+		on   bool
+		by   string
+	}{
+		{what: "neither", on: true},
+		{what: "the flag", args: []string{"-common-passwords=off"}, by: "-common-passwords"},
+		{what: "the variable", env: []string{env.CommonPasswords + "=off"}, by: env.CommonPasswords},
+		{what: "the flag over the variable", env: []string{env.CommonPasswords + "=off"}, args: []string{"-common-passwords"}, on: true},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			s := startBuiltServe(t, c.env, append([]string{"-proxy", "off"}, c.args...)...)
+			code, text := get(t, "http://"+s.addr+"/healthz", "")
+			var h struct {
+				CommonPasswords *bool `json:"common_passwords"`
+			}
+			if code != 200 || json.Unmarshal([]byte(text), &h) != nil || h.CommonPasswords == nil || *h.CommonPasswords != c.on {
+				t.Errorf("GET /healthz: %d %s, want common_passwords %v", code, text, c.on)
+			}
+			if c.on {
+				s.log.HasNot(t, 0, "a warning with the list on", testkit.Msg(warned))
+				return
+			}
+			s.log.Await(t, 0, "the start's warning", testkit.MsgAt(slog.LevelWarn, warned, "by", c.by), serveWait)
+		})
+	}
+	// A value that is neither is refused at the flags; one taken would
+	// leave serve running, so the run is given a limit.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, builtBinary(t), "-env", os.DevNull, "-data", t.TempDir(),
+		"serve", "-listen", "127.0.0.1:0", "-proxy", "off", "-discover-interval", "0", "-common-passwords=maybe").CombinedOutput()
+	const refused = `invalid boolean value "maybe" for -common-passwords: -common-passwords "maybe": want on or off`
+	if err == nil || ctx.Err() != nil || !strings.Contains(string(out), refused) {
+		t.Errorf("-common-passwords=maybe: %v (%v), want %q:\n%s", err, ctx.Err(), refused, out)
 	}
 }

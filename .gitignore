@@ -22,6 +22,8 @@ massimo-backup-*
 # Firmware dumps (eQ-3 proprietary, never commit)
 /firmware/
 *.bin
+# The list of common passwords is embedded by internal/password.
+!internal/password/common.bin
 
 # Python environment of the web UI smoke test
 /tools/ui-test/.venv/

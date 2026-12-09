@@ -52,7 +52,8 @@ import { iconsChanged } from "./shared/look";
 import { closePopups } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
-import { hostWord, passwordProblem } from "./shared/password";
+import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
+import { sha1Hex } from "./shared/sha1";
 import { askPassword, closeAsk } from "./shared/passwordask";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
@@ -110,8 +111,12 @@ export interface MassimoParts {
    * reads the rooms again on every page (maintenance/, AP ServerLimits).
    */
   serverEvent(ev: ServerEvent): void;
-  /** The rule a new password is held to (shared/password.tsx): "too_short", "too_long" or "" for one it takes, as Go's internal/password answers its testdata/cases.json; the UI test gives it every case. */
+  /** The rule a new password is held to (shared/password.tsx): "too_short", "too_long", "common", "context" or "" for one it takes, as Go's internal/password answers its testdata/cases.json; the UI test gives it every case. */
   passwordProblem: typeof passwordProblem;
+  /** The list of common passwords, fetched once (shared/password.tsx); the UI test loads it before it gives the rule its cases. */
+  commonPasswords: typeof commonPasswords;
+  /** The SHA-1 of a text's UTF-8 bytes in hex (shared/sha1.ts), as Go's internal/password hashes; the UI test gives it every text of cases.json's hashes. */
+  sha1Hex: typeof sha1Hex;
   /** The server's name a host gives (shared/password.tsx), as Go's password.HostWord answers the hosts of its testdata/cases.json; the UI test gives it every host. */
   hostWord: typeof hostWord;
   /** A suggested password (shared/suggest.ts): five words of EFF's list or twenty characters, drawn again where the rule given refuses it; the UI test draws a thousand. */
@@ -159,6 +164,8 @@ register("minute", minuteTick);
 register("clock", { hold: holdClock, release: releaseClock });
 register("pages", pagesPart);
 register("passwordProblem", passwordProblem);
+register("commonPasswords", commonPasswords);
+register("sha1Hex", sha1Hex);
 register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);

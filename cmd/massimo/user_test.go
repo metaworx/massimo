@@ -21,6 +21,7 @@ import (
 	"github.com/bytemare/opaque"
 
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
@@ -650,6 +651,25 @@ func TestUserPasswordRule(t *testing.T) {
 	}
 	_, err = runUserWith(t, short, "passwd", "anna", "-password-stdin")
 	refused("passwd, 7", err, "user passwd: password: at least 8 characters")
+	_, err = runUserWith(t, "password1\n", "passwd", "anna", "-password-stdin")
+	refused("passwd, a common one", err, "user passwd: password: a common password")
+	_, err = runUserWith(t, "password1\n", "add", "erin", "-password-stdin")
+	refused("add, a common one", err, "user add: password: a common password")
+	_, err = runUserWith(t, "password1\n", "rename", "anna", "annabel", "-password-stdin")
+	refused("rename, a common one", err, "user rename: password: a common password; a rename sets the password again, under the new name: give a new one, or -no-password, which leaves the user with its keys only")
+	// MASSIMO_COMMON_PASSWORDS turns the list off, and a value that is
+	// neither on nor off stops the command.
+	t.Cleanup(func() { password.UseCommon(true) })
+	t.Setenv(env.CommonPasswords, "maybe")
+	_, err = runUserWith(t, eight, "add", "erin", "-password-stdin")
+	refused("add, a bad switch", err, `user add: MASSIMO_COMMON_PASSWORDS "maybe": want on or off`)
+	t.Setenv(env.CommonPasswords, "off")
+	if _, err := runUserWith(t, "password1\n", "add", "erin", "-password-stdin"); err != nil {
+		t.Fatalf("add, a common one with the list off: %v", err)
+	}
+	t.Setenv(env.CommonPasswords, "")
+	_, err = runUserWith(t, "password1\n", "passwd", "erin", "-password-stdin")
+	refused("passwd, the list on again", err, "user passwd: password: a common password")
 	st, err := store.Open(dir, store.Options{})
 	if err != nil {
 		t.Fatal(err)

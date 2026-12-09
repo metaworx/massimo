@@ -321,6 +321,33 @@ def test_system_info_proxy_errors_by_their_cause(page, case):
         show_view(page, "tiles")
 
 
+OPTION = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off"
+
+
+def test_system_info_common_passwords(page, case):
+    """The test server holds new passwords to the list of common ones: no
+    warning and no badge. A server whose switch turned the list off: a
+    line that says so, naming the option and the variable, and the page's
+    badge, in its row; nothing overflowing."""
+    show_view(page, "info")
+    assert wait_until(page, "document.getElementById('info-client').textContent !== '–'", 5), "System Info filled"
+    frames(page)
+    assert page.locator("#info-common").count() == 0, "the list on: no warning"
+    assert page.locator("#info-page .section-badges .flag").count() == 0, "and no badge"
+    show_view(page, "tiles")
+    box = dict(BOX, common_passwords=False)
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    show_view(page, "info")
+    assert wait_until(page, "!!document.getElementById('info-common')", 5), "the list off: the warning"
+    said = page.locator("#info-common").inner_text().strip()
+    assert said == page.evaluate("(option) => t('sysinfo.commonOff', { option })", OPTION), f"what it says: {said!r}"
+    assert "-common-passwords=off" in said and "MASSIMO_COMMON_PASSWORDS=off" in said, "naming the option and the variable"
+    assert page.locator("#info-page .section-badges").inner_text().strip() == page.evaluate("t('sysinfo.commonBadge')"), "the page's badge"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
+    page.unroute("**/api/v1/system")
+    show_view(page, "tiles")
+
+
 CREDITS = "**/ui/credits.json"
 CREDITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "credits", "credits.json")
 GO_MOD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "go.mod")
@@ -402,6 +429,9 @@ def test_credits_fetched_once(page, case):
     assert names[:2] == ["Massimo", "Go"], f"Massimo first, then Go: {names[:3]}"
     assert {"golang.org/x/crypto", "modernc.org/sqlite", "@preact/signals", "@tabler/icons", "@serenity-kit/opaque"} <= set(names), \
         "the modules, the vendored packages, the icons and the OPAQUE client"
+    assert "pwned-passwords" in names, f"the list of common passwords: {names}"
+    assert entry(page, "pwned-passwords").locator(".credit-licence").inner_text() == page.evaluate("t('credits.seeText')"), \
+        "its terms in its text, under no licence named"
     assert str(len(names)) in page.locator("#credits-info-sum").inner_text(), "the number of entries in the fold's head"
     off = page.evaluate("""[...document.querySelectorAll('#credits-info .credit-head')].filter((h) => {
       const beside = h.parentElement.getBoundingClientRect().left + 4;

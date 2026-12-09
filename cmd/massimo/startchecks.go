@@ -62,7 +62,7 @@ func (c startCheck) reads(k string) bool {
 // startChecks are the start's checks in its order: the log's formats,
 // its rotation and level, HSTS, the trusted proxies, the restart,
 // SIGHUP (refused on Windows too, which has none), the reboot switch,
-// the announcement, TLS, and the settings file's Cubes, whose _IGNORE
+// the announcement, the common passwords' switch, TLS, and the settings file's Cubes, whose _IGNORE
 // lists the start refuses even for a Cube the store holds (D11-A). With
 // -addr, setupCubes also refuses a plain MASSIMO_CUBE_IGNORE through
 // env.HiddenList, which the table does not check, -addr being for one run.
@@ -116,6 +116,10 @@ var startChecks = []startCheck{
 	{[]string{env.Announce}, func(get func(string) string, _ []string) error {
 		_, err := parseSwitch(env.Announce, get(env.Announce))
 		return refusedValue(server.StartSwitch, env.Announce, get, err)
+	}},
+	{[]string{env.CommonPasswords}, func(get func(string) string, _ []string) error {
+		_, err := parseSwitch(env.CommonPasswords, get(env.CommonPasswords))
+		return refusedValue(server.StartSwitch, env.CommonPasswords, get, err)
 	}},
 	{[]string{env.TLS, env.TLSCert, env.TLSKey, env.TLSNames, env.TLSHTTP, env.ACMEDNSHook}, func(get func(string) string, _ []string) error {
 		o := serve.TLS{Mode: get(env.TLS), Cert: get(env.TLSCert), Key: get(env.TLSKey), Names: get(env.TLSNames),

@@ -401,6 +401,7 @@ var licencesToday = map[string]map[string]string{
 	"@preact/signals-core":             {"LICENSE": "MIT"},
 	"@tabler/icons":                    {"LICENSE": "MIT"},
 	"@serenity-kit/opaque":             {"opaque.LICENSE": "MIT", "opaque.LICENSE-3RD-PARTY": ""},
+	"pwned-passwords":                  {"LICENSE": ""},
 }
 
 // TestClassifyToday checks classify on the full texts the list holds:

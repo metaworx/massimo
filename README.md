@@ -808,7 +808,8 @@ and one the process environment sets wins over the file's;
 the warning names the path of `MASSIMO_TLS_KEY` by its variable.
 The reload checks the log's level, formats and rotation,
 `MASSIMO_HSTS`, `MASSIMO_TRUSTED_PROXIES`, `MASSIMO_RESTART`, `MASSIMO_SIGHUP`,
-`MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, the TLS settings, the files they name,
+`MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_COMMON_PASSWORDS`,
+the TLS settings, the files they name,
 and a Cube's `_IGNORE`;
 a check runs where one of its settings changed since the start,
 so a certificate file broken since then, its settings unchanged, is no warning.
@@ -921,6 +922,14 @@ It shares port 5353 with the system's own responder (avahi, mDNSResponder,
 Windows' mDNS);
 where multicast is missing, as in a container without it,
 `serve` logs that it is not announced and runs on.
+
+`serve` refuses a new password that is one of the commonest
+(["Command line"](#command-line), `massimo user`).
+`-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
+turns that off, for a test server, say;
+the switch takes the same values as `MASSIMO_REBOOT`.
+The log then warns at each start,
+and System info says that common passwords are accepted.
 
 ### Moving to a new box
 
@@ -1338,13 +1347,19 @@ and `user revoke <name> [<token id>]` revokes one token or every one,
 with the keys a revoked key made and theirs, which it names by id
 where they are not among the tokens it names.
 A new password has 8 to 64 characters; 15 or a few words are better.
+It is none of the commonest passwords,
+by Have I Been Pwned's [Pwned Passwords](https://haveibeenpwned.com/Passwords):
+the 10,000 seen most often, but those too short for the rule anyway,
+as typed or lower-cased;
+`MASSIMO_COMMON_PASSWORDS=off` takes them, for a test server, say.
 It contains no name of the user's or the box's, whatever the case:
 not the login name, the display name or a word of either,
 not the first label of the box's host name, not `massimo` or `maxcube`,
 each a word where it has 4 letters or more.
 A password set before stays valid,
 but `user rename` asks for one again:
-where the old one is shorter or holds the new name, give a new one there,
+where the old one is shorter, a common one or holds the new name,
+give a new one there,
 or `-no-password`, which leaves the user with its keys only.
 A password set with `user add` or `user passwd` is of `auth_version` 2:
 the command registers it by OPAQUE in its own process,

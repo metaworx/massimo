@@ -70,8 +70,9 @@ const (
 )
 
 // The TLS of massimo serve (internal/certs) and its HSTS days, the
-// trusted proxies, which massimo install writes, and the announcement:
-// the settings serve reads, named here once for both and for Known.
+// trusted proxies, which massimo install writes, the announcement and
+// the common passwords' switch: the settings serve reads, named here
+// once for both and for Known.
 const (
 	TLS           = "MASSIMO_TLS"
 	TLSCert       = "MASSIMO_TLS_CERT"
@@ -90,6 +91,9 @@ const (
 	// PublicURL is the address the clients reach the API at, where it is
 	// not the server's own: the announcement's url.
 	PublicURL = "MASSIMO_PUBLIC_URL"
+	// CommonPasswords switches the refusal of common passwords, which is
+	// on without it: serve's and massimo user's (internal/password).
+	CommonPasswords = "MASSIMO_COMMON_PASSWORDS"
 )
 
 // Moved lists the per-Cube variables whose values serve keeps in its
@@ -251,7 +255,7 @@ func Known(k string) bool {
 		LogFormat, LogFileFormat, LogProcessFormat, LogRotateSize, LogKeep, LogKeepMin,
 		"MASSIMO_API_TOKEN", "MASSIMO_LOG", "MASSIMO_LISTEN", "MASSIMO_UPDATE_REQUEST", "MASSIMO_REBOOT",
 		"MASSIMO_RESTART", "MASSIMO_SIGHUP",
-		TLS, TLSCert, TLSKey, TLSNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, Announce, PublicURL,
+		TLS, TLSCert, TLSKey, TLSNames, HSTS, ACMEEmail, ACMEDirectory, TLSHTTP, ACMEDNSHook, TrustedProxies, Announce, PublicURL, CommonPasswords,
 		// massimo update: the release channel, the API (update.APIVar)
 		// and update.TokenVar.
 		"MASSIMO_UPDATE_CHANNEL", "MASSIMO_UPDATE_API", "MASSIMO_GITHUB_TOKEN":

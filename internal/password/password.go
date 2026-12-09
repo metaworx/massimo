@@ -6,14 +6,15 @@
 // password field of the users' API (AP PasswordRules, D4-A, D7-A,
 // D11-A). A password has MinLength to MaxLength code points, counted
 // as typed: not normalised, so that "é" typed as e and a combining
-// accent is two, and no character classes are asked for. It contains
-// no word of its context, whatever the case of either (D50-A): the
-// user's names and the server's, which the caller gives, and Massimo's
-// and the Cube's, which are always there (Always); no list of common
-// passwords is held (AP PasswordRules, the NOTE of v1.0 on it). A sign-in
-// takes any password that opens a user's record or hash, of any length,
-// and so does the upgrade of a version-1 user at its sign-in; a record
-// registered by OPAQUE is never seen, so never checked.
+// accent is two, and no character classes are asked for. It is none of
+// the commonest passwords, as typed or lower-cased (Common; AP
+// CommonPasswords), unless the start turned that list off (UseCommon).
+// It contains no word of its context, whatever the case of either
+// (D50-A): the user's names and the server's, which the caller gives,
+// and Massimo's and the Cube's, which are always there (Always). A
+// sign-in takes any password that opens a user's record or hash, of any
+// length, and so does the upgrade of a version-1 user at its sign-in; a
+// record registered by OPAQUE is never seen, so never checked.
 //
 // The cases the rule is tested with are testdata/cases.json, which the
 // page's own check is held to as well: an object whose "cases" is a list
@@ -22,7 +23,7 @@
 //   - "password": the password, a JSON string;
 //   - "context": the words it is checked with (Check's words), a list,
 //     possibly empty;
-//   - "answer": "ok", "too_short", "too_long" or "context";
+//   - "answer": "ok", "too_short", "too_long", "common" or "context";
 //   - "why": what the case shows, for the reader;
 //
 // and whose "hosts" is a list of the server's names as a host gives
@@ -30,6 +31,13 @@
 //
 //   - "host": the host, as os.Hostname or a request's Host gives it;
 //   - "word": HostWord's answer, "" for none;
+//   - "why": what the case shows;
+//
+// and whose "hashes" is a list of texts with their SHA-1, which the
+// list of common passwords is asked with, each with
+//
+//   - "text": the text, a JSON string;
+//   - "sha1": the SHA-1 of its UTF-8 bytes, in hex;
 //   - "why": what the case shows.
 package password
 
@@ -54,6 +62,8 @@ var (
 	ErrTooShort = fmt.Errorf("password: at least %d characters", MinLength)
 	// ErrTooLong is a password of more than MaxLength code points.
 	ErrTooLong = fmt.Errorf("password: at most %d characters", MaxLength)
+	// ErrCommon is a password that is one of the commonest (Common).
+	ErrCommon = fmt.Errorf("password: a common password")
 	// ErrContext is a password that contains a word of its context. Its
 	// text names no word, so that the API's answer tells a caller
 	// neither the server's host name nor another user's names.
@@ -69,8 +79,9 @@ const MinWord = 4
 var Always = []string{"massimo", "maxcube"}
 
 // Check reports whether pw may be set as a new password: nil, or
-// ErrTooShort or ErrTooLong, then ErrContext. A byte that is not UTF-8
-// counts as one character. The empty password is too short: where empty
+// ErrTooShort or ErrTooLong, then ErrCommon, then ErrContext, so that
+// whether a password is common does not depend on the names. A byte that
+// is not UTF-8 counts as one character. The empty password is too short: where empty
 // means none (a user with keys only, a password removed), the caller
 // does not call Check.
 //
@@ -91,6 +102,9 @@ func Check(pw string, names ...string) error {
 		return ErrTooShort
 	case n > MaxLength:
 		return ErrTooLong
+	}
+	if CommonOn() && isCommon(pw) {
+		return ErrCommon
 	}
 	folded := fold(pw)
 	for _, w := range words(names) {

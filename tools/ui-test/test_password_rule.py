@@ -2,8 +2,13 @@
 # Copyright (C) 2026 The Massimo Authors
 """The rule of a new password in the page (AP PasswordRules, Block 2;
 ui/src/shared/password.tsx): 8 to 64 code points, as internal/password
-holds it in Go, its cases (testdata/cases.json) answered alike through
-MassimoParts.passwordProblem. The page's five forms that set a password,
+holds it in Go, none of the commonest (AP CommonPasswords: the server's
+list, fetched at the first key in a new password's field and asked
+through the page's own SHA-1, ui/src/shared/sha1.ts), its cases
+(testdata/cases.json) answered alike through
+MassimoParts.passwordProblem. A submit waits for the list; without it
+the rest of the rule holds; with the server's switch off the list is not
+asked. The page's five forms that set a password,
 the first owner's, My profile's Set a password and Change password, and
 in System settings → Users the adding of a user and a user's panel,
 say under the new password while it is typed what it lacks, in a line
@@ -26,7 +31,7 @@ import os
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until
+from helpers import OPERATOR_PASSWORD, frames, safe_route, show_view, wait_held, wait_until
 from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import fresh_page
@@ -37,6 +42,9 @@ CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "in
 SHORT = "mxtqvzl"  # seven letters, refused
 FINE = "mxtqvzlp"  # eight, the fewest taken
 LONG = "a" * 65
+COMMON = "PassWord1"  # not on the list as typed, only once lower-cased
+
+LIST = "**/ui/common-passwords.bin"
 
 # The field's description as it stands: the line it names, its role, its
 # text, the sign beside the words (the symbol of its icon), the line's
@@ -147,6 +155,28 @@ def check_refusal(page, field, msg=None):
     assert not too, f"{field}: nothing on the page says it is too short: {too}"
 
 
+def check_common(page, field, msg=None):
+    """PassWord1 typed: the line says that it is a common password, with a
+    warning's sign, once the list has come; Enter in the field is refused,
+    the line saying so, the field marked invalid and in focus, the form's
+    message line, msg, saying nothing; the field left empty."""
+    f = page.locator("#" + field)
+    f.fill(COMMON)
+    assert wait_until(page, f"document.getElementById('{field}-rule').textContent === t('password.common')", 5), \
+        f"{field}: a common password: {line(page, field)}"
+    assert line(page, field)["sign"] == "#mark-warn", f"{field}: with the warning's sign"
+    f.focus()
+    f.press("Enter")
+    frames(page)
+    s = line(page, field)
+    assert s["text"] == words(page, "password.refusedCommon") and s["invalid"] == "true", f"{field}: refused as common: {s}"
+    assert page.evaluate("document.activeElement.id") == field, f"{field}: the focus in the field"
+    if msg:
+        assert page.evaluate("(sel) => document.querySelector(sel).textContent", msg) == "", f"{field}: the form's line says nothing of it"
+    f.fill("")
+    frames(page)
+
+
 def check_reset(page, field, reset):
     """Refused, then the form's Reset: the field emptied is no longer
     marked, and its line is the hint again."""
@@ -190,8 +220,9 @@ def writes(page):
 
 def test_the_page_answers_each_case_as_go(page, case):
     """Every case of internal/password/testdata/cases.json, given to the
-    page's rule through its handle with its context words, gets Go's
-    answer; a case answered otherwise fails by its why. Where the two
+    page's rule through its handle with its context words, once the list
+    of common passwords is loaded, gets Go's answer, and every text of
+    its hashes the same SHA-1 from the page's own; a case answered otherwise fails by its why. Where the two
     could count apart, the file holds no case: a lone surrogate counts
     one in JavaScript and cannot be in a Go string (JSON turns it into
     U+FFFD, also one), and bytes that are not UTF-8 count one each in Go
@@ -201,8 +232,17 @@ def test_the_page_answers_each_case_as_go(page, case):
     line's and the API's plain passwords. Fails on the page before: there
     was no rule, and no handle."""
     with open(CASES, encoding="utf-8") as f:
-        cases = json.load(f)["cases"]
-    assert len(cases) >= 10, f"the cases read: {len(cases)}"
+        file = json.load(f)
+    cases, hashes = file["cases"], file["hashes"]
+    assert len(cases) >= 10 and len(hashes) >= 5, f"the cases read: {len(cases)}, the hashes: {len(hashes)}"
+    sums = page.evaluate("""(hashes) => hashes.map((h) => {
+      const sha1 = window.MassimoParts.sha1Hex;
+      return typeof sha1 === 'function' ? sha1(h.text) : 'no handle';
+    })""", hashes)
+    differ = [f"{h['why']}: {s}, Go's {h['sha1']}" for h, s in zip(hashes, sums) if s != h["sha1"]]
+    assert not differ, "the page's SHA-1 differs from Go's:\n" + "\n".join(differ)
+    assert page.evaluate("typeof window.MassimoParts.commonPasswords") == "function", "no handle of the list"
+    page.evaluate("async () => { await window.MassimoParts.commonPasswords(); }")
     answers = page.evaluate("""(cases) => cases.map((c) => {
       const p = window.MassimoParts.passwordProblem;
       return typeof p === 'function' ? (p(c.password, c.context) || 'ok') : 'no handle';
@@ -224,6 +264,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     stub_creation(page, made)
     page.locator("#setup-user").fill("owner")
     page.locator("#setup-again").fill("other-pass")
+    check_common(page, "setup-password", "#setup-msg")
     check_refusal(page, "setup-password", "#setup-msg")
     submit = page.locator("#setup-form button[type=submit]")
     page.locator("#setup-password").fill(SHORT)
@@ -297,6 +338,7 @@ def check_profile(page, name):
         if page.locator("#me-current").is_visible():
             page.locator("#me-current").fill(OPERATOR_PASSWORD)  # Reset empties the current one too
         page.locator("#me-again").fill(SHORT + "x")
+        check_common(page, "me-new", "#me-password-msg")
         check_refusal(page, "me-new", "#me-password-msg")
         submit_profile(page, SHORT, SHORT + "x")
         frames(page)
@@ -363,6 +405,7 @@ def test_adding_a_user(page, case):
         page.locator("#user-new-password").wait_for(state="visible")
         check_line(page, "user-new-password")
         page.locator("#user-new input[name=name]").fill(names[0])
+        check_common(page, "user-new-password")
         check_refusal(page, "user-new-password")
         page.locator("#user-new-password").fill(SHORT)
         page.locator("#user-new input[name=name]").focus()
@@ -413,6 +456,7 @@ def test_a_users_panel(page, case):
         check_line(page, field)
         save = panel.locator("form button[type=submit]")
         check_reset(page, field, ".user-panel[data-name='%s'] form .form-reset" % name)
+        check_common(page, field)
         check_refusal(page, field)
         page.locator("#" + field).fill(SHORT)
         panel.locator("input[name=display_name]").focus()
@@ -435,6 +479,135 @@ def test_a_users_panel(page, case):
     finally:
         stop()
         remove_user(name)
+    show_view(page, "tiles")
+
+
+def new_user(page, name):
+    """Add a user open, its name typed."""
+    show_view(page, "system")
+    page.locator("#user-add").click()
+    page.locator("#user-new input[name=name]").fill(name)
+
+
+def stub_adding(page):
+    """The adding of a user stubbed: the registration in the page, and
+    POST /api/v1/users, noted in the list returned and answered 201."""
+    posts = []
+
+    def users(route):
+        if route.request.method != "POST":
+            return route.continue_()
+        posts.append(json.loads(route.request.post_data or "{}"))
+        route.fulfill(status=201, content_type="application/json", body="{}")
+    safe_route(page, "**/api/v1/users", users)
+    page.evaluate(STUB_REGISTER)
+    return posts
+
+
+@pytest.mark.fresh_session
+def test_a_submit_waits_for_the_list(page, case):
+    """The list of common passwords held back: it is asked for at the
+    first key in the new password's field; Create then sends nothing until
+    the list has come, and is then refused, the line saying so and the
+    focus in the field. Fails on the page before: no list, and Create
+    sends PassWord1 at once."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-held-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    assert not held, "nothing fetched before a key in the field"
+    page.locator("#user-new-password").fill(COMMON)
+    assert wait_held(page, held), "the list asked for at the first key"
+    page.locator("#user-new button[type=submit]").click()
+    frames(page)
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent while the list is on its way: {posts}"
+    held[0].continue_()
+    assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
+        f"then refused: {line(page, 'user-new-password')}"
+    assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the field"
+    frames(page)
+    assert not posts and page.evaluate("window.__registered") == [], f"and nothing sent: {posts}"
+    assert len(held) == 1, f"the list fetched once: {len(held)}"
+    # a password the list does not hold: sent
+    page.locator("#user-new-password").fill(FINE)
+    page.locator("#user-new button[type=submit]").click()
+    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "a password not on the list adds the user"
+    assert page.evaluate("window.__registered") == [FINE] and len(posts) == 1, f"sent once: {posts}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_submit_held_by_the_list_goes_through(page, case):
+    """A submit that waited for the list and finds the password not on it
+    is sent once, without a second press."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-late-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill(FINE)
+    assert wait_held(page, held), "the list asked for"
+    page.locator("#user-new button[type=submit]").click()
+    page.locator("#user-new button[type=submit]").click()
+    frames(page)
+    assert not posts, f"held: {posts}"
+    held[0].continue_()
+    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "added once the list has come"
+    assert page.evaluate("window.__registered") == [FINE] and len(posts) == 1, f"sent once for two presses: {posts}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_list_that_cannot_be_had(page, case):
+    """The list's fetch fails: the page still says too short and a name,
+    takes PassWord1, which the server then refuses, and a submit says in
+    the console that the list was not had."""
+    warned = []
+    page.on("console", lambda m: warned.append(m.text) if m.type == "warning" else None)
+    tries = []
+
+    def fail(route):
+        tries.append(route.request.url)
+        route.abort("aborted")  # the code Chromium writes no console error for
+    safe_route(page, LIST, fail)
+    new_user(page, f"rule-nolist-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    f = page.locator("#user-new-password")
+    for value, key in ((SHORT, "password.tooShort"), ("my-massimo-1", "password.context"), (COMMON, "password.fine")):
+        f.fill(value)
+        frames(page)
+        assert line(page, "user-new-password")["text"] == words(page, key), f"{value} without the list: {line(page, 'user-new-password')}"
+    assert wait_held(page, tries, n=2), f"a fetch that failed is tried again: {len(tries)}"
+    page.locator("#user-new button[type=submit]").click()
+    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "sent: the server holds the rule"
+    assert len(posts) == 1, f"sent once: {posts}"
+    assert any("common passwords" in w for w in warned), f"the console warned: {warned}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_the_list_turned_off(page, case):
+    """With the server's switch off, as /healthz says it, the page asks
+    for no list and takes password1."""
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/ui/common-passwords.bin") else None)
+
+    def health(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json=dict(answer.json(), common_passwords=False))
+    safe_route(page, "**/healthz", health)
+    page.evaluate("async () => { await checkVersion(); }")
+    new_user(page, f"rule-off-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill("password1")
+    frames(page)
+    assert line(page, "user-new-password")["text"] == words(page, "password.fine"), f"taken: {line(page, 'user-new-password')}"
+    page.locator("#user-new button[type=submit]").click()
+    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "and sent"
+    assert len(posts) == 1 and not asked, f"no list asked for: {asked}"
+    page.unroute("**/healthz")
     show_view(page, "tiles")
 
 

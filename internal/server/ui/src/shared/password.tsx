@@ -22,7 +22,11 @@
  * newPasswordProblem is the one check of the pair. A new password is held
  * to the rule of internal/password (AP PasswordRules, D4-A, D7-A, D11-A),
  * passwordProblem, which answers its cases (testdata/cases.json) as Go
- * does: 8 to 64 code points, as typed, and no word of its context, the
+ * does: 8 to 64 code points, as typed, none of the commonest passwords
+ * (AP CommonPasswords: the server's list, ui/common-passwords.bin,
+ * commonPasswords, fetched at the first key in a new password's field,
+ * where /healthz says the server refuses them, commonOn; a submit waits
+ * for it, useListWait), and no word of its context, the
  * user's names and the server's (D50-A; passwordRefusal, which gives it
  * the server's, serverNames); and the line under the field of a new
  * password, PasswordRule, says what the rule finds while it is typed
@@ -44,6 +48,7 @@ import { Field } from "./field";
 import { Icon } from "./icon";
 import { useLang } from "./lang";
 import { session, stillSession } from "./session";
+import { sha1 } from "./sha1";
 import { ListError, type SuggestKind, suggestPassword } from "./suggest";
 
 /** Whether the password fields offer their eye: the server's setting auth.password_reveal, as /healthz says it; null until it has, when none shows one. */
@@ -53,8 +58,143 @@ export const reveal = signal<boolean | null>(null);
 export const MIN_PASSWORD = 8;
 export const MAX_PASSWORD = 64;
 
+/** Whether the server refuses a common password, as /healthz says it (common_passwords; header.js checkVersion); null until it has, when the list is not asked. */
+export const commonOn = signal<boolean | null>(null);
+
+/** CUT is the bytes of each entry of the list of common passwords: internal/password's cut. */
+const CUT = 5;
+
+/** LIST_WAIT is how long a submit waits for the list of common passwords, in ms (AccessEnds.D27-A). */
+const LIST_WAIT = 5000;
+
+/** The list of common passwords once fetched, a signal, so that the rule's line is drawn again when it comes; and the fetch that runs. */
+const commonList = signal<Uint8Array | null>(null);
+let commonLoading: Promise<Uint8Array> | null = null;
+
+/** compareAt compares the entry of list at the byte i with the first CUT bytes of sum: below 0, 0 or above, as the entry comes before, is it or comes after. */
+function compareAt(list: Uint8Array, i: number, sum: Uint8Array): number {
+  for (let k = 0; k < CUT; k++) if (list[i + k] !== sum[k]) return list[i + k] - sum[k];
+  return 0;
+}
+
+/** listOf is list where it has the list's form, entries of CUT bytes, at least one, each after the one before; else an error. */
+function listOf(list: Uint8Array): Uint8Array {
+  if (!list.length || list.length % CUT) throw new Error("password: ui/common-passwords.bin has " + list.length + " bytes, no entries of " + CUT);
+  for (let i = CUT; i < list.length; i += CUT) {
+    if (compareAt(list, i - CUT, list.subarray(i, i + CUT)) >= 0) throw new Error("password: ui/common-passwords.bin is not in order");
+  }
+  return list;
+}
+
+/**
+ * commonPasswords is the server's list of common passwords,
+ * ui/common-passwords.bin: fetched at the first call, the fetch running
+ * shared by the calls meanwhile, the list kept for the page's life; a
+ * fetch that fails, or a file not of the list's form (listOf), rejects
+ * and is tried again at the next call. MassimoParts.commonPasswords, so
+ * that the UI test loads it before it gives the rule its cases.
+ */
+export function commonPasswords(): Promise<Uint8Array> {
+  const had = commonList.peek();
+  if (had) return Promise.resolve(had);
+  if (!commonLoading) {
+    commonLoading = (async () => {
+      try {
+        const resp = await fetch("ui/common-passwords.bin");
+        if (!resp.ok) throw new Error("password: ui/common-passwords.bin answered " + resp.status);
+        const list = listOf(new Uint8Array(await resp.arrayBuffer()));
+        commonList.value = list;
+        return list;
+      } finally {
+        commonLoading = null;
+      }
+    })();
+  }
+  return commonLoading;
+}
+
+/** listed reports whether the list holds the start of text's SHA-1, by a binary search. */
+function listed(list: Uint8Array, text: string): boolean {
+  const sum = sha1(text);
+  let low = 0;
+  let high = list.length / CUT;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    const c = compareAt(list, mid * CUT, sum);
+    if (!c) return true;
+    if (c < 0) low = mid + 1;
+    else high = mid;
+  }
+  return false;
+}
+
+/** isCommon reports whether password is on the list, as typed or lower-cased (D3-A), where the server refuses such and the list has come. */
+function isCommon(password: string): boolean {
+  if (!commonOn.value) return false;
+  const list = commonList.value;
+  return !!list && (listed(list, password) || listed(list, fold(password)));
+}
+
+/** listAwaited reports whether the rule's answer for password still waits for the list: the server refuses common ones, the list has not come, and the length is the rule's. */
+function listAwaited(password: string): boolean {
+  const n = [...password].length;
+  return !!commonOn.peek() && !commonList.peek() && n >= MIN_PASSWORD && n <= MAX_PASSWORD;
+}
+
+/** listWaited resolves once the list of common passwords has come, its fetch has failed or LIST_WAIT has passed; in the last two cases it warns in the console, and the rule goes on without the list. */
+async function listWaited(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("not had within " + LIST_WAIT / 1000 + " s")), LIST_WAIT);
+  });
+  try {
+    await Promise.race([commonPasswords(), late]);
+  } catch (e) {
+    console.warn("The list of common passwords was not had, the rest of the rule is checked: " + (e as Error).message);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * useListWait holds a form's submit until the list of common passwords
+ * has come (AccessEnds.D27-A): the function it gives is asked in the
+ * submit's handler, with the new password as its field holds it, and
+ * where it answers true the handler returns, having sent nothing. Once
+ * the list has come, or after LIST_WAIT without it, the form is
+ * submitted again, and the handler then checks what there is. Not where
+ * the password changed meanwhile, the form is gone or hidden, or the
+ * session ended; a second submit while one waits does nothing.
+ */
+export function useListWait(): (ev: Event, password: () => string) => boolean {
+  const waiting = useRef(false);
+  const again = useRef(false);
+  return (ev, password) => {
+    if (again.current) {
+      again.current = false;
+      return false;
+    }
+    if (waiting.current) return true;
+    const typed = password();
+    if (!listAwaited(typed)) return false;
+    const form = ev.currentTarget as HTMLFormElement;
+    const n = session();
+    waiting.current = true;
+    void listWaited().then(() => {
+      waiting.current = false;
+      // a browser without checkVisibility or requestSubmit (an older Safari) takes the form as shown, and is sent the event its handler hears
+      if (!stillSession(n) || !form.isConnected || !(form.checkVisibility?.() ?? true) || password() !== typed) return;
+      again.current = true;
+      if (form.requestSubmit) form.requestSubmit();
+      else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+      again.current = false; // where the browser's own check of the form stopped it
+    });
+    return true;
+  };
+}
+
 /** A refusal of the rule, in the answers of internal/password's testdata/cases.json; a password it takes is answered "" ("ok" there). */
-export type PasswordAnswer = "too_short" | "too_long" | "context";
+export type PasswordAnswer = "too_short" | "too_long" | "common" | "context";
 
 /** MIN_WORD is the fewest letters a word of the context has: internal/password's MinWord. */
 const MIN_WORD = 4;
@@ -83,7 +223,9 @@ function contextWords(names: readonly string[]): string[] {
 /**
  * passwordProblem is the rule a new password is held to, as Go's
  * password.Check holds it: too_short below MIN_PASSWORD code points,
- * too_long above MAX_PASSWORD, then context where it contains a word of
+ * too_long above MAX_PASSWORD, then common where it is one of the
+ * commonest as typed or lower-cased, once the list has come and where the
+ * server refuses such (isCommon), then context where it contains a word of
  * its context, "" where it may be set. A code point counts one ([...s],
  * as utf8.RuneCountInString counts), however many UTF-16 units or UTF-8
  * bytes it takes, and the password is counted as typed, not normalised.
@@ -99,6 +241,7 @@ export function passwordProblem(password: string, context: readonly string[] = [
   const n = [...password].length;
   if (n < MIN_PASSWORD) return "too_short";
   if (n > MAX_PASSWORD) return "too_long";
+  if (isCommon(password)) return "common";
   const folded = fold(password);
   if (contextWords(context).some((w) => folded.includes(w))) return "context";
   return "";
@@ -148,6 +291,7 @@ export function passwordRefusal(password: string, names: readonly string[]): Pas
 const SAID: Record<PasswordAnswer, { now: () => string; refused: () => string }> = {
   too_short: { now: () => t("password.tooShort"), refused: () => t("password.refusedShort") },
   too_long: { now: () => t("password.tooLong"), refused: () => t("password.refusedLong") },
+  common: { now: () => t("password.common"), refused: () => t("password.refusedCommon") },
   context: { now: () => t("password.context"), refused: () => t("password.refusedContext") },
 };
 
@@ -646,6 +790,8 @@ export function PasswordField(props: One & {
     setNext("words");
   }, [value]);
   const key = (v: string) => {
+    // the list of common passwords asked for at the first key; one not had is asked for again at the next
+    if (commonOn.peek()) commonPasswords().catch(() => {});
     known.current = v;
     if (own) setTyped(v);
     setKeyed(refused);

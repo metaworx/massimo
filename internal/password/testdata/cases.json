@@ -270,6 +270,44 @@
    ],
    "answer": "ok",
    "why": "the simple lower-casing: I is i, and a dotless ı is no i; too little is refused, never too much, alike in both languages"
+  },
+  {
+   "password": "password1",
+   "context": [],
+   "answer": "common",
+   "why": "one of the commonest passwords"
+  },
+  {
+   "password": "PASSWORD1",
+   "context": [],
+   "answer": "common",
+   "why": "all capitals, on the list as typed too"
+  },
+  {
+   "password": "PassWord1",
+   "context": [],
+   "answer": "common",
+   "why": "not on the list as typed, only once lower-cased"
+  },
+  {
+   "password": "12345678",
+   "context": [],
+   "answer": "common",
+   "why": "eight digits, among the commonest"
+  },
+  {
+   "password": "password1",
+   "context": [
+    "password"
+   ],
+   "answer": "common",
+   "why": "common and holding a name: common comes first, so that the answer does not depend on the names"
+  },
+  {
+   "password": "password1x",
+   "context": [],
+   "answer": "ok",
+   "why": "a common password with one letter more: the whole password is compared"
   }
  ],
  "hosts": [
@@ -362,6 +400,48 @@
    "host": "999.1.1.1",
    "word": "999",
    "why": "nor with a number above 255"
+  }
+ ],
+ "hashes": [
+  {
+   "text": "abc",
+   "sha1": "a9993e364706816aba3e25717850c26c9cd0d89d",
+   "why": "FIPS 180's one-block message"
+  },
+  {
+   "text": "",
+   "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+   "why": "the empty text"
+  },
+  {
+   "text": "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+   "sha1": "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
+   "why": "FIPS 180's message of 56 bytes, whose length takes a second block"
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sha1": "c1c8bbdc22796e28c0e15163d20899b65621d65a",
+   "why": "55 bytes: the most one block holds with its length"
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sha1": "c2db330f6083854c99d4b5bfb6e8f29f201be699",
+   "why": "56 bytes: the length no longer fits the first block"
+  },
+  {
+   "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "sha1": "0098ba824b5c16427bd7a1122a5a442a25ec644d",
+   "why": "64 bytes: a whole block of text, the padding a block of its own"
+  },
+  {
+   "text": "äöü€",
+   "sha1": "315f22b0a8b2c46d583492ae9b000d920df61259",
+   "why": "letters of two and three bytes in UTF-8"
+  },
+  {
+   "text": "😀 and 𝄞",
+   "sha1": "3acba6a47db7eadeb7bf7eb9e75188e446b57994",
+   "why": "characters beyond the basic plane, four bytes each in UTF-8"
   }
  ]
 }

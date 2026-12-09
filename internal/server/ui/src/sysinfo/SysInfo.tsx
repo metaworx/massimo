@@ -320,7 +320,10 @@ function ConfigBody({ c }: { c: ConfigView | null }) {
   );
 }
 
-/** SysInfo is the page's card: the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
+/** COMMON_OFF names the two ways the list of common passwords is turned off, serve's option and its variable. */
+const COMMON_OFF = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off";
+
+/** SysInfo is the page's card: the warning where common passwords are accepted, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
 export function SysInfo() {
   useLook();
   const v = data.sys;
@@ -328,13 +331,16 @@ export function SysInfo() {
   const c = data.config;
   const failing = v ? (v.cube_proxies || []).filter((p) => !p.listening).length : 0;
   const badge = failing ? tn("proxy.badge.failing", failing) : "";
-  // the page's row counts the proxies that do not listen
+  const commonOff = v?.common_passwords === false;
+  const common = commonOff ? t("sysinfo.commonBadge") : "";
+  // the page's row counts the proxies that do not listen, and says where common passwords are accepted
   useLayoutEffect(() => {
-    cardBadges("info-page", badge ? [{ text: badge, kind: "warn" }] : []);
-  }, [badge]);
+    cardBadges("info-page", [badge, common].filter(Boolean).map((text) => ({ text, kind: "warn" })));
+  }, [badge, common]);
   const rows = s ? Object.values(s.rows || {}).reduce((a, b) => a + b, 0) : 0;
   return (
     <>
+      {commonOff && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonOff", { option: COMMON_OFF })}</p>}
       <Facts />
       <Fold id="store-info" cls="sys-sub needs-settings" open={folds.store} onToggle={(open) => {
         folds.store = open;

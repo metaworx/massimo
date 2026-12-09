@@ -14,6 +14,8 @@ package server
 import (
 	"net/http"
 	"strings"
+
+	"go.metaworx.ch/massimo/internal/env"
 )
 
 // storeView is GET /api/v1/store's answer (store.Info).
@@ -54,9 +56,13 @@ type ConfigVariable struct {
 // GET /api/v1/config does not show: a key, an IV, a token, a password.
 // The name is read in upper case on every system, as Windows reads it,
 // where MASSIMO_API_Token is the owner's key (AP StartConfiguration,
-// D53-A).
+// D53-A). MASSIMO_COMMON_PASSWORDS is a switch, on or off, and no
+// secret, though its name speaks of passwords.
 func SecretVariable(name string) bool {
 	name = strings.ToUpper(name)
+	if name == env.CommonPasswords {
+		return false
+	}
 	return strings.HasSuffix(name, "_KEY") || strings.HasSuffix(name, "_IV") || strings.HasSuffix(name, "_TOKEN") ||
 		strings.Contains(name, "PASSWORD") || strings.Contains(name, "SECRET")
 }
