@@ -23,7 +23,10 @@ import javax.crypto.Cipher
  * (AP MobileApp, D112-A), in clear as the id is, since it lets nothing in:
  * a key Turn off, Forget all or Remove leave is ended by it at the next
  * contact; "" for a login kept before contract version 6, until its next
- * unseal.
+ * unseal. [bound] says the key is bound to the phone (AP MobileApp v1.7,
+ * Block 22): its public key is the server's, its pair the Keystore's
+ * ([BindKey.alias]), and every request of the login carries the phone's
+ * signature; false for a login kept before binding, in clear as the id is.
  */
 data class KeptLogin(
     val user: String,
@@ -34,14 +37,15 @@ data class KeptLogin(
     val keyId: Long = 0,
     val byApp: Boolean = false,
     val code: String = "",
+    val bound: Boolean = false,
 ) {
     override fun equals(other: Any?): Boolean =
         other is KeptLogin && user == other.user && node == other.node && fp == other.fp && keyId == other.keyId &&
-            byApp == other.byApp && code == other.code && iv.contentEquals(other.iv) && sealed.contentEquals(other.sealed)
+            byApp == other.byApp && code == other.code && bound == other.bound && iv.contentEquals(other.iv) && sealed.contentEquals(other.sealed)
 
-    override fun hashCode(): Int = listOf(user, node, fp, keyId, byApp, code, iv.contentHashCode(), sealed.contentHashCode()).hashCode()
+    override fun hashCode(): Int = listOf(user, node, fp, keyId, byApp, code, bound, iv.contentHashCode(), sealed.contentHashCode()).hashCode()
 
-    override fun toString(): String = "KeptLogin(user=$user, node=$node, keyId=$keyId, byApp=$byApp)"
+    override fun toString(): String = "KeptLogin(user=$user, node=$node, keyId=$keyId, byApp=$byApp, bound=$bound)"
 }
 
 /** SealedKey is the app key as the Keystore key [LoginKey.APP] sealed it, with its [iv]; never the key itself. */
@@ -80,6 +84,7 @@ class LoginStore(private val file: File) {
                 keyId = o.optLong("key_id"),
                 byApp = o.optBoolean("app"),
                 code = ServerStore.str(o, "code").takeIf(RevokeCode::valid) ?: "",
+                bound = o.optBoolean("bound"),
             ).takeIf { it.user.isNotEmpty() && it.iv.isNotEmpty() && it.sealed.isNotEmpty() }
         } catch (e: IllegalArgumentException) {
             null
@@ -103,6 +108,7 @@ class LoginStore(private val file: File) {
             .put("sealed", enc.encodeToString(login.sealed))
             .put("key_id", login.keyId)
         if (login.byApp) o.put("app", true)
+        if (login.bound) o.put("bound", true)
         if (login.code.isNotEmpty()) o.put("code", login.code)
         all.put(id, o)
         write(all)
@@ -213,7 +219,7 @@ class LoginStore(private val file: File) {
          * user, and returns the login to keep: a cipher of the app key
          * ([AppKey]) where [byApp], else a key's encrypter the prompt passed.
          */
-        fun seal(cipher: Cipher, secret: LoginSecret, id: String, node: String, fp: String, user: String, byApp: Boolean = false): KeptLogin {
+        fun seal(cipher: Cipher, secret: LoginSecret, id: String, node: String, fp: String, user: String, byApp: Boolean = false, bound: Boolean = false): KeptLogin {
             cipher.updateAAD(aad(id, node, fp, user))
             val plain = JSONObject().put("key", secret.key).put("id", secret.id).toString().toByteArray(Charsets.UTF_8)
             val sealed = try {
@@ -221,7 +227,7 @@ class LoginStore(private val file: File) {
             } finally {
                 plain.fill(0)
             }
-            return KeptLogin(user, node, fp, cipher.iv, sealed, secret.id, byApp, RevokeCode.of(secret.key))
+            return KeptLogin(user, node, fp, cipher.iv, sealed, secret.id, byApp, RevokeCode.of(secret.key), bound)
         }
 
         /**

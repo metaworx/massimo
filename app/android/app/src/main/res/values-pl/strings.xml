@@ -28,6 +28,10 @@
     <string name="err_login_changed">To nie jest serwer, dla którego zapisano logowanie: aplikacja je zapomniała. Zaloguj się hasłem.</string>
     <string name="err_key_invalidated">Telefon nie otwiera już zapisanego logowania (nowy odcisk palca lub zmieniona blokada ekranu): aplikacja je zapomniała. Zaloguj się hasłem.</string>
     <string name="err_key_refused">Serwer nie przyjmuje już zapisanego logowania: aplikacja je zapomniała. Zaloguj się hasłem.</string>
+    <string name="err_rebind">Zaloguj się raz hasłem: aplikacja zwiąże wtedy logowanie z tym telefonem.</string>
+    <string name="err_bound_keep">Logowanie jest już związane z tym telefonem. Wyłącz je w ustawieniach serwera, a potem zapisz je ponownie.</string>
+    <string name="err_clock_ahead">Czas telefonu dla serwera wyprzedza zegar serwera o %1$d s. Spróbuj ponownie.</string>
+    <string name="err_clock_behind">Czas telefonu dla serwera opóźnia się względem zegara serwera o %1$d s. Spróbuj ponownie.</string>
     <string name="err_server">Serwer nie odpowiedział zgodnie z oczekiwaniem: %1$s</string>
     <string name="err_internal">Coś poszło nie tak w aplikacji: %1$s</string>
     <string name="probe_unreachable">Nieosiągalny: %1$s</string>

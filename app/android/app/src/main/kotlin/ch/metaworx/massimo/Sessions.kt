@@ -67,6 +67,10 @@ class Checks {
     internal val checked = HashMap<String, Checked>()
     internal val made = HashMap<String, Long>()
 
+    // By server id: how far off the server found the phone's estimate of its time at the last check, in seconds with the
+    // sign of the server's `offset`, for a server that said clock_off after the one retry (D161-C); none for one that did not.
+    internal val clock = HashMap<String, Long>()
+
     /** leaving holds the codes of the sign-outs running (D126-A). */
     val leaving = Leaving()
 
@@ -74,6 +78,7 @@ class Checks {
     fun clear() = synchronized(checked) {
         checked.clear()
         made.clear()
+        clock.clear()
     }
 }
 
@@ -118,6 +123,7 @@ class Sessions(
     // key a session put from a key was made from, till a check finds it.
     private val checked = checks.checked
     private val made = checks.made
+    private val clock = checks.clock
     private val leaving = checks.leaving
 
     /** Ending is the end at the server of a session a [put] replaced, for the caller to run once, before the check of the new session (D127-A); [replace] does. */
@@ -139,6 +145,9 @@ class Sessions(
         /** The server did not answer as asked; logged. */
         FAILED,
     }
+
+    /** clockOff is how many seconds the server [s] found the phone's time for it off at the last check, with the sign of its `offset` (positive: ahead); 0 for none (D161-C). */
+    fun clockOff(s: Server): Long = synchronized(checked) { clock[s.id] ?: 0L }
 
     /** inMemory reports whether the session of [s] is kept in memory alone (SessionKeeper.memoryFor). */
     fun inMemory(s: Server): Boolean = SessionKeeper.memoryFor(s.ask, logins.get(s.id) != null)
@@ -283,6 +292,7 @@ class Sessions(
         if (stopped()) return Look(null)
         return try {
             val me = api.whoami(url, s.fp, token)
+            synchronized(checked) { clock.remove(s.id) }
             // the list's Exit meanwhile (stopped): nothing written or revoked after it
             if (stopped()) return Look(null)
             // a session handed in meanwhile is not the one asked about; its
@@ -335,6 +345,12 @@ class Sessions(
             Look(if (removed) null else user(s))
         } catch (e: ServerApi.StoppedIO) {
             Look(null) // D134-A: after the list's Exit, nothing is asked, so nothing is logged as failed
+        } catch (e: ClockOff) {
+            // D161-C: the phone's time for the server is off, which no retry mended: the session is not at fault and stays;
+            // the connect page says the offset
+            synchronized(checked) { clock[s.id] = e.offset }
+            log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
+            Look(user(s))
         } catch (e: IOException) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
             Look(user(s))
@@ -529,17 +545,27 @@ class Sessions(
      * the key no more ([KeyRevoke.REFUSED], which is not "revoked": a key given
      * a new secret elsewhere lives on, KeyLife.D13-A, AP MobileApp D137-A), or
      * failed, [ServerApi.StoppedIO] after Exit included (D134-A); a failure is
-     * logged. A `403` (the key's list of addresses, a disabled user or role) is
+     * logged. A `403` (a disabled user or role) is
      * answered at once with the key's revoke code in a second request, which
      * needs no token: a `204` is [KeyRevoke.REVOKED]; no answer, or any failure
-     * of it, is [KeyRevoke.FAILED], the key left with its code (D141-A).
+     * of it, is [KeyRevoke.FAILED], the key left with its code (D141-A). A `401`
+     * sends the revoke code at once too (AP MobileApp v1.7, D160-A): a key held
+     * to a list answers it from another address, a bound key whose signature is
+     * refused likewise, and the key may live; the answer stays
+     * [KeyRevoke.REFUSED], the code's own not changing it. Where the phone no
+     * longer gives a bound login's signing key ([BindGone], D153-C) the revoke
+     * code ends the key as for a `403`.
      */
     fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): KeyRevoke {
         return try {
             api.revokeSelf(url, s.fp, secret.key, user, secret.id)
             KeyRevoke.REVOKED
         } catch (e: ServerApi.Refused) {
+            // D160-A: the key's revoke code at once too; the key stays noted as refused, whatever the code does
+            runCatching { api.revokeCode(url, s.fp, RevokeCode.of(secret.key)) }
             KeyRevoke.REFUSED // the server takes the key no more: revoked already, or given a new secret (D137-A)
+        } catch (e: BindGone) {
+            byCode(s, url, secret) // D153-C
         } catch (e: ServerApi.Failed) {
             if (e.status == HttpURLConnection.HTTP_FORBIDDEN) return byCode(s, url, secret)
             log.warn("turn off: the key of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
@@ -632,6 +658,7 @@ class Sessions(
         fun what(e: IOException): String = when (e) {
             is ServerApi.Failed -> "status ${e.status}, ${e.message}"
             is ServerApi.StoppedIO -> "after Exit" // D134-A
+            is ClockOff -> "the phone's time for the server is ${e.offset} s off"
             else -> e.javaClass.simpleName
         }
     }

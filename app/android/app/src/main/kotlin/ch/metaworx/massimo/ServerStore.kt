@@ -146,7 +146,7 @@ data class Server(
      * the server took, no code and no `held`, an entry whose code waits
      * `pending: true` (version 6).
      */
-    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0): JSONObject = JSONObject()
+    fun toJson(login: String = "", session: String? = null, loginKey: Long = 0, loginBound: Boolean = false): JSONObject = JSONObject()
         .put("id", id)
         .put("name", name)
         .put("node", node)
@@ -155,6 +155,7 @@ data class Server(
         .put("fp", fp)
         .put("login", login)
         .put("login_key", if (login.isEmpty()) 0 else loginKey.coerceAtLeast(0))
+        .put("login_bound", login.isNotEmpty() && loginBound)
         .put("ask", ask)
         .put("push", push)
         .put("start", start)
@@ -171,6 +172,7 @@ data class Server(
     fun fileJson(): JSONObject = toJson().apply {
         remove("login")
         remove("login_key")
+        remove("login_bound")
         remove("session")
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })

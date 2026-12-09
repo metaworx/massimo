@@ -91,10 +91,11 @@ data class ProbeResult(
     val version: String = "",
     val tls: Tls? = null,
     val error: String? = null,
+    val keyProof: Boolean = false,
 ) {
     /** toJson is the result as the connect page reads it (docs/app.md, "A probe result"). */
     fun toJson(): JSONObject {
-        val o = JSONObject().put("url", url).put("ok", ok).put("node", node).put("version", version)
+        val o = JSONObject().put("url", url).put("ok", ok).put("node", node).put("version", version).put("key_proof", keyProof)
         if (tls != null) {
             o.put("fingerprint", tls.fingerprint).put("self_signed", tls.selfSigned).put("trusted", tls.trusted)
             tls.cert?.put(o)
@@ -197,7 +198,9 @@ class Prober(
         if (o == null || o.opt("ok") != true) {
             return ProbeResult(url, ok = false, tls = tls, error = texts.get(R.string.probe_not_massimo))
         }
-        return ProbeResult(url, ok = true, node = ServerStore.str(o, "node_id"), version = ServerStore.str(o, "version"), tls = tls)
+        return ProbeResult(url, ok = true, node = ServerStore.str(o, "node_id"), version = ServerStore.str(o, "version"), tls = tls,
+            keyProof = o.optJSONObject("features")?.has("key_proof") == true,
+        )
     }
 
     companion object {

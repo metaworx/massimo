@@ -28,6 +28,10 @@
     <string name="err_login_changed">Le serveur n\'est pas celui pour lequel la connexion a été conservée : l\'application l\'a oubliée. Connectez-vous avec votre mot de passe.</string>
     <string name="err_key_invalidated">Le téléphone n\'ouvre plus la connexion conservée (une nouvelle empreinte, ou le verrouillage d\'écran a changé) : l\'application l\'a oubliée. Connectez-vous avec votre mot de passe.</string>
     <string name="err_key_refused">Le serveur n\'accepte plus la connexion conservée : l\'application l\'a oubliée. Connectez-vous avec votre mot de passe.</string>
+    <string name="err_rebind">Connectez-vous une fois avec votre mot de passe : l\'application lie ensuite la connexion à ce téléphone.</string>
+    <string name="err_bound_keep">La connexion est déjà liée à ce téléphone. Désactivez-la dans les réglages du serveur, puis enregistrez-la de nouveau.</string>
+    <string name="err_clock_ahead">L\'heure du téléphone pour le serveur avance de %1$d s sur l\'horloge du serveur. Réessayez.</string>
+    <string name="err_clock_behind">L\'heure du téléphone pour le serveur retarde de %1$d s sur l\'horloge du serveur. Réessayez.</string>
     <string name="err_server">Le serveur n\'a pas répondu comme prévu : %1$s</string>
     <string name="err_internal">Une erreur s\'est produite dans l\'application : %1$s</string>
     <string name="probe_unreachable">Injoignable : %1$s</string>
