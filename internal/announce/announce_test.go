@@ -327,8 +327,8 @@ func TestTXTForIntegrations(t *testing.T) {
 	reg := false
 	svc := testService()
 	svc.Fingerprint = func() string { return "AA:BB" }
-	svc.Location, svc.Registration = "Casa Leone", func() bool { return reg }
-	want := []string{"node=" + testNode, "v=v0.12.0", "tls=1", "name=box", "fp=AA:BB", "url=https://massimo-00000001.local:8099", "loc=Casa Leone", "reg=0", "api=1"}
+	svc.Location, svc.Registration = "Casa Esempio", func() bool { return reg }
+	want := []string{"node=" + testNode, "v=v0.12.0", "tls=1", "name=box", "fp=AA:BB", "url=https://massimo-00000001.local:8099", "loc=Casa Esempio", "reg=0", "api=1"}
 	if got := txt(svc); !slices.Equal(got, want) {
 		t.Fatalf("txt %q", got)
 	}
@@ -353,7 +353,7 @@ func haResponder(t *testing.T) int {
 	}
 	t.Cleanup(func() { pc.Close() })
 	service := dnsmessage.MustNewName(HomeAssistantType + ".local.")
-	instance := dnsmessage.MustNewName("Casa Leone." + HomeAssistantType + ".local.")
+	instance := dnsmessage.MustNewName("Casa Esempio." + HomeAssistantType + ".local.")
 	host := dnsmessage.MustNewName("homeassistant.local.")
 	h := func(name dnsmessage.Name, typ dnsmessage.Type) dnsmessage.ResourceHeader {
 		return dnsmessage.ResourceHeader{Name: name, Type: typ, Class: dnsmessage.ClassINET, TTL: 10}
@@ -374,7 +374,7 @@ func haResponder(t *testing.T) int {
 				Additionals: []dnsmessage.Resource{
 					{Header: h(instance, dnsmessage.TypeSRV), Body: &dnsmessage.SRVResource{Target: host, Port: 8123}},
 					{Header: h(instance, dnsmessage.TypeTXT), Body: &dnsmessage.TXTResource{TXT: []string{
-						"location_name=Casa Leone", "uuid=0123456789ABCDEF0123456789abcdef", "version=2026.11.1",
+						"location_name=Casa Esempio", "uuid=0123456789ABCDEF0123456789abcdef", "version=2026.11.1",
 						"external_url=", "internal_url=http://192.0.2.20:8123", "base_url=http://192.0.2.20:8123", "requires_api_password=True"}}},
 					{Header: h(host, dnsmessage.TypeA), Body: &dnsmessage.AResource{A: [4]byte{192, 0, 2, 20}}},
 				}}
@@ -395,11 +395,11 @@ func TestBrowseHomeAssistant(t *testing.T) {
 	if err != nil || len(found) != 1 {
 		t.Fatalf("found %+v %v", found, err)
 	}
-	if f := found[0]; f.Name != "Casa Leone" || f.Port != 8123 || f.TXT["uuid"] != "0123456789ABCDEF0123456789abcdef" {
+	if f := found[0]; f.Name != "Casa Esempio" || f.Port != 8123 || f.TXT["uuid"] != "0123456789ABCDEF0123456789abcdef" {
 		t.Fatalf("found %+v", f)
 	}
 	ha := homeAssistants(found)
-	if len(ha) != 1 || ha[0].UUID != "0123456789abcdef0123456789abcdef" || ha[0].Location != "Casa Leone" || ha[0].Version != "2026.11.1" ||
+	if len(ha) != 1 || ha[0].UUID != "0123456789abcdef0123456789abcdef" || ha[0].Location != "Casa Esempio" || ha[0].Version != "2026.11.1" ||
 		ha[0].InternalURL != "http://192.0.2.20:8123" || ha[0].ExternalURL != "" {
 		t.Fatalf("read %+v", ha)
 	}

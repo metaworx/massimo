@@ -2298,7 +2298,7 @@ An integration is registered by the owner, without a key typed anywhere:
 1. The integration asks: `POST /api/v1/integrations/requests`, without a key,
 
    ```json
-   {"kind": "homeassistant", "name": "Casa Leone", "instance_id": "<32 hex>",
+   {"kind": "homeassistant", "name": "Casa Esempio", "instance_id": "<32 hex>",
     "url": "http://homeassistant.local:8123", "version": "2026.11.1"}
    ```
 
@@ -2986,7 +2986,7 @@ and a request answered with an error once its keys went has them all the same:
 
 ```json
 {"id": 44, "time": "…", "user": "owner", "token_id": 1, "remote": "192.168.1.20", "action": "token.revoke", "target": "token:7",
- "detail": {"cause": "integration.approve", "integration": "<uuid>", "key": {"id": 7, "uuid": "…", "name": "integration Casa Leone"}, "heirs": []},
+ "detail": {"cause": "integration.approve", "integration": "<uuid>", "key": {"id": 7, "uuid": "…", "name": "integration Casa Esempio"}, "heirs": []},
  "result": "ok"}
 ```
 

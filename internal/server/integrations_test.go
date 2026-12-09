@@ -60,7 +60,7 @@ func TestIntegrationRegistrationRoutes(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	ts, s := r.ts, r.s
-	body := `{"kind":"homeassistant","name":"Casa Leone","instance_id":"0123456789ABCDEF0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
+	body := `{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789ABCDEF0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
 	code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "", body)
 	if code != 201 {
 		t.Fatalf("request: %d %s", code, text)
@@ -178,7 +178,7 @@ func TestAttachCollectsWhereTheOldKeyWasUsed(t *testing.T) {
 			userName := i.UUID + ":" + haAnna
 			was, existed, _ := st.User(t.Context(), userName)
 			code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
-				`{"kind":"homeassistant","name":"Casa Leone","instance_id":"`+newer+`","url":"http://ha:8123","version":"2026.11.2"}`)
+				`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"`+newer+`","url":"http://ha:8123","version":"2026.11.2"}`)
 			var req struct{ ID, Code string }
 			if decodeInto(t, text, &req); code != 201 {
 				t.Fatalf("the new installation's request: %d %s", code, text)
@@ -260,7 +260,7 @@ func TestRevokedKeysAudited(t *testing.T) {
 	request := func(instance string) (id, code string) {
 		t.Helper()
 		status, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
-			`{"kind":"homeassistant","name":"Casa Leone","instance_id":"`+instance+`","url":"http://ha:8123","version":"2026.11.2"}`)
+			`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"`+instance+`","url":"http://ha:8123","version":"2026.11.2"}`)
 		var req struct{ ID, Code string }
 		if decodeInto(t, text, &req); status != 201 {
 			t.Fatalf("a request: %d %s", status, text)
@@ -292,7 +292,7 @@ func TestRevokedKeysAudited(t *testing.T) {
 	}
 	// A request whose address the store does not know, as one written
 	// before requests kept it.
-	unknown, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: "cdef0123456789abcdef0123456789ab"}, "U1U1U1")
+	unknown, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: "cdef0123456789abcdef0123456789ab"}, "U1U1U1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -428,7 +428,7 @@ func TestRevokedKeysAuditedWhereTheReadAfterTheCommitFails(t *testing.T) {
 		}
 	}
 	code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
-		`{"kind":"homeassistant","name":"Casa Leone","instance_id":"abcdef0123456789abcdef0123456789","url":"http://ha:8123","version":"2026.11.2"}`)
+		`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"abcdef0123456789abcdef0123456789","url":"http://ha:8123","version":"2026.11.2"}`)
 	var req struct{ ID, Code string }
 	if decodeInto(t, text, &req); code != 201 {
 		t.Fatalf("a request: %d %s", code, text)
@@ -586,7 +586,7 @@ func TestFoundIntegrations(t *testing.T) {
 	i, _ := registerHA(t, st, nil)
 	s.opts.FindIntegrations = func(context.Context) ([]FoundIntegration, error) {
 		return []FoundIntegration{
-			{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: haInstance, Address: "192.0.2.20"},
+			{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: haInstance, Address: "192.0.2.20"},
 			{Kind: store.KindHomeAssistant, Name: "Next door", InstanceID: "fedcba9876543210fedcba9876543210", Address: "192.0.2.30"},
 		}, nil
 	}

@@ -33,12 +33,12 @@ func TestIntegrationNamesShown(t *testing.T) {
 	code, text := callAPI(t, ts, "PUT", base, owner, `{"name":"  Home "}`)
 	var put map[string]any
 	decodeInto(t, text, &put)
-	if code != 200 || put["name"] != "Home" || put["reported_name"] != "Casa Leone" || put["uuid"] != i.UUID || put["key"] != i.UUID || put["user"] != i.UUID+":" {
+	if code != 200 || put["name"] != "Home" || put["reported_name"] != "Casa Esempio" || put["uuid"] != i.UUID || put["key"] != i.UUID || put["user"] != i.UUID+":" {
 		t.Fatalf("PUT name: %d %s", code, text)
 	}
 	got, _, _ := st.IntegrationByUUID(ctx, i.UUID)
 	own, _, _ := st.User(ctx, i.UUID+":")
-	if got.Name != "Casa Leone" || got.DisplayName != "Home" || own.DisplayName != "Home" {
+	if got.Name != "Casa Esempio" || got.DisplayName != "Home" || own.DisplayName != "Home" {
 		t.Fatalf("stored: the integration %q %q, its own user %q", got.Name, got.DisplayName, own.DisplayName)
 	}
 	for _, bad := range []string{`{"name":"  "}`, `{"name":"` + strings.Repeat("x", maxDisplayName+1) + `"}`} {
@@ -86,7 +86,7 @@ func TestIntegrationNamesShown(t *testing.T) {
 	var me meView
 	decodeInto(t, text, &me)
 	if resp.StatusCode != 200 || me.User.Display != "Home" || me.User.DisplayName != "Home" || me.User.Integration == nil || me.User.Integration.UUID != i.UUID ||
-		me.Integration.Name != "Home" || me.Integration.ReportedName != "Casa Leone" || me.Integration.Key != i.UUID {
+		me.Integration.Name != "Home" || me.Integration.ReportedName != "Casa Esempio" || me.Integration.Key != i.UUID {
 		t.Fatalf("me: %d %s", resp.StatusCode, text)
 	}
 	var det integrationView

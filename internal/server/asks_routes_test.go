@@ -131,7 +131,7 @@ func TestGivingRoutesAsk(t *testing.T) {
 	actsAs(t, r.s, integKey, haAnna, LevelControl)
 	request := func(instance, code string) string {
 		t.Helper()
-		req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: instance}, code)
+		req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: instance}, code)
 		if err != nil {
 			t.Fatal(err)
 		}

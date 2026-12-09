@@ -48,7 +48,7 @@ func pushRowsSQL(t *testing.T, ctx context.Context, db *sql.DB, at string) {
 	}
 	exec(`INSERT INTO users (uuid, name, role_id, created_at, updated_at) SELECT ?, 'anna', id, ?, ? FROM roles WHERE key = ?`, newUUID(), at, at, RoleManager)
 	exec(`INSERT INTO integrations (uuid, kind, name, instance_id, max_caps, state, created_at, updated_at)
-		VALUES (?, 'homeassistant', 'Casa Leone', ?, '["read","preferences"]', 'active', ?, ?)`, pushIntegration, instanceA, at, at)
+		VALUES (?, 'homeassistant', 'Casa Esempio', ?, '["read","preferences"]', 'active', ?, ?)`, pushIntegration, instanceA, at, at)
 	for _, sub := range []string{"", "system", haLinked, haOther} {
 		exec(`INSERT INTO users (uuid, name, role_id, integration_id, created_at, updated_at)
 			SELECT ?, ?, r.id, g.id, ?, ? FROM roles r, integrations g WHERE r.key = ? AND g.uuid = ?`,
@@ -147,27 +147,27 @@ func TestPushIdentityMigrationRemovesTheRowsOfBefore(t *testing.T) {
 		// "fixture" are the release's own.
 		const at = "2026-11-15T18:55:00.000Z"
 		q := []string{
-			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-own', 'casa-leone', 'Casa Leone', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
-			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-sys', 'casa-leone.system', 'system', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
-			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-linked', 'casa-leone.aaaaaaaa', 'Anna', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
-			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-other', 'casa-leone.bbbbbbbb', 'Bruno', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
+			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-own', 'casa-esempio', 'Casa Esempio', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
+			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-sys', 'casa-esempio.system', 'system', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
+			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-linked', 'casa-esempio.aaaaaaaa', 'Anna', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
+			`INSERT INTO users (uuid, name, display_name, role_id, created_at, updated_at) SELECT 'u-other', 'casa-esempio.bbbbbbbb', 'Bruno', id, '` + at + `', '` + at + `' FROM roles WHERE key = 'integration'`,
 			`INSERT INTO integrations (uuid, kind, key, name, instance_id, max_caps, user_id, system_user_id, state, created_at, updated_at)
-				SELECT '` + pushIntegration + `', 'homeassistant', 'casa-leone', 'Casa Leone', '` + instanceA + `', '["read","preferences"]',
+				SELECT '` + pushIntegration + `', 'homeassistant', 'casa-esempio', 'Casa Esempio', '` + instanceA + `', '["read","preferences"]',
 				(SELECT id FROM users WHERE uuid = 'u-own'), (SELECT id FROM users WHERE uuid = 'u-sys'), 'active', '` + at + `', '` + at + `'`,
 			`INSERT INTO user_identities (uuid, user_id, integration_id, subject, name, own_user_id, created_at, bound_at)
-				SELECT 'i-sys', u.id, g.id, 'system', 'system', u.id, '` + at + `', '` + at + `' FROM users u, integrations g WHERE u.uuid = 'u-sys' AND g.key = 'casa-leone'`,
+				SELECT 'i-sys', u.id, g.id, 'system', 'system', u.id, '` + at + `', '` + at + `' FROM users u, integrations g WHERE u.uuid = 'u-sys' AND g.key = 'casa-esempio'`,
 			`INSERT INTO user_identities (uuid, user_id, integration_id, subject, name, own_user_id, last_level, created_at, bound_at)
 				SELECT 'i-linked', a.id, g.id, '` + haLinked + `', 'Anna', o.id, 'view', '` + at + `', '` + at + `'
-				FROM users a, users o, integrations g WHERE a.name = 'anna' AND o.uuid = 'u-linked' AND g.key = 'casa-leone'`,
+				FROM users a, users o, integrations g WHERE a.name = 'anna' AND o.uuid = 'u-linked' AND g.key = 'casa-esempio'`,
 			`INSERT INTO user_identities (uuid, user_id, integration_id, subject, name, own_user_id, last_level, created_at, bound_at)
-				SELECT 'i-other', o.id, g.id, '` + haOther + `', 'Bruno', o.id, 'view', '` + at + `', '` + at + `' FROM users o, integrations g WHERE o.uuid = 'u-other' AND g.key = 'casa-leone'`,
+				SELECT 'i-other', o.id, g.id, '` + haOther + `', 'Bruno', o.id, 'view', '` + at + `', '` + at + `' FROM users o, integrations g WHERE o.uuid = 'u-other' AND g.key = 'casa-esempio'`,
 			`INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at) SELECT 't-casa', id, 'api', '` + HashToken("placeholder-casa") + `', 'casa', '` + at + `' FROM users WHERE uuid = 'u-own'`,
 		}
 		for _, r := range []struct{ name, user, key string }{
 			{"own", "anna", "fixture"},
-			{"integration", "casa-leone", "casa"},
+			{"integration", "casa-esempio", "casa"},
 			{"linked", "anna", "casa"},
-			{"unlinked", "casa-leone.bbbbbbbb", "casa"},
+			{"unlinked", "casa-esempio.bbbbbbbb", "casa"},
 		} {
 			q = append(q, `INSERT INTO push_subscriptions (uuid, user_id, token_id, endpoint, p256dh, auth, created_at)
 				SELECT 'p-`+r.name+`', u.id, t.id, '`+endpoint(r.name)+`', 'k', 'a', '`+at+`' FROM users u, tokens t WHERE u.name = '`+r.user+`' AND t.label = '`+r.key+`'`)
