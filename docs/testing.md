@@ -188,7 +188,7 @@ two reads where one moment is compared.
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |
 | UI | `boxes(page, *targets)` | where several elements are, compared: their boxes read at one moment | "One moment for several boxes" |
-| UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw; a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
+| UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw, one whose element is not drawn yet among them (`looked`, `LookThrew`); a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |

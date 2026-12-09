@@ -6,7 +6,9 @@ wait on the page or look at all of it.
 
 The page's Content-Security-Policy rules out wait_for_function with a
 string, so waiting on the page's state polls page.evaluate from here
-(wait_until). `state` is a top-level const of app.js, in the page's
+(wait_until). A look of a wait that looks again which throws, its element
+not drawn yet, is a look that does not hold, and a wait whose last look
+threw raises LookThrew with that error (looked). `state` is a top-level const of app.js, in the page's
 global scope but not on window; page.evaluate reaches it there.
 
 What the page reads and what its stream brings (docs/ui-testing.md,
@@ -159,15 +161,52 @@ def look_ms():
     return scaled_ms(LOOK_SECONDS)
 
 
+class LookThrew(AssertionError):
+    """A wait that looks again gave up, and its last look threw: the
+    Playwright error of that look is its cause, and its text is in the
+    message (looked, AP SteadyTests v2.3, Block 9)."""
+
+
+def looked(page, look):
+    """One look of a wait that looks again: (what look() gave, None), or
+    (None, the Playwright error it raised), a look that does not hold:
+    its element not drawn yet or drawn anew, its document loaded anew
+    meanwhile. An error that no later look heals is raised at once: the
+    page closed, or an expression that does not parse (a SyntaxError);
+    a name not defined is looked at again, since a script the page
+    loads later may define it."""
+    try:
+        return look(), None
+    except Error as e:
+        if page.is_closed() or "SyntaxError:" in e.message:
+            raise
+        return None, e
+
+
+def gave_up(what, seconds, err):
+    """The LookThrew of a wait of what, which gave up after seconds
+    (scaled) with err at its last look."""
+    return LookThrew(f"{what}: its last look, after {scaled(seconds):g} s, threw: {err.message}")
+
+
 def wait_until(page, expr, seconds):
-    """Polls a page expression from here, for seconds (scaled): the
-    page's CSP rules out wait_for_function with a string."""
+    """Polls a page expression from here, for seconds (scaled), and
+    returns whether it held: the page's CSP rules out wait_for_function
+    with a string. An expression that throws, as one that reads an
+    element the page has not drawn yet does, is looked at again (looked);
+    where its last look threw, the wait raises LookThrew with its error
+    rather than returning false."""
     end = time.time() + scaled(seconds)
-    while time.time() < end:
-        if page.evaluate(expr):
+    while True:
+        got, err = looked(page, lambda: page.evaluate(expr))
+        if err is None and got:
             return True
+        if time.time() >= end:
+            if err is not None:
+                shown = expr if len(expr) <= 200 else expr[:200] + "…"
+                raise gave_up(f"wait_until({shown!r})", seconds, err) from err
+            return False
         page.wait_for_timeout(200)
-    return False
 
 
 def settled(page, look, ok, seconds=5):
@@ -177,17 +216,15 @@ def settled(page, look, ok, seconds=5):
     (Reads.device), which a server's own event of the device draws over
     until keep's read brings it back, and which takes several of
     Playwright's calls to look at; a Playwright error of a look, an
-    element drawn anew meanwhile, is a look that does not hold."""
+    element drawn anew meanwhile, is a look that does not hold, and the
+    last look where it was the last (looked)."""
     end = time.time() + scaled(seconds)
     while True:
-        try:
-            got = look()
-        except Error as e:
-            got = e
-        if not isinstance(got, Error) and ok(got):
+        got, err = looked(page, look)
+        if err is None and ok(got):
             return True, got
         if time.time() >= end:
-            return False, got
+            return False, got if err is None else err
         page.wait_for_timeout(100)
 
 
@@ -195,7 +232,8 @@ def fixed_read(page, sel, by, seconds=5):
     """Waits, for seconds (scaled), until the settings' read has made a
     control read-only: its line, the element its aria-describedby names,
     names what decides it, by, and the control is disabled; returns the
-    line's text, or None. A control saved at once is disabled before the
+    line's text, or None (LookThrew where the last look threw: looked).
+    A control saved at once is disabled before the
     settings are read too (useSetOnceRead, AP SteadyTests v1.10, Block
     50), so its "disabled" alone says nothing of the read, and its line
     read then is the one from before it (AP SteadyTests v1.12, Block
@@ -208,9 +246,13 @@ def fixed_read(page, sel, by, seconds=5):
     }"""
     end = time.time() + scaled(seconds)
     while True:
-        text = page.evaluate(expr, {"sel": sel, "by": by})
-        if text is not None or time.time() >= end:
+        text, err = looked(page, lambda: page.evaluate(expr, {"sel": sel, "by": by}))
+        if text is not None:
             return text
+        if time.time() >= end:
+            if err is not None:
+                raise gave_up(f"fixed_read({sel!r})", seconds, err) from err
+            return None
         page.wait_for_timeout(200)
 
 
@@ -344,18 +386,25 @@ class ApiReads:
         load an answer sets off. quiet_ms is not scaled: it waits for
         nothing to come. Measured from here, by Playwright's own timer, so
         that a page under a paused clock is waited for as well. False after
-        so many seconds (scaled)."""
+        so many seconds (scaled); a look at the page's height that throws, its
+        document loaded anew, is not quiet (looked)."""
         page = self.page
         end = time.monotonic() + scaled(seconds)
+        err = None
         while time.monotonic() < end:
             if self._waiting(held):
+                err = None
                 page.wait_for_timeout(25)
                 continue
             changes = self.changes
-            height = page.evaluate("document.documentElement.scrollHeight")
+            height, err = looked(page, lambda: page.evaluate("document.documentElement.scrollHeight"))
             page.wait_for_timeout(quiet_ms)
-            if self.changes == changes and page.evaluate("document.documentElement.scrollHeight") == height and not self._waiting(held):
-                return True
+            if err is None:
+                now, err = looked(page, lambda: page.evaluate("document.documentElement.scrollHeight"))
+                if err is None and self.changes == changes and now == height and not self._waiting(held):
+                    return True
+        if err is not None:
+            raise gave_up("ApiReads.answered", seconds, err) from err
         return False
 
 
@@ -1395,15 +1444,19 @@ class Stream:
         (any where match is None), trusted or dispatched by a test where
         server says which (true for the server's), what naming it, within
         seconds (scaled); on a timeout an AssertionError with the events
-        that came since the mark."""
+        that came since the mark, or LookThrew where the last look at them
+        threw (looked)."""
         end = time.time() + scaled(seconds)
         cursor = mark
         while True:
-            for e in self.since(cursor):
+            got, err = looked(self.page, lambda: self.since(cursor))
+            for e in got or ():
                 cursor = e["n"] + 1
                 if e["kind"] == kind and (server is None or e["server"] == server) and (match is None or match(e["data"])):
                     return e
             if time.time() >= end:
+                if err is not None:
+                    raise gave_up(f"{what}: Stream.wait", seconds, err) from err
                 break
             self.page.wait_for_timeout(100)
         seen = self.since(mark)
@@ -2095,12 +2148,16 @@ def bubble_at(page, sel, text):
 def wait_bubble_at(page, sel, text, seconds=3):
     """Waits, for seconds (scaled), until the bubble says text above or
     below the element of sel, and returns where, or what was wrong at the
-    last look. The bubble shows for 1.4 s, so a test looks right after
-    what shows it."""
+    last look (LookThrew where it threw: looked). The bubble shows for
+    1.4 s, so a test looks right after what shows it."""
     end = time.time() + scaled(seconds)
     while True:
-        where = bubble_at(page, sel, text)
-        if where in ("above", "below") or time.time() >= end:
+        where, err = looked(page, lambda: bubble_at(page, sel, text))
+        if where in ("above", "below"):
+            return where
+        if time.time() >= end:
+            if err is not None:
+                raise gave_up(f"wait_bubble_at({sel!r})", seconds, err) from err
             return where
         page.wait_for_timeout(50)
 
@@ -2123,12 +2180,16 @@ BUBBLE_FOOT = """(text) => {
 def wait_bubble_foot(page, text, seconds=3):
     """Waits, for seconds (scaled), until the bubble says text at the
     window's foot (BUBBLE_FOOT), and returns "foot", or what was wrong at
-    the last look: a copy that closes the menu its control is in says it
-    there (AP MobileApp, D115-D)."""
+    the last look (LookThrew where it threw: looked): a copy that closes the
+    menu its control is in says it there (AP MobileApp, D115-D)."""
     end = time.time() + scaled(seconds)
     while True:
-        where = page.evaluate(BUBBLE_FOOT, text)
-        if where == "foot" or time.time() >= end:
+        where, err = looked(page, lambda: page.evaluate(BUBBLE_FOOT, text))
+        if where == "foot":
+            return where
+        if time.time() >= end:
+            if err is not None:
+                raise gave_up("wait_bubble_foot", seconds, err) from err
             return where
         page.wait_for_timeout(50)
 
