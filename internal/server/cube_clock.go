@@ -281,7 +281,10 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 	}
 	first, at, err := stamp()
 	if err != nil {
-		return fail(http.StatusBadGateway, "the cube's time-zone rules: %v", err)
+		// the server's own fault, not the Cube's: the rules come decoded
+		// from its C line, whose 5-byte names Encode always takes (AP
+		// ClockWakeup v1.1, Block 3), so no page meets it
+		return fail(http.StatusInternalServerError, "the cube's time-zone rules: %v", err)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), clockTimeout)
 	defer cancel()
