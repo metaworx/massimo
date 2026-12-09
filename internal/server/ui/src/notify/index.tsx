@@ -9,14 +9,15 @@
  * read each time the personal page is shown, the line emptied first, as
  * notify.js did. The plain code calls MassimoParts.notify: app.js
  * render at a change of language, login.js holdPushes and resumePushes
- * takeSave and save around a sign-in, and logout sendNow before the
- * session ends. The toast of a notification and the
+ * takeSave and save around a sign-in, keepHeld heldRules as the page is
+ * left with a save held and loadPreferences keepRules at the same user's
+ * next sign-in, and logout sendNow before the session ends. The toast of a notification and the
  * service worker's language stay plain in notify.js.
  */
 
 import { mounter, register } from "../shared/region";
 import { NotifyCard } from "./Notify";
-import { dropSave, loadNotify, saveRules, sendNow, takeSave } from "./send";
+import { dropSave, heldRules, keepRules, loadNotify, saveRules, sendNow, takeSave } from "./send";
 import { forgetNotify, notify, say } from "./store";
 import { onView } from "../shared/pages";
 
@@ -35,6 +36,10 @@ const parts = register("notify", {
   takeSave,
   /** sendNow sends a save that waits at once, under the user's token (login.js logout, D205). */
   sendNow,
+  /** heldRules are the rules a held save sends, for the page to keep as it is left (login.js keepHeld). */
+  heldRules,
+  /** keepRules takes the rules kept so and sends them, at the same user's next sign-in (login.js loadPreferences). */
+  keepRules,
 });
 
 /** MassimoParts.notify, as index.ts declares it. */

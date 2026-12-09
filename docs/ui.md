@@ -531,6 +531,18 @@ the choice and the page's colours with it (AP SteadyTests v1.2, Block 19).
 A setpoint stepped and still waiting for its two seconds is dropped as the sign-in opens,
 and its tile says so;
 a settings change waiting for its second waits for the sign-in.
+The same user's sign-in sends it, a colour scheme's and a notification rule's too,
+over what the server holds, whose other settings stay;
+where the page is left with the sign-in open (a reload, a closed tab,
+the app's Back or Cancel),
+the browser keeps the changes waiting, with the user's name,
+and the same user's next sign-in in this browser sends them;
+another user's sign-in, or a sign-out, drops them,
+with the settings this browser kept of the user who left,
+and a change said not sent is not among them (AP SteadyTests v2.3, Block 11).
+What is kept is the settings, the schemes and the rules alone, nothing secret
+(`massimo.held`, gone once taken);
+where the browser keeps nothing (its storage blocked), they are lost.
 For the same user a form's draft stays,
 so that it is one click on **Save** again,
 and where the page's message line said that a write was not sent,
