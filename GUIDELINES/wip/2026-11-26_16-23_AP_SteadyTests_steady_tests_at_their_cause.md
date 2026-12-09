@@ -1,4 +1,4 @@
-# AP SteadyTests v2.6: The soak's trace off again, and the armv6 job's name
+# AP SteadyTests v2.7: A test with 50 ms to spare, and faster CI
 
 ## TL;DR
 
@@ -9,23 +9,20 @@ and the changes the owner chose from what the checks and the builds found.
 
 To build:
 
-- the trace the soak got makes it about three times slower
-  → it comes off again (Block 20)
-- the job `Test (armv6, QEMU)` → is named `armv6 (QEMU)` (Block 19)
-- a proxy test timed out and could not say why
-  → it holds its port, and a failure shows the server's log (Block 16)
-- no test changes a colour scheme just before leaving the page
-  → one does (Block 17)
-- a change kept in the browser can overwrite a newer one, however old
-  → it gives way after 12 hours or to a newer one,
-  and the page says so (Block 18)
+- a search test leaves a fake Cube's answer 50 ms to arrive
+  → nothing hangs on those 50 ms (Block 21)
+- a UI case takes 11 to 16 min → it runs in two halves (Block 22)
+- the armv6 job takes 8 to 10 min
+  → it runs on an ARM machine, or in two halves (Block 23)
+- the soak's trace makes it three times slower, and the armv6 job's name
+  → built, #607, for the owner to merge (Blocks 20, 19)
 
 Done:
 the soak's failure read and two test races mended (Blocks 1, 14, 15),
-a kept settings change and the DejaVu row (Blocks 11, 12),
+a kept settings change, how long it lasts, and the DejaVu row (Blocks 11, 18, 12),
+the proxy tests' ports and a kept colour scheme's test (Blocks 16, 17),
 the checks (Blocks 2, 3, 4, 6, 7, 13), the stop flake (Block 8)
 and the wait that throws (Block 9).
-Merged, and to be taken off again: the soak's trace (Block 10).
 Not run: Block 5, which needs a real Cube.
 
 ### Blocks
@@ -50,6 +47,9 @@ Not run: Block 5, which needs a real Cube.
 18. KeptChangeAges: a kept change gives way to age and to a newer one
 19. ArmJobName: the armv6 job is named `armv6 (QEMU)`
 20. SoakTraceOff: the soak's first pass records no trace again
+21. LateCubeWaits: the search test's 50 ms
+22. UiHalves: each UI case in two jobs
+23. ArmFaster: the armv6 job on an ARM machine, or in two
 
 ## Discussion
 
@@ -121,6 +121,15 @@ Then, on its evaluation and on the soak's slowness:
   A lighter trace may be tried later, measured by a soak run before it is turned on;
   it is no block yet.
 
+The owner, 2026-12-09: "armv6/QEMU test and UI tests are 11+ minutes.
+is there a way to speed them up?"
+Then, on the options and on a test AP CommonPasswords found: "EXEC as recommended".
+
+- D101-A: the search test is rewritten now: Block 21.
+- D102-A: each UI case is split across two jobs: Block 22.
+- D103-A: GitHub's ARM runners are tried for the armv6 job,
+  and where they cannot run it, the job is split: Block 23.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -134,7 +143,8 @@ Then, on its evaluation and on the soak's slowness:
   v2.3's `PLAN++` covers Blocks 1 and 9 to 13,
   the `EXEC` of v2.4 Blocks 14 and 15,
   "EXEC D98-C" Blocks 16 to 18,
-  and "EXEC D99-B D100-A" Blocks 19 and 20.
+  "EXEC D99-B D100-A" Blocks 19 and 20,
+  and "EXEC as recommended" on D101 to D103 Blocks 21 to 23.
   Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
@@ -165,6 +175,11 @@ Then, on its evaluation and on the soak's slowness:
 - **Two pull requests into `maint/0.18`:**
   Blocks 16 and 17, and Block 18.
   A third for Blocks 19 and 20, a commit each, as the owner asked.
+  Two more: Block 21, and Blocks 22 and 23, a commit each.
+- **The Pi 1's processor stays checked:**
+  where the armv6 tests leave QEMU for a real ARM machine,
+  a short run under QEMU as the Pi 1's core stays,
+  so that an instruction the Pi 1 lacks still fails.
 - **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
 
 ### What v1 leaves in force
@@ -684,6 +699,25 @@ and their traces were lost with them.
 The local measurement, 39 % more on one file, did not show it.
 `main` has the trace since the upward merge of 2026-12-09.
 
+### For Block 21: the 50 ms
+
+`TestSearchWaitsForALateAnswer` (`internal/cubelan/search_test.go`),
+found by reading, by AP CommonPasswords in its sweep for #605, and not seen failing.
+Its fake Cube answers `I` after `wait - 50 ms`, `wait` being 300 ms and not scaled,
+so a goroutine 50 ms late misses the search.
+
+### For Blocks 22 and 23: where the long jobs' time goes
+
+Measured on the run 48403250069 (#607).
+A UI case takes 12 to 14 min, 11 of them pytest
+(665 s at 1100-en: 1051 tests in 4 workers, evenly spread);
+`test_parts_guard.py` has 19 of the 20 slowest tests, 356 s of them.
+The armv6 job takes 8 min, 7.4 of them `make test-armv6`,
+where `internal/server` alone takes 6.6 and `internal/store`, beside it, 2.6.
+The Android emulator takes 11.5 min, which a run that has it keeps.
+The account runs 20 jobs at once (Block 13).
+Whether GitHub's ARM runners run 32-bit programs, no document read says.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -941,6 +975,9 @@ The local measurement, 39 % more on one file, did not show it.
 
 ### Block 16: ProxyPortHeld
 
+- **Status:** done: merged 2026-12-09, #604, CI green.
+  With another listener planted on the port the old test failed 6 of 6 and said nothing,
+  the new one passed 6 of 6. The holder is `testkit.Ports`, the log `testkit.FailureLog`.
 - **Goal:**
   no proxy test of `serve` can lose its port to another program,
   and a wait on the server that fails says what the server logged.
@@ -963,6 +1000,8 @@ The local measurement, 39 % more on one file, did not show it.
 
 ### Block 17: SchemeKeptTest
 
+- **Status:** done: merged 2026-12-09, #604.
+  With the kept schemes dropped by a plant it failed 3 of 3, on the tree it passed.
 - **Goal:**
   a colour scheme changed just before the page is left is shown to be sent.
 - **Steps:**
@@ -978,6 +1017,10 @@ The local measurement, 39 % more on one file, did not show it.
 
 ### Block 18: KeptChangeAges
 
+- **Status:** done: merged 2026-12-09, #606, CI green.
+  Its new test failed 12 of 12 on the page before.
+  The notice's texts are in all six languages;
+  in German its numbers keep a decimal point.
 - **Goal:**
   what the sign-in card holds never overwrites a value set after it,
   nor is sent more than 12 hours after it was made,
@@ -1009,6 +1052,7 @@ The local measurement, 39 % more on one file, did not show it.
 
 ### Block 19: ArmJobName
 
+- **Status:** built 2026-12-09, #607, open.
 - **Goal:**
   CI's job on 32-bit ARM is named `armv6 (QEMU)`.
 - **Steps:**
@@ -1020,6 +1064,8 @@ The local measurement, 39 % more on one file, did not show it.
 
 ### Block 20: SoakTraceOff
 
+- **Status:** built 2026-12-09, #607, open;
+  its soak run passed in all four cases.
 - **Goal:**
   the soak is as fast as before Block 10.
 - **Steps:**
@@ -1032,15 +1078,64 @@ The local measurement, 39 % more on one file, did not show it.
   The session then merges `maint/0.18` up into `main`,
   where the nightly soak runs.
 
+### Block 21: LateCubeWaits
+
+- **Goal:**
+  `TestSearchWaitsForALateAnswer` passes however late its fake Cube runs,
+  and still shows that what comes after the wait is had.
+- **Steps:**
+  the fake Cube's timing leaves the search no margin of 50 ms;
+  a sweep for other tests that sleep to just before a window ends,
+  and a helper in the kit where there is more than one.
+  Proof: 100 ms planted before the answer;
+  the old test fails, the new one passes, 3 runs each.
+- **Result:**
+  one `test(…)` commit, no CHANGELOG bullet,
+  in a pull request of its own into `maint/0.18`.
+
+### Block 22: UiHalves
+
+- **Goal:**
+  a UI case's job takes about half as long.
+- **Steps:**
+  1. Each of the four cases runs as two jobs, each with half of the tests,
+     split so that both take about as long.
+  2. Every test runs in exactly one half, which a test holds.
+  3. What knows the jobs by name or number follows:
+     "All tests passed", the record of what passed for the same code,
+     the artifacts' names. `make ui-test` runs everything, as now.
+  4. Proof: the pull request's run, with as many tests in the two halves together
+     as a case had, and the jobs' times.
+- **Result:**
+  one `ci(…)` commit, no CHANGELOG bullet; with Block 23 in one pull request.
+
+### Block 23: ArmFaster
+
+- **Goal:**
+  the armv6 job takes half as long, or less.
+- **Steps:**
+  1. A trial on `ubuntu-24.04-arm`: the tests built for `GOARM=6`
+     and run without QEMU.
+  2. Where that works and is faster, the job moves there,
+     keeping a short run under `qemu-arm -cpu arm1176`.
+  3. Where it does not, two jobs:
+     `internal/server` in one, every other package in the other.
+- **Result:**
+  one `ci(…)` commit with the trial's finding in its text,
+  no CHANGELOG bullet, in Block 22's pull request.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.6`, onto `maint/0.18`.
-Blocks 19 and 20: two `ci(…)` commits in one pull request.
-Blocks 16 and 17: `test(…)` commits and the server's option, in one pull request.
-Block 18: a `fix(ui…)` commit in a pull request of its own.
+This revision: `chore(aps): +SteadyTests v2.7`, onto `maint/0.18`.
+Block 21: a `test(…)` commit in a pull request of its own.
+Blocks 22 and 23: two `ci(…)` commits in one pull request.
 Each pull request's merge is the owner's.
 
 ## Change History
+
+- v2.7 (2026-12-09): adds Blocks 21 to 23 on the owner's "EXEC as recommended"
+  (D101-A, D102-A, D103-A),
+  and records Blocks 16 to 18 as merged (#604, #606) and 19 and 20 as open (#607).
 
 - v2.6 (2026-12-09): adds Blocks 19 and 20 on the owner's
   "EXEC D99-B D100-A two commits, one PR",
