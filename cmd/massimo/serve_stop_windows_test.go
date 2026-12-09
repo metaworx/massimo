@@ -6,12 +6,10 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -108,23 +106,26 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 	// event, still waiting for the writer's batch when the stop comes.
 	fc.Close()
 	time.Sleep(100 * time.Millisecond)
-	conn, err := net.Dial("tcp", addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
+	// The request is in flight once the server holds it, reading the rest
+	// of its body, which it says with a 100 Continue; the rest comes once
+	// the stop has begun, which the closed listener shows: serve's log is
+	// not read here. No step waits for a time to pass.
 	body := `{"stale_after": "36h"}`
-	fmt.Fprintf(conn, "PUT /api/v1/settings HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer test-token\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
-		addr, len(body), body[:8])
-	time.Sleep(300 * time.Millisecond)
+	req := testkit.HoldRequest(t, addr, http.MethodPut, "/api/v1/settings",
+		http.Header{"Authorization": {"Bearer test-token"}, "Content-Type": {"application/json"}}, body, 8)
+	req.Held()
 	close(theService.stop) // what the manager's stop does
-	time.Sleep(500 * time.Millisecond)
-	io.WriteString(conn, body[8:])
-	conn.SetReadDeadline(time.Now().Add(testkit.Scale(10 * time.Second)))
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		t.Fatalf("no answer to the request in flight at the stop: %v", err)
-	}
+	req.Mark("stop asked for")
+	testkit.Eventually(t, "serve's listener closed by the stop", func() bool {
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			return true
+		}
+		c.Close()
+		return false
+	})
+	req.Mark("listener closed")
+	resp := req.Finish("the request in flight at the stop")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the request in flight was answered %s", resp.Status)
