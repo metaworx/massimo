@@ -724,9 +724,10 @@ the server's and the test's, in order,
   for a test that holds a read the page makes after one it lets through.
   A sign-in no longer makes such a pair (AP SteadyTests v1.16, Block 64, D71-A):
   it reads who is in once, before its card closes,
-  the key's way with the key itself, and a start that waited for the card takes that read;
-  a test of that order holds every read of who is in after the submit
-  and checks the card open while the first is held (`test_login.py`,
+  the key's way with the key itself,
+  and a start that waited for the card takes that read;
+  a test of that order holds every read of who is in after the submit and checks
+  the card open while the first is held (`test_login.py`,
   `test_the_card_closes_once_who_is_in_is_read`).
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,

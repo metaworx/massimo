@@ -69,9 +69,9 @@ What Massimo provides for it, and for every other integration:
   massimo user add homeassistant -role integration
   ```
   An integration that registers itself waits under System settings → Integrations;
-  approving it, accepting a new installation of it, widening its maximum
-  and linking its users to Massimo users ask for your password again
-  where you have not entered it in the last 5 minutes
+  approving it, accepting a new installation of it,
+  widening its maximum and linking its users to Massimo users ask for your
+  password again where you have not entered it in the last 5 minutes
   ([api-v1.md](api-v1.md), "The password asked again").
   Its approval may hold the key to the address the request came from,
   **Take its key only from …**, off by default:

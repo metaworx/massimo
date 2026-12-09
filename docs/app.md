@@ -517,12 +517,13 @@ the phone keeps the old secret,
 which the server answers `401` as a token that ended,
 so the next login by fingerprint is refused and the app forgets the kept login;
 the key's session, made by an earlier login, ends with the new secret.
-A key held to a list of addresses (`allowed_from`, AP KeyLife v1.3, Block 11)
-is not meant for the phone's key, which moves between networks:
-the app makes its key without one, and a list set on it in a browser
-refuses the login by fingerprint from every other address (`403`
-`key_address_refused`), which the app does not take for a revoked key
-and so keeps the login, for the next try from an allowed address.
+A key held to a list of addresses (`allowed_from`, AP KeyLife v1.3,
+Block 11) is not meant for the phone's key, which moves between networks:
+the app makes its key without one,
+and a list set on it in a browser refuses the login by fingerprint from every
+other address (`403` `key_address_refused`),
+which the app does not take for a revoked key and so keeps the login,
+for the next try from an allowed address.
 Turn off before that login says the key was revoked while it lives on
 with its new secret (AP KeyLife, D13-A):
 without a session held, the app revokes the key with the old secret it holds
@@ -555,18 +556,19 @@ asks for the password in the page's dialog, every time,
 since a proof marks the session for 5 minutes (AP KeyLife v1.3, Block 9;
 docs/api-v1.md, "The password asked again").
 A session signed in with the password is not asked for 5 minutes after it;
-the page forgets that as the app leaves the screen (`visibilitychange` to
-hidden, `DELETE /api/v1/me/password-mark` with `keepalive`), so that the
-next change asks again, whoever picks the phone up.
+the page forgets that as the app leaves the screen (`visibilitychange` to hidden,
+`DELETE /api/v1/me/password-mark` with `keepalive`),
+so that the next change asks again, whoever picks the phone up.
 A move inside the app (to the list of servers, after `pagehide`) keeps it.
-Store login (`keep`, and the page's `login.keep`) makes its key with the
-session the app holds (`POST /api/v1/users/{name}/tokens`), which sends no
-password's proof: more than 5 minutes after the session's sign-in with the
-password, or once the app left the screen, the key is refused with
-`403 password_needed`, never `401`, and the app says
-"The server did not answer as expected:" with the refusal's English text
-after it (AP KeyLife v1.3, D30-A); signed in with the password again,
-Store login then makes its key.
+Store login (`keep`, and the page's `login.keep`) makes its key with the session
+the app holds (`POST /api/v1/users/{name}/tokens`),
+which sends no password's proof:
+more than 5 minutes after the session's sign-in with the password,
+or once the app left the screen, the key is refused with `403 password_needed`,
+never `401`,
+and the app says "The server did not answer as expected:" with the refusal's
+English text after it (AP KeyLife v1.3, D30-A);
+signed in with the password again, Store login then makes its key.
 
 - **Enabling.**
   The sign-in form asks `login.status()` when it is drawn,

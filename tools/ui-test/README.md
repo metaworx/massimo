@@ -262,16 +262,15 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   a test module that calls `clock.pause_at` itself fails its collection with the
   helper's name (`conftest.py`), where the call is written `….clock.pause_at(`,
   not through another name for the clock;
-- the owner's password, `OWNER_PASSWORD` of `helpers.py` (AP KeyLife v1.3, D41-A):
-  `run.sh` sets it through the API on both servers of every set,
+- the owner's password, `OWNER_PASSWORD` of `helpers.py` (AP KeyLife v1.3,
+  D41-A): `run.sh` sets it through the API on both servers of every set,
   before it adds the users below,
   while the store has had no way in and the first password is not asked;
   the session-scoped autouse fixture `owner_password` sets it on a server
   started by hand where the owner has none, and stops the run where it cannot;
-  `api_call` answers a `403 password_needed` with a proof
-  (`POST api/v1/login` with `"purpose": "proof"`) of `password`,
-  the owner's for the suite's token, and sends the request once more
-  with `X-Massimo-Password-Proof`;
+  `api_call` answers a `403 password_needed` with a proof (`POST api/v1/login`
+  with `"purpose": "proof"`) of `password`, the owner's for the suite's token,
+  and sends the request once more with `X-Massimo-Password-Proof`;
 - the users `run.sh` adds to every set by `massimo user add`,
   after the owner's password:
   `operator` (password `op-password`, `OPERATOR_PASSWORD`),
@@ -796,10 +795,10 @@ hence `failed_checks_forgotten`.
   and nothing once the address or the page shown changes.
 - `test_password_ask.py`, the password asked again (AP KeyLife v1.3, Block 9):
   with the suite's key a key's change is asked in the password dialog,
-  a wrong password said there, the right one sending the change once more
-  with its proof, and the next change asked again;
-  with the password sign-in off, the owner's password of the old kind is said
-  to be changed in My profile first;
+  a wrong password said there,
+  the right one sending the change once more with its proof,
+  and the next change asked again; with the password sign-in off,
+  the owner's password of the old kind is said to be changed in My profile first;
   a page marked `fresh_session` changes unasked;
   in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
   a user with keys alone is told who can give it a password.

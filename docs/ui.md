@@ -1845,14 +1845,13 @@ the line keeps it once the toast has gone:
   as an owner, or `guests` where it is a guest itself;
   D7-A) a key's row has **Change…**,
   a small form with the switch **Keep while unused**, **Save** and **Cancel**,
-  but not on the settings file's key,
-  and **Create key** has the same switch;
+  but not on the settings file's key, and **Create key** has the same switch;
   one who manages nobody keeps the limit on its keys,
   and sees the switch nowhere;
-  every change of a key asks for the password where the server asks
-  (AP KeyLife v1.3, Block 9): the dialog **Confirm with your password**
-  ("The password asked again", below), the page's own key included;
-  a key with an end date (AP KeyLife,
+  every change of a key asks for the password where the server asks (AP KeyLife v1.3,
+  Block 9):
+  the dialog **Confirm with your password** ("The password asked again", below),
+  the page's own key included; a key with an end date (AP KeyLife,
   Block 4) says **ends …** on its line,
   and one past it **Ended** and **ended …**, listed to be revoked;
   **Create key** has the field **Ends**, a date and time, empty for no end date,
@@ -1868,27 +1867,28 @@ the line keeps it once the toast has gone:
   a date half typed, which the browser reads as empty, is never taken for none:
   Save and Create key then send nothing,
   the message line says that the date is not complete and the focus goes back
-  into the field;
-  never on the settings file's key;
-  **Create key** has the field **Only from**, addresses or ranges
-  separated by commas or spaces, empty for anywhere
-  (AP KeyLife v1.3, Block 11, D44-A), and Change… has it beside **Ends**,
-  emptied for anywhere; a key held to addresses says **only from …** on its line,
-  each as a range (`192.0.2.10/32`); a list the server refuses
-  is said in the message line, the form left open;
-  while Only from is filled, Create key and Change… have the switch
-  **Manages other users without the password** (Block 12, D26-A, D45-A),
-  off by default, its line in the warn tone under it:
+  into the field; never on the settings file's key;
+  **Create key** has the field **Only from**,
+  addresses or ranges separated by commas or spaces,
+  empty for anywhere (AP KeyLife v1.3, Block 11, D44-A),
+  and Change… has it beside **Ends**, emptied for anywhere;
+  a key held to addresses says **only from …** on its line,
+  each as a range (`192.0.2.10/32`);
+  a list the server refuses is said in the message line, the form left open;
+  while Only from is filled,
+  Create key and Change… have the switch **Manages other users without the
+  password** (Block 12, D26-A, D45-A), off by default,
+  its line in the warn tone under it:
   "Whoever controls an allowed address can make with this key a sign-in that
-  works from anywhere. Give a script its own user with a narrow role.";
+  works from anywhere.
+  Give a script its own user with a narrow role.";
   a key so switched shows the badge **manages users** on its line,
   and keeps the switch when its user's role changes later, to owner too,
-  doing then what that role may;
-  setting it asks for the password, and the server refuses it on a key
-  without a list, the message line saying why;
-  a live key's row has **New secret** (AP KeyLife, Block 5; MobileApp.D76-A),
-  for every user on its own keys, a key kept while unused for one who manages
-  its own user alone (D10-A),
+  doing then what that role may; setting it asks for the password,
+  and the server refuses it on a key without a list,
+  the message line saying why; a live key's row has **New secret** (AP KeyLife,
+  Block 5; MobileApp.D76-A), for every user on its own keys,
+  a key kept while unused for one who manages its own user alone (D10-A),
   which asks first in place of the row's buttons, "A new secret for …:
   whatever holds the key now is refused.
   Keys made with it stay; Revoke ends a key and the keys made with it.
@@ -2123,30 +2123,29 @@ It caches nothing else: the page loads from the server as before.
 
 ### The password asked again
 
-A change that gives access asks for the password where no password was
-entered on the page's session in the last 5 minutes, and at every such change
-on a page signed in by a pasted key (AP KeyLife v1.3, Block 9;
-docs/api-v1.md, "The password asked again"):
-a change of a key under My profile or in a user's panel,
-one's own password, a link to a provider confirmed,
-and the idle limit under System settings;
-and from Block 10 every other change that gives access, wherever its form is drawn:
-a user added with a password, another's password, a role beyond the user's,
-a user enabled again or its end moved later in its panel;
-an account assigned, a provider added or changed, a role added or widened,
-a role or a capability enabled again;
-an integration approved, accepted, widened, made active or its user linked;
-the password sign-in turned on;
+A change that gives access asks for the password where no password was entered
+on the page's session in the last 5 minutes,
+and at every such change on a page signed in by a pasted key (AP KeyLife v1.3,
+Block 9; docs/api-v1.md, "The password asked again"):
+a change of a key under My profile or in a user's panel, one's own password,
+a link to a provider confirmed, and the idle limit under System settings;
+and from Block 10 every other change that gives access,
+wherever its form is drawn: a user added with a password, another's password,
+a role beyond the user's,
+a user enabled again or its end moved later in its panel; an account assigned,
+a provider added or changed, a role added or widened,
+a role or a capability enabled again; an integration approved, accepted,
+widened, made active or its user linked; the password sign-in turned on;
 a server backup uploaded, pulled or restored, and a backup key added.
-The server refuses it with `403 password_needed`, and the page opens the
-dialog **Confirm with your password**, which says the user's name and,
-by how that user can answer:
+The server refuses it with `403 password_needed`,
+and the page opens the dialog **Confirm with your password**,
+which says the user's name and, by how that user can answer:
 the password's field with **Confirm** and **Cancel**,
 **Wrong name or password.** in the dialog for a wrong one,
 the change then sent once more with the password's proof, at once;
 the providers the user has an account at, **Sign in with …**,
-whose sign-in comes back as a new session, the change then to be made again
-(in the app: sign out and sign in again);
+whose sign-in comes back as a new session,
+the change then to be made again (in the app: sign out and sign in again);
 **Set the first password**, while the server has never had a password,
 the user's new password with its suggestion, set and then used as the proof;
 or who can give the user a password, with **Close**.
@@ -2724,12 +2723,10 @@ settings forms and have none of it.
   the switches then showing the maximum of the integration chosen,
   and all on again for a new integration;
   switches left as they are follow that integration's maximum and are not sent,
-  so that the attach keeps it as stored;
-  where the request's address is known, the switch
-  **Take its key only from …**, naming it, off by default,
-  which holds the key Home Assistant collects to that address
-  (AP KeyLife v1.3, Block 11, D44-A), its line saying that the key is refused
-  from any other;
+  so that the attach keeps it as stored; where the request's address is known,
+  the switch **Take its key only from …**, naming it, off by default,
+  which holds the key Home Assistant collects to that address (AP KeyLife v1.3,
+  Block 11, D44-A), its line saying that the key is refused from any other;
   **Refuse**, which asks first, and **Approve**.
   Approved, the integration's panel says until when Home Assistant may collect its key,
   and the page reads that integration again, every 3 s in the first minute,

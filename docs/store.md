@@ -1381,8 +1381,7 @@ and those an integration's approval gives the key it collects;
 a session made from a key is held to its key's list, read at each request;
 an entry that does not read lets no address in.
 A binary for 24 to 107 ignores the columns and lets such a key in from anywhere,
-so a rollback to one loosens every key held to addresses
-until a binary of 108 runs again.
+so a rollback to one loosens every key held to addresses until a binary of 108 runs again.
 Its down part, `0108_token_from.down.sql`, drops both columns,
 taking the file back to 107;
 it loses which keys and integrations were held to addresses, and only that.
@@ -2122,8 +2121,8 @@ Who may is the server's question, as for the end date.
 
 ### The password asked again
 
-A change that gives access asks for the password of the caller's user
-(AP KeyLife v1.3; docs/api-v1.md, "The password asked again").
+A change that gives access asks for the password of the caller's user (AP KeyLife v1.3;
+docs/api-v1.md, "The password asked again").
 When a password was last entered on a session is kept in the server's memory,
 not in the store: a restart forgets every mark, and a session is then asked
 at its next such change.
@@ -2629,15 +2628,14 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
   Nextcloud, SFTP, SMB and S3 after), with its fields as JSON
   and its one secret field sealed with its `uuid` as the additional data,
   what it takes and its retention.
-  A change that would send a target's secret elsewhere
-  brings the secret again (v1.1, D26-A):
-  else a user who may change targets,
-  but never sees a secret, could send it to a server of their own.
+  A change that would send a target's secret elsewhere brings the secret again (v1.1,
+  D26-A): else a user who may change targets, but never sees a secret,
+  could send it to a server of their own.
   Each kind says which of its fields tell where it goes (`Field.Where`):
-  of WebDAV and Nextcloud the scheme, host and port
-  of the `url` or the `server`;
-  of SMB the `host`, the `port` and the domain,
-  given as `domain`, as `DOMAIN\user` or as `user@domain`,
+  of WebDAV and Nextcloud the scheme,
+  host and port of the `url` or the `server`; of SMB the `host`,
+  the `port` and the domain, given as `domain`,
+  as `DOMAIN\user` or as `user@domain`,
   whose suffix a domain-joined host resolves and passes the sign-in on to.
   A new folder, user, share, name, retention or schedule keeps the secret;
   S3's secret key signs each request and is never sent (`Kind.SecretStays`),

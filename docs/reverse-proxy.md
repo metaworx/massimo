@@ -45,8 +45,8 @@ A proxy on another host gets the server's `-listen` on a LAN address,
 and the firewall limits that port to the proxy,
 since the token and the sessions travel in the clear between the two.
 
-An API key held to a list of addresses (`allowed_from`, docs/api-v1.md, "Tokens")
-is checked against the client as the server reads it here.
+An API key held to a list of addresses (`allowed_from`, docs/api-v1.md,
+"Tokens") is checked against the client as the server reads it here.
 Behind a proxy in `-trusted-proxies` the list names the clients,
 such as `192.0.2.10` for a script that calls through the proxy,
 and should not name the proxy:

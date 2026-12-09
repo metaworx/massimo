@@ -221,10 +221,10 @@ The errors say which: `401` is a missing, wrong, revoked or expired token,
 An API key held to a list of addresses, or a session made from it,
 used from an address in none of them,
 or through a forwarding peer that is not of `-trusted-proxies`,
-is `403` with `key_address_refused` once the token is found
-(the address's lockout is checked before that),
-before its user is read, counted toward no lockout, its use not written
-(AP KeyLife v1.3, D25-A; "Tokens").
+is `403` with `key_address_refused` once the token is found (the address's
+lockout is checked before that), before its user is read,
+counted toward no lockout, its use not written (AP KeyLife v1.3, D25-A;
+"Tokens").
 
 A write that another site's page sent is refused in every mode,
 before the token is looked at,
@@ -422,10 +422,10 @@ and it will be removed in a later release.
 
 A change that gives access asks for the password of the caller's user;
 a change that takes access away never does (AP KeyLife v1.3, D22-A).
-The table names every write route of the people, the sign-ins and the server's
-backups, with what of it asks and what never does;
-a test holds it to the server's own table (`askRoutes`, `internal/server/asks.go`)
-and to the routes registered.
+The table names every write route of the people,
+the sign-ins and the server's backups, with what of it asks and what never does;
+a test holds it to the server's own table (`askRoutes`,
+`internal/server/asks.go`) and to the routes registered.
 Reads never ask, nor do the calls an open server and a server without a store answer;
 the command line on the box asks nothing either.
 
@@ -493,60 +493,66 @@ the command line on the box asks nothing either.
   A session made from a key (`POST /api/v1/login/key`) starts unmarked.
   The mark is kept in memory: a restart forgets every mark,
   a sign-out and a revoke end the session's,
-  and `DELETE /api/v1/me/password-mark` forgets the caller's (`204`, a key `204`
-  with nothing to forget), which the web UI sends in the app as it leaves the screen.
+  and `DELETE /api/v1/me/password-mark` forgets the caller's (`204`,
+  a key `204` with nothing to forget),
+  which the web UI sends in the app as it leaves the screen.
   `GET /api/v1/me` says until when it stands (`password_until`).
 - **An API key used directly** is asked at every such change;
   it makes a key unasked, since it could make one by its session as well.
-- **S, a key switched to manage users:** an API key held to addresses
-  whose `manages_users` is on, used directly, passes the asks marked S unasked:
-  a user added with a password, another user's password set,
-  a role beyond the user's given (AP KeyLife v1.3, Block 12, D26-A, D45-A).
+- **S, a key switched to manage users:**
+  an API key held to addresses whose `manages_users` is on, used directly,
+  passes the asks marked S unasked: a user added with a password,
+  another user's password set, a role beyond the user's given (AP KeyLife v1.3,
+  Block 12, D26-A, D45-A).
   Everything else still asks it: its own user's password and sign-in,
   a user enabled, a later end, identities, providers, roles and capabilities,
-  integrations, any key's list, switch, secret and life, and the server's backups;
+  integrations, any key's list, switch, secret and life,
+  and the server's backups;
   a session made from such a key is asked as any ("Tokens").
 - **The proof** of the password goes with the request in the header
   `X-Massimo-Password-Proof`, on any route and method:
   the one `POST /api/v1/login/start` with `"purpose": "proof"` answers,
   or for a user still of version 1 `POST /api/v1/login` with it,
   good once, for its user alone, for 5 minutes.
-  It is spent at the ask, even where the write then fails;
-  one that is wrong, used, too old or another user's is `403 password_proof_wrong`.
-  `PUT /api/v1/users/{own}` takes its body's `proof` or a right `current_password`
-  as the ask's proof as well, and the header's proof in place of `current_password`;
+  It is spent at the ask, even where the write then fails; one that is wrong,
+  used, too old or another user's is `403 password_proof_wrong`.
+  `PUT /api/v1/users/{own}` takes its body's `proof` or a right
+  `current_password` as the ask's proof as well,
+  and the header's proof in place of `current_password`;
   a wrong `current_password` counts as a failed sign-in towards the lockout,
   of the address and of the user (`429 address_locked_out`, `user_locked_out`).
-- **The refusal** is `403` with the code `password_needed`
-  and the params `user`, the caller's user, and `way`, how it can answer:
-  `password`, with its password;
-  `provider`, by a sign-in through its provider again, which marks the new session,
-  the change then being made again;
-  `first`, while the server has never had a password or a provider's account,
+- **The refusal** is `403` with the code `password_needed` and the params `user`,
+  the caller's user, and `way`, how it can answer: `password`,
+  with its password; `provider`, by a sign-in through its provider again,
+  which marks the new session, the change then being made again; `first`,
+  while the server has never had a password or a provider's account,
   by setting the user's first password, which asks nothing, and then its proof;
   `none`, a user without either, whom a manager gives a password,
   or `massimo user passwd` on the box.
   Never `401`, which would sign a page out.
   The ask comes after the request is read and the caller's rights and the target
   are checked, before anything is written: a refused request writes nothing.
-- **The first way in:** while the server has never had a password
-  or an account at a provider (the setting `auth.way_in`, which the first one
-  latches, a removed user's password counting too),
-  a password, one's own or another's, a user added with one,
-  an account at a provider assigned or a link confirmed, and a provider added or changed
-  ask nothing, so that the first password is set with the settings file's key,
+- **The first way in:**
+  while the server has never had a password or an account at a provider (the
+  setting `auth.way_in`, which the first one latches,
+  a removed user's password counting too), a password, one's own or another's,
+  a user added with one, an account at a provider assigned or a link confirmed,
+  and a provider added or changed ask nothing,
+  so that the first password is set with the settings file's key,
   or a server of providers alone gets its first account;
   a sign-in through a provider that binds an account or makes a user latches it too.
 - **An integration's calls,** with its key or for one of its users,
   are never asked, it having no password to give;
   a change of `auth.key_idle_days`, and `auth.password_login` turned on,
   are then refused (`403 setting_not_integrations`).
-- **One ask a request:** a request that gives access in several ways,
+- **One ask a request:**
+  a request that gives access in several ways,
   a role and an end date of a user say, asks once, a proof being good once.
-- **Judged as it is written:** a user's, a role's and an integration's change
-  that was not asked is judged again on the row it writes,
-  and asked where a change made meanwhile, a user disabled say, makes it give;
-  a setting, right before the settings are written.
+- **Judged as it is written:**
+  a user's, a role's and an integration's change that was not asked is judged
+  again on the row it writes, and asked where a change made meanwhile,
+  a user disabled say, makes it give; a setting,
+  right before the settings are written.
 - **A retry with the same `Idempotency-Key`** replays the `403`:
   a client sends the proof with a new key.
 
@@ -1401,13 +1407,12 @@ For a user still of `auth_version` 1, the answer then adds `upgrade`,
 a proof good once for five minutes,
 with which the client sets the user's own record (`PUT /api/v1/users/{name}`
 with `record`, `ksf` and `proof`) without the password.
-With `"purpose": "proof"`, with or without `login`, it answers
-`{"proof": "…", "expires_at": "…"}` in place of a session and makes none:
-a proof of the password, good once for five minutes, for the header
-`X-Massimo-Password-Proof` of a change that asks for it
-(Authentication, "The password asked again"; AP KeyLife v1.3, D31-A),
-its failures counted and cleared as a sign-in's;
-any other `purpose` is `400`.
+With `"purpose": "proof"`, with or without `login`,
+it answers `{"proof": "…", "expires_at": "…"}` in place of a session and makes none:
+a proof of the password, good once for five minutes,
+for the header `X-Massimo-Password-Proof` of a change that asks for it (Authentication,
+"The password asked again"; AP KeyLife v1.3, D31-A),
+its failures counted and cleared as a sign-in's; any other `purpose` is `400`.
 
 `POST /api/v1/logout` revokes the session that makes the call, `{"ok": true}`.
 An API key answers `400`; a key is revoked under the user's tokens,
@@ -1508,11 +1513,11 @@ room or integration, and absent otherwise:
 the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
-`password_until` is when the caller's session stops being taken
-as having just entered a password, absent for none and for a key;
-`first_password` is true while the server has never had a password
-or an account at a provider, and absent otherwise
-(Authentication, "The password asked again").
+`password_until` is when the caller's session stops being taken as having just
+entered a password, absent for none and for a key;
+`first_password` is true while the server has never had a password or an account
+at a provider, and absent otherwise (Authentication,
+"The password asked again").
 
 `DELETE /api/v1/me/password-mark` forgets that a password was entered on the
 caller's session, so that its next change that gives access asks for it,
@@ -1783,20 +1788,19 @@ From then on the server is in users mode (Authentication).
 absent fields stay, an unknown one is `400`,
 and so is an `expires_at` that reads as the zero time (`0001-01-01T00:00:00Z`),
 here and at `POST`, rather than clearing the end.
-A user changes its own `display_name` and, with `current_password`
-or a `proof` from the sign-in by OPAQUE, its own `password` or `record`;
-a user with keys only (`has_password` false), and a holder of `users`,
-set it without, and are asked for the password then,
+A user changes its own `display_name` and,
+with `current_password` or a `proof` from the sign-in by OPAQUE,
+its own `password` or `record`; a user with keys only (`has_password` false),
+and a holder of `users`, set it without, and are asked for the password then,
 the body's `proof` or a right `current_password` being the ask's proof too,
-but while the server has never had a password or a provider's account
-(Authentication, "The password asked again"; AP KeyLife v1.3, D35-A, D36-A);
+but while the server has never had a password or a provider's account (Authentication,
+"The password asked again"; AP KeyLife v1.3, D35-A, D36-A);
 one's own password removed (`"password": ""`) is not asked;
 the rest needs `users` (`guests` for a guest it reaches, above),
 a password `passwords` too,
 each for a user the caller outranks ("Authentication");
 a holder of `integrations` changes an integration's user's `display_name`,
-`disabled` and `expires_at`, and removes it,
-whatever its role but `owner`,
+`disabled` and `expires_at`, and removes it, whatever its role but `owner`,
 and gives it a `role` it outranks within the integration's maximum,
 any beyond it `403` (AP AccessEnds, D47-A, D48-A);
 the answer is the user with its `may`, as the list gives it.
@@ -1961,8 +1965,8 @@ and its integration registers again once it ended),
 the settings file's key `409`, a token of another user `404`.
 Every `PUT …/tokens/{id}` asks for the password, a shorter end included,
 of every bearer, the key itself and a session made from it among them,
-which so change that key's life with the password alone
-(Authentication, "The password asked again"; AP KeyLife v1.3, D18-C, D39-A);
+which so change that key's life with the password alone (Authentication,
+"The password asked again"; AP KeyLife v1.3, D18-C, D39-A);
 a refusal of the rules above comes before the ask.
 
 What binding a key and its sessions covers:
@@ -2013,35 +2017,35 @@ A user or a key with no right to the user is `403`, as for its other fields.
 The change is audited as `token.update`,
 its change line from and to (`null` for none).
 
-An API key may be held to the addresses it is used from
-(AP KeyLife v1.3, Block 11; D25-A, D44-A):
+An API key may be held to the addresses it is used from (AP KeyLife v1.3,
+Block 11; D25-A, D44-A):
 `"allowed_from": ["192.0.2.10", "2001:db8::/64"]` at its `POST`,
 or later with `PUT …/tokens/{id}`, which sets the list or, with `[]`, clears it,
 so that the key is let in from anywhere again;
-the list shows it as the key's `allowed_from`, each entry a CIDR range
-(an address alone as `/32` or `/128`), absent for none.
+the list shows it as the key's `allowed_from`,
+each entry a CIDR range (an address alone as `/32` or `/128`), absent for none.
 An entry is an IPv4 or IPv6 address or a CIDR range without a zone,
 at most 32 of them; one that is neither is `400` `key_from_bad`,
 a range of every address (`/0`) and more entries `400`.
-The key is checked at every request against the client's address
-as the server reads it, the client a trusted proxy names (Authentication):
+The key is checked at every request against the client's address as the server reads it,
+the client a trusted proxy names (Authentication):
 from an address in none of its ranges it is `403` `key_address_refused`,
 which counts toward no lockout and writes no use,
 logged as a warning with the key's id and the address;
-and so is a request forwarded (`X-Forwarded-For`, `Forwarded`)
-through a peer that is no trusted proxy, wherever it came from,
+and so is a request forwarded (`X-Forwarded-For`,
+`Forwarded`) through a peer that is no trusted proxy, wherever it came from,
 as the open server's check of the local network refuses one,
 and a request through a trusted proxy whose `X-Real-IP` names another client
 than its `X-Forwarded-For`, that client being no trusted proxy itself:
-a proxy that writes `X-Real-IP` alone and passes the client's own `X-Forwarded-For` on
-lets the client pick its address, so the key takes neither
-(docs/reverse-proxy.md).
+a proxy that writes `X-Real-IP` alone and passes the client's own
+`X-Forwarded-For` on lets the client pick its address,
+so the key takes neither (docs/reverse-proxy.md).
 A session made from the key (`POST /api/v1/login/key`) is held to the key's list,
 as it stands at each request: a list narrowed refuses it at once.
-A key made by a key held to a list, or by its session, takes that list
-where its `POST` names none, and one it names must lie within it
-(`403` `key_from_wider`), so that no key a limited key makes at its `POST`
-is let in from further;
+A key made by a key held to a list, or by its session,
+takes that list where its `POST` names none,
+and one it names must lie within it (`403` `key_from_wider`),
+so that no key a limited key makes at its `POST` is let in from further;
 a later `PUT` of its `allowed_from`, which asks for the password, may widen it.
 The keys so made keep their own list afterwards,
 a later change of the maker's not reaching them.
@@ -2061,16 +2065,17 @@ or every request it forwards is refused for a key held to a list;
 a proxy or port forward that adds no header is itself the address the server sees,
 so the list must name it;
 an address that DHCP hands out anew locks the key out until the list follows it;
-an IPv6 host often changes its address within its /64, which the list then names;
+an IPv6 host often changes its address within its /64,
+which the list then names;
 the push deliveries of the key's user's subscriptions go where they were registered,
-not held by the list;
-and it is not meant for the phone app's key, which moves between networks.
+not held by the list; and it is not meant for the phone app's key,
+which moves between networks.
 
 A key held to addresses may carry a switch by which, used directly,
-it manages other users without the password
-(AP KeyLife v1.3, Block 12; D26-A, D45-A): `"manages_users": true`
-at its `POST` or with `PUT …/tokens/{id}`, `false` turning it off;
-the list shows it as the key's `manages_users`, absent for off.
+it manages other users without the password (AP KeyLife v1.3, Block 12; D26-A,
+D45-A): `"manages_users": true` at its `POST` or with `PUT …/tokens/{id}`,
+`false` turning it off; the list shows it as the key's `manages_users`,
+absent for off.
 So switched, the key adds users with a password,
 sets other users' passwords and gives them roles beyond their own unasked,
 the rows marked S in "The password asked again";
@@ -2129,13 +2134,12 @@ answered `401`;
 every session of the key ends, with what it subscribed to push,
 and so does what the key itself subscribed to push.
 The key's user may, signed in or with another of its keys,
-and so may who manages the user;
-a key kept from the idle limit, who manages the user alone (`403`,
-`new_secret_kept`, D10-A),
+and so may who manages the user; a key kept from the idle limit,
+who manages the user alone (`403`, `new_secret_kept`, D10-A),
 since its user could else hand on a key that a manager chose to keep;
 the bearer that very key, or a session made from it, with the password alone:
-every new secret asks for it, of every bearer
-(Authentication, "The password asked again"; AP KeyLife v1.3, D39-A).
+every new secret asks for it, of every bearer (Authentication,
+"The password asked again"; AP KeyLife v1.3, D39-A).
 A session is `400`;
 the settings file's key `409`,
 since the next start would not add the file's token back, its hash being taken;
@@ -2266,10 +2270,10 @@ Both need `capabilities`, which only `owner` has by default.
 
 ### Integrations: /api/v1/integrations
 
-An approval, an installation accepted, a capability added to the maximum, an integration
-made active again and its user linked to a Massimo user ask for the password
-("The password asked again"); a refusal, a narrower maximum, disabling, an unlink
-and a removal never do.
+An approval, an installation accepted, a capability added to the maximum,
+an integration made active again and its user linked to a Massimo user ask for
+the password ("The password asked again"); a refusal, a narrower maximum,
+disabling, an unlink and a removal never do.
 
 An integration, Home Assistant first,
 is a program that acts for users of its own:
@@ -3464,8 +3468,8 @@ runs without a store, so these routes answer `503` there.
 ### GET and PUT /api/v1/settings
 
 A change of `auth.key_idle_days`, and `auth.password_login` turned on,
-ask for the password ("The password asked again"), and are refused through an integration
-(`403 setting_not_integrations`).
+ask for the password ("The password asked again"),
+and are refused through an integration (`403 setting_not_integrations`).
 
 The server's settings in the store:
 
@@ -3551,8 +3555,8 @@ counted from its last use, its session's included, or its making (Tokens, above;
 AP KeyLife, Block 3, D2-A); it applies at once,
 so a key unused for longer ends at its next check,
 and a key kept from it and the settings file's key never end by it.
-A value other than the stored one asks for the password
-(Authentication, "The password asked again"; AP KeyLife v1.3, D22-A),
+A value other than the stored one asks for the password (Authentication,
+"The password asked again"; AP KeyLife v1.3, D22-A),
 and a call through an integration that changes it is `403`
 `setting_not_integrations` (D34-A), since it keeps leaked keys alive.
 `auth.password_login`, true by default, says whether `POST /api/v1/login`
@@ -6660,8 +6664,9 @@ such as `MASSIMO_API_TOKEN_OLD`.
 
 ### Server backups
 
-An upload, a pull, a restore and a backup key added ask for the password
-("The password asked again"): each brings, or reads, the users and their password records;
+An upload, a pull, a restore and a backup key added ask for the password ("The
+password asked again"): each brings, or reads,
+the users and their password records;
 so does a retry that puts a failed copy on a local target again from another target,
 none on a local target being there.
 
