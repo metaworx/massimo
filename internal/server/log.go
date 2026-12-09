@@ -93,6 +93,8 @@ var logSources = []string{"device", "cube", "system", "config", "queue", "server
 type logQuery struct {
 	// after is the cursor of a page forward, with forward: the first
 	// limit events whose id is above it, oldest first; 0 is the start.
+	// Without forward, in storedLog alone, it bounds the walk from the
+	// newest: the newest limit events whose id is above it (settlingLines).
 	after    int64
 	forward  bool
 	beforeID int64
