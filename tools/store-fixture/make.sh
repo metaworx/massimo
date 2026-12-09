@@ -177,4 +177,17 @@ mkdir -p "$(dirname "$out")"
 	sqlite3 "$work/copy.db" .dump
 } > "$out.tmp"
 mv "$out.tmp" "$out"
+# The dump is committed and public: it must hold no identifier of a real
+# Cube or device. serve found one on the host's network once (a
+# cube_found row); the check CI runs on every file, run here on the new
+# file (made known to git with an intent to add: the check reads the
+# tracked files), fails before anything is committed and removes the file.
+git -C "$root" add -N -- "$out" 2>/dev/null || true
+if [ "$out" = "$root/${out#"$root"/}" ] && ! (cd "$root" && go test -count=1 ./tools/identifiers/ > "$work/identifiers.log" 2>&1); then
+	rm -f "$out"
+	git -C "$root" reset -q -- "$out" 2>/dev/null || true
+	say "the dump holds an identifier that is not a placeholder; removed it, nothing committed:"
+	sed -E 's/(PEQ|[A-Z]{3})[0-9]{7}/<serial>/g; s/([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}/<mac>/g' "$work/identifiers.log" | grep -vE 'rf_address|RF address' >&2 || true
+	exit 1
+fi
 say "$(grep -c '^INSERT' "$out") rows in $out"
