@@ -193,6 +193,7 @@ two reads where one moment is compared.
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
+| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved: never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
