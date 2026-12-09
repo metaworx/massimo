@@ -248,6 +248,11 @@ func TestHashes(t *testing.T) {
 func TestCommonWithoutSHA1(t *testing.T) {
 	const child = "MASSIMO_TEST_WITHOUT_SHA1"
 	if os.Getenv(child) == "" {
+		// The armv6 job runs the test binary under QEMU, which cannot
+		// start a copy of it by itself.
+		if testing.Short() {
+			t.Skip("runs the test binary")
+		}
 		cmd := exec.Command(os.Args[0], "-test.run=^TestCommonWithoutSHA1$", "-test.v")
 		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
 		out, err := cmd.CombinedOutput()
