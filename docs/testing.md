@@ -27,9 +27,9 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 |-------|----------|--------------|---------|
 | Go | `MASSIMO_ENV_FILE=/dev/null go test ./...` after `make ui`, the contract's gate; `make test`, which builds the bundle first and sets `MASSIMO_ENV_FILE=/dev/null` itself, as `make race` and `make test-armv6` do | every package's tests against the fake Cube, the guards among them: `tools/identifiers` (placeholders only) and `tools/ui-test/idioms` (the UI suite's old idioms counted) | "How a Go test waits", below |
 | Go with the race detector | `make race`; one package or test with `RACEPKGS=` and `TESTFLAGS=` | the packages whose goroutines meet (`RACEPKGS`) under `-race`, every wait twice as long | "The scale", "The race detector" |
-| Go on 32-bit ARM | `make test-armv6`, with `qemu-arm` (Debian's `qemu-user`) | every package's tests with `-short`, run by QEMU as the Raspberry Pi 1's core, every wait four times as long | "The scale" |
+| Go on 32-bit ARM | `make test-armv6`, with `qemu-arm` (Debian's `qemu-user`); on a 64-bit ARM machine that runs 32-bit programs `make test-armv6 QEMU_ARM=`, then `make test-armv6-qemu`, as CI does | every package's tests with `-short`, run by QEMU as the Raspberry Pi 1's core, every wait four times as long, or as they are; the short run a few packages' under QEMU | "The scale"; `GUIDELINES/project/CI.md`, section 2 |
 | Fuzz | `make fuzz` (`FUZZTIME`, 10 s a target) | the fuzz targets of the packages that parse untrusted bytes, one after the other; in CI on a push to `main` | the `Makefile`'s `fuzz` |
-| Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES` | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
+| Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES`, half of the tests with `UI_TEST_HALF` (CI: two jobs a case) | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
 | UI soak | [ui-soak.yml](../.github/workflows/ui-soak.yml): daily at 00:20 UTC, by hand `gh workflow run ui-soak.yml --ref main` (`-f repeat=<n>`, `-f seed=<n>`); on a machine `UI_TEST_REPEAT=3 UI_TEST_SHUFFLE=<seed> make ui-test` | the UI suite, each test three times, in the order of a seed, the four cases a job each; red where a test failed once, and gating nothing: a report of the tests to fix | `GUIDELINES/project/CI.md`, section 2; [tools/ui-test/README.md](../tools/ui-test/README.md) |
 | LAN | `make lan-test`, with Docker and Compose v2 | discovery, `serve`'s mDNS announcement and `massimo discover` on a LAN of hosts in Docker, against avahi | [tools/lan-test/README.md](../tools/lan-test/README.md) |
 | Android app | `./gradlew :app:testFossDebugUnitTest` in `app/android`, with JDK 17 | the app's unit tests on the JVM (`app/android/app/src/test/`): its stores, its probe and its requests against a local HTTP server, its rules | [app/README.md](../app/README.md), "Building and testing" |
@@ -494,9 +494,9 @@ from `/proc/loadavg` and `runtime.NumCPU()`;
 |-----|------:|-----|
 | `go test ./...`, `make test` | the host's load per core, 1 to 8 | other runs beside it, on a loaded host |
 | `make race` | 2 | the race detector slows the tests down |
-| `make test-armv6` | 4 | QEMU runs them several times slower than the host |
+| `make test-armv6`, `make test-armv6-qemu` | 4 under QEMU | QEMU runs them several times slower than the host; without it (`QEMU_ARM=`) none is set |
 | `make ui-test` (`UI_TEST_SCALE`) | the host's load per core, 1 to 8 | the same rule, `tools/ui-test/run.sh`'s; its retry at four times it |
-| CI's jobs | 1, but `make race` and `make test-armv6` | the workflow sets both variables (below) |
+| CI's jobs | 1, but `make race` and `make test-armv6-qemu` | the workflow sets both variables (below) |
 
 - **The load's scale** is the rule of the emulator's first boot
   ([tools/app-emulator/README.md](../tools/app-emulator/README.md),
@@ -511,8 +511,8 @@ from `/proc/loadavg` and `runtime.NumCPU()`;
   the kit's 5 s becomes 40 s, a scaled minute 8 minutes.
   A host loaded beyond it runs no test steadily.
 - **A value given wins**, and the load is not read:
-  `make race` and `make test-armv6` set theirs, and `MASSIMO_TEST_SCALE=1`
-  is the scale of 1 whatever the load.
+  `make race` and `make test-armv6` under QEMU set theirs,
+  and `MASSIMO_TEST_SCALE=1` is the scale of 1 whatever the load.
 - **A wait's failure names its scale** and where it came from,
   after the length it waited (`testkit.TimedOut`);
   a helper that words its own failure begins it so too, as `pumpSync` does:
@@ -541,7 +541,7 @@ ui-test: scale 1: UI_TEST_SCALE unset, the host's load per core 0.38; a retry's,
 (Block 33): `ci.yml` sets `MASSIMO_TEST_SCALE` and `UI_TEST_SCALE` to 1 for every job,
 and `ui-soak.yml` sets `UI_TEST_SCALE`,
 so that a runner's own load is no reason to wait longer;
-`make race` and `make test-armv6` set theirs in the Makefile,
+`make race` and `make test-armv6` under QEMU set theirs in the Makefile,
 which the workflow's does not change, and the UI retry runs at four times the 1.
 The job Vet and test's `go test ./...` had set none and took its runner's load.
 A wait that holds returns at once, so a larger scale costs time only where a
@@ -660,7 +660,7 @@ A loss that such a test waits for comes after two polls unanswered for a second 
 well within the kit's wait of 5 s; both take the scale.
 
 A test that waits longer than it needs to shows in CI:
-the jobs Vet and test, Race and armv6 (QEMU)
+the jobs Vet and test, Race and armv6 (ARM runner)
 name their 20 slowest tests and their 10 slowest packages in the run's summary
 (`GUIDELINES/project/CI.md`, section 3).
 
@@ -1350,8 +1350,8 @@ such as another package's tests under `make race`.
   as macOS has 127.0.0.1 alone of the loopback's 127.0.0.0/8,
   and fails on any other error, such as a port another program holds,
   which a skip would turn into a green run with the test not run.
-  CI's jobs Vet and test, Race and armv6 (QEMU)
-  name every test that skipped, with its reason,
+  CI's jobs Vet and test,
+  Race and armv6 (ARM runner) name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
 - **The server's proxies** listen through `testkit.Ports`,
