@@ -50,9 +50,9 @@ func RemoveCommands(snap *cubelan.Snapshot, rf cube.RFAddress, typ cube.DeviceTy
 
 // RemoveDevice deletes a device from the Cube (RemoveCommands, skip the
 // hidden devices): the unlink where there is one, t:, then, where md
-// lists the device, the
-// metadata without it; once the Cube took the t:, the device is dropped
-// from the snapshot (cubelan.Client.ForgetDevice), also when the
+// lists the device, the metadata without it, the master of the room it
+// left settled (SettleMasters); once the Cube took the t:, the device is
+// dropped from the snapshot (cubelan.Client.ForgetDevice), also when the
 // metadata write fails after it. The error is set only when the
 // metadata cannot be encoded; the outcome of the writes is in the
 // result, that of the last command run.
@@ -69,11 +69,12 @@ func (w Writer) RemoveDevice(ctx context.Context, md *cube.Metadata, c *cube.Dev
 	}
 	defer w.Client.ForgetDevice(c.RFAddress)
 	listed := false
+	var left uint8
 	cp := *md
 	cp.Devices = nil
 	for _, d := range md.Devices {
 		if d.RFAddress == c.RFAddress {
-			listed = true
+			listed, left = true, d.RoomID
 			continue
 		}
 		cp.Devices = append(cp.Devices, d)
@@ -81,6 +82,7 @@ func (w Writer) RemoveDevice(ctx context.Context, md *cube.Metadata, c *cube.Dev
 	if !listed {
 		return res, nil
 	}
+	SettleMasters(&cp, left)
 	cmd, err := MetadataCommand(&cp)
 	if err != nil {
 		return res, err

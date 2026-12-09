@@ -92,9 +92,9 @@ func (w Writer) StopPairing(ctx context.Context) error {
 // room flag naming the device, to the room's addressee, which every
 // member of the room takes, one to each window contact among its
 // partners, and one to the device for each partner, then 0x22 set
-// group; then the metadata write
-// that lists it with its name, and a re-read of its C line. A device
-// whose C line names another room (paired long ago, never listed) is
+// group; then the metadata write that lists it with its name, the
+// room's master settled (SettleMasters), and a re-read of its C line. A
+// device whose C line names another room (paired long ago, never listed) is
 // first unlinked from that room as in a move. members are the devices
 // the metadata places in room; md is the current metadata; the devices
 // in skip, the hidden ones, are no partners. The result is that of the
@@ -125,6 +125,7 @@ func (w Writer) AddDevice(ctx context.Context, md *cube.Metadata, c *cube.Device
 	}
 	cp := *md
 	cp.Devices = append(append([]cube.DeviceMeta(nil), md.Devices...), cube.DeviceMeta{Type: c.Type, RFAddress: c.RFAddress, Serial: c.Serial, Name: name, RoomID: room})
+	SettleMasters(&cp, room)
 	cmd, err := MetadataCommand(&cp)
 	if err != nil {
 		return engine.Result{}, reached, err
