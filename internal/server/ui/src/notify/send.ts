@@ -138,6 +138,29 @@ export function takeSave(): boolean {
 }
 
 /**
+ * heldRules are the rules a save the sign-in holds would send, as
+ * rulesOf reads them (each kind's switch, delay and threshold, nothing
+ * else), for login.js to keep as the page is left with the save held
+ * (keepHeld, AP SteadyTests v2.3, Block 11); null where there are none.
+ */
+export function heldRules(): Rules | null {
+  return notify.rules ? rulesOf(notify.rules) : null;
+}
+
+/**
+ * keepRules takes the rules the page kept as it was left with their save
+ * held, for the same user's next sign-in (login.js loadPreferences), and
+ * sends them a second from now, as a change does; nothing where the user
+ * has no notifications.
+ */
+export function keepRules(doc: unknown): void {
+  if (unavailable()) return;
+  notify.rules = rulesOf(doc);
+  notify.ver++;
+  saveRules();
+}
+
+/**
  * turnOn subscribes this browser: the service worker, the browser's
  * permission, the subscription with the server's VAPID key, and the
  * server told of it with the label given; then the card is read again.

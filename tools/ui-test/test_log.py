@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import (CHANGES, StubLog, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view, wait_held,
+from helpers import (CHANGES, StubLog, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view, wait_held,
                      wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
@@ -971,38 +971,40 @@ def test_log_filters(page, case):
     and Older offered as the page's size says: nothing older after a page
     shorter than 200 (all events)."""
     show_view(page, "log")
-    all_events(page)
-    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= 7", 5), "the log loaded"
-    before = page.locator("#log-lines .log-line").count()
-    page.locator("#log-kind").select_option("state")
-    assert wait_until(page, "MassimoParts.log.state.kind === 'state' && [...document.querySelectorAll('#log-lines .log-line')]"
-                            ".every((l) => l.classList.contains('kind-state'))", 5), "only state events"
-    assert page.locator("#log-lines .log-line").count() >= 7, "the seven devices' states"
-    page.locator("#log-kind").select_option("")
-    rf = page.evaluate("state.rooms[0].devices[0].rf_address")
-    sn = page.evaluate("state.rooms[0].devices[0].serial")
-    # the device's answer, not the one of all kinds asked just before, which may come after the choice
-    with page.expect_response(lambda r: "/log?" in r.url and "device=" in r.url) as asked:
-        page.locator("#log-device").select_option(sn)
-    assert parse_qs(urlparse(asked.value.url).query).get("device") == [sn], "the device asked for by its S/N"
-    assert wait_until(page, "MassimoParts.log.state.device === %r && document.querySelectorAll('#log-lines .log-line').length > 0 && "
-                            "[...document.querySelectorAll('#log-lines .log-line')].every((l) => l.querySelector('.log-rf') && "
-                            "l.querySelector('.log-rf').textContent === %r)" % (sn, rf), 5), "only the device's events"
-    # the server's log keeps the lines every test before logged of the device, of any kind: the page draws those it
-    # answered, whichever they are
-    answered = {e["id"] for e in asked.value.json()}
-    drawn = set(page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => Number(l.dataset.id || 0))"))
-    assert answered and answered <= drawn, f"the device's lines the server answered drawn: {sorted(answered - drawn)}"
-    with page.expect_response(lambda r: "/log?" in r.url) as answer:
-        page.locator("#log-device").select_option("")
-    n = len(answer.value.json())
-    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= %d" % before, 5), "all again"
-    assert wait_until(page, "!MassimoParts.log.state.loading", 5), "the page is in"
-    older = page.locator("#log-older")
-    if n < 200:
-        assert older.is_disabled() and older.inner_text() == NO_OLDER[case.lang], f"a page of {n}: nothing older"
-    else:
-        assert older.is_enabled() and older.inner_text() == OLDER[case.lang], f"a page of {n}: Older offered"
+    # a line the server logs meanwhile, live on top of the newest 200, would lift the count past what a reload brings
+    with held_stream(page):
+        all_events(page)
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= 7", 5), "the log loaded"
+        before = page.locator("#log-lines .log-line").count()
+        page.locator("#log-kind").select_option("state")
+        assert wait_until(page, "MassimoParts.log.state.kind === 'state' && [...document.querySelectorAll('#log-lines .log-line')]"
+                                ".every((l) => l.classList.contains('kind-state'))", 5), "only state events"
+        assert page.locator("#log-lines .log-line").count() >= 7, "the seven devices' states"
+        page.locator("#log-kind").select_option("")
+        rf = page.evaluate("state.rooms[0].devices[0].rf_address")
+        sn = page.evaluate("state.rooms[0].devices[0].serial")
+        # the device's answer, not the one of all kinds asked just before, which may come after the choice
+        with page.expect_response(lambda r: "/log?" in r.url and "device=" in r.url) as asked:
+            page.locator("#log-device").select_option(sn)
+        assert parse_qs(urlparse(asked.value.url).query).get("device") == [sn], "the device asked for by its S/N"
+        assert wait_until(page, "MassimoParts.log.state.device === %r && document.querySelectorAll('#log-lines .log-line').length > 0 && "
+                                "[...document.querySelectorAll('#log-lines .log-line')].every((l) => l.querySelector('.log-rf') && "
+                                "l.querySelector('.log-rf').textContent === %r)" % (sn, rf), 5), "only the device's events"
+        # the server's log keeps the lines every test before logged of the device, of any kind: the page draws those it
+        # answered, whichever they are
+        answered = {e["id"] for e in asked.value.json()}
+        drawn = set(page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => Number(l.dataset.id || 0))"))
+        assert answered and answered <= drawn, f"the device's lines the server answered drawn: {sorted(answered - drawn)}"
+        with page.expect_response(lambda r: "/log?" in r.url) as answer:
+            page.locator("#log-device").select_option("")
+        n = len(answer.value.json())
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= %d" % before, 5), "all again"
+        assert wait_until(page, "!MassimoParts.log.state.loading", 5), "the page is in"
+        older = page.locator("#log-older")
+        if n < 200:
+            assert older.is_disabled() and older.inner_text() == NO_OLDER[case.lang], f"a page of {n}: nothing older"
+        else:
+            assert older.is_enabled() and older.inner_text() == OLDER[case.lang], f"a page of {n}: Older offered"
     named_buttons(page, "the log with its choices")
     show_view(page, "tiles")
 
