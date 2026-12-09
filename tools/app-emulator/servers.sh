@@ -36,38 +36,37 @@ servers_start() {
 	(cd "$d" && exec env -i PATH="$PATH" HOME="$HOME" "$work/massimo" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
 		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc") >"$out/fakecube-$s.log" 2>&1 &
 	pids+=("$!")
+	printf -v "pid_fakecube_$s" '%s' "$!"
 	(cd "$d" && exec env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="127.0.0.1:$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" -data "$d" serve -proxy off -announce=off -tls self-signed -listen "127.0.0.1:$api" \
 		-update-status "$d/no-update-status.json" -discover-target "127.0.0.1:$disc" -discover-listen 127.0.0.1:0 \
 		-discover-interval 0) >"$out/serve-$s.log" 2>&1 &
 	pids+=("$!")
+	printf -v "pid_serve_$s" '%s' "$!"
 }
 
 # servers_ready s waits until server s and its fake Cube listen on their
 # own ports and the server is connected to its Cube, then adds the user;
 # every program started must still run then, since a server of another
-# run on the port would answer the same way. It prints the certificate's
-# fingerprint, which the server's log names as it makes it.
+# run on the port would answer the same way. Each is waited for as long
+# as its program runs, for servers_start_seconds at most (AP SteadyTests
+# v2.8, Block 25). It prints the certificate's fingerprint, which the
+# server's log names as it makes it.
 servers_ready() {
-	local s=$1 api cube fp body seen i
+	local s=$1 api cube fp seen fake serve rc=0
 	api=$(servers_port api "$s")
 	cube=$(servers_port cube "$s")
 	# called as $(servers_ready s) || …, where errexit is off: each failure returns
-	servers_listening "$out/fakecube-$s.log" "fake cube listening on 127.0.0.1:$cube " "the fake Cube of server $s" || return 1
-	servers_listening "$out/serve-$s.log" "msg=\"api listening\" source=system addr=127.0.0.1:$api " "server $s" || return 1
-	i=0
-	while :; do
-		# a loopback server this run made, its certificate checked below by its fingerprint
-		body=$(curl -sfk -H "Authorization: Bearer $key" "https://127.0.0.1:$api/api/v1/cubes" 2>/dev/null) || body=""
-		if grep -qE '"connected": *true' <<<"$body"; then break; fi
-		i=$((i + 1))
-		if [ "$i" -gt 100 ]; then
-			echo "app-emulator: server $s did not connect to its fake Cube; its log: $out/serve-$s.log" >&2
-			return 1
-		fi
-		sleep 0.2
-	done
+	fake=$(servers_port pid_fakecube "$s")
+	serve=$(servers_port pid_serve "$s")
+	servers_listening "$out/fakecube-$s.log" "fake cube listening on 127.0.0.1:$cube " "the fake Cube of server $s" "$fake" || return 1
+	servers_listening "$out/serve-$s.log" "msg=\"api listening\" source=system addr=127.0.0.1:$api " "server $s" "$serve" || return 1
+	workdir_until "$serve" "$servers_start_seconds" servers_connected "$api" || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		servers_failed "$rc" "server $s (its connection to its fake Cube)" "$out/serve-$s.log"
+		return 1
+	fi
 	for p in "${pids[@]}"; do
 		if ! kill -0 "$p" 2>/dev/null; then
 			echo "app-emulator: a fake Cube or a server this run started has stopped (a port in use?); the logs are in $out" >&2
@@ -99,16 +98,40 @@ servers_port() {
 	echo "${!v}"
 }
 
-# servers_listening log text what waits up to 20 s for the line in which a
-# program says it listens on its own port.
+# servers_start_seconds is how long a program may take to start while it
+# runs: two minutes, since a busy runner took more than 20 s to migrate a
+# server's new store (AP SteadyTests v2.8, Block 25).
+servers_start_seconds=120
+
+# servers_listening log text what pid waits for the line in which a
+# program says it listens on its own port as long as it runs (pid), for
+# servers_start_seconds at most (workdir_until of tools/workdir/workdir.sh,
+# which run.sh sources): one that has exited fails at once.
 servers_listening() {
-	local i=0
-	until grep -qF "$2" "$1" 2>/dev/null; do
-		i=$((i + 1))
-		if [ "$i" -gt 100 ]; then
-			echo "app-emulator: $3 did not start (its port in use?); its log: $1" >&2
-			return 1
-		fi
-		sleep 0.2
-	done
+	local rc=0
+	workdir_until "$4" "$servers_start_seconds" grep -qF "$2" "$1" || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		servers_failed "$rc" "$3" "$1"
+		return 1
+	fi
+}
+
+# servers_failed rc what log says why the program what did not start,
+# from workdir_until's code rc (1: it has exited, 2: the limit), and names
+# its log, which the run's results keep.
+servers_failed() {
+	if [ "$1" -eq 1 ]; then
+		echo "app-emulator: $2 did not start: it has exited (its port in use?); its log: $3" >&2
+	else
+		echo "app-emulator: $2 did not start within $servers_start_seconds s; its log: $3" >&2
+	fi
+}
+
+# servers_connected port: whether the server on port is connected to its
+# fake Cube; a loopback server this run made, its certificate checked
+# afterwards by its fingerprint (servers_ready).
+servers_connected() {
+	local body
+	body=$(curl -sfk -H "Authorization: Bearer $key" "https://127.0.0.1:$1/api/v1/cubes" 2>/dev/null) || body=""
+	grep -qE '"connected": *true' <<<"$body"
 }

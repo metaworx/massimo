@@ -115,16 +115,25 @@ call() {
 	cat "$work/answer"
 }
 
+# devices_known: whether serve knows the Cube's devices, its answer in cubejson.
+devices_known() {
+	cubejson=$(call GET "/cubes/$serial" 2>/dev/null) && jq -e '.. | objects | select(has("rf_address"))' <<<"$cubejson" >/dev/null 2>&1
+}
+
+# Waited for as long as serve runs, for two minutes at most, since a
+# busy machine took more than 20 s to migrate a new store (workdir_until;
+# AP SteadyTests v2.8, Block 25).
+# shellcheck source=../workdir/workdir.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../workdir/workdir.sh"
 cubejson=""
-for _ in $(seq 100); do
-	if cubejson=$(call GET "/cubes/$serial" 2>/dev/null) && jq -e '.. | objects | select(has("rf_address"))' <<<"$cubejson" >/dev/null 2>&1; then
-		break
+rc=0
+workdir_until "$serve" 120 devices_known || rc=$?
+if [ "$rc" -ne 0 ]; then
+	if [ "$rc" -eq 1 ]; then
+		say "serve has exited before the Cube's devices showed; serve's log:"
+	else
+		say "the Cube's devices did not show within 120 s; serve's log:"
 	fi
-	cubejson=""
-	sleep 0.2
-done
-if [ -z "$cubejson" ]; then
-	say "the Cube's devices never showed; serve's log:"
 	cat "$work/serve.log" >&2
 	exit 1
 fi
