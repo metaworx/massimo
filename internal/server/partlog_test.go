@@ -59,8 +59,8 @@ func TestPartLinesOfThePlainCube(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { fc.Close() })
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	r := startServer(t, withLog(slog.LevelDebug), withOptions(Options{Proxy: []ProxyListener{{CubeAddr: addr, Addr: proxyAddr}}}), listenOn(ports),
 		withCubes(CubeConfig{Addr: addr, Source: store.SourceEnv, SeedFromFile: true}))
 	r.s.mu.RLock()
@@ -77,8 +77,8 @@ func TestPartLinesOfThePlainCube(t *testing.T) {
 // carry it once, not once from the start and once more as it is read.
 func TestPartLinesOfAStoredCube(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	r := startServer(t, stored(), withLog(slog.LevelDebug), withOptions(Options{Proxy: []ProxyListener{{Addr: proxyAddr}}}), listenOn(ports))
 	checkPartLines(t, r, r.fc, r.rt, proxyAddr)
 }

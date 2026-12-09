@@ -56,10 +56,10 @@ func wantHeldPort(t *testing.T, what, addr string, f map[string]any) {
 func TestProxyRetriedUntilThePortIsFree(t *testing.T) {
 	t.Parallel()
 	log, logs := testkit.LogWatch(nil)
-	ports := &heldPorts{}
+	ports := &testkit.Ports{}
 	r := startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry, Logger: log}), listenOn(ports))
 	ts, s := r.ts, r.s
-	addr, free := ports.taken(t)
+	addr, free := ports.Taken(t)
 	code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"proxy_address":"`+addr+`"}`)
 	if code != 200 || out["proxy_listening"] != nil {
 		t.Fatalf("put %d %v", code, out)
@@ -101,8 +101,8 @@ func TestProxyRetriedUntilTheAddressIsThere(t *testing.T) {
 	var mu sync.Mutex
 	failWith := errors.New("listen tcp 192.0.2.10:62910: bind: cannot assign requested address")
 	since := 0 // the listens since failWith last changed
-	ports := &heldPorts{}
-	addr := ports.hold(t)
+	ports := &testkit.Ports{}
+	addr := ports.Hold(t)
 	listen := func(addr string) (net.Listener, error) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -110,10 +110,10 @@ func TestProxyRetriedUntilTheAddressIsThere(t *testing.T) {
 		if failWith != nil {
 			return nil, failWith
 		}
-		return ports.listen(addr)
+		return ports.Listen(addr)
 	}
 	log, logs := testkit.LogWatch(nil)
-	r := startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry, proxyListen: listen, Logger: log}))
+	r := startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry, ProxyListen: listen, Logger: log}))
 	ts, s := r.ts, r.s
 	if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"proxy_address":"`+addr+`"}`); code != 200 || out["proxy_listening"] != nil {
 		t.Fatalf("put %d %v", code, out)
@@ -159,21 +159,21 @@ func TestProxyRetriedUntilTheAddressIsThere(t *testing.T) {
 // counts the slot's listens there.
 func TestProxyRetryStops(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
+	ports := &testkit.Ports{}
 	r := startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry}), listenOn(ports))
 	ts, s := r.ts, r.s
 	for _, step := range []struct{ method, body string }{
 		{"PUT", `{"proxy_address":"%s"}`},
 		{"DELETE", ""},
 	} {
-		addr, _ := ports.taken(t) // never given: each listen there fails
+		addr, _ := ports.Taken(t) // never given: each listen there fails
 		if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"proxy_address":"`+addr+`"}`); code != 200 {
 			t.Fatalf("put %d %v", code, out)
 		}
-		testkit.Eventually(t, "the slot to try "+addr+" again", func() bool { return ports.listens(addr) >= 2 })
+		testkit.Eventually(t, "the slot to try "+addr+" again", func() bool { return ports.Listens(addr) >= 2 })
 		body := step.body
 		if body != "" {
-			body = strings.Replace(body, "%s", ports.hold(t), 1)
+			body = strings.Replace(body, "%s", ports.Hold(t), 1)
 		}
 		if code, out := do(t, ts, step.method, "/api/v1/cubes/KEQ0000100", body); code != 200 {
 			t.Fatalf("%s %d %v", step.method, code, out)
@@ -184,8 +184,8 @@ func TestProxyRetryStops(t *testing.T) {
 		// belongs there after the answer at all. The window only catches a
 		// stop that does not wait, whose next try comes within a few of
 		// the slot's longest waits; it cannot fail a slow runner.
-		tried, after := ports.listens(addr), time.Now().Add(5*quickRetry[1])
-		testkit.Never(t, "a listen at "+addr+" after "+step.method, func() bool { return ports.listens(addr) > tried }, func() bool {
+		tried, after := ports.Listens(addr), time.Now().Add(5*quickRetry[1])
+		testkit.Never(t, "a listen at "+addr+" after "+step.method, func() bool { return ports.Listens(addr) > tried }, func() bool {
 			return time.Now().After(after) && getJSON(t, ts, "", "/api/v1/cubes", nil) == 200
 		})
 		s.proxyMu.Lock()
@@ -201,8 +201,8 @@ func TestProxyRetryStops(t *testing.T) {
 // A listener of -proxy (Options.Proxy) is tried again as well.
 func TestProxyFlagListenerRetried(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	addr, free := ports.taken(t)
+	ports := &testkit.Ports{}
+	addr, free := ports.Taken(t)
 	s := startServer(t, withOptions(Options{proxyRetry: quickRetry, ProxyFixed: true, Proxy: []ProxyListener{{Serial: "KEQ0000100", Addr: addr}}}), listenOn(ports)).s
 	if l := cubeListening(t, s); len(l) != 0 {
 		t.Fatalf("listening on a taken port: %v", l)
@@ -217,10 +217,10 @@ func TestProxyFlagListenerRetried(t *testing.T) {
 // port held by the test being in use; both clear once it listens.
 func TestProxyFailingInTheAPI(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
+	ports := &testkit.Ports{}
 	r := startServer(t, stored(), withOptions(Options{proxyRetry: quickRetry}), listenOn(ports))
 	ts, s := r.ts, r.s
-	addr, free := ports.taken(t)
+	addr, free := ports.Taken(t)
 	code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"proxy_address":"`+addr+`"}`)
 	if code != 200 {
 		t.Fatalf("put %d %v", code, out)
@@ -268,8 +268,8 @@ func TestProxyFailingInTheAPI(t *testing.T) {
 // answers no discovery.
 func TestProxyDiscoverySerialInSystem(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	answering, silent := ports.hold(t), ports.hold(t)
+	ports := &testkit.Ports{}
+	answering, silent := ports.Hold(t), ports.Hold(t)
 	ts := startServer(t, withOptions(Options{ProxyFixed: true, DiscoveryAddr: "127.0.0.1:0", Proxy: []ProxyListener{
 		{Serial: "KEQ0000100", Addr: answering, Discovery: true, DiscoverySerial: "KEQ0000999"},
 		{Serial: "KEQ0000100", Addr: silent}}}), listenOn(ports)).ts

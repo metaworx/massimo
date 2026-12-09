@@ -253,7 +253,7 @@ a port another program takes, the tests running beside it.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
-| Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `heldPorts` in `internal/server` | a port the test uses, held from its first listen to its end | "Ports" |
+| Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
@@ -1347,13 +1347,20 @@ such as another package's tests under `make race`.
   QEMU) name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
-- **The server's proxies** listen through `heldPorts` (`ports_test.go`)
-  and the start's `listenOn(ports)`, over the hook `Options.proxyListen`.
-  `ports.hold(t)` is an address whose listener goes to the first listen at it.
-  `ports.taken(t)` is one the proxy gets only once the test frees it:
+- **The server's proxies** listen through `testkit.Ports`,
+  whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
+  the `server` package's start with `listenOn(ports)`.
+  `ports.Hold(t)` is an address whose listener goes to the first listen at it.
+  `ports.Taken(t)` is one the proxy gets only once the test frees it:
   until then its listens fail as at a port another program holds,
   since the test holds it.
-  `ports.listens(addr)` counts the listens at an address:
+  `ports.Keep(t)` is one the test holds to its end:
+  each listen gets it while none of its listeners is open,
+  and the product's close hands it back,
+  so that a test stops a server and starts another on the same port;
+  a client that dials it meanwhile waits for the next listen,
+  where at a port nothing holds its dial would be refused.
+  `ports.Listens(addr)` counts the listens at an address:
   `TestProxyRetryStops` holds a port it never gives,
   and checks that a stopped slot tries it no more.
 - **The announcer** takes its two sockets through `options.listen`

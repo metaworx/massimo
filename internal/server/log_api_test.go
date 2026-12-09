@@ -457,8 +457,8 @@ func TestSignInLinesForAuditorsAlone(t *testing.T) {
 // by ?command=; the client's connection is a line of source proxy.
 func TestProxyClientsCommandInTheLog(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	rg := startServer(t, stored(), withOptions(Options{PollInterval: 50 * time.Millisecond, Proxy: []ProxyListener{{Addr: proxyAddr}}}), listenOn(ports))
 	fc, ts, st := rg.fc, rg.ts, rg.st
 	conn, r := proxyClient(t, proxyAddr)

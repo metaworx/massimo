@@ -330,9 +330,11 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
-	// proxyListen opens a proxy listener in place of net.Listen, for
-	// the tests.
-	proxyListen func(addr string) (net.Listener, error)
+	// ProxyListen opens a proxy listener in place of net.Listen: for a
+	// test that holds the proxy's port (testkit.Ports), so that no
+	// other program takes it before the proxy listens; nil is
+	// net.Listen.
+	ProxyListen func(addr string) (net.Listener, error)
 	// hostNets returns this host's networks in place of its interfaces',
 	// for the tests of other_network (hostnets.go).
 	hostNets func() []*net.IPNet
