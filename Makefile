@@ -50,7 +50,7 @@ export SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || date 
 # The container the package test runs in (make deb-test).
 DEB_IMAGE ?= debian:trixie-slim
 
-.PHONY: all ui ui-check api-types credits build test vet race test-armv6 fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
+.PHONY: all ui ui-check api-types credits build test vet race test-armv6 test-armv6-qemu fuzz store-bench ui-test ui-screenshots ui-brand lan-test target-test app-emulator-test actionlint windows linux linux-arm64 linux-armv7 linux-armv6 darwin darwin-amd64 darwin-arm64 cross cross-check deb-unit packages debver version deb-test deb-systemd-test apt-test site build-release release release-files clean clean-tests distclean release-alpha release-beta release-rc release-stable freeze
 
 # Development happens on main; a release is a tag on main, or on the
 # maintenance branch maint/<x.y> of its line once that line is frozen
@@ -374,18 +374,44 @@ race: ui
 # Every package's tests on 32-bit ARM, the armv6 binary that the armhf
 # package ships, run by QEMU as the Raspberry Pi 1's core (ARM1176) with
 # -short: qemu-arm from the system (Debian and Ubuntu: qemu-user), no
-# binfmt needed. CI's job armv6 runs it (GUIDELINES/project/CI.md,
-# section 2). QEMU runs the tests several times slower than the host, so
+# binfmt needed. CI's job armv6 runs it without QEMU (below), and
+# test-armv6-qemu (GUIDELINES/project/CI.md, section 2). QEMU runs the tests several times slower than the host, so
 # their waits are four times as long (MASSIMO_TEST_SCALE,
 # docs/testing.md), and a package has 30 minutes: internal/server's tests
 # add up to about 21 with four CPUs under load, past Go's default ten (AP
 # TestInfrastructure, D14-A). -count=1 as in make race, which neither
 # takes a result from the cache nor leaves one: under -exec go test
 # caches none anyway, and CI's job restores a cache (AP TestSpeed, D10-A).
+# QEMU_ARM= (empty) runs the test binaries as they are, on a 64-bit ARM
+# machine that runs 32-bit ARM programs, as CI's job armv6 does on
+# GitHub's ubuntu-24.04-arm (AP SteadyTests, Block 23): internal/server in
+# 59 s against 397 under QEMU on a PC, its waits at the scale the caller's
+# environment gives (CI's 1, else the host's load), and with the 64-bit
+# core's instructions, so test-armv6-qemu runs beside it.
 QEMU_ARM ?= qemu-arm -cpu arm1176
+ARMV6_TEST = GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS)
 
 test-armv6: ui
-	GOOS=linux GOARCH=arm GOARM=6 CGO_ENABLED=0 MASSIMO_ENV_FILE=/dev/null MASSIMO_TEST_SCALE=4 $(NICE) go test -short -count=1 -timeout 30m $(TESTFLAGS) -exec '$(QEMU_ARM)' ./...
+	$(if $(QEMU_ARM),MASSIMO_TEST_SCALE=4) $(ARMV6_TEST) $(if $(QEMU_ARM),-exec '$(QEMU_ARM)') ./...
+
+# The Raspberry Pi 1's core's own check beside a test-armv6 run without
+# QEMU: an instruction the ARM1176 lacks, which a newer core runs, fails
+# only under qemu-arm -cpu arm1176 (QEMU_ARM, or that where it is empty).
+# Go's compiler takes GOARM=6 for every package alike, so what can differ
+# is the hand-written assembly a test reaches and the code paths the
+# runtime picks for the core: ARMV6_QEMU_PKGS are the packages whose
+# tests reach the most of it in the least time, 11 to 17 s under QEMU in
+# all: internal/certs (crypto/tls, crypto/ecdsa, crypto/x509 and
+# math/big, whose assembly is Go's own), internal/testkit/storekit
+# (stores opened and written: modernc.org/sqlite, SQLite's C translated
+# to Go, the largest body of code the binary holds) and
+# internal/protocol/cube (the Cube's lines: base64, binary and the
+# protocol's bit work); each runs the runtime's scheduler, atomics and
+# garbage collector besides.
+ARMV6_QEMU_PKGS = ./internal/certs ./internal/testkit/storekit ./internal/protocol/cube
+
+test-armv6-qemu: ui
+	MASSIMO_TEST_SCALE=4 $(ARMV6_TEST) -exec '$(or $(QEMU_ARM),qemu-arm -cpu arm1176)' $(ARMV6_QEMU_PKGS)
 
 # The fuzz targets (Fuzz* in the packages that parse untrusted bytes:
 # the Cube's and LAN clients' lines, uploaded backups, stored hashes),

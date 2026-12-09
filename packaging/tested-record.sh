@@ -15,7 +15,8 @@
 #     counts as not run (AP TestSpeed, D5-A, D16-A): the merge's push runs
 #     it, and the nightly build runs it before it ships the code.
 # The UI tests passed where their matrix job did (screenshots: the four
-# cases and the screenshot set, AP TestSpeed, D7-A); the Android app where
+# cases, each in two halves, and the screenshot set, AP TestSpeed, D7-A,
+# AP SteadyTests, Block 22); the Android app where
 # its build and its flows on an emulator both did (android and emulator,
 # AP MobileApp, Block 18: the record has no room for a word of its own);
 # macOS and Windows

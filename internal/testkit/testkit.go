@@ -24,7 +24,7 @@
 // migrations made once per test binary.
 //
 // Every wait is scaled by MASSIMO_TEST_SCALE, a positive number: make
-// race sets 2 and make test-armv6 4, so that a slow runner waits longer
+// race sets 2 and make test-armv6 under QEMU 4, so that a slow runner waits longer
 // and a fast one no longer than it needs. Where it is not set, the scale
 // is the host's load per core where that is above 1, at most 8, so that
 // a run beside others on a loaded host waits as long as the load needs;

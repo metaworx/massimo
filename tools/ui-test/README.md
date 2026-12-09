@@ -71,6 +71,7 @@ make ui-test                                          # the whole suite
 PYTEST_ADDOPTS='-k cubes' make ui-test                # the tests whose names match
 PYTEST_ADDOPTS='-k "hidden and 390-de"' make ui-test  # one test in one case
 UI_TEST_CASES=390-en,390-de make ui-test              # some cases; a CI job runs one
+UI_TEST_CASES=390-en UI_TEST_HALF=2 make ui-test      # one case's second half, as a CI job
 tools/ui-test/run.sh smoke test_log.py                # one file
 tools/ui-test/run.sh smoke 'test_log.py::test_log_changes[1100-en-chromium]' -x
 UI_TEST_WORKERS=1 make ui-test                        # in one process
@@ -178,6 +179,20 @@ which worker takes which file still depends on when each is free.
 Without a seed the order is pytest's, the files' and their tests' own.
 A value that is not a whole number, or a repeat of 0, stops the run.
 No plugin is needed: `conftest.py` parametrizes and sorts the tests itself.
+`UI_TEST_HALF=1` or `2` runs half of the tests, as CI's jobs do,
+two a case (AP SteadyTests, Block 22), the other half deselected:
+the test files dealt out the longest first, by their lines,
+each to the half with fewer lines so far,
+and the tests of a file of `HALVES_BY_TEST` (`conftest.py`), the parts guard's,
+one by one, by the index of their region, even to the first.
+A half depends on the files alone, never on what a run selects,
+so a `-k`, a file named or the retry's `--last-failed`
+finds each test in the half it ran in,
+and a new file goes to one of them.
+`test_halves.py` collects the suite whole and as each half, in all four cases,
+and fails where a test is in both halves or in neither;
+it runs in 1100-en alone.
+Any other value stops the run.
 `UI_TEST_JUNIT=<file>`, from the caller's directory,
 has the first pass write its JUnit XML report there (`--junitxml`),
 and the retry its own beside it, the name's `.xml` turned into `.retry.xml`;
@@ -1190,16 +1205,17 @@ It needs ImageMagick;
 It lives here, next to what takes the pictures,
 because the repository keeps its developer tools under `tools/`.
 
-CI runs the suite (with `UI_TEST_REQUIRED=1`) in a job per case,
-"UI test (1100-en)" to "UI test (390-de)",
+CI runs the suite (with `UI_TEST_REQUIRED=1`) in two jobs per case,
+each with half of its tests (`UI_TEST_HALF`, above),
+"UI test (1100-en, 1/2)" to "UI test (390-de, 2/2)",
 and takes the set in a job of its own beside them, "UI test (screenshots)",
 on every push to `main` and every pull request that changes the UI's paths,
 in Microsoft's Playwright image,
 and uploads the PNGs as the artifact `ui-screenshots` (`GUIDELINES/project/CI.md`);
-when a case's step fails it also uploads `tools/ui-test/results/`,
+when a half's step fails it also uploads `tools/ui-test/results/`,
 the failed tests' screenshots, the retry's screenshots, videos and traces,
 and the servers' logs,
-as the artifact `ui-test-results-<case>`.
+as the artifact `ui-test-results-<case>-<half>`.
 It does not make the slideshow, which needs ImageMagick:
 `slideshow.sh` is run where the set is taken, and the GIF committed with it.
 
