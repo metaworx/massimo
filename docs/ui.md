@@ -2448,6 +2448,13 @@ settings forms and have none of it.
   commands wait for free slots, pointing to **Reboot the Cube** below,
   the owner's, which drops them; the log has its **memory slots** line,
   a warning below 5, an error below 2, until the slots are free;
+  where the Cube's clock was more than 5 minutes off the server's at a greeting
+  (`clock_off`, AP ClockWakeup v1.1, Block 3), an amber badge **clock off**
+  and a notice that it was about so many minutes ahead or behind,
+  what the Cube and the server said, since when,
+  and that its programmes switch early or late,
+  pointing to **Set the clocks** below;
+  the log has its **Cube clock** line, a warning until a greeting has it right;
   where its settings came from (the settings file, changed here,
   or for this run only), and the fields **Name**, **Address** (empty:
   the address the Cube answers discovery from, shown in grey),
@@ -2484,6 +2491,17 @@ settings forms and have none of it.
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
   it turns until the answer, and the message line says the Cube was read again,
   or the error.
+  **Set the clocks**, before it for a role with `cubes`,
+  gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
+  which the Cube sends on to its devices by radio:
+  in place of the button it asks first, saying that the Cube and its devices
+  take the server's time and what that costs of the radio budget,
+  about 8 points of the duty cycle per device, for the Cube's count of devices,
+  which the command waits for;
+  the message line then says the Cube took the time,
+  with the estimate and the budget, or that it did not take it, or the error;
+  the server reads the Cube again 15 s later, and its clock's notice goes once
+  a greeting has it right.
   **Reboot the Cube**, in the panel's actions for a role with `cubes.reboot`,
   restarts the Cube (`POST /api/v1/cubes/{sn}/reboot`),
   which frees one that still holds the server's old connection at once:
@@ -2532,7 +2550,7 @@ settings forms and have none of it.
   A Cube's panel has three groups: its facts,
   its settings with **Hidden devices** and **Save**,
   and its actions in one row under both, **Pair a device**,
-  **Refresh the Cube**, **Reboot the Cube** and **Remove**,
+  **Set the clocks**, **Refresh the Cube**, **Reboot the Cube** and **Remove**,
   each question and the pairing's progress in a line under them;
   from 760 px the facts and the settings are side by side.
   **Pair a device** shows the pairing time (60 seconds, at most 255,

@@ -37,6 +37,7 @@
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
+//	POST /api/v1/cubes/{sn}/clock                    set the Cube's clock and its devices' to the server's (cube_clock.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
 //	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
@@ -320,6 +321,15 @@ type Options struct {
 	// readings of the Cubes' free slots (slots.go), for the tests; nil is
 	// the real one.
 	checkClock func() time.Time
+	// cubeClock is the server's clock the Cubes' clocks are checked
+	// against at their greetings and set to (cube_clock.go), for the
+	// tests; nil is the real one. noClockCheck leaves the check out, for
+	// the tests, whose recorded greeting's clock is weeks behind theirs;
+	// clockReadBack is how long after a Cube took its time it is read
+	// back: 0 for clockReadBackAfter, negative never.
+	cubeClock     func() time.Time
+	noClockCheck  bool
+	clockReadBack time.Duration
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
@@ -634,6 +644,9 @@ type runtime struct {
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
+	// clockCheck is the Cube's clock as its greetings showed it, for the
+	// warning of a clock that is off (cube_clock.go).
+	clockCheck clockWatch
 	// cong is the findings of the Cube's C lines against its metadata
 	// (congruence.go).
 	cong congruence
@@ -1290,6 +1303,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			if e.Kind == cubelan.EventConnected {
 				s.slotsGreeting(ctx, rt) // the greeting's free slots (slots.go)
+				s.clockGreeting(ctx, rt) // the greeting's clock (cube_clock.go)
 			}
 			_, reported := ev.Changes["reported"] // the Cube gained or lost the device's state
 			switch {
@@ -1668,6 +1682,7 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/cubes/{sn}", "cubes", s.deleteCube)
 	api("POST /api/v1/cubes/{sn}/reboot", "cubes.reboot", s.rebootCube)
 	api("POST /api/v1/cubes/{sn}/refresh", "restart", s.refreshCube)
+	api("POST /api/v1/cubes/{sn}/clock", "cubes", s.setCubeClock)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)
@@ -1910,6 +1925,13 @@ type cubeView struct {
 	// (slots.go): radiograms held for devices that do not answer, which a
 	// reboot of the Cube drops; absent otherwise.
 	SlotsLow *slotsLow `json:"slots_low,omitempty"`
+	// ClockOff says that the Cube's clock was more than 5 minutes off the
+	// server's at a greeting, and the warning stands (cube_clock.go);
+	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
+	// and its devices' (POST …/clock) is expected to cost of its duty
+	// cycle, in points: about 8 per device it shows (D13-A).
+	ClockOff         *clockOff `json:"clock_off,omitempty"`
+	ClockEstimatePct int       `json:"clock_estimate_pct"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
@@ -2000,6 +2022,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
 	v.Problems = s.problemsOf(rt)
 	v.SlotsLow = rt.slotsState()
+	v.ClockOff, v.ClockEstimatePct = rt.clockState(), clockEstimate(v.Devices)
 	return v
 }
 

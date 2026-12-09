@@ -6,10 +6,11 @@
  *
  * A Cube's actions in one row at the bottom of its panel: Pair a device,
  * with its progress under the row (Pairing.tsx), and Repair… with its
- * box (the shared RepairBox); Refresh the Cube, which asks nothing (AP
- * RefreshBatteries, D10-B); Reboot the Cube and Remove, each asking in
- * its own place. Reboot's question names the radiograms pending as the
- * Cube says now (D126).
+ * box (the shared RepairBox); Set the clocks; Refresh the Cube, which
+ * asks nothing (AP RefreshBatteries, D10-B), beside Reboot the Cube; and
+ * Remove, each of the others asking in its own place. Reboot's question names the radiograms
+ * pending as the Cube says now (D126); Set the clocks' the points of the
+ * duty cycle its devices cost (AP ClockWakeup v1.1, D13-A).
  */
 
 import type { Cube } from "../api";
@@ -17,7 +18,7 @@ import { cubePath } from "../shared/path";
 import { BusyButton, Question, useAsk } from "../shared/question";
 import { RepairBox, RepairButton, repairScope } from "../shared/repair";
 import { Pairing } from "./Pairing";
-import { rebootCube, refreshCube, removeCube } from "./send";
+import { rebootCube, refreshCube, removeCube, setClocks } from "./send";
 import { cubeUI } from "./store";
 
 /**
@@ -46,6 +47,35 @@ function Refresh({ serial }: { serial: string }) {
   return (
     <div class="actions cube-refresh needs-restart">
       <BusyButton cls="cube-refresh-btn" label={t("cubes.refresh")} run={() => refreshCube(serial)} />
+    </div>
+  );
+}
+
+/**
+ * SetClocks is the Cube's Set the clocks, for a role with cubes (AP
+ * ClockWakeup v1.1, D2-A), before Refresh, which stays beside Reboot
+ * (AP RefreshBatteries, D10-B): a wrong Cube clock shifts
+ * every programme of the Cube. It asks in place of the button, saying
+ * that the Cube and its devices take the server's time and what the
+ * Cube's sending it to its devices costs of the duty cycle, about 8
+ * points per device (D13-A), which the queue waits for; Yes sends it.
+ */
+function SetClocks({ c }: { c: Cube }) {
+  const ask = useAsk<HTMLButtonElement>();
+  if (ask.asking) {
+    const n = c.devices || 0;
+    const text = tn("cubes.clockConfirm", n, { serial: c.serial, estimate: c.clock_estimate_pct ?? 8 * n });
+    return (
+      <Question text={text} yes={t("cubes.setClocks")} no={t("action.cancel")} onNo={() => ask.done()}
+        onYes={async () => {
+          await setClocks(c.serial);
+          ask.done();
+        }} />
+    );
+  }
+  return (
+    <div class="actions cube-clock needs-cubes">
+      <button ref={ask.ref} type="button" class="cube-clock-btn" onClick={ask.ask}>{t("cubes.setClocks")}</button>
     </div>
   );
 }
@@ -106,6 +136,7 @@ export function Actions({ c, editable }: { c: Cube; editable: boolean }) {
   return (
     <div class="cube-actions">
       <Pairing serial={c.serial} />
+      <SetClocks c={c} />
       <Refresh serial={c.serial} />
       <Reboot c={c} />
       <Repair c={c} />

@@ -56,6 +56,7 @@ var (
 		"update_postponed":     "automatic update postponed: held back until the window closed",
 		"open_setup":           openSetupMessage,
 		"settled":              "alert settled by a person",
+		"clock_set":            "the cube accepted the server's time, which it sends on to its devices by radio",
 	}
 	failedMessages = map[string]string{
 		"backup":       "backup failed",
@@ -152,9 +153,17 @@ func eventMessage(ev event) string {
 		case "left_auto":
 			return "device no longer in auto mode"
 		}
+	case "cube_clock":
+		if ev.Summary["state"] == clockStateOff {
+			return "the cube's clock is more than 5 minutes off the server's: set the clocks"
+		}
+		return "the cube's clock agrees with the server's again"
 	case "hold":
 		switch ev.Summary["reason"] {
 		case engine.HoldDutyCycle:
+			if _, ok := ev.Summary["cost_pct"]; ok {
+				return "radio duty cycle leaves too little room for a command's cost, holding radio commands until the budget is read again"
+			}
 			return "radio duty cycle exhausted, holding radio commands until the budget is read again"
 		case engine.HoldMemorySlots:
 			return "few free memory slots on the cube, holding radio commands"

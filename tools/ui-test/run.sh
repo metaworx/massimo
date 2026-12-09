@@ -276,7 +276,7 @@ start_set() {
 	mkdir -p "$d/down"
 	cd "$d"
 	env -i PATH="$PATH" HOME="$HOME" "$work/massimo" fakecube -greeting "$here/greeting.txt" \
-		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 \
+		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 -clock \
 		-pair 0a010d,0abcde,TEQ0000001 > fakecube.log 2>&1 &
 	pids="$pids $!"
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \

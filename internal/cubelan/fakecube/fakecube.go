@@ -105,7 +105,8 @@ type Server struct {
 	freed     chan struct{} // closed and replaced whenever the slot changes
 	restarts  int           // Restart calls
 
-	free *int // free memory slots set with SetFreeSlots
+	free  *int             // free memory slots set with SetFreeSlots
+	clock func() time.Time // the H line's clock, set with SetClock
 
 	// recvMu orders the lines received and their hooks (OnReceive): it
 	// is held from a line's record to the end of its hooks, and taken
@@ -122,6 +123,18 @@ func (s *Server) SetFreeSlots(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.free = &n
+}
+
+// SetClock makes the H line of the fake's greeting say now's date and
+// time in the Cube's zone, by the rules of the Cube's C line, as a Cube
+// whose clock is right, so that a server that checks the Cube's clock
+// against its own finds nothing (AP ClockWakeup v1.1, Block 3); without
+// it the H line says the greeting's own, a recorded moment. A v: is
+// answered A: and changes neither.
+func (s *Server) SetClock(now func() time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clock = now
 }
 
 // freeSlots is the free-slot field of an S reply, as two hex digits.

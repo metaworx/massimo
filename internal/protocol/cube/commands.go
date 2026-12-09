@@ -155,8 +155,13 @@ func CmdSetTimeZone(winter, summer TimeZoneRule) (Message, error) {
 // CmdSetTime is CmdSetTimeZone with the clock value appended, as shown in
 // the community protocol docs. The original software 1.4.6 builds the same
 // form (MaxLocalApi.setCubeTime: lowercase hex, unpadded, only above 0) but
-// was never seen sending it; the 2000 epoch and the 8 digits here are
-// unconfirmed.
+// was never seen sending it. Verified on the test Cube on 2026-11-27
+// (firmware 1.1.3, docs/cube-protocol.md), with the 2000 epoch and the 8
+// digits here: the Cube answered A:, its H line showed the time set, and
+// on its own it then used 15 points of its duty cycle within a minute for
+// its two devices, after which the wall thermostat showed the new time.
+// Whether the radiator thermostat, which shows no clock, took it was not
+// seen.
 func CmdSetTime(winter, summer TimeZoneRule, now time.Time) (Message, error) {
 	m, err := CmdSetTimeZone(winter, summer)
 	if err != nil {

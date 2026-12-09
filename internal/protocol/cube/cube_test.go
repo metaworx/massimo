@@ -238,6 +238,45 @@ func TestParseCubeConfig(t *testing.T) {
 	}
 }
 
+// The Cube's clock by its own rules (AP ClockWakeup v1.1, Block 3): the
+// example's CET and CEST switch on the last Sundays of March and October,
+// at 02:00 winter time and 03:00 summer time, 01:00 UTC both in 2026; rules
+// without months keep the winter offset; a southern summer spans the new
+// year.
+func TestCubeConfigLocal(t *testing.T) {
+	t.Parallel()
+	c, err := ParseConfig("03f25d," + cubeConfigExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	south := CubeConfig{Winter: TimeZoneRule{"AEST", 4, 0, 3, 36000}, Summer: TimeZoneRule{"AEDT", 10, 0, 2, 39600}}
+	for _, k := range []struct {
+		name string
+		cfg  CubeConfig
+		utc  string
+		want string
+	}{
+		{"winter", *c.Cube, "2026-11-27T10:00:00Z", "2026-11-27 11:00:00"},
+		{"before summer", *c.Cube, "2026-03-29T00:59:59Z", "2026-03-29 01:59:59"},
+		{"summer from its start", *c.Cube, "2026-03-29T01:00:00Z", "2026-03-29 03:00:00"},
+		{"summer", *c.Cube, "2026-07-01T12:00:00Z", "2026-07-01 14:00:00"},
+		{"before winter", *c.Cube, "2026-10-25T00:59:59Z", "2026-10-25 02:59:59"},
+		{"winter from its start", *c.Cube, "2026-10-25T01:00:00Z", "2026-10-25 02:00:00"},
+		{"no months", CubeConfig{Winter: TimeZoneRule{Name: "UTC"}, Summer: TimeZoneRule{Name: "UTC", OffsetSeconds: 3600}}, "2026-07-01T12:00:00Z", "2026-07-01 12:00:00"},
+		{"southern summer", south, "2026-01-15T00:00:00Z", "2026-01-15 11:00:00"},
+		{"southern winter", south, "2026-06-15T00:00:00Z", "2026-06-15 10:00:00"},
+		{"southern summer again", south, "2026-10-24T16:00:00Z", "2026-10-25 03:00:00"},
+	} {
+		at, err := time.Parse(time.RFC3339, k.utc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := k.cfg.Local(at).Format(time.DateTime); got != k.want {
+			t.Errorf("%s: %s reads %s, want %s", k.name, k.utc, got, k.want)
+		}
+	}
+}
+
 // thermostatConfig builds a radiator thermostat C payload using the example
 // values from the protocol docs.
 func thermostatConfig() []byte {

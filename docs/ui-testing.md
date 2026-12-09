@@ -836,6 +836,10 @@ the server's and the test's, in order,
   So the poll's interval in Maintenance is read-only in a UI run,
   set by `-poll`, Off (`test_cube_intervals.py`),
   and a test that chooses an interval chooses the refresh's.
+  Their fake Cube keeps its clock at the run's time (`-clock`,
+  AP ClockWakeup v1.1, Block 3), so that their servers find its clock right:
+  with the greeting's own, weeks old,
+  the warning would stand on every Cube panel.
   Their fake Cube has every memory slot free (`-free-slots 50`,
   AP ServerTraffic, D1-A):
   with the fake's default of one radiogram pending,

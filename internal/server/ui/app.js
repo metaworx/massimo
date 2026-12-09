@@ -1263,6 +1263,8 @@ async function connectEvents() {
   on("disconnected", logged(() => loadCubes()));
   // the Cube's memory slots full, or free again: its panel says so
   on("slots", logged(() => loadCubes()));
+  // the Cube's clock off the server's, or right again: its panel says so
+  on("cube_clock", logged(() => loadCubes()));
   // a C line and the room list, or a room's members, that differ or
   // agree again: the tiles' marks
   on("mismatch", logged(() => loadRooms()));
@@ -1295,7 +1297,7 @@ async function connectEvents() {
   // for the parts that follow the server while their page is shown
   // (MassimoParts.serverEvent).
   const handled = new Set(["state", "hello", "metadata", "pairing_started", "pairing_ended", "paired", "device_forgotten", "battery",
-    "connected", "disconnected", "slots", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
+    "connected", "disconnected", "slots", "cube_clock", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
   for (const kind of MassimoParts.log.kinds) if (!handled.has(kind)) on(kind, logged((data) => MassimoParts.serverEvent(data)));
   es.onerror = () => {
     if (gen !== eventsGen) return;

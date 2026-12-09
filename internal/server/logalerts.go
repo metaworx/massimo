@@ -103,6 +103,10 @@ var settleRules = map[string]settleRule{
 	// event, a step to full or back to short, or the reading that has
 	// them free again (slots.go)
 	"slots": {by: []string{"slots"}, any: true},
+	// the Cube's clock more than 5 minutes off the server's at a
+	// greeting: the next cube_clock event, the greeting that has it within
+	// (cube_clock.go)
+	"cube_clock": {by: []string{"cube_clock"}, any: true},
 	// a C line and the metadata, or the members of a room, that differ:
 	// the check that finds them agree again (congruence.go)
 	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
