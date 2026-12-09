@@ -46,7 +46,8 @@ def test_the_page_adds_the_phones_signature_to_every_request(new_context, case, 
     them; the bridge is asked once for the window, not per request; the
     stream's ticket and a raw request (apiRaw, a backup's) go with it."""
     page, seen = with_proof(new_context, guard, watch, [{"w": "now", "s": SIGNED, "off": 0}])
-    authed = [h for (_, url, h) in seen if "/api/v1/" in url and not url.endswith("/healthz")]
+    # the event stream opens by its ticket alone, since an EventSource sends no header: the ticket's request carries it
+    authed = [h for (_, url, h) in seen if "/api/v1/" in url and not url.endswith("/healthz") and "ticket=" not in url]
     assert authed and all(authed), f"every request of the session carries the header: {seen}"
     for h in authed:
         m = FORM.match(h)
@@ -209,8 +210,19 @@ def test_a_bridge_that_fails_fails_the_request_here_never_unsigned(new_context, 
         page.evaluate(RELEASE)
 
 
+# hide sends the request of a page that hides and says whether it went out: whether apiRequest called fetch, since a
+# request not sent and the delete's 204 both give null
+HIDE = """() => {
+    const real = window.fetch;
+    let went = false;
+    window.fetch = (...args) => { went = true; return real.apply(window, args); };
+    const said = () => went ? 'sent' : 'not sent';
+    return apiRequest('DELETE', 'api/v1/me/password-mark', undefined, { keepalive: true }).then(said, said).finally(() => { window.fetch = real; });
+}"""
+
+
 def hide(page):
-    return page.evaluate("() => apiRequest('DELETE', 'api/v1/me/password-mark', undefined, { keepalive: true }).then((d) => d === null ? 'not sent' : 'sent', () => 'sent')")
+    return page.evaluate(HIDE)
 
 
 def test_the_hide_keepalive_goes_signed_and_is_never_dropped_for_a_login_not_bound(new_context, case, watch, guard):
