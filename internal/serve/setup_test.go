@@ -99,30 +99,24 @@ func startFakeCube(t *testing.T) string {
 	return cubeAddr
 }
 
-// freeAddr returns a loopback address whose port was free a moment ago;
-// another process can take it before the caller listens on it. It stays
-// for the proxy address of MASSIMO_CUBE_PROXY: the server's proxy listens
-// at an address alone (server.Options.Proxy), and the hook that takes a
-// listener in its place is the server package's own (docs/testing.md,
-// "Ports").
-func freeAddr(t *testing.T) string {
+// serverLog is the logger of a server a test starts: its records at
+// Info and above, printed where the test fails (testkit.FailureLog), so
+// that a wait on the server that times out says what the server logged,
+// such as why its proxy did not listen. A test that also watches the
+// log takes testkit.FailureLog's watch.
+func serverLog(t *testing.T) *slog.Logger {
 	t.Helper()
-	free, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer free.Close()
-	return free.Addr().String()
+	logger, _ := testkit.FailureLog(t, nil)
+	return logger
 }
 
 // proxyGreeting dials the proxy at addr until deadline and returns the
 // connection with the first line it reads. A refused dial is tried
 // again while the proxy starts, and so is a connection that ends before
-// its first line (D174-A): make race runs other packages' tests at the
-// same time, so another process can listen on freeAddr's port before
-// the proxy and drop this client, while the proxy tries its own
-// listener again. A line that does not parse, or none by the deadline,
-// ends the tries.
+// its first line (D174-A), as where another process listened on the
+// proxy's port before the proxy and dropped this client; the tests hold
+// their proxies' ports now (testkit.Ports). A line that does not parse,
+// or none by the deadline, ends the tries.
 func proxyGreeting(addr string, deadline time.Time) (net.Conn, cube.Message, error) {
 	err := errors.New("no time left to dial")
 	for ; time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
@@ -178,7 +172,8 @@ func TestFileCubesReadTheListGiven(t *testing.T) {
 func TestServeSingleCubeWithoutSerial(t *testing.T) {
 	clearCubeEnv(t)
 	cubeAddr := startFakeCube(t)
-	proxyAddr := freeAddr(t)
+	var ports testkit.Ports
+	proxyAddr := ports.Keep(t)
 	envFile := filepath.Join(t.TempDir(), "x.env")
 	os.WriteFile(envFile, []byte("MASSIMO_CUBE_ADDRESS="+cubeAddr+"\nMASSIMO_CUBE_PROXY="+proxyAddr+"\n"), 0o600)
 	if _, err := env.LoadFile(envFile); err != nil {
@@ -202,7 +197,7 @@ func TestServeSingleCubeWithoutSerial(t *testing.T) {
 	}
 	os.Setenv(env.Proxy, proxyAddr)
 
-	srv := server.New(server.Options{Cubes: su.cubes, Proxy: su.listeners, Store: st, FileCubes: su.fileCubes, Logger: quietLog()})
+	srv := server.New(server.Options{Cubes: su.cubes, Proxy: su.listeners, ProxyListen: ports.Listen, Store: st, FileCubes: su.fileCubes, Logger: serverLog(t)})
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go srv.Run(runCtx)
@@ -479,12 +474,8 @@ func TestServePlainSeedCutShort(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			clearCubeEnv(t)
-			cubeAddr := startFakeCube(t)
-			envFile := filepath.Join(t.TempDir(), "x.env")
-			os.WriteFile(envFile, []byte("MASSIMO_CUBE_ADDRESS="+cubeAddr+"\nMASSIMO_CUBE_PROXY="+freeAddr(t)+"\n"), 0o600)
-			if _, err := env.LoadFile(envFile); err != nil {
-				t.Fatal(err)
-			}
+			var ports testkit.Ports
+			plainEnv(t, startFakeCube(t), ports.Keep(t))
 			st := testStore(t, "")
 			ctx := context.Background()
 			other := storekit.Raw(t, st)
@@ -496,8 +487,8 @@ func TestServePlainSeedCutShort(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			logger, logs := testkit.LogWatch(nil)
-			srv := server.New(server.Options{Cubes: su.cubes, Proxy: su.listeners, Store: st, FileCubes: su.fileCubes, Logger: logger})
+			logger, logs := testkit.FailureLog(t, nil)
+			srv := server.New(server.Options{Cubes: su.cubes, Proxy: su.listeners, ProxyListen: ports.Listen, Store: st, FileCubes: su.fileCubes, Logger: logger})
 			runCtx, cancel := context.WithCancel(ctx)
 			done := make(chan struct{})
 			go func() {
@@ -546,10 +537,13 @@ func addUICube(t *testing.T, st *store.Store, serial, addr string) {
 }
 
 // runSetup serves what setupCubes returned until the returned stop, or
-// the test's end, and returns the API's base URL.
-func runSetup(t *testing.T, st *store.Store, su setup, logger *slog.Logger) (base string, stop func()) {
+// the test's end, its proxies listening on the ports the test holds, and
+// returns the API's base URL and the watch of the server's log, which a
+// failed test prints (testkit.FailureLog).
+func runSetup(t *testing.T, st *store.Store, su setup, ports *testkit.Ports) (base string, logs *testkit.Watch[testkit.Record], stop func()) {
 	t.Helper()
-	srv := server.New(server.Options{Cubes: su.cubes, Proxy: su.listeners, Store: st, FileCubes: su.fileCubes, Logger: logger})
+	logger, logs := testkit.FailureLog(t, nil)
+	srv := server.New(server.Options{Cubes: su.cubes, Proxy: su.listeners, ProxyListen: ports.Listen, Store: st, FileCubes: su.fileCubes, Logger: logger})
 	ts := httptest.NewServer(srv.Handler())
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -565,12 +559,13 @@ func runSetup(t *testing.T, st *store.Store, su setup, logger *slog.Logger) (bas
 		<-done
 	}
 	t.Cleanup(stop)
-	return ts.URL, stop
+	return ts.URL, logs, stop
 }
 
-// listenWait is how long a test waits for a proxy on freeAddr's port to
-// listen: another process may hold the port a while, and the server
-// tries again after 1, 2 and 4 s (docs/proxy.md).
+// listenWait is how long a test waits for a proxy to listen. The test
+// holds the port (testkit.Ports), so the first try listens; the wait
+// stays long for a loaded host, where the server would try again after
+// 1, 2 and 4 s (docs/proxy.md).
 var listenWait = testkit.For(20 * time.Second)
 
 // listedProxy is a proxy listener as GET /api/v1/system lists it.
@@ -616,7 +611,8 @@ func TestServePlainCubeBesideStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	fc := &fakecube.Server{Greeting: greeting}
-	cubeAddr, proxyAddr := held.Addr().String(), freeAddr(t)
+	var ports testkit.Ports
+	cubeAddr, proxyAddr := held.Addr().String(), ports.Keep(t)
 	plainEnv(t, cubeAddr, proxyAddr)
 	t.Setenv(env.ProxySerial, "LEQ0000100")
 	st := testStore(t, "")
@@ -633,7 +629,7 @@ func TestServePlainCubeBesideStored(t *testing.T) {
 	if len(su.cubes) != 2 || len(su.listeners) != 1 || su.listeners[0].Addr != proxyAddr || su.listeners[0].Serial != "" || su.listeners[0].CubeAddr != cubeAddr || su.listeners[0].DiscoverySerial != "LEQ0000100" {
 		t.Fatalf("cubes %+v listeners %+v", su.cubes, su.listeners)
 	}
-	base, stop := runSetup(t, st, su, quietLog())
+	base, _, stop := runSetup(t, st, su, &ports)
 	var p listedProxy
 	testkit.Eventually(t, "the plain proxy listening", func() bool {
 		var ok bool
@@ -759,7 +755,8 @@ func TestServePlainAddressOfAStoredCube(t *testing.T) {
 // nothing listens on it. The next start is the same, without the note.
 func TestServePlainCubeAtStoredCube(t *testing.T) {
 	clearCubeEnv(t)
-	cubeAddr, proxyAddr := startFakeCube(t), freeAddr(t)
+	var ports testkit.Ports
+	cubeAddr, proxyAddr := startFakeCube(t), ports.Keep(t)
 	plainEnv(t, cubeAddr, proxyAddr)
 	st := testStore(t, "")
 	ctx := context.Background()
@@ -779,7 +776,7 @@ func TestServePlainCubeAtStoredCube(t *testing.T) {
 	if row, _, _ := st.Cube(ctx, "KEQ0000100"); row.ProxyAddress != "" || row.Source != store.SourceUI || row.Address != cubeAddr {
 		t.Fatalf("the row changed: %+v", row)
 	}
-	base, _ := runSetup(t, st, su, quietLog())
+	base, _, _ := runSetup(t, st, su, &ports)
 	var c listedCube
 	if !testkit.Within(10*time.Second, func() bool {
 		c, _ = cubeListed(t, base, "KEQ0000100")
@@ -810,7 +807,8 @@ func TestServePlainCubeAtStoredCube(t *testing.T) {
 // plain proxy, now or at the next start.
 func TestServePlainCubeServedAlready(t *testing.T) {
 	clearCubeEnv(t)
-	plainAddr, storedAddr, proxyAddr := startFakeCube(t), startFakeCube(t), freeAddr(t)
+	var ports testkit.Ports
+	plainAddr, storedAddr, proxyAddr := startFakeCube(t), startFakeCube(t), ports.Keep(t)
 	plainEnv(t, plainAddr, proxyAddr)
 	st := testStore(t, "")
 	ctx := context.Background()
@@ -820,8 +818,7 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 	if err != nil || len(su.cubes) != 3 || len(su.listeners) != 1 || su.listeners[0].CubeAddr != plainAddr {
 		t.Fatalf("the start: cubes %+v listeners %+v %v", su.cubes, su.listeners, err)
 	}
-	logger, logs := testkit.LogWatch(nil)
-	base, _ := runSetup(t, st, su, logger)
+	base, logs, _ := runSetup(t, st, su, &ports)
 	logs.Await(t, 0, "the note that the plain lines are the stored Cube's", testkit.Msg(server.PlainServedNote, "serial", "KEQ0000100", "addr", plainAddr), listenWait)
 	var c listedCube
 	var n int
@@ -857,7 +854,8 @@ func TestServePlainCubeServedAlready(t *testing.T) {
 // Cube, which is not reached.
 func TestServePlainCubeNotReachedThenAdded(t *testing.T) {
 	clearCubeEnv(t)
-	cubeAddr, proxyAddr := startFakeCube(t), freeAddr(t)
+	var ports testkit.Ports
+	cubeAddr, proxyAddr := startFakeCube(t), ports.Keep(t)
 	plainEnv(t, nowhere, proxyAddr)
 	st := testStore(t, "")
 	ctx := context.Background()
@@ -866,7 +864,7 @@ func TestServePlainCubeNotReachedThenAdded(t *testing.T) {
 	if err != nil || len(su.cubes) != 1 || len(su.listeners) != 1 {
 		t.Fatalf("the first start: cubes %+v listeners %+v %v", su.cubes, su.listeners, err)
 	}
-	base, stop := runSetup(t, st, su, quietLog())
+	base, _, stop := runSetup(t, st, su, &ports)
 	testkit.Eventually(t, "the plain proxy listening", func() bool { p, ok := proxyAt(t, base, proxyAddr); return ok && p.Listening }, listenWait)
 	stop()
 	if sn, err := st.PlainSerial(ctx); err != nil || sn != "" {
@@ -881,7 +879,7 @@ func TestServePlainCubeNotReachedThenAdded(t *testing.T) {
 	if len(su.cubes) != 2 || len(su.listeners) != 1 || su.listeners[0].CubeAddr != nowhere {
 		t.Fatalf("cubes %+v listeners %+v", su.cubes, su.listeners)
 	}
-	base, _ = runSetup(t, st, su, quietLog())
+	base, _, _ = runSetup(t, st, su, &ports)
 	var list []struct {
 		Serial    string `json:"serial"`
 		Connected bool   `json:"connected"`
