@@ -132,9 +132,11 @@ function NotReadyLine({ room, tile }: { room: PageRoom; tile: () => HTMLElement 
 
 /**
  * RoomMenu is the tile's ⋯ menu: a Boost, lock and unlock of the room's
- * thermostats, the deletion of an empty room, and Repair…, which opens the
- * room's repairs under the tile (RepairBox). A room with devices but no
- * thermostat has nothing to offer, so its menu is hidden.
+ * thermostats, the deletion of an empty room, Wake up, a wakeup on demand
+ * of a room with devices (AP ClockWakeup v1.1, Block 2), and Repair…,
+ * which opens the room's repairs under the tile (RepairBox); the last two
+ * for a role with repair. A room with devices but no thermostat has
+ * nothing to offer, so its menu is hidden.
  */
 function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => HTMLElement | null }) {
   const thermostats = room.devices.filter(isThermostat).length;
@@ -156,6 +158,8 @@ function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => 
         closeMenu(tile());
         ui.confirm = true;
       }} />
+      <MenuItem cls={"menu-wakeup needs-repair" + hid(room.devices.length === 0)} label={t("room.wakeup")} busy={ui.sending === "wakeup"} disabled={off}
+        onClick={() => wakeRoom(room, tile())} />
       <MenuItem cls="menu-repair needs-repair" label={t("repair.open")} onClick={() => {
         closeMenu(tile());
         toggleRepair(repairScope(state.roomsOf || "", "room", room.id), "room", cubePath(state.roomsOf || "") + "/rooms/" + room.id);

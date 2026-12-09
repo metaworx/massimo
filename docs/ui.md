@@ -915,6 +915,17 @@ Every room has a tile:
   a battery, by the level the server keeps, in words that say what to do:
   "Batteries weak, replace soon" in amber, "Batteries low, replace now" in red
   (their kind in the problems' tooltip: "batteries to replace");
+  an alarm clock, a thermostat whose clock is off by the server's estimate
+  at the switch points of its week programme (`clock` of a device,
+  AP ClockWakeup v1.1, Block 5): **clock 20 min behind** or **ahead**,
+  amber from 15 minutes, red from 30
+  (the server's settings `clock_warn` and `clock_error`),
+  its tooltip that the programme switches early or late and that
+  **Set the clocks** on the Cube's page gives the Cube and its devices the server's time,
+  its age when the switch point that told it was seen (its kind in the problems' tooltip:
+  "clock off");
+  a clock not known, as after new batteries or before two switch points agree,
+  shows nothing;
   an open window, the opening sash or the paned window as you choose,
   a window contact reporting it:
   blue for its first 5 minutes, then amber with a triangle,
@@ -1118,6 +1129,7 @@ Every room has a tile:
   settings for their boost time, then the room returns to its mode),
   locks or unlocks the buttons on the room's thermostats,
   deletes a room that has no devices,
+  with **Wake up** wakes the room's devices up (Repairs, below),
   and with **Repair…** opens the room's repairs under the tile (Repairs, below).
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
@@ -1383,6 +1395,15 @@ that the devices take radiograms at their next wakeup and the log says when
 it is done (its **device change** line),
 or for resets whether the Cube's device list still shows the error.
 **Close** closes the box.
+**Wake up** (AP ClockWakeup, Block 2), in a room tile's **⋯** menu
+and last in a device's box, has no preview and asks nothing:
+it sends the room's or the device's wakeup at once, which costs about 3 % of
+the hourly radio budget, the item turning until the Cube answers;
+the tile's line, or the box under the item,
+then says that the room's devices, or the device, listen for about a minute,
+with the duty cycle and the free memory slots,
+so that what is sent to them next reaches them at once.
+A room without devices offers none.
 A box follows the data in place: while the tile, the device's row or the panel
 follows a device's report, a reload of the rooms or a poll,
 a rename of the device or the Cube among them,
@@ -1424,7 +1445,8 @@ every box is closed and forgotten with what it held.
   ("Wohnzimmer Heizkörperthermostat 1" is 34) stays in its field as it is,
   outlined in red with the limit in amber above it, as it is typed too,
   and the listing shows no cost and no **Run…** until it is shortened (D201).
-  **Show what it sends** reads the preview again with a name changed.
+  **Show what it sends** reads the preview again with a name changed;
+  **Wake up**, sent at once, as above.
 - In a Cube's panel: **Reset the communication errors** of every device.
 
 ## Log
@@ -2453,6 +2475,13 @@ settings forms and have none of it.
   commands wait for free slots, pointing to **Reboot the Cube** below,
   the owner's, which drops them; the log has its **memory slots** line,
   a warning below 5, an error below 2, until the slots are free;
+  where the Cube's clock was more than 5 minutes off the server's at a greeting
+  (`clock_off`, AP ClockWakeup v1.1, Block 3), an amber badge **clock off**
+  and a notice that it was about so many minutes ahead or behind,
+  what the Cube and the server said, since when,
+  and that its programmes switch early or late,
+  pointing to **Set the clocks** below;
+  the log has its **Cube clock** line, a warning until a greeting has it right;
   where its settings came from (the settings file, changed here,
   or for this run only), and the fields **Name**, **Address** (empty:
   the address the Cube answers discovery from, shown in grey),
@@ -2489,6 +2518,17 @@ settings forms and have none of it.
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
   it turns until the answer, and the message line says the Cube was read again,
   or the error.
+  **Set the clocks**, before it for a role with `cubes`,
+  gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
+  which the Cube sends on to its devices by radio:
+  in place of the button it asks first, saying that the Cube and its devices
+  take the server's time and what that costs of the radio budget,
+  about 8 points of the duty cycle per device, for the Cube's count of devices,
+  which the command waits for;
+  the message line then says the Cube took the time,
+  with the estimate and the budget, or that it did not take it, or the error;
+  the server reads the Cube again 15 s later, and its clock's notice goes once
+  a greeting has it right.
   **Reboot the Cube**, in the panel's actions for a role with `cubes.reboot`,
   restarts the Cube (`POST /api/v1/cubes/{sn}/reboot`),
   which frees one that still holds the server's old connection at once:
@@ -2537,7 +2577,7 @@ settings forms and have none of it.
   A Cube's panel has three groups: its facts,
   its settings with **Hidden devices** and **Save**,
   and its actions in one row under both, **Pair a device**,
-  **Refresh the Cube**, **Reboot the Cube** and **Remove**,
+  **Set the clocks**, **Refresh the Cube**, **Reboot the Cube** and **Remove**,
   each question and the pairing's progress in a line under them;
   from 760 px the facts and the settings are side by side.
   **Pair a device** shows the pairing time (60 seconds, at most 255,
@@ -4241,7 +4281,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room, for a thermostat the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
-| `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks in its place before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |
+| `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks in its place before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice; a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |
 | `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (D185, D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
 
 What the table cannot say:

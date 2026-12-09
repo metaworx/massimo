@@ -129,7 +129,7 @@ export function cubeEntry(c: Cube, { settings, own }: { settings?: boolean; own?
 }
 
 /** The kinds of problems a Cube's label names, in the order it names them. */
-const KINDS = ["net", "radio", "battery", "window", "cog", "unsaved"];
+const KINDS = ["net", "radio", "battery", "clock", "window", "cog", "unsaved"];
 
 /**
  * problemsLabelOf names the kinds of problems among entries, for a screen

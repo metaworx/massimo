@@ -37,6 +37,7 @@
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
+//	POST /api/v1/cubes/{sn}/clock                    set the Cube's clock and its devices' to the server's (cube_clock.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
 //	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
@@ -106,6 +107,7 @@ import (
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/devclock"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
@@ -320,6 +322,15 @@ type Options struct {
 	// readings of the Cubes' free slots (slots.go), for the tests; nil is
 	// the real one.
 	checkClock func() time.Time
+	// cubeClock is the server's clock the Cubes' clocks are checked
+	// against at their greetings and set to (cube_clock.go), for the
+	// tests; nil is the real one. noClockCheck leaves the check out, for
+	// the tests, whose recorded greeting's clock is weeks behind theirs;
+	// clockReadBack is how long after a Cube took its time it is read
+	// back: 0 for clockReadBackAfter, negative never.
+	cubeClock     func() time.Time
+	noClockCheck  bool
+	clockReadBack time.Duration
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
@@ -531,6 +542,10 @@ type Server struct {
 	// windowWarn and windowAlert are how long a window may stay open
 	// before it counts as open too long, in nanoseconds (SetWindowLimits).
 	windowWarn, windowAlert atomic.Int64
+	// clockWarn and clockError are how far off a device's clock may be
+	// before it counts as a warning, then an error, in nanoseconds
+	// (SetClockLimits, device_clock.go).
+	clockWarn, clockError atomic.Int64
 
 	// fileCubes is Options.FileCubes, by serial in upper case; "" is the
 	// plain MASSIMO_CUBE_ADDRESS Cube until it reports its serial.
@@ -576,6 +591,10 @@ type runtime struct {
 	last map[cube.RFAddress]*view.State
 	// battery keeps the devices' battery levels (battery.go).
 	battery *battery.Tracker
+	// devClocks estimates the devices' clocks, and devClockLog keeps
+	// whether it was rebuilt and the levels the log has (device_clock.go).
+	devClocks   *devclock.Tracker
+	devClockLog deviceClocks
 	// walls is each wall thermostat's last mode, for wall_reset; only the
 	// pump uses it (wallreset.go).
 	walls map[cube.RFAddress]*wallMemo
@@ -634,6 +653,9 @@ type runtime struct {
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
+	// clockCheck is the Cube's clock as its greetings showed it, for the
+	// warning of a clock that is off (cube_clock.go).
+	clockCheck clockWatch
 	// cong is the findings of the Cube's C lines against its metadata
 	// (congruence.go).
 	cong congruence
@@ -933,8 +955,10 @@ func New(opts Options) *Server {
 	s.SetStaleAfter(opts.StaleAfter)
 	s.SetStaleAfterWall(opts.StaleAfterWall)
 	s.SetWindowLimits(0, 0)
+	s.SetClockLimits(0, 0)
 	if opts.Store != nil {
 		s.loadWindowLimits(context.Background())
+		s.loadClockLimits(context.Background())
 		if !opts.Store.ReadOnly() {
 			removeNewBoxLeft(opts.Store.Dir(), s.log) // a new box's window ended with the server before (newbox.go)
 		}
@@ -1136,12 +1160,19 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 	// each turn, once its handling is over: a hidden device's continue
 	// included.
 	var seq uint64
+	// greeting says the states that come are a greeting's, from its hello
+	// or a loss to its connected event: a change in them may be older
+	// than their time (device_clock.go).
+	greeting := true
 	for ; ; rt.pumped.Store(seq) {
 		select {
 		case <-ctx.Done():
 			return
 		case e := <-rt.client.Events():
 			seq = e.Seq()
+			if e.Kind == cubelan.EventHello && e.Greeting || e.Kind == cubelan.EventDisconnected {
+				greeting = true
+			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
 					key := strings.ToLower(h.Serial)
@@ -1196,7 +1227,8 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			case cubelan.EventConnected:
 				rt.battery.Resume(ev.Time)
 			}
-			var wallBack *event
+			var wallBack, clockBack *event
+			clocked := false      // the state gave an offset of the device's clock (device_clock.go)
 			var confirmed []event // writes the state shows after their deadline (confirm.go)
 			if e.Device != 0 {
 				ev.Device = e.Device.String()
@@ -1227,11 +1259,16 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					if e.Kind == cubelan.EventState {
 						wallBack = rt.wallReset(dv, ev.Time)
 						confirmed = s.confirmState(rt, e.Device)
+						clocked = s.clockState(rt, dv, ev.Time, greeting)
 					}
 					rt.setBattery(&dv)
+					s.setClock(rt, &dv)
 					rt.setConfirmation(&dv)
 					rt.setMismatches(&dv)
 					ev.State = dv
+					if clocked {
+						clockBack = s.clockEvent(rt, dv, ev.Time)
+					}
 					if e.Kind == cubelan.EventState {
 						if prev, had := rt.last[e.Device]; had {
 							ev.Changes = view.Changes(prev, dv.State)
@@ -1250,6 +1287,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				delete(rt.last, e.Device)
 				delete(rt.walls, e.Device)
 				rt.battery.Forget(e.Device.String())
+				rt.forgetClock(e.Device.String())
 				rt.follow.forget(e.Device)
 				rt.confirms.forget(e.Device)
 				rt.errWatch.forget(e.Device)
@@ -1278,6 +1316,9 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if wallBack != nil {
 				rt.emit(*wallBack)
 			}
+			if clockBack != nil {
+				rt.emit(*clockBack)
+			}
 			for _, c := range confirmed {
 				rt.emit(c)
 			}
@@ -1290,6 +1331,9 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			if e.Kind == cubelan.EventConnected {
 				s.slotsGreeting(ctx, rt) // the greeting's free slots (slots.go)
+				s.clockGreeting(ctx, rt) // the greeting's clock (cube_clock.go)
+				s.rebuildClocks(ctx, rt) // the devices' clocks, once (device_clock.go)
+				greeting = false
 			}
 			_, reported := ev.Changes["reported"] // the Cube gained or lost the device's state
 			switch {
@@ -1668,6 +1712,7 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/cubes/{sn}", "cubes", s.deleteCube)
 	api("POST /api/v1/cubes/{sn}/reboot", "cubes.reboot", s.rebootCube)
 	api("POST /api/v1/cubes/{sn}/refresh", "restart", s.refreshCube)
+	api("POST /api/v1/cubes/{sn}/clock", "cubes", s.setCubeClock)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)
@@ -1910,13 +1955,21 @@ type cubeView struct {
 	// (slots.go): radiograms held for devices that do not answer, which a
 	// reboot of the Cube drops; absent otherwise.
 	SlotsLow *slotsLow `json:"slots_low,omitempty"`
+	// ClockOff says that the Cube's clock was more than 5 minutes off the
+	// server's at a greeting, and the warning stands (cube_clock.go);
+	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
+	// and its devices' (POST …/clock) is expected to cost of its duty
+	// cycle, in points: about 8 per device it shows (D13-A).
+	ClockOff         *clockOff `json:"clock_off,omitempty"`
+	ClockEstimatePct int       `json:"clock_estimate_pct"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	// Problems are the Cube's devices with a problem, for a client that
 	// shows every Cube's (the web UI's header): a radio fault, a weak or
-	// low battery, a window open, with its times (problems.go).
+	// low battery, a clock off (device_clock.go), a window open, with its
+	// times (problems.go).
 	Problems []cubeProblem `json:"problems,omitempty"`
 	// FoundAddress is the host discovery last found the Cube at, which
 	// may differ from Address: the server connects through a proxy, or
@@ -2000,6 +2053,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
 	v.Problems = s.problemsOf(rt)
 	v.SlotsLow = rt.slotsState()
+	v.ClockOff, v.ClockEstimatePct = rt.clockState(), clockEstimate(v.Devices)
 	return v
 }
 
@@ -2104,6 +2158,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 	d := deviceDetail{Device: view.DeviceOf(snap, rf, s.staleness())}
 	d.SetWindow(s.windowLimits())
 	rt.setBattery(&d.Device)
+	s.setClock(rt, &d.Device)
 	rt.setConfirmation(&d.Device)
 	rt.setMismatches(&d.Device)
 	if c != nil {

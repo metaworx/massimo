@@ -17,10 +17,11 @@ type cubeProblem struct {
 
 // problemsOf lists a Cube's visible devices with a problem, in the order
 // the Cube reported them: a communication or link error, a battery
-// problem (batteryProblem), a window open (with its times, view.Device
-// SetWindow). A device that has not reported since the Cube's restart
-// has none yet. The state is the server's last, also while the Cube is
-// not connected.
+// problem (batteryProblem), a clock off by the warning's limit or more
+// (clockProblem, device_clock.go), a window open (with its times,
+// view.Device SetWindow). A device that has not reported since the
+// Cube's restart has none yet. The state is the server's last, also
+// while the Cube is not connected.
 func (s *Server) problemsOf(rt *runtime) []cubeProblem {
 	snap := rt.client.Snapshot()
 	rooms := map[uint8]string{}
@@ -30,13 +31,13 @@ func (s *Server) problemsOf(rt *runtime) []cubeProblem {
 		}
 	}
 	var out []cubeProblem
-	for _, d := range rt.withBattery(s.withWindow(view.Devices(snap, rt.hidden(), s.staleness()))) {
+	for _, d := range s.withClock(rt, rt.withBattery(s.withWindow(view.Devices(snap, rt.hidden(), s.staleness())))) {
 		st := d.State
 		if !d.Reported || st == nil {
 			continue
 		}
 		open := st.WindowOpen != nil && *st.WindowOpen
-		if st.Error || st.LinkError || batteryProblem(d) || open {
+		if st.Error || st.LinkError || batteryProblem(d) || clockProblem(d) || open {
 			out = append(out, cubeProblem{Device: d, Room: rooms[d.RoomID]})
 		}
 	}

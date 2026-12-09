@@ -1027,6 +1027,10 @@ a Cube that holds no radiogram;
 without it the S replies say `0x31`, one radiogram pending,
 for which a `serve` with its periodic refresh on reconnects to read the
 budget two minutes after a write, and the H line says the greeting's own.
+`-clock` keeps the H line's date and time at this computer's time in the
+Cube's own time zone, as a Cube whose clock is right;
+without it they are the greeting's own,
+which `serve` finds off and warns of once (it checks a Cube's clock at each greeting).
 
 The fake carries out the radio commands it acknowledges, as the devices do:
 a setpoint or mode (to every thermostat of the room for a room command),

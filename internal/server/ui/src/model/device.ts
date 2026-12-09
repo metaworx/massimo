@@ -18,6 +18,7 @@
 import type { Device, FailedRadiogram, Mismatch, State } from "../api";
 import { untracked } from "@preact/signals";
 import { windowNow } from "../shared/data";
+import { durationLabel } from "../shared/duration";
 import type { Entry, Item } from "../shared/problems";
 
 /**
@@ -73,9 +74,9 @@ function communicationErrorTitle(s: State): string {
  * deviceProblems are what is wrong with a device, as items of the problem
  * list: a radio fault (the Cube could not reach it, its communication
  * error, or its link to another device of the room is disturbed, its link
- * error), each explained in its title, and a weak or low battery; with
- * withWindow, also an open window, with its age. A device that has not
- * reported has none.
+ * error), each explained in its title, a weak or low battery, and a clock
+ * off by the server's limits (clockItem); with withWindow, also an open
+ * window, with its age. A device that has not reported has none.
  */
 export function deviceProblems(d: Device, withWindow?: boolean): Item[] {
   const s = d.state || {};
@@ -90,11 +91,30 @@ export function deviceProblems(d: Device, withWindow?: boolean): Item[] {
   if (d.battery === "low") out.push(battery("bad", "badge.batteryLow"));
   else if (d.battery === "weak") out.push(battery("warn", "badge.batteryWeak"));
   else if (d.battery === undefined && s.battery_low) out.push(battery("warn", "badge.batteryLow"));
+  const clock = clockItem(d);
+  if (clock) out.push(clock);
   if (withWindow && s.window_open === true) {
     out.push({ kind: "window", icon: signOf("window").icon, sign: "window", tone: WINDOW_TONE[windowState(d)], text: t("badge.open"),
       at: received(d, "window_open"), stale: d.stale });
   }
   return out;
+}
+
+/**
+ * clockItem is a device's clock off by the server's limits as an item (AP
+ * ClockWakeup v1.1, Block 5, D10-A): amber at the warning, red at the
+ * error, how far ahead or behind in whole minutes, the server's estimate
+ * at its programme's switch points; its title says what an off clock does
+ * and names the remedy, Set the clocks on the Cube's page; its age is when
+ * the switch point that told it was seen. Nothing for a clock ok or not
+ * known: a device without an estimate is nothing to alarm about.
+ */
+function clockItem(d: Device): Item | undefined {
+  const c = d.clock;
+  if (!c || (c.level !== "warn" && c.level !== "error") || c.offset_s === undefined) return undefined;
+  const by = durationLabel(Math.max(1, Math.round(Math.abs(c.offset_s) / 60)) * 60);
+  return { kind: "clock", icon: "icon-clock", tone: c.level === "error" ? "bad" : "warn",
+    text: t(c.offset_s > 0 ? "badge.clockAhead" : "badge.clockBehind", { by }), title: t("badge.clockTitle"), at: c.seen, stale: d.stale };
 }
 
 /**
