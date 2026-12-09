@@ -63,7 +63,7 @@ const chrome = register("chrome", {
   reveal(on: boolean): void {
     if (reveal.peek() !== on) reveal.value = on;
   },
-  /** commonPasswords takes whether the server refuses a common password, /healthz's common_passwords, before anyone signs in (header.js checkVersion). */
+  /** commonPasswords takes whether a common password is to be refused, /healthz's common_passwords, before anyone signs in (header.js checkVersion). */
   commonPasswords(on: boolean): void {
     if (commonOn.peek() !== on) commonOn.value = on;
   },

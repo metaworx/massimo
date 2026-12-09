@@ -152,14 +152,14 @@ function FirstPassword({ a }: { a: Asking }) {
   const setPw = useRef("");
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
-  const waitsForList = useListWait();
+  const listWait = useListWait();
   useEffect(() => {
     newRef.current?.focus();
   }, []);
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy) return;
-    if (!setPw.current && waitsForList(ev, () => newRef.current?.value || "")) return;
+    if (!setPw.current && listWait.waits(ev, () => newRef.current?.value || "")) return;
     const problem = setPw.current ? null : newPasswordProblem(password, again, [a.user]);
     if (problem) {
       setError(problem.rule || problem.again ? "" : problem.text);
@@ -188,6 +188,7 @@ function FirstPassword({ a }: { a: Asking }) {
       <p class="password-ask-text">{t("passwordAsk.firstText", { user: a.user })}</p>
       <NewPassword ids={["password-ask-new", "password-ask-again"]} label={t("users.password")} value={password} set={setPassword}
         again={again} setAgain={setAgain} inputRef={newRef} againRef={againRef} context={() => [a.user]} refused={refused} suggest />
+      {listWait.question}
       <p class="small bad password-ask-error" role="alert">{error}</p>
       <FormFooter submit={t("passwordAsk.send")} busy={busy} cancel={() => a.done(null)} />
     </form>

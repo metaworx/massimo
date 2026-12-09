@@ -1,3 +1,3 @@
-- A new password is refused where it is one of the commonest, by Have I
-  Been Pwned's Pwned Passwords, unless serve's -common-passwords=off
-  turns the list off, which System info then says.
+- A new password among the commonest, by Have I Been Pwned's Pwned
+  Passwords, is refused; where the page cannot check, it asks first.
+  serve's -common-passwords=off turns the list off, as System info says.

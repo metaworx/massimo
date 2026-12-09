@@ -104,7 +104,7 @@ function PasswordForm({ who }: { who: User }) {
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
-  const waitsForList = useListWait();
+  const listWait = useListWait();
   // the new password's two fields alone: a current one a password manager fills in is no change
   const changed = password !== "" || again !== "";
   const forget = { take: () => { setCurrent(""); setPassword(""); setAgain(""); } };
@@ -117,7 +117,7 @@ function PasswordForm({ who }: { who: User }) {
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (form.look === "saving") return;
-    if (waitsForList(ev, () => newRef.current?.value || "")) return;
+    if (listWait.waits(ev, () => newRef.current?.value || "")) return;
     const problem = newPasswordProblem(password, again, [who.name, who.display_name || ""]);
     if (problem) {
       // the rule's refusal is said by the new password's line alone, the focus in it, in the submit's handler; the form's
@@ -145,6 +145,7 @@ function PasswordForm({ who }: { who: User }) {
         <NewPassword ids={["me-new", "me-again"]} names={["password", "again"]} label={t("users.password")} reset={profile.passwordOpen}
           value={password} set={typed(setPassword)} again={again} setAgain={typed(setAgain)} inputRef={newRef} againRef={againRef} context={() => [who.name, who.display_name || ""]}
           refused={refused} suggest />
+        {listWait.question}
         <FormFooter submit={t("action.save")} look={form.look} reset={form.reset} after={help.button} />
         <ResultLine id="me-password-msg" cls="small cubes-msg" role="status" res={said.password} />
         {help.text}

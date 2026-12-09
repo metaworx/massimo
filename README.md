@@ -930,6 +930,10 @@ turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
 The log then warns at each start,
 and System info says that common passwords are accepted.
+Under `GODEBUG=fips140=only`, which refuses the SHA-1 the list is looked up by,
+neither the server nor `massimo user` checks a password against it,
+while the web page still does;
+both warn, and System info says so.
 
 ### Moving to a new box
 
@@ -1356,6 +1360,8 @@ by Have I Been Pwned's [Pwned Passwords](https://haveibeenpwned.com/Passwords):
 the 10,000 seen most often, but those too short for the rule anyway,
 as typed or lower-cased;
 `MASSIMO_COMMON_PASSWORDS=off` takes them, for a test server, say.
+Under `GODEBUG=fips140=only` neither `massimo user`, which then warns,
+nor the server checks for them; the web page still does.
 It contains no name of the user's or the box's, whatever the case:
 not the login name, the display name or a word of either,
 not the first label of the box's host name, not `massimo` or `maxcube`,
