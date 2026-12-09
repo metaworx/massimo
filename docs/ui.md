@@ -1108,7 +1108,9 @@ Every room has a tile:
   "Holiday until 24.12., 18:00", the year added where it is not this one.
   The tile's **i** and cog stand at the right end of the modes' row, at its top:
   where MORE wraps under AUTO and MANU, as a holiday's does in a narrow tile,
-  they stay level with AUTO.
+  they stay level with AUTO;
+  MORE's text wraps onto a second line where it is wider than the modes,
+  rather than pushing the tools onto a line of their own (AP SteadyTests v2.3, Block 12).
 - With the room's thermostats in different modes, for example after another
   program set one of them, the modes in use are outlined,
   and the head's crossed arrows list each thermostat's mode.
@@ -1152,7 +1154,9 @@ Every room has a tile:
   An age never widens its value's cell, however long it has grown ("≥ 17 min",
   "≥ 999 days"): it takes the width the value's line gives it.
   In expert mode, beside the exact time, it takes room the row has to spare,
-  never the values', and wraps between its words where there is none.
+  never the values', and wraps between its words where there is none;
+  the exact time itself wraps between date and time in a row too narrow for it,
+  so that the values end at the row's edge in any font (AP SteadyTests v2.3, Block 12).
   Expert mode lists the room's virtual wall thermostat after the devices,
   a house with a thermometer its icon,
   with the devices its temperature comes from, by serial, and its two settings:
