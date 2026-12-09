@@ -620,6 +620,11 @@ and a pace the product keeps, as `NetWaits.Settle`, do not.
 Where the length is what the test checks,
 such as the second a late Cube gets (`TestSearchWaitsForALateAnswer`),
 the test keeps the product's.
+Its fake then times nothing to fall just inside a window,
+which a late goroutine would miss (AP SteadyTests, Block 21):
+it answers what is to come within the window at once,
+and holds what is to come after it for the whole window
+from a request the product sends only once the window has begun.
 
 **A client's timeout against a local fake** is such a deadline
 where the fake's answer is to come:
