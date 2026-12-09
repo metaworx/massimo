@@ -54,6 +54,9 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.text.DateFormat
+import java.time.Instant
+import java.util.Date
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -156,7 +159,42 @@ class MainActivity : AppCompatActivity() {
         val exited = AtomicBoolean(false)
         val api = ServerApi(agent, stopped = exited::get)
         prober = Prober(agent, texts, stopped = exited::get)
-        val left = KeysLeft(servers, logins, api, log, process.checks.leaving)
+        // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
+        // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
+        // put again at the next sign-in (KeysLeft). On a destroyed activity nothing is touched, io being shut down
+        // by then: the note stays for the next check of the activity made anew.
+        val waiting = ArrayDeque<Pair<RefusedKey, (Choice) -> Unit>>()
+        var showing = false
+        lateinit var showNext: () -> Unit
+        showNext = {
+            val w = waiting.removeFirstOrNull()
+            if (w == null) {
+                showing = false
+            } else if (exited.get()) {
+                w.second(Choice.LATER) // no thread needed: it only frees the question
+                showNext()
+            } else if (isFinishing || isDestroyed) {
+                waiting.clear()
+                showing = false
+            } else {
+                showing = true
+                askRevoke(w.first) { c ->
+                    runCatching { io.execute { w.second(c) } }
+                    showNext()
+                }
+            }
+        }
+        val ask = Ask { q, answer ->
+            if (exited.get()) {
+                answer(Choice.LATER)
+            } else {
+                main.post {
+                    waiting.addLast(q to answer)
+                    if (!showing) showNext()
+                }
+            }
+        }
+        val left = KeysLeft(servers, logins, api, log, process.checks.leaving, ask)
         val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
         bridge = Bridge(
             host = object : Bridge.Host {
@@ -613,6 +651,37 @@ class MainActivity : AppCompatActivity() {
                 files = null
                 false
             }
+        }
+    }
+
+    // askRevoke asks whether to revoke the key [q] of this phone that still works (D142-A), with the facts of its new secret
+    // where the server gives them; the buttons are Revoke and Keep, a dismissal is no choice.
+    private fun askRevoke(q: RefusedKey, answer: (Choice) -> Unit) {
+        var chosen = false
+        val choose = { c: Choice ->
+            if (!chosen) {
+                chosen = true
+                answer(c)
+            }
+        }
+        val date = q.secretAt.takeIf { it.isNotEmpty() }?.let {
+            runCatching { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date.from(Instant.parse(it))) }.getOrNull()
+        }
+        val question = when {
+            date != null && q.secretBy.isNotEmpty() && q.secretFrom.isNotEmpty() ->
+                getString(R.string.ask_revoke_full, q.id, q.server, q.secretBy, date, q.secretFrom)
+            date != null -> getString(R.string.ask_revoke_date, q.id, q.server, date)
+            else -> getString(R.string.ask_revoke_none, q.id, q.server)
+        }
+        try {
+            AlertDialog.Builder(this)
+                .setMessage(question + "\n\n" + getString(R.string.ask_revoke_later))
+                .setPositiveButton(R.string.ask_revoke_yes) { _, _ -> choose(Choice.REVOKE) }
+                .setNegativeButton(R.string.ask_revoke_no) { _, _ -> choose(Choice.KEEP) }
+                .setOnDismissListener { choose(Choice.LATER) }
+                .show()
+        } catch (e: RuntimeException) {
+            choose(Choice.LATER) // no window to show it in
         }
     }
 

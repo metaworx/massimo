@@ -74,6 +74,17 @@ class SessionsTest {
                 // key-self revokes itself; key-secret meets a server older than the route, whose mux knows none
                 m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-self" -> answer(ex, 200, """{"ok":true,"id":42}""")
                 m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")
+                // a key refused with 403 (its list of addresses, a disabled user): its revoke code is taken at once (D141-A)
+                m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-forbidden") -> answer(ex, 403, """{"error":"address not allowed"}""")
+                m == "POST" && path == "/api/v1/tokens/revoke" -> {
+                    val body = ex.requestBody.readBytes().decodeToString()
+                    if (body.contains(RevokeCode.of("key-forbidden"))) {
+                        ex.sendResponseHeaders(204, -1)
+                        ex.close()
+                    } else {
+                        answer(ex, 503, """{"error":"unavailable"}""")
+                    }
+                }
                 m == "DELETE" && path.startsWith("/api/v1/users/anna/tokens/") && bearer == "session-bob" ->
                     answer(ex, 403, """{"error":"capability \"users\" required"}""")
                 m == "DELETE" && path.startsWith("/api/v1/users/anna/tokens/") && bearer in setOf("session-anna", "key-secret") ->
@@ -297,9 +308,9 @@ class SessionsTest {
         assertTrue(line, line.contains("s1") && line.contains("status 500") && line.contains("database is locked"))
         assertFalse(line, line.contains("session-anna"))
 
-        assertFalse(st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 44)))
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 44)))
         assertFalse(logged.last(), logged.last().contains("key-secret"))
-        assertFalse(st.revokeWithKey(home(lan = closed), closed, "anna", LoginSecret("key-secret", 42)))
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(lan = closed), closed, "anna", LoginSecret("key-secret", 42)))
         assertFalse(logged.last(), logged.last().contains("key-secret"))
         assertEquals(3, logged.size)
     }
@@ -557,16 +568,56 @@ class SessionsTest {
     @Test
     fun turnOffWithTheKeyItself() {
         val st = sessions()
-        assertTrue(st.revokeWithKey(home(), base, "anna", LoginSecret("key-self", 42)))
+        assertEquals(Sessions.KeyRevoke.REVOKED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-self", 42)))
         assertEquals("the key revokes itself (D80-B)", "DELETE /api/v1/me/token key-self", requests().single())
-        assertTrue(st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 42)))
+        assertEquals(Sessions.KeyRevoke.REVOKED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 42)))
         assertEquals(
             "a server older than the route: by the user and the id",
             listOf("DELETE /api/v1/me/token key-secret", "DELETE /api/v1/users/anna/tokens/42 key-secret"),
             requests().drop(1),
         )
-        assertTrue("a key the server takes no more is gone there", st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertEquals(
+            "a key the server takes no more is refused, not revoked: revoked, or given a new secret elsewhere (D137-A)",
+            Sessions.KeyRevoke.REFUSED,
+            st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)),
+        )
         assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith403IsRevokedByItsCodeAtOnce() {
+        // D141-A: the key's own revoke is refused (403); its revoke code is sent in a second request, which needs no token
+        val st = sessions()
+        assertEquals(Sessions.KeyRevoke.REVOKED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-forbidden", "POST /api/v1/tokens/revoke "), requests())
+        assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith403WhoseCodeIsNotTakenIsAFailure() {
+        // the code request fails (503): the key is left with its code, as a failure is
+        val st = sessions()
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden-down", 42)))
+        assertEquals(2, requests().size)
+        assertFalse(logged.joinToString("\n"), logged.any { it.contains("key-forbidden") })
+    }
+
+    @Test
+    fun aKeyRefusedWith403AfterExitSendsNoSecondRequest() {
+        // D134-A, D141-A: the Exit comes after the first request: the code request is not sent, and the answer is a failure
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { requests().isNotEmpty() })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-forbidden"), requests())
+    }
+
+    @Test
+    fun turnOffWithTheKeyAfterExitIsAFailureNotARefusal() {
+        // D134-A, D137-A: once stopped the key's revoke sends nothing and is no refusal, so no key is noted for it
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { true })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertTrue("nothing sent: ${requests()}", requests().isEmpty())
     }
 
     // replaced makes a session of Anna's, checks it, replaces it by [next]

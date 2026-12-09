@@ -26,11 +26,17 @@
     <string name="err_no_login">Für diesen Server ist keine Anmeldung gespeichert.</string>
     <string name="err_login_changed">Der Server ist nicht der, für den die Anmeldung gespeichert wurde: Die App hat sie vergessen. Mit dem Passwort anmelden.</string>
     <string name="err_key_invalidated">Das Telefon öffnet die gespeicherte Anmeldung nicht mehr (ein neuer Fingerabdruck oder eine geänderte Displaysperre): Die App hat sie vergessen. Mit dem Passwort anmelden.</string>
-    <string name="err_key_refused">Der Server nimmt die gespeicherte Anmeldung nicht mehr an (ihr Schlüssel wurde widerrufen): Die App hat sie vergessen. Mit dem Passwort anmelden.</string>
+    <string name="err_key_refused">Der Server nimmt die gespeicherte Anmeldung nicht mehr an: Die App hat sie vergessen. Mit dem Passwort anmelden.</string>
     <string name="err_server">Der Server hat nicht wie erwartet geantwortet: %1$s</string>
     <string name="err_internal">In der App ist etwas schiefgegangen: %1$s</string>
     <string name="probe_unreachable">Nicht erreichbar: %1$s</string>
     <string name="probe_timeout">Keine Antwort innerhalb von vier Sekunden.</string>
     <string name="probe_not_massimo">Das ist kein Massimo-Server.</string>
     <string name="probe_status">Der Server hat mit Status %1$d geantwortet.</string>
+    <string name="ask_revoke_full">Schlüssel %1$d dieses Telefons funktioniert bei %2$s noch: %3$s hat ihm am %4$s von der Adresse %5$s ein neues Geheimnis gegeben. Widerrufen?</string>
+    <string name="ask_revoke_date">Schlüssel %1$d dieses Telefons funktioniert bei %2$s noch: Er hat am %3$s ein neues Geheimnis bekommen. Widerrufen?</string>
+    <string name="ask_revoke_none">Schlüssel %1$d dieses Telefons funktioniert bei %2$s noch: Er hat ein neues Geheimnis. Widerrufen?</string>
+    <string name="ask_revoke_yes">Widerrufen</string>
+    <string name="ask_revoke_no">Behalten</string>
+    <string name="ask_revoke_later">Du kannst ihn auch später unter Mein Profil widerrufen.</string>
 </resources>

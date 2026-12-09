@@ -859,6 +859,112 @@ def test_connect_turn_off_and_remove_say_how_the_key_went(new_context, case, wat
     assert all(part in text for part in REMOVED_BOTH[case.lang]), f"both said: {text!r}"
 
 
+def test_connect_turn_off_key_refused(new_context, case, watch, guard):
+    """Turn off of a login whose key the server refuses (`401`, as for a key
+    revoked, ended or given a new secret elsewhere; AP MobileApp, D137-A,
+    D142-A) says what happened and no more, whether the key's id is known or
+    not; the key's id is noted, and the settings show no line for it."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, login="bob")],
+        "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}},
+        "keys": {"s1": {"user": "anna", "id": 45}, "s2": {"user": "bob", "id": 0}},
+        "refusing": ["s1", "s2"],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    wait_toast(page, said(page, "connect.loginOffRefused", name="Home"))
+    noted = page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's1').unrevoked.filter((k) => k.id === 45 && k.refused === true && !k.code).length")
+    assert noted == 1, "the key's id is noted as refused, with no code"
+    assert panel.locator(".server-key-left").count() == 0, "a refused key shows no line: the app cannot tell whether it lives"
+    row(page, "Home").locator(".server-cog").click()
+    close_toast(page)
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    other = settings_of(page, "Cabin", "login")
+    other.locator(".server-login-off").click()
+    wait_toast(page, said(page, "connect.loginOffRefused", name="Cabin"))
+    assert other.locator(".server-key-left").count() == 0, "nothing noted by an id it does not know"
+
+
+def said_n(page, key, n, **params):
+    """The text of the plural key for n in the page's language."""
+    return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])
+
+
+def test_connect_forget_all_says_nothing_more_of_a_refused_key(new_context, case, watch, guard):
+    """Forget all has no sentence of its own for a server whose key the
+    server refused, and does not say its key was revoked: its toast is the
+    one that says the stored logins are forgotten (AP MobileApp, D142-A)."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")],
+        "answers": {HOME_LAN: {"node": NODE1}},
+        "keys": {"s1": {"user": "anna", "id": 45}},
+        "refusing": ["s1"],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    menu_entry(page, "menu-forget-all").click()
+    ask = page.locator("#servers-ask .confirm-box")
+    ask.wait_for(state="visible")
+    ask.locator(".confirm-yes").click()
+    ask.wait_for(state="detached")
+    # not "its key revoked at its server": the server refused the key, and the app cannot tell which it was
+    wait_toast(page, said(page, "connect.forgotAllPhone"))
+    text = page.locator("#toast").inner_text()
+    assert said(page, "connect.forgotAll") not in text, f"it does not say the key was revoked: {text!r}"
+    assert said_n(page, "connect.forgotKeysLeft", 1, names="Home") not in text, f"not said as a key that stays valid: {text!r}"
+
+
+def test_connect_remove_says_one_line_of_a_refused_key(new_context, case, watch, guard):
+    """Remove's question, for a refused key left, and its toast, for a key
+    refused as the login turned off, say one line each: if the key is still
+    listed under My profile at the server, revoke it there; a key whose id is
+    not known says it without the number (AP MobileApp, D142-A)."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna"),
+                    server("s2", "Cabin", NODE2, lan=CABIN_LAN, unrevoked=[{"user": "bob", "id": 47, "refused": True}]),
+                    server("s3", "Barn", NODE4, lan=BARN_LAN, login="carl")],
+        "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, BARN_LAN: {"node": NODE4}},
+        "keys": {"s1": {"user": "anna", "id": 45}, "s3": {"user": "carl", "id": 0}},
+        "refusing": ["s1", "s3"],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    settings_of(page, "Cabin").locator(".server-remove").click()
+    question = page.locator(".confirm-box").inner_text()
+    assert said_n(page, "connect.removeKeysRefused", 1, ids="47", name="Cabin") in question, f"its question: {question!r}"
+    page.locator(".confirm-box .confirm-yes").click()
+    row(page, "Cabin").wait_for(state="detached")
+    close_toast(page)
+    removed(page, "Home")
+    wait_toast(page, said_n(page, "connect.removedKeysRefused", 1, ids="45", name="Home"))
+    assert said_n(page, "connect.removedKeys", 1, ids="45") not in page.locator("#toast").inner_text()
+    # a refused key whose id is not known says it without the number
+    close_toast(page)
+    wait_state(page, "Barn", STATE[case.lang]["lan"])
+    removed(page, "Barn")
+    wait_toast(page, said(page, "connect.removedKeyRefusedUnknown", name="Barn"))
+
+
+def test_connect_settings_show_no_line_for_a_refused_key(new_context, case, watch, guard):
+    """A key left whose own revoke the server refused shows no line in the
+    server's settings, as the app cannot tell whether it lives; another key
+    left shows its line as before (AP MobileApp, D142-A)."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, unrevoked=[{"user": "anna", "id": 45, "refused": True}, {"user": "anna", "id": 46}])],
+        "answers": {HOME_LAN: {"node": NODE1}},
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    lines = panel.locator(".server-key-left")
+    lines.first.wait_for(state="visible")
+    texts = [lines.nth(i).inner_text() for i in range(lines.count())]
+    assert len(texts) == 1 and KEY_LEFT[case.lang].format(id=46, user="anna") in texts[0], f"only the other key has a line: {texts!r}"
+
+
 def test_connect_login_refused(new_context, case, watch, guard):
     """A kept key the server refused at a tap is forgotten by the app: the
     open says why in the toast, and the list read again loses the row's

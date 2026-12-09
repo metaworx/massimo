@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 )
 
@@ -203,6 +204,26 @@ const auditByUser = `(a.effective_user_id = ? OR a.real_user_id = ?) AND (? = ''
 // divides stay so: the next page, before that time, has none of them.
 // audit_time, whose entries end with the id, gives the order unsorted.
 const auditPage = `a.time DESC, a.id DESC`
+
+// RekeyAudit returns the audit's row of the new secret the API key tokenID
+// took at secretAt (the token's secret_at, AP MobileApp D143-A): the
+// token.rekey row of that target made within two minutes of it, the
+// latest, which names who made it (User) and from which address
+// (Remote); false for none (the row pruned, or the secret given where no
+// row was written). It reads a time range of audit_time, never the whole
+// audit.
+func (s *Store) RekeyAudit(ctx context.Context, tokenID int64, secretAt time.Time) (AuditEntry, bool, error) {
+	if secretAt.IsZero() {
+		return AuditEntry{}, false, nil
+	}
+	const window = 2 * time.Minute
+	rows, err := s.auditRows(ctx, `a.time >= ? AND a.time <= ? AND a.action = 'token.rekey' AND a.target = ? AND a.result = ?`, auditPage,
+		formatTime(secretAt.Add(-window)), formatTime(secretAt.Add(window)), "token:"+strconv.FormatInt(tokenID, 10), ResultOK, 1)
+	if err != nil || len(rows) == 0 {
+		return AuditEntry{}, false, err
+	}
+	return rows[0], true, nil
+}
 
 // AuditOfCommand returns the audit's row of a command, the request that
 // is the command; false for none (a proxy client's, or one pruned). It

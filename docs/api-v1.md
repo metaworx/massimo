@@ -1951,6 +1951,12 @@ which the limit passes over (D3-A); `idle_ends_at`, when it ends unused,
 absent where the limit is off or the key is kept from it;
 and for a key that has ended `ended`, `idle`, or `expired` past its end date,
 listed to be revoked.
+For a key that took a new secret the list shows `secret_at`, when,
+and where the audit still has its `token.rekey` row (kept `audit.keep_days`),
+`secret_by`, the name of who gave it (the user, or whoever manages the user),
+and `secret_from`, the address it came from (AP MobileApp, D143-A);
+the list is the user's and the manager's alone, and so are these facts,
+and a key that never took a new secret has none of them.
 `PUT …/tokens/{id}` with `{"idle_exempt": true}` keeps a key from the limit,
 `false` holds it to it again, for who manages the key's user alone (`users`,
 or `guests` for a guest it reaches, within the rank rule: D7-A),

@@ -56,6 +56,8 @@ class RevokerTest {
         override fun open(sealed: ByteArray, aad: ByteArray): ByteArray = sealed.copyOf()
     }
     private val logged = mutableListOf<String>()
+    private val asked = mutableListOf<RefusedKey>() // the questions about a refused key (D142-A)
+    private var choice = Choice.KEEP // the answer to them
     private val forgotten = mutableListOf<String>()
     private val prompts = mutableListOf<String>() // by server name
     private lateinit var fake: FakeServer
@@ -78,7 +80,10 @@ class RevokerTest {
         servers = ServerStore(File(tmp.root, "servers.json"))
         logins = LoginStore(File(tmp.root, "logins.json"))
         val keeper = SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain))
-        left = KeysLeft(servers, logins, api, logged::add)
+        left = KeysLeft(servers, logins, api, logged::add, ask = Ask { q, answer ->
+            asked.add(q)
+            answer(choice)
+        })
         val probe = { urls: List<String>, _: String? ->
             urls.map { u -> if (u != fake.closed && u in nodes) ProbeResult(u, ok = true, node = nodes.getValue(u)) else ProbeResult(u, ok = false, error = "refused") }
         }
@@ -214,6 +219,271 @@ class RevokerTest {
         assertEquals(byKeyAt(42), fake.requests())
         assertNull(logins.get(s.id))
         assertTrue(left(s).isEmpty())
+    }
+
+    @Test
+    fun aKeyTheServerRefusesIsSaidSoAndLeftByItsIdWithNoCode() {
+        // D137-A, KeyLife.D13-A: the key was revoked, or given a new secret elsewhere: the old secret is refused (401)
+        val s = server("home")
+        // a login kept with its revoke code: the refusal must not store it (the old secret's code is of no use)
+        logins.put(s.id, KeptLogin("anna", s.node, "", byteArrayOf(1), byteArrayOf(2), 49, code = RevokeCode.of("key-49")))
+        val off = turnOff(s, fake.base, LoginSecret("key-revoked", 49))
+        assertEquals(Revoker.Off(Revoker.Outcome.REFUSED, 49, noted = true), off)
+        assertFalse("no code waits, so nothing is pending", off.pending)
+        assertEquals(listOf("DELETE /api/v1/me/token key-revoked"), fake.requests())
+        assertEquals("noted by its id, with no code (a new secret moves it)", listOf(KeyLeft("anna", 49)), left(s))
+        assertEquals("", left(s).single().code)
+        assertTrue("marked as refused (D139-A)", left(s).single().refused)
+        assertNull("the login is forgotten all the same", logins.get(s.id))
+        assertEquals(listOf(s.id), forgotten)
+    }
+
+    // refusedAt turns off the login of [s] with a key [id] the server refuses (401): the key's id is noted as left, marked refused.
+    private fun refusedAt(s: Server, id: Long) {
+        keep(s, id)
+        assertEquals(Revoker.Outcome.REFUSED, turnOff(s, fake.base, LoginSecret("key-revoked", id)).outcome)
+        assertEquals(listOf(KeyLeft("anna", id)), left(s))
+    }
+
+    // signIn is the next sign-in at [s] as anna, which checks the keys left; it returns the requests of the check.
+    private fun signIn(s: Server, bearer: String = "session-anna"): List<String> {
+        val mark = fake.requests().size
+        sessions.put(s, bearer)
+        assertEquals("anna", sessions.check(s, fake.base))
+        return fake.requests().drop(mark)
+    }
+
+    @Test
+    fun aRefusedKeyStillListedIsAskedWithTheFactsAndRevokedByItsIdOnRevoke() {
+        // D142-A, D143-A: not revoked silently; the question has the facts; Revoke revokes by id
+        val s = server("home")
+        refusedAt(s, 49)
+        choice = Choice.REVOKE
+        val requests = signIn(s)
+        assertEquals(listOf(RefusedKey("home", "anna", 49, "2026-12-01T10:00:00Z", "anna", "192.0.2.7")), asked)
+        assertTrue(requests.toString(), "DELETE /api/v1/users/anna/tokens/49 session-anna" in requests)
+        assertTrue("revoked: the note goes", left(s).isEmpty())
+    }
+
+    @Test
+    fun aRefusedKeyKeptOnKeepIsDroppedAndNotAskedAgain() {
+        val s = server("home")
+        refusedAt(s, 49)
+        choice = Choice.KEEP
+        val requests = signIn(s)
+        assertEquals(1, asked.size)
+        assertTrue(requests.toString(), requests.none { it.startsWith("DELETE") })
+        assertTrue("kept: the note goes", left(s).isEmpty())
+        signIn(s)
+        assertEquals("not asked again", 1, asked.size)
+    }
+
+    @Test
+    fun aRefusedKeyDismissedStaysAndIsAskedAtTheNextSignInNotAtEveryCheck() {
+        val s = server("home")
+        refusedAt(s, 49)
+        choice = Choice.LATER
+        val requests = signIn(s)
+        assertEquals(1, asked.size)
+        assertTrue(requests.toString(), requests.none { it.startsWith("DELETE") })
+        assertEquals("no choice: the note stays", listOf(KeyLeft("anna", 49)), left(s))
+        assertEquals("a check of the same session", "anna", sessions.check(s, fake.base))
+        assertEquals("not asked again of the same session", 1, asked.size)
+        signIn(s, "session-anna-expiring") // another session (token 10), whose list of tokens is the usual one
+        assertEquals("asked again with another session: the next sign-in", 2, asked.size)
+        assertEquals(listOf(KeyLeft("anna", 49)), left(s))
+    }
+
+    @Test
+    fun aRefusedKeyNotListedOrEndedIsDroppedAndNothingIsAsked() {
+        // 43 is gone at the server; 46 is listed but ended
+        val a = server("home")
+        refusedAt(a, 43)
+        val requests = signIn(a)
+        assertTrue(asked.isEmpty() && requests.none { it.startsWith("DELETE") })
+        assertTrue("not listed: dropped", left(a).isEmpty())
+        val b = server("cabin")
+        refusedAt(b, 46)
+        fake.end(46)
+        val ended = signIn(b)
+        assertTrue(asked.isEmpty() && ended.none { it.startsWith("DELETE") })
+        assertTrue("ended: dropped", left(b).isEmpty())
+    }
+
+    // leftTaken notes the key [id] of anna's as left with its code, which the server then took (D112-A).
+    private fun leftTaken(s: Server, id: Long) {
+        val code = RevokeCode.of("secret-of-$id")
+        servers.leave(s.id, "anna", id, code)
+        assertTrue(servers.took(s.id, code))
+        assertTrue(left(s).single().taken)
+    }
+
+    @Test
+    fun aNoteWhoseCodeWasTakenIsAskedAboutWhereItsKeyStillLivesAsRefused() {
+        // D145-A: the server answers 204 to every code, so a key given a new secret since is not ended by it
+        val s = server("home")
+        leftTaken(s, 49)
+        choice = Choice.LATER
+        val requests = signIn(s)
+        assertEquals(1, asked.size)
+        assertTrue(requests.toString(), requests.none { it.startsWith("DELETE") })
+        // KeyLeft's equality is its user and id alone, so its flags are read
+        assertTrue("marked refused, its code gone", left(s).single().let { it.refused && !it.taken && it.code.isEmpty() })
+    }
+
+    @Test
+    fun aNoteWhoseCodeWasTakenIsDroppedWhereItsKeyWithANewSecretHasEnded() {
+        val s = server("home")
+        leftTaken(s, 49)
+        fake.end(49)
+        val requests = signIn(s)
+        assertTrue(asked.isEmpty() && requests.none { it.startsWith("DELETE") })
+        assertTrue("ended: dropped, not revoked", left(s).isEmpty())
+    }
+
+    @Test
+    fun aNoteWhoseCodeWasTakenIsRevokedByItsIdWhereTheListShowsNoNewSecret() {
+        // D145-A: no secret_at, so nothing says the code missed: as before
+        val s = server("home")
+        leftTaken(s, 46)
+        val requests = signIn(s)
+        assertTrue(asked.isEmpty())
+        assertTrue(requests.toString(), "DELETE /api/v1/users/anna/tokens/46 session-anna" in requests)
+        assertTrue(left(s).isEmpty())
+    }
+
+    @Test
+    fun aNoteWhoseCodeWasTakenIsDroppedAndNothingAskedWhereItsKeyIsGone() {
+        val s = server("home")
+        leftTaken(s, 43) // 43 is gone at the server
+        val requests = signIn(s)
+        assertTrue(asked.isEmpty() && requests.none { it.startsWith("DELETE") })
+        assertTrue(left(s).isEmpty())
+    }
+
+    @Test
+    fun aNoteWhoseCodeWasNotTakenIsStillRevokedSilently() {
+        val s = server("home")
+        servers.leave(s.id, "anna", 49, RevokeCode.of("secret-of-49"))
+        val requests = signIn(s)
+        assertTrue(asked.isEmpty())
+        assertTrue(requests.toString(), "DELETE /api/v1/users/anna/tokens/49 session-anna" in requests)
+        assertTrue(left(s).isEmpty())
+    }
+
+    @Test
+    fun aKeyLeftWithoutTheMarkIsStillRevokedSilently() {
+        // D142-A: older notes keep their silent revoke
+        val s = server("home")
+        servers.leave(s.id, "anna", 49)
+        val requests = signIn(s)
+        assertTrue(asked.isEmpty())
+        assertTrue(requests.toString(), "DELETE /api/v1/users/anna/tokens/49 session-anna" in requests)
+        assertTrue(left(s).isEmpty())
+    }
+
+    @Test
+    fun aTapsRefusalNotesTheKeyMarkedWithNoCode() {
+        // D142-A: the fingerprint tap's 401 notes the key as Turn off does
+        val s = server("home")
+        assertTrue(left.refused(s.id, "anna", 49))
+        val key = ServerStore(File(tmp.root, "servers.json")).get(s.id)!!.unrevoked.single()
+        assertTrue(key.refused)
+        assertEquals("", key.code)
+        assertFalse("a key without an id is not noted", left.refused(s.id, "anna", 0))
+    }
+
+    @Test
+    fun aKeyForbiddenByItsAddressListIsRevokedByItsCodeAtOnce() {
+        // D141-A: 403 on the key's own revoke, then the revoke code at once, in a second request
+        val s = server("home")
+        keep(s, 49)
+        assertEquals(Revoker.Off(revoked, 49), turnOff(s, fake.base, LoginSecret("key-forbidden-49", 49)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-forbidden-49", "POST /api/v1/tokens/revoke "), fake.requests())
+        assertTrue(left(s).isEmpty())
+        assertNull(logins.get(s.id))
+    }
+
+    @Test
+    fun aKeyForbiddenOfALoginKeptWithNoCodeIsLeftWithTheCodeOfItsSecret() {
+        // a login kept before codes were stored has no code in its copy: the key's own secret gives it
+        val s = server("home")
+        keep(s, 49)
+        fake.answering = { if (it.startsWith("POST /api/v1/tokens/revoke")) 503 else null }
+        assertEquals(Revoker.Off(leftHere, 49, pending = true), turnOff(s, fake.base, LoginSecret("key-forbidden-49", 49)))
+        assertEquals(RevokeCode.of("key-forbidden-49"), left(s).single().code)
+    }
+
+    @Test
+    fun aKeyForbiddenWhoseCodeRequestFailsIsLeftWithItsCodeAsPending() {
+        val s = server("home")
+        logins.put(s.id, KeptLogin("anna", s.node, "", byteArrayOf(1), byteArrayOf(2), 49, code = RevokeCode.of("key-forbidden-49")))
+        fake.answering = { if (it.startsWith("POST /api/v1/tokens/revoke")) 503 else null }
+        assertEquals(Revoker.Off(leftHere, 49, pending = true), turnOff(s, fake.base, LoginSecret("key-forbidden-49", 49)))
+        assertEquals("left with its code", RevokeCode.of("key-forbidden-49"), left(s).single().code)
+        assertNull(logins.get(s.id))
+    }
+
+    @Test
+    fun aKeyRefusedWithoutItsIdHasNothingToNote() {
+        // a login kept before contract version 3 with no keyId: the key's own id is the secret's, 0 here
+        val s = server("home")
+        keep(s, 0)
+        val off = turnOff(s, fake.base, LoginSecret("key-revoked", 0))
+        assertEquals(Revoker.Off(Revoker.Outcome.REFUSED, 0, noted = false), off)
+        assertTrue(left(s).isEmpty())
+        assertNull(logins.get(s.id))
+    }
+
+    @Test
+    fun aRefusedKeyIsItsOwnKindForForgetAll() {
+        // D139-A: refused, never left nor local
+        val a = server("home")
+        keep(a, 49)
+        val summary = forgetAll(byKey(LoginSecret("key-revoked", 49)))
+        assertEquals(listOf(a.id), summary.refused)
+        assertTrue(summary.revoked.isEmpty() && summary.left.isEmpty() && summary.local.isEmpty())
+        assertEquals("pending only for a key left with its code", emptyList<String>(), summary.pending)
+    }
+
+    @Test
+    fun removeNamesARefusedKeyApartFromTheKeysStillValid() {
+        // D139-A: the refused id is in refused, left out of keys; another key left stays in keys
+        val s = server("home")
+        servers.leave(s.id, "anna", 44)
+        keep(s, 49)
+        val removed = remove(s, fake.base, byKey(LoginSecret("key-revoked", 49)))
+        assertEquals(Revoker.Outcome.REFUSED, removed.off?.outcome)
+        assertEquals(listOf(44L), removed.keys)
+        assertEquals(listOf(49L), removed.refused)
+    }
+
+    @Test
+    fun removeOfARefusedKeyWithoutItsIdNamesNoIdAndSaysSo() {
+        // D139-A: nothing to name in keys or refused; the bridge's refusedUnknown is this outcome, REFUSED and not noted
+        val s = server("home")
+        keep(s, 0)
+        val removed = remove(s, fake.base, byKey(LoginSecret("key-revoked", 0)))
+        assertEquals(Revoker.Off(Revoker.Outcome.REFUSED, 0, noted = false), removed.off)
+        assertTrue(removed.keys.isEmpty() && removed.refused.isEmpty())
+    }
+
+    @Test
+    fun theRefusedMarkSurvivesAReloadAndALaterNote() {
+        val s = server("home")
+        keep(s, 49)
+        turnOff(s, fake.base, LoginSecret("key-revoked", 49))
+        val reloaded = ServerStore(File(tmp.root, "servers.json")).get(s.id)!!
+        assertTrue("kept in the file", reloaded.unrevoked.single().refused)
+        assertTrue("shown to the page", reloaded.toJson().getJSONArray("unrevoked").getJSONObject(0).getBoolean("refused"))
+        assertTrue(servers.leave(s.id, "anna", 49))
+        assertTrue("a later note keeps the mark", left(s).single().refused)
+        assertTrue(servers.leave(s.id, "anna", 49, RevokeCode.of("key-49")))
+        assertTrue("and a later note with a code too", left(s).single().refused)
+        // an older file has no mark: false
+        servers.leave(s.id, "anna", 44)
+        assertFalse(left(s).first { it.id == 44L }.refused)
+        assertFalse(ServerStore(File(tmp.root, "servers.json")).get(s.id)!!.toJson().getJSONArray("unrevoked").getJSONObject(1).has("refused"))
     }
 
     @Test
@@ -404,8 +674,10 @@ class RevokerTest {
     fun aLoginKeptBeforeItsIdIsLeftByTheIdItsKeyCarries() {
         val s = server("home")
         keep(s, 0)
-        assertEquals(Revoker.Off(leftHere, 44), turnOff(s, fake.base, LoginSecret("key-secret", 44)))
+        // the login kept no code: the opened key's own secret gives it, so the key is left with its code, pending (D142-A's review)
+        assertEquals(Revoker.Off(leftHere, 44, pending = true), turnOff(s, fake.base, LoginSecret("key-secret", 44)))
         assertEquals("the revoke failed: left by the id the opened key carries", listOf(KeyLeft("anna", 44)), left(s))
+        assertEquals("with the code of the opened key's secret", RevokeCode.of("key-secret"), left(s).single().code)
     }
 
     @Test

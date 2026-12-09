@@ -7,6 +7,25 @@ import java.io.IOException
 import java.net.HttpURLConnection
 
 /**
+ * RefusedKey is a key left whose own revoke the server refused (`401`), listed at
+ * its server and live: its number, its server's name and its user, and the facts
+ * of its new secret as the server's list gives them (AP MobileApp, D143-A),
+ * "" for what it does not say.
+ */
+data class RefusedKey(val server: String, val user: String, val id: Long, val secretAt: String, val secretBy: String, val secretFrom: String)
+
+/** Choice is the answer to the question about a refused key (D142-A): revoke it, keep it, or none, the question coming again at the next sign-in. */
+enum class Choice { REVOKE, KEEP, LATER }
+
+/**
+ * Ask puts the question about [q] to the user and calls [answer] with the choice, once, on any thread; a question
+ * that cannot show (the app has exited, D134-A) is answered [Choice.LATER].
+ */
+fun interface Ask {
+    fun ask(q: RefusedKey, answer: (Choice) -> Unit)
+}
+
+/**
  * KeysLeft keeps the keys of the phone's logins that Turn off, Forget all
  * or a login forgotten could not revoke at their servers (AP MobileApp,
  * D57-A), a server's `unrevoked`, and the sessions the app forgot without
@@ -23,6 +42,19 @@ import java.net.HttpURLConnection
  * (AP MobileApp, D130-A): its logout is in flight, and a revoke of its id
  * by a check on another thread would make the server refuse that logout.
  * It stays noted, and the next check revokes it where the logout failed.
+ *
+ * A key left whose own revoke the server refused (`401`, [KeyLeft.refused], AP
+ * MobileApp D137-A, D142-A) is never revoked silently: where the user's list
+ * still has it live, [ask] puts the question with the facts of its new secret
+ * once, and Revoke revokes it by its id with the session, Keep drops the note,
+ * and no choice leaves it for the next sign-in; where the list has it not, or has
+ * it ended, the note is dropped and nothing is said. A question dismissed
+ * without a choice is not put again to the same session: it comes again when a
+ * check runs with another one, the next sign-in. A key left whose revoke code
+ * the server took ([KeyLeft.taken]) counts as refused where the list still has
+ * it live (D145-A): the server answers `204` to every code, so a key given a
+ * new secret after the note is not ended by it. It is marked refused and asked
+ * about; where the list has it not, or has it ended, the note is dropped.
  */
 class KeysLeft(
     private val servers: ServerStore,
@@ -30,14 +62,27 @@ class KeysLeft(
     private val api: ServerApi,
     private val log: Logger,
     private val leaving: Leaving = Leaving(),
+    private val ask: Ask? = null,
 ) {
+    // the questions put and not yet answered, by server, user and key, so that a second check asks none again
+    private val asking = HashSet<String>()
+    private val dismissed = HashMap<String, String>() // question -> the session it was dismissed to, under the same lock
+
     /**
      * add notes the key [keyId] of [user]'s as left valid on the server [id],
      * with its revoke [code] where the app has one (D112-A), and reports
      * whether it is noted: one without an id is not, and is forgotten on the
-     * phone alone.
+     * phone alone. [refused] marks a key whose own revoke the server refused
+     * (D137-A, D139-A).
      */
-    fun add(id: String, user: String, keyId: Long, code: String = ""): Boolean = servers.leave(id, user, keyId, code)
+    fun add(id: String, user: String, keyId: Long, code: String = "", refused: Boolean = false): Boolean = servers.leave(id, user, keyId, code, refused)
+
+    /**
+     * refused notes the key [keyId] of [user]'s as left on the server [id] after the server refused it (`401`): the key's own revoke
+     * by Turn off, or the fingerprint tap's login (AP MobileApp, D137-A, D142-A); marked refused, with no code, since a new secret
+     * moves the code. It reports whether it is noted: a key without an id is not.
+     */
+    fun refused(id: String, user: String, keyId: Long): Boolean = servers.leave(id, user, keyId, refused = true)
 
     /**
      * addSession notes the session [sessionId] of [user]'s, made at
@@ -92,13 +137,18 @@ class KeysLeft(
      * or no answer stops it: the rest wait for the next. An entry whose code
      * the server took (D112-A) is checked so too: dropped where the list has
      * it not, the code having ended it, and revoked where it has it, a token
-     * the server had not seen since its update. A session left whose code
+     * the server had not seen since its update; but where the list shows that
+     * key with a `secret_at`, it was given a new secret, the code ended nothing,
+     * and the note is treated as refused (D145-A): asked about where the key
+     * lives, dropped where it has ended. A session left whose code
      * is marked as leaving ([Leaving]) is skipped, and stays noted (D130-A);
      * a key left is never marked so (`Leaving.add` takes a session's code
      * alone: `Sessions.put`, `signOutWith`, `signOutAll`). It returns the ids
      * the server revoked now.
      */
     fun revoke(s: Server, url: String, session: String, me: ServerApi.Me): List<Long> {
+        // the session that is asking, as a dismissal remembers it: its token's id, the secret itself where the server gave none
+        val asker = if (me.tokenId > 0) "t${me.tokenId}" else "s$session"
         val now = servers.get(s.id) ?: return emptyList()
         val keys = now.unrevoked.filter { it.user == me.user }
         val sessions = now.unended.filter { it.user == me.user }
@@ -113,6 +163,7 @@ class KeysLeft(
         }
         val apiKeys = listed.filter { it.kind == KIND_KEY }.map { it.id }.toSet()
         val made = listed.filter { it.kind == KIND_SESSION }.associate { it.id to it.createdAt }
+        val live = listed.filter { it.kind == KIND_KEY && it.ended.isEmpty() }.associateBy { it.id }
         val inUse = setOf(me.tokenId, me.keyId, logins.get(s.id)?.keyId ?: 0).filter { it > 0 }
         val revoked = mutableListOf<Long>()
         val keysGone = mutableListOf<KeyLeft>()
@@ -146,7 +197,25 @@ class KeysLeft(
             return true
         }
         run {
-            for (k in keys) if (!one("key", k.id, k.id in apiKeys) { keysGone.add(k) }) return@run
+            for (k in keys) {
+                // D145-A: a note whose code the server took proves no revoke, as it answers 204 to every code. Where the list
+                // shows the key with a `secret_at`, it was given a new secret, which the phone never does: its own secret is
+                // dead, and the note is treated as refused. Without one, the key is revoked by its id, as before.
+                val newSecret = k.taken && listed.any { it.kind == KIND_KEY && it.id == k.id && it.secretAt.isNotEmpty() }
+                if (k.refused || newSecret) {
+                    // D142-A: asked, never revoked silently; gone from the list or ended, dropped unasked
+                    if (k.id in inUse) continue
+                    val t = live[k.id]
+                    if (t == null) {
+                        keysGone.add(k)
+                    } else {
+                        if (!k.refused) servers.refuse(s.id, listOf(k))
+                        question(s, url, session, asker, me.user, k, t)
+                    }
+                    continue
+                }
+                if (!one("key", k.id, k.id in apiKeys) { keysGone.add(k) }) return@run
+            }
             for (x in sessions) {
                 // its sign-out is running: revoking its id now would make that logout refused (D130-A)
                 if (x.code.isNotEmpty() && leaving.has(x.code)) continue
@@ -156,6 +225,43 @@ class KeysLeft(
         servers.revoked(s.id, keysGone)
         servers.ended(s.id, sessionsGone)
         return revoked
+    }
+
+    // question puts the question about the refused key [k] of [user]'s, which the list has live as [t], where it is
+    // not put already; the app asks nothing without an [ask] (D142-A).
+    private fun question(s: Server, url: String, session: String, asker: String, user: String, k: KeyLeft, t: ServerApi.Token) {
+        val ask = ask ?: return
+        val key = "${s.id}/$user/${k.id}"
+        // dismissed to this session already: it comes again with another, at the next sign-in
+        if (synchronized(asking) { dismissed[key] == asker || !asking.add(key) }) return
+        // a server with no name is named as the page names it, by its address
+        val name = s.name.ifEmpty { runCatching { java.net.URI(url).authority }.getOrNull() ?: url }
+        try {
+            ask.ask(RefusedKey(name, user, k.id, t.secretAt, t.secretBy, t.secretFrom)) { choice -> answered(s, url, session, asker, user, k, choice, key) }
+        } catch (e: RuntimeException) {
+            synchronized(asking) { asking.remove(key) }
+        }
+    }
+
+    // answered carries out the choice: Revoke by the key's id with the session that asked (gone from the list or
+    // revoked, the note goes; a failure, or an app that has exited, leaves it), Keep drops the note, none leaves it.
+    private fun answered(s: Server, url: String, session: String, asker: String, user: String, k: KeyLeft, choice: Choice, key: String) {
+        try {
+            when (choice) {
+                Choice.KEEP -> servers.revoked(s.id, listOf(k))
+                Choice.LATER -> synchronized(asking) { dismissed[key] = asker }
+                Choice.REVOKE -> try {
+                    api.revoke(url, s.fp, session, user, k.id)
+                    servers.revoked(s.id, listOf(k))
+                } catch (e: ServerApi.Failed) {
+                    if (e.status == HttpURLConnection.HTTP_NOT_FOUND) servers.revoked(s.id, listOf(k)) else log.warn("keys left: the key ${k.id} of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
+                } catch (e: IOException) {
+                    log.warn("keys left: the key ${k.id} of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
+                }
+            }
+        } finally {
+            synchronized(asking) { asking.remove(key) }
+        }
     }
 
     private companion object {
