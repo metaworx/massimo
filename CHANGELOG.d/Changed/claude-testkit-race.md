@@ -1,3 +1,2 @@
-- `make race` covers the command queue, the Cube's writes and the
-  certificates too, runs every time (`-count=1`) and gives a package 30
-  minutes, as `make test-armv6` now does (AP TestInfrastructure).
+- `make race` and `make test-armv6` cover more, run every time with
+  longer limits and `MASSIMO_TEST_SCALE` (docs/testing.md).
