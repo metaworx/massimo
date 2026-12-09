@@ -293,7 +293,12 @@ the ones an agent trips over most come first:
   A plan's own commits (its registration, revisions, NOTEs,
   analyses and retirement) go onto the branch its work merges into:
   `maint/<x.y>` while any of its blocks ship in x.y, `main` otherwise,
-  and reach `main` by the upward merge (D5-A);
+  and stay there: they reach `main` with the next upward merge made for
+  another reason, or at the plan's retirement.
+  No merge is made only to carry plan files,
+  unless the plan is shared, that is, another session works from it or reads it on `main`;
+  then the upward merge follows the plan commit straight away
+  (owner, 2026-12-09, replacing D5-A and, for plan commits, D1-A);
   a plan open at the freeze is retired on `maint/<x.y>` where its work shipped in x.y.
   A branch merges `origin/main` before its pull request (merge,
   never rebase a stack),
