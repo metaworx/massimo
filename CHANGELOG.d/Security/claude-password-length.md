@@ -1,3 +1,3 @@
-- A password set with `massimo user` or the users' API has 8 to 64
-  characters; passwords set before stay valid, but `massimo user rename`
-  asks for a new one where the old one is shorter.
+- A new password has 8 to 64 characters and neither the user's nor the
+  server's name, said while typing; older ones stay valid, but
+  `massimo user rename` asks anew for one under 8.

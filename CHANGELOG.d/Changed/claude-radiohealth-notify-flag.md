@@ -1,3 +1,3 @@
-- The notification of a device's error names its flag, the communication
-  error with the radiogram that failed or the link error, or both
+- A device's communication error and link error are each notified, once
+  per half hour, naming the flag and the radiogram that failed
   (docs/api-v1.md, "Notifications").
