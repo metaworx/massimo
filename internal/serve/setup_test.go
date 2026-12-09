@@ -643,7 +643,7 @@ func TestServePlainCubeBesideStored(t *testing.T) {
 	if p.Serial != "" {
 		t.Fatalf("the plain Cube's serial known before it came up: %+v", p)
 	}
-	conn, err := net.DialTimeout("tcp", proxyAddr, time.Second)
+	conn, err := net.DialTimeout("tcp", proxyAddr, testkit.Scale(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}

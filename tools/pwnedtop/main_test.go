@@ -26,6 +26,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // fake is an httptest server of a few made-up ranges, answering as the
@@ -121,10 +123,10 @@ func (f *fake) source() source {
 	src := source{
 		base:       srv.URL + "/range/",
 		tries:      4,
-		patience:   10 * time.Second,
+		patience:   testkit.Scale(10 * time.Second),
 		backoff:    time.Millisecond,
 		maxBackoff: 4 * time.Millisecond,
-		timeout:    10 * time.Second,
+		timeout:    testkit.Scale(10 * time.Second),
 		progress:   time.Hour,
 	}
 	for p := range f.ranges {
@@ -220,13 +222,15 @@ func TestTopAcrossRanges(t *testing.T) {
 	f.add(made("ABCDE", "5"), 1000)
 	f.add(made("ABCDE", "6"), 6)
 	f.add(made("FFFFF", "7"), 80)
+	before := time.Now().UTC()
 	got, printed := scanTo(t, f.source(), "-n", "4", "-workers", "3")
+	date, _, _ := strings.Cut(strings.TrimPrefix(printed, "date: "), "\n")
+	testkit.DayBetween(t, "the date printed", date, before, time.Now())
 	want := cuts(t, 5, made("00000", "2"), made("00001", "3"), made("ABCDE", "5"), made("FFFFF", "7"))
 	if !bytes.Equal(got, want) {
 		t.Errorf("file %x, want %x", got, want)
 	}
 	wantLines(t, printed,
-		"date: "+time.Now().UTC().Format("2006-01-02"),
 		"ranges read: 4",
 		"entries seen: 7",
 		"entries written: 4, of 5 bytes each",
@@ -465,7 +469,9 @@ func TestTriedAgain(t *testing.T) {
 			}
 			src := f.source()
 			if name == "no answer in time" {
-				src.timeout = 200 * time.Millisecond
+				// The two spoiled tries wait it out; it is also the time
+				// the good answers have, so it takes the scale.
+				src.timeout = testkit.Scale(time.Second)
 			}
 			got, printed := scanTo(t, src, "-n", "2")
 			if want := cuts(t, 5, made("00000", "1"), made("00001", "2")); !bytes.Equal(got, want) {
@@ -493,15 +499,64 @@ func TestFailsAtEveryTry(t *testing.T) {
 		w.Write(body)
 		return true
 	}
-	err := scanFails(t, context.Background(), f.source(), "-n", "1", "-workers", "2")
+	// One worker takes the ranges in their order, so what is asked for is
+	// known: a second one could read all the others meanwhile.
+	err := scanFails(t, context.Background(), f.source(), "-n", "1", "-workers", "1")
 	if !strings.Contains(err.Error(), "range 00007") || !strings.Contains(err.Error(), "Content-MD5") {
 		t.Errorf("error %v, want the range and the cause", err)
 	}
 	if n := f.askedFor("00007"); n != 4 {
 		t.Errorf("range 00007 asked %d times, want 4", n)
 	}
-	if n := f.requests(); n >= 50 {
-		t.Errorf("%d requests: the run went on after the failure", n)
+	if n := f.requests(); n != 11 {
+		t.Errorf("%d requests, want 7 good ranges and 4 tries: the run went on after the failure", n)
+	}
+}
+
+// scanning runs the tool in the background, its progress to stderr, and
+// gives the watch of its end: the error it returned. The run ends with the
+// test at the latest.
+func scanning(t *testing.T, src source, stderr io.Writer, args ...string) *testkit.Watch[error] {
+	t.Helper()
+	args = append([]string{"-o", filepath.Join(t.TempDir(), "common.bin")}, args...)
+	ctx := t.Context()
+	end := make(chan error, 1)
+	go func() { end <- run(ctx, args, src, io.Discard, stderr) }()
+	return testkit.ChanWatch(t, end, nil)
+}
+
+// The range that stops the run also stops what the other workers have under
+// way.
+func TestFailureStopsTheOthers(t *testing.T) {
+	f := newFake(t)
+	f.add(made("00000", "1"), 5)
+	f.add(made("00001", "2"), 5)
+	var failing testkit.Gate
+	f.spoil = func(w http.ResponseWriter, r *http.Request, prefix string, try int, body []byte) bool {
+		if prefix == "00000" {
+			// Never answered: it ends only when the tool gives it up.
+			<-r.Context().Done()
+			return true
+		}
+		failing.Pass()
+		w.WriteHeader(http.StatusNotFound)
+		return true
+	}
+	src := f.source()
+	src.timeout = testkit.Scale(time.Minute) // far beyond the wait for the end
+	release := failing.Hold()
+	t.Cleanup(release)
+	end := scanning(t, src, io.Discard, "-n", "1", "-workers", "2")
+	// 00001 fails only once both are under way.
+	failing.Held(t, "range 00001's request")
+	testkit.Eventually(t, "range 00000's request", func() bool { return f.askedFor("00000") == 1 })
+	release()
+	err, _ := end.Await(t, 0, "the run's end, the request under way given up", nil)
+	if err == nil || !strings.Contains(err.Error(), "range 00001") {
+		t.Errorf("error %v, want range 00001's", err)
+	}
+	if n := f.askedFor("00000"); n != 1 {
+		t.Errorf("range 00000 asked %d times, want 1", n)
 	}
 }
 
@@ -640,19 +695,26 @@ func TestInterrupted(t *testing.T) {
 func TestProgress(t *testing.T) {
 	f := newFake(t)
 	f.add(made("00000", "1"), 5)
+	var answer testkit.Gate
 	f.spoil = func(w http.ResponseWriter, r *http.Request, prefix string, try int, body []byte) bool {
-		time.Sleep(50 * time.Millisecond)
+		answer.Pass()
 		return false
 	}
 	src := f.source()
+	src.timeout = testkit.Scale(time.Minute) // the answer is held meanwhile
 	src.progress = 5 * time.Millisecond
-	var stdout, stderr bytes.Buffer
-	out := filepath.Join(t.TempDir(), "common.bin")
-	if err := run(context.Background(), []string{"-o", out, "-n", "1"}, src, &stdout, &stderr); err != nil {
+	release := answer.Hold()
+	t.Cleanup(release)
+	lines := testkit.NewWatch[testkit.Record](nil)
+	r, stderr := io.Pipe()
+	t.Cleanup(func() { stderr.Close() })
+	go testkit.ReadLog(lines, r)
+	end := scanning(t, src, stderr, "-n", "1")
+	// The range is answered only once the progress has been printed.
+	lines.Await(t, 0, "the progress", testkit.Contains("0 of 1 ranges"))
+	release()
+	if err, _ := end.Await(t, 0, "the run's end", nil); err != nil {
 		t.Fatal(err)
-	}
-	if !strings.Contains(stderr.String(), "0 of 1 ranges") {
-		t.Errorf("no progress in %q", stderr.String())
 	}
 }
 

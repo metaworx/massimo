@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // The fake's credentials, no real ones.
@@ -154,7 +155,7 @@ func virtualTarget(t *testing.T, srv *httptest.Server, prefix string) *S3 {
 	t.Helper()
 	_, port, _ := net.SplitHostPort(srv.Listener.Addr().String())
 	s := s3Target(t, srv, map[string]string{"endpoint": "http://s3.example.test:" + port, "path_style": "false", "prefix": prefix})
-	d := &net.Dialer{Timeout: 5 * time.Second}
+	d := &net.Dialer{Timeout: testkit.Scale(5 * time.Second)}
 	s.client = &http.Client{
 		Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return d.DialContext(ctx, network, srv.Listener.Addr().String())

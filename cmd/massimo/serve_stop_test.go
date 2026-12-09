@@ -125,7 +125,7 @@ func sweepBuilt(tmp string, now time.Time) {
 // holds open stays until it is let go. A directory it still cannot remove
 // stays, until a later run's sweepBuilt.
 func removeBuilt(dir string) error {
-	deadline := time.Now().Add(builtRemoveFor)
+	deadline := time.Now().Add(testkit.Scale(builtRemoveFor))
 	for {
 		err := os.RemoveAll(dir)
 		if err == nil || time.Now().After(deadline) {

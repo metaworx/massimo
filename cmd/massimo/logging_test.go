@@ -131,7 +131,7 @@ func TestServeLogLevelFlagWins(t *testing.T) {
 	proxyAddr := freeAddr(t)
 	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + startFakeCube(t), env.LogLevel + "=error"}, "-log-level", "debug", "-proxy", proxyAddr)
 	s.log.Await(t, 0, "cube proxy listening", testkit.Msg("cube proxy listening"), serveWait)
-	conn, err := net.DialTimeout("tcp", proxyAddr, 5*time.Second)
+	conn, err := net.DialTimeout("tcp", proxyAddr, testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
