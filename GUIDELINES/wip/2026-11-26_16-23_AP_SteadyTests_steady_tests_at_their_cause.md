@@ -1,31 +1,27 @@
-# AP SteadyTests v2.4: The changes chosen from the checks, and two test races
+# AP SteadyTests v2.5: A proxy test's port, and what a kept change may overwrite
 
 ## TL;DR
 
 v1 fixed flaky tests at their cause, in 65 blocks (v1.0 to v1.17).
 v2 replaces it: a check for each point v1 left to look into,
-a flake seen since (Block 8),
-and, with v2.3, the changes the owner chose from the checks' findings.
+the flakes seen since,
+and the changes the owner chose from what the checks and the builds found.
 
-- the soak of 2026-12-09 failed → read: one test's fault (Block 1)
-- a test of the kit fails on a slow runner → it waits (Block 14)
-- a test of the log fails when the server sends a line of its own
-  → it holds the server's events while it counts (Block 15)
-- a wait fails at once on an element that is not there yet
-  → it waits for it (Block 9)
-- a soak failure that its retry passes leaves one screenshot
-  → it leaves a trace (Block 10)
-- a settings change is lost without a word
-  when the user leaves the page with the sign-in card open
-  → the same user's next sign-in sends it (Block 11)
-- in the DejaVu font the device row and the holiday label overflow
-  → they fit (Block 12)
-- CI jobs queue when two branches are pushed together
-  → evaluated, and left so (Block 13, D95-A)
+To build:
 
-Done before v2.3:
-the checks 2, 3, 4, 6 and 7, their findings in the Analysis,
-and Block 8, merged as #595.
+- a proxy test timed out and could not say why
+  → it holds its port, and a failure shows the server's log (Block 16)
+- no test changes a colour scheme just before leaving the page
+  → one does (Block 17)
+- a change kept in the browser can overwrite a newer one, however old
+  → it gives way after 12 hours or to a newer one,
+  and the page says so (Block 18)
+
+Done:
+the soak's failure read and two test races mended (Blocks 1, 14, 15),
+a kept settings change and the DejaVu row (Blocks 11, 12),
+the checks (Blocks 2, 3, 4, 6, 7, 13) and the stop flake (Block 8).
+Merged, their report still out: a wait that throws and the soak's trace (Blocks 9, 10).
 Not run: Block 5, which needs a real Cube.
 
 ### Blocks
@@ -45,6 +41,9 @@ Not run: Block 5, which needs a real Cube.
 13. QueueOverlap: why CI jobs queue on overlapping pushes
 14. HeldTestWaits: the race of `TestHeldRequest`
 15. LogCountHeld: `test_log_filters` counts with the server's events held
+16. ProxyPortHeld: the proxy tests of `serve` hold their ports
+17. SchemeKeptTest: a colour scheme kept across leaving the page
+18. KeptChangeAges: a kept change gives way to age and to a newer one
 
 ## Discussion
 
@@ -91,6 +90,20 @@ The owner, 2026-12-09, on Blocks 1 and 13 and a race found meanwhile:
   `Eventually` (Go) and `held_stream` (UI).
 - D95-A: the overlap queue is left as it is.
 
+The owner, 2026-12-09, on a third flaky test and on what Block 11 keeps:
+"D96-A+B D97-A
+D98: EVAL C drop after 12 hrs or if the settings have been changed meanwhile.
+Print a message after login (similar to a failed login attempt)
+saying that the change had been dropped or superseded with a summary of the change."
+And, on its evaluation: "EXEC D98-C".
+
+- D96-A+B: the proxy test's failure shows the server's log,
+  and the port it can lose to another program is held: Block 16.
+- D97-A: a test for a colour scheme kept across leaving the page: Block 17.
+- D98-C: a kept change is dropped after 12 hours,
+  or when the setting was changed meanwhile,
+  and the page says so after the sign-in: Block 18.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -102,7 +115,8 @@ The owner, 2026-12-09, on Blocks 1 and 13 and a race found meanwhile:
   the `PLAN++` of 2026-12-08 covered writing v2.0,
   D85-A Block 8, D82-A the checks 2, 3, 4, 6 and 7,
   v2.3's `PLAN++` covers Blocks 1 and 9 to 13,
-  and the `EXEC` of v2.4 Blocks 14 and 15.
+  the `EXEC` of v2.4 Blocks 14 and 15,
+  and "EXEC D98-C" Blocks 16 to 18.
   Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
@@ -119,6 +133,19 @@ The owner, 2026-12-09, on Blocks 1 and 13 and a race found meanwhile:
   Nothing secret goes into the browser's storage.
 - **Block 12 keeps the 16 px between the columns** that style.css asks for:
   narrowing that gap, the check's lever C, is not taken.
+- **Block 18 judges each change on its own:**
+  each setting, each colour scheme and each notification rule,
+  so that one superseded does not take the others with it.
+  The 12 hours count from when the change was made,
+  and hold too where the page was never left.
+- **Block 18 needs no server change:**
+  the browser keeps the value a change replaced and compares it with the server's.
+  The server's time of a preference covers all settings together,
+  and it does not send it.
+- **Another user gets no message** of a change dropped:
+  it would show them the settings of the one who left.
+- **Two pull requests into `maint/0.18`:**
+  Blocks 16 and 17, and Block 18.
 - **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
 
 ### What v1 leaves in force
@@ -601,6 +628,20 @@ The Go tests' other non-blocking checks of a channel
 follow a call that returns only after the thing happened:
 the pattern occurs once.
 
+### For Block 16: the proxy that did not listen
+
+`TestServePlainCubeNotReachedThenAdded` (`internal/serve/setup_test.go`)
+failed in the Race job of the run 48381214137 (#598):
+after 40 s the plain proxy was still not listening.
+The test takes its proxy's port with `freeAddr`,
+which closes the listener it found the port with;
+another program can then take it,
+and the server tries again after 1, 2, 4 s, doubling to 30 s.
+That is the likely cause and it is not shown:
+the server logs why it cannot listen, and the test discards the log.
+The `server` package's own tests hold their ports (`ports_test.go`)
+through `Options.proxyListen`, which `serve`'s tests cannot reach.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -719,6 +760,9 @@ the pattern occurs once.
 
 ### Block 9: ThrowingWaits
 
+- **Status:** merged 2026-12-09, #599 into `maint/0.18`;
+  its CI was red by Block 14's race alone, which its branch did not have yet.
+  The builder's report on the proof is still out.
 - **Goal:**
   a wait whose expression throws, because its element is not there yet,
   waits on, and says the last error when it gives up.
@@ -737,6 +781,8 @@ the pattern occurs once.
 
 ### Block 10: SoakFirstTrace
 
+- **Status:** merged 2026-12-09, #599;
+  the builder's report and the pull request's soak run are still out.
 - **Goal:**
   a test that fails in the soak's first pass leaves a trace,
   though its retry passes.
@@ -751,6 +797,13 @@ the pattern occurs once.
 
 ### Block 11: HeldChangeKept
 
+- **Status:** done: merged 2026-12-09, #601 into `maint/0.18`, CI green.
+  It also mends the sign-in on the same page,
+  where the server's value won over the held one;
+  and at another user's sign-in the browser forgets the settings of the one who left.
+  The storage holds settings, colour schemes, notification rules and the user's name,
+  nothing secret.
+  Block 18 changes what is kept and for how long.
 - **Goal:**
   a settings change the sign-in card holds is not lost
   when the user leaves the page: a reload, a closed tab,
@@ -775,6 +828,9 @@ the pattern occurs once.
 
 ### Block 12: RowFitsAnyFont
 
+- **Status:** done: merged 2026-12-09, #601.
+  In DejaVu the two tests failed 4 of 4 before and passed 12 of 12 after,
+  and 8 of 8 in Noto; no screenshot of the documents changes.
 - **Goal:**
   at 1100 px the device row and the holiday label fit in DejaVu as in Noto.
 - **Steps:**
@@ -809,6 +865,8 @@ the pattern occurs once.
 
 ### Block 14: HeldTestWaits
 
+- **Status:** done: merged 2026-12-09, #600, CI green, the armv6 job included.
+  With the 100 ms planted the old test failed 3 of 3 and the new one passed 3 of 3.
 - **Goal:**
   `TestHeldRequest` passes however late the handler's goroutine runs.
 - **Steps:**
@@ -822,6 +880,9 @@ the pattern occurs once.
 
 ### Block 15: LogCountHeld
 
+- **Status:** done: merged 2026-12-09, #600.
+  With the plant the old test failed 3 of 3 and the new one passed 3 of 3,
+  and the test passed in each of the four cases.
 - **Goal:**
   `test_log_filters` does not fail when the server sends a line of its own
   while the test counts.
@@ -835,15 +896,87 @@ the pattern occurs once.
 - **Result:**
   one commit, tests and documents, no CHANGELOG bullet, in Block 14's pull request.
 
+### Block 16: ProxyPortHeld
+
+- **Goal:**
+  no proxy test of `serve` can lose its port to another program,
+  and a wait on the server that fails says what the server logged.
+- **Steps:**
+  1. A failure shows the server's log: the tests' shared start of a server
+     keeps it with the kit's `LogWatch`, or what the kit has for it,
+     and prints it when the test fails (D96-A).
+  2. The holder of ports in the `server` package's `ports_test.go`
+     moves into the kit, documented where the kit is, as the owner's rule asks;
+     `server.Options` takes the proxies' listen from outside the package (D96-B).
+  3. Every test of `internal/serve` that picks its proxy's port with `freeAddr`
+     holds it instead; one that cannot, because the server it starts
+     takes no such option, says why.
+  4. Proof: another listener planted on the port between its choice and the
+     proxy's listen; the old test fails and prints nothing of why,
+     the new one passes, 3 runs each.
+- **Result:**
+  commits of tests and of the one option, no CHANGELOG bullet;
+  with Block 17 in one pull request into `maint/0.18`.
+
+### Block 17: SchemeKeptTest
+
+- **Goal:**
+  a colour scheme changed just before the page is left is shown to be sent.
+- **Steps:**
+  a test beside Block 11's in `test_sign_in_resend.py`:
+  a scheme changed with the sign-in card holding it, the page reloaded,
+  the same user signed in, and the server then holds the changed scheme.
+  It asserts what the server and the page show,
+  not the form of what the browser keeps, which Block 18 changes.
+  Proof: it fails where the kept schemes are not taken, planted, and passes,
+  3 runs at 1100-de; once in each of the four cases.
+- **Result:**
+  one commit, tests only, no CHANGELOG bullet, in Block 16's pull request.
+
+### Block 18: KeptChangeAges
+
+- **Goal:**
+  what the sign-in card holds never overwrites a value set after it,
+  nor is sent more than 12 hours after it was made,
+  and the user is told of each change not applied.
+- **Steps:**
+  1. With each held change the page keeps the value it replaced
+     and the time it was made: each setting, each colour scheme,
+     each notification rule.
+  2. At the same user's next sign-in, on the same page or a new one:
+     a change more than 12 hours old is dropped;
+     one whose setting the server holds neither with the replaced value
+     nor with the new one is superseded;
+     the others are sent, and a change the server holds already is passed over.
+     Of the notification rules only the changed ones go over the server's,
+     not the whole set.
+  3. A notice at the top of every page, like the failed sign-ins'
+     (`signin/FailedSignIns.tsx`), lists each change not applied:
+     what it was, and whether it was superseded
+     or dropped as more than 12 hours old.
+     It stays until its Hide, a reload included, and goes at a sign-out.
+     Its texts are in English and German.
+  4. Another user's sign-in drops the changes without a notice.
+     Nothing secret goes into the browser's storage.
+  5. Tests of each way, with the page's clock moved for the 12 hours;
+     `docs/ui.md`; a CHANGELOG bullet under Fixed.
+- **Result:**
+  one `fix(ui…)` commit in a pull request of its own into `maint/0.18`,
+  with pictures of the notice.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.4`, onto `maint/0.18`.
-Blocks 9 and 10: a `test(…)` and a `ci(…)` commit in one pull request.
-Blocks 11 and 12: two `fix(ui…)` commits in one pull request.
-Blocks 14 and 15: two `test(…)` commits in one pull request.
+This revision: `chore(aps): +SteadyTests v2.5`, onto `maint/0.18`.
+Blocks 16 and 17: `test(…)` commits and the server's option, in one pull request.
+Block 18: a `fix(ui…)` commit in a pull request of its own.
 Each pull request's merge is the owner's.
 
 ## Change History
+
+- v2.5 (2026-12-09): adds Blocks 16 to 18 on the owner's
+  "D96-A+B D97-A D98: EVAL C …" and "EXEC D98-C"
+  (D96-A+B, D97-A, D98-C),
+  and records Blocks 9 to 12, 14 and 15 as merged (#599, #600, #601).
 
 - v2.4 (2026-12-09): adds Blocks 14 and 15
   on the owner's "D94-A but can we use an existing helper? EXEC as recommended"
