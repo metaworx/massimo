@@ -52,7 +52,7 @@ function Value({ kind, k, bounds, step, label, unit }: { kind: string; k: "after
         if (!ok) return;
         rules()[kind][k] = v;
         notify.ver++;
-        saveRules();
+        saveRules(kind);
       }} />
   );
 }
@@ -66,7 +66,7 @@ function RuleRow({ kind }: { kind: string }) {
       <Switch label={t("notify." + kind + ".label")} help={"notify." + kind} checked={r.on} disabled={!notify.loaded} onChange={(on) => {
         rules()[kind].on = on;
         notify.ver++;
-        saveRules();
+        saveRules(kind);
       }} />
       {"after_min" in r && <Value kind={kind} k="after_min" bounds={AFTER} step={1} label={t("notify.after")} unit={t("notify.minutes")} />}
       {"below_c" in r && <Value kind={kind} k="below_c" bounds={BELOW} step={0.5} label={t("notify.below")} unit="°C" />}

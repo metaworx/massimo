@@ -227,6 +227,7 @@ function loadCustomSchemes() {
 // 401 goes back to them (takeBack).
 function storeCustomSchemes() {
   noteHeld("schemes"); // login.js: the browser's schemes before the change
+  for (const name of Object.keys(schemeChanges(schemesDocument(storedSchemes())))) noteMade("schemes", name); // login.js: when each was changed
   store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   schedulePreferences("schemes"); // login.js: the user's schemes follow the user
 }
@@ -275,26 +276,42 @@ function takeBackSchemes(sent, held) {
   return true;
 }
 
-// schemeChanges are the page's schemes changed against held, the schemes
-// that hold as schemesDocument has them, by name: a scheme changed or
-// added as its colours, null for one deleted; none where held is null.
-// What the sign-in card holds of the schemes, kept as the page is left
-// (login.js keepHeld; AP SteadyTests v2.3, Block 11).
-function schemeChanges(held) {
+// schemeColours are a scheme's colours, {light, dark}, by name in a list
+// of schemes as themeState.custom and schemesDocument have them, a copy;
+// null where the list has none of that name.
+function schemeColours(list, name) {
+  const s = (list || []).find((c) => c.name === name);
+  return s ? { light: { ...s.light }, dark: { ...s.dark } } : null;
+}
+
+// sameScheme says whether two schemes' colours, as schemeColours has
+// them, are the same, null for none being the same as null alone.
+function sameScheme(a, b) {
+  const colours = (s) => (s && s.light && s.dark ? THEME_TOKENS.map((k) => s.light[k] + "/" + s.dark[k]).join(",") : "");
+  return colours(a) === colours(b);
+}
+
+// schemeChanges are the schemes of list (the page's) changed against
+// held, the schemes that hold as schemesDocument has them, by name, each
+// as {from, to}: its colours in held and in list, null where it has none
+// (one added, one deleted); none where held is null. What the sign-in
+// card holds of the schemes (login.js heldSchemeChanges; AP SteadyTests
+// v2.3, Block 11; v2.5, Block 18), and which a change made (theme.js
+// storeCustomSchemes, its time).
+function schemeChanges(held, list = themeState.custom) {
   const changes = {};
   if (!held) return changes;
-  const colours = (s) => (s ? THEME_TOKENS.map((k) => s.light[k] + "/" + s.dark[k]).join(",") : "");
-  const of = (list, name) => list.find((s) => s.name === name);
-  const names = new Set([...themeState.custom, ...held.schemes].map((s) => s.name));
+  const names = new Set([...list, ...held.schemes].map((s) => s.name));
   for (const name of names) {
-    const now = of(themeState.custom, name);
-    if (colours(now) === colours(of(held.schemes, name))) continue;
-    changes[name] = now ? { light: { ...now.light }, dark: { ...now.dark } } : null;
+    const from = schemeColours(held.schemes, name);
+    const to = schemeColours(list, name);
+    if (!sameScheme(from, to)) changes[name] = { from, to };
   }
   return changes;
 }
 
-// takeSchemeChanges applies changes, as schemeChanges has them, to the
+// takeSchemeChanges applies changes, by name the colours a scheme takes,
+// null for one that goes (a change's to or from of schemeChanges), to the
 // page's schemes, each checked as a stored one is (storedSchemes), and
 // keeps the list in the browser; it sends nothing and returns whether a
 // scheme changed (login.js loadPreferences).
