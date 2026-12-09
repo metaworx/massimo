@@ -592,7 +592,7 @@ jobs:
   # tests' -json for the summary of the skipped and the slowest tests, as
   # in Vet and test.
   armv6:
-    name: Test (armv6, QEMU)
+    name: armv6 (QEMU)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
     runs-on: ubuntu-latest

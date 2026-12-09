@@ -654,7 +654,7 @@ A loss that such a test waits for comes after two polls unanswered for a second 
 well within the kit's wait of 5 s; both take the scale.
 
 A test that waits longer than it needs to shows in CI:
-the jobs Vet and test, Race and Test (armv6, QEMU)
+the jobs Vet and test, Race and armv6 (QEMU)
 name their 20 slowest tests and their 10 slowest packages in the run's summary
 (`GUIDELINES/project/CI.md`, section 3).
 
@@ -1343,8 +1343,8 @@ such as another package's tests under `make race`.
   as macOS has 127.0.0.1 alone of the loopback's 127.0.0.0/8,
   and fails on any other error, such as a port another program holds,
   which a skip would turn into a green run with the test not run.
-  CI's jobs Vet and test, Race and Test (armv6,
-  QEMU) name every test that skipped, with its reason,
+  CI's jobs Vet and test, Race and armv6 (QEMU)
+  name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
 - **The server's proxies** listen through `heldPorts` (`ports_test.go`)
