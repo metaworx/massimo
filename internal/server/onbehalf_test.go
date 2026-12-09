@@ -48,7 +48,7 @@ func TestParseOnBehalf(t *testing.T) {
 func registerHA(t *testing.T, st *store.Store, caps []string) (store.Integration, string) {
 	t.Helper()
 	ctx := t.Context()
-	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: haInstance}, "ABCDEF")
+	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: haInstance}, "ABCDEF")
 	if err != nil {
 		t.Fatal(err)
 	}

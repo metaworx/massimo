@@ -1,4 +1,4 @@
-# AP SteadyTests v2.3: The changes chosen from the checks
+# AP SteadyTests v2.4: The changes chosen from the checks, and two test races
 
 ## TL;DR
 
@@ -7,7 +7,10 @@ v2 replaces it: a check for each point v1 left to look into,
 a flake seen since (Block 8),
 and, with v2.3, the changes the owner chose from the checks' findings.
 
-- the soak of 2026-12-09 failed → read, each failure given its cause (Block 1)
+- the soak of 2026-12-09 failed → read: one test's fault (Block 1)
+- a test of the kit fails on a slow runner → it waits (Block 14)
+- a test of the log fails when the server sends a line of its own
+  → it holds the server's events while it counts (Block 15)
 - a wait fails at once on an element that is not there yet
   → it waits for it (Block 9)
 - a soak failure that its retry passes leaves one screenshot
@@ -17,7 +20,8 @@ and, with v2.3, the changes the owner chose from the checks' findings.
   → the same user's next sign-in sends it (Block 11)
 - in the DejaVu font the device row and the holiday label overflow
   → they fit (Block 12)
-- CI jobs queue when two branches are pushed together → evaluated (Block 13)
+- CI jobs queue when two branches are pushed together
+  → evaluated, and left so (Block 13, D95-A)
 
 Done before v2.3:
 the checks 2, 3, 4, 6 and 7, their findings in the Analysis,
@@ -39,6 +43,8 @@ Not run: Block 5, which needs a real Cube.
 11. HeldChangeKept: the change the sign-in card holds survives leaving the page
 12. RowFitsAnyFont: the device row and the holiday label in DejaVu
 13. QueueOverlap: why CI jobs queue on overlapping pushes
+14. HeldTestWaits: the race of `TestHeldRequest`
+15. LogCountHeld: `test_log_filters` counts with the server's events held
 
 ## Discussion
 
@@ -76,6 +82,15 @@ The owner, 2026-12-09, on v2.2's gate: "D90-B D91-B D92-C PLAN++ rest A".
 - D92-C: the overlap queue is evaluated first, read-only: Block 13.
   Sharding is not decided.
 
+The owner, 2026-12-09, on Blocks 1 and 13 and a race found meanwhile:
+"D94-A but can we use an existing helper? EXEC as recommended".
+
+- D93-A: `TestHeldRequest` is fixed now, in a pull request into `maint/0.18`: Block 14.
+- D94-A: `test_log_filters` is fixed in the same pull request: Block 15.
+  Both take a helper the kit has already:
+  `Eventually` (Go) and `held_stream` (UI).
+- D95-A: the overlap queue is left as it is.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -86,7 +101,8 @@ The owner, 2026-12-09, on v2.2's gate: "D90-B D91-B D92-C PLAN++ rest A".
 - **No block runs without the owner's go:**
   the `PLAN++` of 2026-12-08 covered writing v2.0,
   D85-A Block 8, D82-A the checks 2, 3, 4, 6 and 7,
-  and v2.3's `PLAN++` covers Blocks 1 and 9 to 13.
+  v2.3's `PLAN++` covers Blocks 1 and 9 to 13,
+  and the `EXEC` of v2.4 Blocks 14 and 15.
   Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
@@ -137,8 +153,28 @@ shuffled by the run's id, the retry at four times the scale.
 A job is red where a test failed once, even when its retry passed;
 its artifacts last 14 days, and it gates nothing.
 The run of 2026-12-08 that passed (48045404659) is older than v1's Block 59.
-The run of 2026-12-09 (48293918600, 11:41 UTC, `main` with Blocks 59 to 65) failed;
-it is unread, and the first for Block 1.
+The run of 2026-12-09 (48293918600, 11:41 UTC, `main` with Blocks 59 to 65) failed.
+
+**Finding (2026-12-09, D87-A):** one failure in four jobs, a fault of the test.
+
+- The case 1100-de: 1 failed, 3011 passed; the other three cases passed.
+  `test_log.py::test_log_filters`, in the first of its three repeats,
+  at "all again"; its retry passed.
+  None of the eight tests named above failed.
+- The cause, proven: the log reads pages of 200 lines
+  and adds the live events on top, and a reload brings the newest 200 only.
+  The test counted 201 lines, a page and one live line,
+  set the filter back and expected as many again.
+  The live line was the structure check's "structure change done",
+  logged two minutes after `test_pairing.py`'s pairings,
+  in whichever test runs then.
+- Planted (the Cube's log filled over a page, one write after the load),
+  the test failed 3 of 3 with the soak's message;
+  with its counted part inside `held_stream` it passed 3 of 3.
+- The page is right: no defect of the product.
+- `test_log_clear_sets_the_filter_back` compares counts the same way
+  and is safe by reading, its range of 20 cutting the count;
+  no other test compares the log's counts.
 
 ### For Block 2: two failures seen once
 
@@ -529,11 +565,48 @@ the macOS job queued 10 to 12 min in 3 of the last 12 full `main` runs.
 A run alone queues under a minute.
 The account's limit on jobs at once was not read.
 
+**Finding (2026-12-09, D92-C):** the runs meet the free plan's 20 jobs at once.
+
+- GitHub's page <https://docs.github.com/en/actions/reference/limits>
+  gives an organization on the Free plan 20 jobs at once, 5 of them macOS at most;
+  the Team plan 60.
+- Over 1708 jobs, from 12-08 14:00 to 12-09 18:07:
+  never more than 20 at once, 27 minutes at exactly 20, macOS never more than 2.
+  Of 227 jobs that waited over 2 min, 207 had 18 to 20 jobs running as they started.
+  That the limit holds them is inferred: GitHub gives no reason for a wait.
+- In the seven overlapping runs of 12-09 between 14:15 and 15:30
+  the queue added 3.0 to 7.9 min a run, 3.7 at the median.
+- No free remedy is worth its cost:
+  cancelling superseded runs of `main` and `maint` leaves commits untested
+  and does nothing for a pair of them;
+  an upward merge's tree is new, so the Tested record cannot skip it;
+  trimming macOS changes nothing, its limit being never reached;
+  pushing the branches apart by hand turns both green later;
+  merging short jobs saves under a minute.
+  Sharding would lengthen the queue.
+
+### For Block 14: the race in the kit's test
+
+`TestHeldRequest` (`internal/testkit/held_test.go`, new with #595)
+failed on the armv6 job twice on 2026-12-09,
+in the runs 48375711538 (`maint/0.18`, the merge of #595) and 48377784737 (#598):
+"held before the handler read the body".
+Go's server writes the `100 Continue` before the handler's first read returns,
+so the client can see it before the handler has closed the channel,
+which the test checks without waiting.
+With 100 ms planted before that close the test fails 3 of 3;
+waiting for the channel, it passes.
+The helper is right, and its test is wrong.
+The Go tests' other non-blocking checks of a channel
+follow a call that returns only after the thing happened:
+the pattern occurs once.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
 
-- **Status:** to run (D87-A).
+- **Status:** run 2026-12-09 (D87-A); the finding is in its Analysis,
+  its fix is Block 15.
 - **Goal:**
   each failure of a nightly soak on `main` that holds v1's Blocks 59 to 65 has a cause,
   or the soak passed.
@@ -720,6 +793,8 @@ The account's limit on jobs at once was not read.
 
 ### Block 13: QueueOverlap
 
+- **Status:** run 2026-12-09 (D92-C); the finding is in its Analysis.
+  D95-A: the queue is left as it is.
 - **Goal:**
   known why jobs queue when two branches are pushed together,
   and what would end it, at what cost.
@@ -732,14 +807,48 @@ The account's limit on jobs at once was not read.
 - **Result:**
   an analysis with a recommendation.
 
+### Block 14: HeldTestWaits
+
+- **Goal:**
+  `TestHeldRequest` passes however late the handler's goroutine runs.
+- **Steps:**
+  wait for the handler's read with the kit's `Eventually`,
+  in place of the check that does not wait.
+  Proof: 100 ms planted before the handler closes its channel;
+  the old test fails, the new one passes, 3 runs each.
+- **Result:**
+  one commit, tests only, no CHANGELOG bullet;
+  with Block 15 in one pull request into `maint/0.18`.
+
+### Block 15: LogCountHeld
+
+- **Goal:**
+  `test_log_filters` does not fail when the server sends a line of its own
+  while the test counts.
+- **Steps:**
+  the counted part runs inside `held_stream(page)`, the kit's helper for this.
+  The helper's documents name the second source they lack:
+  the structure check's line, two minutes after a pairing or a removal,
+  and a list of a full page, which a live line lifts.
+  Proof: the plant of Block 1's finding, old against new, 3 runs at 1100-de;
+  the test in the four cases.
+- **Result:**
+  one commit, tests and documents, no CHANGELOG bullet, in Block 14's pull request.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.3`, onto `maint/0.18`.
+This revision: `chore(aps): +SteadyTests v2.4`, onto `maint/0.18`.
 Blocks 9 and 10: a `test(…)` and a `ci(…)` commit in one pull request.
 Blocks 11 and 12: two `fix(ui…)` commits in one pull request.
+Blocks 14 and 15: two `test(…)` commits in one pull request.
 Each pull request's merge is the owner's.
 
 ## Change History
+
+- v2.4 (2026-12-09): adds Blocks 14 and 15
+  on the owner's "D94-A but can we use an existing helper? EXEC as recommended"
+  (D93-A, D94-A, D95-A);
+  records the findings of Block 1 (a test's fault) and Block 13 (the queue, left).
 
 - v2.3 (2026-12-09): adds Blocks 9 to 13 on the owner's
   "D90-B D91-B D92-C PLAN++ rest A":
