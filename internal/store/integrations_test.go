@@ -22,7 +22,7 @@ const (
 )
 
 func haRequest(instance string) IntegrationRequest {
-	return IntegrationRequest{Kind: KindHomeAssistant, Name: "Casa Leone", InstanceID: instance, URL: "http://ha.example:8123", AppVersion: "2026.11.1", Remote: "192.0.2.7"}
+	return IntegrationRequest{Kind: KindHomeAssistant, Name: "Casa Esempio", InstanceID: instance, URL: "http://ha.example:8123", AppVersion: "2026.11.1", Remote: "192.0.2.7"}
 }
 
 // A request waits, is approved with its maximum, and its key is collected
@@ -47,7 +47,7 @@ func TestIntegrationRegistration(t *testing.T) {
 	}
 	own, _, _ := s.UserByID(ctx, i.UserID)
 	sys, _, _ := s.UserByID(ctx, i.SystemUserID)
-	if own.Name != i.UUID+":" || own.DisplayName != "Casa Leone" || own.Role != RoleIntegration || own.HasPassword || own.IntegrationID != i.ID ||
+	if own.Name != i.UUID+":" || own.DisplayName != "Casa Esempio" || own.Role != RoleIntegration || own.HasPassword || own.IntegrationID != i.ID ||
 		sys.Name != i.UUID+":system" || sys.IntegrationID != i.ID {
 		t.Fatalf("its users %+v %+v", own, sys)
 	}

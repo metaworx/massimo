@@ -347,7 +347,7 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 		var key, uuid string
 		if setUp {
 			// a name with an escape sequence, as a request without a credential may report one
-			req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa \x1b[2J\u202eLe\u2066one\u2069", InstanceID: "0123456789abcdef0123456789abcdef"}, "ABCDEF")
+			req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa \x1b[2J\u202eEs\u2066empio\u2069", InstanceID: "0123456789abcdef0123456789abcdef"}, "ABCDEF")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -381,7 +381,7 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 			t.Fatal(err)
 		}
 		lines := strings.Split(strings.TrimSpace(first), "\n")
-		const told = "still in effect from before this user: 1 integration (Casa [2JLeone); sign-in providers: cloud (creates users), work; " +
+		const told = "still in effect from before this user: 1 integration (Casa [2JEsempio); sign-in providers: cloud (creates users), work; " +
 			"roles added or changed: viewer; capabilities off: update; check them in System settings"
 		if setUp && (len(lines) != 2 || !strings.HasPrefix(lines[0], "user anna added with the role viewer") || lines[1] != told) ||
 			!setUp && len(lines) != 1 || strings.Count(second, "\n") != 1 {
@@ -402,10 +402,10 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 			}
 			continue
 		}
-		if list, err := runUserWith(t, "", "list"); err != nil || strings.ContainsAny(list, "\x1b\u202e\u2066\u2069") || !strings.Contains(list, "Casa [2JLeone") {
+		if list, err := runUserWith(t, "", "list"); err != nil || strings.ContainsAny(list, "\x1b\u202e\u2066\u2069") || !strings.Contains(list, "Casa [2JEsempio") {
 			t.Fatalf("user list: %q %v", list, err)
 		}
-		if tokens, err := runUserWith(t, "", "tokens", uuid+":"); err != nil || strings.ContainsAny(tokens, "\x1b\u202e\u2066\u2069") || !strings.Contains(tokens, "integration Casa [2JLeone") {
+		if tokens, err := runUserWith(t, "", "tokens", uuid+":"); err != nil || strings.ContainsAny(tokens, "\x1b\u202e\u2066\u2069") || !strings.Contains(tokens, "integration Casa [2JEsempio") {
 			t.Fatalf("user tokens: %q %v", tokens, err)
 		}
 		if len(rows) != 1 || rows[0].Level != store.LevelWarn || rows[0].Source != "system" || rows[0].CubeID != 0 {
@@ -424,7 +424,7 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 			named = integs[0].(map[string]any)["name"]
 		}
 		if ev.Kind != "open_setup" || ev.Level != "warn" || ev.Summary["user"] != "anna" || ev.Summary["role"] != "viewer" || ev.Summary["via"] != "cli" ||
-			named != "Casa \x1b[2J\u202eLe\u2066one\u2069" || strings.Contains(string(rows[0].Data), key) || strings.Contains(string(rows[0].Data), "a-long-secret-1") {
+			named != "Casa \x1b[2J\u202eEs\u2066empio\u2069" || strings.Contains(string(rows[0].Data), key) || strings.Contains(string(rows[0].Data), "a-long-secret-1") {
 			t.Fatalf("the line: %s", rows[0].Data)
 		}
 	}
