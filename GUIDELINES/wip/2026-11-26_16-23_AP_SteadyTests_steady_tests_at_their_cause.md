@@ -1,31 +1,28 @@
-# AP SteadyTests v2.2: The checks run, and the stop flake
+# AP SteadyTests v2.3: The changes chosen from the checks
 
 ## TL;DR
 
 v1 fixed flaky tests at their cause, in 65 blocks (v1.0 to v1.17).
-v2 replaces it and holds what v1 left to look into:
-one check for each point,
-ending in a finding and, where one is due, a proposed change.
-v2.1 added a flake seen since, with its fix:
-the one block that changes code.
-v2.2 records the findings of five checks,
-run on the owner's "EXEC D82-A" of 2026-12-09, and carries D86-A.
+v2 replaces it: a check for each point v1 left to look into,
+a flake seen since (Block 8),
+and, with v2.3, the changes the owner chose from the checks' findings.
 
-- the nightly soak with v1's last blocks → not read yet (Block 1)
-- two failures seen once → neither reproduced in 30 runs;
-  the first one's trace was never kept
-- the sign-in card that reopens after a dismissal → no user can reach it;
-  a change dropped on leaving the page is what a user can meet
-- the device row in the DejaVu font → reproduced and measured,
-  a second cause found; cosmetic, seen only under a Linux font fallback
-- three server changes → not run (Block 5, a real Cube)
-- UI waits on Playwright's `expect` → a migration is not worth it;
-  one small change to `wait_until` is
-- CI's speed → measured again; the caches are in;
-  only sharding moves the wall time
-- the request in flight at serve's stop, which failed once on macOS
-  → its times logged, its sleeps replaced by waits, proved under load;
-  built, in #595 into `maint/0.18`
+- the soak of 2026-12-09 failed → read, each failure given its cause (Block 1)
+- a wait fails at once on an element that is not there yet
+  → it waits for it (Block 9)
+- a soak failure that its retry passes leaves one screenshot
+  → it leaves a trace (Block 10)
+- a settings change is lost without a word
+  when the user leaves the page with the sign-in card open
+  → the same user's next sign-in sends it (Block 11)
+- in the DejaVu font the device row and the holiday label overflow
+  → they fit (Block 12)
+- CI jobs queue when two branches are pushed together → evaluated (Block 13)
+
+Done before v2.3:
+the checks 2, 3, 4, 6 and 7, their findings in the Analysis,
+and Block 8, merged as #595.
+Not run: Block 5, which needs a real Cube.
 
 ### Blocks
 
@@ -37,6 +34,11 @@ run on the owner's "EXEC D82-A" of 2026-12-09, and carries D86-A.
 6. ExpectWaits: waits on Playwright's `expect`
 7. CiSpeed: where CI's time goes
 8. StopInFlight: `TestServeAnswersRequestInFlightAtStop` on macOS
+9. ThrowingWaits: a wait whose expression throws waits on
+10. SoakFirstTrace: the soak's first pass keeps a trace
+11. HeldChangeKept: the change the sign-in card holds survives leaving the page
+12. RowFitsAnyFont: the device row and the holiday label in DejaVu
+13. QueueOverlap: why CI jobs queue on overlapping pushes
 
 ## Discussion
 
@@ -63,6 +65,17 @@ And "D86 as recommended": D86-A, the 100 ms sleep
 that `TestServiceStopClosesTheStore` keeps after `fc.Close()` is carried,
 as a block for a second sighting of a stop-test flake.
 
+The owner, 2026-12-09, on v2.2's gate: "D90-B D91-B D92-C PLAN++ rest A".
+
+- D87-A: Block 1 runs now, read-only.
+- D88-A: a wait treats an evaluate error as "not yet": Block 9.
+- D89-A: the soak's first pass keeps a trace of a failure: Block 10,
+  in the same pull request as Block 9.
+- D90-B: the change dropped on leaving the page is fixed: Block 11.
+- D91-B: the DejaVu row is fixed: Block 12.
+- D92-C: the overlap queue is evaluated first, read-only: Block 13.
+  Sharding is not decided.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -70,19 +83,27 @@ as a block for a second sighting of a stop-test flake.
 - **A check ends in a finding,** not in a change:
   a change it proposes is the owner's to choose, as a block of a later revision.
   Block 8 is the exception: the owner chose its fix with D85-A.
-- **No block but 8 runs without the owner's go:**
+- **No block runs without the owner's go:**
   the `PLAN++` of 2026-12-08 covered writing v2.0,
-  and D85-A covers writing v2.1 and building Block 8.
-  D82-A covered running Blocks 2, 3, 4, 6 and 7 as checks (done, v2.2);
-  Blocks 1 and 5 wait for a go of their own.
-- **A change a check proposes is not a block yet:**
-  v2.2 records the findings and the changes they propose;
-  a change becomes a block of a later revision when the owner chooses it.
+  D85-A Block 8, D82-A the checks 2, 3, 4, 6 and 7,
+  and v2.3's `PLAN++` covers Blocks 1 and 9 to 13.
+  Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
-- **This revision's commit** goes onto `maint/0.18`, where Block 8 ships,
-  and stays there: the plan is not shared (the contract, 2026-12-09).
+- **Two pull requests into `maint/0.18`:**
+  Blocks 9 and 10 (tests and the soak, no CHANGELOG bullet),
+  and Blocks 11 and 12 (fixes of the product, a CHANGELOG bullet each).
+  The gate named no branch for 11 and 12:
+  they are fixes, so they go where 0.18's fixes go.
+- **Block 11 sends what was held, and nothing else:**
+  for the same user only, the held values only,
+  and never a change the server refused and the page called "not sent"
+  (what v1 leaves in force).
+  Nothing secret goes into the browser's storage.
+- **Block 12 keeps the 16 px between the columns** that style.css asks for:
+  narrowing that gap, the check's lever C, is not taken.
+- **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
 
 ### What v1 leaves in force
 
@@ -499,11 +520,20 @@ in place of the first sleep: a request with `Expect: 100-continue`,
 which Go's server answers with `100 Continue` when the handler first reads the body.
 For the second sleep, the log's "server stopping", through the kit's `Watch.Await`.
 
+### For Block 13: the overlap queue
+
+From Block 7's finding:
+when `main` and `maint/0.18` are pushed within minutes, as upward merges do,
+jobs queue 4 to 12 min, 1.9 min at the median of the wall time and up to 8;
+the macOS job queued 10 to 12 min in 3 of the last 12 full `main` runs.
+A run alone queues under a minute.
+The account's limit on jobs at once was not read.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
 
-- **Status:** not run; it waits for the owner's go.
+- **Status:** to run (D87-A).
 - **Goal:**
   each failure of a nightly soak on `main` that holds v1's Blocks 59 to 65 has a cause,
   or the soak passed.
@@ -577,7 +607,7 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
 
 ### Block 8: StopInFlight
 
-- **Status:** built 2026-12-09, #595 into `maint/0.18`: CI green, the owner merges.
+- **Status:** done: built 2026-12-09, #595, merged into `maint/0.18` the same day.
   The proof, 1200 runs before and 1200 after under load, saw no failure either way,
   so the cause of the macOS failure is not shown;
   the change stands on the race read from the code,
@@ -614,15 +644,108 @@ For the second sleep, the log's "server stopping", through the kit's `Watch.Awai
   a pull request into `maint/0.18`, for the owner to merge,
   with the finding in its text; no CHANGELOG bullet (tests only).
 
+### Block 9: ThrowingWaits
+
+- **Goal:**
+  a wait whose expression throws, because its element is not there yet,
+  waits on, and says the last error when it gives up.
+- **Steps:**
+  1. `wait_until` treats an error of `page.evaluate` as "not yet", as `settled` does.
+     Where the time runs out and the last try threw, it fails with that error;
+     where the last try returned false, it returns false, as now.
+  2. The kit's other waits that evaluate in a loop get the same
+     (the owner's rule on patterns);
+     a test that relies on a throw failing at once is found and named.
+  3. Proof: an element planted 1 s late, where the old wait fails and the new passes,
+     3 runs at 1100-de; a wait that never succeeds fails with the JavaScript error.
+  4. `docs/ui-testing.md` says it.
+- **Result:**
+  one commit, tests only, no CHANGELOG bullet; with Block 10 in one pull request.
+
+### Block 10: SoakFirstTrace
+
+- **Goal:**
+  a test that fails in the soak's first pass leaves a trace,
+  though its retry passes.
+- **Steps:**
+  1. The first pass records a trace and keeps it for a failed test only;
+     the artifacts hold it.
+  2. The CI of a pull request stays as it is.
+  3. Proof: a planted failure, run as the soak runs it, leaves its trace;
+     a soak run of the pull request shows the artifacts still come.
+- **Result:**
+  one commit, no CHANGELOG bullet, in Block 9's pull request.
+
+### Block 11: HeldChangeKept
+
+- **Goal:**
+  a settings change the sign-in card holds is not lost
+  when the user leaves the page: a reload, a closed tab,
+  Android's Back, the app's Cancel.
+- **Steps:**
+  1. Reproduce it first in a UI test: reload with the card open,
+     on a server that holds the user's settings;
+     today the old value shows after the sign-in.
+  2. Leaving the page with changes held keeps them in the browser's storage,
+     with whose they are.
+     The same user's next sign-in sends them, as a sign-in on the same page does;
+     another user's sign-in drops them; once taken, they are gone from the storage.
+  3. Waiting notification rules are held the same way:
+     they are kept the same way,
+     or, where that would put a secret into the storage or cannot be done safely,
+     the page says they were not sent.
+  4. A change the server refused and the page called "not sent" is never sent later.
+  5. The documents that describe the card's holding say it;
+     a CHANGELOG bullet under Fixed.
+- **Result:**
+  one commit in the product's pull request.
+
+### Block 12: RowFitsAnyFont
+
+- **Goal:**
+  at 1100 px the device row and the holiday label fit in DejaVu as in Noto.
+- **Steps:**
+  1. An aged cell without an icon gets no fourth track (the check's lever A).
+  2. In expert mode the exact time sets the cell's width:
+     in a tight row it wraps or gets smaller.
+     The 16 px between the columns stay.
+  3. The holiday label may wrap or shrink inside the mode group,
+     so the tile's tools stay level with AUTO.
+  4. Proof: the two tests under the DejaVu `FONTCONFIG_FILE`, 1100-de and 1100-en,
+     3 runs each, pass; they pass in Noto at 390 and 1100;
+     pictures before and after.
+  5. A screenshot of the documents that shows a changed row is taken again.
+- **Result:**
+  one commit in the product's pull request, a CHANGELOG bullet under Fixed.
+
+### Block 13: QueueOverlap
+
+- **Goal:**
+  known why jobs queue when two branches are pushed together,
+  and what would end it, at what cost.
+- **Steps:**
+  read `ci.yml`'s jobs, runners and concurrency settings;
+  measure the runs that queued, job by job;
+  read GitHub's documented limits on jobs at once;
+  weigh each remedy with its saving and its risk.
+  Read-only: nothing in CI changes.
+- **Result:**
+  an analysis with a recommendation.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.2`, onto `maint/0.18`, where it stays.
-Block 8 is one commit of its own in its pull request,
-`test(cli): …`, with its message under the owner's merge go.
-A change a check proposes is a block of a later revision,
-with its message under the owner's go for that block.
+This revision: `chore(aps): +SteadyTests v2.3`, onto `maint/0.18`.
+Blocks 9 and 10: a `test(…)` and a `ci(…)` commit in one pull request.
+Blocks 11 and 12: two `fix(ui…)` commits in one pull request.
+Each pull request's merge is the owner's.
 
 ## Change History
+
+- v2.3 (2026-12-09): adds Blocks 9 to 13 on the owner's
+  "D90-B D91-B D92-C PLAN++ rest A":
+  Blocks 9 and 10 (D88-A, D89-A), Block 11 (D90-B), Block 12 (D91-B),
+  Block 13 (D92-C), and runs Block 1 (D87-A).
+  Block 8 is marked done, merged as #595.
 
 - v2.2 (2026-12-09): records the findings of Blocks 2, 3, 4, 6 and 7,
   run on the owner's "EXEC D82-A" by three sub-agents from `origin/main`:
