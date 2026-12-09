@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // DeviceConfig is the decoded payload of a C message. The common header is
@@ -49,6 +50,69 @@ type TimeZoneRule struct {
 
 // TimeZoneRuleSize is the encoded size of a TimeZoneRule.
 const TimeZoneRuleSize = 12
+
+// Offset is the Cube's offset from UTC at t by its two rules, read as the
+// web UI reads them (cubeOffset, app.js): summer's from the last Weekday
+// (0 Sunday) of Summer.Month at Summer.Hour, local winter time, to the
+// last Weekday of Winter.Month at Winter.Hour, local summer time, and
+// winter's otherwise; winter's alone where a rule names no month or both
+// have one offset. A summer that spans the new year, a southern rule, is
+// read as such.
+func (c CubeConfig) Offset(t time.Time) time.Duration {
+	w, s := c.Winter, c.Summer
+	winter, summer := time.Duration(w.OffsetSeconds)*time.Second, time.Duration(s.OffsetSeconds)*time.Second
+	if w.Month == 0 || s.Month == 0 || winter == summer {
+		return winter
+	}
+	t = t.UTC()
+	year := t.Add(winter).Year()
+	start, end := s.switchAt(year, winter), w.switchAt(year, summer)
+	in := !t.Before(start) && t.Before(end)
+	if !start.Before(end) {
+		in = !t.Before(start) || t.Before(end)
+	}
+	if in {
+		return summer
+	}
+	return winter
+}
+
+// Local is t as the Cube's clock reads it by its rules (Offset): its local
+// time without a zone, read as UTC, as its H line gives it.
+func (c CubeConfig) Local(t time.Time) time.Time {
+	return t.UTC().Add(c.Offset(t))
+}
+
+// LastSwitch is the last change between the Cube's winter and summer
+// time at or before t by its rules (Offset); false where they have none.
+// A device that does not switch by itself keeps its time across it, an
+// hour off from then on (AP ClockWakeup v1.1, Block 5).
+func (c CubeConfig) LastSwitch(t time.Time) (time.Time, bool) {
+	w, s := c.Winter, c.Summer
+	winter, summer := time.Duration(w.OffsetSeconds)*time.Second, time.Duration(s.OffsetSeconds)*time.Second
+	if w.Month == 0 || s.Month == 0 || winter == summer {
+		return time.Time{}, false
+	}
+	t = t.UTC()
+	year := t.Add(winter).Year()
+	var last time.Time
+	for y := year - 1; y <= year; y++ {
+		for _, at := range []time.Time{s.switchAt(y, winter), w.switchAt(y, summer)} {
+			if !at.After(t) && at.After(last) {
+				last = at
+			}
+		}
+	}
+	return last, !last.IsZero()
+}
+
+// switchAt is when the rule takes effect in year: its month's last
+// weekday at its hour, local time at the offset in force before it.
+func (z TimeZoneRule) switchAt(year int, before time.Duration) time.Time {
+	last := time.Date(year, time.Month(z.Month)+1, 0, int(z.Hour), 0, 0, 0, time.UTC)
+	last = last.AddDate(0, 0, -((int(last.Weekday()) - int(z.Weekday) + 7) % 7))
+	return last.Add(-before)
+}
 
 func decodeTimeZoneRule(b []byte) TimeZoneRule {
 	return TimeZoneRule{

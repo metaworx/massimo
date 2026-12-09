@@ -1583,6 +1583,11 @@ html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.
 /* In the right column (.end) the name's track takes the room its value
    does not need, as a plain cell's name does (.device-vals, below). */
 .device-vals > .cell.aged.end { grid-template-columns: 1fr auto auto auto; }
+/* An aged cell without a gauge (a valve's, Devices.tsx Cell) has no
+   fourth track, whose gap cost 8 px of a narrow row (AP SteadyTests
+   v2.3, Block 12). */
+.device-vals .cell.aged.no-icon { grid-template-columns: auto auto auto; }
+.device-vals > .cell.aged.end.no-icon { grid-template-columns: 1fr auto auto; }
 .device-vals .cell.aged .age { display: contents; }
 /* How old grows all day, and from two digits on ("≥ 17 Min.") it
    widened its cell and pushed the right column out of a narrow row. It
@@ -1595,7 +1600,11 @@ html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.
 .device-vals .cell.aged .age-text { grid-column: 1 / -1; grid-row: 2; line-height: 1.2; contain: inline-size; white-space: normal; }
 body.expert .device-vals .cell.aged { min-width: min-content; }
 body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
-.device-vals .cell.aged .age-exact { grid-column: 2 / -1; grid-row: 2; line-height: 1.2; white-space: nowrap; }
+/* The exact time under the value keeps its line where the row has room,
+   and wraps between date and time where it has none, so that in a font
+   of wider digits it does not push the right column out of a narrow row
+   (AP SteadyTests v2.3, Block 12). */
+.device-vals .cell.aged .age-exact { grid-column: 2 / -1; grid-row: 2; line-height: 1.2; white-space: normal; }
 .device-vals .age .age-exact::before { content: none; }
 .device-sub .device-seen { flex-basis: 100%; }
 .stepper {
@@ -1668,6 +1677,10 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-color: var(--line);
   background: var(--card);
 }
+/* More's label wraps inside the modes where it is wider than they are,
+   in a font of wider letters, rather than widening them and putting the
+   tools on a line of their own (AP SteadyTests v2.3, Block 12). */
+.mode-group .more-label { white-space: normal; text-align: start; }
 .mode-group .more-sum:hover, .more-menu[open] > .more-sum { border-color: var(--accent); }
 .mode-group .more-sum.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .mode-group .more-sum.partial { border-color: var(--accent); border-style: dashed; }

@@ -102,12 +102,11 @@ function Cell({ label, value, unit, icon, preset, at, stale, end }: {
 }) {
   const aged = !!at && value !== "";
   return (
-    <span class={(aged ? "cell aged" : "cell") + (end ? " end" : "")}>
+    <span class={(aged ? (icon ? "cell aged" : "cell aged no-icon") : "cell") + (end ? " end" : "")}>
       <span class="k">{label}</span>
       <span class={icon ? "num temp" : "num"}>{value}</span>
       <span class="u">{value === "" ? "" : unit}</span>
       {icon && value !== "" && (preset ? <PresetMark preset={preset} cls="di" /> : <Icon symbol={icon} cls="di" />)}
-      {aged && !icon && <span />}
       {aged && <Age at={at} stale={stale} />}
     </span>
   );

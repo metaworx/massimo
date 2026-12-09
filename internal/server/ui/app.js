@@ -525,7 +525,7 @@ function cubeOfPath(path) {
 // durations as the API writes them ("2m"), which its text names as the
 // page's lists name them ("2 min", MassimoParts.apiDuration of
 // shared/duration.ts; AP ServerLimits v1.1, Block 4).
-const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"] };
+const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"], setting_error_not_above_warning: ["error", "warning"] };
 
 // refusalText is the page's text of a refusal of the server (AP
 // ErrorCodes): an error answer's {error, code, params}, or one kept with
@@ -1420,6 +1420,17 @@ async function connectEvents() {
   on("disconnected", logged(() => loadCubes()));
   // the Cube's memory slots full, or free again: its panel says so
   on("slots", logged(() => loadCubes()));
+  // the Cube's clock off the server's, or right again: its panel says so
+  on("cube_clock", logged(() => loadCubes()));
+  // a device's clock off at its switch points, or right again, and every
+  // device's clock not known once the clocks are set: its row, its tile
+  // and its Cube's problems (AP ClockWakeup v1.1, Block 5)
+  on("clock", logged(() => { loadRooms(); loadCubes(); }));
+  on("clock_set", logged((data) => {
+    loadRooms();
+    loadCubes();
+    MassimoParts.serverEvent(data);
+  }));
   // a C line and the room list, or a room's members, that differ or
   // agree again: the tiles' marks
   on("mismatch", logged(() => loadRooms()));
@@ -1452,7 +1463,7 @@ async function connectEvents() {
   // for the parts that follow the server while their page is shown
   // (MassimoParts.serverEvent).
   const handled = new Set(["state", "hello", "metadata", "pairing_started", "pairing_ended", "paired", "device_forgotten", "battery",
-    "connected", "disconnected", "slots", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
+    "connected", "disconnected", "slots", "cube_clock", "clock", "clock_set", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
   for (const kind of MassimoParts.log.kinds) if (!handled.has(kind)) on(kind, logged((data) => MassimoParts.serverEvent(data)));
   es.onerror = () => {
     if (gen !== eventsGen) return;

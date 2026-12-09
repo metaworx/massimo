@@ -30,10 +30,13 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings
-from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, sent_requests, settled,
-                     show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until)
+from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings, token_user
+from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock, sent_requests,
+                     settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until)
 from test_login import sign_in
+from test_personal_updates import STALE, flip_stale, forget_rules, notify_puts, notify_shown
+from test_preferences import clear_user, operator_key, server_ui, wait_server
+from test_unsaved import expire
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
             "de": "nicht gesendet, da Sie abgemeldet waren: tun Sie es angemeldet noch einmal"}
@@ -651,3 +654,170 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     assert all(b.get("poll") != 37 for b in bodies), f"the push after the sign-in does not carry the change: {bodies}"
     assert len(reads.sent) == 2, f"the read is sent again: {len(reads.sent)}"
     assert not page.evaluate(said), "the message line shows nothing of the write before"
+
+
+# --- a change the sign-in card holds, and the page left (AP SteadyTests v2.3, Block 11)
+
+HELD_KEY = "massimo.held"
+
+
+def leaving_page(new_context, guard, watch):
+    """A page of its own, the owner's key its token at its first load
+    alone, under Playwright's clock: a reload after the session ended
+    starts with the token the page kept, as a browser's does, where the
+    page fixture's token comes back at every load."""
+    ctx = new_context()
+    ctx.add_init_script("if (!sessionStorage.getItem('ui-test-token')) {"
+                        f" sessionStorage.setItem('ui-test-token', '1'); localStorage.setItem('massimo.token', {TOKEN!r}); }}")
+    ctx.clock.install()
+    page = ctx.new_page()
+    guard.page = page
+    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page.goto(URL)
+    wait_rooms(page)
+    assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
+    return page
+
+
+def hold_changes(page):
+    """The poll set to 41 and the device_stale rule flipped, the clock
+    paused so that neither push's second passes, then the session ended:
+    the sign-in card opens and holds both pushes (holdPushes of login.js).
+    It answers the rule's state as flipped."""
+    notify_shown(page)
+    flipped = not page.locator(STALE).is_checked()
+    pause_clock(page)
+    try:
+        flip_stale(page)
+        page.evaluate("setSetting('poll', 41)")  # what My settings' field does
+        expire(page)
+        assert page.evaluate("loginPromise.ask.held.prefs.includes('ui') && loginPromise.ask.held.notify"), "the card holds both pushes"
+    finally:
+        page.clock.resume()
+    return flipped
+
+
+def signed_in_again(page, user=None, password=None):
+    """The card's sign-in, with the owner's key or by user and password,
+    on the page shown where the page was left (Notifications, not the
+    tiles); then the page's start: the settings read and applied before
+    the stream opens (loadMeAndPreferences, afterLogin)."""
+    assert wait_until(page, DIALOG_OPEN, 10), "the sign-in asked for"
+    if user:
+        page.locator("#login-user").fill(user)
+        page.locator("#login-password").fill(password)
+        page.locator("#login-form button[type=submit]").click()
+    else:
+        page.locator("#login-ways .login-way[data-way='key']").click()
+        page.locator("#login-token").fill(TOKEN)
+        page.locator("#login-key-form button[type=submit]").click()
+    assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
+    assert wait_until(page, "state.eventsOpen", 10), "the stream is open: the settings read after the sign-in have settled"
+
+
+def kept(page):
+    """What the page keeps of a change held as it was left, None for nothing."""
+    return json.loads(page.evaluate(f"localStorage.getItem({HELD_KEY!r})") or "null")
+
+
+@pytest.mark.parametrize("how", ["reload", "same-page"])
+def test_a_change_the_sign_in_holds_is_sent_after_it(new_context, case, watch, guard, how):
+    """A settings change and a notification rule's, held by the sign-in
+    card as the session ended within their second, are sent by the same
+    user's sign-in: after a reload with the card open, from what the page
+    kept as it was left (massimo.held: whose they are and the held values
+    alone, no token), and on the same page alike; the server holds the
+    user's settings meanwhile, one of them changed on another device,
+    which stays. Once taken, nothing is kept (AP SteadyTests v2.3,
+    Block 11). Fails on the page before: the server's poll won, and a
+    reload kept nothing."""
+    page = leaving_page(new_context, guard, watch)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        puts = notify_puts(page)
+        flipped = hold_changes(page)
+        server_holds_settings(True, clock="cube")  # changed on another device while the card is open
+        if how == "reload":
+            page.reload()
+            assert wait_until(page, DIALOG_OPEN, 10), "the reloaded page asks for the sign-in"
+            mark = kept(page)
+            assert mark and mark.get("who") == "user:" + token_user() and mark.get("ui") == {"poll": 41}, f"what the page kept: {mark}"
+            assert mark["notify"]["device_stale"]["on"] is flipped and set(mark) == {"who", "ui", "notify"}, f"the rules, nothing else: {mark}"
+        signed_in_again(page)
+        ui = wait_server(page, lambda ui: ui.get("poll") == 41)
+        assert ui and ui.get("poll") == 41, f"the held poll sent: {ui}"
+        assert ui.get("clock") == "cube", f"the setting changed on another device stays: {ui}"
+        assert page.evaluate("state.settings.poll") == 41, "the page shows the held poll"
+        assert wait_held(page, puts), "the held rule sent"
+        assert puts[-1][1]["device_stale"]["on"] is flipped, f"the rule as flipped: {puts[-1][1]}"
+        assert kept(page) is None, "nothing kept once taken"
+    finally:
+        page.context.close()
+        forget_rules()
+        clear_preferences()
+
+
+def test_another_users_sign_in_drops_what_was_held(new_context, case, watch, guard):
+    """The page reloaded with the card holding the owner's changes, the
+    operator signs in: none of them reaches the operator's account, nor
+    shows, the owner's server settings stay as they were, and nothing is
+    kept (AP SteadyTests v2.3, Block 11). The operator's server holds no
+    settings, so the page hands the operator the browser's, a second after
+    the sign-in (loadPreferences). Fails on the page before: the owner's
+    poll, which the browser kept, went to the operator."""
+    op, op_id = operator_key()
+    page = leaving_page(new_context, guard, watch)
+    try:
+        clear_user(op)
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        hold_changes(page)
+        page.reload()
+        assert wait_until(page, DIALOG_OPEN, 10), "the reloaded page asks for the sign-in"
+        signed_in_again(page, "operator", OPERATOR_PASSWORD)
+        ok, mine = settled(page, lambda: api_call("GET", "api/v1/me/preferences", token=op) or {}, lambda p: "ui" in p, 5)
+        assert ok, f"the page hands the operator the browser's settings: {mine}"
+        assert mine["ui"].get("poll") != 41, f"the owner's poll did not reach the operator: {mine['ui']}"
+        assert "notify" not in mine, f"nor the owner's rules: {mine.get('notify')}"
+        assert page.evaluate("state.settings.poll") != 41, "the operator does not see the owner's poll"
+        assert kept(page) is None, "nothing kept"
+        assert (server_ui() or {}).get("poll") == 10, "the owner's server settings as they were"
+    finally:
+        page.context.close()
+        clear_user(op)
+        api_call("DELETE", "api/v1/users/operator/tokens/%d" % op_id)
+        forget_rules()
+        clear_preferences()
+
+
+def test_a_change_said_not_sent_is_not_kept(new_context, case, watch, guard):
+    """A settings change whose push meets a 401 is said not sent and goes
+    back; the page reloaded with the card open keeps nothing, and the same
+    user's sign-in sends nothing of it (AP SteadyTests v1.1, D14-A; v2.3,
+    Block 11)."""
+    page = leaving_page(new_context, guard, watch)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        pushes = []
+
+        def refuse(route):
+            if route.request.method != "PUT":
+                route.continue_()
+                return
+            pushes.append(route.request.post_data_json)
+            route.fulfill(status=401, content_type="application/json", body='{"error": "unauthorized"}')
+        safe_route(page, "**/api/v1/me/preferences/ui", refuse)
+        show_view(page, "prefs")
+        commit_field(page.locator("#poll-input"), "37")
+        assert wait_until(page, DIALOG_OPEN, 5), "the push's 401 opens the sign-in"
+        assert wait_until(page, "state.settings.poll === 10", 5), "the change went back"
+        page.unroute("**/api/v1/me/preferences/ui")
+        assert [p.get("poll") for p in pushes] == [37], f"the change pushed once: {pushes}"
+        page.reload()
+        assert wait_until(page, DIALOG_OPEN, 10), "the reloaded page asks for the sign-in"
+        assert kept(page) is None, "nothing kept"
+        signed_in_again(page)
+        assert page.evaluate("state.settings.poll === 10 && !prefsSync.timer"), "nothing of it waits to be sent"
+        assert (server_ui() or {}).get("poll") == 10, "nor did it reach the server"
+    finally:
+        page.context.close()
+        clear_preferences()

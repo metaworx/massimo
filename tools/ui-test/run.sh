@@ -20,7 +20,9 @@
 # slower, and no video, which lengthens every test's tear-down (AP
 # TestSpeed, D8-A); when tests fail, they run once more with both, the
 # screenshot, the video and the trace of one that fails again under
-# results/retry/, and the run fails either way. The first pass ends
+# results/retry/, and the run fails either way. The UI soak's first
+# pass records the trace all the same (PYTEST_ADDOPTS, ui-soak.yml; AP
+# SteadyTests v2.3, Block 10). The first pass ends
 # with its 20 slowest phases, each a test's set-up, call or tear-down
 # (--durations=20, before PYTEST_ADDOPTS, which can ask for more), so
 # that a run shows where its time went (AP TestSpeed, Block 3); the
@@ -276,7 +278,7 @@ start_set() {
 	mkdir -p "$d/down"
 	cd "$d"
 	env -i PATH="$PATH" HOME="$HOME" "$work/massimo" fakecube -greeting "$here/greeting.txt" \
-		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 \
+		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 -clock \
 		-pair 0a010d,0abcde,TEQ0000001 > fakecube.log 2>&1 &
 	pids="$pids $!"
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \

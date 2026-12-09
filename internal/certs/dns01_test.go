@@ -548,7 +548,7 @@ func TestDNS01ClearsAfterAFailedSet(t *testing.T) {
 	looked := false
 	d.lookupTXT = func(context.Context, string) ([]string, error) { looked = true; return nil, nil }
 	d.dnsEvery = 10 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(time.Minute))
 	defer cancel()
 	if err := d.order(ctx, time.Now()); err == nil || !strings.Contains(err.Error(), "hook set") {
 		t.Fatalf("an order whose set failed: %v, want the set's error", err)

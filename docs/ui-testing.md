@@ -1,4 +1,4 @@
-# Testing the web UI (v1.59.0)
+# Testing the web UI (v1.60.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -164,6 +164,12 @@ Block 7):
   a reconnect of the server's in `test_shell_updates.py`'s count
   of Rooms shown again failed the old three of three, four reads,
   and passed the new three.
+  A second source: the structure check's "done" line,
+  two minutes after a pairing or a removal,
+  and a list of a full page, the log's newest 200,
+  which a live line lifts past what a reload brings:
+  `test_log_filters` counted 201 lines and got 200 back
+  (the soak of 2026-12-09, 1100-de; AP SteadyTests v2.4, Block 15).
   The stream stays open, and every event is recorded as it comes (`Stream`,
   its `held` true until it is handed on);
   events a test dispatches, `wait_log_live`'s probes among them,
@@ -174,6 +180,7 @@ Block 7):
   The hold is within one document:
   a block whose page was loaded anew fails at its end.
   The counts that take it: `test_unsaved.py`'s drawings,
+  `test_log.py`'s lines of the log in `test_log_filters`,
   `test_data_updates.py`'s reads of each source,
   and `test_shell_updates.py`'s reads of each page shown,
   of Rooms shown from another page or again, and of the poll after it,
@@ -463,6 +470,18 @@ the server's and the test's, in order,
   a wait that returns whether it was met is asserted where it is called
   (`assert wait_until(…)`, `assert scroll_settled(…)`, `assert wait_held(…)`),
   so that a timeout fails there and not three steps later;
+  a look of a wait that looks again which throws,
+  as a read of an element the page has not drawn yet does,
+  is a look that does not hold (`looked`, AP SteadyTests v2.3, Block 9):
+  `wait_until`, `settled`, `fixed_read`, `Stream.wait`, `ApiReads.answered`
+  and the bubble's waits look again,
+  and where their last look threw, they raise `LookThrew` with its error
+  rather than return what they saw,
+  so that an expression with a typo still fails with its JavaScript error,
+  after the wait's seconds;
+  a closed page and an expression that does not parse (a `SyntaxError`)
+  fail at once, and a name not defined is looked at again,
+  since a script the page loads later may define it;
   a cleanup's step is `undo(what, call)`,
   which takes a 404 (or the statuses given) for nothing to undo
   and fails the test on anything else, naming what it could not undo;
@@ -836,6 +855,10 @@ the server's and the test's, in order,
   So the poll's interval in Maintenance is read-only in a UI run,
   set by `-poll`, Off (`test_cube_intervals.py`),
   and a test that chooses an interval chooses the refresh's.
+  Their fake Cube keeps its clock at the run's time (`-clock`,
+  AP ClockWakeup v1.1, Block 3), so that their servers find its clock right:
+  with the greeting's own, weeks old,
+  the warning would stand on every Cube panel.
   Their fake Cube has every memory slot free (`-free-slots 50`,
   AP ServerTraffic, D1-A):
   with the fake's default of one radiogram pending,

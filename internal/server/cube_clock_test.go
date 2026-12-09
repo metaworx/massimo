@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 The Massimo Authors
+
+package server
+
+// The Cube's clock (AP ClockWakeup v1.1, Block 3): a greeting whose H line
+// is more than 5 minutes off the server's clock in the Cube's zone warns
+// once, whichever way the H line's lost seconds fall; one within settles
+// the alert; a warning in the store stands after a restart. "Set the
+// clocks" sends the v: with the server's time and the Cube's own rules,
+// waits while the duty cycle leaves no room for its estimate, and needs
+// the capability cubes. The recorded greeting's H line says 2026-11-03
+// 19:51, its C line the rules GMT and BST: in November the Cube's local
+// time is UTC.
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"testing"
+	"time"
+
+	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/engine"
+	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+)
+
+// clockGreeting is the recorded greeting's Cube clock, in UTC.
+var clockGreeting = time.Date(2026, 11, 3, 19, 51, 0, 0, time.UTC)
+
+// clockLine is the v: of the fake's rules, GMT and BST, with the time at.
+func clockLine(at time.Time) string {
+	return "v:R01UAAAKAAMAAAAAQlNUAAADAAIAAA4Q," + cubeTimeHex(at)
+}
+
+// cubeTimeHex is at as v: carries it, written out here rather than with
+// the builder: seconds since 2000-01-01 UTC, 8 hex digits.
+func cubeTimeHex(at time.Time) string {
+	const hex = "0123456789abcdef"
+	n := uint32(at.Sub(time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)) / time.Second)
+	b := make([]byte, 8)
+	for i := 7; i >= 0; i-- {
+		b[i], n = hex[n&0xf], n>>4
+	}
+	return string(b)
+}
+
+// startClockCube starts a server with a store whose Cube's clock is
+// checked against clock from at on, and waits for the first greeting's
+// check.
+func startClockCube(t *testing.T, at time.Time, opts ...startOpt) (*rig, *testkit.Clock) {
+	t.Helper()
+	clock := testkit.NewClock(at)
+	r := startServer(t, append([]startOpt{stored(), clockChecked(clock.Now)}, opts...)...)
+	waitClockChecks(t, r, 1)
+	return r, clock
+}
+
+// clockChecks is how many greetings the server checked the clock of.
+func clockChecks(r *rig) int {
+	w := &r.rt.clockCheck
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.checks
+}
+
+// waitClockChecks waits until the server checked n greetings.
+func waitClockChecks(t *testing.T, r *rig, n int) {
+	t.Helper()
+	testkit.Eventually(t, "the check of the Cube's clock", func() bool { return clockChecks(r) == n })
+}
+
+// clockReconnect makes the server read a new greeting and waits until it
+// checked its clock.
+func clockReconnect(t *testing.T, r *rig) {
+	t.Helper()
+	n := clockChecks(r)
+	if res := r.rt.queue.Enqueue(engine.Command{Key: "refresh", Reconnect: true}).Wait(context.Background()); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	waitClockChecks(t, r, n+1)
+}
+
+// clockEvents are the Cube's log events of kind, oldest first.
+func clockEvents(t *testing.T, r *rig, kind string) []event {
+	t.Helper()
+	var evs []event
+	getJSON(t, r.ts, "", "/api/v1/cubes/KEQ0000100/log?level=debug&limit=500&kind="+kind, &evs)
+	return evs
+}
+
+// clockOffOf is the Cube's view's clock_off and clock_estimate_pct.
+func clockOffOf(t *testing.T, r *rig) (*clockOff, int) {
+	t.Helper()
+	var v cubeView
+	getJSON(t, r.ts, "", "/api/v1/cubes/KEQ0000100", &v)
+	return v.ClockOff, v.ClockEstimatePct
+}
+
+// clockAlerts are the levels of the cube_clock alerts.
+func clockAlerts(t *testing.T, r *rig) []string {
+	t.Helper()
+	var v logAlertsView
+	getJSON(t, r.ts, "", "/api/v1/log/alerts", &v)
+	var out []string
+	for _, a := range v.Alerts {
+		if a.Kind == "cube_clock" {
+			out = append(out, a.Level)
+		}
+	}
+	return out
+}
+
+// A greeting more than 5 minutes off warns, ahead or behind, with the
+// offset to the middle of the H line's minute; one within, the H line's
+// minute allowed for, does not.
+func TestCubeClockChecked(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		server time.Time // the server's clock at the greeting
+		offset int       // the warning's offset_s; 0 for none
+	}{
+		{"ahead", clockGreeting.Add(-6 * time.Minute), 390},
+		{"behind", clockGreeting.Add(6*time.Minute + 30*time.Second), -360},
+		{"within", clockGreeting.Add(20 * time.Second), 0},
+		{"within, its minute allowed for", clockGreeting.Add(5*time.Minute + 30*time.Second), 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r, _ := startClockCube(t, c.server)
+			evs := clockEvents(t, r, "cube_clock")
+			off, _ := clockOffOf(t, r)
+			if c.offset == 0 {
+				if len(evs) != 0 || off != nil {
+					t.Fatalf("events %+v, clock_off %+v, want none", evs, off)
+				}
+				return
+			}
+			if len(evs) != 1 {
+				t.Fatalf("events %+v, want one warning", evs)
+			}
+			e := evs[0]
+			if e.Level != "warn" || e.Source != "cube" || e.Summary["state"] != clockStateOff || e.Summary["offset_s"] != float64(c.offset) ||
+				e.Summary["cube_time"] != "2026-11-03 19:51" || e.Summary["server_time"] != c.server.Format(time.DateTime) {
+				t.Fatalf("event %+v", e)
+			}
+			if off == nil || off.OffsetS != c.offset || off.CubeTime != "2026-11-03 19:51" || !off.Since.Equal(c.server) {
+				t.Fatalf("clock_off %+v", off)
+			}
+			if a := clockAlerts(t, r); !slices.Equal(a, []string{"warn"}) {
+				t.Fatalf("alerts %v", a)
+			}
+		})
+	}
+}
+
+// The warning comes once in a run, the panel's figures following the
+// newest greeting; a greeting within settles the alert, at info.
+func TestCubeClockSettles(t *testing.T) {
+	t.Parallel()
+	t0 := clockGreeting.Add(-7 * time.Minute)
+	r, clock := startClockCube(t, t0)
+	clock.Add(time.Minute)
+	clockReconnect(t, r)
+	if evs := clockEvents(t, r, "cube_clock"); len(evs) != 1 || evs[0].Summary["offset_s"] != float64(450) {
+		t.Fatalf("events %+v, the first greeting's warning alone", evs)
+	}
+	if off, _ := clockOffOf(t, r); off == nil || off.OffsetS != 390 || !off.Since.Equal(t0) {
+		t.Fatalf("clock_off %+v, the newest greeting's offset since the first", off)
+	}
+
+	clock.Add(6*time.Minute + 20*time.Second)
+	clockReconnect(t, r)
+	evs := clockEvents(t, r, "cube_clock")
+	if len(evs) != 2 || evs[1].Level != "info" || evs[1].Summary["state"] != clockStateOK || evs[1].Summary["offset_s"] != float64(10) ||
+		evs[1].Summary["since"] != t0.Format(time.RFC3339) {
+		t.Fatalf("events %+v", evs)
+	}
+	if off, _ := clockOffOf(t, r); off != nil {
+		t.Fatalf("clock_off %+v after the clock agrees", off)
+	}
+	if a := clockAlerts(t, r); len(a) != 0 {
+		t.Fatalf("alerts %v after the clock agrees", a)
+	}
+}
+
+// A warning in the store stands after a restart, logged once; a first
+// greeting within settles it.
+func TestCubeClockSeededFromTheLog(t *testing.T) {
+	t.Parallel()
+	since := clockGreeting.Add(-24 * time.Hour)
+	seed := seedStore(func(st *store.Store, cubeID int64) {
+		st.AddEvent(storedEvent(cubeID, event{Kind: "cube_clock", Source: "cube", Level: "warn", Time: since,
+			Summary: map[string]any{"state": clockStateOff, "offset_s": 390, "cube_time": "2026-11-02 19:51", "server_time": "2026-11-02 19:45:00", "since": since.Format(time.RFC3339)}}))
+	})
+	r, _ := startClockCube(t, clockGreeting.Add(-10*time.Minute), seed)
+	if off, _ := clockOffOf(t, r); off == nil || !off.Since.Equal(since) {
+		t.Fatalf("clock_off %+v, since the stored warning's", off)
+	}
+	if evs := clockEvents(t, r, "cube_clock"); len(evs) != 1 {
+		t.Fatalf("events %+v, the stored one alone", evs)
+	}
+
+	r, _ = startClockCube(t, clockGreeting.Add(30*time.Second), seed)
+	evs := clockEvents(t, r, "cube_clock")
+	if len(evs) != 2 || evs[1].Level != "info" || evs[1].Summary["since"] != since.Format(time.RFC3339) {
+		t.Fatalf("events %+v, the stored warning settled", evs)
+	}
+}
+
+// "Set the clocks" sends the v: with the server's time and the fake's
+// rules, answers that the Cube accepted it with the estimate for the
+// Cube's devices, logs the push, and reads the clock back.
+func TestCubeClockSet(t *testing.T) {
+	t.Parallel()
+	at := clockGreeting.Add(20 * time.Second)
+	r, _ := startClockCube(t, at)
+	received := cubewatch.Lines(r.fc)
+	sent := received.Mark()
+	conns := r.fc.Connections()
+	_, estimate := clockOffOf(t, r)
+	code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
+	if code != http.StatusOK || out["accepted"] != true || out["line"] != clockLine(at) || out["time"] != at.Format(time.RFC3339) {
+		t.Fatalf("answer %d %v", code, out)
+	}
+	devices, _ := out["devices"].(float64)
+	if devices != 6 || out["estimate_pct"] != float64(48) || estimate != 48 || out["budget"] == nil {
+		t.Fatalf("answer %v, the view's estimate %d: want 6 devices at 8 points", out, estimate)
+	}
+	if got := lineStrings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
+		t.Fatalf("sent %v", got)
+	}
+	evs := clockEvents(t, r, "clock_set")
+	if len(evs) != 1 || evs[0].Level != "info" || evs[0].Source != "cube" || evs[0].Summary["line"] != clockLine(at) ||
+		evs[0].Summary["devices"] != float64(6) || evs[0].Summary["estimate_pct"] != float64(48) {
+		t.Fatalf("clock_set events %+v", evs)
+	}
+	// the read-back: a new greeting, its clock checked
+	waitClockChecks(t, r, 2)
+	if r.fc.Connections() <= conns {
+		t.Fatal("no reconnect read the clock back")
+	}
+}
+
+// The v: waits while the duty cycle leaves less room than its estimate,
+// the hold naming the cost, and nothing goes within the hold; at its
+// end, the budget read again, it carries the server's time as it goes.
+func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
+	t.Parallel()
+	r, clock := startClockCube(t, clockGreeting.Add(20*time.Second),
+		withFake(func(fc *fakecube.Server) { fc.Duty = 0x50 }), // 80 %
+		editOptions(func(o *Options) { o.Queue.DutyWait = time.Millisecond }))
+	// A radiogram's answer reads the duty cycle.
+	if code, out := do(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`); code != 200 {
+		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	received := cubewatch.Lines(r.fc)
+	sent := received.Mark()
+	release := r.holdQueue()
+	type answer struct {
+		code int
+		out  map[string]any
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
+		answered <- answer{code, out}
+	}()
+	r.queueHeld()
+	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
+		t.Fatalf("sent within the hold: %v", lineStrings(got))
+	}
+	holds := clockEvents(t, r, "hold")
+	if len(holds) != 1 || holds[0].Summary["duty_pct"] != float64(80) || holds[0].Summary["cost_pct"] != float64(48) {
+		t.Fatalf("hold events %+v, want one at 80 %% for the cost 48", holds)
+	}
+	clock.Add(2 * time.Minute)
+	release()
+	testkit.Eventually(t, "the clock's answer", func() bool { return len(answered) == 1 })
+	a := <-answered
+	at := clockGreeting.Add(2*time.Minute + 20*time.Second)
+	if a.code != http.StatusOK || a.out["accepted"] != true || a.out["line"] != clockLine(at) {
+		t.Fatalf("answer %d %v, want the line with the time at the hold's end", a.code, a.out)
+	}
+	if got := lineStrings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
+		t.Fatalf("sent %v", got)
+	}
+}
+
+// Setting the clocks needs the capability cubes (D2-A): without it 403,
+// nothing sent; with it the v: goes.
+func TestCubeClockNeedsCubes(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
+	st := r.s.opts.Store
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "keeper", Capabilities: []string{"read", "restart", "repair"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddRole(t.Context(), store.Role{Key: "admin", Capabilities: []string{"read", "cubes"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	keeper, admin := userToken(t, st, "keeper", "keeper"), userToken(t, st, "admin", "admin")
+	received := cubewatch.Lines(r.fc)
+	sent := received.Mark()
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", keeper, "")
+	if code != http.StatusForbidden || errorOf(text) != `capability "cubes" required` {
+		t.Fatalf("keeper: %d %s", code, text)
+	}
+	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
+		t.Fatalf("keeper: sent %v", lineStrings(got))
+	}
+	if code, text = callAPI(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", admin, ""); code != http.StatusOK {
+		t.Fatalf("admin: %d %s", code, text)
+	}
+	if got := received.Since(sent, cubewatch.Except('l', 'q')); len(got) != 1 || got[0].Type != 'v' {
+		t.Fatalf("admin: sent %v", lineStrings(got))
+	}
+}

@@ -9,9 +9,12 @@
 // waiting for the real one (Clock), a gate that holds a wait of the
 // product's until the test lets it go (Gate), the wait for a Cube
 // client's first greeting (Ready), a check of a time the product set
-// between the moments the test saw (Between), a port the test holds
-// while it hands its listener on (Listen, ListenPacket), the rule of
-// parallel tests, which a package's guard holds its tests to
+// between the moments the test saw (Between), and of a date it took from
+// its clock (DayBetween), a request held half sent while the test acts
+// on the server that holds it (HoldRequest) and the moments of a test's
+// steps, logged as it ends (Moments), a port the test holds while it
+// hands its listener on (Listen, ListenPacket), the rule of parallel
+// tests, which a package's guard holds its tests to
 // (ParallelOrListed, Swapping), a file made once per test binary, of
 // which each test writes a copy (FileTemplate, WriteNew), the short
 // timings of a quick test Cube client (QuickReplyTimeout,

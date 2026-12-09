@@ -607,7 +607,40 @@ func (s *Server) liveGreetingLocked() []cube.Message {
 		}
 		out = s.withJoinedConfigLocked(out, p)
 	}
+	if s.clock != nil {
+		withClock(out, s.clock())
+	}
 	return out
+}
+
+// withClock puts now, in the zone of the Cube's C line, into the date and
+// time of the H line of greeting (SetClock): fields 7 and 8, YYMMDD and
+// HHMM, two hex digits each. A greeting without the Cube's C line keeps
+// its H line.
+func withClock(greeting []cube.Message, now time.Time) {
+	h := slices.IndexFunc(greeting, func(g cube.Message) bool { return g.Type == 'H' })
+	if h < 0 {
+		return
+	}
+	f := strings.Split(greeting[h].Data, ",")
+	if len(f) < 9 {
+		return
+	}
+	for _, g := range greeting {
+		addr, _, _ := strings.Cut(g.Data, ",")
+		if g.Type != 'C' || !strings.EqualFold(addr, f[1]) {
+			continue
+		}
+		c, err := cube.ParseConfig(g.Data)
+		if err != nil || c.Cube == nil {
+			return
+		}
+		local := c.Cube.Local(now)
+		f[7] = fmt.Sprintf("%02x%02x%02x", local.Year()-2000, int(local.Month()), local.Day())
+		f[8] = fmt.Sprintf("%02x%02x", local.Hour(), local.Minute())
+		greeting[h] = cube.Message{Type: 'H', Data: strings.Join(f, ",")}
+		return
+	}
 }
 
 // withJoinedConfigLocked is a greeting with the joined Pair device p's C

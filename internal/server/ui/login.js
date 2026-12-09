@@ -385,6 +385,7 @@ async function forgetSession(synced) {
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
+  store(HELD_KEY, null); // and what a page left with the card open kept of them
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
@@ -908,8 +909,15 @@ function flushPreferences() {
 // it learns from the browser, so that the first sign-in keeps the
 // settings and the schemes the browser had; a change said not sent is no
 // longer among them (takeBack). The server's ui and schemes are then the
-// ones that hold (prefsSync.held).
+// ones that hold (prefsSync.held). What the sign-in held of the user's
+// changes goes over the server's and is sent (AP SteadyTests v2.3, Block
+// 11): each setting and scheme changed against those that held, both
+// where the page still holds its push (resumePushes, the same user's
+// sign-in on the same page) and where the page was left with them held
+// (keptHeld), with the notification rules held so; the server's stay for
+// the rest. What was kept goes from the browser once taken.
 async function loadPreferences() {
+  const kept = await keptHeld();
   if (!canSync()) return;
   const n = MassimoParts.session();
   let prefs;
@@ -919,10 +927,14 @@ async function loadPreferences() {
     return;
   }
   if (!MassimoParts.stillSession(n)) return; // the settings of the user before
+  if (kept) store(HELD_KEY, null);
+  const settings = Object.assign({}, kept && kept.ui, prefsSync.keys.has("ui") ? settingChanges() : {});
+  const schemes = Object.assign({}, kept && kept.schemes, prefsSync.keys.has("schemes") ? schemeChanges(prefsSync.held.schemes) : {}); // theme.js
   if (prefs.schemes) {
     takeSchemes(prefs.schemes); // theme.js
     prefsSync.held.schemes = schemesDocument();
-  } else if (themeState.custom.length) {
+    if (takeSchemeChanges(schemes)) schedulePreferences("schemes");
+  } else if (takeSchemeChanges(schemes) || themeState.custom.length) {
     schedulePreferences("schemes");
   }
   const ui = prefs.ui;
@@ -932,10 +944,100 @@ async function loadPreferences() {
       if (v !== undefined) storeUserSetting(k, v);
     }
     prefsSync.held.ui = storedSettings(); // app.js
+    if (takeSettings(settings)) schedulePreferences("ui");
   } else {
+    takeSettings(settings);
     schedulePreferences("ui");
   }
+  if (kept && kept.notify) MassimoParts.notify.keepRules(kept.notify); // ui/src/notify/
   await applyStoredSettings();
+}
+
+// takeSettings keeps the settings given, by key, each checked
+// (validSetting of app.js), as the user's values in the browser; it
+// returns whether one was given.
+function takeSettings(settings) {
+  let any = false;
+  for (const k of SETTING_KEYS) {
+    const v = Object.prototype.hasOwnProperty.call(settings, k) ? validSetting(k, settings[k]) : undefined;
+    if (v === undefined) continue;
+    storeUserSetting(k, v);
+    any = true;
+  }
+  return any;
+}
+
+// settingChanges are the user's settings changed against those that hold
+// (prefsSync.held.ui), by key; none where the page knows none that hold.
+function settingChanges() {
+  const held = prefsSync.held.ui;
+  const changes = {};
+  if (!held) return changes;
+  const now = storedSettings(); // app.js
+  for (const k of SETTING_KEYS) if (now[k] !== held[k]) changes[k] = now[k];
+  return changes;
+}
+
+// HELD_KEY is where the browser keeps what the sign-in card holds as the
+// page is left (pagehide; a hidden page too, which a phone may end
+// without one) while the card is open: a reload, a closed tab, the app's
+// Back or Cancel would drop it without a word (AP SteadyTests v2.3, Block
+// 11). It is {who, ui, schemes, notify}: who the user, as whoIs names
+// it; ui the settings changed against those that held, by key (a change
+// said not sent went back, takeBack, and is not among them); schemes the
+// colour schemes changed so, by name, null for one deleted; notify the
+// notification rules, each kind's switch, delay and threshold; each only
+// where the card holds it. No token and nothing secret: the settings,
+// the schemes and the rules alone. The same user's next sign-in takes
+// and sends it (loadPreferences), another's drops it and forgets the
+// settings the browser kept of the one who left (keptHeld), as a
+// sign-out drops it (forgetSession).
+const HELD_KEY = "massimo.held";
+
+// keepHeld keeps what the sign-in card holds of a user's, as the page is
+// left (HELD_KEY), over what an earlier page of the same user's kept.
+// Where the browser keeps nothing (storage blocked), it is lost, as it
+// was before.
+function keepHeld() {
+  const ask = loginPromise && loginPromise.ask;
+  if (!ask || ask.closed || !ask.was.startsWith("user:")) return;
+  const mark = { who: ask.was };
+  const settings = ask.held.prefs.includes("ui") ? settingChanges() : {};
+  const schemes = ask.held.prefs.includes("schemes") ? schemeChanges(prefsSync.held.schemes) : {}; // theme.js
+  const rules = ask.held.notify ? MassimoParts.notify.heldRules() : null; // ui/src/notify/
+  const before = heldMark();
+  const same = before && before.who === mark.who ? before : {};
+  if (Object.keys(settings).length || same.ui) mark.ui = Object.assign({}, same.ui, settings);
+  if (Object.keys(schemes).length || same.schemes) mark.schemes = Object.assign({}, same.schemes, schemes);
+  if (rules || same.notify) mark.notify = rules || same.notify;
+  if (mark.ui || mark.schemes || mark.notify) store(HELD_KEY, JSON.stringify(mark));
+}
+
+// heldMark is what the browser keeps under HELD_KEY, null for nothing
+// or for what is not one.
+function heldMark() {
+  try {
+    const m = JSON.parse(readStored(HELD_KEY) || "null");
+    return m && typeof m === "object" && typeof m.who === "string" ? m : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// keptHeld is what the page kept as it was left with changes held, for
+// the user signed in now, else null: kept for another, it is dropped,
+// and the settings and schemes the browser kept of that user forgotten,
+// so that they reach neither the page nor the account of the one in now
+// (forgetUserSettings of app.js, as settleSignIn's forgetSession does);
+// nobody known yet (who is in not read), it stays.
+async function keptHeld() {
+  const kept = heldMark();
+  const who = whoIs(state.me);
+  if (!kept || !who) return null;
+  if (kept.who === who) return kept;
+  store(HELD_KEY, null);
+  await forgetUserSettings(); // app.js
+  return null;
 }
 
 // forgetPasswordMark, in the app alone and with a session held: as the
@@ -954,10 +1056,15 @@ function forgetPasswordMark() {
 // there makes its key with the mark still standing (D24-A, D38-A).
 let leavingPage = false;
 
+// initLogin follows the page being left or hidden: what waits is sent
+// (flushPreferences), and what the sign-in card holds is kept for the
+// same user's next sign-in (keepHeld); pagehide comes where a page is
+// left, a WebView's included, and a hidden page may be ended without it.
 function initLogin() {
   window.addEventListener("pagehide", () => {
     leavingPage = true;
     flushPreferences();
+    keepHeld();
   });
   window.addEventListener("pageshow", () => {
     leavingPage = false;
@@ -965,6 +1072,7 @@ function initLogin() {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") return;
     flushPreferences();
+    keepHeld();
     if (!leavingPage) forgetPasswordMark();
   });
 }

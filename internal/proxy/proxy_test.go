@@ -149,7 +149,8 @@ func TestProxyGreetingReadsAndPassthrough(t *testing.T) {
 	}
 	go p.ServeTCP(ctx, ln)
 
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	before := time.Now() // before the greeting, which takes its date
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,9 +174,7 @@ func TestProxyGreetingReadsAndPassthrough(t *testing.T) {
 	if hello.ConnectionID == real.ConnectionID || len(hello.ConnectionID) != 8 {
 		t.Fatalf("connection id %q not fresh", hello.ConnectionID)
 	}
-	if hello.CubeDate != time.Now().Format("2006-01-02") {
-		t.Fatalf("cube date %s", hello.CubeDate)
-	}
+	testkit.DayBetween(t, "the cube date", hello.CubeDate, before, time.Now())
 	var seen []byte
 	var last cube.Message
 	for last.Type != 'L' {
@@ -251,7 +250,7 @@ func TestProxyDiscardsWhenBudgetExhausted(t *testing.T) {
 		t.Fatal(err)
 	}
 	go p.ServeTCP(ctx, ln)
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1047,7 +1046,7 @@ func TestProxyPairingCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	go p.ServeTCP(ctx, ln)
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1107,7 +1106,7 @@ func TestProxyReportsWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		go p.ServeTCP(ctx, ln)
-		conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+		conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 		if err != nil {
 			t.Fatal(err)
 		}

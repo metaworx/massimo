@@ -192,6 +192,10 @@ type Device struct {
 	// (internal/battery); empty for a virtual wall thermostat and a
 	// device without a state.
 	Battery string `json:"battery,omitempty"`
+	// Clock is a thermostat's clock as the server estimates it at its
+	// programme's switch points (AP ClockWakeup v1.1, Block 5); absent
+	// for a virtual wall thermostat and a device that is no thermostat.
+	Clock *Clock `json:"clock,omitempty"`
 	// ComfortTemp and EcoTemp are a thermostat's comfort and eco
 	// temperatures, from its configuration (C line); absent for another
 	// device and where the Cube sent none. A client marks a setpoint
@@ -274,6 +278,24 @@ type Confirmation struct {
 	// Devices are a room's: its members that do not show it, by radio
 	// address.
 	Devices []string `json:"devices,omitempty"`
+}
+
+// Clock is a thermostat's clock as the server estimates it (AP
+// ClockWakeup v1.1, Block 5, D8-A to D10-A): known, how far it is ahead
+// of the server's, negative behind, in whole minutes, when the server
+// saw the switch point that told it, and its level by the settings
+// clock_warn and clock_error; or not known, why, and since when where an
+// event that can change the clock made it so.
+type Clock struct {
+	// Level is ok, warn or error for a clock known, unknown for one not.
+	Level   string     `json:"level"`
+	OffsetS *int       `json:"offset_s,omitempty"`
+	Seen    *time.Time `json:"seen,omitempty"`
+	// Why names the event since which it is not known (batteries,
+	// wall_return, time_change, cube_restart, clock_set), or what gives
+	// no estimate (no_report, not_auto, no_switch, waiting).
+	Why   string     `json:"why,omitempty"`
+	Since *time.Time `json:"since,omitempty"`
 }
 
 // StaleAfter is how long a radiator thermostat's entry may stay
