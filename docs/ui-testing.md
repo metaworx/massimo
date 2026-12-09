@@ -470,6 +470,18 @@ the server's and the test's, in order,
   a wait that returns whether it was met is asserted where it is called
   (`assert wait_until(…)`, `assert scroll_settled(…)`, `assert wait_held(…)`),
   so that a timeout fails there and not three steps later;
+  a look of a wait that looks again which throws,
+  as a read of an element the page has not drawn yet does,
+  is a look that does not hold (`looked`, AP SteadyTests v2.3, Block 9):
+  `wait_until`, `settled`, `fixed_read`, `Stream.wait`, `ApiReads.answered`
+  and the bubble's waits look again,
+  and where their last look threw, they raise `LookThrew` with its error
+  rather than return what they saw,
+  so that an expression with a typo still fails with its JavaScript error,
+  after the wait's seconds;
+  a closed page and an expression that does not parse (a `SyntaxError`)
+  fail at once, and a name not defined is looked at again,
+  since a script the page loads later may define it;
   a cleanup's step is `undo(what, call)`,
   which takes a 404 (or the statuses given) for nothing to undo
   and fails the test on anything else, naming what it could not undo;

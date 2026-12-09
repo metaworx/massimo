@@ -76,6 +76,12 @@ jobs:
       # root, and the binary under test needs no version stamp.
       GOFLAGS: -buildvcs=false
       UI_TEST_CASES: ${{ matrix.case }}
+      # The first pass records a trace of every test and keeps it for a
+      # failed one (results/<test>/trace.zip), so that a failure its
+      # retry passes leaves more than a screenshot (AP SteadyTests v2.3,
+      # Block 10); ci.yml's first pass records none. The retry, which
+      # records one anyway, takes it too.
+      PYTEST_ADDOPTS: --tracing retain-on-failure
       UI_TEST_REPEAT: ${{ inputs.repeat || '3' }}
       UI_TEST_SHUFFLE: ${{ inputs.seed || github.run_id }}
     steps:
@@ -103,8 +109,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: python tools/ui-test/soak_summary.py "$RUNNER_TEMP/ui-soak-junit.xml" "UI soak ($UI_TEST_CASES)" >> "$GITHUB_STEP_SUMMARY"
 
-      # A failed test's screenshot, the video and the trace of its run
-      # once more, and the servers' logs, as ci.yml's ui-test-results;
+      # A failed test's screenshot and trace, the video and the trace of
+      # its run once more, and the servers' logs, as ci.yml's
+      # ui-test-results;
       # two weeks, a night's being read the morning after.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() }}
