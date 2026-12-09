@@ -87,12 +87,10 @@ api=http://127.0.0.1:$api_port/api/v1
 
 run() { (cd "$data" && env -i PATH="$PATH" HOME="$work" "$@"); }
 
-knows() { "$m" serve -h 2>&1 | grep -q -- "^ *-$1[ =]"; }
-flags=(-proxy off -listen "127.0.0.1:$api_port")
-knows discover-target && flags+=(-discover-target "127.0.0.1:$disc_port")
-knows discover-interval && flags+=(-discover-interval 0)
-knows discover-listen && flags+=(-discover-listen 127.0.0.1:0)
-knows update-status && flags+=(-update-status "$work/no-update-status.json")
+# shellcheck source=serve-flags.sh
+. "$(dirname "${BASH_SOURCE[0]}")/serve-flags.sh"
+serve_flags "$m" "$api_port" "$disc_port" "$work/no-update-status.json"
+
 
 run "$m" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
 	-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port" > "$work/fakecube.log" 2>&1 &
