@@ -531,6 +531,18 @@ the choice and the page's colours with it (AP SteadyTests v1.2, Block 19).
 A setpoint stepped and still waiting for its two seconds is dropped as the sign-in opens,
 and its tile says so;
 a settings change waiting for its second waits for the sign-in.
+The same user's sign-in sends it, a colour scheme's and a notification rule's too,
+over what the server holds, whose other settings stay;
+where the page is left with the sign-in open (a reload, a closed tab,
+the app's Back or Cancel),
+the browser keeps the changes waiting, with the user's name,
+and the same user's next sign-in in this browser sends them;
+another user's sign-in, or a sign-out, drops them,
+with the settings this browser kept of the user who left,
+and a change said not sent is not among them (AP SteadyTests v2.3, Block 11).
+What is kept is the settings, the schemes and the rules alone, nothing secret
+(`massimo.held`, gone once taken);
+where the browser keeps nothing (its storage blocked), they are lost.
 For the same user a form's draft stays,
 so that it is one click on **Save** again,
 and where the page's message line said that a write was not sent,
@@ -1096,7 +1108,9 @@ Every room has a tile:
   "Holiday until 24.12., 18:00", the year added where it is not this one.
   The tile's **i** and cog stand at the right end of the modes' row, at its top:
   where MORE wraps under AUTO and MANU, as a holiday's does in a narrow tile,
-  they stay level with AUTO.
+  they stay level with AUTO;
+  MORE's text wraps onto a second line where it is wider than the modes,
+  rather than pushing the tools onto a line of their own (AP SteadyTests v2.3, Block 12).
 - With the room's thermostats in different modes, for example after another
   program set one of them, the modes in use are outlined,
   and the head's crossed arrows list each thermostat's mode.
@@ -1140,7 +1154,9 @@ Every room has a tile:
   An age never widens its value's cell, however long it has grown ("≥ 17 min",
   "≥ 999 days"): it takes the width the value's line gives it.
   In expert mode, beside the exact time, it takes room the row has to spare,
-  never the values', and wraps between its words where there is none.
+  never the values', and wraps between its words where there is none;
+  the exact time itself wraps between date and time in a row too narrow for it,
+  so that the values end at the row's edge in any font (AP SteadyTests v2.3, Block 12).
   Expert mode lists the room's virtual wall thermostat after the devices,
   a house with a thermometer its icon,
   with the devices its temperature comes from, by serial, and its two settings:

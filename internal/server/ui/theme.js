@@ -275,6 +275,47 @@ function takeBackSchemes(sent, held) {
   return true;
 }
 
+// schemeChanges are the page's schemes changed against held, the schemes
+// that hold as schemesDocument has them, by name: a scheme changed or
+// added as its colours, null for one deleted; none where held is null.
+// What the sign-in card holds of the schemes, kept as the page is left
+// (login.js keepHeld; AP SteadyTests v2.3, Block 11).
+function schemeChanges(held) {
+  const changes = {};
+  if (!held) return changes;
+  const colours = (s) => (s ? THEME_TOKENS.map((k) => s.light[k] + "/" + s.dark[k]).join(",") : "");
+  const of = (list, name) => list.find((s) => s.name === name);
+  const names = new Set([...themeState.custom, ...held.schemes].map((s) => s.name));
+  for (const name of names) {
+    const now = of(themeState.custom, name);
+    if (colours(now) === colours(of(held.schemes, name))) continue;
+    changes[name] = now ? { light: { ...now.light }, dark: { ...now.dark } } : null;
+  }
+  return changes;
+}
+
+// takeSchemeChanges applies changes, as schemeChanges has them, to the
+// page's schemes, each checked as a stored one is (storedSchemes), and
+// keeps the list in the browser; it sends nothing and returns whether a
+// scheme changed (login.js loadPreferences).
+function takeSchemeChanges(changes) {
+  let list = themeState.custom;
+  let changed = false;
+  for (const [key, s] of Object.entries(changes || {})) {
+    const name = schemeName(key, "");
+    if (!name) continue;
+    const entry = s && typeof s === "object" ? { name, light: tokenSet(s.light, "light"), dark: tokenSet(s.dark, "dark") } : null;
+    const i = list.findIndex((c) => c.name === name);
+    if (!entry && i < 0) continue;
+    list = !entry ? list.filter((c) => c.name !== name) : i >= 0 ? list.map((c, j) => (j === i ? entry : c)) : [...list, entry];
+    changed = true;
+  }
+  if (!changed) return false;
+  themeState.custom = list;
+  store("massimo.schemes", list.length ? JSON.stringify(list) : null);
+  return true;
+}
+
 // takeSchemes takes the user's schemes from the server as the list: a
 // scheme the browser has and the server lacks was deleted elsewhere, and
 // is dropped, not sent back. The browser's own reach the server only
