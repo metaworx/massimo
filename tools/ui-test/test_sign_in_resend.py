@@ -27,6 +27,7 @@ settings change refused goes back to the value that held, and a colour
 scheme refused to the schemes that held, and the page sends it in
 neither case (AP SteadyTests v1.1, D14-A, and v1.2, Block 19)."""
 import json
+from datetime import datetime, timezone
 
 import pytest
 
@@ -725,8 +726,9 @@ def test_a_change_the_sign_in_holds_is_sent_after_it(new_context, case, watch, g
     """A settings change and a notification rule's, held by the sign-in
     card as the session ended within their second, are sent by the same
     user's sign-in: after a reload with the card open, from what the page
-    kept as it was left (massimo.held: whose they are and the held values
-    alone, no token), and on the same page alike; the server holds the
+    kept as it was left (massimo.held: whose they are and the held changes
+    alone, each with the value it replaced and its time, no token), and
+    on the same page alike; the server holds the
     user's settings meanwhile, one of them changed on another device,
     which stays. Once taken, nothing is kept (AP SteadyTests v2.3,
     Block 11). Fails on the page before: the server's poll won, and a
@@ -741,8 +743,11 @@ def test_a_change_the_sign_in_holds_is_sent_after_it(new_context, case, watch, g
             page.reload()
             assert wait_until(page, DIALOG_OPEN, 10), "the reloaded page asks for the sign-in"
             mark = kept(page)
-            assert mark and mark.get("who") == "user:" + token_user() and mark.get("ui") == {"poll": 41}, f"what the page kept: {mark}"
-            assert mark["notify"]["device_stale"]["on"] is flipped and set(mark) == {"who", "ui", "notify"}, f"the rules, nothing else: {mark}"
+            assert mark and mark.get("who") == "user:" + token_user() and set(mark.get("ui") or {}) == {"poll"}, f"what the page kept: {mark}"
+            poll = mark["ui"]["poll"]
+            assert (poll["from"], poll["to"]) == (10, 41) and isinstance(poll["at"], (int, float)), f"the poll, the value it replaced and its time: {poll}"
+            assert set(mark["notify"]) == {"device_stale"} and mark["notify"]["device_stale"]["to"]["on"] is flipped, f"the rule changed alone: {mark}"
+            assert set(mark) == {"who", "ui", "notify"}, f"nothing else: {mark}"
         signed_in_again(page)
         ui = wait_server(page, lambda ui: ui.get("poll") == 41)
         assert ui and ui.get("poll") == 41, f"the held poll sent: {ui}"
@@ -780,6 +785,7 @@ def test_another_users_sign_in_drops_what_was_held(new_context, case, watch, gua
         assert "notify" not in mine, f"nor the owner's rules: {mine.get('notify')}"
         assert page.evaluate("state.settings.poll") != 41, "the operator does not see the owner's poll"
         assert kept(page) is None, "nothing kept"
+        assert page.locator(KEPT_NOTICE).is_hidden() and told(page) is None, "nor told of (AP SteadyTests v2.5, Block 18)"
         assert (server_ui() or {}).get("poll") == 10, "the owner's server settings as they were"
     finally:
         page.context.close()
@@ -820,4 +826,98 @@ def test_a_change_said_not_sent_is_not_kept(new_context, case, watch, guard):
         assert (server_ui() or {}).get("poll") == 10, "nor did it reach the server"
     finally:
         page.context.close()
+        clear_preferences()
+
+
+# --- a kept change gives way to age and to a newer value (AP SteadyTests v2.5, Block 18)
+
+KEPT_NOTICE = "#kept-changes"
+TOLD_KEY = "massimo.kept"
+
+
+def told(page):
+    """What the browser keeps of the notice of the changes not saved, None for nothing."""
+    return json.loads(page.evaluate(f"localStorage.getItem({TOLD_KEY!r})") or "null")
+
+
+def told_lines(page):
+    """The notice's lines as shown, each (what, name, why, text)."""
+    return page.locator(KEPT_NOTICE + " li").evaluate_all("(lis) => lis.map((li) => [li.dataset.what, li.dataset.name, li.dataset.why, li.textContent])")
+
+
+def expected_line(page, what, value, why):
+    """A notice's line as the page's texts make it, in the page's language."""
+    return page.evaluate("([w, v, y]) => t('kept.line', { what: w, value: v, why: t('kept.' + y) })", [what, value, why])
+
+
+def hours_later(page, hours):
+    """The page's wall time moved hours on from its now (Date alone, no timer runs)."""
+    now = page.evaluate("Date.now()") / 1000
+    page.clock.set_system_time(datetime.fromtimestamp(now + hours * 3600, tz=timezone.utc))
+
+
+@pytest.mark.parametrize("why", ["superseded", "dropped"])
+@pytest.mark.parametrize("how", ["reload", "same-page"])
+def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
+    """A settings change and a notification rule's, held by the sign-in
+    card as the session ended, after a reload with the card open and on
+    the same page alike, give way at the same user's sign-in (AP
+    SteadyTests v2.5, Block 18, D98-C): superseded, the poll changed on
+    another device meanwhile, whose value stays, while the rule, which
+    nobody changed meanwhile, is sent, over the server's rules, another
+    of which was changed there and stays, only the changed one going over
+    them; dropped, both more than 12 hours old (the page's clock moved 13
+    hours), neither sent nor shown. The notice at the top of the page
+    lists each change not saved and why; superseded, its Hide takes it
+    away for good, the focus on ☰; dropped, it stays through a reload and
+    goes at a sign-out. Fails on the page before: the held poll overwrote
+    the newer one and the old changes were sent, and nothing was told."""
+    page = leaving_page(new_context, guard, watch)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        puts = notify_puts(page)
+        flipped = hold_changes(page)
+        if why == "superseded":
+            server_holds_settings(True, poll=23)  # changed on another device while the card is open
+            api_call("PUT", "api/v1/me/preferences/notify", {"frost": {"on": True, "below_c": 5}})  # another rule changed there too
+        if how == "reload":
+            page.reload()
+            assert wait_until(page, DIALOG_OPEN, 10), "the reloaded page asks for the sign-in"
+        if why == "dropped":
+            hours_later(page, 13)
+        signed_in_again(page)
+        lines = told_lines(page)
+        poll_line = expected_line(page, page.evaluate("t('settings.poll')"), "41 " + page.evaluate("t('settings.seconds')"), why)
+        if why == "superseded":
+            assert wait_held(page, puts), "the rule nobody changed meanwhile is sent"
+            assert puts[-1][1]["device_stale"]["on"] is flipped, f"the rule as flipped: {puts[-1][1]}"
+            assert puts[-1][1]["frost"]["below_c"] == 5, f"the rule changed on another device stays: {puts[-1][1]}"
+            assert lines == [["setting", "poll", "superseded", poll_line]], f"the notice: {lines}"
+            assert page.evaluate("state.settings.poll") == 23, "the page shows the newer poll"
+            assert (server_ui() or {}).get("poll") == 23, "the newer poll stays on the server"
+            page.locator("#kept-changes-hide").click()
+            assert wait_until(page, f"document.querySelector({KEPT_NOTICE!r}).classList.contains('hidden')", 5), "Hide takes the notice away"
+            assert page.evaluate("document.activeElement === document.querySelector('#nav-menu > summary')"), "the focus on ☰"
+            assert told(page) is None, "and the browser keeps nothing of it"
+            page.reload()
+            assert wait_until(page, "state.eventsOpen", 10), "the reloaded page has started"
+            assert page.locator(KEPT_NOTICE).is_hidden(), "nor does it come back with a reload"
+        else:
+            rule_line = expected_line(page, page.evaluate("t('notify.device_stale.label')"),
+                                      page.evaluate("(on) => t(on ? 'kept.on' : 'kept.off')", flipped), why)
+            assert sorted(lines) == sorted([["setting", "poll", "dropped", poll_line], ["rule", "device_stale", "dropped", rule_line]]), f"the notice: {lines}"
+            assert page.evaluate("state.settings.poll === 10 && !prefsSync.timer"), "the old poll neither shown nor waiting to be sent"
+            assert page.locator(STALE).is_checked() is not flipped and not puts, f"nor the old rule: {puts}"
+            assert (server_ui() or {}).get("poll") == 10, "the server's poll as it was"
+            page.reload()
+            assert wait_until(page, "state.eventsOpen", 10), "the reloaded page has started"
+            assert wait_until(page, f"!document.querySelector({KEPT_NOTICE!r}).classList.contains('hidden')", 10), "the notice stays through a reload"
+            assert len(told_lines(page)) == 2, "with both lines"
+            sign_out(page)
+            assert wait_until(page, f"document.querySelector({KEPT_NOTICE!r}).classList.contains('hidden')", 5), "a sign-out takes it away"
+            assert told(page) is None, "and the browser keeps nothing of it"
+        assert kept(page) is None, "nothing of the changes kept once judged"
+    finally:
+        page.context.close()
+        forget_rules()
         clear_preferences()
