@@ -289,7 +289,7 @@ class RevokerTest {
         assertEquals("no choice: the note stays", listOf(KeyLeft("anna", 49)), left(s))
         assertEquals("a check of the same session", "anna", sessions.check(s, fake.base))
         assertEquals("not asked again of the same session", 1, asked.size)
-        signIn(s, "session-anna-quiet")
+        signIn(s, "session-anna-expiring") // another session (token 10), whose list of tokens is the usual one
         assertEquals("asked again with another session: the next sign-in", 2, asked.size)
         assertEquals(listOf(KeyLeft("anna", 49)), left(s))
     }
@@ -674,8 +674,10 @@ class RevokerTest {
     fun aLoginKeptBeforeItsIdIsLeftByTheIdItsKeyCarries() {
         val s = server("home")
         keep(s, 0)
-        assertEquals(Revoker.Off(leftHere, 44), turnOff(s, fake.base, LoginSecret("key-secret", 44)))
+        // the login kept no code: the opened key's own secret gives it, so the key is left with its code, pending (D142-A's review)
+        assertEquals(Revoker.Off(leftHere, 44, pending = true), turnOff(s, fake.base, LoginSecret("key-secret", 44)))
         assertEquals("the revoke failed: left by the id the opened key carries", listOf(KeyLeft("anna", 44)), left(s))
+        assertEquals("with the code of the opened key's secret", RevokeCode.of("key-secret"), left(s).single().code)
     }
 
     @Test
