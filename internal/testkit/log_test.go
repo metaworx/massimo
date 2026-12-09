@@ -208,3 +208,41 @@ func TestLogWatchHandler(t *testing.T) {
 		t.Errorf("%d records, want 200", n)
 	}
 }
+
+// failing is a logged test whose failure the test of the kit sets.
+type failing struct {
+	logged
+	failed bool
+}
+
+func (f *failing) Failed() bool { return f.failed }
+
+// FailureLog prints the product's records at the end of a test that
+// failed, records logged after the failure too, and nothing at the end
+// of one that passed.
+func TestFailureLogPrintsOnFailureOnly(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		f := &failing{logged: logged{TB: t}}
+		logger, w := FailureLog(f, slog.LevelDebug)
+		logger.Debug("proxy listener retry", "addr", "127.0.0.1:1")
+		f.failed = failed
+		logger.Info("cube proxy stopped")
+		if w.Count(0, nil) != 2 {
+			t.Fatalf("failed %v: the watch has %q", failed, w.Since(0, nil))
+		}
+		for _, c := range f.cleanups {
+			c()
+		}
+		if !failed {
+			if len(f.logs) != 0 {
+				t.Fatalf("printed after a pass: %q", f.logs)
+			}
+			continue
+		}
+		if len(f.logs) != 3 || f.logs[0] != "testkit: the product's log, 2 records:" ||
+			!strings.HasPrefix(f.logs[1], "time=") || !strings.Contains(f.logs[1], `msg="proxy listener retry" addr=127.0.0.1:1`) ||
+			!strings.Contains(f.logs[2], `msg="cube proxy stopped"`) {
+			t.Fatalf("printed after a failure: %q", f.logs)
+		}
+	}
+}

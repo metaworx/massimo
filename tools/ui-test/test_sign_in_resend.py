@@ -821,3 +821,55 @@ def test_a_change_said_not_sent_is_not_kept(new_context, case, watch, guard):
     finally:
         page.context.close()
         clear_preferences()
+
+
+# --- a colour scheme the sign-in card holds, and the page left (AP SteadyTests v2.5, Block 17)
+
+BG = "getComputedStyle(document.documentElement).getPropertyValue('--bg').trim().toLowerCase()"
+
+
+def server_bg(name):
+    """The background of the user's scheme name as the server holds it,
+    light and dark, None where it holds no such scheme."""
+    schemes = ((api_call("GET", "api/v1/me/preferences") or {}).get("schemes") or {}).get("schemes") or []
+    s = next((s for s in schemes if s.get("name") == name), None)
+    return s and (s["light"]["bg"].lower(), s["dark"]["bg"].lower())
+
+
+def test_a_scheme_the_sign_in_holds_is_sent_after_it(new_context, case, watch, guard):
+    """A colour scheme of the user's, chosen and held by the server,
+    changed within its push's second as the session ends: the sign-in card
+    holds the push, the page is reloaded with the card open, and the same
+    user's sign-in sends the change. The server then holds the changed
+    scheme, and the page shows it. What the browser keeps meanwhile is
+    left to the page (AP SteadyTests v2.5, Block 17, D97-A; Block 11 kept
+    it). Fails on a page whose sign-in does not take the kept schemes: the
+    server's older colours win."""
+    name = f"Kept {case.width}-{case.lang}"
+    page = leaving_page(new_context, guard, watch)
+    try:
+        assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
+        doc = page.evaluate("(n) => Object.assign(schemeDoc(schemeById('massimo')), { name: n })", name)
+        doc["light"]["bg"] = doc["dark"]["bg"] = "#112233"
+        server_holds_settings(True, schemes=[doc], scheme="custom:" + name)
+        page.reload()
+        wait_rooms(page)
+        assert wait_until(page, f"{BG} === '#112233'", 10), f"the page in the server's scheme: {page.evaluate(BG)}"
+        light, dark = dict(doc["light"], bg="#445566"), dict(doc["dark"], bg="#445566")
+        pause_clock(page)
+        try:
+            page.evaluate("([n, l, d]) => chooseScheme(putCustomScheme(n, l, d))", [name, light, dark])  # what the editor's save does
+            expire(page)
+            assert page.evaluate("loginPromise.ask.held.prefs.includes('schemes')"), "the card holds the schemes' push"
+        finally:
+            page.clock.resume()
+        page.reload()
+        assert wait_until(page, DIALOG_OPEN, 10), "the reloaded page asks for the sign-in"
+        assert server_bg(name) == ("#112233", "#112233"), f"nothing of the change reached the server before the sign-in: {server_bg(name)}"
+        signed_in_again(page)
+        ok, bg = settled(page, lambda: server_bg(name), lambda b: b == ("#445566", "#445566"), 5)
+        assert ok, f"the changed scheme sent after the sign-in: the server holds {bg}"
+        assert wait_until(page, f"{BG} === '#445566'", 5), f"the page shows the changed scheme: {page.evaluate(BG)}"
+    finally:
+        page.context.close()
+        clear_preferences()

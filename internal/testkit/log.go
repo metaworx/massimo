@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -116,6 +117,29 @@ func LogWatch(level slog.Leveler, tee ...slog.Handler) (*slog.Logger, *Watch[Rec
 		h = slog.NewMultiHandler(append([]slog.Handler{h}, tee...)...)
 	}
 	return slog.New(h), w
+}
+
+// FailureLog is LogWatch for a logger the test hands a product whose
+// log it otherwise discards, such as a server it starts: at the test's
+// end, where it failed, the test prints each record, with its time, so
+// that a failed wait on the product says what the product logged, such
+// as why a listener did not listen. A test that passes prints nothing.
+// The cleanup runs after those registered later, such as the stop of
+// the server the logger went to, whose last records it prints too.
+func FailureLog(t testing.TB, level slog.Leveler, tee ...slog.Handler) (*slog.Logger, *Watch[Record]) {
+	t.Helper()
+	logger, w := LogWatch(level, tee...)
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		records := w.Since(0, nil)
+		t.Logf("testkit: the product's log, %d records:", len(records))
+		for _, r := range records {
+			t.Logf("%s", r.Line)
+		}
+	})
+	return logger, w
 }
 
 // recordWriter feeds a watch with the record of each line written.

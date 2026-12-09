@@ -54,7 +54,7 @@ func TestConcurrentAddCube(t *testing.T) {
 // as listening, and the server goes on.
 func TestProxyPortInUse(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
+	ports := &testkit.Ports{}
 	ts := startServer(t, stored(), listenOn(ports)).ts
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -65,7 +65,7 @@ func TestProxyPortInUse(t *testing.T) {
 	if code != 200 || out["proxy_listening"] != nil {
 		t.Fatalf("put %d %v", code, out)
 	}
-	free := ports.hold(t)
+	free := ports.Hold(t)
 	if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"proxy_address":"`+free+`"}`); code != 200 || len(out["proxy_listening"].([]any)) != 1 {
 		t.Fatalf("put %d %v", code, out)
 	}
@@ -190,9 +190,9 @@ func TestLearnedSerialServedAlready(t *testing.T) {
 // so that no proxy listens for a Cube no longer served.
 func TestProxyNotStartedOnRemovedCube(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
+	ports := &testkit.Ports{}
 	r := startServer(t, listenOn(ports))
-	pl := ProxyListener{Serial: "KEQ0000100", Addr: ports.hold(t)}
+	pl := ProxyListener{Serial: "KEQ0000100", Addr: ports.Hold(t)}
 	rt, err := r.s.proxyRuntime(pl) // the start's lookup, before the removal
 	if err != nil || rt != r.rt {
 		t.Fatalf("lookup: %p %v", rt, err)
@@ -213,8 +213,8 @@ func TestProxyNotStartedOnRemovedCube(t *testing.T) {
 // dials are taken in their order through the server's hooks.
 func TestRunListensBeforeDialing(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	addr := ports.hold(t)
+	ports := &testkit.Ports{}
+	addr := ports.Hold(t)
 	var mu sync.Mutex
 	var order []string
 	note := func(what string) {
@@ -223,7 +223,7 @@ func TestRunListensBeforeDialing(t *testing.T) {
 		order = append(order, what)
 	}
 	startServer(t, withOptions(Options{Proxy: []ProxyListener{{Addr: addr}}}), editOptions(func(o *Options) {
-		o.proxyListen = func(a string) (net.Listener, error) { note("listen " + a); return ports.listen(a) }
+		o.ProxyListen = func(a string) (net.Listener, error) { note("listen " + a); return ports.Listen(a) }
 		o.cubeOptions = func(c *cubelan.Options) {
 			c.Dialer = func(ctx context.Context, a string) (net.Conn, error) {
 				note("dial")

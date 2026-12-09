@@ -62,7 +62,7 @@ func greetingAt(t *testing.T, addr string) cube.Message {
 // (the device leaves the views), the proxy address (the listener moves).
 func TestPutCube(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
+	ports := &testkit.Ports{}
 	r := startServer(t, stored(), listenOn(ports))
 	ts, st := r.ts, r.st
 	ctx := context.Background()
@@ -92,7 +92,7 @@ func TestPutCube(t *testing.T) {
 	}
 
 	// The proxy listener starts on its address, and moves with it.
-	p1, p2 := ports.hold(t), ports.hold(t)
+	p1, p2 := ports.Hold(t), ports.Hold(t)
 	if code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100", `{"proxy_address":"`+p1+`","proxy_serial":"leq0000100"}`); code != 200 || out["proxy_address"] != p1 || out["proxy_serial"] != "LEQ0000100" {
 		t.Fatalf("proxy %d %v", code, out)
 	}
