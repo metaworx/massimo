@@ -1,3 +1,3 @@
-- A change to an API key, to the idle limit, or to one's own password or
-  provider link asks for the password 5 minutes after it was last
-  entered, and at each change made with a pasted key.
+- A change that gives access, or to an API key, the idle limit or one's
+  own sign-in, asks for the password 5 minutes after it was last given
+  and at each change made with a pasted key; taking access away never.

@@ -1,2 +1,3 @@
-- A new password typed twice has one eye for both fields, and the second
-  turns red with a line under it while the two differ (docs/ui.md).
+- A new password typed twice has one eye for both fields; while the two
+  differ, the second turns red and says so under it, and the form's own
+  line no longer does (docs/ui.md).

@@ -1,3 +1,3 @@
-- The Android app logs out the session a sign-in with another key or a
-  password replaces before it checks the new one; the check revoked it
-  first, and the server refused the logout every time.
+- The Android app no longer revokes by a check a session whose logout,
+  its own or that of a sign-in replacing it, is on its way, which the
+  server then refused; one whose logout failed goes at the next check.

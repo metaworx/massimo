@@ -1,3 +1,3 @@
-- Every refusal and every failed run is said in the page's language: a
-  restore, a reboot or a log line that failed, why updates are blocked,
-  and the errors the store, a password's rule and the Cube give.
+- Every refusal and failed run the API answers or stores is said in the
+  page's language by its `code` and `params`, its cause named where one
+  is known, the restart's and the update's too (docs/api-v1.md).
