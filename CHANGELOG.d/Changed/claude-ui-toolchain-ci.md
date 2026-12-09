@@ -1,3 +1,3 @@
-- CI builds the web UI's bundle before every job compiles Go, in one
-  shared step, and type-checks the parts and checks their hooks in the
-  job UI types (`make ui-check`) (AP UiParts, AP UiLint).
+- CI builds the web UI's bundle before every job compiles Go, and checks
+  the parts by `make ui-check`, whose tools are installed once for all
+  checkouts (`tools/ui-check/README.md`).
