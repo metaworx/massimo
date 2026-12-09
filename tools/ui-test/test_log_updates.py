@@ -599,7 +599,8 @@ def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, gua
     SteadyTests v1.15, Block 63). The window Block 63 was found in, the
     log shown while a sign-in had closed its card and nobody was known,
     is closed since (Block 64, D71-A): a change of who is in on a page
-    that stays shown is the moment left."""
+    that stays shown is a moment left, a failed read of who is in the
+    other (the next test)."""
     name = "logwho"
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "admin-pass-1"})
@@ -630,6 +631,56 @@ def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, gua
         sign_out(page)
     finally:
         undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+
+
+def test_a_log_shown_while_nobody_is_known_reads_the_users_once_who_is_in_is(new_context, case, watch, guard):
+    """The owner's page whose reads of who is in fail, but not with a 401
+    (aborted, as a server not reached): the page starts with nobody
+    known, and the log shown reads no users for nobody and shows no who
+    choice; once who is in is read, the owner, the users are read once
+    and the who choice is there, without the log opened again, and who
+    is in read again reads them no second time. Without Block 63's fix
+    the log recorded the empty list for nobody and read the users no
+    more (AP SteadyTests v1.17, Block 65, D74-A): a failed read of who is
+    in is the way to nobody known that Block 64 left open."""
+    ctx = new_context()
+    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    page = ctx.new_page()
+    guard.page = page
+    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    failed = []
+
+    def fail(route):
+        if route.request.method == "GET":
+            failed.append(route.request.url)
+            route.abort("aborted")  # the code Chromium writes no console error for
+        else:
+            route.continue_()
+
+    users = sent_requests(page, "GET", "**/api/v1/users")
+    safe_route(page, "**/api/v1/me", fail)
+    try:
+        page.goto(URL)
+        assert wait_until(page, "document.querySelectorAll('.room').length > 0", 10), "the page started, its tiles drawn"
+        assert failed and page.evaluate("state.me === null && !document.getElementById('login-dialog').open"), \
+            f"nobody known, no sign-in asked for: {failed}"
+        show_view(page, "log")
+        assert wait_until(page, "MassimoParts.log.state.open", 5), "the log shown"
+        frames(page)
+        assert not users, f"nothing read for nobody: {[r.url for r in users]}"
+        assert page.locator("#log-user").is_hidden(), "no who choice for nobody"
+    finally:
+        page.unroute("**/api/v1/me")
+    page.evaluate("async () => { await loadMe(); }")  # who is in read, the log still shown
+    assert page.evaluate("whoIs(state.me) === 'user:owner' && hasCap('users')"), \
+        f"the owner in, who may list the users: {page.evaluate('JSON.stringify(state.me)')}"
+    assert page.evaluate("MassimoParts.pages.isShown('log')"), "the log still shown"
+    assert wait_until(page, "!document.getElementById('log-user').classList.contains('hidden')", 5), "the who choice, for the owner"
+    assert wait_until(page, "Array.isArray(MassimoParts.log.state.users) && MassimoParts.log.state.users.length > 0", 5), "the users listed"
+    page.evaluate("async () => { await loadMe(); }")  # who is in read again, the same owner
+    frames(page)
+    assert len(users) == 1, f"the users read once: {[r.url for r in users]}"
+    show_view(page, "tiles")
 
 
 def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, case, watch, guard):

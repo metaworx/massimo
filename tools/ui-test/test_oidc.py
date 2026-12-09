@@ -20,7 +20,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import URL, api_call
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms, show_view, undo,
+from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms, show_view, undo,
                      wait_held, wait_rooms, wait_until)
 
 CLIENT_ID = "massimo-ui-test"
@@ -299,8 +299,8 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         held = []
         # a navigation to the provider answered with no content, so that the page stays for the test's end
-        page.route(provider.issuer + "/**", lambda route: route.fulfill(status=204))
-        page.route(start, lambda route: held.append(route))
+        safe_route(page, provider.issuer + "/**", lambda route: route.fulfill(status=204))
+        safe_route(page, start, lambda route: held.append(route))
         page.goto(URL)
         page.evaluate(WATCH_NAVIGATION)
         assert wait_until(page, DIALOG_OPEN, 5), "the sign-in card"
@@ -379,7 +379,7 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
             stopped.append(route.request.url)
             route.abort("aborted")  # the navigation stopped, the page left standing
 
-        page.route(provider.issuer + "/**", stop)
+        safe_route(page, provider.issuer + "/**", stop)
         page.goto(URL)
         page.evaluate(WATCH_NAVIGATION)
         assert wait_until(page, DIALOG_OPEN, 5), "the sign-in card"

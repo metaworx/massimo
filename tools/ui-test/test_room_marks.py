@@ -42,7 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, busy_state, hold, scroll_width, settled, unhold, wait_held, wait_until
+from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until
 from test_room_more import open_list
 
 # The room of the id given, else the first with two reported
@@ -1755,7 +1755,7 @@ def test_a_cube_change_reads_its_rooms_at_once(page, case):
         body = [{"id": 1, "name": "Other Cube's room", "ready": True, "devices": []}] if "/rooms" in route.request.url else []
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
     hold(page, pattern, "GET", held, sent)
-    page.route("**/api/v1/cubes/%s/**" % other, answer_other)
+    safe_route(page, "**/api/v1/cubes/%s/**" % other, answer_other)
     try:
         page.evaluate("() => { loadRooms().catch(() => {}); }")
         assert wait_held(page, held), "the first Cube's read is on its way"

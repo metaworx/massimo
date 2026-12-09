@@ -22,7 +22,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import commit_field, held_timers, own_id, scaled_ms, settled, show_view, stub_me, wait_rooms, wait_until
+from helpers import commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_rooms, wait_until
 
 # The fake push of a browser: a service worker container whose register
 # and ready give a registration with a pushManager, whose subscription
@@ -340,7 +340,7 @@ def test_guest_has_none(page, case):
     """A guest has no notifications: the page says why, naming the
     capability notifications (AP IntegrationLeftovers, D7-C), and shows
     no rules."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
     reload_with(page)
     show_view(page, "notify")
     none = page.locator("#notify-none")

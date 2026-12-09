@@ -9,7 +9,7 @@ what the Cube has.
 Every write is held at its route and then answered with a stub, so
 nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
-from helpers import assert_busy, busy_state, hold, scroll_settled, settled, unhold, wait_held, wait_until
+from helpers import assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until
 
 TILE = ".room:has(.mode-auto:not(.hidden))"
 OK = '{"ok": true, "devices": []}'
@@ -261,7 +261,7 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
         bodies.append((rid, route.request.post_data_json))
         held.append(route)
 
-    page.route("**/rooms/*/setpoint", handle)
+    safe_route(page, "**/rooms/*/setpoint", handle)
     try:
         page.locator("#house-panel button[type=submit]").click()
         for n in range(1, len(ticked) + 1):

@@ -50,7 +50,7 @@ def refuse_with(page, watch, body):
     of the route goes on to the server."""
     watch.expected.append(("/rooms/%d/setpoint" % ROOM, 409))
     page.unroute(SETPOINT)
-    page.route(SETPOINT, lambda route: route.fulfill(status=409, content_type="application/json", body=body)
+    safe_route(page, SETPOINT, lambda route: route.fulfill(status=409, content_type="application/json", body=body)
                if route.request.method == "PUT" else route.continue_())
 
 

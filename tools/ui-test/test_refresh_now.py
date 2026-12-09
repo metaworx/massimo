@@ -12,7 +12,7 @@ import json
 import re
 
 from conftest import api_call
-from helpers import assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, stub_me, unhold, wait_held, wait_until
+from helpers import assert_busy, busy_state, css_hidden, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_until
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
@@ -27,7 +27,7 @@ class Held:
 
     def __init__(self, page):
         self.page, self.routes, self.serials, self.bodies = page, [], [], []
-        page.route(REFRESH, self.handle)
+        safe_route(page, REFRESH, self.handle)
 
     def handle(self, route):
         self.serials.append(route.request.url.split("/")[-2])

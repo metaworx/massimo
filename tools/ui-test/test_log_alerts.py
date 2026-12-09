@@ -16,7 +16,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import AlertsStub, cleanup, named_buttons, scroll_width, show_view, undo, wait_until
+from helpers import AlertsStub, cleanup, named_buttons, safe_route, scroll_width, show_view, undo, wait_until
 
 
 def alerts_route(page, alerts):
@@ -29,7 +29,7 @@ def alerts_route(page, alerts):
         level = "error" if any(a["level"] == "error" for a in alerts) else ("warn" if alerts else "")
         route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": level, "alerts": alerts}))
 
-    page.route("**/api/v1/log/alerts*", handle)
+    safe_route(page, "**/api/v1/log/alerts*", handle)
     return asked
 
 

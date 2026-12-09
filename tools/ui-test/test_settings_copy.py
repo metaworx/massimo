@@ -7,7 +7,7 @@ copyable; Sign-in providers and Integrations explained in their heads;
 Maintenance in the owner's order, its titles alike."""
 import json
 
-from helpers import show_view, wait_until
+from helpers import safe_route, show_view, wait_until
 
 AS = {"en": "as", "de": "als"}
 LISTENING = {"en": "listening", "de": "horcht"}
@@ -31,7 +31,7 @@ def test_proxies_both_serials(page, case):
     it answers with, and its address, each with its copy icon; one that
     answers none: the Cube's serial and its address."""
     grant(page)
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(SYSTEM)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(SYSTEM)))
     try:
         show_view(page, "info")
         assert wait_until(page, "document.querySelectorAll('#info-proxies .sys-proxy').length === 2", 5), "two listeners"

@@ -31,7 +31,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings
-from helpers import (OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, sent_requests, settled,
+from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, sent_requests, settled,
                      show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until)
 from test_login import sign_in
 
@@ -53,7 +53,7 @@ class Refusal:
         self.sent = []
         self.armed = armed
         self.answer = answer
-        page.route(pattern, self.handle)
+        safe_route(page, pattern, self.handle)
 
     def handle(self, route):
         if route.request.method != self.method or (self.match and not self.match(route.request)):
@@ -533,7 +533,7 @@ def test_late_refusal_of_an_earlier_sign_in(new_context, case, watch, guard):
         else:
             route.continue_()
 
-    page.route("**/api/v1/me?late=1", handle)
+    safe_route(page, "**/api/v1/me?late=1", handle)
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the card opens without a token"
     page.evaluate("""() => {
@@ -574,8 +574,8 @@ def test_late_refusal_of_a_write(new_context, case, watch, guard):
         sent.append(route.request.method + " " + route.request.url.split("/api/v1/")[-1])
         held.append(route)
 
-    page.route("**/api/v1/me/preferences/late", handle)
-    page.route("**/restore/plan?late=1", handle)
+    safe_route(page, "**/api/v1/me/preferences/late", handle)
+    safe_route(page, "**/restore/plan?late=1", handle)
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the card opens without a token"
     page.evaluate("""() => {

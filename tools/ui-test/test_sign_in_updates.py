@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
-from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, same_box, sign_out, wait_held, wait_rooms, wait_until
+from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until
 from test_connect import server_page
 from test_login import status_with
 
@@ -52,8 +52,8 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
             return route.continue_()
         route.fulfill(status=200, content_type="application/json", body=OPEN_SETUP)
 
-    page.route("**/api/v1/users", users)
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/users", users)
+    safe_route(page, "**/api/v1/me", me)
     try:
         page.evaluate("""() => {
           registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
@@ -120,7 +120,7 @@ def test_the_card_keeps_what_is_typed(new_context, case, watch, guard):
     page.locator("#login-password").focus()
     page.evaluate(MARK, HELD)
     provider = json.dumps([{"key": "test-idp", "name": "Test IdP"}])
-    page.route("**/api/v1/login/providers", lambda route: route.fulfill(status=200, content_type="application/json", body=provider))
+    safe_route(page, "**/api/v1/login/providers", lambda route: route.fulfill(status=200, content_type="application/json", body=provider))
     try:
         other = "de" if case.lang == "en" else "en"
         with page.expect_response(lambda r: r.url.endswith("/api/v1/me")):
@@ -249,7 +249,7 @@ def test_the_fingerprint_keeps_the_card_working(new_context, case, watch, guard)
         fp = page.locator("#login-way-fp")
         fp.wait_for(state="visible")
         held = []
-        page.route("**/api/v1/login/start", lambda route: held.append(route))
+        safe_route(page, "**/api/v1/login/start", lambda route: held.append(route))
         page.locator("#login-user").fill("operator")
         page.locator("#login-password").fill("wrong")
         page.locator("#login-form button[type=submit]").click()

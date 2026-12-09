@@ -58,7 +58,7 @@ def stub_creation(page, stage):
             return route.continue_()
         stage["me"] = None
         route.fulfill(status=201, content_type="application/json", body="{}")
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""(token) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
       signIn = async () => ({ token });
@@ -220,7 +220,7 @@ def test_no_escape_while_create_turns(new_context, case, watch, guard):
     forward guard of the guard in the card's Escape."""
     page, stage = page_kept(new_context, guard, watch)
     open_by(page, "banner")
-    page.route("**/api/v1/users", lambda route: route.fulfill(status=201, content_type="application/json", body="{}")
+    safe_route(page, "**/api/v1/users", lambda route: route.fulfill(status=201, content_type="application/json", body="{}")
                if route.request.method == "POST" else route.continue_())
     page.evaluate("""(token) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
@@ -434,7 +434,7 @@ def test_a_setpoint_under_way_lands(new_context, case, watch, guard):
             return route.continue_()
         writes.append(route.request.url)
         held.append(route)
-    page.route("**/api/v1/cubes/*/rooms/*/setpoint", setpoint)
+    safe_route(page, "**/api/v1/cubes/*/rooms/*/setpoint", setpoint)
     page.locator(".room .mode-auto").first.click()
     assert wait_held(page, held), "the write sent"
     open_by(page, "menu")
@@ -455,7 +455,7 @@ def test_no_turn_while_create_runs(new_context, case, watch, guard):
     on the page before: no way to open the card on a running page."""
     page, stage = page_kept(new_context, guard, watch)
     open_by(page, "menu")
-    page.route("**/api/v1/users", lambda route: (stage.update(me=None), route.fulfill(status=201, content_type="application/json", body="{}")) if route.request.method == "POST" else route.continue_())
+    safe_route(page, "**/api/v1/users", lambda route: (stage.update(me=None), route.fulfill(status=201, content_type="application/json", body="{}")) if route.request.method == "POST" else route.continue_())
     page.evaluate("""(token) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
       signIn = () => new Promise((res) => { window.__letSignIn = () => res({ token }); });
@@ -467,8 +467,8 @@ def test_no_turn_while_create_runs(new_context, case, watch, guard):
             refused["n"] += 1
             return route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}')
         route.continue_()
-    page.route("**/api/v1/me?again=1", once)
-    page.route("**/api/v1/preferences-probe", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
+    safe_route(page, "**/api/v1/me?again=1", once)
+    safe_route(page, "**/api/v1/preferences-probe", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     create(page)
     assert wait_until(page, "typeof window.__letSignIn === 'function'", 5), "the creation reached its sign-in"
     page.evaluate("""() => {
@@ -495,11 +495,11 @@ def test_the_turn_on_a_running_page_forgets_the_open_page(new_context, case, wat
     way to open the card on a running page."""
     page, stage = page_kept(new_context, guard, watch)
     writes = []
-    page.route("**/api/v1/cubes/*/rooms/*/setpoint", lambda route: (writes.append(route.request.url), route.continue_()))
+    safe_route(page, "**/api/v1/cubes/*/rooms/*/setpoint", lambda route: (writes.append(route.request.url), route.continue_()))
     page.locator(".room:has(.setpoint-row:not(.hidden)) .step-plus").first.click()
     assert not page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)"), "a stepped value waits"
     open_by(page, "menu")
-    page.route("**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
+    safe_route(page, "**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
     turned(page)
     assert page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)"), "the stepped value dropped at the turn"
@@ -539,7 +539,7 @@ def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watc
     page, stage = page_kept(new_context, guard, watch)
     open_by(page, "menu")
     held = []
-    page.route("**/api/v1/users", lambda route: held.append(route) if route.request.method == "POST" else route.continue_())
+    safe_route(page, "**/api/v1/users", lambda route: held.append(route) if route.request.method == "POST" else route.continue_())
     page.evaluate("""() => { registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" }); }""")
     refused = {"n": 0}
 
@@ -548,7 +548,7 @@ def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watc
             refused["n"] += 1
             return route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}')
         route.continue_()
-    page.route("**/api/v1/me?again=1", once)
+    safe_route(page, "**/api/v1/me?again=1", once)
     watch.expected.append(("/api/v1/users", "net::"))
     create(page)
     assert wait_held(page, held), "the creation sent"
@@ -606,7 +606,7 @@ def test_a_refused_read_forgets_the_hiding(new_context, case, watch, guard):
         if stage["me"] == "refuse":
             return route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}')
         route.fulfill(status=200, content_type="application/json", body=json.dumps(stage["me"]))
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/me", me)
     watch.expected.append(("/api/v1/me", 401))
     page.evaluate("() => { loadMe(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"

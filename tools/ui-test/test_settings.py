@@ -4,10 +4,15 @@
 chosen in My settings redraws what the scripts cloned from the page's
 templates; My profile changes the own display name and keys; a role
 without System settings' capabilities has none in ☰."""
+import ast
 import json
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import (KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released, scroll_width,
+from helpers import (safe_route, KEY_COPY, PANEL_TEXTS, VIEWER, assert_busy, copies, css_hidden, grant_clipboard, hold, icon_after_last_line, named_buttons, released, scroll_width,
                      show_view, unhold, wait_held, wait_until)
 
 
@@ -65,7 +70,7 @@ def test_a_superseded_language_says_nothing(page):
     The test holds French's table and answers it with something that is
     no JSON, which fails the load without a console error."""
     held = []
-    page.route("**/i18n/fr.json", lambda route: held.append(route))
+    safe_route(page, "**/i18n/fr.json", lambda route: held.append(route))
     try:
         show_view(page, "prefs")
         page.locator("#lang-select").select_option("fr")
@@ -110,6 +115,124 @@ def test_my_profile_changes_the_own_display_name(page, case):
     show_view(page, "tiles")
 
 
+class Caught:
+    """The page, but for route: the handler a helper routes is kept in
+    handler, not routed, for the test to call."""
+
+    def __init__(self, page):
+        self.page, self.handler = page, None
+
+    def route(self, pattern, handler):
+        self.handler = handler
+
+    def __getattr__(self, name):
+        return getattr(self.page, name)
+
+
+def test_a_late_handler_of_hold_lets_the_request_be(page):
+    """hold's handler that meets a request the route's removal has let go
+    already lets it be, without an error (AP SteadyTests, Block 65): a
+    request the handler took up while the page's last route went is let
+    through by Playwright's driver itself, and the handler's own
+    continue_() after it was "Route is already handled!", raised at the
+    test's next step (main's CI run 48136428666, test_limits.py). The
+    handler meets it here on purpose: the test's route of the settings
+    takes the page's read up, removes itself, the page's last route,
+    and only then hands the read to the handler hold routes."""
+    caught, met = Caught(page), []
+    hold(caught, "**/api/v1/settings", "PUT", [], [])  # a read goes through, as hold lets every other method
+
+    def late(route):
+        page.unroute("**/api/v1/settings")  # the driver lets the read through itself
+        try:
+            caught.handler(route)
+        except Error as e:
+            met.append((str(e).splitlines() or [""])[0])
+
+    try:
+        safe_route(page, "**/api/v1/settings", late)
+        read = page.evaluate("api('GET', 'api/v1/settings').then((s) => 'log.keep_days' in s)")
+        assert caught.handler is not None and read, "the read answered by the server"
+        assert met == [], f"the late handler lets the request be: {met}"
+    finally:
+        page.unroute("**/api/v1/settings")
+
+
+# What has names of its own in Python: a function and a comprehension.
+SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+
+
+def removals_by_a_handed_function(source, name="<source>"):
+    """The removals of a route in source that name a function handed to
+    safe_route rather than what safe_route returned, as "file:line
+    call": within one function, a name passed to safe_route as its
+    handler and then to .unroute( or unhold( as theirs, where it was not
+    assigned safe_route's return. safe_route routes a wrapper of its own,
+    and Playwright's page.unroute maps a function to a wrapper of its
+    own, never routed: such a removal removes nothing, and the route
+    stays on the page for the test's further steps (AP SteadyTests v1.17,
+    Block 65)."""
+    tree = ast.parse(source, name)
+    found = []
+
+    def calls(scope):
+        """The calls of scope, not those of a function or a comprehension
+        in it, whose names are their own."""
+        todo = list(ast.iter_child_nodes(scope))
+        while todo:
+            node = todo.pop()
+            if node is not scope and isinstance(node, SCOPES):
+                continue
+            if isinstance(node, ast.Call):
+                yield node
+            todo.extend(ast.iter_child_nodes(node))
+
+    def callee(call):
+        f = call.func
+        return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
+
+    def handler_arg(call, at):
+        arg = call.args[at] if len(call.args) > at else next((k.value for k in call.keywords if k.arg == "handler"), None)
+        return arg.id if isinstance(arg, ast.Name) else None
+
+    for scope in [tree] + [n for n in ast.walk(tree) if isinstance(n, SCOPES)]:
+        own = list(calls(scope))
+        handed = {handler_arg(c, 2) for c in own if callee(c) == "safe_route"} - {None}
+        returned = set()
+        for node in ast.walk(scope):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and callee(node.value) == "safe_route":
+                returned |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+        for c in own:
+            at = {"unroute": 1, "unhold": 3}.get(callee(c))
+            removed = handler_arg(c, at) if at is not None else None
+            if removed in handed - returned:
+                found.append(f"{name}:{c.lineno} {ast.unparse(c)}")
+    return found
+
+
+@pytest.mark.cases("1100-en")
+def test_a_route_is_removed_by_what_safe_route_returned(case):
+    """No file of the suite removes a route by the function it handed to
+    safe_route: a removal takes what safe_route returned, or the pattern
+    alone (removals_by_a_handed_function). The check itself finds the
+    removal the conversion to safe_route once left in test_discover.py."""
+    broken = ("def test(page):\n"
+              "    def refuse(route):\n"
+              "        route.fallback()\n"
+              "    safe_route(page, '**/api/v1/cubes', refuse)\n"
+              "    page.unroute('**/api/v1/cubes', refuse)\n")
+    assert removals_by_a_handed_function(broken) == ["<source>:5 page.unroute('**/api/v1/cubes', refuse)"], "the check finds it"
+    assert removals_by_a_handed_function(broken.replace("    safe_route(", "    refuse = safe_route(")) == [], "what safe_route returned"
+    listed = ("def test(page, routes):\n"
+              "    routed = [(p, safe_route(page, p, handler)) for p, handler in routes]\n"
+              "    for p, handler in routed:\n"
+              "        page.unroute(p, handler)\n")
+    assert removals_by_a_handed_function(listed) == [], "what safe_route returned, kept in a list (test_backup.py)"
+    here = Path(__file__).parent
+    found = [f for p in sorted(here.glob("*.py")) for f in removals_by_a_handed_function(p.read_text(), p.name)]
+    assert found == [], f"a removal by the function handed to safe_route removes nothing: {found}"
+
+
 def test_my_profile_lists_and_creates_own_keys(page, case):
     """My profile lists the own sessions and keys, the suite's among them,
     and Create key shows a new key once, which copies as the page's other
@@ -141,7 +264,7 @@ def test_no_system_settings_without_their_capabilities(page, case):
     """A viewer (/me stubbed) has no System settings in ☰, and an
     address or a page asking for them shows Rooms; the operator, with
     backup, has them."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     try:
         show_view(page, "system")
         page.evaluate("loadMe()")

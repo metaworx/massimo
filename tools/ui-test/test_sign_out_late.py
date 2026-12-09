@@ -32,7 +32,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, choose_cube, frames, hold, owner_page, reads_of, released, show_view, sign_out, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, choose_cube, frames, hold, owner_page, reads_of, released, safe_route, show_view, sign_out, wait_held, wait_until
 from test_login import sign_in
 from test_unsaved import at, cfg_room, cfg_tab, expire
 
@@ -157,7 +157,7 @@ def test_the_house_in_eco(new_context, case, watch, guard, way):
     page.evaluate("loadRooms()")
     assert page.evaluate("state.rooms.every((r) => r.eco_temp === undefined && r.devices.every((d) => d.eco_temp === undefined))"), \
         "the entries without their temperatures"
-    page.route("**/rooms/*/setpoint", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+    safe_route(page, "**/rooms/*/setpoint", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
     page.locator("#house-eco").click()
     page.locator("#house-rooms .check-all input").check()
@@ -314,7 +314,7 @@ def test_the_device_put_during_its_reload(new_context, case, watch, guard, way):
     form = row.locator("form.pair-device-form")
     form.wait_for(state="visible")
     form.locator("select").first.select_option(index=1)
-    page.route("**/api/v1/cubes/*/devices/*", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+    safe_route(page, "**/api/v1/cubes/*/devices/*", lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
     held = []
 
@@ -324,7 +324,7 @@ def test_the_device_put_during_its_reload(new_context, case, watch, guard, way):
         else:
             route.continue_()
 
-    page.route("**/api/v1/cubes/*/rooms?devices=all", first_read)
+    safe_route(page, "**/api/v1/cubes/*/rooms?devices=all", first_read)
     form.locator("button[type=submit]").click()
     assert wait_held(page, held), "the put's reload is on its way"
     end_session(page, way)
@@ -370,7 +370,7 @@ def hold_first(page, pattern, method, held):
         else:
             route.continue_()
 
-    page.route(pattern, handle)
+    safe_route(page, pattern, handle)
 
 
 @pytest.mark.parametrize("way", WAYS)
@@ -449,7 +449,7 @@ def test_the_search_for_cubes_reload(new_context, case, watch, guard, way):
     choice does not stay "Searching…", and the search can run again."""
     page = owner_page(new_context, guard, watch, URL, TOKEN)
     page.evaluate("clearInterval(state.pollTimer)")
-    page.route("**/api/v1/cubes/discover", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"found": []})))
+    safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"found": []})))
     held = []
     hold_first(page, "**/api/v1/cubes", "GET", held)
     choose_cube(page, "__discover")
