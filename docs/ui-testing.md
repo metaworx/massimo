@@ -1,4 +1,4 @@
-# Testing the web UI (v1.59.0)
+# Testing the web UI (v1.60.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -164,6 +164,12 @@ Block 7):
   a reconnect of the server's in `test_shell_updates.py`'s count
   of Rooms shown again failed the old three of three, four reads,
   and passed the new three.
+  A second source: the structure check's "done" line,
+  two minutes after a pairing or a removal,
+  and a list of a full page, the log's newest 200,
+  which a live line lifts past what a reload brings:
+  `test_log_filters` counted 201 lines and got 200 back
+  (the soak of 2026-12-09, 1100-de; AP SteadyTests v2.4, Block 15).
   The stream stays open, and every event is recorded as it comes (`Stream`,
   its `held` true until it is handed on);
   events a test dispatches, `wait_log_live`'s probes among them,
@@ -174,6 +180,7 @@ Block 7):
   The hold is within one document:
   a block whose page was loaded anew fails at its end.
   The counts that take it: `test_unsaved.py`'s drawings,
+  `test_log.py`'s lines of the log in `test_log_filters`,
   `test_data_updates.py`'s reads of each source,
   and `test_shell_updates.py`'s reads of each page shown,
   of Rooms shown from another page or again, and of the poll after it,
