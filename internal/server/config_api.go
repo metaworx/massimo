@@ -406,11 +406,12 @@ func (b before) hold(rt *runtime, reached bool) {
 }
 
 // moveDevice renames a device the metadata lists, md.Devices[idx],
-// and moves it to another room as the original software does; withCopy
-// says that the copy follows, which needs configure. A thermostat's new
-// room's state is read before the links and held once they reached a
-// member of the room (roomBefore). It returns the placement, its room 0
-// when the room stayed.
+// and moves it to another room as the original software does, the
+// masters of the rooms it leaves and enters settled in the metadata
+// (cubeio.SettleMasters); withCopy says that the copy follows, which
+// needs configure. A thermostat's new room's state is read before the
+// links and held once they reached a member of the room (roomBefore).
+// It returns the placement, its room 0 when the room stayed.
 func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, md *cube.Metadata, idx int, c *cube.DeviceConfig, name *string, roomID *int, withCopy bool) (placement, error) {
 	rf, cur := c.RFAddress, md.Devices[idx]
 	var at placement
@@ -466,6 +467,9 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 		cp.Devices[idx].Name = strings.TrimSpace(*name)
 	}
 	cp.Devices[idx].RoomID = newRoom
+	if newRoom != cur.RoomID {
+		cubeio.SettleMasters(&cp, cur.RoomID, newRoom) // the rooms left and entered
+	}
 	if err := s.writeMetadata(ctx, rt, &cp); err != nil {
 		return placement{}, err
 	}
@@ -582,9 +586,11 @@ func (s *Server) addDevice(ctx context.Context, r *http.Request, rt *runtime, md
 // the Cube as the original software deletes it
 // (cubeio.Writer.RemoveDevice, the hidden devices left out), unlinked
 // from its room's partners, t:, and the metadata without it; a device
-// only the metadata lists, without a C line, loses its entry alone. The
-// metadata write's event, or the device_forgotten one of a device in no
-// room, tells the clients. It runs under the Cube's structure lock.
+// only the metadata lists, without a C line, loses its entry alone.
+// Either metadata settles the master of the room left
+// (cubeio.SettleMasters). The metadata write's event, or the
+// device_forgotten one of a device in no room, tells the clients. It
+// runs under the Cube's structure lock.
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
@@ -633,6 +639,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) error {
 				cp.Devices = append(cp.Devices, d)
 			}
 		}
+		cubeio.SettleMasters(&cp, listed.RoomID) // the room left
 		if err := s.writeMetadata(ctx, rt, &cp); err != nil {
 			return err
 		}

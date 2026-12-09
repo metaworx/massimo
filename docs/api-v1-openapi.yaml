@@ -2336,7 +2336,12 @@ paths:
         with the room's members (0x20 both ways, after a wakeup), given
         the room's group (0x22) and listed under name, without name under
         the default "<room name> <type> <n>" a repair's listing gives;
-        without room_id it answers 409. A thermostat put into a room, by
+        without room_id it answers 409. The metadata of a move or an add
+        sets the master of the room left and of the room entered: a master
+        still a radiator or wall thermostat of the room stays, else the
+        room's wall thermostat, else its first radiator thermostat, never
+        a window contact or an eco switch, 000000 where neither is left
+        (FakeGroup v1.1, Block 6). A thermostat put into a room, by
         an add or a move, then gets the room's state and settings: 0x40
         to the device directly with the room's state from before the
         change, read before the device is linked and held for the room
@@ -2438,7 +2443,8 @@ paths:
         device in room 255 by its C line is not unlinked. Then t: with
         the force flag, which makes the Cube send the device a factory
         reset; then the metadata without it, where it was listed. A device
-        the metadata lists without a C line loses its entry alone. The
+        the metadata lists without a C line loses its entry alone. Either
+        metadata sets the master of the room left as a move does. The
         server's copy forgets the device at once. A device that never
         answers stays in the Cube's memory and comes back, unlisted, with
         the next full read.

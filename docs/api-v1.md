@@ -4521,7 +4521,8 @@ one to each window contact among its partners,
 and one to the device for each partner;
 then, after a wakeup of the new room and of the device,
 the same with 0x20 add link partner and 0x22 set group;
-then the metadata is written.
+then the metadata is written,
+with the masters of the room left and of the room entered set by the rule below.
 The Cube takes a 0x23 only for the room the device's C line names,
 and a room's wakeup reaches only the devices whose C line names the room
 (seen on the test Cube on 2026-11-26, docs/cube-protocol.md):
@@ -4544,6 +4545,7 @@ one to each window contact among its partners,
 and one to the new device for each partner
 (two shutter contacts are not linked with each other), then 0x22 set group,
 then the metadata with the device listed under its name in the room,
+the room's master set by the rule below,
 then a re-read of its C line.
 Without `name` it is listed under the default a repair's listing gives (D200-A):
 `<room name> <type> <n>`, such as `Bath radiator thermostat 2`
@@ -4553,6 +4555,20 @@ under Repairs).
 A device whose C line names another room (paired long ago and never listed) is
 first unlinked from that room with 0x23 remove group and 0x21 remove link partner,
 as in a move.
+
+**The rooms' masters.**
+A move, an add and a removal (`DELETE …/devices/{rf}`)
+set the master of each room whose members they change,
+by one rule (FakeGroup v1.1, Block 6):
+a master that is still a radiator or wall thermostat of the room stays;
+else the room's wall thermostat,
+else its first radiator thermostat in the list's order,
+never a window contact or an eco switch;
+000000 where the room has neither left.
+So a radiator or wall thermostat put into a room at 000000 becomes its master,
+and a room left with its wall thermostat alone gets the wall thermostat,
+where the original software writes 000000.
+The other rooms keep their masters.
 
 A thermostat put into a room, by an add or a move,
 then gets the room's state and settings, in the order of the copy
@@ -4676,7 +4692,8 @@ Hidden devices are no partners,
 and a device whose C line names room 255 is not unlinked at all.
 Then `t:01,1,<rf>`, delete with the force flag,
 which the Cube answers `A:` and which makes it send the device a factory reset;
-then, for a device the metadata lists, the metadata without it.
+then, for a device the metadata lists, the metadata without it,
+its room's master set as "The rooms' masters" under `PUT …/devices/{rf}` says.
 The server's copy forgets the device at once:
 it is gone from the devices, the rooms and the counts,
 and the stream reports `metadata` (for a listed device) and `device_forgotten`.
@@ -4699,7 +4716,8 @@ or when the change left a member of the rooms concerned with the error flag
 or a link error it did not have before.
 
 A device the metadata lists without a C line, a leftover,
-loses its entry in the metadata, and nothing is sent by radio.
+loses its entry in the metadata, its room's master set as above,
+and nothing is sent by radio.
 
 The answer is `{"ok": true, "budget": {…}}`.
 A hidden device and an unknown address are `404`, the Cube itself `400`,
