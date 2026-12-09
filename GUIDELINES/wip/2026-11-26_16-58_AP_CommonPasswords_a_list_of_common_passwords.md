@@ -1,4 +1,4 @@
-# AP CommonPasswords v1.2: Common passwords from Pwned Passwords
+# AP CommonPasswords v1.3: Common passwords from Pwned Passwords
 
 ## TL;DR
 
@@ -17,7 +17,7 @@ a switch turns the list off, and System info then warns.
 - off → an option and a variable, for a test server, say;
   System info warns (AccessEnds.D43-A)
 - credits → the terms' words, their one unsettled clause quoted
-- decided → D1-A, D2-D, D3-A to D9-A, D10-A, D11-A, D12-A, D13-C (2026-12-09)
+- decided → D1-A, D2-D, D3-A to D9-A, D10-A, D11-A, D12-B, D13-C (2026-12-09)
 - list not to be had at a submit → the user asked: try again, use it anyway,
   or cancel (D13-C)
 
@@ -122,8 +122,8 @@ The owner, 2026-12-09.
   that the check has been disabled on this build due to GODEBUG=fips140=only.
   Browser still checking."
   Not taken: leaving the warning as it was; a SHA-1 of our own (C).
-- **D12-A, a browser without `requestSubmit`:**
-  its fallback stays without a test.
+- **D12-B, a browser without `requestSubmit`:**
+  its fallback gets a test (the owner, after first taking A, no test).
   A check of what the browser can do, with a warning, is the roadmap's,
   not this plan's.
 - **D13-C, the list not to be had at a submit:**
@@ -531,7 +531,8 @@ whose output it commits.
 
 - **Goal:**
   no password goes unchecked in silence, and System info says the truth where
-  the server cannot check (D13-C, D11-A).
+  the server cannot check (D13-C, D11-A), and the old browser's submit is held by a
+  test (D12-B).
 - **Changes:**
   1. The page, in one shared part that the five forms of a new password use:
      at a submit, where the list is loaded, as now;
@@ -556,7 +557,9 @@ whose output it commits.
 - **Tests,** each seen failing first:
   the UI's: each of the three answers, with the list's fetch failing and with it
   held past the wait; nothing asked with the switch off; System info's warning
-  for each of the two causes.
+  for each of the two causes;
+  a form submitted in a page without `requestSubmit` while the list is on its way
+  (D12-B).
   Go's: `/healthz` and `GET /api/v1/system` where SHA-1 is not to be had.
 - **Documents:**
   `docs/ui.md`, `docs/api-v1.md`, the OpenAPI file, `src/api.d.ts`.
@@ -613,3 +616,5 @@ Assisted-by: claude-code:claude-opus-5-5
   for 0.19.
 - v1.2 (2026-12-09): D10-A to D12-A and D13-C, with Block 3, Ask;
   folds in NOTE CommonPasswords v1.1: how the run went.
+- v1.3 (2026-12-09): D12-B in place of D12-A: Block 3 tests the submit without
+  `requestSubmit`.
