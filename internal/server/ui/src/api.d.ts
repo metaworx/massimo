@@ -1032,6 +1032,46 @@ export interface RepairResult {
   still_flagged?: string[];
 }
 
+/**
+ * A wakeup on demand of a room or a device: whether the Cube answered its line
+ * with A:, which says nothing of who heard it, the line, and the budget the
+ * Cube last reported, an A: carrying none
+ */
+export interface WakeupResult {
+  ok: boolean;
+  /** Whether the Cube answered the line with A: */
+  accepted: boolean;
+  /** The line sent, such as z:1e,G,06 or z:1e,D,0abcde */
+  line: string;
+  budget?: Budget;
+}
+
+/**
+ * The Cube's clock set (POST …/clock): whether the Cube answered the line
+ * with A:, the line and the time it carries, the devices the estimate counts
+ * and the estimate, and the budget the Cube last reported, an A: carrying none
+ */
+export interface ClockResult {
+  ok: boolean;
+  /** Whether the Cube answered the line with A: */
+  accepted: boolean;
+  /** The line sent, such as v:Q0VUAAAKAAMAAA4QQ0VTVAADAAIAABwg,327cf7b8 */
+  line: string;
+  /**
+   * The server's time the line carries, as it was sent
+   * @format date-time
+   */
+  time: string;
+  /** The devices the Cube shows, which the estimate counts */
+  devices: number;
+  /**
+   * What the Cube's sending of the time to its devices is expected to cost of
+   * its duty cycle, in points: about 8 per device
+   */
+  estimate_pct: number;
+  budget?: Budget;
+}
+
 export interface RestorePlan {
   /**
    * SHA-256 over the step list (texts and command lines); POST …/restore
@@ -1906,6 +1946,40 @@ export interface Cube {
     logged: string;
   };
   /**
+   * The Cube's clock more than 5 minutes off the server's at a greeting, by its
+   * H line, while the log's cube_clock warning stands; absent otherwise
+   * (docs/api-v1.md, GET /api/v1/cubes)
+   */
+  clock_off?: {
+    /**
+     * How far the Cube's clock is ahead of the server's, in seconds, negative
+     * behind: to about 30 s, the H line having minutes only
+     */
+    offset_s: number;
+    /**
+     * The H line's date and time at the newest greeting, the Cube's own time
+     * zone
+     */
+    cube_time: string;
+    /** The server's clock at that greeting in the Cube's time zone */
+    server_time: string;
+    /**
+     * The first greeting of the run that found it off, or the stored warning's
+     * @format date-time
+     */
+    since: string;
+    /**
+     * When the log's cube_clock warning was given
+     * @format date-time
+     */
+    logged: string;
+  };
+  /**
+   * What setting the Cube's clock and its devices' (POST …/clock) is expected
+   * to cost of its duty cycle, in points: about 8 per device it shows
+   */
+  clock_estimate_pct?: number;
+  /**
    * The Cube's visible devices with a problem (a communication or link error, a
    * battery level weak or low, or the battery flag where the server keeps no
    * level, a window open), each with its room's name; absent where none
@@ -2327,6 +2401,37 @@ export interface Device {
    * virtual wall thermostat and a device without state
    */
   battery?: "ok" | "weak" | "low";
+  /**
+   * A radiator or wall thermostat's clock as the server estimates it at the
+   * switch points of its week programme in auto mode: known, with its offset
+   * and level by clock_warn and clock_error, or unknown with why. Absent for a
+   * virtual wall thermostat and a device that is no thermostat
+   */
+  clock?: {
+    level: "ok" | "warn" | "error" | "unknown";
+    /**
+     * How far the device's clock is ahead of the server's, negative behind, in
+     * whole minutes as seconds; with a known level only
+     */
+    offset_s?: number;
+    /**
+     * When the server saw the switch point that told it; with a known level
+     * only
+     * @format date-time
+     */
+    seen?: string;
+    /**
+     * With unknown: the event since which it is not known (batteries,
+     * wall_return, time_change, cube_restart, clock_set), or what gives no
+     * estimate yet (no_report, not_auto, no_switch, waiting)
+     */
+    why?: "batteries" | "wall_return" | "time_change" | "cube_restart" | "clock_set" | "no_report" | "not_auto" | "no_switch" | "waiting";
+    /**
+     * With an event's why, when it came
+     * @format date-time
+     */
+    since?: string;
+  };
   /**
    * A radiator or wall thermostat's comfort temperature, from its configuration
    * (C line); absent for another device and where the Cube sent none

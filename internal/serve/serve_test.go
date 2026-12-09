@@ -374,7 +374,7 @@ func fakeAnnounce(t *testing.T, err error) (got chan announce.Service, stopped c
 	oldBrowse := browseHomeAssistant
 	browseHomeAssistant = func(context.Context, time.Duration, ...net.IP) ([]announce.HomeAssistant, error) {
 		return []announce.HomeAssistant{
-			{Name: "Casa Leone", From: net.IPv4(192, 0, 2, 20), Port: 8123, UUID: "0123456789abcdef0123456789abcdef", Location: "Casa Leone", Version: "2026.11.1", InternalURL: "http://192.0.2.20:8123"},
+			{Name: "Casa Esempio", From: net.IPv4(192, 0, 2, 20), Port: 8123, UUID: "0123456789abcdef0123456789abcdef", Location: "Casa Esempio", Version: "2026.11.1", InternalURL: "http://192.0.2.20:8123"},
 			{Name: "old", From: net.IPv4(192, 0, 2, 21), UUID: "not-an-id"},
 		}, nil
 	}

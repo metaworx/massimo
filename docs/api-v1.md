@@ -277,14 +277,14 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
-| `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well |
+| `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password, tokens, the identities they sign in with; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner` | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}` |
-| `cubes` | add, configure and remove Cubes | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}` |
+| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
@@ -1184,6 +1184,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
 | `setting_duration_range_off` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range, which `0` switches off |
 | `setting_alert_under_warning` | 400 | `alert`, `warning` | `window_alert_after`, its duration `alert`, under `window_warn_after`, its duration `warning`, each as the request leaves it in effect |
+| `setting_error_not_above_warning` | 400 | `error`, `warning` | `clock_error`, its duration `error`, not above `clock_warn`, its duration `warning`, each as the request leaves it in effect |
 | `capability_required_to_set` | 403 | `capability`, `setting` | the request sets `setting`, a value or `null`, which needs `capability` of the caller besides `settings`: `audit.keep_days` needs `audit`; refused before any of its keys is written |
 | `update_window_bad` | 400 | `window`, `example` | `update.auto_window` is no window `HH:MM-HH:MM`, such as `example` |
 | `update_window_short` | 400 | `window`, `min` | `update.auto_window` is shorter than `min` minutes |
@@ -2318,7 +2319,7 @@ An integration is registered by the owner, without a key typed anywhere:
 1. The integration asks: `POST /api/v1/integrations/requests`, without a key,
 
    ```json
-   {"kind": "homeassistant", "name": "Casa Leone", "instance_id": "<32 hex>",
+   {"kind": "homeassistant", "name": "Casa Esempio", "instance_id": "<32 hex>",
     "url": "http://homeassistant.local:8123", "version": "2026.11.1"}
    ```
 
@@ -3006,7 +3007,7 @@ and a request answered with an error once its keys went has them all the same:
 
 ```json
 {"id": 44, "time": "…", "user": "owner", "token_id": 1, "remote": "192.168.1.20", "action": "token.revoke", "target": "token:7",
- "detail": {"cause": "integration.approve", "integration": "<uuid>", "key": {"id": 7, "uuid": "…", "name": "integration Casa Leone"}, "heirs": []},
+ "detail": {"cause": "integration.approve", "integration": "<uuid>", "key": {"id": 7, "uuid": "…", "name": "integration Casa Esempio"}, "heirs": []},
  "result": "ok"}
 ```
 
@@ -3270,6 +3271,39 @@ or `refresh_interval` in the settings) among them.
   "free_slots": 1, "logged": "2026-11-14T09:02:00+01:00"}
 ```
 
+`clock_off` says that the Cube's clock is off the server's (AP ClockWakeup v1.1,
+Block 3):
+a Cube that reaches its NTP servers is right again within minutes,
+so a difference at a greeting says that it does not,
+and a wrong Cube clock shifts every programme of the Cube.
+At each greeting the server compares the `H` line's date and time,
+the Cube's local time to the minute,
+with its own clock in the Cube's time zone,
+by the Cube's own rules (`config`'s `tz_winter` and `tz_summer`).
+The Cube's clock lies somewhere in the `H` line's minute,
+so it is off where that whole minute lies more than 5 minutes from the server's:
+the Cube's log event `cube_clock` at `warn`, once in a run (see the log, below),
+and `clock_off`, while the warning stands.
+A later greeting within the 5 minutes gives `cube_clock` at `info`,
+which settles the warning and drops `clock_off`.
+`clock_off` has `offset_s`, how far the Cube's clock is ahead of the server's,
+in seconds and negative behind, to about 30 s,
+the `H` line's `cube_time` and the server's `server_time` in the Cube's time zone,
+both at the newest greeting,
+`since`, the first greeting of the run that found it off,
+and `logged`, when the warning was logged.
+After a restart a warning in the store stands, with its `since`,
+and is not logged again.
+`POST …/clock` (below) gives the Cube and its devices the server's time;
+`clock_estimate_pct` is what it is expected to cost of the Cube's duty cycle,
+in points: about 8 per device the Cube shows (`devices`).
+
+```json
+"clock_off": {"offset_s": 390, "cube_time": "2026-11-03 19:51", "server_time": "2026-11-03 19:45:00",
+  "since": "2026-11-03T20:45:00+01:00", "logged": "2026-11-03T20:45:01+01:00"},
+"clock_estimate_pct": 48
+```
+
 `problems` lists, where there are any,
 the Cube's visible devices with a problem, as `GET …/devices` shows them,
 each with its room's name (`room`): a communication or link error,
@@ -3509,6 +3543,8 @@ The server's settings in the store:
   "duty_wait":         {"value": "10m", "default": "10m", "set": false, "in_effect": "10m", "applies": "restart"},
   "window_warn_after": {"value": "5m",  "default": "5m",  "set": false, "in_effect": "5m",  "applies": "now"},
   "window_alert_after": {"value": "10m", "default": "10m", "set": false, "in_effect": "10m", "applies": "now"},
+  "clock_warn":        {"value": "15m", "default": "15m", "set": false, "in_effect": "15m", "applies": "now"},
+  "clock_error":       {"value": "30m", "default": "30m", "set": false, "in_effect": "30m", "applies": "now"},
   "update.channel":    {"value": "alpha", "default": "alpha", "set": false, "in_effect": "alpha", "applies": "now"},
   "update.auto":       {"value": "off", "default": "off", "set": false, "in_effect": "off", "applies": "now"},
   "update.auto_window": {"value": "03:00-05:00", "default": "03:00-05:00", "set": false, "in_effect": "03:00-05:00", "applies": "now"},
@@ -3550,6 +3586,10 @@ both apply at once, the intervals at the next start.
 before it counts as open too long,
 a warning and then an alert (5 and 10 minutes, 1m to 24h,
 the alert not under the warning, at once; a device's `window`, above).
+`clock_warn` and `clock_error` are how far off a device's clock may be
+before it counts as a warning and then an error (15 and 30 minutes, 5m to 3h,
+the error above the warning, at once; a device's `clock`, above):
+a device's level follows a change at once, its log at its next switch point.
 `commands.keep_days` is how many days finished commands are kept (see Commands),
 a number, 0 for ever, the default, at most 3650, and applies at once:
 a lower value removes the older finished commands within moments;
@@ -3648,7 +3688,8 @@ and `serverbackup.time` a time `HH:MM`.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,
-`window_warn_after` and `window_alert_after` 1m to 24h.
+`window_warn_after` and `window_alert_after` 1m to 24h,
+`clock_warn` and `clock_error` 5m to 3h.
 Every value is checked before any is written.
 The answer is that of `GET`.
 
@@ -3720,6 +3761,58 @@ the Cube did not greet again within the minute, as when it is not reachable
 or another client holds it (`link` `busy`),
 or the server still holds a lost connection to it (`link` `held`).
 The error names the reconnect's error and the `link` after it.
+
+### POST /api/v1/cubes/{sn}/clock
+
+Sets the Cube's clock to the server's time, with the capability `cubes`
+(AP ClockWakeup v1.1, D2-A):
+a wrong Cube clock shifts every programme of the Cube.
+The server sends `v:<rules>,<time>`:
+the Cube's own time-zone rules, as its `config` has them (`tz_winter`,
+then `tz_summer`), in base64,
+and the server's time as the line goes,
+in seconds since 2000-01-01 00:00 UTC as 8 hex digits.
+On the test Cube (firmware 1.1.3, docs/cube-protocol.md) the Cube answered `A:`,
+its `H` line showed the time set,
+and on its own it then used 15 points of its duty cycle within a minute
+for its two devices, after which the wall thermostat showed the new time.
+So the request is expected to cost about 8 points per device the Cube shows
+(`estimate_pct`, the Cube's `clock_estimate_pct`, D13-A),
+and the Cube's queue holds the line until the duty cycle leaves room for it
+below the queue's limit, 95 %:
+the log's `hold` with `reason` `duty_cycle` names the room it waits for (`cost_pct`),
+and the budget is read again after each wait (`duty_wait`).
+An estimate above the limit waits for an empty duty cycle.
+The line is built again as it is sent,
+so that a hold does not make it carry an old time;
+one still held when the request ends, after two minutes, is not sent.
+A second request replaces one still waiting in the queue, which answers `409`.
+It needs no body, and answers `200`:
+
+```json
+{"ok": true, "accepted": true, "line": "v:R01UAAAKAAMAAAAAQlNUAAADAAIAAA4Q,327cf7b8",
+ "time": "2026-11-03T19:51:20Z", "devices": 6, "estimate_pct": 48,
+ "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
+```
+
+`accepted` says whether the Cube answered the line with `A:`;
+`time` is the server's time the line carries;
+`budget` is the one the Cube last reported, an `A:` carrying none.
+Once the Cube took the line,
+the Cube's log has `clock_set` (see the log, below),
+the push to its devices, which can change their clocks,
+and the server reads the Cube again 15 s later, as `POST …/refresh` does:
+its greeting's clock settles a `cube_clock` warning where it agrees.
+The Cube's NTP, where it reaches its servers,
+sets its clock again within minutes,
+and that sends nothing to the devices (docs/cube-protocol.md).
+`409` comes while the Cube reboots (`link` `rebooting`),
+while its serial or address is not known yet,
+and when a newer request took the request's place before its turn;
+`503` `cube_not_connected_yet` before the Cube's greeting brought its rules;
+`502` when the line could not be sent,
+or the request ended while the line was held.
+The audit row's action is `cube.clock`, and the log shows a **change** line.
 
 ### POST /api/v1/cubes/discover
 
@@ -3939,6 +4032,44 @@ A change of a device's level is a `battery` event in the log,
 its `summary` the `level` and the one before (`from`); `low` at warn.
 Where someone marked new batteries, its `summary` has `cause` `replaced` too,
 and `by` names who marked them.
+
+`clock`, beside `state`, is a radiator or wall thermostat's clock
+as the server estimates it (AP ClockWakeup v1.1, Block 5);
+no line of the Cube carries a device's time.
+In auto mode, a device changes its setpoint from one period's temperature
+to the next at the switch points of its week programme, by its own clock:
+a change seen within 3 hours of such a switch point,
+read by the server's clock in the Cube's time zone,
+says how far the device's clock is off,
+`offset_s`, ahead positive, behind negative, in whole minutes.
+Two such offsets within 5 minutes of each other make it known.
+The poll and a wall thermostat's 3 minutes between reports leave a few minutes of doubt,
+so a smaller offset says nothing.
+A change by hand to a temperature the programme does not switch between
+says nothing either.
+`level` is `ok`, or `warn` and `error` once the offset reaches
+`clock_warn` and `clock_error` (15 and 30 minutes, see the settings);
+`seen` is when the server saw the switch point that told it.
+A clock not known is `unknown`, with `why`:
+since an event that can change it, with its `since`,
+new batteries marked or a low level `ok` again (`batteries`),
+a wall thermostat back after 5 minutes or more without reports (`wall_return`),
+the Cube's change of summer or winter time for a device that does not switch
+by itself (`time_change`), a Cube restart (`cube_restart`),
+the clocks set through the server (`clock_set`, `POST …/clock`);
+else what gives no estimate yet:
+no current report (`no_report`), not in auto mode (`not_auto`),
+a programme of one temperature (`no_switch`),
+or no two switch points that agree yet (`waiting`).
+A clock not known alarms no one.
+The server keeps the estimates in memory
+and rebuilds them at a start from its log's last week.
+At `warn` and `error` the device is among its Cube's `problems` (`GET /api/v1/cubes`),
+and the web UI marks its row and tile;
+the remedy is Set the clocks on the Cube's page (`POST …/clock`).
+An offset that changes a device's level from its last `clock` event's
+is a `clock` event in the log (below).
+Absent for a virtual wall thermostat and a device that is no thermostat.
 
 How old the values are: a device with state also has `received`,
 the time per value of `state` (same names) at which the server saw its current
@@ -5445,6 +5576,47 @@ The log's **device change** names a re-link `relink`, "unlink all and re-link"
 `unlink_relink`, a re-sent configuration `config` and a placement `move`;
 one of a room has no device and names its `rooms`.
 
+### Wakeups: POST …/rooms/{id}/wakeup and …/devices/{rf}/wakeup
+
+A wakeup on demand of a room or of one device,
+with the capability `repair` (AP ClockWakeup, D1-A):
+a wakeup keeps the devices it reaches listening for about a minute,
+so that what follows reaches them at once,
+for a diagnosis or before commands to a device that answers late.
+
+- `POST …/rooms/{id}/wakeup` sends `z:1e,G,<room>`,
+  the room's id in two hex digits:
+  it reaches the devices whose C line names the room.
+- `POST …/devices/{rf}/wakeup` sends `z:1e,D,<rf>`:
+  the device, named by its radio address or its serial, in a room or in none.
+  A virtual wall thermostat is no device of the Cube (wake its room),
+  nor is the Cube itself: both `400`.
+
+The value is always `1e` (D3-A):
+measured on hardware, the devices listen for about a minute whatever it is,
+and a wakeup ends with the Cube's LAN connection (docs/cube-protocol.md).
+A room's costs about 3 % of the duty cycle, a device's 2 to 3 %.
+The line goes through the Cube's queue as every radio command does,
+held while the duty cycle is used up or fewer than 5 memory slots are free
+(the log's `hold`);
+a second wakeup of the same room or device replaces one still waiting there,
+which answers `409`.
+There is no preview and no plan: one line of a known cost.
+An unknown room answers `404` `room_unknown`,
+an unknown device `404` `device_unknown`,
+a Cube not yet connected `503` `cube_not_connected_yet`.
+
+```json
+{"ok": true, "accepted": true, "line": "z:1e,G,06",
+ "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
+```
+
+`accepted` says whether the Cube answered the line with `A:`,
+which says nothing of which devices heard it;
+`budget` is the one the Cube last reported, an `A:` carrying none.
+The audit row's action is `room.wakeup` or `device.wakeup`,
+and the log shows a **change** line for each.
+
 ### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
 
 A page of the Cube's events, oldest first,
@@ -5631,6 +5803,8 @@ of the same Cube, or of the server for the server's own:
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
+| `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
+| `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 
 Any other, such as `proxy_discarded`, `proxy_delete_refused`, `open_setup`
@@ -5864,7 +6038,9 @@ discarded it, the communication error of the devices it reaches was reset
 and it was sent again),
 `dropped` and `failed` with their `error`;
 `hold` at `warn`, the radio commands waiting (`reason` `duty_cycle` with
-`duty_pct` and `until`, or `memory_slots` with `free_slots` and `wait_s`).
+`duty_pct` and `until`, and `cost_pct` where a command's expected cost,
+the Cube's clock set (`POST …/clock`), finds no room for it,
+or `memory_slots` with `free_slots` and `wait_s`).
 `structure`, source `cube`, a removal,
 placement or move read back (see "Structure changes read back"),
 or a repair's radiograms ("Repairs"),
@@ -5887,6 +6063,36 @@ each settles the one before it, so that the newest is the alert;
 its `summary` has the `free_slots` of the reading,
 the `since` of the first reading below 5 and, below 2,
 the `full_since` of the first.
+`cube_clock`, source `cube`,
+the Cube's clock at a greeting against the server's
+(see `clock_off` under `GET /api/v1/cubes`):
+at `warn` with `state` `off`, more than 5 minutes apart, once in a run,
+and at `info` with `state` `ok` at the first greeting within them,
+which settles it, so that the newest is the alert;
+its `summary` has the `offset_s` (the Cube's clock ahead, negative behind,
+to about 30 s), the `H` line's `cube_time`,
+the server's `server_time` in the Cube's time zone,
+and the `since` of the first greeting found off.
+`clock_set`, source `cube`, at `info`,
+the Cube took the server's time (`POST …/clock`),
+which it sends on to its devices by radio, and which can change their clocks;
+with the request's user and `command`,
+and in its `summary` the `line`, the `time` it carries,
+the `devices` and the `estimate_pct` of the duty cycle,
+and the `duty_pct` the Cube last reported before it,
+against which the read-back's greeting shows what the push cost.
+`clock`, source `device`, a device's clock at its switch points
+(see the devices' `clock`), written when an offset changes the device's level
+from its last `clock` event's, none counting as `ok`:
+at `warn` for `warn` and `error`, an alert,
+at `info` for `ok`, which settles it;
+the same device's next `clock` settles it at any level,
+so that the newest is the alert.
+A clock not known writes nothing.
+Its `summary` has the `level`, the one before (`from`),
+the `offset_s` in whole minutes, ahead positive,
+when the switch point was `seen`, and the switch point itself, `switch_at`,
+`YYYY-MM-DD HH:MM` by the Cube's time.
 `mismatch`, source `cube`, a C line and the room list, or the members of a room,
 that differ (see "The Cube's lines against its room list" under the devices):
 at `warn` with `state` `found`, once, a room master's again once read,

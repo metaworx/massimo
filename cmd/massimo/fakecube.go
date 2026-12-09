@@ -25,6 +25,7 @@ func runFakeCube(args []string) error {
 	file := fs.String("greeting", "", "file with the protocol lines to send on connect (a capture, or a backup's lines)")
 	duty := fs.Int("duty", 0, "duty cycle percentage to report in S replies")
 	freeSlots := freeSlotsFlag(fs)
+	clock := fs.Bool("clock", false, "keep the greeting's H line at this computer's time in the Cube's own time zone (its C line's rules), as a Cube whose clock is right, so that serve finds its clock right (default: the H line's date and time are the greeting's own)")
 	discovery := fs.String("discovery", "", "also answer UDP discovery on this address, such as 127.0.0.1:23273, as a Cube that is not configured (serve finds it with -discover-target <that address>)")
 	discoverySerial := fs.String("discovery-serial", "KEQ0000000", "serial of the Cube that answers -discovery")
 	fixture := fs.String("fixture", "", "serve a built-in house instead of -greeting: rooms (a wall thermostat with two radiator thermostats, three radiator thermostats, a shutter contact alone)")
@@ -58,6 +59,9 @@ func runFakeCube(args []string) error {
 	srv := &fakecube.Server{Greeting: greeting, Duty: *duty, Apply: *apply, ApplyAfter: *applyAfter, BoostFor: *boostFor,
 		SingleClient: *singleClient, HoldDead: *holdDead}
 	freeSlots(srv)
+	if *clock {
+		srv.SetClock(time.Now)
+	}
 	if *pair != "" {
 		if srv.Pair, err = parsePair(greeting, *pair); err != nil {
 			return fmt.Errorf("fakecube: -pair: %w", err)

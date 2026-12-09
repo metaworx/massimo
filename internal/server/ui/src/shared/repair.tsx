@@ -9,7 +9,9 @@
  * a Cube, a room or a device is shown: Repair…, and the box of the
  * repairs offered there. Each says what it would send and what that
  * costs, from its preview (GET, which sends nothing), and asks before it
- * runs (POST with the preview's plan), "unlink all and re-link" twice. A
+ * runs (POST with the preview's plan), "unlink all and re-link" twice;
+ * a device's Wake up, one line of a known cost, is sent at once (AP
+ * ClockWakeup v1.1, Block 2). A
  * box's state is kept by its scope, live: open, the previews, a name
  * typed, a question open, a run under way and its outcome, so that a
  * tile, a row or a panel that follows data never closes a box or drops
@@ -18,7 +20,7 @@
 
 import { signal } from "@preact/signals";
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
-import type { RepairPlan, RepairResult } from "../api";
+import type { RepairPlan, RepairResult, WakeupResult } from "../api";
 import type { Outcome } from "./action";
 import { ResultLine } from "./badge";
 import { TextField } from "./field";
@@ -37,13 +39,16 @@ export type RepairKind = "cube" | "room" | "device";
  * A repair a box offers: key names its texts (repair.<key>,
  * repair.<key>Help), route is the end of its path, needs a capability it
  * needs besides repair, and warn says that Run… warns first and asks
- * twice ("unlink all and re-link", D163-B).
+ * twice ("unlink all and re-link", D163-B); direct says that it has no
+ * preview and no plan, and its button (repair.<key>Run) sends it at once,
+ * as a device's wakeup on demand (AP ClockWakeup v1.1, Block 2).
  */
 interface Repair {
   key: string;
   route: string;
   needs?: string;
   warn?: boolean;
+  direct?: boolean;
 }
 
 /** REPAIRS are the repairs a box of each kind offers, in their order. */
@@ -59,6 +64,7 @@ const REPAIRS: Record<RepairKind, Repair[]> = {
     { key: "config", route: "/repair/config" },
     { key: "place", route: "/repair/place" },
     { key: "list", route: "/repair/list" },
+    { key: "wakeup", route: "/wakeup", direct: true },
   ],
 };
 
@@ -146,10 +152,14 @@ function open(box: Box): boolean {
   return boxes.peek()[box.scope] === box;
 }
 
-/** loadRepairs reads every preview of a box, keeping a run's outcome. */
+/** loadRepairs reads every preview of a box, keeping a run's outcome; one sent at once (direct) has none to read, and is ready. */
 function loadRepairs(box: Box): void {
   for (const r of repairsOf(box)) {
     const item = box.items[r.key] || (box.items[r.key] = newItem());
+    if (r.direct) {
+      if (item.state !== "running") item.state = "ready";
+      continue;
+    }
     item.state = "loading";
     loadRepair(box, r, item);
   }
@@ -269,6 +279,41 @@ async function runRepair(box: Box, r: Repair, item: Item): Promise<void> {
 }
 
 /**
+ * wakeupOutcome says how a wakeup went: that the device listens for
+ * about a minute, with the budget the Cube last reported, or that the
+ * Cube did not take the line.
+ */
+function wakeupOutcome(res: WakeupResult): { text: string; ok: boolean } {
+  if (res.accepted === false) return { text: t("repair.wakeupNotTaken"), ok: false };
+  const text = t("repair.wakeupDone");
+  const duty = res.budget?.duty_cycle_pct, slots = res.budget?.free_memory_slots;
+  if (duty === undefined || slots === undefined) return { text, ok: true };
+  return { text: t("result.budget", { text, duty, slots }), ok: true };
+}
+
+/**
+ * runDirect sends a repair that has no preview at once, a device's
+ * wakeup, and says how it went, in a box of the scope opened again
+ * during the run as well; the box's previews are not read again, since
+ * a wakeup changes nothing they show.
+ */
+async function runDirect(box: Box, r: Repair, item: Item): Promise<void> {
+  item.state = "running";
+  const n = session();
+  try {
+    const res = await api<WakeupResult>("POST", box.path + r.route);
+    if (!stillSession(n)) return; // an answer after a sign-out says nothing
+    item.result = wakeupOutcome(res);
+  } catch (e) {
+    if (!stillSession(n)) return;
+    item.result = { text: (e as Error).message, ok: false };
+  }
+  item.state = "ready";
+  const now = boxes.peek()[box.scope];
+  if (now && now !== box) (now.items[r.key] || (now.items[r.key] = newItem())).result = item.result;
+}
+
+/**
  * RepairButton is the button that opens and closes the box of scope, for
  * a thing of kind at path; label names what it repairs, for its
  * accessible name, and skip and names are the box's (RepairOpts).
@@ -307,8 +352,9 @@ export function RepairBox({ scope }: { scope: string }) {
  * outcome of its last run, then by its state that its preview is being
  * read, why it has nothing to do, the room's name it asks for, or its
  * preview with Run…; a listing of a device the list lacks asks for the
- * device's name above its preview. Cancel or Escape on a question puts
- * the focus back on Run….
+ * device's name above its preview; one sent at once (direct) has its
+ * button alone, busy while it is sent. Cancel or Escape on a question
+ * puts the focus back on Run….
  */
 function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
   useLang(); // its texts follow the page's language
@@ -331,10 +377,17 @@ function RepairItem({ box, r, item }: { box: Box; r: Repair; item: Item }) {
       <h4 class="repair-name">{t("repair." + r.key)}</h4>
       <p class="muted small repair-help">{t("repair." + r.key + "Help")}</p>
       {item.result && <p class={"repair-result " + (item.result.ok ? "ok" : "bad")}>{item.result.text}</p>}
-      {item.state === "loading" && <p class="muted small">{t("repair.loading")}</p>}
+      {r.direct && (
+        <div class="actions repair-actions">
+          <button type="button" {...busyProps("repair-direct", item.state === "running")} onClick={() => runDirect(box, r, item)}>
+            {t("repair." + r.key + "Run")}
+          </button>
+        </div>
+      )}
+      {!r.direct && item.state === "loading" && <p class="muted small">{t("repair.loading")}</p>}
       {item.state === "none" && <p class="muted small repair-none">{item.error}</p>}
       {item.state === "name" && <RoomNameForm box={box} r={r} item={item} />}
-      {(item.state === "ready" || item.state === "running") && p && (
+      {!r.direct && (item.state === "ready" || item.state === "running") && p && (
         <>
           {naming && <DeviceNameForm box={box} r={r} item={item} />}
           {/* A name too long for the Cube has no preview of its own: nothing runs until it is shortened, which its field says (D201). */}

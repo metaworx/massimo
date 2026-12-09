@@ -148,16 +148,18 @@ The test sets the window, or holds what it checks while it checks it.
 | Go | the follow-up's re-reads an hour out (`noFollowUp`), `startServer`'s where the options set no `FollowUpDelays`; `fastFollowUps()` or the test's own delays | a count of the fake Cube's lines after a configuration write, which the product's first re-read, 15 s on, would add a `c:` to; a test that checks a re-read sets its own | "The start" |
 | Go | `testkit.NewClock(at)`; the drift tests' `checkClock` | a day, a window or a timer the test moves on itself | "The kit" |
 | Go | `testkit.Between(t, what, got, before, after, d)` | a deadline or a moment the product set, such as a hold's end, a session's end or a reboot's time: checked from `before+d` to `after+d`, the times the test read around the action, never within a margin of `time.Now()` at the check, which a pause of the runner overruns | "The kit" |
+| Go | `testkit.DayBetween(t, what, day, before, after)` | a date the product took from its clock, such as a greeting's or a printed one: the day of a moment from `before` to `after`, never compared with `time.Now()` at the check, which midnight may have passed | "The kit" |
 | Go | `r.tickets`, the clock of the stream tickets that `startServer` holds standing; `r.lateTicket(ticket, what)` of `internal/server`'s rig | a ticket redeemed late that is to be refused for what the test did meanwhile, a revoked key, a new secret, another installation accepted: never for its minute run out | "The kit" |
 | Go | `r.keepAliveByTest()` and `r.keepAlive(what, stays, ends)` of `internal/server`'s rig, the server's `streamNudge` | an event stream's end, or that it goes on, at the question its keep-alive asks: asked once by the test after its change, not keep-alives counted every 30 ms | "The kit" |
 | Go | a child or a hold the test lets go: `startChild(t)` and `c.letGo()` of `internal/install`, the update helper's `let-go` file in `cmd/massimo`, the close `hold(p)` returns in `internal/safefile` | a check that needs a child process running or a file held, which a fixed life ran out before | "The kit" |
 | Go | an option of the product's that only the test sets, 0 for its default (`cubelan.NetWaits`, `Options.discoveryLate`) | a product timer the test would wait out | "The scale" |
-| Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel; a product window the test must catch a state in, or a context within which the product must act | "The scale" |
+| Go | `MASSIMO_TEST_SCALE`, `testkit.Scale(d)` | a deadline the kit's waits do not hold, such as a `select` on a channel, a dial or a client's timeout for an answer that comes; a product window the test must catch a state in, or a context within which the product must act | "The scale" |
+| Go | `testkit.Gate` in a fake server's handler: `Pass` there, `Hold`, `Held` and the release in the test | an answer that is to come only once the product has done something by itself, such as printed its progress, or once another request is under way: never a sleep in the handler | "The kit" |
 | Go | `testkit.LiveReplyTimeout()` | the reply timeout of a test's Cube client whose connection must stay up, a held one that is to resume among them: never the short `testkit.QuickReplyTimeout`, which only a test waiting it out against a silent fake takes | "The scale" |
 | UI | `held_timers(page, *kinds)` | a state the page takes back on a timer of its own: "Copied", the toast, the settings' push | "A timed state held" |
 | UI | `held_poll(page)` | a measure of what the page does by itself, which its poll would change | "The poll held" |
 | UI | `held_timers(page, *CLOCK)`, the parts' clock (`MassimoParts.clock`) | a count of what the page draws by itself, which the page's minute or an open window's warning or alert time would draw again, at a moment the test does not choose | "A timed state held" |
-| UI | `held_stream(page)` | a count of what the page draws or reads by itself, which the server's own events would draw or read again, at a moment the test does not choose: a follow-up's re-read of a C line up to 345 s after a configuration write, an earlier file's too | "The stream held" |
+| UI | `held_stream(page)` | a count of what the page draws or reads by itself, which the server's own events would draw or read again, at a moment the test does not choose: a follow-up's re-read of a C line up to 345 s after a configuration write, an earlier file's too; the structure check's "done" line two minutes after a pairing or a removal, which lifts a list of a full page | "The stream held" |
 | UI | `fixed_read(page, sel, by)` | a control that a flag or a variable makes read-only: its line naming what decides, never its `disabled` alone, which a control saved at once has before the settings are read too | "A setting read, not a control disabled" |
 | UI | `pause_clock(page)`, with the marker `clock` | a timer of the page's that the test runs itself | `tools/ui-test/README.md`, "The fixtures" |
 | UI | `scaled_ms(seconds)`, `look_ms()`, `scaled(seconds)`, `UI_TEST_SCALE` | a time a test states: a Playwright call longer than the page's default or within a look of `settled`, a page script that gives up, a kit's wait longer than its default | "The scale" |
@@ -179,6 +181,7 @@ two reads where one moment is compared.
 | Go | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll` from the mark; `Has`, `HasNot` once the action is over; `Never` with an end | the next line or event after an action: the fake Cube's lines (`cubewatch.Lines`), the server's log (`testkit.LogWatch`), a stream (`testkit.StreamWatch`), a channel (`testkit.ChanWatch`) | "The watcher" |
 | Go | `testkit.Eventually`, `testkit.Within`, `testkit.Never` | a state that is to come, or one that is not to come before an end | "The kit" |
 | Go | `testkit.Ready(t, c)` | a Cube client the test has just started, before its first step: its first greeting, the one wait the tests of `internal/cubelan`, `cubeio`, `proxy`, `backup`, `engine` and `server` take | "The kit" |
+| Go | `testkit.HoldRequest(t, addr, method, path, header, body, n)`, then `Held()` and `Finish(what)`; `testkit.NewMoments(t)` | a request that is to be in flight when the server is stopped or cut off: sent in part and held until the server says it holds it (`100 Continue`), never by a sleep after its head, with the step that follows it waiting for a sign of the server's own; the moments of every step logged | "The kit" |
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
 | Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
@@ -187,7 +190,7 @@ two reads where one moment is compared.
 | UI | `released(page, route, fallback=False, **answer)` | a request the test holds, let go: its answer taken by the page, waited for as long as the page waits for it, before a check of what it drew or of what the server holds, and before a cleanup it must come before | "A held request let go" |
 | UI | `wait_held(page, sent, n=…)`, `sent_requests(page, method, pattern)` | what a request carried, or that a write was not sent again | "The request itself" |
 | UI | `boxes(page, *targets)` | where several elements are, compared: their boxes read at one moment | "One moment for several boxes" |
-| UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw; a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
+| UI | `wait_until`, `settled(page, look, ok)`, `open_details(details)` | a state the page is to draw, one whose element is not drawn yet among them (`looked`, `LookThrew`); a look that takes several calls, one that opens a list among them; a loop that would answer or look again | "Waits and cleanups"; "What a test tells of a device or a room"; "The scale" |
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
@@ -319,7 +322,10 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.TimedOut(d)` | how a wait's failure begins, "timed out after *d* (*the scale*)": for a helper that words its own failure, as `pumpSync` does |
 | `testkit.Ready(t, c)` | waits for the first greeting of a Cube client (`cubelan.Client`, through the interface `testkit.Greeter`, so that the client's own tests take it); fails after 5 s, scaled, naming the Cube's address and whether the client stood connected or lost |
 | `testkit.Between(t, what, got, before, after, d)` | fails unless `got`, a time the product set `d` after a moment of its own, lies from `before+d` to `after+d`, both bounds and the moments in its failure; `d` 0 checks the moment itself |
+| `testkit.DayBetween(t, what, day, before, after)` | fails unless `day`, a date as YYYY-MM-DD, is the day of a moment from `before` to `after`, in `before`'s time zone (`before.UTC()` for a date written in UTC) |
 | `testkit.Gate` | a wait of the product's that the test holds until it lets it go, through the product's hook for the tests: `Pass` waits while the gate is held (`Hold`, until its release; `Open`), and `Held(t, what)` waits until something waits there ("A write's deadline", "A hold the test lets go") |
+| `testkit.HoldRequest(t, addr, method, path, header, body, n)` | sends a request's head, with `Expect: 100-continue`, and the first `n` bytes of its body, and keeps the rest: `Held()` waits until the server answers `100 Continue`, which Go's server does when the handler first reads the body, that is, until it holds the request; `Finish(what)` sends the rest and reads the answer, and fails with the read's error where none comes ("A request in flight at a stop"); `Mark(what)` and `MarkAt(what, at)` add the test's own steps |
+| `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
 
 `what` names what the test waits for, as the failure will read:
@@ -340,6 +346,36 @@ never with a `select` of its own on `c.Ready()` (AP SteadyTests, Block 34):
 four packages had a copy of that wait and five tests wrote it inline,
 and their failures did not say where the client stood.
 
+A test of a request in flight at a stop waits for the server
+instead of sleeping while it runs (AP SteadyTests v2.1, Block 8):
+`TestServeAnswersRequestInFlightAtStop` and `TestServiceStopClosesTheStore`
+sent a request's head and 8 bytes of its body, slept 300 ms, stopped serve,
+slept 500 ms and sent the rest,
+and failed once on a macOS runner with "unexpected EOF",
+the answer never written:
+whether the sleeps had raced the runner or the handler had been slow,
+nothing the test logged could say.
+`testkit.HoldRequest` sends the head with `Expect: 100-continue`,
+and `req.Held()` returns once the server's `100 Continue` shows
+that the handler is reading the body:
+the request is in flight, and the test stops serve only then.
+The rest of the body comes once the stop has begun,
+which the test waits for in a sign of the server's own:
+the built serve's log line "server stopping" (`s.log.Await`),
+and for the service test, which runs serve in its process and reads no log,
+its listener closed (a dial that is refused).
+`req.Finish(what)` sends the rest and reads the answer.
+Every step is a moment (`testkit.Moments`, which `HoldRequest` makes):
+the head sent, the request held, the signal, the stop seen, the rest sent,
+the answer or the EOF,
+and serve's own times of "server stopping" and "store closed"
+(`markLog` of `cmd/massimo`'s `builtServe`).
+A failure shows them with serve's log,
+so that it says where the time went: the server slow to hold the request,
+slow to begin the stop, or slow to answer.
+`Held` takes the server's refusal before it reads the body, a 401 say,
+for a failure of its own, and not as a request held.
+
 A time the product sets, a deadline or the moment of an event,
 is checked between the moments the test saw:
 `testkit.Between(t, "the hold's end", c.HeldUntil(), before, seen, time.Minute)`,
@@ -352,6 +388,19 @@ and failed with a pause of 11 s that the bounds now pass.
 A time that went through the store or a format loses its finer part,
 and the test truncates `before` to it:
 the store writes milliseconds, so `before.Truncate(time.Millisecond)`.
+
+A fake server's answer that is to wait for the product -
+for what the product does on a timer of its own,
+or for another request of its to be under way -
+is held at a `testkit.Gate` (AP CommonPasswords):
+the handler calls `Pass`,
+and the test lets it go once it has seen what the answer was to wait for,
+through a watch or `Held`.
+`tools/pwnedtop`'s `TestProgress` holds a range's answer until the progress is printed,
+where a sleep of 50 ms in the handler ended before it on a slow runner,
+and `TestFailureStopsTheOthers` fails one request only once another is under way.
+A count of the requests that several workers send is exact only where they cannot go on meanwhile:
+with one worker, or with the others' requests held.
 
 A refusal an expiry would give too proves nothing (AP SteadyTests, Block 36):
 a stream ticket lives a minute (`TicketLifetime`),

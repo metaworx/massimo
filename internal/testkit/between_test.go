@@ -31,3 +31,23 @@ func TestBetween(t *testing.T) {
 		t.Errorf("the moment itself: failure %q", failed)
 	}
 }
+
+// DayBetween takes the day of before and that of after, and each between
+// them, in before's time zone, and no other.
+func TestDayBetween(t *testing.T) {
+	t.Parallel()
+	zone := time.FixedZone("east", 3600)
+	before := time.Date(2026, 12, 31, 23, 59, 59, 0, zone) // midnight a second on
+	after := before.Add(10 * time.Second).UTC()            // still the 31st there
+	for _, day := range []string{"2026-12-31", "2027-01-01"} {
+		if failed := run(t, func(tb testing.TB) { DayBetween(tb, "the date", day, before, after) }); failed != "" {
+			t.Errorf("%s: failure %q", day, failed)
+		}
+	}
+	for _, day := range []string{"2026-12-30", "2027-01-02", "today"} {
+		failed := run(t, func(tb testing.TB) { DayBetween(tb, "the date", day, before, after) })
+		if !strings.HasPrefix(failed, "the date") {
+			t.Errorf("%s: failure %q", day, failed)
+		}
+	}
+}

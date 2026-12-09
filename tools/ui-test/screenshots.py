@@ -25,6 +25,7 @@ byte for byte on one machine, on every run:
   runs and gets the same answers;
 - the version (the log's line of the server's start too), the Software
   section's answer, the fake Cube's address (which has run.sh's port),
+  its clock (which run.sh's fake keeps at the run's time),
   System info's machine, a Cube found on the LAN and the server's
   backups with their targets and keys are fixed answers of the routes
   below;
@@ -79,6 +80,11 @@ FOUND = {"serial": "KEQ0000000", "configured": False, "address": "192.168.1.77",
          "firmware": "1.1.3", "dhcp": True, "found_at": SERVER_TIME, "last_seen": SERVER_TIME}
 CUBE_ADDRESS = "192.168.1.76:62910"         # the fake Cube's loopback address, which has run.sh's port
 ADDRESS_RE = re.compile(r"127\.0\.0\.1:\d+")
+# The Cube's clock as greeting.txt has it, which NOW is: run.sh's fake
+# keeps its H line at the run's time (fakecube -clock, AP ClockWakeup
+# v1.1, Block 3), so that its server finds the Cube's clock right.
+CUBE_TIME = '"cube_time":"2026-11-03 19:51"'
+CUBE_TIME_RE = re.compile(r'"cube_time":\s*"[^"]*"')
 # The backup history the settings show: one taken by hand, one after a change.
 BACKUPS = {"backups": [
     {"id": 2, "taken_at": SERVER_TIME, "reason": "manual", "format": "json", "tool": VERSION, "size": 23994,
@@ -256,7 +262,7 @@ class Answers:
             sysinfo.update(SYSTEM)
             body = json.dumps(sysinfo)
         if path.startswith("/api/v1/cubes") and "/rooms" not in path:
-            body = ADDRESS_RE.sub(CUBE_ADDRESS, body)
+            body = CUBE_TIME_RE.sub(CUBE_TIME, ADDRESS_RE.sub(CUBE_ADDRESS, body))
         if path.endswith("/log") and resp.ok:
             # The server's start says the build's version, another at
             # every commit: the fixed one, as /healthz.

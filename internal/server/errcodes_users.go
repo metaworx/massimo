@@ -171,6 +171,7 @@ var (
 	codeSettingDurationRange     = errorCode("setting_duration_range", "%s %s: between %s and %s", "setting", "value", "min", "max")
 	codeSettingDurationRangeOff  = errorCode("setting_duration_range_off", "%s %s: between %s and %s, or 0 for off", "setting", "value", "min", "max")
 	codeSettingAlertUnderWarning = errorCode("setting_alert_under_warning", "window_alert_after (%s) must not be under window_warn_after (%s)", "alert", "warning")
+	codeSettingErrorNotAbove     = errorCode("setting_error_not_above_warning", "clock_error (%s) must be above clock_warn (%s)", "error", "warning")
 	codeCapabilityRequiredToSet  = errorCode("capability_required_to_set", "capability %q required to set %s", "capability", "setting")
 )
 

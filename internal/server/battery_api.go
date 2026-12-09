@@ -82,6 +82,7 @@ func (s *Server) replaceBattery(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	ch := changes[0]
+	rt.clockBatteries(ch, true) // before the event shows the clock (device_clock.go)
 	if ev, ok := s.batteryEvent(rt, ch); ok {
 		ev.Summary["cause"] = causeReplaced
 		if p := principalOf(r); p.named() {

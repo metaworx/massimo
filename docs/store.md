@@ -2354,7 +2354,7 @@ the integration's uuid and a colon, holding its API key,
 a user `<uuid>:system` for the calls no user started,
 both with the role `integration` and `users.integration_id` naming it,
 and its maximum, `max_caps` (migration 0024, D3-A and D8-C;
-until then a `key` made from its name, `casa-leone`,
+until then a `key` made from its name, `casa-esempio`,
 and users `<key>` and `<key>.system`).
 The own user's `display_name` is the reported name at first,
 and follows a name reported anew only while it still is the name reported before:

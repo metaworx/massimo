@@ -74,12 +74,15 @@ const (
 	WakeupDevice WakeupScope = 'D'
 )
 
-// CmdWakeup keeps devices listening for the given duration, which makes
-// subsequent commands faster. target is a room id (WakeupRoom) or a radio
-// address (WakeupDevice) and is ignored for WakeupAll.
+// CmdWakeup keeps devices listening, which makes subsequent commands
+// faster. target is a room id (WakeupRoom) or a radio address
+// (WakeupDevice) and is ignored for WakeupAll.
 //
-// The docs are ambiguous about the unit; the example "1e" is described as
-// 30 seconds, so seconds are used.
+// The docs read the example "1e" as 30 seconds, so the value is taken as
+// seconds; measured on hardware (2026-11-26 and 27, firmware 1.1.3,
+// docs/cube-protocol.md), a room's wakeup kept a device listening about
+// a minute, whatever the value from 05 to 1e, and a device's woke a
+// device in no room, answered A:.
 func CmdWakeup(seconds uint8, scope WakeupScope, target string) Message {
 	if scope == WakeupAll {
 		return Message{Type: 'z', Data: fmt.Sprintf("%02x,A", seconds)}
@@ -152,8 +155,13 @@ func CmdSetTimeZone(winter, summer TimeZoneRule) (Message, error) {
 // CmdSetTime is CmdSetTimeZone with the clock value appended, as shown in
 // the community protocol docs. The original software 1.4.6 builds the same
 // form (MaxLocalApi.setCubeTime: lowercase hex, unpadded, only above 0) but
-// was never seen sending it; the 2000 epoch and the 8 digits here are
-// unconfirmed.
+// was never seen sending it. Verified on the test Cube on 2026-11-27
+// (firmware 1.1.3, docs/cube-protocol.md), with the 2000 epoch and the 8
+// digits here: the Cube answered A:, its H line showed the time set, and
+// on its own it then used 15 points of its duty cycle within a minute for
+// its two devices, after which the wall thermostat showed the new time.
+// Whether the radiator thermostat, which shows no clock, took it was not
+// seen.
 func CmdSetTime(winter, summer TimeZoneRule, now time.Time) (Message, error) {
 	m, err := CmdSetTimeZone(winter, summer)
 	if err != nil {

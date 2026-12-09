@@ -323,7 +323,7 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 	own := openStreamWith(t, ts, key, nil)
 	stays := openStream(t, ts, "secret")
 	r.keepAlive("before the attach: the installation's, the integration's own and the owner's", []eventStream{old, own, stays}, nil)
-	req, err := st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: "abcdef0123456789abcdef0123456789"}, "GHIJKL")
+	req, err := st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: "abcdef0123456789abcdef0123456789"}, "GHIJKL")
 	if err != nil {
 		t.Fatal(err)
 	}

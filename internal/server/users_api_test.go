@@ -433,7 +433,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 			ctx := t.Context()
 			var uuid, key string
 			if setUp {
-				body := `{"kind":"homeassistant","name":"Casa Leone","instance_id":"0123456789abcdef0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
+				body := `{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789abcdef0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
 				code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "", body)
 				var req struct{ ID, Code string }
 				decodeInto(t, text, &req)
@@ -496,7 +496,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				}
 				return
 			}
-			want := fmt.Sprintf("[{%s Casa Leone}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update]", uuid)
+			want := fmt.Sprintf("[{%s Casa Esempio}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update]", uuid)
 			o := answer.OpenSetup
 			if o == nil || fmt.Sprintf("%v %v %v %v", o.Integrations, o.Providers, o.Roles, o.CapabilitiesOff) != want || answer.Name != "root" {
 				t.Fatalf("the answer: %s, want open_setup %s", text, want)
@@ -505,7 +505,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				t.Fatalf("the log's lines: %v", lines)
 			}
 			summary, _ := json.Marshal(lines[0]["summary"])
-			wantSummary := `{"capabilities_off":["update"],"integrations":[{"name":"Casa Leone","uuid":"` + uuid + `"}],` +
+			wantSummary := `{"capabilities_off":["update"],"integrations":[{"name":"Casa Esempio","uuid":"` + uuid + `"}],` +
 				`"providers":[{"auto_create":true,"key":"cloud","name":"Nextcloud"}],"role":"owner","roles":[{"key":"viewer"},{"key":"night","name":"Night shift"}],"user":"root"}`
 			if string(summary) != wantSummary {
 				t.Fatalf("the line's summary %s, want %s", summary, wantSummary)
@@ -516,7 +516,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 			if len(warned) != 1 {
 				t.Fatalf("serve's log: %v", r.log.Since(m, nil))
 			}
-			for k, v := range map[string]string{"kind": "open_setup", "integrations": "Casa Leone", "providers": "cloud (creates users)", "roles": "viewer,night",
+			for k, v := range map[string]string{"kind": "open_setup", "integrations": "Casa Esempio", "providers": "cloud (creates users)", "roles": "viewer,night",
 				"capabilities_off": "update", "user": "root", "role": "owner"} {
 				if warned[0].Attrs[k] != v {
 					t.Errorf("serve's line: %s %q, want %q: %s", k, warned[0].Attrs[k], v, warned[0].Line)
@@ -1435,7 +1435,7 @@ func TestIntegrationsOwnUsersStay(t *testing.T) {
 			}
 		}
 	}
-	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: haInstance}, "GHIJKL")
+	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: haInstance}, "GHIJKL")
 	if err != nil {
 		t.Fatal(err)
 	}

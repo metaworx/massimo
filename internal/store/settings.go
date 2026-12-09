@@ -30,6 +30,11 @@ const (
 	// open before the web UI shows it amber, then red.
 	WindowWarnKey  = "window_warn_after"
 	WindowAlertKey = "window_alert_after"
+	// ClockWarnKey and ClockErrorKey are how far off a device's clock may
+	// be before it counts as a warning, then an error (AP ClockWakeup
+	// v1.1, Block 5, D9-A).
+	ClockWarnKey  = "clock_warn"
+	ClockErrorKey = "clock_error"
 )
 
 // UpdateChannelKey is the update channel the box follows, one of

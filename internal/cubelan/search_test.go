@@ -127,7 +127,7 @@ func TestSearchFromAFeed(t *testing.T) {
 			feed <- Packet{Data: append([]byte(nil), buf[:n]...), From: u}
 		}
 	}()
-	found, err := Search(context.Background(), pc, SearchOptions{Targets: []*net.UDPAddr{udpAddr(t, fake.Addr())}, Wait: 200 * time.Millisecond, Packets: feed})
+	found, err := Search(context.Background(), pc, SearchOptions{Targets: []*net.UDPAddr{udpAddr(t, fake.Addr())}, Wait: testkit.Scale(200 * time.Millisecond), Packets: feed})
 	if err != nil {
 		t.Fatal(err)
 	}

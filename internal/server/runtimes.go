@@ -116,6 +116,7 @@ func (s *Server) newRuntime(c CubeConfig, addr string) *runtime {
 		structure: make(chan struct{}, 1),
 		follow:    newFollowUp(opts.FollowUpDelays, opts.FollowUpReconnectGap, opts.RefreshInterval > 0, opts.StructureChecks)}
 	rt.battery = &battery.Tracker{DecalcOf: rt.decalcOf}
+	rt.devClocks = newDeviceClocks(rt)
 	rt.confirms.within = cmp.Or(opts.confirmWithin, defaultConfirmWithin)
 	rt.clock = s.checkNow
 	rt.ring = &s.ring

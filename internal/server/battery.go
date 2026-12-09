@@ -99,6 +99,7 @@ func (s *Server) batteryEvent(rt *runtime, c battery.Change) (event, bool) {
 	if _, ok := snap.State(rf); ok {
 		dv := view.DeviceOf(snap, rf, s.staleness())
 		rt.setBattery(&dv)
+		s.setClock(rt, &dv)
 		ev.State = dv
 	}
 	return ev, true
@@ -108,6 +109,7 @@ func (s *Server) batteryEvent(rt *runtime, c battery.Change) (event, bool) {
 // the stream and for the notification rules.
 func (s *Server) emitBattery(rt *runtime, changes []battery.Change) {
 	for _, c := range changes {
+		rt.clockBatteries(c, false) // a low level ok again, before the event shows the clock (device_clock.go)
 		if ev, ok := s.batteryEvent(rt, c); ok {
 			rt.emit(ev)
 			s.notifyEvent(rt, ev)

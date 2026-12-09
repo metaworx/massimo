@@ -135,6 +135,7 @@ type startConfig struct {
 	also     []CubeConfig // alsoCube
 	prep     []func(*Server)
 	quiet    bool
+	clock    func() time.Time // clockChecked
 	log      bool
 	level    slog.Leveler
 }
@@ -266,6 +267,16 @@ func beforeRun(f func(*Server)) startOpt {
 // a poll an hour apart, and no refresh.
 func quiet() startOpt { return func(c *startConfig) { c.quiet = true } }
 
+// clockChecked checks the Cube's clock at each greeting against now,
+// the server's clock of the Cubes' clocks (cube_clock.go; AP ClockWakeup
+// v1.1, Block 3), and reads a clock set back 1 ms after the Cube took
+// it. Without it the start leaves the check out and reads no clock back:
+// the recorded greeting's clock is weeks behind every test's, and its
+// warning would be in every test's log.
+func clockChecked(now func() time.Time) startOpt {
+	return func(c *startConfig) { c.clock = now }
+}
+
 // withLog hands the server a logger at level (nil for Info) whose
 // records the rig's log watches.
 func withLog(level slog.Leveler) startOpt {
@@ -303,6 +314,11 @@ func startServer(t *testing.T, opts ...startOpt) *rig {
 	}
 	if c.quiet {
 		o.PollInterval, o.RefreshInterval = time.Hour, 0
+	}
+	if c.clock != nil {
+		o.cubeClock, o.clockReadBack = c.clock, time.Millisecond
+	} else {
+		o.noClockCheck, o.clockReadBack = true, -1
 	}
 	r := &rig{t: t, st: o.Store, saved: c.stored}
 	o.holdGate = func(engine.Hold) { r.gate.Pass() } // open unless the test holds it

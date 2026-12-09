@@ -64,7 +64,7 @@ func setupVirtual(t *testing.T) (*fakecube.Server, *cube.Reader, net.Conn, []cub
 		t.Fatal(err)
 	}
 	go p.ServeTCP(ctx, ln)
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
