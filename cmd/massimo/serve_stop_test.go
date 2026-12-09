@@ -4,13 +4,10 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -226,6 +223,27 @@ func (s *builtServe) stop(t *testing.T) time.Duration {
 	return s.wait(t, start)
 }
 
+// A markAter takes a moment at a time of its own: the moments of a test
+// (testkit.Moments, testkit.HeldRequest).
+type markAter interface {
+	MarkAt(what string, at time.Time)
+}
+
+// markLog marks in m, as the test ends, the time serve logged each of
+// msgs, which serve's log shows in its own words, as the log's text of a
+// failure does; a line serve has not logged by then is left out. It is
+// called after m is made, so that its cleanup runs before the one that
+// logs m.
+func (s *builtServe) markLog(t *testing.T, m markAter, msgs ...string) {
+	t.Cleanup(func() {
+		for _, msg := range msgs {
+			for _, r := range s.log.Since(0, testkit.Msg(msg)) {
+				m.MarkAt("serve logged: "+msg, r.Time)
+			}
+		}
+	})
+}
+
 func (s *builtServe) signal(t *testing.T) {
 	t.Helper()
 	if err := s.cmd.Process.Signal(syscall.SIGTERM); err != nil {
@@ -273,31 +291,27 @@ func TestServeStopsOnSIGTERM(t *testing.T) {
 func TestServeAnswersRequestInFlightAtStop(t *testing.T) {
 	t.Parallel()
 	s := startBuiltServe(t, nil, "-token", "test-token")
-	conn, err := net.Dial("tcp", s.addr)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
 	body := `{"stale_after": "36h"}`
-	fmt.Fprintf(conn, "PUT /api/v1/settings HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer test-token\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
-		s.addr, len(body), body[:8])
-	// The server reads the header and waits for the rest of the body
-	// while it is stopped.
-	time.Sleep(300 * time.Millisecond)
+	// The request is in flight once the server holds it, reading the rest
+	// of its body, which it says with a 100 Continue; the rest comes once
+	// the stop has begun. No step waits for a time to pass.
+	req := testkit.HoldRequest(t, s.addr, http.MethodPut, "/api/v1/settings",
+		http.Header{"Authorization": {"Bearer test-token"}, "Content-Type": {"application/json"}}, body, 8)
+	s.markLog(t, req, "server stopping", "store closed")
+	req.Held(serveWait)
+	m := s.log.Mark()
 	start := time.Now()
 	s.signal(t)
-	time.Sleep(500 * time.Millisecond)
-	io.WriteString(conn, body[8:])
-	conn.SetReadDeadline(time.Now().Add(testkit.Scale(10 * time.Second)))
-	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
-	if err != nil {
-		t.Fatalf("no answer to the request in flight at the stop: %v", err)
-	}
+	req.Mark("signal sent")
+	s.log.Await(t, m, "server stopping", testkit.Msg("server stopping"), serveWait)
+	req.Mark("server stopping seen")
+	resp := req.Finish("the request in flight at the stop")
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("the request in flight was answered %s", resp.Status)
 	}
 	s.wait(t, start)
+	req.Mark("serve ended")
 
 	st, err := store.OpenReadOnly(s.data, store.Options{})
 	if err != nil {
