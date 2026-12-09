@@ -640,6 +640,23 @@ and the copy of the room's settings unless `"copy": false`.
 Whether a device's wakeup right after its room's keeps the room's wakeup for
 the other members is *unverified*.
 
+A replacement that keeps its predecessor paired in room 0
+(`…/devices/{rf}/life/replace` with `predecessor=room0`,
+AP Apartments v1.2, Block 2a, 2026-12-08) is *not confirmed on hardware*:
+the predecessor's unlink half (`z:1e,G,<A>`, the `r:`s of A's flagged members,
+0x23 A, the 0x21s on both sides),
+then the new device's move into the same room A, as above
+(its unlink half where it was in another room,
+then `z:1e,G,<A>`, `z:1e,D,<rf>`, the 0x20s on both sides, 0x22 A),
+then one `m:` with the predecessor in room 0 under its parked name
+and the new device in A,
+and where the predecessor was A's master, a new master in that same `m:`:
+A's wall thermostat, else its first radiator thermostat, else its first device,
+by the list.
+Whether the new device's link half right after the predecessor's unlink half
+reaches the members that have not taken the 0x21s yet,
+and how the members take the master's change, is *unverified*.
+
 The Cube takes a link radiogram with the room flag (0x20, 0x21) as one delivery
 per member of the room's group, about one memory slot each (2026-11-15, Cube
 firmware 1.1.3, one of the owner's rooms with three radiator thermostats; the

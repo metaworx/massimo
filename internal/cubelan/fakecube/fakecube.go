@@ -33,6 +33,11 @@ type Server struct {
 	// DiscardIf, when set, makes the S reply to each s: or r: line it
 	// reports report the command as discarded.
 	DiscardIf func(cube.Message) bool
+	// LoseIf, when set, makes the fake lose each line it matches, as a
+	// line the network lost on its way: it is in Received, but neither
+	// carried out nor answered, so that the client's reply timeout ends
+	// its command and the connection stays.
+	LoseIf func(cube.Message) bool
 	// Pair, when set, is a device that joins during inclusion mode and
 	// is one of the fake's devices from then on, until a t: deletes it.
 	Pair *Pairing
@@ -866,6 +871,9 @@ func (s *Server) serve(conn net.Conn) {
 	for m := range lines {
 		if !s.audibleOr(gone) {
 			return // the client left during the silence
+		}
+		if s.LoseIf != nil && s.LoseIf(m) {
+			continue
 		}
 		var reply string
 		switch m.Type {

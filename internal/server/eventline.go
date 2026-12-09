@@ -49,6 +49,8 @@ var (
 		"proxy_warning":        "proxy: warning",
 		"device_forgotten":     "device forgotten",
 		"device_revived":       "device life revived",
+		"device_replaces":      "device replaces another",
+		"device_returned":      "replaced device returned",
 		"backup":               "backup taken",
 		"reboot":               "reboot requested",
 		"reboot_cancelled":     "reboot taken back",

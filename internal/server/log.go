@@ -38,7 +38,7 @@ import (
 // same; TestLogKinds holds the three together.
 var eventKinds = []string{
 	"connected", "disconnected", "hello", "metadata", "config", "state", "pairing_started", "paired", "pairing_ended",
-	"device_forgotten", "device_revived", "cube_found", "restore_step", "restore_done", "disagree", "drift",
+	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
 	"server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "mismatch", "login", "login_failed", "locked_out", "audit_pruned",

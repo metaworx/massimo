@@ -514,7 +514,8 @@ CREATE TABLE devices (                         -- migration 0106: one row per de
     updated_by  INTEGER REFERENCES users (id),
     version     INTEGER NOT NULL DEFAULT 1,
     deleted_at  TEXT,
-    origin      TEXT    NOT NULL DEFAULT ''
+    origin      TEXT    NOT NULL DEFAULT '',
+    replaced_as TEXT    NOT NULL DEFAULT ''    -- migration 0107: how a replacement ended the life: ended, hidden, room0, remove
 );
 CREATE UNIQUE INDEX devices_life ON devices (cube_id, device_key, life) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX devices_replaces ON devices (replaces_id) WHERE replaces_id IS NOT NULL AND deleted_at IS NULL;
@@ -966,13 +967,28 @@ Notes on the tables:
   an answer "new" clears the flag;
   `replaces_id` links a successor to the life of another device it replaces,
   unique per predecessor (`devices_replaces`), never the device itself,
-  a life of its own `device_key` or serial, or a loop, which one recursive
-  query over the predecessor's chain finds.
+  a life of its own `device_key` or serial (on another Cube refused as such,
+  the lives of different Cubes kept apart), a re-pairing not yet answered,
+  or a loop, which one recursive query over the predecessor's chain finds
+  by id, `device_key` and serial.
+  A replacement ends the predecessor's life (AP Apartments v1.2, D24.1),
+  in the room it had before the replacement's writes moved it,
+  and `replaced_as` (migration 0107) keeps how:
+  `ended` (it had ended already), `hidden` (an open life the Cube's visible
+  list did not show, ended without a line sent), `room0` (taken out of its
+  room and kept paired) or `remove` (unpaired from the Cube); `''` for a life no
+  replacement ended.
+  A replaced life is not offered for revival: the device re-paired starts an
+  answered life (D24.4).
+  A device replaced while `hidden` or `room0` that the visible list shows
+  again, outside room 0, starts an answered life and is a return,
+  which the server logs as `device_returned` (D24.5);
+  while it stays hidden, or in room 0, it gets no life.
   A move between rooms answered "new" ends the life in the room it left and
   inserts the next life, with the same key and the life number the next over
   every row of the device on the Cube; a provisional life is refused, so
   that an end never answers a re-pairing.
-  No answer adds a column or a table: Block 2 needs no migration.
+  No answer of Block 2 adds a column or a table; Block 2a adds `replaced_as`.
   `log.room_id` and `log.device_id` (migration 0106) name the room and the
   device's life of each row, set when the event is emitted: a device's event
   names its life and its room, a room's own event its room alone. They are
@@ -1399,6 +1415,25 @@ newer life and clears the log rows that named it, their room left intact.
 The down part, `0106_devices.down.sql`, drops the table and the two columns,
 taking the file back to 105;
 it loses the devices' lives and the room and life of every log row, and only that.
+`0107_devices_replaced.sql`, the eighth of `main`'s block,
+after 0106 (AP Apartments v1.2, Block 2a),
+adds `devices.replaced_as`, how a replacement ended a life,
+additively, keeping `min_reader` 24 (section 5, `devices`):
+a binary for 24 to 106 reads the file and ignores the column.
+It is needed because a replaced device's return is told apart by it:
+a life a replacement ended while the device was hidden,
+or kept paired in room 0, from one whose device was removed from the Cube,
+which comes back as any re-paired device;
+the room of the ended life is its row's `room_id`, kept.
+The down part, `0107_devices_replaced.down.sql`, drops the column,
+taking the file back to 106;
+it loses how each replaced life was replaced, and only that:
+a replaced device back then starts its life without the alert.
+The binary for 106 that reads the file then,
+as one for 24 to 106 reads a file of 107,
+offers the revival of a replaced life again, as Block 2 did:
+`replaces_id` stays, but that binary does not read it there,
+and a revival it takes leaves a live life that its successor's `replaces_id` still names.
 
 Rules:
 

@@ -483,6 +483,19 @@ A Cube client's `ReplyTimeout` is a deadline for the fake's answers too,
 but the tests that shorten it wait it out where the fake is silent,
 and check the loss it brings against the poll's interval, which is not scaled:
 they keep the length they give.
+**A line the fake loses** (`fc.LoseIf`) is recorded as received,
+but neither carried out nor answered,
+so that the client's `ReplyTimeout` ends the command it belongs to
+and the connection stays, as a radio line lost on its way leaves it.
+A test that loses one,
+such as the replacement's runs that stop (`losing`,
+in `devicelife_replace_retry_test.go`),
+gives the client a timeout of its own, 3 s, scaled:
+it waits that out once, for the line lost,
+but every other answer on that connection is to come within it too,
+and on a loaded runner under `-race` a second is tight for them.
+It checks nothing of the timeout's length,
+so the scale costs it the one wait alone.
 
 A test that waits longer than it needs to shows in CI:
 the jobs Vet and test, Race and Test (armv6, QEMU)

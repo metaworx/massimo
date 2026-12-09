@@ -1695,6 +1695,8 @@ func (s *Server) routes() {
 	api("POST /api/v1/cubes/{sn}/devices/{rf}/life", "pair", s.answerLife)
 	api("GET /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair("life_restore", s.buildLifeRestore, false))
 	api("POST /api/v1/cubes/{sn}/devices/{rf}/life/restore", "configure", s.repair("life_restore", s.buildLifeRestore, true))
+	api("GET /api/v1/cubes/{sn}/devices/{rf}/life/replace", "structure", s.repair("replace", s.buildReplace, false))
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/life/replace", "structure", s.repair("replace", s.buildReplace, true))
 	api("PUT /api/v1/cubes/{sn}/devices/{rf}/setpoint", "setpoint", s.setDeviceSetpoint)
 	api("PUT /api/v1/cubes/{sn}/rooms/{id}/setpoint", "setpoint", s.setRoomSetpoint)
 	api("DELETE /api/v1/cubes/{sn}/rooms/{id}", "structure", s.deleteRoom)

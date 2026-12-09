@@ -3840,6 +3840,9 @@ where the request was for the chosen Cube
 a duration as the page's lists name it, "15 min" for the API's "15m",
 where the code's params are durations (`REFUSAL_DURATIONS`:
 the window rule's `alert` and `warning`; `MassimoParts.apiDuration`),
+a token, a parameter's word such as `stayed` or `room0`,
+by the code's text of it, `err.<code>.<token>`, where the tables have one,
+else as given, a list's tokens each so,
 and a refusal that stopped this one, its `reason`, by its own text;
 the server's English `error` where English has no text for the code,
 or the answer no code;

@@ -56,17 +56,37 @@ type fixtureDevice struct {
 // Every thermostat is in auto at 20 °C. A test makes one stale with the
 // server's stale threshold, and boosts one with a setpoint command.
 func RoomsFixture() ([]cube.Message, error) {
+	return RoomsFixtureOf("KEQ0000100", 2)
+}
+
+// RoomsFixtureOf is RoomsFixture's house on another Cube, for a test of
+// two Cubes: the Cube's serial cubeSerial (a placeholder, KEQ0000nnn),
+// and the third-last digit of every device's radio address and serial n
+// in place of 2 (n 3: 0a0301 … 0a0307, NEQ0000301 …), so that no device
+// of one Cube is one of the other. n is 1 to 9.
+func RoomsFixtureOf(cubeSerial string, n int) ([]cube.Message, error) {
+	if n < 1 || n > 9 || len(cubeSerial) != 10 {
+		return nil, fmt.Errorf("fakecube: rooms fixture of cube %q, digit %d", cubeSerial, n)
+	}
+	rf := func(i int) cube.RFAddress { return cube.RFAddress(0x0a0000 | n<<8 | i) }
+	sn := func(prefix string, i int) string { return fmt.Sprintf("%s0000%d%02d", prefix, n, i) }
 	rooms := []cube.RoomMeta{{ID: 1, Name: "Wohnen"}, {ID: 2, Name: "Schlafen"}, {ID: 3, Name: "Flur"}}
 	devices := []fixtureDevice{
-		{rf: 0x0a0201, typ: cube.DeviceWallThermostat, serial: "NEQ0000201", name: "Wandthermostat Wohnen", room: 1, setpoint: 20, actual: 21.4},
-		{rf: 0x0a0202, typ: cube.DeviceRadiatorThermostat, serial: "MEQ0000202", name: "Heizung Wohnen Fenster", room: 1, setpoint: 20, actual: 20.5},
-		{rf: 0x0a0203, typ: cube.DeviceRadiatorThermostat, serial: "MEQ0000203", name: "Heizung Wohnen Tür", room: 1, setpoint: 20, actual: 22.0, valve: 15},
-		{rf: 0x0a0204, typ: cube.DeviceRadiatorThermostat, serial: "MEQ0000204", name: "Heizung Schlafen 1", room: 2, setpoint: 20, actual: 19.0},
-		{rf: 0x0a0205, typ: cube.DeviceRadiatorThermostat, serial: "MEQ0000205", name: "Heizung Schlafen 2", room: 2, setpoint: 20, actual: 19.5},
-		{rf: 0x0a0206, typ: cube.DeviceRadiatorThermostat, serial: "MEQ0000206", name: "Heizung Schlafen 3", room: 2, setpoint: 20, actual: 23.5},
-		{rf: 0x0a0207, typ: cube.DeviceShutterContact, serial: "OEQ0000207", name: "Fenster Flur", room: 3},
+		{rf: rf(1), typ: cube.DeviceWallThermostat, serial: sn("NEQ", 1), name: "Wandthermostat Wohnen", room: 1, setpoint: 20, actual: 21.4},
+		{rf: rf(2), typ: cube.DeviceRadiatorThermostat, serial: sn("MEQ", 2), name: "Heizung Wohnen Fenster", room: 1, setpoint: 20, actual: 20.5},
+		{rf: rf(3), typ: cube.DeviceRadiatorThermostat, serial: sn("MEQ", 3), name: "Heizung Wohnen Tür", room: 1, setpoint: 20, actual: 22.0, valve: 15},
+		{rf: rf(4), typ: cube.DeviceRadiatorThermostat, serial: sn("MEQ", 4), name: "Heizung Schlafen 1", room: 2, setpoint: 20, actual: 19.0},
+		{rf: rf(5), typ: cube.DeviceRadiatorThermostat, serial: sn("MEQ", 5), name: "Heizung Schlafen 2", room: 2, setpoint: 20, actual: 19.5},
+		{rf: rf(6), typ: cube.DeviceRadiatorThermostat, serial: sn("MEQ", 6), name: "Heizung Schlafen 3", room: 2, setpoint: 20, actual: 23.5},
+		{rf: rf(7), typ: cube.DeviceShutterContact, serial: sn("OEQ", 7), name: "Fenster Flur", room: 3},
 	}
-	return buildFixture(rooms, devices)
+	g, err := buildFixture(rooms, devices)
+	if err != nil {
+		return nil, err
+	}
+	// The Cube's own serial, in its hello.
+	g[0].Data = cubeSerial + strings.TrimPrefix(g[0].Data, "KEQ0000100")
+	return g, nil
 }
 
 // buildFixture builds a greeting: H, M, the Cube's C line and each

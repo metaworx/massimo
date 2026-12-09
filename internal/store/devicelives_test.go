@@ -139,8 +139,9 @@ func TestAnswerNewLife(t *testing.T) {
 	}
 }
 
-// SetReplaces links a predecessor and refuses an unknown one, the device
-// itself, a life of its own key, a loop, and a predecessor taken.
+// SetReplaces links a predecessor, ends its life where it is live
+// (D24.1), and refuses an unknown one, the device itself, a life of its
+// own key, a loop, and a predecessor taken.
 func TestSetReplaces(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -149,32 +150,38 @@ func TestSetReplaces(t *testing.T) {
 	if _, err := s.SyncDevices(ctx, cubeID, "KEQ0000100", in); err != nil {
 		t.Fatal(err)
 	}
-	a, b, c := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103"), liveAt(t, s, cubeID, "0a0104")
-	if _, _, err := s.SetReplaces(ctx, a.ID, "00000000-0000-8000-8000-000000000000"); !errors.Is(err, ErrNoPredecessor) {
-		t.Fatalf("unknown: %v", err)
-	}
-	if _, _, err := s.SetReplaces(ctx, a.ID, a.UUID); !errors.Is(err, ErrReplacesSelf) {
-		t.Fatalf("itself: %v", err)
-	}
-	d, pred, err := s.SetReplaces(ctx, a.ID, b.UUID)
+	rooms, err := s.Rooms(ctx, cubeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.ReplacesID != b.ID || pred.ID != b.ID {
-		t.Fatalf("the link: %+v %+v", d, pred)
+	a, b, c := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103"), liveAt(t, s, cubeID, "0a0104")
+	if _, _, err := s.SetReplaces(ctx, a.ID, "00000000-0000-8000-8000-000000000000", ReplaceEnd{}); !errors.Is(err, ErrNoPredecessor) {
+		t.Fatalf("unknown: %v", err)
 	}
-	if _, _, err := s.SetReplaces(ctx, b.ID, a.UUID); !errors.Is(err, ErrReplacesLoop) {
-		t.Fatalf("a loop: %v", err)
+	if _, _, err := s.SetReplaces(ctx, a.ID, a.UUID, ReplaceEnd{}); !errors.Is(err, ErrReplacesSelf) {
+		t.Fatalf("itself: %v", err)
 	}
-	if _, _, err := s.SetReplaces(ctx, c.ID, b.UUID); !errors.Is(err, ErrReplacesTaken) {
-		t.Fatalf("taken: %v", err)
+	if _, err := s.CheckReplaces(ctx, a.ID, b.UUID); err != nil {
+		t.Fatalf("the check: %v", err)
 	}
-	// A longer loop: c replaces a, then b replacing c closes b → c → a → b.
-	if _, _, err := s.SetReplaces(ctx, c.ID, a.UUID); err != nil {
+	d, pred, err := s.SetReplaces(ctx, a.ID, b.UUID, ReplaceEnd{As: ReplacedRoom0, Room: rooms[0].ID, Name: "Flur"})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.SetReplaces(ctx, b.ID, c.UUID); !errors.Is(err, ErrReplacesLoop) {
-		t.Fatalf("a longer loop: %v", err)
+	if d.ReplacesID != b.ID || pred.ID != b.ID || pred.EndedAt != "" {
+		t.Fatalf("the link: %+v %+v", d, pred)
+	}
+	ended, _, err := s.DeviceByID(ctx, b.ID)
+	if err != nil || ended.EndedAt == "" || ended.ReplacedAs != ReplacedRoom0 || ended.RoomID != rooms[0].ID || ended.CubeName != "Flur" {
+		t.Fatalf("the predecessor's end: %+v %v", ended, err)
+	}
+	if _, _, err := s.SetReplaces(ctx, c.ID, b.UUID, ReplaceEnd{}); !errors.Is(err, ErrReplacesTaken) {
+		t.Fatalf("taken: %v", err)
+	}
+	// A loop: an ended life that replaces a, which a would replace.
+	_, x := insertLife(t, s, cubeID, "tenant-a", "LEQ0000001", "", 0, true, a.ID)
+	if _, _, err := s.SetReplaces(ctx, a.ID, x, ReplaceEnd{}); !errors.Is(err, ErrReplacesLoop) {
+		t.Fatalf("a loop: %v", err)
 	}
 	// A life of its own key: c re-paired and answered new, then c's new
 	// life naming its life 0.
@@ -183,13 +190,32 @@ func TestSetReplaces(t *testing.T) {
 	if _, err := s.AnswerNewLife(ctx, prov.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.SetReplaces(ctx, prov.ID, old.UUID); !errors.Is(err, ErrReplacesSameDevice) {
+	if _, _, err := s.SetReplaces(ctx, prov.ID, old.UUID, ReplaceEnd{}); !errors.Is(err, ErrReplacesSameDevice) {
 		t.Fatalf("its own key: %v", err)
 	}
-	// The source of a's settings is b, live: no bound.
+	// The source of a's settings is b, ended now: until its end.
 	src, ok, err := s.LifeSourceOf(ctx, liveAt(t, s, cubeID, "0a0102"))
-	if err != nil || !ok || src.Revived || src.Device.ID != b.ID || !src.Before.IsZero() {
+	if err != nil || !ok || src.Revived || src.Device.ID != b.ID || src.Before.IsZero() {
 		t.Fatalf("the source: %+v %v %v", src, ok, err)
+	}
+}
+
+// The loop check walks a predecessor's chain by the serial too (S4): a
+// life of the device's serial under another key_tenant, whose key
+// differs, in the chain is a loop.
+func TestSetReplacesLoopBySerial(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, cubeID, _ := livesCube(t)
+	a := liveAt(t, s, cubeID, "0a0102")
+	sameSerial, _ := insertLife(t, s, cubeID, "tenant-old", a.Serial, "", 0, true, 0)
+	_, x := insertLife(t, s, cubeID, "tenant-a", "LEQ0000001", "", 0, true, sameSerial)
+	if _, _, err := s.SetReplaces(ctx, a.ID, x, ReplaceEnd{}); !errors.Is(err, ErrReplacesLoop) {
+		t.Fatalf("a chain back to the device's serial: %v", err)
+	}
+	_, free := insertLife(t, s, cubeID, "tenant-a", "LEQ0000002", "", 0, true, 0)
+	if _, _, err := s.SetReplaces(ctx, a.ID, free, ReplaceEnd{}); err != nil {
+		t.Fatalf("a chain that does not lead back: %v", err)
 	}
 }
 
@@ -325,22 +351,24 @@ func insertLife(t *testing.T, s *Store, cubeID int64, tenant, serial, rf string,
 // The rules of replaces beyond the first test: the same serial under
 // another key_tenant is the same device; a merged row is no
 // predecessor; a link changes from one predecessor to another, freeing
-// the first, and setting it again changes nothing; and a predecessor on
-// another Cube is taken where its serial differs, refused where it is
-// the same (R11 is the owner's question; this is today's behaviour).
+// the first, and setting it again changes nothing; a predecessor on
+// another Cube is taken where its serial differs, and refused with a code
+// of its own where it is the same device (R11); a re-pairing nobody has
+// answered is no predecessor.
 func TestSetReplacesRules(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s, cubeID, in := livesCube(t)
-	in = append(in, DeviceInput{Serial: "JEQ0000504", RFAddress: "0a0104", Type: "radiator_thermostat", Name: "Küche", RoomID: 2})
+	in = append(in, DeviceInput{Serial: "JEQ0000504", RFAddress: "0a0104", Type: "radiator_thermostat", Name: "Küche", RoomID: 2},
+		DeviceInput{Serial: "JEQ0000505", RFAddress: "0a0105", Type: "radiator_thermostat", Name: "Bad 2", RoomID: 2})
 	if _, err := s.SyncDevices(ctx, cubeID, "KEQ0000100", in); err != nil {
 		t.Fatal(err)
 	}
-	a, b, c := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103"), liveAt(t, s, cubeID, "0a0104")
+	a, b, c, e := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103"), liveAt(t, s, cubeID, "0a0104"), liveAt(t, s, cubeID, "0a0105")
 
 	// a's serial under another key_tenant: its key differs, its serial not.
 	_, oldTenant := insertLife(t, s, cubeID, "tenant-old", a.Serial, "0a0199", 0, true, 0)
-	if _, _, err := s.SetReplaces(ctx, a.ID, oldTenant); !errors.Is(err, ErrReplacesSameDevice) {
+	if _, _, err := s.SetReplaces(ctx, a.ID, oldTenant, ReplaceEnd{}); !errors.Is(err, ErrReplacesSameDevice) {
 		t.Fatalf("the same serial under another key_tenant: %v", err)
 	}
 
@@ -349,27 +377,37 @@ func TestSetReplacesRules(t *testing.T) {
 	if _, err := s.ReviveLife(ctx, prov.ID, b.Life); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.SetReplaces(ctx, c.ID, prov.UUID); !errors.Is(err, ErrNoPredecessor) {
+	if _, _, err := s.SetReplaces(ctx, c.ID, prov.UUID, ReplaceEnd{}); !errors.Is(err, ErrNoPredecessor) {
 		t.Fatalf("a merged predecessor: %v", err)
 	}
 
-	// a replaces b, then c instead: b is free again for another device;
-	// the same link set again changes nothing.
-	if _, _, err := s.SetReplaces(ctx, a.ID, b.UUID); err != nil {
+	// A re-pairing nobody has answered: e re-paired, then named.
+	eProv := repaired(t, s, cubeID, in, 3)
+	if _, _, err := s.SetReplaces(ctx, a.ID, eProv.UUID, ReplaceEnd{}); !errors.Is(err, ErrPredecessorUnanswered) {
+		t.Fatalf("an unanswered predecessor: %v", err)
+	}
+	if _, err := s.AnswerNewLife(ctx, eProv.ID); err != nil {
 		t.Fatal(err)
 	}
-	d, _, err := s.SetReplaces(ctx, a.ID, c.UUID)
+	_ = e
+
+	// a replaces b, then c instead: b is free again for another device;
+	// the same link set again changes nothing.
+	if _, _, err := s.SetReplaces(ctx, a.ID, b.UUID, ReplaceEnd{As: ReplacedRemove}); err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := s.SetReplaces(ctx, a.ID, c.UUID, ReplaceEnd{As: ReplacedRemove})
 	if err != nil || d.ReplacesID != c.ID {
 		t.Fatalf("the changed link: %+v %v", d, err)
 	}
-	if again, _, err := s.SetReplaces(ctx, a.ID, c.UUID); err != nil || again.ReplacesID != c.ID {
+	if again, _, err := s.SetReplaces(ctx, a.ID, c.UUID, ReplaceEnd{As: ReplacedRemove}); err != nil || again.ReplacesID != c.ID {
 		t.Fatalf("the same link again: %+v %v", again, err)
 	}
 	if row := liveAt(t, s, cubeID, "0a0102"); row.ReplacesID != c.ID {
 		t.Fatalf("a's row: %+v", row)
 	}
-	if _, _, err := s.SetReplaces(ctx, b.ID, a.UUID); err != nil {
-		t.Fatalf("b replacing a, b being free: %v", err)
+	if _, _, err := s.SetReplaces(ctx, eProv.ID, b.UUID, ReplaceEnd{}); err != nil {
+		t.Fatalf("e replacing b, b being free: %v", err)
 	}
 
 	// Another Cube.
@@ -379,16 +417,108 @@ func TestSetReplacesRules(t *testing.T) {
 	}
 	if _, err := s.SyncDevices(ctx, other.ID, "KEQ0000200", []DeviceInput{
 		{Serial: "JEQ0000600", RFAddress: "0a0201", Type: "radiator_thermostat", Name: "Andere"},
-		{Serial: c.Serial, RFAddress: "0a0202", Type: "radiator_thermostat", Name: "Gleiche"},
+		{Serial: a.Serial, RFAddress: "0a0202", Type: "radiator_thermostat", Name: "Gleiche"},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	foreign, same := liveAt(t, s, other.ID, "0a0201"), liveAt(t, s, other.ID, "0a0202")
-	if _, _, err := s.SetReplaces(ctx, c.ID, foreign.UUID); err != nil {
+	if _, _, err := s.SetReplaces(ctx, a.ID, same.UUID, ReplaceEnd{}); !errors.Is(err, ErrReplacesOtherCube) {
+		t.Fatalf("its own serial on another Cube: %v", err)
+	}
+	if _, _, err := s.SetReplaces(ctx, a.ID, foreign.UUID, ReplaceEnd{As: ReplacedHidden, KeepRoom: true}); err != nil {
 		t.Fatalf("a predecessor on another Cube: %v", err)
 	}
-	if _, _, err := s.SetReplaces(ctx, c.ID, same.UUID); !errors.Is(err, ErrReplacesSameDevice) {
-		t.Fatalf("its own serial on another Cube: %v", err)
+}
+
+// A replaced device re-paired starts an answered life, with no revival
+// offered (D24.4): neither RevivableLife nor ReviveLife takes the
+// replaced life, and a removed one is no return.
+func TestReplacedLifeNotRevived(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, cubeID, in := livesCube(t)
+	a, b := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103")
+	if _, _, err := s.SetReplaces(ctx, b.ID, a.UUID, ReplaceEnd{As: ReplacedRemove}); err != nil {
+		t.Fatal(err)
+	}
+	rows, back, err := s.SyncDevicesReturns(ctx, cubeID, "KEQ0000100", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(back) != 0 {
+		t.Fatalf("a removed device back is no return: %+v", back)
+	}
+	var again Device
+	for _, d := range rows {
+		if d.RFAddress == "0a0102" {
+			again = d
+		}
+	}
+	if again.ID == 0 || again.ID == a.ID || again.Provisional || again.Life != 1 {
+		t.Fatalf("the re-paired device: %+v", again)
+	}
+	// A provisional life by hand, as a re-pairing of before this block:
+	// the replaced life is not revivable either.
+	if _, err := s.db.Exec(`UPDATE devices SET provisional = 1 WHERE id = ?`, again.ID); err != nil {
+		t.Fatal(err)
+	}
+	again.Provisional = true
+	if _, ok, err := s.RevivableLife(ctx, again); err != nil || ok {
+		t.Fatalf("a replaced life offered: %v %v", ok, err)
+	}
+	if _, err := s.ReviveLife(ctx, again.ID, 0); !errors.Is(err, ErrNotRevivable) {
+		t.Fatalf("a replaced life revived: %v", err)
+	}
+}
+
+// A device replaced while hidden, or kept paired in room 0, starts no
+// life while it stays so, and a new answered life once the visible list
+// shows it again, or it is put into a room: a return, naming the replaced
+// life with its room and the successor (D24.5).
+func TestReplacedDeviceReturns(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		as   string
+		stay DeviceInput
+		back DeviceInput
+	}{
+		{ReplacedHidden, DeviceInput{RoomID: 1, Hidden: true}, DeviceInput{RoomID: 1}},
+		{ReplacedRoom0, DeviceInput{RoomID: 0}, DeviceInput{RoomID: 2}},
+	} {
+		t.Run(c.as, func(t *testing.T) {
+			s, cubeID, in := livesCube(t)
+			rooms, err := s.Rooms(ctx, cubeID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, b := liveAt(t, s, cubeID, "0a0102"), liveAt(t, s, cubeID, "0a0103")
+			end := ReplaceEnd{As: c.as, KeepRoom: true}
+			if c.as == ReplacedRoom0 {
+				end = ReplaceEnd{As: c.as, Room: rooms[0].ID}
+			}
+			if _, _, err := s.SetReplaces(ctx, b.ID, a.UUID, end); err != nil {
+				t.Fatal(err)
+			}
+			with := func(d DeviceInput) []DeviceInput {
+				out := append([]DeviceInput(nil), in...)
+				out[0].RoomID, out[0].Hidden = d.RoomID, d.Hidden
+				return out
+			}
+			rows, back, err := s.SyncDevicesReturns(ctx, cubeID, "KEQ0000100", with(c.stay))
+			if err != nil || len(back) != 0 || len(rows) != 1 {
+				t.Fatalf("still as it was left: %d rows %+v %v", len(rows), back, err)
+			}
+			rows, back, err = s.SyncDevicesReturns(ctx, cubeID, "KEQ0000100", with(c.back))
+			if err != nil || len(back) != 1 || len(rows) != 2 {
+				t.Fatalf("back: %d rows %+v %v", len(rows), back, err)
+			}
+			r := back[0]
+			if r.Device.RFAddress != "0a0102" || r.Device.Provisional || r.Device.Life != 1 || r.Replaced.ID != a.ID ||
+				r.Replaced.RoomID != rooms[0].ID || r.Successor != b.UUID {
+				t.Fatalf("the return: %+v", r)
+			}
+		})
 	}
 }
 
@@ -409,12 +539,12 @@ func TestSetReplacesLongChain(t *testing.T) {
 	}
 	loop := chain(500, a.ID, "LEQ00")
 	start := time.Now()
-	if _, _, err := s.SetReplaces(ctx, a.ID, loop); !errors.Is(err, ErrReplacesLoop) {
+	if _, _, err := s.SetReplaces(ctx, a.ID, loop, ReplaceEnd{}); !errors.Is(err, ErrReplacesLoop) {
 		t.Fatalf("a chain of 500 back to the device: %v", err)
 	}
 	t.Logf("the walk of 500 took %v", time.Since(start))
 	free := chain(500, 0, "MEQ00")
-	if _, _, err := s.SetReplaces(ctx, b.ID, free); err != nil {
+	if _, _, err := s.SetReplaces(ctx, b.ID, free, ReplaceEnd{}); err != nil {
 		t.Fatalf("a chain of 500 that does not lead back: %v", err)
 	}
 }

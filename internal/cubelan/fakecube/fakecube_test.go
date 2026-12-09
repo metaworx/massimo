@@ -5,6 +5,7 @@ package fakecube
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -603,5 +604,96 @@ func TestSilentReceivesEveryLine(t *testing.T) {
 	s.SetSilent(false)
 	if l, f := c.read(), c.read(); l.Type != 'L' || f.Type != 'F' {
 		t.Fatalf("the answers %s and %s, want L then F", l, f)
+	}
+}
+
+// RoomsFixtureOf builds the rooms fixture's house on another Cube: its
+// hello names that Cube, and every device's address and serial carry the
+// digit asked for, none of the first Cube's.
+func TestRoomsFixtureOf(t *testing.T) {
+	t.Parallel()
+	g, err := RoomsFixtureOf("KEQ0000300", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(g[0].Data, "KEQ0000300,0a0107,") {
+		t.Fatalf("the hello: %s", g[0])
+	}
+	var md *cube.Metadata
+	configs := map[string]string{}
+	for _, m := range g {
+		switch m.Type {
+		case 'M':
+			p, err := cube.ParseMetadataPart(m.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if md, err = cube.ParseMetadata([]cube.MetadataPart{p}); err != nil {
+				t.Fatal(err)
+			}
+		case 'C':
+			rf, data, _ := strings.Cut(m.Data, ",")
+			configs[rf] = data
+		}
+	}
+	if md == nil || len(md.Devices) != 7 || md.Devices[0].RFAddress != 0x0a0301 || md.Devices[0].Serial != "NEQ0000301" ||
+		md.Devices[6].RFAddress != 0x0a0307 || md.Devices[6].Serial != "OEQ0000307" {
+		t.Fatalf("the devices: %+v", md)
+	}
+	raw, err := base64.StdEncoding.DecodeString(configs["0a0304"])
+	if err != nil || len(raw) < 18 || string(raw[8:18]) != "MEQ0000304" || raw[5] != 2 {
+		t.Fatalf("0a0304's C line: %q %v", raw, err)
+	}
+	base, err := RoomsFixture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := RoomsFixtureOf("KEQ0000100", 2); fmt.Sprint(again) != fmt.Sprint(base) {
+		t.Fatal("RoomsFixtureOf(KEQ0000100, 2) is not RoomsFixture")
+	}
+	for _, bad := range []int{0, 10} {
+		if _, err := RoomsFixtureOf("KEQ0000300", bad); err == nil {
+			t.Errorf("digit %d taken", bad)
+		}
+	}
+}
+
+// LoseIf loses the lines it matches, as the network loses one: an m: is
+// in Received, but unanswered and not carried out; the next line is
+// answered as ever, and a new connection's room and device list is the
+// one from before.
+func TestLoseIf(t *testing.T) {
+	t.Parallel()
+	greeting, err := LoadGreeting(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Greeting: greeting, LoseIf: func(m cube.Message) bool { return m.Type == 'm' }}
+	addr, err := s.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	c := dial(t, addr)
+	md := metadataOf(t, c.greet)
+	before := md.Devices[0].Name
+	md.Devices[0].Name = "Verloren"
+	write, err := cube.WriteMetadataCommands(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range write {
+		if _, err := c.conn.Write([]byte(m.Wire())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if l := c.send(cube.CmdList); l.Type != 'L' {
+		t.Fatalf("the line after the lost m: answered %s, want L", l)
+	}
+	if !slices.ContainsFunc(s.Received(), func(m cube.Message) bool { return m.Type == 'm' }) {
+		t.Fatal("the lost m: is not in Received")
+	}
+	if again := metadataOf(t, dial(t, addr).greet); again.Devices[0].Name != before {
+		t.Fatalf("a new greeting names the first device %q, want %q", again.Devices[0].Name, before)
 	}
 }
