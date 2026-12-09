@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.81.1)
+# Massimo — CI Conventions (v1.82.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -640,11 +640,6 @@ Block 11); a job is red where a test failed once,
 whatever its run once more with the trace did, whose screenshots, videos,
 traces and the servers' logs it uploads as `ui-soak-results-<case>`,
 kept two weeks.
-Unlike the UI test jobs, its first pass records a Playwright trace
-and keeps that of a failed test (`PYTEST_ADDOPTS=--tracing retain-on-failure`;
-AP SteadyTests v2.3, Block 10),
-uploaded with the rest,
-so that a failure whose retry passed leaves more than a screenshot.
 It gates nothing (AP SteadyTests):
 no other workflow waits for it, no check requires it,
 the Tested record and All tests passed do not read it,

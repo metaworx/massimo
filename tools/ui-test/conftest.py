@@ -105,8 +105,7 @@ of the host's (HOST_NOISE) is not the page's.
 pytest-playwright keeps the screenshot of a failed test (pytest.ini)
 under the directory run.sh names with --output, tools/ui-test/results/,
 and the screenshot, the video and the trace of a failed test that run.sh
-runs once more under results/retry/; the UI soak's first pass keeps a
-failed test's trace too (ui-soak.yml).
+runs once more under results/retry/.
 """
 import hashlib
 import io
