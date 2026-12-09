@@ -61,7 +61,7 @@ env:
   # Every wait of the tests at its own length (AP SteadyTests, Blocks 28
   # and 33): where neither is set, the Go kit and the UI suite's run.sh
   # take the host's load per core, and a runner's own load is no reason
-  # to wait longer. make race (2) and make test-armv6 (4) set theirs in
+  # to wait longer. make race (2) and QEMU's make test-armv6 (4) set theirs in
   # the Makefile, and the UI suite's retry runs at four times this one.
   MASSIMO_TEST_SCALE: '1'
   UI_TEST_SCALE: '1'
@@ -587,15 +587,19 @@ jobs:
 
   # Every package's tests on 32-bit ARM (make test-armv6,
   # GUIDELINES/project/CI.md, section 2): the armv6 binary the armhf
-  # package ships, run with -short by Ubuntu's qemu-user as the Raspberry
-  # Pi 1's core, beside Vet and test; make cross-check only builds it. The
+  # package ships, run with -short on GitHub's 64-bit ARM runner, whose
+  # cores run 32-bit ARM programs as they are (QEMU_ARM empty; AP
+  # SteadyTests, Block 23), beside Vet and test; make cross-check only
+  # builds it. Then make test-armv6-qemu, a few packages' tests run by
+  # Ubuntu's qemu-user as the Raspberry Pi 1's core, so that an
+  # instruction it lacks, which the runner's core runs, still fails. The
   # tests' -json for the summary of the skipped and the slowest tests, as
-  # in Vet and test.
+  # in Vet and test. A step that failed leaves the other to run.
   armv6:
-    name: armv6 (QEMU)
+    name: armv6 (ARM runner)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -625,15 +629,22 @@ jobs:
 
       - uses: ./.github/actions/ui-bundle
 
+      - name: make test-armv6
+        run: |
+          set -o pipefail
+          make test-armv6 QEMU_ARM= TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6"
+
       - name: qemu-user
+        if: ${{ !cancelled() }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-user
 
-      - name: make test-armv6
+      - name: make test-armv6-qemu
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          make test-armv6 TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6"
+          make test-armv6-qemu TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6-qemu"
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.gocache.outputs.save == 'true' && steps.gocache-restore.outputs.cache-hit != 'true'
