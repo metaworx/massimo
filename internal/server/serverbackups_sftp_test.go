@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // sshHost is an SSH server on a loopback port that shows its host key
@@ -46,7 +48,7 @@ func sshHost(t *testing.T) (addr, fingerprint string) {
 				return
 			}
 			wg.Go(func() {
-				c.SetDeadline(time.Now().Add(10 * time.Second))
+				c.SetDeadline(time.Now().Add(testkit.Scale(10 * time.Second)))
 				if sc, _, _, err := ssh.NewServerConn(c, cfg); err == nil {
 					sc.Close()
 				}

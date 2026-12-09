@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // bash is the shell the scripts run in; the tests are skipped where there
@@ -596,7 +598,7 @@ const slotPrelude = "set -euo pipefail\n. ./slots.sh\nadb=\"$FAKE_ADB/adb\"\n"
 func slotScript(t *testing.T, s slotSetup, body string) (out string, code int, dirs slotDirs) {
 	t.Helper()
 	sh, env, dirs := slotEnv(t, s)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(30*time.Second))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sh, "-c", slotPrelude+s.before+"\n"+body)
 	cmd.Env = env
@@ -859,22 +861,17 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// slotFree waits up to 5 s for path's lock to be free, as a fresh flock
-// -n finds it, and says whether it is.
+// slotFree waits up to 5 s, scaled, for path's lock to be free, as a
+// fresh flock -n finds it, and says whether it is.
 func slotFree(t *testing.T, path string) bool {
 	t.Helper()
 	flock, err := exec.LookPath("flock")
 	if err != nil {
 		t.Skip("no flock")
 	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		if exec.Command(flock, "-n", path, "true").Run() == nil {
-			return true
-		}
-		if time.Now().After(end) {
-			return false
-		}
-	}
+	return testkit.Within(5*time.Second, func() bool {
+		return exec.Command(flock, "-n", path, "true").Run() == nil
+	}, testkit.Every(100*time.Millisecond))
 }
 
 // TestSlotCheckoutStopsASecondRun: slot_checkout locks the suite's
@@ -907,11 +904,9 @@ if "$FLOCK" -n "$CHECKOUT" true; then echo "checkout free"; else echo "checkout 
 		_ = input.Close()
 		_ = holder.Wait()
 	}()
-	for end := time.Now().Add(5 * time.Second); exec.Command(flock, "-n", checkout, "true").Run() == nil; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the other process did not lock the checkout")
-		}
-	}
+	testkit.Eventually(t, "the other process to lock the checkout", func() bool {
+		return exec.Command(flock, "-n", checkout, "true").Run() != nil
+	}, testkit.Every(50*time.Millisecond))
 	out, code, _ = slotScript(t, slotSetup{env: []string{"CHECKOUT=" + checkout}}, `slot_checkout "$CHECKOUT"`)
 	if want := "a run of this checkout is going (it holds " + checkout + ")"; code == 0 || !strings.Contains(out, want) {
 		t.Errorf("a second run: exit %d, want it to say %q:\n%s", code, want, out)
@@ -1009,8 +1004,8 @@ echo "not stopped"
 `
 
 // slotStart starts the prelude and body in bash under wrap (a command
-// such as setsid -w, or none), and waits up to 10 s for the line the
-// body writes to $FAKE_ADB/ready (slotWaits), whose fields it returns
+// such as setsid -w, or none), and waits up to 10 s, scaled, for the line
+// the body writes to $FAKE_ADB/ready (slotWaits), whose fields it returns
 // with the running command, its output and the directories; the command
 // is killed at the test's end where it still runs.
 func slotStart(t *testing.T, body string, wrap ...string) (cmd *exec.Cmd, ready []string, out *bytes.Buffer, dirs slotDirs) {
@@ -1030,17 +1025,16 @@ func slotStart(t *testing.T, body string, wrap ...string) (cmd *exec.Cmd, ready 
 			_ = cmd.Wait()
 		}
 	})
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if b, err := os.ReadFile(filepath.Join(dirs.fakes, "ready")); err == nil {
-			if ready = strings.Fields(string(b)); len(ready) == 3 {
-				return cmd, ready, out, dirs
-			}
-			t.Fatalf("the script's ready line is %q", b)
-		}
-		if time.Now().After(end) {
-			t.Fatal("the slot script did not get ready within 10 s")
-		}
+	var line []byte
+	testkit.Eventually(t, "the slot script to get ready", func() bool {
+		var err error
+		line, err = os.ReadFile(filepath.Join(dirs.fakes, "ready"))
+		return err == nil
+	}, testkit.For(10*time.Second), testkit.Every(50*time.Millisecond))
+	if ready = strings.Fields(string(line)); len(ready) != 3 {
+		t.Fatalf("the script's ready line is %q", line)
 	}
+	return cmd, ready, out, dirs
 }
 
 // TestSlotHoldOutlivesASignalToTheGroup: a signal to the shell's whole

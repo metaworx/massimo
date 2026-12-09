@@ -26,6 +26,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/server"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // testPair writes a self-signed certificate for localhost into dir.
@@ -187,7 +188,7 @@ func TestServeTLS(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- serveHTTP(ctx, hs, ln) }()
 
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, Timeout: 5 * time.Second}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, Timeout: testkit.Scale(5 * time.Second)}
 	resp, err := client.Get("https://" + ln.Addr().String() + "/healthz")
 	if err != nil {
 		t.Fatal(err)

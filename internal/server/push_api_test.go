@@ -34,7 +34,7 @@ import (
 // alone, so that a subscription's endpoint in a test, such as
 // push.example.net, never reaches the network.
 var loopbackOnly = &http.Client{
-	Timeout: 5 * time.Second,
+	Timeout: testkit.Scale(5 * time.Second),
 	Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, _, err := net.SplitHostPort(addr)
 		if ip, perr := netip.ParseAddr(host); err != nil || perr != nil || !ip.IsLoopback() {
