@@ -119,6 +119,12 @@ its decompiled code or public analyses, and says so.
   so no such 0x22 reaches it; pairing it again cleared that.
   A room left with a wall thermostat alone got the master 000000
   from the original software, and the Cube took it.
+- **The Cube's clock and a device's**
+  (the test Cube, 2026-11-27, read on a wall thermostat's display):
+  `v:<rules>,<seconds>` sets the Cube's clock, the seconds counted from
+  2000-01-01 00:00 UTC, and the Cube then pushes the new time to its devices;
+  NTP pulls the Cube's clock back within minutes and pushes nothing.
+  Radiogram 0x03 TimeInformation in an `s:` from a LAN client is not passed on.
 - **Key lock state** is bit 0x20 of the second flags byte of an L entry.
 - **Network configuration over UDP 23272**:
   `c` reads the stored static configuration and the DHCP flag,
@@ -328,6 +334,10 @@ the owner's Cubes showed in February 2026 (Cube firmware 1.1.3):
 
 The date and time were the PC's local time to the minute at every connect.
 The software shows them and compares nothing with them.
+A Cube that reaches its NTP servers keeps to them:
+set 7 minutes ahead with `v:` on 2026-11-27,
+the test Cube was right again 6 to 8 minutes later
+("LAN commands verified against the original software").
 
 ## How devices report
 
@@ -509,6 +519,38 @@ It reads the next line after a command as its reply (seen 2026-11-14 through
 Massimo's proxy, software 1.4.6): a line it did not ask for comes back as "S:
 expected", "ACK expected" or "device list expected", each reply one line late,
 while the commands themselves still reach the Cube.
+
+Massimo's builder (`cube.CmdSetTime`: the Cube's own time-zone rules,
+then the seconds since 2000-01-01 00:00 UTC as 8 lowercase hex digits)
+was tried on the test Cube on 2026-11-27 (firmware 1.1.3,
+a radiator thermostat and a wall thermostat linked in one room),
+straight to the Cube with serve stopped, with the time 7 minutes ahead:
+
+- The Cube answered `A:`,
+  and its H line 11 s later showed the time 7 minutes ahead.
+- The Cube pushed its new time to the wall thermostat by radio on its own:
+  the duty cycle rose from 57 to 72 % within a minute with nothing else sent,
+  about 5 s of air time,
+  and an hour later the wall thermostat's display was still 7 minutes ahead.
+  Whether the push reached the radiator thermostat, which shows no clock,
+  was not seen.
+- NTP pulled the Cube's clock back 6 to 8 minutes after the `v:`,
+  and the Cube pushed nothing then: the duty cycle stayed,
+  and the wall thermostat kept the wrong time.
+  A device given a wrong time by a `v:` keeps it until the Cube's next push.
+- Radiogram 0x03 TimeInformation from a LAN client is not passed on.
+  After a device wakeup (`z:1e,D,<rf>`, answered `A:`),
+  an `s:` with 0x03 as FHEM's 14_CUL_MAX.pm builds it for its radio stick,
+  with flags 0x04, group 0, the device's address
+  and five bytes of local time 2 hours ahead, got no `S:` within 6 s,
+  and the same with flags 0x00 none within 12 s,
+  where every other `s:` of those days got one at once.
+  Only the wakeups cost duty cycle, one memory slot was held each time,
+  and the wall thermostat's display did not change.
+- The next morning the wall thermostat showed the right time again.
+  Overnight the radiator thermostat's byte 4 had gone to 0x09,
+  the value every device shows after a Cube restart:
+  most likely the Cube restarted and pushed its time, which is not confirmed.
 
 ### Verified on hardware with Massimo (2026-11-04, Cube JEQ…, live devices)
 
@@ -1647,3 +1689,6 @@ kept here because they cost time to learn.
   measurements: the first field sets the poll interval (0x51b1 = 20913; in
   tenths of a second that is 34.9 min, in the range of the gaps seen).
 - The third `B:` field is "remote access enabled".
+- Does the Cube's push after a `v:` with the time reach every device,
+  and what does it cost each?
+  A radiator thermostat shows no clock, so it was not seen (2026-11-27).
