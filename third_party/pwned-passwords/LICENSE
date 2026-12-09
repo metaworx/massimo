@@ -1,0 +1,55 @@
+Pwned Passwords: the terms Have I Been Pwned offers it under
+
+Pwned Passwords has no licence text of its own. What follows are the
+words of Have I Been Pwned's pages on it, quoted as read on 2026-12-09.
+
+1. Terms of Use, https://haveibeenpwned.com/TermsOfUse
+   ("last updated on 27 October 2026")
+
+Under "Changes to our Services":
+
+  "Pwned Passwords (including the range API and downloadable hash sets)
+  and the unauthenticated breach catalogue endpoints (including
+  /breaches, /breach/{name}, /latestbreach and /dataclasses) may be used
+  for any lawful purpose, including within commercial products and for
+  the benefit of third parties. The third-party, resale and Permitted
+  Purpose restrictions in these Terms don't apply to them; the
+  restriction on building a substantially similar service continues to
+  apply."
+
+Under "Your general obligations", among what "You are not permitted to"
+do:
+
+  "to display results obtained from the Services to any person other
+  than yourself without clear and visible attribution to Have I Been
+  Pwned, [...] Attribution isn't required for Pwned Passwords;"
+
+  "to build or operate a breach database, breach search engine or
+  similar service that provides substantially the same functionality as
+  the Services;"
+
+and, under "interfere with or disrupt the integrity of the performance
+of our Services in any way, including:":
+
+  "modifying, reproducing, revising, transmitting, distributing, reverse
+  engineering or altering our Services or HIBP Data, including
+  redistributing your API Key or other login details, or its
+  configuration, to any other party;"
+
+Among its definitions:
+
+  "HIBP Data means any Material that is provided to you by us in order
+  for you to use our Services."
+
+And:
+
+  "Have I Been Pwned® is a registered trade mark of Superlative
+  Enterprises Pty Ltd."
+
+2. The API's documentation, https://haveibeenpwned.com/API/v3 (undated)
+
+  "In order to help maximise adoption, there is no licencing or
+  attribution requirements on the Pwned Passwords API, although it is
+  welcomed if you would like to include it."
+
+  "There is no rate limit on the Pwned Passwords API."

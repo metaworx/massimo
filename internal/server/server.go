@@ -110,6 +110,7 @@ import (
 	"go.metaworx.ch/massimo/internal/devclock"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/push"
@@ -1566,7 +1567,9 @@ func (s *Server) Handler() http.Handler { return s.handler }
 func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true}
+		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
+			// whether a common password is refused, which the page's check follows (password.CommonOn)
+			"common_passwords": password.CommonOn()}
 		if s.opts.Store != nil {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)

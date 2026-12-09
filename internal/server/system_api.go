@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/certs"
+	"go.metaworx.ch/massimo/internal/password"
 )
 
 // Install kinds beside a package manager's name: what runs the server
@@ -62,6 +63,9 @@ type systemView struct {
 	// Proxy is the proxy the request came through, where a trusted one
 	// says so (proxied.go).
 	Proxy *proxyView `json:"proxy,omitempty"`
+	// CommonPasswords says whether a new password that is one of the
+	// commonest is refused (password.CommonOn).
+	CommonPasswords bool `json:"common_passwords"`
 }
 
 // interfaceView is a network interface the server listens on: its name,
@@ -81,7 +85,8 @@ type addressView struct {
 // getSystem handles GET /api/v1/system.
 func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	v := systemView{Version: s.opts.Version, StartedAt: s.started, Install: s.opts.Install,
-		OS: goruntime.GOOS, OSName: osName(osReleasePath), Arch: goruntime.GOARCH, ClientIP: s.clientIP(r)}
+		OS: goruntime.GOOS, OSName: osName(osReleasePath), Arch: goruntime.GOARCH, ClientIP: s.clientIP(r),
+		CommonPasswords: password.CommonOn()}
 	if v.Install == "" {
 		v.Install = InstallOther
 	}

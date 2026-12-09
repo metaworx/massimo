@@ -64,7 +64,7 @@ import { ResultLine } from "../shared/badge";
 import { Copy } from "../shared/copy";
 import { hid } from "../shared/cls";
 import { useLang } from "../shared/lang";
-import { NewPassword, newPasswordProblem } from "../shared/password";
+import { NewPassword, newPasswordProblem, useListWait } from "../shared/password";
 import { busyProps, useBusy } from "../shared/question";
 import { UserNameField, useNameCheck, wordNameError } from "../shared/username";
 import { me } from "../shared/me";
@@ -176,12 +176,14 @@ export function Owner() {
     if (matchMedia("(pointer: coarse)").matches) return;
     nameRef.current?.focus();
   }, [focus]);
+  const waitsForList = useListWait();
   const say = (text: string) => {
     card.ownerSaid = { text, ok: false };
   };
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (create.busy) return;
+    if (waitsForList(ev, () => passRef.current?.value || "")) return;
     const a = ask();
     card.ownerSaid = null; // the line says what is wrong now: none of an earlier attempt beside the name's rule
     const name = nameRef.current?.value || "";

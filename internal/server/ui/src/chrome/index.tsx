@@ -27,7 +27,7 @@ import { drawCards } from "./Cards";
 import { Nav } from "./Menu";
 import { CARD_ADDRESSES, PAGE_VIEWS } from "./pages";
 import { stickyHeader } from "./scroll";
-import { reveal } from "../shared/password";
+import { commonOn, reveal } from "../shared/password";
 import { version } from "../shared/server";
 import { logSign } from "./store";
 import { ToTop } from "./ToTop";
@@ -62,6 +62,10 @@ const chrome = register("chrome", {
   /** reveal takes whether the password fields offer their eye, /healthz's password_reveal, before anyone signs in (header.js checkVersion; AP MobileApp, D84-A). */
   reveal(on: boolean): void {
     if (reveal.peek() !== on) reveal.value = on;
+  },
+  /** commonPasswords takes whether the server refuses a common password, /healthz's common_passwords, before anyone signs in (header.js checkVersion). */
+  commonPasswords(on: boolean): void {
+    if (commonOn.peek() !== on) commonOn.value = on;
   },
   /** showCard brings the card of the id into view, opened, the focus on its heading (components.js showCard). */
   showCard(id: string, instant?: boolean): void {

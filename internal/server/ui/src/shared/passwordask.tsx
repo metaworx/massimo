@@ -26,7 +26,7 @@ import { loadIdentities, userPath } from "./account";
 import { Modal } from "./dialog";
 import { FormFooter } from "./field";
 import { useLang } from "./lang";
-import { NewPassword, newPasswordProblem, PasswordField } from "./password";
+import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "./password";
 import { mounter } from "./region";
 
 /** The params of a refusal password_needed: the user asked, and its way. */
@@ -152,12 +152,14 @@ function FirstPassword({ a }: { a: Asking }) {
   const setPw = useRef("");
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
+  const waitsForList = useListWait();
   useEffect(() => {
     newRef.current?.focus();
   }, []);
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy) return;
+    if (!setPw.current && waitsForList(ev, () => newRef.current?.value || "")) return;
     const problem = setPw.current ? null : newPasswordProblem(password, again, [a.user]);
     if (problem) {
       setError(problem.rule || problem.again ? "" : problem.text);

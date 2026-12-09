@@ -136,7 +136,8 @@ function certText(tls) {
 // checkVersion compares the server's version with the one the page was
 // loaded with; a newer server reloads the page when nothing is open,
 // otherwise the pile's list offers the reload. Its answer also says,
-// before anyone signs in, whether the password fields offer their eye.
+// before anyone signs in, whether the password fields offer their eye
+// and whether a common password is refused.
 async function checkVersion() {
   let h;
   try {
@@ -151,6 +152,8 @@ async function checkVersion() {
   renderTLS(h && h.tls);
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
   MassimoParts.chrome.reveal(!(h && h.password_reveal === false));
+  // whether the server refuses a common password, so that the rule's check does alike (ui/src/shared/password.tsx)
+  MassimoParts.chrome.commonPasswords(!!(h && h.common_passwords));
   if (state.version === null) {
     state.version = v;
     MassimoParts.chrome.version(v); // ☰'s first row, and signed out the sign-in card's foot and the first row of its ☰ (ui/src/shared/server.ts)

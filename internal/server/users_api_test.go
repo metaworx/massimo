@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
@@ -1663,8 +1664,19 @@ func TestUsersPasswordRule(t *testing.T) {
 	// 28 bytes: still seven.
 	code, text = callAPI(t, ts, "POST", users, "secret", `{"name":"anna","password":"`+strings.Repeat("😀", 7)+`"}`)
 	refused("POST, 7 beyond the basic plane", code, text, "password: at least 8 characters")
+	// One of the commonest passwords, as typed or lower-cased.
+	for _, pw := range []string{"password1", "PassWord1"} {
+		code, text = callAPI(t, ts, "POST", users, "secret", `{"name":"anna","password":"`+pw+`"}`)
+		refused("POST, "+pw, code, text, "password: a common password")
+	}
 	if _, ok, _ := st.User(ctx, "anna"); ok {
 		t.Fatal("a refused POST added the user")
+	}
+	// Both say that the list is on.
+	for _, path := range []string{"/healthz", "/api/v1/system"} {
+		if got := commonSaid(t, ts, path); got != true {
+			t.Errorf("GET %s: common_passwords %v, want true", path, got)
+		}
 	}
 	if code, text := callAPI(t, ts, "POST", users, "secret", `{"name":"anna","display_name":"Anna","password":"`+strings.Repeat("😀", 64)+`"}`); code != 201 {
 		t.Fatalf("POST, 64 beyond the basic plane: %d %s", code, text)
@@ -1721,6 +1733,35 @@ func TestUsersPasswordRule(t *testing.T) {
 	}
 	if code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"dora","password":"d1"}`); code != 200 {
 		t.Fatalf("a sign-in with a password of two characters set before: %d %s", code, text)
+	}
+}
+
+// commonSaid is what GET path says under common_passwords.
+func commonSaid(t *testing.T, ts *httptest.Server, path string) any {
+	t.Helper()
+	code, text := callAPI(t, ts, "GET", path, "secret", "")
+	var v map[string]any
+	if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+		t.Fatalf("GET %s: %d %s", path, code, text)
+	}
+	return v["common_passwords"]
+}
+
+// With the list of common passwords turned off (serve's
+// -common-passwords=off), a common password is taken, and /healthz and
+// GET /api/v1/system say that the list is off.
+func TestUsersPasswordRuleCommonOff(t *testing.T) {
+	testkit.Swapping(t)
+	password.UseCommon(false)
+	t.Cleanup(func() { password.UseCommon(true) })
+	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
+	if code, text := callAPI(t, ts, "POST", "/api/v1/users", "secret", `{"name":"anna","password":"password1"}`); code != 201 {
+		t.Fatalf("POST, a common password with the list off: %d %s", code, text)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/system"} {
+		if got := commonSaid(t, ts, path); got != false {
+			t.Errorf("GET %s: common_passwords %v, want false", path, got)
+		}
 	}
 }
 

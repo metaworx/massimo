@@ -58,7 +58,7 @@ var flagVars = map[string]string{
 	"tls": env.TLS, "tls-cert": env.TLSCert, "tls-key": env.TLSKey, "tls-names": env.TLSNames, "acme-email": env.ACMEEmail,
 	"acme-directory": env.ACMEDirectory, "tls-http": env.TLSHTTP, "trusted-proxies": env.TrustedProxies,
 	"acme-dns-hook": env.ACMEDNSHook, "hsts": env.HSTS, "restart": restartVar, "sighup": sighupVar, "allow-reboot": rebootVar,
-	"announce": env.Announce,
+	"announce": env.Announce, "common-passwords": env.CommonPasswords,
 }
 
 // fixedSettings are the variables of the flags given (flag name to its

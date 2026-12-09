@@ -37,6 +37,7 @@ paths:
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
+                  common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused; false where serve's -common-passwords=off or MASSIMO_COMMON_PASSWORDS=off turned the list off, or where SHA-1 is refused (GODEBUG=fips140=only). The web UI's check of a new password follows it."}
   /api/v1/login:
     post:
       summary: Log in with a name and a password
@@ -871,9 +872,11 @@ paths:
         owner and a password required, refused from anywhere else, and
         created once: a second request at the same moment is 409. A
         password has 8 to 64 characters, Unicode code points as sent,
-        and contains neither the user's names nor the server's, nor
-        massimo or maxcube, or it is 400 and nothing is written; a record
-        is not checked, since the server never sees the password in it.
+        is none of the commonest passwords, unless the server's
+        -common-passwords=off takes them, and contains neither the user's
+        names nor the server's, nor massimo or maxcube, or it is 400 and
+        nothing is written; a record is not checked, since the server
+        never sees the password in it.
         The first owner's answer holds open_setup where anything set up
         before it still works, as a rule while the server was open, which
         the log's open_setup line at warn says too.
@@ -931,10 +934,11 @@ paths:
         enabled owner cannot be disabled or demoted (409); an
         integration's user is none. An integration's user gets no password
         or record (403): it acts through its integration alone. A
-        password other than the empty one has 8 to 64 characters and
-        contains neither the user's names nor the server's, nor massimo or
-        maxcube, or it is 400 and nothing of the request is written; a
-        record is not checked.
+        password other than the empty one has 8 to 64 characters, is none
+        of the commonest passwords, unless the server's
+        -common-passwords=off takes them, and contains neither the user's
+        names nor the server's, nor massimo or maxcube, or it is 400 and
+        nothing of the request is written; a record is not checked.
       parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
@@ -6128,7 +6132,7 @@ components:
         name: {type: string, description: "The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case does not matter", example: anna}
         display_name: {type: string, maxLength: 64}
         role: {type: string, description: "A role's key; viewer when absent, owner for the first owner"}
-        password: {type: string, minLength: 8, maxLength: 64, description: "8 to 64 characters, Unicode code points as sent, without the user's or the server's name. Absent for a user with keys only, and an empty one counts as absent; this or record for the first owner"}
+        password: {type: string, minLength: 8, maxLength: 64, description: "8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name. Absent for a user with keys only, and an empty one counts as absent; this or record for the first owner"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url (POST /api/v1/users/{name}/register)"}
         ksf: {type: string, description: "The record's key stretching, as the registration answered it: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         disabled: {type: boolean}
@@ -6140,7 +6144,7 @@ components:
         role: {type: string}
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
-        password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, without the user's or the server's name"}
+        password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
         current_password: {type: string, description: "Required when a user sets its own password, unless proof is given"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
@@ -6823,9 +6827,10 @@ components:
     SystemInfo:
       type: object
       description: What System info shows, GET /api/v1/system
-      required: [version, started_at, install, os, arch, client_ip, now, interfaces, cube_proxies]
+      required: [version, started_at, install, os, arch, client_ip, now, interfaces, cube_proxies, common_passwords]
       properties:
         version: {type: string, description: "The build version with the Go details, as /healthz has it"}
+        common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused, as /healthz has it; System info warns where it is false."}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
         install:

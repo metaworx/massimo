@@ -409,6 +409,7 @@ func TestReloadWarnsOfARefusedSetting(t *testing.T) {
 		{restartVar, "a bad restart", restartVar + "=always\n", `-restart or MASSIMO_RESTART "always": want auto, exit or off`},
 		{sighupVar, "a bad SIGHUP", sighupVar + "=ignore\n", `-sighup or MASSIMO_SIGHUP "ignore": want auto, reload or stop`},
 		{env.Announce, "a bad announcement", env.Announce + "=maybe\n", `MASSIMO_ANNOUNCE "maybe": want on or off`},
+		{env.CommonPasswords, "a bad switch of the common passwords", env.CommonPasswords + "=maybe\n", `MASSIMO_COMMON_PASSWORDS "maybe": want on or off`},
 		{env.TLS, "a bad TLS mode", env.TLS + "=yes\n", `-tls or MASSIMO_TLS "yes": want off, files, self-signed or acme`},
 		{env.TLS, "files without the files", env.TLS + "=files\n", "-tls files needs -tls-cert and -tls-key (MASSIMO_TLS_CERT and MASSIMO_TLS_KEY)"},
 		{env.TLS, "acme without names", env.TLS + "=acme\n", "tls: -tls acme needs the names of -tls-names"},

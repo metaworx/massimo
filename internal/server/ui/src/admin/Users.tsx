@@ -29,7 +29,7 @@ import { isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { UserNameField, useNameCheck } from "../shared/username";
-import { PasswordField, passwordRefusal } from "../shared/password";
+import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
 import { firstOwnerOf, isMe, me } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
@@ -126,6 +126,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const [current, setCurrent] = useState("");
   const passRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
+  const waitsForList = useListWait();
   const ask = useAsk<HTMLButtonElement>();
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
@@ -144,6 +145,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       usersMsg(t("users.unchanged"), true);
       return;
     }
+    if (waitsForList(ev, () => passRef.current?.value || "")) return;
     // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler; empty is
     // unchanged and not checked
     if (password && passwordRefusal(password, words())) {
@@ -263,6 +265,7 @@ function NewUser() {
   const nameRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
+  const waitsForList = useListWait();
   const create = useBusy();
   const nc = useNameCheck(() => users.list.map((u) => u.name));
   const words = () => [name.trim(), display.trim()];
@@ -273,6 +276,7 @@ function NewUser() {
       nameRef.current?.focus();
       return;
     }
+    if (waitsForList(ev, () => passRef.current?.value || "")) return;
     // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
     if (password && passwordRefusal(password, words())) {
       setRefused((r) => r + 1);

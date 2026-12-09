@@ -1119,6 +1119,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_expires_at_bad` | 400 | – | `expires_at` is no time in RFC 3339, nor `null` |
 | `password_too_short` | 400 | `min` | the new password has fewer than `min` characters |
 | `password_too_long` | 400 | `max` | the new password has more than `max` characters |
+| `password_common` | 400 | – | the new password is one of the commonest (see "Users") |
 | `password_has_name` | 400 | – | the new password contains the user's or the server's name, which it does not name |
 | `token_not_found` | 404 | – | the store has no such token |
 
@@ -1256,7 +1257,7 @@ A refusal of another kind has no code:
 | `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
 | `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
 | `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
-| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT` or `MASSIMO_ANNOUNCE` is neither on nor off |
+| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
 | `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
 | `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
 | `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
@@ -1343,6 +1344,12 @@ it stays the same across restarts and updates.
 `true` without a store: whether the web UI's password fields offer their eye;
 the page reads it here, before anyone signs in,
 so that the sign-in card shows the eye or not from its first drawing.
+`common_passwords` is whether a new password that is one of the commonest
+is refused (see "Users"):
+`false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+turned that list off,
+or where SHA-1, which it is looked up by, is refused (`GODEBUG=fips140=only`);
+the start's log then warns why.
 `tls`, with TLS, describes the certificate served:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
@@ -1738,6 +1745,18 @@ A new `password` has 8 to 64 characters, counted in Unicode code points as sent,
 not normalised;
 outside that it is `400` with `password: at least 8 characters`
 or `password: at most 64 characters`, and nothing is written.
+Nor is it one of the commonest passwords:
+the 10,000 seen most often in Have I Been Pwned's
+[Pwned Passwords](https://haveibeenpwned.com/Passwords),
+but those known to be shorter than 8 characters,
+compared whole, as sent and lower-cased.
+Such a password is `400` with `password: a common password`,
+unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+turned that list off (`common_passwords` of `/healthz`);
+`massimo user` follows the variable.
+The server serves the list at `GET /ui/common-passwords.bin`, without a key:
+the first 5 bytes of each one's SHA-1, sorted, with nothing between them.
+The length is checked first, then the list, then the names.
 Nor does it contain a name, whatever the case of either:
 the user's login name and display name (in `PUT` the new one too),
 each and each run of letters in them,
@@ -1755,7 +1774,8 @@ the web UI, which sends a `record`,
 checks against the host it was opened by and, in the app,
 the name the app gives the server, not the host's own name (docs/ui.md).
 A `record` is not checked: the server never sees the password in it,
-so a client that registers by OPAQUE holds its users to the rule itself.
+so a client that registers by OPAQUE holds its users to the rule itself,
+the list included.
 A password set before the rule signs in as it is.
 A `guests` holder creates guests only (`403` otherwise),
 and a call through an integration none:
@@ -6299,7 +6319,8 @@ how the server was installed, the computer it runs on, its clock,
 its full name, the interfaces it listens on,
 the caller's address as the server sees it,
 the client a trusted proxy names (`serve -trusted-proxies`),
-and that proxy, where the request came through one.
+that proxy, where the request came through one,
+and whether common passwords are refused.
 
 ```json
 {
@@ -6330,7 +6351,8 @@ and that proxy, where the request came through one.
   ],
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
     "certificate": {"source": "proxy", "names": ["massimo.example.net"], "not_after": "2027-02-10T12:00:00Z", "fingerprint": "…",
-      "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}}
+      "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}},
+  "common_passwords": true
 }
 ```
 
@@ -6342,6 +6364,9 @@ the units of `massimo install` or others;
 `amd64`, `arm64`, `arm`);
 `os_name` is the distribution's name from `/etc/os-release`, absent elsewhere.
 `tls` is absent without TLS.
+`common_passwords` is as `/healthz` has it:
+`false` where the list of common passwords is turned off,
+which System Info warns of.
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.

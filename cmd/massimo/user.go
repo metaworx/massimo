@@ -17,6 +17,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 
 	"golang.org/x/term"
 
+	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
@@ -213,7 +215,18 @@ var hostName = os.Hostname
 // it from standard input with -password-stdin, and holds it to the rule
 // of internal/password; names are the user's names, which the rule
 // checks it against with the host's name (AP PasswordRules, D50-A).
+// MASSIMO_COMMON_PASSWORDS=off takes a common password, as it makes
+// serve do; a value that is neither on nor off is refused before the
+// password is asked.
 func readPassword(fromStdin bool, names ...string) (string, error) {
+	common, err := newSwitchFlag("common-passwords", env.CommonPasswords, os.Getenv(env.CommonPasswords))
+	if err != nil {
+		return "", err
+	}
+	password.UseCommon(!common.set || common.on)
+	if err := password.CommonUnavailable(); err != nil && (!common.set || common.on) {
+		slog.Warn("common passwords are not refused: the list cannot be asked", "error", err)
+	}
 	pw, err := enterPassword(fromStdin)
 	if err != nil {
 		return "", err
@@ -522,7 +535,7 @@ func (u *userCmd) rename(args []string) error {
 	pw := ""
 	if !*noPassword {
 		if pw, err = readPassword(*fromStdin, names[1], us.DisplayName); err != nil {
-			if errors.Is(err, password.ErrTooShort) || errors.Is(err, password.ErrContext) {
+			if errors.Is(err, password.ErrTooShort) || errors.Is(err, password.ErrCommon) || errors.Is(err, password.ErrContext) {
 				return fmt.Errorf("user rename: %w; a rename sets the password again, under the new name: give a new one, or -no-password, which leaves the user with its keys only", err)
 			}
 			return fmt.Errorf("user rename: %w", err)

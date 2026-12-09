@@ -104,6 +104,7 @@ var (
 	codeUserExpiresAtBad       = errorCode("user_expires_at_bad", "expires_at: want a time such as 2026-12-24T18:00:00Z, or null")
 	codePasswordTooShort       = errorCode("password_too_short", "password: at least %d characters", "min")
 	codePasswordTooLong        = errorCode("password_too_long", "password: at most %d characters", "max")
+	codePasswordCommon         = errorCode("password_common", "password: a common password")
 	codePasswordHasName        = errorCode("password_has_name", "password: contains the user's or the server's name")
 	codeProviderNotFound       = errorCode("provider_not_found", "no such provider")
 	codeProviderExists         = errorCode("provider_exists", "provider exists")
@@ -329,6 +330,8 @@ func passwordRefusal(err error) error {
 		return refuseSaying(http.StatusBadRequest, err.Error(), codePasswordTooShort, password.MinLength)
 	case errors.Is(err, password.ErrTooLong):
 		return refuseSaying(http.StatusBadRequest, err.Error(), codePasswordTooLong, password.MaxLength)
+	case errors.Is(err, password.ErrCommon):
+		return refuseSaying(http.StatusBadRequest, err.Error(), codePasswordCommon)
 	case errors.Is(err, password.ErrContext):
 		return refuseSaying(http.StatusBadRequest, err.Error(), codePasswordHasName)
 	}
