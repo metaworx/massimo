@@ -1227,7 +1227,9 @@ and every `x.y` release is cut there:
 and refuses a next tag of another line (`BUMP=minor` starts a line that has no tag yet);
 on `main` it refuses a version whose line has a maintenance branch.
 The session that merged into `maint/<x.y>`, or cut a release there,
-merges it upward into `main` with a `merge:` commit straight away (D1-A).
+merges it upward into `main` with a `merge:` commit straight away (D1-A);
+plan commits alone are not merged up for their own sake (owner, 2026-12-09;
+`GUIDELINES/project/_CONTRACT.md`, "Branches and pull requests").
 A push to `maint/<x.y>` runs the suite as a push to `main` does (section 2),
 but builds and releases nothing:
 the `devel` and nightly builds and the site stay `main`'s.
