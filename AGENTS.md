@@ -1,10 +1,10 @@
 <!-- GENERATED FILE - DO NOT EDIT.
      Source: shared/_AGENTS.md + project/_CONTRACT.md
      Regenerate: GUIDELINES/shared/tools/sync-docs.sh
-     Contract version: v3.32.0 -->
+     Contract version: v3.34.0 -->
 
 
-# AI Agent Guidelines (v3.32.0)
+# AI Agent Guidelines (v3.34.0)
 
 Core behavioral rules for AI agents working on this codebase.  
 All agents MUST comply.
@@ -14,7 +14,7 @@ refer to linked documents for extended guidance.
 ## Contents
 
 <!-- BEGIN GENERATED CONTENTS - do not edit; run "GUIDELINES/shared/tools/sync-docs.sh" -->
-- AI Agent Guidelines (v3.32.0)
+- AI Agent Guidelines (v3.34.0)
   1. Critical Behavioral Rules (STRICT)
     - 1.1 Gate Message Mechanism
     - 1.2 Action Plan (AP) Requirement
@@ -344,6 +344,11 @@ Citation rules follow from that, and they are absolute:
     of its own, before the run's first project write; any other in one,
     or in the block commit that first names it (`GUIDELINES/shared/COMMIT.md` §6);
   - a NOTE is committed before it is edited, or a revision folds it in;
+  - **a gate's plan changes are one commit**:
+    the revisions, NOTEs, analyses, registrations and retirements a run made
+    SHOULD be one commit, made when the gate is sent,
+    not one for each file (`GUIDELINES/shared/COMMIT.md` §6);
+    a NOTE written within the run is committed once, at its end;
   - until then, a presented revision stays uncommitted.
 - **Edited only before it is presented,** within the turn that writes it;
   after that, any change is the next revision, a small fix (§4) excepted.
@@ -438,6 +443,9 @@ what nothing else holds.
   the one its work merges into.
   On any other branch a NOTE of its own is added, with a slug of its own,
   so that two branches never change one file.
+  **A NOTE about a pull request's work is such a NOTE:**
+  it is committed on the request's branch with the work it concerns,
+  and merges with it, not as a commit on the plan's branch after the merge.
 - Its **record** is a `File-revision-v1` trailer in the commit adding it,
   carrying the version its title names; an edit adds none.
 - **The next revision folds it in**, as it does every NOTE of the plan,
