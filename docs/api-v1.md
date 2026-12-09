@@ -221,10 +221,20 @@ The errors say which: `401` is a missing, wrong, revoked or expired token,
 An API key held to a list of addresses, or a session made from it,
 used from an address in none of them,
 or through a forwarding peer that is not of `-trusted-proxies`,
-is `403` with `key_address_refused` once the token is found (the address's
-lockout is checked before that), before its user is read,
+is `401` with `token_wrong`, "missing or wrong token", as a token that ended is,
+once the token is found (the address's lockout is checked before that),
+before its user is read,
 counted toward no lockout, its use not written (AP KeyLife v1.3, D25-A;
-"Tokens").
+AP MobileApp v1.7, D150-F; "Tokens"):
+no refusal tells a thief that a key lives,
+and the key's owners see the refusal, its time and its address
+on the key's row, `refused_from` and `refused_at`, and in the server's log.
+v0.18.0-alpha.1 answered `403` `key_address_refused`, a code that is gone.
+A key bound to its phone, or a session made from it, without the phone's
+signature is `401` `token_wrong` the same way, and a header whose time is
+more than 30 s off the server's is `401` `clock_off` before any token is
+read ("A key bound to its phone").
+The `403` of a user or a role that may not use the API stays.
 
 A write that another site's page sent is refused in every mode,
 before the token is looked at,
@@ -1221,10 +1231,13 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `new_secret_integration` | 403 | – | `POST …/tokens/{id}/rekey` of an integration's key |
 | `new_secret_kept` | 403 | `key`, `user` | `POST …/tokens/{id}/rekey` of a key kept from the idle limit, from a caller that does not manage the key's user |
 | `new_secret_ended` | 409 | `key` | `POST …/tokens/{id}/rekey` of a key that has ended, by its end date or unused |
-| `key_address_refused` | 403 | `address` | a key held to a list of addresses, or its session, used from an address in none of them, forwarded through a peer that is no trusted proxy, or through a trusted proxy whose `X-Real-IP` names another client than its `X-Forwarded-For`; `address` as the server read it |
 | `key_from_bad` | 400 | `entry` | an `allowed_from` entry at `POST …/tokens` or `PUT …/tokens/{id}` that is neither an address nor a CIDR range without a zone |
 | `key_from_wider` | 403 | `entry` | `POST …/tokens` by a key held to a list, or its session, naming an `allowed_from` entry not within that list |
 | `key_switch_needs_from` | 400 | – | `manages_users: true` at `POST …/tokens` or `PUT …/tokens/{id}` for a key without `allowed_from`, or `allowed_from: []` while the switch is on |
+| `clock_off` | 401 | `offset` | a request whose `X-Massimo-Key-Proof`, or a `bind_proof` at `POST …/tokens`, names a time more than 30 s from the server's, whatever its token, known or not; `offset` the difference in seconds, the `t` of the header less the server's time, signed; counted toward no lockout |
+| `key_bind_bad` | 400 | – | `bind_key` at `POST …/tokens` that is no EC P-256 public key as an SPKI in base64url, or whose `bind_proof` of purpose `make` is missing or does not match it |
+| `key_bind_list` | 400 | – | `bind_key` at `POST …/tokens` beside `allowed_from` or `manages_users`, whatever their value, or with the list a bearer held to addresses would give the key |
+| `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone |
 
 **What the next start refuses of the settings**
 (`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
@@ -1335,6 +1348,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `proxy_virtual` | the Cube option `proxy_virtual` | yes | the release after 0.15.0-alpha.1 |
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
+| `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `node_id` is the box's identifier from its store (`node.id`,
@@ -2056,9 +2070,13 @@ at most 32 of them; one that is neither is `400` `key_from_bad`,
 a range of every address (`/0`) and more entries `400`.
 The key is checked at every request against the client's address as the server reads it,
 the client a trusted proxy names (Authentication):
-from an address in none of its ranges it is `403` `key_address_refused`,
+from an address in none of its ranges it is `401` `token_wrong`, as a token
+that ended is (AP MobileApp v1.7, D150-F; v0.18.0-alpha.1 answered `403`
+`key_address_refused`, a code that is gone),
 which counts toward no lockout and writes no use,
-logged as a warning with the key's id and the address;
+logged as a warning with the key's id and the address,
+and written on the key's row as `refused_from` and `refused_at`,
+at most once a minute per key;
 and so is a request forwarded (`X-Forwarded-For`,
 `Forwarded`) through a peer that is no trusted proxy, wherever it came from,
 as the open server's check of the local network refuses one,
@@ -2096,7 +2114,8 @@ an IPv6 host often changes its address within its /64,
 which the list then names;
 the push deliveries of the key's user's subscriptions go where they were registered,
 not held by the list; and it is not meant for the phone app's key,
-which moves between networks.
+which moves between networks and, bound to its phone, holds no list at all
+("A key bound to its phone").
 
 A key held to addresses may carry a switch by which, used directly,
 it manages other users without the password (AP KeyLife v1.3, Block 12; D26-A,
@@ -2126,6 +2145,98 @@ a password set for a user it may manage, or a user it adds.
 So give a script its own user with a narrow role,
 such as one with `guests` alone, which manages nothing but guests,
 rather than switching a key of an owner's.
+
+**A key bound to its phone** (AP MobileApp v1.7, Block 22; D147-E, D150-F,
+D151-D, D152-C, D156-C, D161-C; the feature `key_proof` of `GET /healthz`).
+The phone app keeps a login with an API key, and gives the key a key pair of its
+own in the phone's Keystore, EC P-256, whose private key never leaves the phone.
+`"bind_key": "<SPKI>"` at `POST …/tokens`, the phone's public key as an SPKI
+in base64url, binds the key to it; the server keeps that public key alone,
+and the key's view shows `bound: true`.
+A key that is bound, and a session made from it (`POST /api/v1/login/key`),
+answer a request only with the phone's signature in a header:
+
+```
+X-Massimo-Key-Proof: t=<server time>, d=<correction>, w=<window>, s=<signature>
+```
+
+The phone signs by the server's clock, not its own (D161-C), which may be any
+amount off: every answer of the server carries its `Date` header, the errors
+and `clock_off` included, and the app keeps the difference between that and
+its own clock, correcting its estimate of the server's time with each answer.
+`t` is the Unix time in seconds of the server's clock as the phone estimates
+it, and `d` the correction it applied, its own clock less the server's in
+signed seconds (optional; the server only logs it, in the warning of a
+refusal or at debug level, for diagnosis).
+`t` and `d` are not signed and go fresh with every request.
+`w` is the 30-second window the phone signs, the window of `t` less 30 s
+(`floor((t - 30) / 30)`), and `s` the signature in base64url, ES256: ECDSA
+over P-256 and SHA-256, the signature in DER, over the text
+
+```
+"massimo key proof v1\n" ‖ purpose ‖ "\n" ‖ window ‖ "\n" ‖ key id
+```
+
+with the window as decimal text, no line feed after the key id,
+and the purpose `request` for every request, the key id that of the key,
+a session's being its key's.
+The time is not in the text, since one signature serves its whole window:
+the app signs once per window and sends it with each request.
+The server takes the windows `cur - 2` to `cur`, where `cur` is
+`floor(now / 30)` of its own clock, so that a phone whose estimate is within
+30 s of the server's time is taken at every moment of the window it reuses,
+and a signature lives 90 s at most; it checks one signature per key
+and window, keeping it in memory; an older window, a later one,
+another key's signature or none is `401` `token_wrong`,
+counted toward no lockout, and written on the key's row as `refused_from`
+and `refused_at`, at most once a minute per key, with a warning in the log.
+It tells a thief nothing about whether the key lives, and nothing depends on
+the client's address.
+The header is the proof of every request, with one exception: a ticket for
+the event stream (`POST …/events/ticket`) is taken by a request that carries
+it, and the ticket, single-use and good for a minute, opens the stream
+without it, since the page's `EventSource` sends no header; the deprecated
+`?token=` of a bound key or session is refused, for it carries none.
+A header whose `t` is more than 30 s from the server's time is `401`
+`clock_off`, naming the offset in seconds with its sign (`t` less the
+server's time, so what is left after the phone's correction), before the
+token is read, so for an unknown token too; it counts toward no lockout,
+since no token was checked.
+The app corrects its estimate from the `Date` of the refusal and retries
+once; a second `clock_off` it shows its user.
+`t`, `w` and the signature are digits and base64url alone, with no sign and no
+leading zero; `d` alone may carry a minus sign.
+A header that does not read counts as none.
+Within its window a signature is taken again, by design: no nonce is kept.
+`internal/server/testdata/keyproof_vector.json` holds a public key, the text
+of a proof and a valid signature of it, with the edge seconds of a window,
+which the server's and the app's tests both read.
+
+The key is made with one proof of purpose `make`, in the body of the `POST`
+that carries `bind_key`, as `"bind_proof": "t=…, d=…, w=…, s=…"` in the
+header's form with the same text and window rule, its key id `0` since the
+key has none yet.
+The header `X-Massimo-Key-Proof` of that request stays the caller's own proof,
+which a bound key or session that makes a bound key sends as on any request:
+the two never share a field.
+The `bind_proof`'s time is judged as a request's: more than 30 s off is `401`
+`clock_off`, before the proof is checked, so that the app corrects itself from
+the refusal's `Date` and tries again.
+A `bind_key` that is no P-256 public key, or a `bind_proof` that is missing,
+of another window or does not match it, is `400` `key_bind_bad`.
+A bound key holds no list and no switch, and takes no new secret:
+`bind_key` beside `allowed_from` or `manages_users`, whatever their value,
+an empty list and `false` included (`null` is as absent),
+or beside the list a bearer held to addresses would give the key,
+is `400` `key_bind_list`; `PUT …/tokens/{id}` with `allowed_from` or
+`manages_users`, and `POST …/tokens/{id}/rekey`, are `409` `key_bound`.
+Its end date and its exclusion from the idle limit change as any key's.
+The phone renews its key by keeping its login anew.
+The key's view, in the list and in the answers of `POST`, adds `bound`,
+and `refused_from` and `refused_at` once a request of the key or of its
+session was refused, whether for a signature or for an address outside a list.
+A server taken back to a version before migration 0200 takes a bound key as a
+bearer until it is updated again.
 
 `POST …/tokens/{id}/rekey`, with no body, gives a live API key a new secret
 (AP KeyLife v1.0, Block 5; AP MobileApp, D76-A, D81-A),
@@ -2175,6 +2286,8 @@ the integration learns its key by its approval's code alone,
 and registers again once it is revoked;
 a key that has ended, by its end date or unused, `409`:
 it takes one once it lives again (D6-A);
+a key bound to its phone `409`, `key_bound`:
+a new secret would go to someone without the phone's private key;
 a token of another user, or one revoked, `404`.
 It is audited as `token.rekey`, with a change line naming the key,
 and logged, neither with a secret.

@@ -130,6 +130,17 @@ type tokenView struct {
 	// directly, it manages other users without the password (AP KeyLife
 	// v1.3, D26-A, D45-A); absent for false.
 	ManagesUsers bool `json:"manages_users,omitempty"`
+	// Bound says an API key is bound to the phone that made it (AP MobileApp
+	// v1.7, Block 22, D147-E): it answers, and so does its session, only
+	// with the phone's signature (X-Massimo-Key-Proof); absent for false and
+	// for a session, whose key says it.
+	Bound bool `json:"bound,omitempty"`
+	// RefusedFrom and RefusedAt are the address and the time of the last
+	// request of an API key, or of a session made from it, refused for a
+	// missing or wrong signature or for an address outside its list (D150-F),
+	// the key's own row; absent until one was.
+	RefusedFrom string     `json:"refused_from,omitempty"`
+	RefusedAt   *time.Time `json:"refused_at,omitempty"`
 	// SecretAt is when an API key last took a new secret (AP KeyLife,
 	// Block 5), absent for a key that never did. SecretBy and SecretFrom
 	// are who gave it and from which address, from the latest token.rekey
@@ -216,6 +227,8 @@ func viewToken(t store.Token) tokenView {
 		ManagesUsers: t.Kind == store.TokenAPI && t.ManagesUsers}
 	if t.Kind == store.TokenAPI {
 		v.SecretAt = optTime(t.SecretAt)
+		v.Bound = t.BindKey != ""
+		v.RefusedFrom, v.RefusedAt = t.RefusedFrom, optTime(t.RefusedAt)
 	}
 	if t.Ended == store.EndedIdle || t.Ended == store.EndedExpired {
 		v.Ended = t.Ended

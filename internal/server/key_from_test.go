@@ -38,8 +38,10 @@ func heldKey(t *testing.T, st *store.Store, userID int64, label string, from ...
 }
 
 // An API key held to addresses (AP KeyLife v1.3, Block 11; D25-A,
-// D44-A): from an allowed peer it is let in; from another, 403
-// key_address_refused, counted as no guess and its use not written; a
+// D44-A): from an allowed peer it is let in; from another, 401
+// token_wrong as a token that ended is (AP MobileApp v1.7, Block 22,
+// D150-F), counted as no guess and its use not written, the key's row
+// taking the address and the time of the refusal; a
 // request forwarded through a peer that is no trusted proxy is refused,
 // its peer allowed or not; its session follows the key's list, narrowed
 // at once; a key it makes takes its list, or one within it, a wider one
@@ -70,26 +72,31 @@ func TestKeyFromAddress(t *testing.T) {
 	me("a key without a list", plain, nil, 200, "")
 	away, awaySecret := heldKey(t, st, anna.ID, "away", "192.0.2.0/24", "2001:db8::/32")
 	for range 5 {
-		me("a key from an address not in its list", awaySecret, nil, 403, "key_address_refused")
+		me("a key from an address not in its list", awaySecret, nil, 401, "token_wrong")
 	}
-	if row, _, err := st.Token(ctx, away.ID); err != nil || !row.LastUsedAt.IsZero() {
-		t.Errorf("the refused key's use written: %v %v", row.LastUsedAt, err)
+	if row := keyRefusalRow(t, st, away.ID); !row.LastUsedAt.IsZero() {
+		t.Errorf("the refused key's use written: %v", row.LastUsedAt)
+	} else if row.RefusedFrom != "127.0.0.1" || row.RefusedAt.IsZero() {
+		t.Errorf("the refused key's row: refused from %q at %v, want 127.0.0.1 and a time", row.RefusedFrom, row.RefusedAt)
+	}
+	if row, _, err := st.Token(ctx, here.ID); err != nil || row.RefusedFrom != "" || !row.RefusedAt.IsZero() {
+		t.Errorf("a key not refused: refused from %q at %v %v, want none", row.RefusedFrom, row.RefusedAt, err)
 	}
 	me("a key let in after the refusals: none counted as a guess", hereSecret, nil, 200, "")
-	me("a request forwarded through a peer that is no trusted proxy", hereSecret, map[string]string{"X-Forwarded-For": "127.0.0.1"}, 403, "key_address_refused")
+	me("a request forwarded through a peer that is no trusted proxy", hereSecret, map[string]string{"X-Forwarded-For": "127.0.0.1"}, 401, "token_wrong")
 	me("a key without a list, forwarded", plain, map[string]string{"X-Forwarded-For": "198.51.100.1"}, 200, "")
 
 	// Its session follows the key's list, narrowed at once.
 	session := keySession(t, st, here.ID)
 	me("the session of a key held to the peer's address", session, nil, 200, "")
 	awaySession := keySession(t, st, away.ID)
-	me("the session of a key held elsewhere", awaySession, nil, 403, "key_address_refused")
+	me("the session of a key held elsewhere", awaySession, nil, 401, "token_wrong")
 	narrowed := prefixes(t, "192.0.2.1")
 	if _, err := st.SetTokenLife(ctx, here.ID, store.TokenLife{AllowedFrom: &narrowed}); err != nil {
 		t.Fatal(err)
 	}
-	me("the session once its key's list is narrowed", session, nil, 403, "key_address_refused")
-	me("the key once its list is narrowed", hereSecret, nil, 403, "key_address_refused")
+	me("the session once its key's list is narrowed", session, nil, 401, "token_wrong")
+	me("the key once its list is narrowed", hereSecret, nil, 401, "token_wrong")
 	back := prefixes(t, "127.0.0.0/8")
 	if _, err := st.SetTokenLife(ctx, here.ID, store.TokenLife{AllowedFrom: &back}); err != nil {
 		t.Fatal(err)
@@ -188,10 +195,10 @@ func TestKeyFromBehindProxy(t *testing.T) {
 	if resp, text := callWith(t, ts, "GET", "/api/v1/me", secret, "", via("192.0.2.7")); resp.StatusCode != 200 {
 		t.Errorf("the client the trusted proxy names, allowed: %d %s", resp.StatusCode, text)
 	}
-	if resp, text := callWith(t, ts, "GET", "/api/v1/me", secret, "", via("198.51.100.1")); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	if resp, text := callWith(t, ts, "GET", "/api/v1/me", secret, "", via("198.51.100.1")); resp.StatusCode != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("another client through the trusted proxy: %d %s", resp.StatusCode, text)
 	}
-	if resp, text := callWith(t, ts, "GET", "/api/v1/me", secret, "", nil); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	if resp, text := callWith(t, ts, "GET", "/api/v1/me", secret, "", nil); resp.StatusCode != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("the trusted proxy itself, naming no client: %d %s", resp.StatusCode, text)
 	}
 
@@ -201,7 +208,7 @@ func TestKeyFromBehindProxy(t *testing.T) {
 	// guess and so redeems no ticket: the redeem sends no Authorization.
 	redeem := via("198.51.100.1")
 	redeem["Authorization"] = ""
-	if resp, text := callWith(t, ts, "GET", events, "", "", redeem); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	if resp, text := callWith(t, ts, "GET", events, "", "", redeem); resp.StatusCode != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("a ticket taken at an allowed address, redeemed elsewhere: %d %s", resp.StatusCode, text)
 	}
 }
@@ -255,9 +262,8 @@ func TestKeyFromForwarded(t *testing.T) {
 		if ip := s.clientIP(r); ip != c.ip {
 			t.Errorf("%s: clientIP %s, want %s", c.what, ip, c.ip)
 		}
-		err := s.keyFromRefused(c.tok, s.fromOf(r))
-		var refused *forbiddenError
-		if c.ok && err != nil || !c.ok && (!errors.As(err, &refused) || refused.he.code != codeKeyAddressRefused) {
+		err := s.keyFromRefused(t.Context(), c.tok, s.fromOf(r))
+		if c.ok && err != nil || !c.ok && !errors.Is(err, errRefusedKey) {
 			t.Errorf("%s: %v, want let in %v", c.what, err, c.ok)
 		}
 	}
@@ -285,7 +291,7 @@ func TestKeyFromStream(t *testing.T) {
 
 	events := "/api/v1/cubes/KEQ0000100/events?token="
 	noBearer := map[string]string{"Authorization": ""}
-	if resp, text := callWith(t, ts, "GET", events+awaySecret, "", "", noBearer); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	if resp, text := callWith(t, ts, "GET", events+awaySecret, "", "", noBearer); resp.StatusCode != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("?token= of a key held elsewhere: %d %s", resp.StatusCode, text)
 	}
 	byHeader := openStream(t, ts, hereSecret)
@@ -312,7 +318,7 @@ func TestKeyFromStream(t *testing.T) {
 	if row, _, err := st.Token(ctx, here.ID); err != nil || !slices.Equal(prefixStrings(row.AllowedFrom), []string{"192.0.2.1/32"}) {
 		t.Errorf("the key's list after a new secret: %v %v", row.AllowedFrom, err)
 	}
-	if code, text := callAPI(t, ts, "GET", "/api/v1/me", rekeyed.Token, ""); code != 403 || answerCode(text) != "key_address_refused" {
+	if code, text := callAPI(t, ts, "GET", "/api/v1/me", rekeyed.Token, ""); code != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("the new secret from outside the list: %d %s", code, text)
 	}
 }
@@ -357,7 +363,7 @@ func TestIntegrationKeyFrom(t *testing.T) {
 	if err != nil || !ok || !slices.Equal(prefixStrings(tok.AllowedFrom), []string{"192.0.2.50/32"}) {
 		t.Fatalf("the collected key: %+v %v %v", tok.AllowedFrom, ok, err)
 	}
-	if code, text := callAPI(t, ts, "GET", "/api/v1/me", key, ""); code != 403 || answerCode(text) != "key_address_refused" {
+	if code, text := callAPI(t, ts, "GET", "/api/v1/me", key, ""); code != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("the integration's key from another address: %d %s", code, text)
 	}
 
@@ -401,11 +407,11 @@ func TestIntegrationKeyFrom(t *testing.T) {
 	if _, err := st.SetTokenLife(ctx, nearTok.ID, store.TokenLife{AllowedFrom: &narrowed}); err != nil {
 		t.Fatal(err)
 	}
-	if resp, text := callWith(t, ts, "GET", "/api/v1/me", nearKey, "", asFrom(haAnna, LevelControl, near)); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	if resp, text := callWith(t, ts, "GET", "/api/v1/me", nearKey, "", asFrom(haAnna, LevelControl, near)); resp.StatusCode != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("the integration's key acting for a user from outside its list: %d %s", resp.StatusCode, text)
 	}
 	redeem := map[string]string{"Authorization": ""}
-	if resp, text := callWith(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+ticket, "", "", redeem); resp.StatusCode != 403 || answerCode(text) != "key_address_refused" {
+	if resp, text := callWith(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+ticket, "", "", redeem); resp.StatusCode != 401 || answerCode(text) != "token_wrong" {
 		t.Errorf("the integration's ticket redeemed from outside its list: %d %s", resp.StatusCode, text)
 	}
 }

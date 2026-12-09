@@ -31,6 +31,10 @@
     <string name="err_login_changed">The server is not the one the login was kept for: the app forgot it. Sign in with your password.</string>
     <string name="err_key_invalidated">The phone no longer opens the kept login (a new fingerprint, or the screen lock changed): the app forgot it. Sign in with your password.</string>
     <string name="err_key_refused">The server no longer takes the kept login: the app forgot it. Sign in with your password.</string>
+    <string name="err_rebind">Sign in with your password once: the app then binds the login to this phone.</string>
+    <string name="err_bound_keep">The login is bound to this phone already. Turn it off in the server\'s settings, then keep it again.</string>
+    <string name="err_clock_ahead">The phone\'s time for the server is %1$d s ahead of the server\'s clock. Try again.</string>
+    <string name="err_clock_behind">The phone\'s time for the server is %1$d s behind the server\'s clock. Try again.</string>
     <string name="err_server">The server did not answer as expected: %1$s</string>
     <string name="err_internal">Something went wrong in the app: %1$s</string>
     <string name="probe_unreachable">Not reachable: %1$s</string>

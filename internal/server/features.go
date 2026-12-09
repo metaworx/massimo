@@ -27,6 +27,7 @@ func (s *Server) featuresOf() map[string]string {
 		f["commands"] = "1.0"      // GET /api/v1/commands/{id}, command ids in answers
 		f["proxy_virtual"] = "1.0" // the Cube option proxy_virtual, kept in the store
 		f["integration"] = "1.0"   // registered integrations acting for their users, X-MassimoHA-On-Behalf-Of
+		f["key_proof"] = "1.0"     // keys bound to their phone: bind_key, X-Massimo-Key-Proof, 401 clock_off
 	}
 	return f
 }

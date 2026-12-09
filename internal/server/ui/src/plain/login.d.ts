@@ -39,6 +39,9 @@ declare global {
     plain?: boolean;
     ask?: string;
     key_id?: number;
+    /** Contract version 8: the kept login is bound to the phone; and a login kept before binding at a server that can bind, which the card replaces by a sign-in with the password (`user` is then empty). */
+    bound?: boolean;
+    rebind?: boolean;
     server?: AppServer;
   }
   /** In the app, the bridge's login by fingerprint (contract version 2 and later); null in a browser. */
@@ -46,6 +49,8 @@ declare global {
     status(): Promise<AppLoginStatus | null>;
     keep(): Promise<boolean>;
     fingerprint(): Promise<string | null>;
+    /** Contract version 8: turns the login kept before binding off, ending its key, the session staying. */
+    off?(): Promise<boolean>;
   } | null;
   /** In the app, the way back to its servers (Select server); null in a browser. */
   function appConnect(): (() => Promise<unknown>) | null;

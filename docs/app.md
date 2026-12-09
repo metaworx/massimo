@@ -212,7 +212,7 @@ the page sees only what follows.
   A failed call rejects with an `Error` whose message the page shows as it is.
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
-- **`massimo.version`** is the contract's version, the number `7`.
+- **`massimo.version`** is the contract's version, the number `8`.
   `refused` of `forget`, `forgetAll` and `remove`,
   and `refusedUnknown` of `remove`, came within version 7,
   with no new number (AP MobileApp, D137-A, D142-A);
@@ -303,7 +303,7 @@ the page sees only what follows.
 | `probe(urls, fp)` | an array of probe results, in the order of `urls` | `GET <url>healthz` of each in parallel, four seconds at most; `fp`, optional, is a certificate fingerprint it accepts beside those the system trusts |
 | `trust(id, fp)` | `null` | pins the fingerprint for the server and notes when (`trusted_at`): its certificate is accepted in `probe` and in the WebView, and a self-signed one with another fingerprint is refused |
 | `open(id, url, opts)` | `true`, or `false` | loads `url`, the server's `lan` or `remote`, in the WebView, or one of them with My profile's fragment that marks a key, `#profile?key=<id>` (docs/ui.md, "My profile"); another URL is refused. Without `opts`, a tap in the list, it asks for the fingerprint first as the rule of "Opening from the list" says (below, version 5), the prompt titled with the server's name: passed, the page opens with the session held or the one made; cancelled or failed, the page opens with the session withheld for that opening (`token()` answers `null`), so that its sign-in card shows; a kept key the server refuses is forgotten and rejects, as do a key the phone no longer opens and a server that fails the login. With `opts` `{signIn: true}` (version 5) it opens the page so at once, the session withheld and no prompt. With `opts` `{login: true}` it first logs in by fingerprint (below): `false`, nothing opened, where the prompt was dismissed; a kept key the server refuses is forgotten and rejects |
-| `forget(id, url)` | `{revoked, left, refused, pending}` | turns the server's login by fingerprint off (Turn off) at `url`, an address of the server that answered, or, for `""`, at the one that answers now with its node, the LAN one first: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, the key's list of addresses, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A), never over plain HTTP outside the private ranges; then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
+| `forget(id, url)` | `{revoked, left, refused, pending}` | turns the server's login by fingerprint off (Turn off) at `url`, an address of the server that answered, or, for `""`, at the one that answers now with its node, the LAN one first: revokes the kept key with the session the app holds there (`DELETE /api/v1/users/{name}/tokens/{id}`, the key's id kept beside it, or, for a login kept before version 3, the id of the key the session was made from, `GET /api/v1/me`), without a prompt; where it holds none, or the server refuses it, asks for the fingerprint once and revokes the key with the key itself (`DELETE /api/v1/me/token`, at a server older than that route, which answers `404` or `405`, by its user and id; where it answers `403`, a disabled user or a disabled role, the app posts the key's revoke code at once in a second request, `POST /api/v1/tokens/revoke`, which needs no token, and a `204` is a revoked key; AP MobileApp, D141-A; where it answers `401` the code is sent at once too, and the key stays refused, `refused` `true`: D160-A), never over plain HTTP outside the private ranges; then signs the session out and forgets the login. Where the prompt or the server fails it forgets both all the same, `revoked` `false`, the key, where its id is known, is left in the server's `unrevoked` first (`left` `true`), and the failure is in the phone's log, without any secret; where the server refuses the key's own revoke (`401`), `refused` is `true` and `revoked` `false` (AP MobileApp, D137-A), the key's id, where known, is left in `unrevoked` with no code (`left` `false`), and the page says what happened and no more (D142-A); `pending` (version 6): the key it left there carries its revoke code, the next contact ending it |
 | `forgetAll()` | `{revoked, left, local, pending, refused}` | turns every kept login off as `forget` does, one server after the other in the list's order, each at the address that answers with its node, the LAN one first: the fingerprint asked once for every server where the app holds no session there (the app key), and once more for each login kept before it, never only for the forgetting; `revoked`, `left` and `local` are the ids of the servers whose key the server revoked, of those whose key was left in their `unrevoked`, and of those whose key was forgotten on the phone alone (no id known, or a login no longer the server's), still listed at the server under My profile; `pending` (version 6) the ids of those among `left` whose key carries its revoke code; `refused` (within version 7, AP MobileApp, D139-A, D142-A) the ids of those whose key the server refused (`401`), revoked, ended or given a new secret elsewhere, apart from `left` and `local` whether its id is noted or not; the page adds no sentence for them |
 | `session(id, url)` | a string, or `null` | the user of the session the app holds for the server, checked at `url`, an address of the server's that answered (`GET /api/v1/me`, over the probe's trust); `null` where it holds none, or the server refused it (`401`), which forgets it, so that it is not sent again; a server that cannot be asked leaves what the last check found. With the user known, and the session's id, which the app keeps beside it, it revokes the server's `unrevoked` keys and its `unended` sessions of that user with the session: an id only where the user's list (`GET /api/v1/users/{name}/tokens`) has it as an API key, or as a session, and never the token in use, nor a session whose sign-out is running in the app (D130-A), an id the list does not have so being dropped unasked (gone, or another token's after a store rolled back); a `404` drops one too, a `403` or a failure keeps it, a failure in the phone's log. A check whose session was replaced or forgotten while the server was asked sends no list or revoke and learns nothing of the login (D131-A); it answers what the last check found of the session held now, `null` till that one is checked, as does a check of such a session that the server refused (`401`) or failed (any other status, `5xx` first), which forgets or clears nothing of the session held now (D132-A). The same answer comes where the session was replaced or forgotten while the check's revoke ran, never the replaced session's user (D133-A). Once the list's Exit has come, a refusal or a failure forgets and clears nothing and answers `null` (D133-A). A login kept without its key's id takes the id of the key the session was made from, unless it was kept or forgotten meanwhile. Before the check it posts the server's revoke codes at `url` (version 6, "The revoke codes"), so that the check finds what they ended |
 | `signOut(id, url)` | `{ended, pending}` | ends the session the app holds for the server at `url` (`POST /api/v1/logout`), `""` for no address that answers, and forgets it in every case, a session the server did not end left in the server's `unended` by the id its last check found; `ended` `true` where the server ended it, or had already; `pending` (version 6): it was not, and the session it left carries its revoke code, which the next contact posts |
@@ -312,7 +312,7 @@ the page sees only what follows.
 | `saveSettings(s)` | the app's settings as saved | keeps what `s` gives, the rest as it was, and applies it; an appearance that is none is refused |
 | `about()` | `{version, can}` | the app's version, the build's `versionName` (Android), which the list's ☰ shows first, and `can`, whether the phone has a strong biometric enrolled, as `login.status()`'s, which Store login needs; asked again as a server's settings open (version 7) |
 | `exit()` | `null` | ends the app as a swipe from the recent apps does (version 7; AP MobileApp, D91-A): drops the sessions held in memory, each one recorded as held moving into its server's `unended` with its revoke code at once (`MassimoApp.exit`), sends nothing to a server from then on, a check the page asked for just before among it, and a run begun before it (a check, Sign out of all, Turn off, Remove, Forget all) ends at its next request, what it left staying noted for the next start (D134-A), answers the page no more, and ends the task (`finishAndRemoveTask`); the codes go at the next start's contact. Android only |
-| `keep(id, url)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there |
+| `keep(id, url)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, bound to the phone where the server can bind: version 8), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there |
 | `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
 | `push` | | push to this phone (Block 8); absent where the app has none |
 
@@ -334,6 +334,8 @@ the page sees only what follows.
 | `session` | the user of the session the app holds for the server, as its last check found it (`session`), `null` for none or none checked yet; read only for `save` |
 | `trusted_at` | when `trust` pinned `fp`, RFC 3339 in UTC, `""` for none or one pinned before version 3; read only for `save` |
 | `unrevoked` | the keys of the phone's left valid there whose id is known, each `{user, id}`, its user (a string) and its row at the server (a number), no secret, with `refused: true` where the server refused the key's own revoke, or took its code while the key lived on (D139-A, D145-A; absent in an older file, read as `false`, kept by a later note; the page shows no line for such an entry, D142-A, and the next sign-in asks about it, "The question about a refused key"): where Turn off or Forget all could not revoke one (the server not reached, the prompt dismissed, plain HTTP outside the private ranges, the key not opening, the revoke failing, or the server refusing the key's own revoke (`401`, D137-A), with no code), and where a login is forgotten that the phone no longer opens or whose certificate was trusted anew (Turn off of such a login too); never Remove's, whose server goes with them; the next session the app holds there for that user revokes them; `[]` for none; dropped where `save` changes the node; read only for `save`; an entry whose revoke code waits carries `pending: true`, and one the server took is no more listed (version 6, "The revoke codes") |
+| `login_bound` | version 8 (D147-E): `true` where the kept login is bound to the phone, `false` for none or one kept before binding; with the server's probe (`key_proof` in its result) the connect page's Login section says "Bound to this phone", "Kept before binding: the next sign-in binds it" or "This server cannot bind the login" |
+| `clock_off` | version 8 (D161-C): present while the server's last check found the phone's time for it off after the one retry, the offset in seconds with the sign of the server's `offset` (positive: ahead); the Login section says it |
 | `unended` | the sessions of the phone's left valid there, each `{user, id, created_at}`, as `unrevoked`'s keys and when the session was made, as the server wrote it (contract version 5, AP MobileApp D70-A): where the app forgot one without the server ending it, the server not answering (Turn off, Forget all, Sign out, Sign out of all, a session `setToken` replaced), by the id and the user its last check found (`session`, `setToken`'s); one never checked is forgotten on the phone alone; never Remove's, which names them in its answer; the next session the app holds there for that user revokes them, where the user's list has the id as a session made at that time, so that an id a store rolled back gave another live session is not signed out (one whose time is not known never matches, and is dropped unasked), and never the token in use, nor a session whose sign-out is running in the app (D130-A); a session `setToken` replaces is noted from the moment it is replaced until it is ended, so that an app ended meanwhile leaves it recorded; `[]` for none; dropped where `save` changes the node; read only for `save`; an entry whose revoke code waits carries `pending: true`, and one the server took is no more listed (version 6, "The revoke codes") |
 
 **A probe result** is an object:
@@ -344,6 +346,7 @@ the page sees only what follows.
 | `ok` | `true`: `/healthz` answered `ok` over a connection the adapter trusts, plain HTTP, a certificate the system trusts, or the fingerprint given |
 | `node` | `node_id` of the answer, `""` without one |
 | `version` | `version` of the answer |
+| `key_proof` | `true` where the answer's `features` list `key_proof`: the server can bind a login to the phone (version 8) |
 | `fingerprint` | for HTTPS, the SHA-256 of the server's certificate as the server writes it (`SHA256:` and upper-case hex pairs separated by colons, `massimo tls show`) |
 | `self_signed` | for HTTPS, `true` where the certificate is its own issuer |
 | `subject`, `issuer` | for HTTPS, the certificate's subject and issuer, distinguished names as RFC 4514 writes them (`CN=massimo,O=Massimo`) |
@@ -369,8 +372,10 @@ Block 7 adds what else Block 1's `Status()` carries.
 |---|---|---|
 | `token()` | a string, or `null` | the session or API key kept for the server it opened, `null` for none |
 | `setToken(t)` | `{revoked}`, or `null` | keeps `t` for that server, `null` forgets it (but from a page whose session is withheld, at its sign-in card, where it forgets nothing: version 5): sealed by the Keystore (Android) or the Keychain (iOS), or, for a server with a kept login whose `ask` is `return` or `start`, in the app's memory alone; what the connect page's `session` last found of the one before holds no more. A session `t` replaces is ended at the address the page was opened at before the new one is checked and the answer is given (`POST /api/v1/logout`, AP MobileApp D68-A, D127-A), so that the check's revoke of the sessions left does not come first and make the logout refused; the answer waits for it, as for the check: the sign-in card does not, but Store login's prompt after a password sign-in and My profile's key list do; a key it replaces is not, the server's `400` there going to no log, and one the server does not end is left in its `unended`. A new session is then checked as `session` checks one, at the address the page was opened at, before the answer, after that logout: its id kept, and the server's `unrevoked` keys and `unended` sessions of its user revoked; `revoked` names the ids the server revoked so (AP MobileApp, D67-A), which My profile waits for before it reads its keys; `null` for `null`, and from an app before version 5 |
-| `login.status()` | `{can, user, ask, plain, key_id, server}` | `can`: the phone has a strong biometric enrolled; `user`: the user whose key is kept for the server, `""` for none; `ask`, as the server's; `plain`: the page is open over plain HTTP outside the private ranges, where no key is sent; `key_id` (version 5): the id of the key kept, `0` for none or not known, which My profile tags "this device's key" (AP MobileApp, D65-A); `server` (version 5): the server the page was opened for, `{name, url, node, fp}`, its name in the list, the address it was opened at, its `node` (the instance id of `/healthz`) and its pinned fingerprint, `""` for none, which the sign-in card shows above its title in place of the address bar the app has not (D62-A; Block 20) |
-| `login.keep()` | `true`, or `false` | for a page just signed in: makes an API key of the signed-in user's at the server with the page's session (`POST /api/v1/users/{name}/tokens`, labelled with the phone), asks for the fingerprint once and keeps the key sealed under the app key behind it; `false`, nothing kept and the key revoked again, where the prompt was not passed |
+| `login.status()` | `{can, user, ask, plain, key_id, bound, rebind, server}` | `can`: the phone has a strong biometric enrolled; `user`: the user whose key is kept for the server, `""` for none, and `""` too where `rebind` is `true`; `bound` (version 8): the kept login is bound to the phone ("The login bound to the phone"); `rebind` (version 8, D155-C): the login was kept before binding and the server can bind (`key_proof` among `/healthz`'s features), so that the card offers no fingerprint for it but the keeping of a new, bound login after a password's sign-in; a login whose signing key the phone no longer gives is turned off here, as Turn off does (D153-C); `ask`, as the server's; `plain`: the page is open over plain HTTP outside the private ranges, where no key is sent; `key_id` (version 5): the id of the key kept, `0` for none or not known, which My profile tags "this device's key" (AP MobileApp, D65-A); `server` (version 5): the server the page was opened for, `{name, url, node, fp}`, its name in the list, the address it was opened at, its `node` (the instance id of `/healthz`) and its pinned fingerprint, `""` for none, which the sign-in card shows above its title in place of the address bar the app has not (D62-A; Block 20) |
+| `login.keep()` | `true`, or `false` | for a page just signed in: makes an API key of the signed-in user's at the server with the page's session (`POST /api/v1/users/{name}/tokens`, labelled with the phone, with `bind_key` and `bind_proof` where the server can bind: version 8), asks for the fingerprint once and keeps the key sealed under the app key behind it; a login kept before it, at the same server, is ended by its revoke code (D155-C); a bound login kept there already is not replaced: the call rejects, and the way to a new one is Turn off, then Store login; `false`, nothing kept and the key revoked again, where the prompt was not passed |
+| `proof(resync)` | `{w, s, off}`, or `null` | version 8: the phone's signature for this server's page, `null` for a login not bound: the window `w` and its signature `s` (base64url) for the key of the kept login, and `off`, the server's clock less the phone's in ms as the app has learnt it, from which the page makes each request's `t` and `d` itself ("The login bound to the phone"). `resync` is `true` after a `401` `clock_off` of the page's own request, else absent: the app then learns the server's clock again from a request of its own over the pinned connection (`GET /healthz`, whose `Date` it takes as it takes every answer's, not more than once in 10 s per address), never from the page, which could name any time and so harvest signatures of windows to come. A login whose signing key the phone no longer gives for good (no such key, or the phone took it back) rejects and is turned off (D153-C); any other failure of the Keystore, a locked phone among them, rejects this call alone and the login stays. The page sends no request of a bound session unsigned: where the call rejects, the request fails there as a broken connection does |
+| `login.off()` | `true` | version 8: turns the kept login off after a password's sign-in that did not keep a new one (D155-C): the login kept before binding forgotten, its key ended by its revoke code at once and, where the server did not take it, left noted with it; the page's session stays. It is the one call of a server's page that changes a login without the fingerprint (D73-A says why a server's page gets no settings), so it acts only in the case `login.status`'s `rebind` names, a login kept and not bound at a server that can bind, and only once the page holds a session in this opening; any other call is refused |
 | `login.fingerprint()` | a string, or `null` | asks for the fingerprint, opens the kept key, makes a session with it (`POST /api/v1/login/key`) and resolves to that session, which it keeps as `setToken` would; `null` where the prompt was dismissed; a key the server refuses is forgotten and rejects |
 | `connect()` | `null` | shows the connect page, "Select server", the sign-in's "Cancel", and Sign out once the page has ended and forgotten its session (AP MobileApp, Block 20); the server's session stays as the page left it |
 | `openServerSettings()` | `null` | shows the connect page with the settings of the server the page was opened for open (`ui/connect.html#settings=<id>`, the id the adapter's), ☰'s "This server's settings" (version 5; AP MobileApp, D73-A); the page passes no id and reads and saves nothing of them, since a server's page that could would turn its own login off, trust another certificate or see the other servers |
@@ -527,9 +532,13 @@ A key held to a list of addresses (`allowed_from`, AP KeyLife v1.3,
 Block 11) is not meant for the phone's key, which moves between networks:
 the app makes its key without one,
 and a list set on it in a browser refuses the login by fingerprint from every
-other address (`403` `key_address_refused`),
-which the app does not take for a revoked key and so keeps the login,
-for the next try from an allowed address.
+other address with `401` `token_wrong`,
+as an ended token is answered (AP MobileApp v1.7, D150-F;
+the `403` `key_address_refused` of 0.18.0-alpha.1 is gone,
+and the `403` is a disabled user's or role's alone):
+the app takes it for a key that ended and forgets the kept login,
+and the refused address is on the key's row under My profile.
+A key bound to the phone holds no list (below).
 Turn off before that login (AP KeyLife, D13-A)
 cannot tell that case from a key revoked or ended already:
 without a session held, the app revokes the key with the old secret it holds
@@ -567,8 +576,8 @@ After Exit nothing is sent (D134-A):
 a revoke stopped so is a failure, not a refusal.
 
 **A key the server answers `403`** on Turn off, its own revoke (AP MobileApp,
-D141-A), is one held to a list of addresses the phone is not on,
-of a disabled user or of a disabled role.
+D141-A), is one of a disabled user or of a disabled role
+(a list of addresses answers `401` since D150-F, which D160-A below takes up).
 The app does not wait for the next contact:
 it posts the key's revoke code at once, `POST /api/v1/tokens/revoke`,
 which needs no token,
@@ -586,6 +595,17 @@ leaves the key by its id with its code,
 as a Turn off the server did not answer does:
 Turn off says that the server did not answer,
 and that the app revokes the key the next time it reaches the server.
+After Exit the second request is not sent.
+
+**A key the server answers `401`** on Turn off, its own revoke,
+is sent by its revoke code at once too (AP MobileApp v1.7, D160-A),
+in a second request as after a `403`: a key held to a list from another address,
+or one whose signature is refused, answers `401` and may live on, and the code,
+which needs no token, ends it where it matches.
+The key stays noted as refused, `refused` `true`,
+and Turn off's words do not change:
+the code's own answer is the same `204` for every code,
+and changes nothing the app says.
 After Exit the second request is not sent.
 
 **The question about a refused key**
@@ -979,6 +999,118 @@ signed in with the password again, Store login then makes its key.
   an operation pruned) forgets nothing, and the step fails.
 - **Version 1's switch**, "Ask for my fingerprint or PIN", is gone:
   a server that had it on starts without a kept login and with its session forgotten.
+
+## The login bound to the phone
+
+AP MobileApp v1.7, Block 22 (D147-E, D150-F, D152-C, D153-C, D155-C, D156-C,
+D160-A, D161-C).
+A key or a session copied off the phone is worth nothing without the phone's private key:
+the app gives each kept login a key pair of its own in the phone's Keystore,
+and every request of the login carries a signature of that key.
+
+- **The key pair** (`BindKey`): per kept login, `massimo.bind.<server id>`,
+  EC P-256, `PURPOSE_SIGN` with SHA-256,
+  no user authentication, as one would ask every 30 s,
+  usable only while the phone is unlocked from Android 9,
+  in StrongBox where the phone has it (`FEATURE_STRONGBOX_KEYSTORE`;
+  the Keystore's own where it cannot give one).
+  Its public key, an SPKI in base64url, goes to the server once,
+  as `bind_key` of the request that makes the login's API key
+  (`POST /api/v1/users/{name}/tokens`) with a proof of purpose `make`,
+  key id `0`, in the body as `bind_proof`;
+  the server keeps the public key alone.
+  The key pair goes with the kept login, whichever way it goes: Turn off,
+  Forget all, Remove, and where the app key is taken back (D153-C).
+- **The header** (`KeyProof`):
+  every request of a bound login carries
+  `X-Massimo-Key-Proof: t=<s>, d=<s>, w=<window>, s=<signature>`,
+  as docs/api-v1.md says under "A key bound to its phone":
+  the adapter's own, the checks, the revokes, Turn off, the login with the key,
+  all in `ServerApi`, and the page's, through the bridge's `proof()`.
+  Signed text:
+  `"massimo key proof v1\n" ‖ purpose ‖ "\n" ‖ window ‖ "\n" ‖ key id`,
+  with no time in it, signed with ES256 in DER, base64url;
+  the window is `floor((t - 30) / 30)`,
+  floor division for negatives;
+  one signature is kept per window and key and reused by every request in it,
+  `t` and `d` made fresh with each.
+  The shared vector, `internal/server/testdata/keyproof_vector.json`,
+  is read by the server's test and by `KeyProofTest`,
+  which checks the text and verifies the signatures with the public key;
+  ECDSA signing is random, so it never compares signatures.
+- **The server's clock**
+  (D161-C): the phone signs by the server's time, not its own,
+  which may be any amount off.
+  Every answer carries `Date`, and the app keeps, per server,
+  the difference between it and its own clock,
+  updated from every answer `ServerApi` gets;
+  `t` is the server's time as the phone then estimates it and `d` the correction
+  it applied, its clock less the server's.
+  A `401` `clock_off` (the request's `t` more than 30 s off,
+  `offset` in seconds with its sign) is corrected from that answer's `Date`
+  and the request sent once more, in `ServerApi` and, for the page's own,
+  in `app.js`, which asks `proof(true)`, so that the app learns the server's
+  clock itself and never from the page;
+  so is the request that makes a bound key, whose `bind_proof` is made anew.
+  A second `clock_off` is no refusal of the session, which is kept:
+  the adapter says the offset in its words, "ahead" or "behind" by its sign,
+  and the list's Login section says it (`clock_off`).
+- **The page** (`app.js`):
+  one helper adds the header where the bearer goes (`apiRequest`, `apiRaw`),
+  asks `proof()` once per window and keeps the answer, makes `t` and `d` itself,
+  takes the stream's ticket with it (the page's `EventSource` sends no header,
+  its ticket is taken by a request that carries one),
+  and sends a `keepalive` request as the page hides (the password mark's delete,
+  the preferences) with the newest proof the server still takes:
+  the server takes the windows of its time from two before the current one,
+  so a hide a few seconds into a new window goes with the one before's,
+  inside the 90 seconds of D152-C; with none it takes, the request is not sent
+  for a login that may be bound, and for one the bridge said is not bound,
+  however long ago, it goes as it always did.
+  Where the bridge cannot sign (a locked phone),
+  the request is never sent unsigned: it fails in the page with its own notice,
+  "This app could not sign the request for {server}:
+  unlock the phone and try again",
+  which the server's sign shows in place of a dead server's.
+  A browser, a login not bound and an app before version 8 send none.
+- **What a bound key refuses**:
+  a list, the switch that lets it manage users and a new secret,
+  each `409` `key_bound` (D156-C);
+  the phone renews its key by keeping its login anew.
+  The server answers a request without a good signature `401` `token_wrong`,
+  as it answers an ended token,
+  so that no refusal tells a thief that a key lives;
+  the key's row under My profile says "bound to its phone" and "last refused
+  <time>, from <address>" (D150-F).
+- **A server without `key_proof`** among `/healthz`'s features keeps the login as before,
+  not bound (D155-C):
+  Store login and the page's keeping ask the server's features first.
+- **A login kept before binding**, at a server that can bind (D155-C):
+  the card asks for the password once at the first use,
+  instead of the fingerprint (`login.status`'s `rebind`, `user` empty);
+  after that sign-in the app keeps a new,
+  bound login and ends the old key by its revoke code, which needs no session
+  (the key left noted with the code where the server did not take it).
+  The card's keep switch is honoured: switched off, `login.off()` turns the old
+  login off and keeps none.
+  A bound login is not replaced in place:
+  `login.keep()` and Store login refuse it,
+  and the way to a new one is Turn off, then Store login.
+- **A signing key the phone no longer gives** (the screen lock turned off,
+  the key taken back; D153-C): the login is turned off as Turn off does,
+  noticed where the list is read, at the card and at `proof()`,
+  and its key is left noted with its revoke code,
+  which ends it at the next contact.
+  Only a key gone for good does this.
+  A phone that is locked, or a Keystore that is busy,
+  fails the request as a broken connection does, and the login and its key stay;
+  the page's timers are paused while the app is out of sight.
+- **Nothing is sent after Exit**
+  (D134-A): `ServerApi`'s gate stops signed requests as it stops any.
+- **The fingerprint at a start** is unchanged (D149-A):
+  `ask` still decides when it is asked; the binding guards a copy,
+  the fingerprint the phone in another's hand,
+  which the hint of the three choices says.
 
 ## Testing
 

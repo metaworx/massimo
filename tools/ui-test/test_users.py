@@ -1059,6 +1059,53 @@ def test_a_keys_end_date(page, case, watch):
 
 
 @pytest.mark.fresh_session
+def test_a_key_bound_to_its_phone_and_refused(page, case):
+    """A key row says "bound to its phone" where the server shows the key
+    bound, and "last refused <time>, from <address>" where a request of it
+    or of its session was refused (AP MobileApp v1.7, Block 22; D147-E,
+    D150-F), and has no New secret, which a bound key does not take
+    (D156-C); a key not bound has none of the two lines and keeps its New
+    secret. The list's answer is given the three fields (the suite makes
+    no key of a phone's); nothing is stored."""
+    prefix = f"ui-test-bound-{case.width}-{case.lang}-"
+    revoke_keys(prefix)
+    listed = re.compile(r".*/api/v1/users/operator/tokens$")
+    try:
+        bound = api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "bound"})
+        api_call("POST", "api/v1/users/operator/tokens", {"label": prefix + "plain"})
+
+        def decorate(route):
+            resp = route.fetch()
+            rows = resp.json()
+            for tk in rows:
+                if tk.get("id") == bound["id"]:
+                    tk.update({"bound": True, "refused_from": "192.0.2.77", "refused_at": "2026-12-09T10:00:00Z"})
+            route.fulfill(response=resp, body=json.dumps(rows))
+
+        safe_route(page, listed, decorate)
+        show_view(page, "system")
+        panel = page.locator(".user-panel[data-name='operator']")
+        panel.wait_for()
+        panel.locator("summary").click()
+        row_b = panel.locator(".user-tokens li", has_text=prefix + "bound")
+        row_b.wait_for()
+        assert row_b.locator(".token-bound").inner_text() == page.evaluate("t('users.keyBound')"), "bound to its phone"
+        refused = row_b.locator(".token-refused").inner_text()
+        lead = page.evaluate("t('users.keyRefused', { date: '|', from: 'x' }).split('|')[0]")
+        assert refused.startswith(lead) and "192.0.2.77" in refused, f"when and from where: {refused!r}"
+        assert row_b.locator(".new-secret").count() == 0, "no New secret for a bound key"
+        row_p = panel.locator(".user-tokens li", has_text=prefix + "plain")
+        assert row_p.locator(".token-bound").count() == 0 and row_p.locator(".token-refused").count() == 0, "a key not bound has neither line"
+        assert row_p.locator(".new-secret").count() == 1, "and keeps its New secret"
+        named_buttons(page, "System settings → Users, a key bound to its phone")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        page.unroute(listed)
+        revoke_keys(prefix)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
 def test_a_keys_addresses(page, case):
     """A key held to addresses (AP KeyLife v1.3, Block 11; D44-A): Create
     key's field Only from, with its label and its line, sends

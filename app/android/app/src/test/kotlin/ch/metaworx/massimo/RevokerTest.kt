@@ -230,7 +230,8 @@ class RevokerTest {
         val off = turnOff(s, fake.base, LoginSecret("key-revoked", 49))
         assertEquals(Revoker.Off(Revoker.Outcome.REFUSED, 49, noted = true), off)
         assertFalse("no code waits, so nothing is pending", off.pending)
-        assertEquals(listOf("DELETE /api/v1/me/token key-revoked"), fake.requests())
+        // D160-A: the 401 is answered with the refused secret's revoke code at once too, which proves nothing either way
+        assertEquals(listOf("DELETE /api/v1/me/token key-revoked", "POST /api/v1/tokens/revoke "), fake.requests())
         assertEquals("noted by its id, with no code (a new secret moves it)", listOf(KeyLeft("anna", 49)), left(s))
         assertEquals("", left(s).single().code)
         assertTrue("marked as refused (D139-A)", left(s).single().refused)

@@ -58,16 +58,16 @@ var (
 		"key %d has ended: only a live key takes a new secret; move its end date later or keep it from the idle limit first, or create another key", "key")
 )
 
-// A key held to addresses (AP KeyLife v1.3, Block 11, D25-A, D44-A): a
-// request from none of them, forwarded through a peer that is no trusted
-// proxy, or through a trusted proxy whose X-Real-IP names another client
-// than its X-Forwarded-For (auth.go, keyFromRefused); an entry of allowed_from that
-// is neither an address nor a range; and a key made by a key held to
-// addresses, or by a session made from one, with a list beyond that
-// key's, at POST …/tokens.
+// A key held to addresses (AP KeyLife v1.3, Block 11, D25-A, D44-A): an
+// entry of allowed_from that is neither an address nor a range; and a key
+// made by a key held to addresses, or by a session made from one, with a
+// list beyond that key's, at POST …/tokens. A request from none of the
+// addresses, forwarded through a peer that is no trusted proxy, or
+// through a trusted proxy whose X-Real-IP names another client than its
+// X-Forwarded-For, is 401 token_wrong as a token that ended is (auth.go,
+// keyFromRefused; AP MobileApp v1.7, Block 22, D150-F), its code
+// key_address_refused withdrawn.
 var (
-	codeKeyAddressRefused = errorCode("key_address_refused",
-		"this key is held to its own addresses, and %s is not one of them", "address")
 	codeKeyFromBad = errorCode("key_from_bad",
 		"allowed_from: %s is neither an address nor a CIDR range", "entry")
 	codeKeyFromWider = errorCode("key_from_wider",
@@ -80,3 +80,22 @@ var (
 // and a list removed while the switch is on.
 var codeKeySwitchNeedsFrom = errorCode("key_switch_needs_from",
 	"manages_users needs allowed_from: only a key held to addresses manages other users without the password")
+
+// A key bound to the phone that made it (AP MobileApp v1.7, Block 22;
+// keyproof.go): a header whose time is more than 30 s off the server's,
+// 401 whatever the token, named by the offset in seconds (D152-C);
+// bind_key at POST …/tokens that is no EC P-256 public key as an SPKI in
+// base64url, or whose make proof is missing or wrong, and one beside
+// allowed_from or manages_users, whatever their value (D156-C); and a
+// bound key's list, switch
+// or new secret, which it does not take (D156-C).
+var (
+	codeClockOff = errorCode("clock_off",
+		"this phone's time for the server is %d s off the server's clock: try again", "offset")
+	codeKeyBindBad = errorCode("key_bind_bad",
+		"bind_key: not an EC P-256 public key (SPKI, base64url), or the bind_proof of purpose make does not match it")
+	codeKeyBindList = errorCode("key_bind_list",
+		"bind_key: a key bound to its phone holds no list of addresses and no manages_users switch")
+	codeKeyBound = errorCode("key_bound",
+		"key %d is bound to its phone: it takes no allowed_from, no manages_users and no new secret; the phone keeps its login anew", "key")
+)

@@ -62,7 +62,7 @@ object Origins {
     // openServerSettings and openAppSettings (contract version 5) hand over to the connect page, as connect does: the server's
     // page passes no id and reads nothing of them (AP MobileApp, D73-A)
     private val serverCalls = setOf(
-        "hello", "token", "setToken", "login.status", "login.keep", "login.fingerprint", "connect", "openServerSettings", "openAppSettings",
+        "hello", "token", "setToken", "login.status", "login.keep", "login.fingerprint", "login.off", "proof", "connect", "openServerSettings", "openAppSettings",
     )
 
     private val ipv4 = Regex("""^(\d+)\.(\d+)\.\d+\.\d+$""")

@@ -28,6 +28,10 @@
     <string name="err_login_changed">Il server non è quello per cui l\'accesso era conservato: l\'app lo ha dimenticato. Accedi con la password.</string>
     <string name="err_key_invalidated">Il telefono non apre più l\'accesso conservato (una nuova impronta, o il blocco schermo è cambiato): l\'app lo ha dimenticato. Accedi con la password.</string>
     <string name="err_key_refused">Il server non accetta più l\'accesso conservato: l\'app lo ha dimenticato. Accedi con la password.</string>
+    <string name="err_rebind">Accedi una volta con la password: l\'app lega poi l\'accesso a questo telefono.</string>
+    <string name="err_bound_keep">L\'accesso è già legato a questo telefono. Disattivalo nelle impostazioni del server, poi memorizzalo di nuovo.</string>
+    <string name="err_clock_ahead">L\'ora del telefono per il server è in anticipo di %1$d s sull\'orologio del server. Riprova.</string>
+    <string name="err_clock_behind">L\'ora del telefono per il server è in ritardo di %1$d s sull\'orologio del server. Riprova.</string>
     <string name="err_server">Il server non ha risposto come previsto: %1$s</string>
     <string name="err_internal">Qualcosa è andato storto nell\'app: %1$s</string>
     <string name="probe_unreachable">Non raggiungibile: %1$s</string>

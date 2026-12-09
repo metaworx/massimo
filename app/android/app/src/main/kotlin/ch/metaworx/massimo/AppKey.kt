@@ -173,18 +173,18 @@ class AppKey(
          * phone took it back, a new one made behind it, by one keep at a
          * time. A key of its own the server's login had before goes.
          */
-        fun keep(title: String, id: String, node: String, fp: String, user: String, secret: LoginSecret, then: (Result) -> Unit) {
+        fun keep(title: String, id: String, node: String, fp: String, user: String, secret: LoginSecret, bound: Boolean = false, then: (Result) -> Unit) {
             val now = synchronized(this) {
                 when {
                     ended -> Result.Dismissed
-                    else -> key?.let { sealWith(it, id, node, fp, user, secret) }
+                    else -> key?.let { sealWith(it, id, node, fp, user, secret, bound) }
                 }
             }
             if (now != null) {
                 then(now)
                 return
             }
-            val seal = { failed: Result? -> then(failed ?: synchronized(this) { key?.let { sealWith(it, id, node, fp, user, secret) } } ?: Result.Dismissed) }
+            val seal = { failed: Result? -> then(failed ?: synchronized(this) { key?.let { sealWith(it, id, node, fp, user, secret, bound) } } ?: Result.Dismissed) }
             val sealed = logins.appKey()
             val cipher = try {
                 sealed?.let { keys.decrypter(LoginKey.APP, it.iv) }
@@ -224,7 +224,7 @@ class AppKey(
                 }
             }
             when {
-                retry -> keep(title, id, node, fp, user, secret, then)
+                retry -> keep(title, id, node, fp, user, secret, bound, then)
                 start is Cipher -> make(title, start, seal)
                 else -> then(start as Result)
             }
@@ -373,9 +373,9 @@ class AppKey(
         private fun openWith(key: ByteArray, id: String, kept: KeptLogin): Result =
             opening { LoginStore.open(software(Cipher.DECRYPT_MODE, key, kept.iv), kept, id) }
 
-        private fun sealWith(key: ByteArray, id: String, node: String, fp: String, user: String, secret: LoginSecret): Result = try {
+        private fun sealWith(key: ByteArray, id: String, node: String, fp: String, user: String, secret: LoginSecret, bound: Boolean = false): Result = try {
             val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
-            logins.put(id, LoginStore.seal(software(Cipher.ENCRYPT_MODE, key, iv), secret, id, node, fp, user, byApp = true))
+            logins.put(id, LoginStore.seal(software(Cipher.ENCRYPT_MODE, key, iv), secret, id, node, fp, user, byApp = true, bound = bound))
             runCatching { keys.delete(LoginKey.alias(id)) }
             Result.Kept
         } catch (e: Exception) {

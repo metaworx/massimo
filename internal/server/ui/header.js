@@ -143,7 +143,7 @@ async function checkVersion() {
   try {
     h = await api("GET", "healthz");
   } catch (e) {
-    serverReached(false);
+    serverReached(false, e && e.keyProofFailed ? e.message : "");
     return;
   }
   serverReached(true);
@@ -177,9 +177,10 @@ function renderServerSign() {
 
 // serverReached notes whether the last request to the server got an
 // answer, and redraws the sign where that changed.
-function serverReached(ok) {
-  if (state.serverDown === !ok) return;
+function serverReached(ok, cannotSign = "") {
+  if (state.serverDown === !ok && state.cannotSign === cannotSign) return;
   state.serverDown = !ok;
+  state.cannotSign = cannotSign; // the app could not sign the request: its notice, not a server that is gone
   renderServerSign();
 }
 

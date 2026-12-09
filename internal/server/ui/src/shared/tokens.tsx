@@ -57,7 +57,9 @@
  * (shared/passwordask.tsx), which api() opens, so that Keep while unused
  * and Change… are offered on every key as they are on a session's page.
  * The server decides; a refusal is said in the message line.
- * A key may be held to addresses (AP KeyLife v1.3, D25-A, D44-A): Create
+ * A key the phone made bound to itself says "bound to its phone", and one
+ * whose request was refused says when and from where, last (AP MobileApp
+ * v1.7, Block 22); it has no New secret (D156-C). A key may be held to addresses (AP KeyLife v1.3, D25-A, D44-A): Create
  * key's field Only from, addresses or ranges separated by commas or
  * spaces, empty for anywhere; a key's line "only from …"; and Change…'s
  * field Only from, emptied for anywhere, for the callers that move its
@@ -122,6 +124,26 @@ function OnlyFrom({ tk }: { tk: Token }) {
     <>
       <span class="muted small token-from-line">{t("users.keyOnlyFrom", { list: tk.allowed_from.join(", ") })}</span>
       {tk.manages_users && <span class="token-manages"><Badge kind="warn" text={t("users.keyManagesBadge")} /></span>}
+    </>
+  );
+}
+
+/**
+ * BoundLine is an API key's line of its binding to the phone that made it
+ * (AP MobileApp v1.7, Block 22; D147-E): "bound to its phone", and where a
+ * request of the key or of a session made from it was refused (without the
+ * phone's signature, or from an address outside its list) when and from
+ * which address, last (D150-F); nothing for a key not bound that was never
+ * refused, and for a session.
+ */
+function BoundLine({ tk }: { tk: Token }) {
+  if (tk.kind !== "api") return null;
+  const refused = tk.refused_at ? t("users.keyRefused", { date: fmtWhen(tk.refused_at), from: tk.refused_from || "?" }) : "";
+  if (!tk.bound && !refused) return null;
+  return (
+    <>
+      {tk.bound && <span class="muted small token-bound">{t("users.keyBound")}</span>}
+      {refused && <span class="small token-refused warn-text">{refused}</span>}
     </>
   );
 }
@@ -307,7 +329,8 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
   const held = current || (!!mine && !!mine.key_id && mine.key_id === tk.id);
   const changeable = (keeps || ends) && tk.kind === "api" && !tk.from_settings;
   // a live key's, but the one this page or the phone holds: its holder would keep the old secret; a kept one, who manages the user's alone
-  const renewable = rekeys && tk.kind === "api" && !tk.from_settings && !tk.ended && !held && !device && (manages || !tk.idle_exempt);
+  // a key bound to its phone takes no new secret (D156-C)
+  const renewable = rekeys && tk.kind === "api" && !tk.from_settings && !tk.ended && !tk.bound && !held && !device && (manages || !tk.idle_exempt);
   const asking = renewable && ask.asking;
   const closed = () => {
     back.current = true;
@@ -333,6 +356,7 @@ function TokenRow({ u, tk, labels, heirs, run, marked, deviceKey, keeps, ends, m
       </span>
       <KeyLife tk={tk} />
       <OnlyFrom tk={tk} />
+      <BoundLine tk={tk} />
       {tk.from_settings
         ? <span class="muted small token-settings">{t("users.fromSettings")}</span>
         : (

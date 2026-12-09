@@ -412,6 +412,10 @@ type Options struct {
 	// askClock is the clock of the password's marks and of the proofs the
 	// asks redeem (asks.go), for the tests; nil is the real one.
 	askClock func() time.Time
+	// proofClock is the clock of the phone's signatures: the windows taken,
+	// the phone's time judged and the refusals' minute (keyproof.go), for
+	// the tests; nil is the real one.
+	proofClock func() time.Time
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -466,6 +470,11 @@ type Server struct {
 	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
 	tickets             *ticketStore
 	refusals            *refusalAudit // nil without a store
+	// keyProofs and keyRefusals are the phone's signatures checked per
+	// key and the throttle of the refusals written to a key's row
+	// (keyproof.go).
+	keyProofs   keyProofs
+	keyRefusals keyRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -2491,7 +2500,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
 		q, ok := s.admittedNow(r.Context(), p)
-		if ok && s.keyFromRefused(q.token, s.fromOf(r)) != nil {
+		if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
 			ok = false
 		}
 		if !ok {

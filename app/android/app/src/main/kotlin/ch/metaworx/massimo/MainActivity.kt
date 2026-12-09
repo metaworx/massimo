@@ -157,7 +157,10 @@ class MainActivity : AppCompatActivity() {
         // set by the list's Exit (D91-A): nothing more of this activity's goes to a server;
         // made before the requests' two choke points, which test it (D134-A)
         val exited = AtomicBoolean(false)
-        val api = ServerApi(agent, stopped = exited::get)
+        // the phone's signing keys of the bound logins, and their signature on every request (AP MobileApp v1.7, Block 22)
+        val bindKeys = process.bindKeys
+        val proofs = LoginProofs(servers, logins, process.keyProof, bindKeys)
+        val api = ServerApi(agent, stopped = exited::get, proofs = proofs)
         prober = Prober(agent, texts, stopped = exited::get)
         // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
         // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
@@ -225,6 +228,8 @@ class MainActivity : AppCompatActivity() {
             gone = process.gone,
             logins = logins,
             keys = LoginKey(),
+            bindKeys = bindKeys,
+            proofs = proofs,
             api = api,
             prober = prober,
             discovery = discovery,
@@ -313,6 +318,8 @@ class MainActivity : AppCompatActivity() {
     // phone answers late, and which the main thread does not wait for.
     override fun onStart() {
         super.onStart()
+        // the page's timers run again: a bound login's requests can be signed only while the phone is unlocked
+        if (::web.isInitialized) web.resumeTimers()
         if (!::bridge.isInitialized) return
         later {
             networkSince = SystemClock.elapsedRealtime()
@@ -353,6 +360,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        // out of sight, or the phone locked: no timer of the page sends a request the Keystore could not sign (Block 22)
+        if (::web.isInitialized) web.pauseTimers()
         returnAsk.hidden()
         if (!::bridge.isInitialized) return
         later { runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) } }

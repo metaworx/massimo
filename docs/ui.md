@@ -290,6 +290,12 @@ which after the sign-in asks for the fingerprint and keeps an API key of the
 user's own behind it, or says that nothing was kept,
 with **Try again** and **Sign in without it**;
 the same switch on the card's form that creates the first owner;
+a login kept before the app could bind it, at a server that can,
+shows the password and no fingerprint,
+with a line that says the app keeps a new, bound login after it,
+ending the old key, or, with the switch turned off,
+turns the old login off and keeps none,
+the switch on by itself (`login.status`'s `rebind`, `login.off()`, D155-C);
 the fingerprint first in the row where a login is kept,
 named with the user's name,
 which signs in at once with a new session from the key,
@@ -1898,6 +1904,13 @@ the line keeps it once the toast has gone:
   which signs another browser out without an administrator;
   a session made from a key, as the app's login by fingerprint makes one,
   names the key by its label, and revoking the key ends it;
+  a key the phone made bound to itself (AP MobileApp v1.7, Block 22;
+  D147-E) says **bound to its phone** on its line, and one whose request,
+  or its session's, was refused,
+  without the phone's signature or from an address outside a list,
+  says **last refused <time>, from <address>** (the key's `bound`, `refused_at`,
+  `refused_from`); it has no **New secret**,
+  which a bound key does not take (D156-C);
   a key made with another key as the bearer says **made by the API key**
   and that key's label, or its id where the list does not hold it,
   and revoking the maker revokes it,
@@ -3707,6 +3720,11 @@ whose line says, while the server does not answer, that Sign out ends the
 session there the next time the app reaches the server,
 the login by fingerprint with **Turn off**,
 which revokes its key and signs out,
+and a line under it, **Bound to this phone**,
+**Kept before binding: the next sign-in binds it**
+or **This server cannot bind the login**,
+and, where the server found the phone's time for it off,
+a line with the offset, ahead or behind (AP MobileApp, Block 22; D161-C),
 or **Store login** where the app holds a session there and keeps no login,
 which keeps one made with that session after one prompt,
 off while the server does not answer, its title saying why,

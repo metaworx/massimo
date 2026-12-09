@@ -151,4 +151,54 @@ class LoginStoreTest {
         assertFalse("not a login kept meanwhile", st.setCode("s2", before.copy(user = "bob"), RevokeCode.of("other")))
         assertEquals(RevokeCode.of(secret.key), st.get("s2")!!.code)
     }
+
+    @Test
+    fun aBoundLoginIsKeptBoundAndOneKeptBeforeIsNot() {
+        // AP MobileApp v1.7, Block 22: the login says in clear that its key is bound to the phone's signing key
+        val keys = JvmKeys()
+        val st = LoginStore(File(tmp.root, "logins.json"))
+        val bound = LoginStore.seal(keys.encrypter(alias), secret, "s1", "node-a", fp, "anna", bound = true)
+        val before = LoginStore.seal(keys.encrypter(alias), secret, "s2", "node-a", fp, "anna")
+        assertTrue(bound.bound)
+        assertFalse(before.bound)
+        st.put("s1", bound)
+        st.put("s2", before)
+        val again = LoginStore(File(tmp.root, "logins.json"))
+        assertTrue(again.get("s1")!!.bound)
+        assertFalse("a login kept before binding reads as not bound", again.get("s2")!!.bound)
+        assertFalse("bound is part of what a login is", bound == bound.copy(bound = false))
+    }
+
+    @Test
+    fun aServersJsonSaysWhetherItsLoginIsBound() {
+        val s = Server("s1", "Home", "node-a", "http://192.0.2.10:8099/", "", "", Server.ASK_START, false)
+        assertTrue(s.toJson("anna", null, 7, true).getBoolean("login_bound"))
+        assertFalse(s.toJson("anna", null, 7, false).getBoolean("login_bound"))
+        assertFalse("no login, nothing bound", s.toJson("", null, 0, true).getBoolean("login_bound"))
+        assertFalse("not in the file's copy of the server", s.fileJson().has("login_bound"))
+    }
+
+    @Test
+    fun theProofsOfALoginAreItsKeysAndOnlyWhereBound() {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", "http://192.0.2.10:8099/"))
+        val logins = LoginStore(File(tmp.root, "logins.json"))
+        val keys = JvmBindKeys()
+        val proofs = LoginProofs(servers, logins, KeyProof(keys) { 1_797_000_030_000L }, keys)
+        val jk = JvmKeys()
+        // none kept, none bound
+        assertNull(proofs.header("http://192.0.2.10:8099/"))
+        logins.put(s.id, LoginStore.seal(jk.encrypter(alias), secret, s.id, "node-a", fp, "anna", byApp = true))
+        assertNull("kept before binding: no header", proofs.header("http://192.0.2.10:8099/"))
+        logins.put(s.id, LoginStore.seal(jk.encrypter(alias), secret, s.id, "node-a", fp, "anna", byApp = true, bound = true))
+        try {
+            proofs.header("http://192.0.2.10:8099/")
+            fail("the signing key is not given yet")
+        } catch (e: BindGone) {
+            // D153-C
+        }
+        keys.make(BindKey.alias(s.id))
+        assertTrue(proofs.header("http://192.0.2.10:8099/")!!.startsWith("t=1797000030, d=0, w=59900000, s="))
+        assertNull("another address is no server's", proofs.header("http://192.0.2.99:8099/"))
+    }
 }

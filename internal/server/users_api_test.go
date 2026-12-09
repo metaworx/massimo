@@ -690,7 +690,7 @@ func TestCancelledRevokeIsNoPasswordCheck(t *testing.T) {
 	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	s, st := rg.s, rg.s.opts.Store
 	key := userToken(t, st, "anna", store.RoleViewer)
-	p, err := s.resolve(t.Context(), modeUsers, key, clientFrom{ip: "127.0.0.1"})
+	p, err := s.resolve(t.Context(), modeUsers, key, clientFrom{ip: "127.0.0.1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 7). The Android shell injects this script at the document's
+// version 8). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server". The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
@@ -60,7 +60,7 @@
     });
   }
 
-  const api = { version: 7 };
+  const api = { version: 8 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -86,7 +86,12 @@
       status: () => call("login.status"),
       keep: () => call("login.keep"),
       fingerprint: () => call("login.fingerprint"),
+      off: () => call("login.off"),
     });
+    // the phone's signature of a bound login: {w, s, off} (the window, its signature, the server's clock less the phone's
+    // in ms), null where the login is not bound; resync true is the page's clock_off: the app learns the server's clock
+    // again itself, never from the page
+    api.proof = (resync) => call("proof", resync === true);
     api.connect = () => call("connect");
     api.openServerSettings = () => call("openServerSettings");
     api.openAppSettings = () => call("openAppSettings");

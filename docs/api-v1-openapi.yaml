@@ -33,7 +33,7 @@ paths:
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   features:
                     type: object
-                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after; without a store idempotency, commands, proxy_virtual and integration are left out. A name never changes meaning."
+                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
@@ -1062,8 +1062,14 @@ paths:
         none, and one within it else (403 key_from_wider). manages_users true switches a key held to
         addresses to manage other users without the password, asked of every bearer, 400
         key_switch_needs_from without a list; a key made by a switched key does not take it (AP KeyLife
-        v1.3, D26-A, D45-A).
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
+        v1.3, D26-A, D45-A). bind_key, an EC P-256 public key as an SPKI in base64url, binds the key
+        to the phone that holds the private key (AP MobileApp v1.7, D147-E): the request carries the
+        phone's proof of purpose make in the body's bind_proof, apart from X-Massimo-Key-Proof, which stays the
+        caller's own, and a key that does not read or a proof that is missing or fails is 400 key_bind_bad; beside allowed_from or manages_users, whatever their value, or with the
+        list a bearer held to addresses would give it, 400 key_bind_list (D156-C). A bound key, and a
+        session made from it, answer a request only with the phone's signature in X-Massimo-Key-Proof
+        (401 token_wrong without it, 401 clock_off for a time more than 30 s off the server's).
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/keyProof"}]
       requestBody:
         required: true
         content:
@@ -1077,6 +1083,8 @@ paths:
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null or absent for none"}
                 allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; absent or [] for anywhere, or the bearer's list where it is held to one", example: ["192.0.2.10", "2001:db8::/64"]}
                 manages_users: {type: boolean, description: "Switches a key held to addresses to manage other users without the password (AP KeyLife v1.3, D26-A, D45-A); asked; a key without allowed_from is 400 key_switch_needs_from"}
+                bind_key: {type: string, description: "The phone's public key, an EC P-256 key as an SPKI in base64url, (AP MobileApp v1.7, D147-E); the key then answers only with the phone's signature, and holds no allowed_from and no manages_users (400 key_bind_list)"}
+                bind_proof: {type: string, description: "The phone's proof of purpose make, with bind_key, in the header's form: t=<server time as estimated>, d=<correction>, w=<window>, s=<signature>, over the key id 0 (AP MobileApp v1.7, D151-D); not the header X-Massimo-Key-Proof, which is the caller's own proof"}
       responses:
         "201":
           description: The key
@@ -1120,7 +1128,9 @@ paths:
         switches a key held to addresses to manage other users without the
         password, or off; 400 key_switch_needs_from for the switch on a key
         without a list and for a list removed while it is on (D26-A,
-        D45-A). Audited as token.update.
+        D45-A). A key bound to its phone takes neither allowed_from nor
+        manages_users: 409 key_bound (AP MobileApp v1.7, D156-C). Audited as
+        token.update.
       parameters:
         - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
@@ -1154,7 +1164,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: The token is the settings file's MASSIMO_API_TOKEN
+          description: The token is the settings file's MASSIMO_API_TOKEN, or a key bound to its phone given allowed_from or manages_users (key_bound)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1222,7 +1232,9 @@ paths:
         settings file's key (from_settings in the list) 409, since the
         next start would not add the file's token back; an integration's
         key 403, since the integration learns its key by its approval's
-        code alone; a key that has ended 409: it takes one once it lives again. The
+        code alone; a key that has ended 409: it takes one once it lives again; a key bound
+        to its phone 409 key_bound, since a new secret would go to someone without the
+        phone's private key (AP MobileApp v1.7, D156-C). The
         request has no body. A retry with the same Idempotency-Key
         answers 200 without token and gives no other. It asks for the
         password of every bearer, the key itself among them (403
@@ -1248,7 +1260,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: The key is the settings file's MASSIMO_API_TOKEN, or it has ended
+          description: The key is the settings file's MASSIMO_API_TOKEN, it has ended, or it is bound to its phone (key_bound)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -5777,6 +5789,27 @@ components:
         another user's proof is 403 password_proof_wrong. A retry with the
         same Idempotency-Key replays a 403: send the proof with a new key.
       schema: {type: string}
+    keyProof:
+      name: X-Massimo-Key-Proof
+      in: header
+      required: false
+      description: >-
+        The phone's signature of a key bound to it (AP MobileApp v1.7, D151-D,
+        D152-C, D161-C): t=<the server's Unix time in seconds as the phone
+        estimates it from the Date of the server's answers>, d=<the
+        correction applied, the phone's clock less the server's, signed,
+        optional, only logged>, w=<window>, s=<signature>, the window t less
+        30 divided by 30, the signature ES256 (DER, base64url) over the
+        SHA-256 of "massimo key proof v1\n", the purpose (request), the
+        window and the key id, each but the last followed by a line feed;
+        t and d are not signed, so that one signature serves its window.
+        Required on every request of a bound key or of a session made from
+        it, the one that takes a ticket for the event stream included; the
+        server takes its current window and the two before. A t more than 30
+        s off the server's time is 401 clock_off, its offset (t less the
+        server's time) signed. The proof of purpose make, which makes a
+        bound key, is the body's bind_proof instead.
+      schema: {type: string}
     idempotencyKey:
       name: Idempotency-Key
       in: header
@@ -6507,6 +6540,9 @@ components:
           description: "The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3, D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32); absent for anywhere. A session made from a key shows its key's in GET /api/v1/me, and none in a user's list"
           example: ["192.0.2.10/32", "2001:db8::/64"]
         manages_users: {type: boolean, description: "The switch of a key held to addresses by which, used directly, it adds users, sets other users' passwords and gives them roles without the password (AP KeyLife v1.3, D26-A, D45-A); absent for off"}
+        bound: {type: boolean, description: "An API key bound to the phone that made it (AP MobileApp v1.7, D147-E): it answers, and so does its session, only with the phone's signature in X-Massimo-Key-Proof; absent for off and for a session, whose key says it"}
+        refused_from: {type: string, description: "The address of the last request of an API key, or of a session made from it, refused for a missing or wrong signature or for an address outside the key's list (AP MobileApp v1.7, D150-F); written at most once a minute per key; absent until one was"}
+        refused_at: {type: string, format: date-time, description: "When that request was refused; absent until one was"}
         secret_at: {type: string, format: date-time, description: "When an API key last took a new secret (POST …/tokens/{id}/rekey, AP KeyLife, Block 5); absent for a key that never did and for a session"}
         secret_by: {type: string, description: "Who gave the key that new secret: the name of the user, or of whoever manages the user and did it (AP MobileApp, D143-A). Only in a user's own list of tokens (GET /api/v1/users/{name}/tokens), for the user and whoever may manage it; from the latest token.rekey row of the audit, so absent where none is left"}
         secret_from: {type: string, description: "The address the new secret was asked for from (AP MobileApp, D143-A); as secret_by"}
@@ -6522,6 +6558,7 @@ components:
         created_at: {type: string, format: date-time, description: "When the key was made; a new secret keeps it"}
         allowed_from: {type: array, items: {type: string}, description: "The addresses the key is held to, the list a bearer held to addresses gave it included (AP KeyLife v1.3, D44-A); absent for anywhere"}
         manages_users: {type: boolean, description: "The key's switch to manage other users without the password (AP KeyLife v1.3, D45-A); absent for off"}
+        bound: {type: boolean, description: "The key is bound to its phone (AP MobileApp v1.7, D147-E); absent for off"}
     TokenHeirs:
       type: array
       description: "The ids of the keys a revoke took with the token, the keys it made and theirs (made_by), oldest first; [] for none"

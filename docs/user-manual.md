@@ -78,6 +78,12 @@ They have three tabs, **Connection** first; ✕ at the top closes them.
   the next time the app reaches the server.
 - **Store login**, where you signed in without the login by fingerprint,
   keeps it now: the phone asks for your fingerprint once.
+- **Bound to this phone**, **Kept before binding:
+  the next sign-in binds it** or **This server cannot bind the login**,
+  under the kept login (below, "The login is bound to the phone").
+- **This phone's time for the server is … s ahead of / behind the server's clock.
+  Try again.**, where the server found the phone's time for it off (below,
+  "The phone's clock").
 - **A session of this phone is still valid here**,
   where the app forgot a session while the server did not answer (Sign out,
   Turn off, Forget all, or a new sign-in in its place,
@@ -144,6 +150,54 @@ The sign-in icon beside the server, **Sign in with password or key**,
 opens that form at once, without asking for the fingerprint.
 
 Your password still works as before.
+
+### The login is bound to the phone
+
+The login the app keeps is bound to the phone: the phone makes a key of its own
+that never leaves it, and the server knows only the part that checks it.
+Every request of the login, and of a session made from it, carries a signature
+of that key.
+A key or a session copied off the phone,
+from a browser's tools or from a network where the connection is not protected,
+is worth nothing anywhere else:
+the server answers it as it answers a key that has ended,
+**missing or wrong token**, and says nothing that tells whether the key is live.
+Under **My profile**, the phone's key says **bound to its phone**,
+and where a copy was tried, **last refused <time>, from <address>**,
+the address the copy came from.
+
+- A key bound to its phone holds no list of addresses,
+  cannot manage other users, and takes no new secret:
+  the app renews it by keeping the login anew.
+- The server's settings in the app say **Bound to this phone** for such a login.
+  A login kept before the app could bind says **Kept before binding:
+  the next sign-in binds it**: the first time you open the server,
+  the sign-in form asks for your password once, and keeps a new,
+  bound login in its place; the old key is ended at the server.
+  With the form's switch turned off, the old login is turned off, none is kept.
+  A server that cannot bind says **This server cannot bind the login**,
+  and the login stays as it was.
+- A login that is bound is not renewed in place: to keep a new one,
+  turn the login off in the server's settings and keep it again.
+- If the screen lock is turned off, or the phone takes the key back,
+  the login is gone from the app, as after Turn off,
+  and its key is ended at the next contact with the server.
+  Sign in with your password and keep the login anew.
+- The binding needs no fingerprint of its own:
+  the fingerprint is still asked as the server's setting says,
+  to keep the phone in another's hand out;
+  the binding keeps a copy off other devices.
+
+### The phone's clock
+
+The phone signs for the server by the server's own time,
+which it learns from the server's answers,
+so that a phone whose clock is wrong still works.
+If the server finds the phone's time for it more than 30 seconds off even so,
+the app says by how much, and whether it is ahead or behind:
+**This phone's time for the server is … s ahead of the server's clock.
+Try again.**
+Try again, and if it stays, set the phone's clock to automatic time.
 
 ### When the fingerprint is asked
 

@@ -1,0 +1,66 @@
+{
+  "cases": [
+    {
+      "note": "a request: (t-30) mod 30 is 0, the first second of a window",
+      "purpose": "request",
+      "window": 59900000,
+      "time": 1797000030,
+      "correction": -12,
+      "key_id": "42",
+      "text": "massimo key proof v1\nrequest\n59900000\n42",
+      "text_hex": "6d617373696d6f206b65792070726f6f662076310a726571756573740a35393930303030300a3432",
+      "signature": "MEUCIQCFlBUb8luFQbYf7y-IOD1B8ur0ey1trpFRRlvfbLccKwIgILwv-HADQPWdmNG4HeY85aGTb41BKGd9tfR4aBPvZUU",
+      "header": "t=1797000030, d=-12, w=59900000, s=MEUCIQCFlBUb8luFQbYf7y-IOD1B8ur0ey1trpFRRlvfbLccKwIgILwv-HADQPWdmNG4HeY85aGTb41BKGd9tfR4aBPvZUU"
+    },
+    {
+      "note": "a request: (t-30) mod 30 is 29, the last second of a window",
+      "purpose": "request",
+      "window": 59900000,
+      "time": 1797000059,
+      "correction": 25,
+      "key_id": "42",
+      "text": "massimo key proof v1\nrequest\n59900000\n42",
+      "text_hex": "6d617373696d6f206b65792070726f6f662076310a726571756573740a35393930303030300a3432",
+      "signature": "MEUCIFUyC8uVEdo62tstOvEFwjuX5kGU1sOgzIaFGge9iIApAiEAq-hDYDunoEC-440iK9lBUlO-klyXgDKar44soKpy3gU",
+      "header": "t=1797000059, d=25, w=59900000, s=MEUCIFUyC8uVEdo62tstOvEFwjuX5kGU1sOgzIaFGge9iIApAiEAq-hDYDunoEC-440iK9lBUlO-klyXgDKar44soKpy3gU"
+    },
+    {
+      "note": "a request in the first one's window, with another time and correction: the same text",
+      "purpose": "request",
+      "window": 59900000,
+      "time": 1797000045,
+      "correction": 0,
+      "key_id": "42",
+      "text": "massimo key proof v1\nrequest\n59900000\n42",
+      "text_hex": "6d617373696d6f206b65792070726f6f662076310a726571756573740a35393930303030300a3432",
+      "signature": "MEUCIGnCz_yBb2O-2BY3H8Zf2KTaQ9lM8EXMgCRrJpBNElYqAiEAgQMDH4YQdetqXis8qajiFENfigAL7tRAdnalYFmHZZ4",
+      "header": "t=1797000045, d=0, w=59900000, s=MEUCIGnCz_yBb2O-2BY3H8Zf2KTaQ9lM8EXMgCRrJpBNElYqAiEAgQMDH4YQdetqXis8qajiFENfigAL7tRAdnalYFmHZZ4"
+    },
+    {
+      "note": "a make proof, whose key id is 0",
+      "purpose": "make",
+      "window": 59900000,
+      "time": 1797000045,
+      "correction": 3,
+      "key_id": "0",
+      "text": "massimo key proof v1\nmake\n59900000\n0",
+      "text_hex": "6d617373696d6f206b65792070726f6f662076310a6d616b650a35393930303030300a30",
+      "signature": "MEQCICLOR8tp_1fhmif8wPu2g4xRNSTle2LRJEf0d0NdxFPoAiAbA2l2HCLCDW6uA1HY4_cqCTLZZobSqUuRxzJxVx4RCw",
+      "header": "t=1797000045, d=3, w=59900000, s=MEQCICLOR8tp_1fhmif8wPu2g4xRNSTle2LRJEf0d0NdxFPoAiAbA2l2HCLCDW6uA1HY4_cqCTLZZobSqUuRxzJxVx4RCw"
+    },
+    {
+      "note": "a make proof: (t-30) mod 30 is 0",
+      "purpose": "make",
+      "window": 59900001,
+      "time": 1797000060,
+      "correction": -1,
+      "key_id": "0",
+      "text": "massimo key proof v1\nmake\n59900001\n0",
+      "text_hex": "6d617373696d6f206b65792070726f6f662076310a6d616b650a35393930303030310a30",
+      "signature": "MEQCICEezMIxl0iGLsM20H2_spHB2HqeoPdMqAsKgKPuUslwAiBwA9hIXKLt-anmen5HZZRG79yt_fj-5966LXocylYr5Q",
+      "header": "t=1797000060, d=-1, w=59900001, s=MEQCICEezMIxl0iGLsM20H2_spHB2HqeoPdMqAsKgKPuUslwAiBwA9hIXKLt-anmen5HZZRG79yt_fj-5966LXocylYr5Q"
+    }
+  ],
+  "comment": "The shared test vector of the phone's signature (AP MobileApp v1.7, Block 22, D151-D, D161-C): internal/server/keyproof_test.go and the app's KeyProofTest read this file. It holds no private key. public_key is the SPKI of an EC P-256 key in base64url; each case's text, which holds the purpose, the window and the key id but no time, is signed with ES256 (ECDSA, SHA-256), the signature in DER in base64url. The window is floor((time - 30) / 30), time being the server's time as the phone estimates it; time and correction (the phone's clock less the server's, signed seconds) are sent unsigned in the header, beside the signed window. ECDSA signatures are random, so a test checks a signature against the text and never makes one to compare.",
+  "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfZLfmxCczUK5X5laWQsUJpgR6JsPuyY4dKJSjdUPJtidb36i6JUNoY42LHDGNsnmg0h09Bhcg_fxlnN6p55ZhA"
+}

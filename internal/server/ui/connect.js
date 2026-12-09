@@ -59,8 +59,8 @@ const UNREACHABLE_HASH = /^#unreachable=([A-Za-z0-9_.~-]{1,64})$/;
 
 const conn = {
   bridge: null, // window.massimo
-  servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, ask, push, start, session, trusted_at, unrevoked, unended}
-  probes: {}, // by server id: {state, url, fingerprint, cert, error}, the state probing, lan, remote, cert or offline
+  servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, login_bound, clock_off, ask, push, start, session, trusted_at, unrevoked, unended}
+  probes: {}, // by server id: {state, url, fingerprint, cert, bind, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
   heard: {}, // by node: the name discovery heard for it, "" for none
@@ -241,7 +241,8 @@ function certOf(r) {
 // nothing.
 function probeState(s, results) {
   for (const r of results) {
-    if (r && r.ok && (!s.node || r.node === s.node)) return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r) };
+    // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
+    if (r && r.ok && (!s.node || r.node === s.node)) return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r), bind: r.key_proof === true };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) return { state: "cert", url: cert.url, fingerprint: cert.fingerprint };
@@ -908,7 +909,12 @@ function fillLogin(panel, s) {
   const down = shownDown(p);
   const msg = () => panel.querySelector(".server-login .server-msg");
   panel.querySelector(".server-tab-left").classList.toggle("hidden", !left.length && !unended.length);
-  const key = JSON.stringify([s.session || "", s.login || "", s.login_key || 0, storesLogin(s), down, left, unended]);
+  // bound: where the kept login is bound to the phone, kept before binding at a server that can bind it, or at one that cannot
+  // (AP MobileApp v1.7, Block 22); known of the latter two only while the server answers
+  const answers = p.state === "lan" || p.state === "remote";
+  const clock = Number.isInteger(s.clock_off) && s.clock_off !== 0 ? s.clock_off : 0;
+  const bind = !s.login ? "" : s.login_bound === true ? "bound" : answers ? (p.bind === true ? "unbound" : "old") : "";
+  const key = JSON.stringify([s.session || "", s.login || "", s.login_key || 0, storesLogin(s), down, left, unended, bind, clock]);
   if (box.dataset.key === key) {
     showsKeys(box, p);
     return;
@@ -926,6 +932,14 @@ function fillLogin(panel, s) {
     const id = Number.isInteger(s.login_key) && s.login_key > 0 && s.login_key <= MAX_KEY_ID ? s.login_key : 0;
     const text = id ? t("connect.loginKeptKey", { name: s.login, id }) : t("connect.loginKept", { name: s.login });
     box.appendChild(elem("p", "server-login-kept", text, " ", off));
+    if (bind === "bound") box.appendChild(textEl("p", t("connect.loginBound"), "server-fact server-login-bound"));
+    else if (bind === "unbound") box.appendChild(textEl("p", t("connect.loginUnbound"), "muted server-fact server-login-unbound"));
+    else if (bind === "old") box.appendChild(textEl("p", t("connect.bindOld"), "muted server-fact server-login-bind-old"));
+  }
+  // the phone's time for the server found off by the server (a 401 clock_off the app could not correct): said with its sign
+  if (clock) {
+    const how = t(clock > 0 ? "connect.clockAhead" : "connect.clockBehind");
+    box.appendChild(textEl("p", t("connect.clockOff", { offset: Math.abs(clock), how }), "server-fact server-clock-off"));
   }
   if (storesLogin(s)) {
     const store = button(t("connect.storeLogin"), "server-store-login", () => storeLogin(s.id, store, msg()));

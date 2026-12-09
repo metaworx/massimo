@@ -34,6 +34,16 @@ class SessionsTest {
     private val noSystemTrust = Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") }
     private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
 
+    // a phone whose every request carries a proof, as a bound login's does: the fake answers a session's check with clock_off
+    private val signing = object : Proofs {
+        override fun header(base: String): String? = "t=1, d=0, w=0, s=x"
+
+        override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
+
+        override fun note(base: String, dateMs: Long) = Unit
+    }
+    private val signingApi = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = signing)
+
     private lateinit var server: HttpServer
     private lateinit var base: String
     private lateinit var closed: String
@@ -66,6 +76,8 @@ class SessionsTest {
             val m = ex.requestMethod
             when {
                 m == "GET" && path == "/api/v1/me" && bearer == "session-anna" -> answer(ex, 200, """{"mode":"users","user":{"name":"anna"}}""")
+                m == "GET" && path == "/api/v1/me" && bearer == "session-clock" && ex.requestHeaders.getFirst(KeyProof.HEADER) != null ->
+                    answer(ex, 401, """{"error":"off","code":"clock_off","params":{"offset":-90}}""")
                 m == "GET" && path == "/api/v1/me" && bearer == "session-bob" -> answer(ex, 200, """{"mode":"users","user":{"name":"bob"}}""")
                 m == "GET" && path == "/api/v1/me" && bearer == "api-key" ->
                     answer(ex, 200, """{"mode":"users","user":{"name":"anna"},"token":{"id":45,"kind":"api"}}""")
@@ -138,6 +150,17 @@ class SessionsTest {
         st.put(home(), "session-bob")
         assertNull(st.user(home()))
         assertEquals("bob", st.check(home(), base))
+    }
+
+    @Test
+    fun aClockTheServerFindsOffKeepsTheSessionAndRecordsTheOffset() {
+        // D161-C: the retry did not mend it, and the session is not at fault: not forgotten, the offset kept for the connect page
+        val st = Sessions(keeper, logins, signingApi, ::probe, log = Logger { logged.add(it) })
+        st.put(home(), "session-clock")
+        assertNull("the user is not known yet", st.check(home(), base))
+        assertEquals("the session stays", "session-clock", keeper.get("s1", false))
+        assertEquals("the offset, with its sign", -90L, st.clockOff(home()))
+        assertEquals("sent twice, the retry", 2, requests().size)
     }
 
     @Test
@@ -582,6 +605,25 @@ class SessionsTest {
             st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)),
         )
         assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith401IsSentByItsCodeAtOnceToo() {
+        // D160-A: a 401 on the key's own revoke sends the key's revoke code at once, as D141-A does after a 403; the key stays
+        // refused, Turn off's words unchanged, whatever the code's answer
+        val st = sessions()
+        assertEquals(Sessions.KeyRevoke.REFUSED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-revoked", "POST /api/v1/tokens/revoke "), requests())
+        assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith401AfterExitSendsNoCode() {
+        // D134-A, D160-A: the Exit comes after the first request: the code is not sent, and the key is still noted as refused
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { requests().isNotEmpty() })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        assertEquals(Sessions.KeyRevoke.REFUSED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-revoked"), requests())
     }
 
     @Test

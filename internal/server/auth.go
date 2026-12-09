@@ -596,11 +596,15 @@ func (s *Server) fromOf(r *http.Request) clientFrom {
 // keyFromRefused is the refusal of a token held to a list of addresses,
 // its own or, for a session made from a key, its key's (AP KeyLife v1.3,
 // D25-A, D44-A), where the request came from none of them or was
-// forwarded through a peer that is no trusted proxy: 403
-// key_address_refused, a forbiddenError, which no lockout counts as a
-// guess, with a Warn line naming the token and the address; nil for a
-// token without a list, which is let in from anywhere.
-func (s *Server) keyFromRefused(tok store.Token, from clientFrom) error {
+// forwarded through a peer that is no trusted proxy: 401 token_wrong, as
+// for a token that ended (errRefusedKey), counted toward no lockout, so
+// that no refusal tells a thief that a key lives (AP MobileApp v1.7,
+// Block 22, D150-F; v0.18.0-alpha.1 answered 403 key_address_refused).
+// The refusal is told to the key's owners alone: a Warn line naming the
+// token and the address, and the key's row, refused_from and refused_at
+// (keyRefused). nil for a token without a list, which is let in from
+// anywhere.
+func (s *Server) keyFromRefused(ctx context.Context, tok store.Token, from clientFrom) error {
 	if len(tok.AllowedFrom) == 0 {
 		return nil
 	}
@@ -623,8 +627,50 @@ func (s *Server) keyFromRefused(tok store.Token, from clientFrom) error {
 		line = append(line, "x_real_ip", from.realIP, "forwarded",
 			"the trusted proxy's X-Real-IP names another client than its X-Forwarded-For: a proxy that does not write X-Forwarded-For itself lets a client pick its address")
 	}
-	s.log.Warn("api: a key held to addresses refused", line...)
-	return forbidden(refuse(http.StatusForbidden, codeKeyAddressRefused, from.ip))
+	return s.keyRefused(ctx, tok, from, "api: a key held to addresses refused", line)
+}
+
+// errRefusedKey is the refusal of a key, or of a session made from it,
+// for an address outside its list or for a missing or wrong signature of
+// its phone: errEndedToken's words and kind, 401 token_wrong, no guess
+// and counted toward no lockout (AP MobileApp v1.7, Block 22, D150-F).
+var errRefusedKey = fmt.Errorf("%w: refused", errEndedToken)
+
+// keyRefused tells a refusal of tok to who looks at the key: the Warn
+// line with its attributes and the key's row, refused_from and
+// refused_at, at most once a minute per key, so that a flood from someone
+// holding a copy fills neither the log nor the store. The row is written
+// off the request, which costs no more than an ended token's; the minute
+// starts when the write has succeeded. It answers errRefusedKey.
+func (s *Server) keyRefused(ctx context.Context, tok store.Token, from clientFrom, msg string, line []any) error {
+	id := keyIDOf(tok)
+	if !s.keyRefusals.due(id, s.proofNow()) {
+		return errRefusedKey
+	}
+	s.log.Warn(msg, line...)
+	st := s.opts.Store
+	if st == nil {
+		s.keyRefusals.done(id, time.Time{}, false)
+		return errRefusedKey
+	}
+	// Counted as the server's other goroutines are (track): once Run's
+	// context is done the row is skipped, not written, since an Add then
+	// races Run's Wait and the store may close under the write; a
+	// refusal in the last moments of a server's life leaves no row.
+	if s.track() == nil {
+		s.keyRefusals.done(id, time.Time{}, false)
+		return errRefusedKey
+	}
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		defer s.wg.Done()
+		err := st.NoteRefusal(ctx, id, from.ip)
+		if err != nil {
+			s.log.Warn("api: a key's refusal not recorded", "key", id, "error", err)
+		}
+		s.keyRefusals.done(id, s.proofNow(), err == nil)
+	}()
+	return errRefusedKey
 }
 
 // localPeer reports whether an address is on the local network:
@@ -984,9 +1030,12 @@ func forbidden(err error) error {
 // resolve turns a presented token into a principal, or says why not: a
 // token the store issued that has ended is errEndedToken, one it never
 // issued errBadToken; a token held to a list of addresses that from lies
-// in none of is 403 key_address_refused (keyFromRefused), before its
-// user is read and its use written (AP KeyLife v1.3, D44-A).
-func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from clientFrom) (*principal, error) {
+// in none of is errRefusedKey (keyFromRefused), before its user is read
+// and its use written (AP KeyLife v1.3, D44-A), and so is a key bound to
+// its phone, or a session made from one, whose request carries no good
+// signature of the phone's in proof (keyProofs.ok; AP MobileApp v1.7,
+// Block 22, D150-F).
+func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from clientFrom, proof *keyProof) (*principal, error) {
 	if mode == modeLegacy {
 		if want := s.legacyToken(); tokenMatches(want, secret) {
 			return &principal{mode: modeLegacy, legacyToken: want}, nil
@@ -1007,8 +1056,22 @@ func (s *Server) resolve(ctx context.Context, mode authMode, secret string, from
 	if !ok {
 		return nil, s.unknownToken(ctx, hash, now)
 	}
-	if err := s.keyFromRefused(tok, from); err != nil {
+	if err := s.keyFromRefused(ctx, tok, from); err != nil {
 		return nil, err
+	}
+	if tok.BindKey != "" && !s.keyProofs.ok(keyIDOf(tok), tok.BindKey, proof, s.proofNow()) {
+		why := "missing"
+		if proof != nil {
+			why = "wrong or of another window"
+		}
+		line := []any{"token", tok.ID, "remote", from.ip, "signature", why}
+		if proof != nil && proof.hasD {
+			line = append(line, "phone_correction", proof.d)
+		}
+		if tok.ParentID != 0 {
+			line = append(line, "key", tok.ParentID)
+		}
+		return nil, s.keyRefused(ctx, tok, from, "api: a key bound to its phone refused", line)
 	}
 	p, err := s.principalFor(ctx, tok, now)
 	if err != nil {
@@ -1226,6 +1289,21 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		writeRefusal(w, refuse(http.StatusTooManyRequests, codeAddressLockedOut))
 		return nil, false
 	}
+	// The phone's time is read before any token: a header more than 30 s
+	// off the server's is 401 clock_off whatever the token, known or not,
+	// so that it tells nothing about a key, and counts toward no lockout,
+	// since no token was checked (AP MobileApp v1.7, Block 22, D152-C,
+	// D161-C).
+	proof, hasProof := readKeyProof(r)
+	if hasProof && mode == modeUsers {
+		if err := proofClockOff(proof, s.proofNow()); err != nil {
+			if proof.hasD {
+				s.log.Debug("api: a phone's clock off", "remote", from.ip, "phone_correction", proof.d)
+			}
+			writeRefusal(w, err)
+			return nil, false
+		}
+	}
 	var p *principal
 	var why error
 	// guess: the request presented something to check that is a guess,
@@ -1247,7 +1325,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 	h := r.Header.Get("Authorization")
 	guess := h == "Bearer"
 	if strings.HasPrefix(h, "Bearer ") {
-		p, why = s.resolve(ctx, mode, strings.TrimPrefix(h, "Bearer "), from)
+		p, why = s.resolve(ctx, mode, strings.TrimPrefix(h, "Bearer "), from, proof)
 		guess = guessed(why)
 	}
 	if p == nil && !guess && r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events") {
@@ -1265,7 +1343,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 			// allowed address opens no stream elsewhere.
 			if np, ok := s.admittedNow(ctx, tp); !ok {
 				why = errEndedToken
-			} else if err := s.keyFromRefused(np.token, from); err != nil {
+			} else if err := s.keyFromRefused(ctx, np.token, from); err != nil {
 				why = err
 			} else {
 				p = tp
@@ -1273,7 +1351,7 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, capability st
 		} else {
 			guess = guess || ticket != ""
 			if tok != "" {
-				if p, why = s.resolve(ctx, mode, tok, from); p != nil {
+				if p, why = s.resolve(ctx, mode, tok, from, proof); p != nil {
 					w.Header().Set("Deprecation", tokenQueryDeprecated)
 				}
 				guess = guess || guessed(why)

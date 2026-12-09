@@ -42,6 +42,14 @@
 //            before setToken answers, as {revoked: ids} (contract version
 //            5): each revoked at the page's server with that token, ms
 //            after the call, as the app's check takes its time
+//   proofs   for kind "server", the answers of proof(resync) in turn (contract
+//            version 8), the last one repeated: {w, s, off} (the window, its
+//            signature and the server's clock less the phone's in ms), with
+//            w "now" worked out when the call comes, the window of the
+//            server's time then; null for a login not bound; "error:<message>"
+//            for a bridge that fails (a locked phone); without proofs the
+//            bridge has no proof(), as a browser's has none. Each call is
+//            recorded with its argument (true for the page's clock_off)
 //   login    for kind "server", the login by fingerprint (contract
 //            version 2): {status: {can, user, ask, plain, key_id, server}, keep: [answers
 //            of login.keep in turn, true, false or "error:<message>"],
@@ -164,6 +172,18 @@
         return later({ revoked: left.ids || [] });
       },
     };
+    if (cfg.proofs) {
+      const proofs = copy(cfg.proofs);
+      api.proof = (resync) => {
+        call("proof", resync);
+        const p = proofs.length > 1 ? proofs.shift() : proofs[0];
+        if (p && p.w === "now") {
+          const t = Math.floor((Date.now() + (p.off || 0)) / 1000);
+          return later({ ...p, w: Math.floor((t - 30) / 30) });
+        }
+        return answerOf(p);
+      };
+    }
     if (cfg.login) {
       rec.status = copy(cfg.login.status || { can: true, user: "", ask: "start", plain: false });
       const keeps = copy(cfg.login.keep || [true]);
@@ -177,6 +197,12 @@
           const a = keeps.length > 1 ? keeps.shift() : keeps[0];
           if (a === true) rec.status.user = cfg.login.keepAs || "operator";
           return answerOf(a, 30);
+        },
+        off() {
+          call("login.off");
+          rec.status.user = "";
+          rec.status.rebind = false;
+          return later(true);
         },
         fingerprint() {
           call("login.fingerprint");
@@ -210,7 +236,7 @@
   const answer = (url, fp) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };
-    if (!url.startsWith("https:")) return { url, ok: true, node: a.node || "", version: a.version || "" };
+    if (!url.startsWith("https:")) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true };
     const host = new URL(url).hostname;
     const r = {
       url,
@@ -223,7 +249,7 @@
       not_after: a.not_after || "2027-11-01T00:00:00Z",
     };
     if (a.self_signed && a.fingerprint !== fp) return Object.assign(r, { ok: false, trusted: false });
-    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "" });
+    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true });
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
   // signedOut forgets the session the app holds for s, left by its id in
@@ -277,7 +303,7 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 7,
+    version: cfg.contract || 8,
     servers() {
       call("servers");
       return later(rec.servers);
