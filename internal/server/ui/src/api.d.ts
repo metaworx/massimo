@@ -758,6 +758,25 @@ export interface Token {
    * password (AP KeyLife v1.3, D26-A, D45-A); absent for off
    */
   manages_users?: boolean;
+  /**
+   * When an API key last took a new secret (POST …/tokens/{id}/rekey, AP
+   * KeyLife, Block 5); absent for a key that never did and for a session
+   * @format date-time
+   */
+  secret_at?: string;
+  /**
+   * Who gave the key that new secret: the name of the user, or of whoever
+   * manages the user and did it (AP MobileApp, D143-A). Only in a user's own
+   * list of tokens (GET /api/v1/users/{name}/tokens), for the user and whoever
+   * may manage it; from the latest token.rekey row of the audit, so absent
+   * where none is left
+   */
+  secret_by?: string;
+  /**
+   * The address the new secret was asked for from (AP MobileApp, D143-A); as
+   * secret_by
+   */
+  secret_from?: string;
 }
 
 /**

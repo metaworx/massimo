@@ -130,6 +130,15 @@ type tokenView struct {
 	// directly, it manages other users without the password (AP KeyLife
 	// v1.3, D26-A, D45-A); absent for false.
 	ManagesUsers bool `json:"manages_users,omitempty"`
+	// SecretAt is when an API key last took a new secret (AP KeyLife,
+	// Block 5), absent for a key that never did. SecretBy and SecretFrom
+	// are who gave it and from which address, from the latest token.rekey
+	// row of the audit (AP MobileApp, D143-A); they are shown in a user's
+	// own list of tokens only, to the user and whoever may manage it, and
+	// are absent where no such row is left.
+	SecretAt   *time.Time `json:"secret_at,omitempty"`
+	SecretBy   string     `json:"secret_by,omitempty"`
+	SecretFrom string     `json:"secret_from,omitempty"`
 }
 
 // meView is the answer of GET /api/v1/me.
@@ -205,6 +214,9 @@ func viewToken(t store.Token) tokenView {
 	v := tokenView{ID: t.ID, Kind: t.Kind, Label: t.Label, CreatedAt: t.CreatedAt, ExpiresAt: optTime(t.ExpiresAt), LastUsedAt: optTime(t.LastUsedAt), LastUsedFrom: t.LastUsedFrom, KeyID: t.ParentID, MadeBy: t.MadeBy,
 		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt), AllowedFrom: prefixStrings(t.AllowedFrom),
 		ManagesUsers: t.Kind == store.TokenAPI && t.ManagesUsers}
+	if t.Kind == store.TokenAPI {
+		v.SecretAt = optTime(t.SecretAt)
+	}
 	if t.Ended == store.EndedIdle || t.Ended == store.EndedExpired {
 		v.Ended = t.Ended
 	}

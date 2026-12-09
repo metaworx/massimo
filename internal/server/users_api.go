@@ -1154,6 +1154,14 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 		v := viewToken(t)
 		v.FromSettings = held && t.ID == file.ID
 		v.IdleExempt = v.IdleExempt || v.FromSettings // the store passes over it by the hash Bootstrap applied (D3-A)
+		if v.SecretAt != nil {
+			// who gave the new secret and from where, as the audit has it (AP MobileApp, D143-A); the date alone where it has no row
+			if row, ok, err := st.RekeyAudit(r.Context(), t.ID, t.SecretAt); err != nil {
+				s.log.Warn("api: the audit of a new secret not read", "token", t.ID, "error", err)
+			} else if ok {
+				v.SecretBy, v.SecretFrom = row.User, row.Remote
+			}
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
