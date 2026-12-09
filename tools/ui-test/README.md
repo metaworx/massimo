@@ -117,9 +117,7 @@ in `tools/ui-test/results/retry/`;
 it says whether they failed again, and the run fails either way:
 a test that passes only the second time is flaky, not fixed.
 `PYTEST_ADDOPTS='--video retain-on-failure' make ui-test`
-records the first pass's videos as well,
-and `--tracing retain-on-failure` its traces,
-which the UI soak asks for (below).
+records the first pass's videos as well.
 The first pass ends with its 20 slowest phases,
 each a test's set-up, call or tear-down (`--durations=20`),
 in CI's UI jobs' logs too, so that a run shows where its time went;
@@ -194,11 +192,6 @@ from those reports (`soak_summary.py <junit.xml> [<title>]`; AP SteadyTests,
 Blocks 8 and 11):
 a test that fails on one worker alone met what an earlier file left on its server,
 and a retry lands on whichever worker is free.
-Its first pass records a trace and keeps that of a failed test
-(`PYTEST_ADDOPTS=--tracing retain-on-failure`, `results/<test>/trace.zip`;
-AP SteadyTests v2.3, Block 10),
-so that a failure whose retry passed leaves more than a screenshot;
-CI's UI test jobs do not.
 
 The run's sets, its `massimo` and the servers' logs and stores are in its work directory,
 `massimo-ui-test.XXXXXX` under `TMPDIR` (`/tmp` where it is not set),
