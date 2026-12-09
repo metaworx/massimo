@@ -120,6 +120,8 @@
 # Environment: UI_TEST_PYTHON (default tools/ui-test/.venv/bin/python
 # when present, else python3), UI_TEST_REQUIRED, UI_TEST_WORKERS (4),
 # UI_TEST_CASES (the cases to run, such as 390-en,390-de; all four),
+# UI_TEST_HALF (1 or 2, half of the tests, as each of CI's two jobs of a
+# case runs; all of them),
 # UI_TEST_SCALE (the host's load's; the retry four times it), UI_TEST_REPEAT,
 # UI_TEST_SHUFFLE, UI_TEST_JUNIT, TEST_NICE (the run's niceness: 10, 0 where
 # CI is set), and

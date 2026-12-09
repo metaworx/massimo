@@ -42,7 +42,9 @@ language once, since a width changes what is shown and a language
 changes no element. In the other two its tests are deselected as the
 suite is collected (the mark cases, conftest.py), so that none loads a
 page only to be skipped (AP TestSpeed, D9-A). In CI that is in the jobs
-of 1100-en and 390-de, on a worker of its own beside the other files.
+of 1100-en and 390-de, its tests dealt to the case's two halves one by
+one, even regions to the first (conftest.py, HALVES_BY_TEST; AP
+SteadyTests, Block 22), each half's on a worker beside the other files.
 """
 import json
 import os
