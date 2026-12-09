@@ -1997,6 +1997,10 @@ button.pw-dice .ni { width: 20px; height: 20px; }
 .pw-problem { display: grid; flex-basis: 100%; margin: 2px 0 0; color: var(--bad); }
 .pw-problem > span { grid-area: 1 / 1; }
 .pw-problem-room { visibility: hidden; }
+/* the question where a new password could not be checked against the common ones (ListQuestion) */
+.pw-ask { margin: 0 0 10px; overflow-wrap: anywhere; }
+.pw-ask-text { margin: 0 0 8px; }
+.pw-ask-answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* a switch's label beside it, the switch at the left */
 dialog label.switch { flex-direction: row; align-items: center; align-self: flex-start; gap: 8px; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

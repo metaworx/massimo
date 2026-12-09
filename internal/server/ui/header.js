@@ -152,7 +152,7 @@ async function checkVersion() {
   renderTLS(h && h.tls);
   // the password fields' eye, as the server's setting auth.password_reveal says, read at each look (ui/src/shared/password.tsx)
   MassimoParts.chrome.reveal(!(h && h.password_reveal === false));
-  // whether the server refuses a common password, so that the rule's check does alike (ui/src/shared/password.tsx)
+  // whether a common password is to be refused, so that the rule's check does alike (ui/src/shared/password.tsx)
   MassimoParts.chrome.commonPasswords(!!(h && h.common_passwords));
   if (state.version === null) {
     state.version = v;

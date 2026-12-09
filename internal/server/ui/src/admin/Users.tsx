@@ -126,7 +126,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const [current, setCurrent] = useState("");
   const passRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
-  const waitsForList = useListWait();
+  const listWait = useListWait();
   const ask = useAsk<HTMLButtonElement>();
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
@@ -145,7 +145,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       usersMsg(t("users.unchanged"), true);
       return;
     }
-    if (waitsForList(ev, () => passRef.current?.value || "")) return;
+    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
     // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler; empty is
     // unchanged and not checked
     if (password && passwordRefusal(password, words())) {
@@ -194,6 +194,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
             cls={"field-current" + hid(manage || !self)} reset={open} value={current} set={setCurrent} />
         </>
       )}
+      {listWait.question}
       {ask.asking ? (
         <Question text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {
@@ -265,7 +266,7 @@ function NewUser() {
   const nameRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
-  const waitsForList = useListWait();
+  const listWait = useListWait();
   const create = useBusy();
   const nc = useNameCheck(() => users.list.map((u) => u.name));
   const words = () => [name.trim(), display.trim()];
@@ -276,7 +277,7 @@ function NewUser() {
       nameRef.current?.focus();
       return;
     }
-    if (waitsForList(ev, () => passRef.current?.value || "")) return;
+    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
     // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
     if (password && passwordRefusal(password, words())) {
       setRefused((r) => r + 1);
@@ -302,6 +303,7 @@ function NewUser() {
       <Field label={t("users.expires")} id="user-new-expires" wide>
         <DateTime id="user-new-expires" cls="field-control" step={60} value={expires} set={setExpires} />
       </Field>
+      {listWait.question}
       <div class="actions">
         <span class="actions-right">
           <button type="button" class="form-cancel" onClick={() => { adding.user = false; }}>{t("action.cancel")}</button>

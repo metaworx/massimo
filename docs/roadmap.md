@@ -109,3 +109,8 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     create a room, and move a device into a new room;
     the page offers neither today (the owner, 2026-11-26;
     moved from v0.18 to v0.19 on 2026-12-09).
+19. **A check of the browser at the page's load**:
+    test for what the page needs, not for a list of versions, and warn,
+    without blocking, where it lacks some of it;
+    a plain script of old JavaScript, since a browser too old cannot load the
+    parts (the owner, 2026-12-09).

@@ -323,7 +323,10 @@ function ConfigBody({ c }: { c: ConfigView | null }) {
 /** COMMON_OFF names the two ways the list of common passwords is turned off, serve's option and its variable. */
 const COMMON_OFF = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off";
 
-/** SysInfo is the page's card: the warning where common passwords are accepted, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
+/** FIPS_ONLY names why a server cannot check a password against the common ones: Go refuses SHA-1 under it. */
+const FIPS_ONLY = "GODEBUG=fips140=only";
+
+/** SysInfo is the page's card: the warning where common passwords are accepted or the server cannot check them, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
 export function SysInfo() {
   useLook();
   const v = data.sys;
@@ -332,8 +335,9 @@ export function SysInfo() {
   const failing = v ? (v.cube_proxies || []).filter((p) => !p.listening).length : 0;
   const badge = failing ? tn("proxy.badge.failing", failing) : "";
   const commonOff = v?.common_passwords === false;
-  const common = commonOff ? t("sysinfo.commonBadge") : "";
-  // the page's row counts the proxies that do not listen, and says where common passwords are accepted
+  const unchecked = !commonOff && !!v?.common_passwords_unavailable; // the list on, and the browser alone checks it
+  const common = commonOff ? t("sysinfo.commonBadge") : unchecked ? t("sysinfo.commonUncheckedBadge") : "";
+  // the page's row counts the proxies that do not listen, and says where common passwords are accepted or the server cannot check
   useLayoutEffect(() => {
     cardBadges("info-page", [badge, common].filter(Boolean).map((text) => ({ text, kind: "warn" })));
   }, [badge, common]);
@@ -341,6 +345,7 @@ export function SysInfo() {
   return (
     <>
       {commonOff && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonOff", { option: COMMON_OFF })}</p>}
+      {unchecked && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonUnchecked", { option: FIPS_ONLY })}</p>}
       <Facts />
       <Fold id="store-info" cls="sys-sub needs-settings" open={folds.store} onToggle={(open) => {
         folds.store = open;

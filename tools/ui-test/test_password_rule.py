@@ -6,9 +6,10 @@ holds it in Go, none of the commonest (AP CommonPasswords: the server's
 list, fetched at the first key in a new password's field and asked
 through the page's own SHA-1, ui/src/shared/sha1.ts), its cases
 (testdata/cases.json) answered alike through
-MassimoParts.passwordProblem. A submit waits for the list; without it
-the rest of the rule holds; with the server's switch off the list is not
-asked. The page's five forms that set a password,
+MassimoParts.passwordProblem. A submit waits for the list; without it,
+or before /healthz has said whether the server refuses such, the user is
+asked: try again, use it anyway or cancel (D13-C); with the server's
+switch off the list is not asked and nothing is. The page's five forms that set a password,
 the first owner's, My profile's Set a password and Change password, and
 in System settings → Users the adding of a user and a user's panel,
 say under the new password while it is typed what it lacks, in a line
@@ -31,7 +32,7 @@ import os
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, frames, safe_route, show_view, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, frames, safe_route, scroll_width, show_view, wait_held, wait_until
 from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import fresh_page
@@ -558,19 +559,63 @@ def test_a_submit_held_by_the_list_goes_through(page, case):
     show_view(page, "tiles")
 
 
-@pytest.mark.fresh_session
-def test_a_list_that_cannot_be_had(page, case):
-    """The list's fetch fails: the page still says too short and a name,
-    takes PassWord1, which the server then refuses, and a submit says in
-    the console that the list was not had."""
-    warned = []
-    page.on("console", lambda m: warned.append(m.text) if m.type == "warning" else None)
+ASK = ".pw-ask"
+# Whether the focus is on the element the selector given finds.
+FOCUSED = "(sel) => document.activeElement === document.querySelector(sel)"
+
+
+def asked(page, form, seconds=5):
+    """Waits for the question in form, that the password could not be
+    checked, and checks it: its words, its three answers in their order,
+    the focus on Try again, the default, which the words describe, and
+    nothing overflowing the page."""
+    q = page.locator(f"{form} {ASK}")
+    assert wait_until(page, f'!!document.querySelector("{form} .pw-ask-retry:not(.busy)")', seconds), f"{form}: the question"
+    frames(page)
+    assert q.locator(".pw-ask-text").inner_text() == words(page, "password.unchecked"), f"{form}: what it says"
+    buttons = q.locator("button").all_inner_texts()
+    assert [b.strip() for b in buttons] == [words(page, k) for k in ("password.tryAgain", "password.useAnyway", "action.cancel")], \
+        f"{form}: its three answers: {buttons}"
+    assert page.evaluate(FOCUSED, f"{form} .pw-ask-retry"), f"{form}: the focus on Try again"
+    described = q.locator(".pw-ask-retry").evaluate("(b) => document.getElementById(b.getAttribute('aria-describedby'))?.textContent")
+    assert described == words(page, "password.unchecked"), f"{form}: Try again described by the words: {described!r}"
+    assert scroll_width(page) <= page.viewport_size["width"], f"{form}: no horizontal scroll with the question"
+    return q
+
+
+def not_asked(page, form):
+    """The question gone from form, once the page has drawn."""
+    assert wait_until(page, f'!document.querySelector("{form} {ASK}")', 5), f"{form}: no question left"
+
+
+def failing_list(page):
+    """The list's fetch failing from now on; its tries, in the list
+    returned."""
     tries = []
 
     def fail(route):
         tries.append(route.request.url)
         route.abort("aborted")  # the code Chromium writes no console error for
     safe_route(page, LIST, fail)
+    return tries
+
+
+def sent_once(page, posts, password):
+    """The user added: the password registered and posted once."""
+    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "the user added"
+    assert page.evaluate("window.__registered") == [password] and len(posts) == 1, f"sent once: {posts}"
+
+
+@pytest.mark.fresh_session
+def test_a_list_that_cannot_be_had(page, case):
+    """The list's fetch fails: the page still says too short and a name, and
+    refuses a short password without a question. A password that passes
+    the rest is not sent but asked about (AP CommonPasswords, D13-C):
+    Cancel leaves the form as typed, nothing sent; Enter in the field asks
+    again; Try again, by the keyboard, fetches anew and, failing, asks
+    again; Use it anyway sends it. Fails on the page before: sent at once,
+    with a warning in the console alone."""
+    tries = failing_list(page)
     new_user(page, f"rule-nolist-{case.width}-{case.lang}")
     posts = stub_adding(page)
     f = page.locator("#user-new-password")
@@ -579,10 +624,326 @@ def test_a_list_that_cannot_be_had(page, case):
         frames(page)
         assert line(page, "user-new-password")["text"] == words(page, key), f"{value} without the list: {line(page, 'user-new-password')}"
     assert wait_held(page, tries, n=2), f"a fetch that failed is tried again: {len(tries)}"
+    submit = page.locator("#user-new button[type=submit]")
+    f.fill(SHORT)
+    submit.click()
+    frames(page)
+    assert line(page, "user-new-password")["text"] == words(page, "password.refusedShort") and page.locator(ASK).count() == 0, \
+        "a short password is refused, nothing asked"
+    f.fill(COMMON)
+    submit.click()
+    q = asked(page, "#user-new")
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
+    q.locator(".pw-ask-cancel").click()
+    not_asked(page, "#user-new")
+    assert f.input_value() == COMMON, "Cancel leaves the form as typed"
+    assert page.evaluate(FOCUSED, "#user-new button[type=submit]"), "the focus on Create again"
+    assert not posts, f"Cancel sends nothing: {posts}"
+    f.focus()
+    f.press("Enter")
+    asked(page, "#user-new")
+    before = len(tries)
+    page.keyboard.press("Enter")  # Try again, which has the focus
+    assert wait_held(page, tries, n=before + 1), "Try again fetches the list anew"
+    asked(page, "#user-new")
+    assert not posts, f"failed again: nothing sent: {posts}"
+    page.keyboard.press("Tab")
+    assert page.evaluate(FOCUSED, "#user-new .pw-ask-use"), "Tab goes on to Use it anyway"
+    page.keyboard.press("Enter")
+    sent_once(page, posts, COMMON)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_try_again_that_gets_the_list(page, case):
+    """Asked, then Try again with the list to be had: the password is
+    checked against it, PassWord1 refused in its line and nothing sent; and
+    a password it does not hold is sent."""
+    failing_list(page)
+    new_user(page, f"rule-again-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    f = page.locator("#user-new-password")
+    f.fill(COMMON)
     page.locator("#user-new button[type=submit]").click()
-    assert wait_until(page, "!document.querySelector('#user-new form')", 10), "sent: the server holds the rule"
-    assert len(posts) == 1, f"sent once: {posts}"
-    assert any("common passwords" in w for w in warned), f"the console warned: {warned}"
+    q = asked(page, "#user-new")
+    page.unroute(LIST)
+    q.locator(".pw-ask-retry").click()
+    assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
+        f"checked, then refused: {line(page, 'user-new-password')}"
+    not_asked(page, "#user-new")
+    assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the field"
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
+    f.fill(FINE)
+    page.locator("#user-new button[type=submit]").click()
+    sent_once(page, posts, FINE)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_list_held_past_the_wait(page, case):
+    """The list's fetch unanswered: after the page's wait of 5 s the
+    question comes, nothing sent. A change of the password takes it back,
+    since it asked about another; Cancel leaves the form as typed; Try
+    again sends a new request, whose list refuses PassWord1. Fails on the
+    page before: the form was sent after the 5 s."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-slow-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    f = page.locator("#user-new-password")
+    submit = page.locator("#user-new button[type=submit]")
+    f.fill(COMMON)
+    assert wait_held(page, held), "the list asked for"
+    submit.click()
+    asked(page, "#user-new", seconds=10)
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
+    f.fill(COMMON + "x")
+    not_asked(page, "#user-new")
+    f.fill(COMMON)
+    submit.click()
+    q = asked(page, "#user-new", seconds=10)
+    q.locator(".pw-ask-cancel").click()
+    not_asked(page, "#user-new")
+    assert f.input_value() == COMMON and not posts, f"Cancel: as typed, nothing sent: {posts}"
+    submit.click()
+    q = asked(page, "#user-new", seconds=10)
+    before = len(held)
+    q.locator(".pw-ask-retry").click()
+    assert wait_held(page, held, n=before + 1), f"Try again sends a new request: {len(held)}"
+    held[-1].continue_()
+    assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
+        f"the list had: refused: {line(page, 'user-new-password')}"
+    not_asked(page, "#user-new")
+    assert not posts, f"nothing sent: {posts}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_use_it_anyway_while_the_list_is_held(page, case):
+    """The list's fetch unanswered past the wait, then Use it anyway: sent
+    once."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-anyway-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill(COMMON)
+    page.locator("#user-new button[type=submit]").click()
+    q = asked(page, "#user-new", seconds=10)
+    q.locator(".pw-ask-use").click()
+    sent_once(page, posts, COMMON)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_password_changed_and_submitted_while_it_waits(page, case):
+    """The list held back, Create, then another password typed and Create
+    again while the first still waits: the second is held in its place and,
+    once the list has come, sent, once. Fails on the page before: the
+    second submit did nothing and the first was dropped, so that nothing
+    was sent and nothing asked."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-changed-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    f = page.locator("#user-new-password")
+    submit = page.locator("#user-new button[type=submit]")
+    f.fill(FINE)
+    assert wait_held(page, held), "the list asked for"
+    submit.click()
+    frames(page)
+    f.fill(FINE + "x")
+    submit.click()
+    frames(page)
+    assert not posts, f"held: {posts}"
+    held[0].continue_()
+    sent_once(page, posts, FINE + "x")
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_the_list_that_comes_while_asked(page, case):
+    """The list answered only after the question has come: the page checks
+    the password as a Try again that got it would, the question gone,
+    PassWord1 refused in its line and nothing sent; a password the list
+    does not hold is sent. Fails on the page before: the question stayed,
+    saying that the password could not be checked, beside a line that had
+    checked it."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-comes-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill(COMMON)
+    assert wait_held(page, held), "the list asked for"
+    page.locator("#user-new button[type=submit]").click()
+    asked(page, "#user-new", seconds=10)
+    held[0].continue_()
+    not_asked(page, "#user-new")
+    assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
+        f"checked, then refused: {line(page, 'user-new-password')}"
+    assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the field"
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_the_list_that_comes_while_asked_sends(page, case):
+    """As above with a password the list does not hold: sent once, without
+    an answer to the question."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-sends-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill(FINE)
+    assert wait_held(page, held), "the list asked for"
+    page.locator("#user-new button[type=submit]").click()
+    asked(page, "#user-new", seconds=10)
+    held[0].continue_()
+    sent_once(page, posts, FINE)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_escape_answers_cancel(page, case):
+    """In the dialog of the server's first password, Escape on the question
+    is Cancel and leaves the dialog open, also while a Try again runs:
+    its button keeps the focus while busy, and a press of it meanwhile
+    sends no other request. Fails on the page before: the busy button was
+    disabled, the focus went to the page, and Escape closed the dialog."""
+    held = []
+    safe_route(page, LIST, held.append)
+    out, stop = writes(page)
+    form = "dialog.password-ask"
+    page.evaluate("() => { MassimoParts.askPassword({ user: 'rule-escape', way: 'first' }); }")
+    page.locator("#password-ask-new").fill(FINE)
+    page.locator("#password-ask-again").fill(FINE)
+    submit = page.locator(f"{form} button[type=submit]")
+    submit.click()
+    asked(page, form, seconds=10)
+    page.keyboard.press("Escape")
+    not_asked(page, form)
+    assert page.locator(form).is_visible(), "the dialog stays open"
+    assert page.evaluate(FOCUSED, f"{form} button[type=submit]"), "the focus on the submit button"
+    submit.click()
+    asked(page, form, seconds=10)
+    before = len(held)
+    page.keyboard.press("Enter")  # Try again, which has the focus
+    assert wait_held(page, held, n=before + 1), "Try again sends a request"
+    frames(page)
+    assert page.locator(f"{form} .pw-ask-retry").get_attribute("aria-busy") == "true", "busy while it runs"
+    assert page.evaluate(FOCUSED, f"{form} .pw-ask-retry"), "the focus stays on it"
+    page.keyboard.press("Enter")
+    frames(page)
+    assert len(held) == before + 1, f"a press while busy sends nothing: {len(held)}"
+    page.keyboard.press("Escape")
+    not_asked(page, form)
+    frames(page)
+    assert page.locator(form).is_visible(), "the dialog stays open"
+    page.locator(f"{form} .actions .form-cancel").click()
+    stop()
+    assert not out, f"nothing sent: {out}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_the_other_forms_ask_too(page, case):
+    """With the list's fetch failing, a user's panel, My profile's form and
+    the dialog of the server's first password ask as Add a user does,
+    sending nothing; the first owner's form is
+    test_before_healthz_has_answered's."""
+    name = f"rule-asks-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
+    failing_list(page)
+    out, stop = writes(page)
+    try:
+        show_view(page, "system")
+        panel = f".user-panel[data-name={name}]"
+        page.locator(panel).wait_for()
+        page.locator(f"{panel} summary").click()
+        page.locator(f"#user-{name}-password").fill(FINE)
+        page.locator(f"{panel} form button[type=submit]").click()
+        asked(page, panel).locator(".pw-ask-cancel").click()
+        not_asked(page, panel)
+        page.locator(f"{panel} form .form-reset").click()
+        show_view(page, "profile")
+        if not page.locator("#me-password").evaluate("(d) => d.open"):
+            page.locator("#me-password-title").click()
+        submit_profile(page, FINE, FINE)
+        asked(page, "#me-password-form").locator(".pw-ask-cancel").click()
+        not_asked(page, "#me-password-form")
+        page.locator("#me-password-form .form-reset").click()
+        page.evaluate("(user) => { MassimoParts.askPassword({ user, way: 'first' }); }", name)
+        page.locator("#password-ask-new").fill(FINE)
+        page.locator("#password-ask-again").fill(FINE)
+        page.locator("dialog.password-ask button[type=submit]").click()
+        asked(page, "dialog.password-ask").locator(".pw-ask-cancel").click()
+        not_asked(page, "dialog.password-ask")
+        page.locator("dialog.password-ask .actions .form-cancel").click()
+        assert not out, f"nothing sent: {out}"
+    finally:
+        stop()
+        remove_user(name)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def test_before_healthz_has_answered(new_context, case, watch, guard):
+    """The first owner's form while /healthz has not answered: the page
+    does not know whether the server refuses common passwords, so Create
+    waits and then asks; Try again, with /healthz and the list to be had,
+    checks and refuses PassWord1. Fails on the page before: it created the
+    owner at once, unchecked."""
+    health = []
+    let = []
+
+    def holding(**kwargs):
+        context = new_context(**kwargs)
+        safe_route(context, "**/healthz", lambda route: route.continue_() if let else health.append(route))
+        return context
+    page = start_page(holding, guard, watch, OPEN)
+    owner_card(page)
+    made = []
+    stub_creation(page, made)
+    page.locator("#setup-user").fill("owner")
+    for field in ("#setup-password", "#setup-again"):
+        page.locator(field).fill(COMMON)
+    assert wait_held(page, health), "/healthz asked and held"
+    page.locator("#setup-form button[type=submit]").click()
+    q = asked(page, "#setup-form", seconds=10)
+    assert not made, f"nothing sent: {made}"
+    let.append(True)
+    q.locator(".pw-ask-retry").click()
+    assert wait_until(page, "document.getElementById('setup-password-rule').textContent === t('password.refusedCommon')", 10), \
+        f"checked, then refused: {line(page, 'setup-password')}"
+    not_asked(page, "#setup-form")
+    assert not made, f"nothing sent: {made}"
+
+
+@pytest.mark.fresh_session
+def test_a_browser_without_request_submit(page, case):
+    """A browser without requestSubmit (an older Safari): a submit that
+    waited for the list is sent all the same, once, by the event its
+    handler hears (AP CommonPasswords, D12-B)."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-old-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.evaluate("() => { delete HTMLFormElement.prototype.requestSubmit; }")
+    assert page.evaluate("!document.querySelector('#user-new form').requestSubmit"), "no requestSubmit"
+    page.locator("#user-new-password").fill(FINE)
+    assert wait_held(page, held), "the list asked for"
+    page.locator("#user-new button[type=submit]").click()
+    frames(page)
+    assert not posts, f"held: {posts}"
+    held[0].continue_()
+    sent_once(page, posts, FINE)
     page.unroute(LIST)
     show_view(page, "tiles")
 
@@ -590,9 +951,9 @@ def test_a_list_that_cannot_be_had(page, case):
 @pytest.mark.fresh_session
 def test_the_list_turned_off(page, case):
     """With the server's switch off, as /healthz says it, the page asks
-    for no list and takes password1."""
-    asked = []
-    page.on("request", lambda r: asked.append(r.url) if r.url.endswith("/ui/common-passwords.bin") else None)
+    for no list, takes password1 and asks the user nothing."""
+    fetched = []
+    page.on("request", lambda r: fetched.append(r.url) if r.url.endswith("/ui/common-passwords.bin") else None)
 
     def health(route):
         answer = route.fetch()
@@ -606,7 +967,8 @@ def test_the_list_turned_off(page, case):
     assert line(page, "user-new-password")["text"] == words(page, "password.fine"), f"taken: {line(page, 'user-new-password')}"
     page.locator("#user-new button[type=submit]").click()
     assert wait_until(page, "!document.querySelector('#user-new form')", 10), "and sent"
-    assert len(posts) == 1 and not asked, f"no list asked for: {asked}"
+    assert len(posts) == 1 and not fetched, f"no list asked for: {fetched}"
+    assert page.locator(ASK).count() == 0, "and no question"
     page.unroute("**/healthz")
     show_view(page, "tiles")
 

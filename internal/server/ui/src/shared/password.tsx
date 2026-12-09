@@ -26,7 +26,8 @@
  * (AP CommonPasswords: the server's list, ui/common-passwords.bin,
  * commonPasswords, fetched at the first key in a new password's field,
  * where /healthz says the server refuses them, commonOn; a submit waits
- * for it, useListWait), and no word of its context, the
+ * for it and, where it is not had, asks the user, useListWait, D13-C),
+ * and no word of its context, the
  * user's names and the server's (D50-A; passwordRefusal, which gives it
  * the server's, serverNames); and the line under the field of a new
  * password, PasswordRule, says what the rule finds while it is typed
@@ -40,8 +41,8 @@
  */
 
 import { signal } from "@preact/signals";
-import type { Ref } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren, Ref } from "preact";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { app, serverOf } from "./app";
 import { Copy } from "./copy";
 import { Field } from "./field";
@@ -58,7 +59,7 @@ export const reveal = signal<boolean | null>(null);
 export const MIN_PASSWORD = 8;
 export const MAX_PASSWORD = 64;
 
-/** Whether the server refuses a common password, as /healthz says it (common_passwords; header.js checkVersion); null until it has, when the list is not asked. */
+/** Whether a common password is to be refused, as /healthz says it (common_passwords; header.js checkVersion); null until it has, when the rule's line does not ask the list and a submit waits for the answer (useListWait). */
 export const commonOn = signal<boolean | null>(null);
 
 /** CUT is the bytes of each entry of the list of common passwords: internal/password's cut. */
@@ -97,20 +98,21 @@ function listOf(list: Uint8Array): Uint8Array {
 export function commonPasswords(): Promise<Uint8Array> {
   const had = commonList.peek();
   if (had) return Promise.resolve(had);
-  if (!commonLoading) {
-    commonLoading = (async () => {
-      try {
-        const resp = await fetch("ui/common-passwords.bin");
-        if (!resp.ok) throw new Error("password: ui/common-passwords.bin answered " + resp.status);
-        const list = listOf(new Uint8Array(await resp.arrayBuffer()));
-        commonList.value = list;
-        return list;
-      } finally {
-        commonLoading = null;
-      }
-    })();
-  }
-  return commonLoading;
+  if (commonLoading) return commonLoading;
+  const fetching = (async () => {
+    const resp = await fetch("ui/common-passwords.bin");
+    if (!resp.ok) throw new Error("password: ui/common-passwords.bin answered " + resp.status);
+    const list = listOf(new Uint8Array(await resp.arrayBuffer()));
+    commonList.value = list;
+    return list;
+  })();
+  commonLoading = fetching;
+  // a fetch given up on (Try again) that ends later leaves the one begun since as it is
+  const ended = () => {
+    if (commonLoading === fetching) commonLoading = null;
+  };
+  fetching.then(ended, ended);
+  return fetching;
 }
 
 /** listed reports whether the list holds the start of text's SHA-1, by a binary search. */
@@ -135,62 +137,226 @@ function isCommon(password: string): boolean {
   return !!list && (listed(list, password) || listed(list, fold(password)));
 }
 
-/** listAwaited reports whether the rule's answer for password still waits for the list: the server refuses common ones, the list has not come, and the length is the rule's. */
+/** listAwaited reports whether password cannot be checked against the common ones yet: its length is the rule's, and either /healthz has not said whether such are refused, or they are and the list has not come. */
 function listAwaited(password: string): boolean {
   const n = [...password].length;
-  return !!commonOn.peek() && !commonList.peek() && n >= MIN_PASSWORD && n <= MAX_PASSWORD;
+  if (n < MIN_PASSWORD || n > MAX_PASSWORD) return false;
+  const on = commonOn.peek();
+  return on === null || (on && !commonList.peek());
 }
 
-/** listWaited resolves once the list of common passwords has come, its fetch has failed or LIST_WAIT has passed; in the last two cases it warns in the console, and the rule goes on without the list. */
-async function listWaited(): Promise<void> {
+/** serverSays asks /healthz whether a common password is to be refused, where the page's own look (header.js checkVersion) has not had its answer. */
+async function serverSays(): Promise<void> {
+  const resp = await fetch("healthz");
+  if (!resp.ok) throw new Error("password: healthz answered " + resp.status);
+  const h = (await resp.json()) as { common_passwords?: boolean };
+  commonOn.value = !!h.common_passwords;
+}
+
+/** checkable reports whether the page has what a new password's check needs: /healthz's word and, where common passwords are refused, the list. Signals' reads, so that a drawing that asks follows them. */
+function checkable(): boolean {
+  return commonOn.value === false || (commonOn.value === true && !!commonList.value);
+}
+
+/** canCheck waits LIST_WAIT at most for what a new password's check needs, /healthz's word and, where common passwords are refused, the list, and resolves whether the page has it. */
+async function canCheck(): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("not had within " + LIST_WAIT / 1000 + " s")), LIST_WAIT);
+  const late = new Promise<void>((done) => {
+    timer = setTimeout(done, LIST_WAIT);
   });
+  const had = (async () => {
+    if (commonOn.peek() === null) await serverSays();
+    if (commonOn.peek()) await commonPasswords();
+  })();
   try {
-    await Promise.race([commonPasswords(), late]);
-  } catch (e) {
-    console.warn("The list of common passwords was not had, the rest of the rule is checked: " + (e as Error).message);
+    await Promise.race([had, late]);
+  } catch {
+    // not had: the user is asked (useListWait)
   } finally {
     clearTimeout(timer);
   }
+  return checkable();
+}
+
+/** A submit held for the list: its form, the session it was made in, the new password as its field holds it now, and as it held it at the submit. */
+interface HeldSubmit {
+  form: HTMLFormElement;
+  n: number;
+  password: () => string;
+  typed: string;
+}
+
+/** stands says whether a held submit may still be sent: the same session, the form there and shown, the password as it was. A browser without checkVisibility (an older Safari) takes the form as shown. */
+function stands(h: HeldSubmit): boolean {
+  return stillSession(h.n) && h.form.isConnected && (h.form.checkVisibility?.() ?? true) && h.password() === h.typed;
+}
+
+/** focusSubmit gives the form's submit button the focus, as the question that had it goes. */
+function focusSubmit(form: HTMLFormElement): void {
+  form.querySelector<HTMLElement>('[type="submit"]')?.focus();
 }
 
 /**
- * useListWait holds a form's submit until the list of common passwords
- * has come (AccessEnds.D27-A): the function it gives is asked in the
- * submit's handler, with the new password as its field holds it, and
- * where it answers true the handler returns, having sent nothing. Once
- * the list has come, or after LIST_WAIT without it, the form is
- * submitted again, and the handler then checks what there is. Not where
- * the password changed meanwhile, the form is gone or hidden, or the
- * session ended; a second submit while one waits does nothing.
+ * ListQuestion is the question a form asks where the new password could
+ * not be checked against the common ones (AP CommonPasswords, D13-C):
+ * Try again, the default, which has the focus as the question comes and
+ * again after a try that failed, busy while trying, when it keeps the
+ * focus, so that Escape still reaches the question, and a press does
+ * nothing; Use it anyway; and
+ * Cancel, which Escape is too. Its buttons are no submit buttons of the
+ * form they stand in.
  */
-export function useListWait(): (ev: Event, password: () => string) => boolean {
+function ListQuestion({ trying, retry, use, cancel }: { trying: boolean; retry: () => void; use: () => void; cancel: () => void }) {
+  useLang();
+  const id = useId();
+  const first = useRef<HTMLButtonElement>(null);
+  // in the drawing that shows it, and in the one that ends a try
+  useLayoutEffect(() => {
+    if (!trying) first.current?.focus();
+  }, [trying]);
+  return (
+    <div
+      class="notice small pw-ask"
+      role="group"
+      aria-labelledby={id}
+      onKeyDown={(ev) => {
+        if (ev.key !== "Escape") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        cancel();
+      }}
+    >
+      <p id={id} class="pw-ask-text">{t("password.unchecked")}</p>
+      <div class="pw-ask-answers">
+        {/* busy but not disabled, which would take the focus from it to the page */}
+        <button ref={first} type="button" class={"pw-ask-retry primary" + (trying ? " busy" : "")} aria-busy={trying ? "true" : undefined}
+          aria-disabled={trying ? "true" : undefined} aria-describedby={id} onClick={trying ? undefined : retry}>{t("password.tryAgain")}</button>
+        <button type="button" class="pw-ask-use" onClick={use}>{t("password.useAnyway")}</button>
+        <button type="button" class="pw-ask-cancel" onClick={cancel}>{t("action.cancel")}</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * useListWait holds a form's submit until the new password can be checked
+ * against the common ones (AccessEnds.D27-A; AP CommonPasswords, D13-C):
+ * waits is asked in the submit's handler, with the new password as its
+ * field holds it, and where it answers true the handler returns, having
+ * sent nothing. Once the list has come, the form is submitted again, and
+ * the handler then checks the password. Where it has not come within
+ * LIST_WAIT, or its fetch failed, or /healthz has not said whether such
+ * passwords are refused, the form asks, in question, which the caller
+ * draws by its buttons: Try again fetches anew and does as above, as a
+ * submit while it asks does; Use it anyway submits the form, whose
+ * handler checks what there is, the length and the names; Cancel leaves
+ * the form as typed. What was missing coming while it asks does as a Try
+ * again that got it. Nothing is submitted, and nothing asked, where the
+ * password changed meanwhile, the form is gone or hidden, or the session
+ * ended; a second submit while one waits does nothing, but one of a
+ * password changed since is held in its place. Where the server has the
+ * list turned off, nothing waits and nothing is asked.
+ */
+export function useListWait(): { waits: (ev: Event, password: () => string) => boolean; question: ComponentChildren } {
+  const [asked, setAsked] = useState<HeldSubmit | null>(null);
+  const [trying, setTrying] = useState(false);
+  // the submit waited for or asked about, and whether its wait runs
+  const latest = useRef<HeldSubmit | null>(null);
   const waiting = useRef(false);
   const again = useRef(false);
-  return (ev, password) => {
+  const drop = () => {
+    latest.current = null;
+    waiting.current = false;
+    setAsked(null);
+    setTrying(false);
+  };
+  const send = (form: HTMLFormElement) => {
+    again.current = true;
+    // a browser without requestSubmit (an older Safari) is sent the event its handler hears
+    if (form.requestSubmit) form.requestSubmit();
+    else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    again.current = false; // where the browser's own check of the form stopped it
+  };
+  // what the check needs has come: the question gone, the form submitted again
+  const proceed = (h: HeldSubmit) => {
+    if (h.form.querySelector(".pw-ask")?.contains(document.activeElement)) focusSubmit(h.form);
+    drop();
+    send(h.form);
+  };
+  const wait = (h: HeldSubmit) => {
+    latest.current = h;
+    waiting.current = true;
+    void canCheck().then((can) => {
+      if (latest.current !== h) return; // taken back meanwhile
+      waiting.current = false;
+      if (!stands(h)) drop();
+      else if (can) proceed(h);
+      else {
+        setTrying(false);
+        setAsked(h);
+      }
+    });
+  };
+  const retry = (h: HeldSubmit) => {
+    commonLoading = null; // fetched anew, not waited for the fetch that did not come
+    setTrying(true);
+    wait(h);
+  };
+  // read in the drawing, so that the form is drawn again as the list or /healthz's word comes while it asks
+  const come = !!asked && checkable();
+  // the question is about the password as it was: changed by its form (Reset, a save), it is taken back, and so by a
+  // key in a field not controlled, which draws nothing of the form; and what was missing come meanwhile answers it, a
+  // try under way being left to its own end
+  useLayoutEffect(() => {
+    if (!asked) return;
+    if (asked.password() !== asked.typed) drop();
+    else if (come && !waiting.current) {
+      if (stands(asked)) proceed(asked);
+      else drop();
+    }
+  });
+  useEffect(() => {
+    if (!asked) return;
+    const typed = () => {
+      if (asked.password() !== asked.typed) drop();
+    };
+    asked.form.addEventListener("input", typed);
+    return () => asked.form.removeEventListener("input", typed);
+  });
+  const waits = (ev: Event, password: () => string) => {
     if (again.current) {
       again.current = false;
       return false;
     }
-    if (waiting.current) return true;
     const typed = password();
-    if (!listAwaited(typed)) return false;
-    const form = ev.currentTarget as HTMLFormElement;
-    const n = session();
-    waiting.current = true;
-    void listWaited().then(() => {
-      waiting.current = false;
-      // a browser without checkVisibility or requestSubmit (an older Safari) takes the form as shown, and is sent the event its handler hears
-      if (!stillSession(n) || !form.isConnected || !(form.checkVisibility?.() ?? true) || password() !== typed) return;
-      again.current = true;
-      if (form.requestSubmit) form.requestSubmit();
-      else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-      again.current = false; // where the browser's own check of the form stopped it
-    });
+    // a second submit while one waits does nothing; one of a password changed since takes its place
+    if (waiting.current && latest.current?.typed === typed) return true;
+    if (!listAwaited(typed)) {
+      if (latest.current) drop();
+      return false;
+    }
+    const h = { form: ev.currentTarget as HTMLFormElement, n: session(), password, typed };
+    if (asked) retry(h);
+    else wait(h);
     return true;
   };
+  const question = asked && !come && (
+    <ListQuestion
+      trying={trying}
+      retry={() => retry({ ...asked })}
+      use={() => {
+        const still = stands(asked);
+        focusSubmit(asked.form);
+        drop();
+        if (still) send(asked.form);
+      }}
+      cancel={() => {
+        focusSubmit(asked.form);
+        drop();
+      }}
+    />
+  );
+  return { waits, question };
 }
 
 /** A refusal of the rule, in the answers of internal/password's testdata/cases.json; a password it takes is answered "" ("ok" there). */

@@ -176,14 +176,14 @@ export function Owner() {
     if (matchMedia("(pointer: coarse)").matches) return;
     nameRef.current?.focus();
   }, [focus]);
-  const waitsForList = useListWait();
+  const listWait = useListWait();
   const say = (text: string) => {
     card.ownerSaid = { text, ok: false };
   };
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (create.busy) return;
-    if (waitsForList(ev, () => passRef.current?.value || "")) return;
+    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
     const a = ask();
     card.ownerSaid = null; // the line says what is wrong now: none of an earlier attempt beside the name's rule
     const name = nameRef.current?.value || "";
@@ -266,6 +266,7 @@ export function Owner() {
               <span class="slider" aria-hidden="true" />
               <span class="switch-label">{t("login.keepFingerprint")}</span>
             </label>
+            {listWait.question}
             <div class="actions">
               <span class="actions-right">
                 <button type="button" id="setup-cancel" class={"form-cancel" + hid(!appConnect())} disabled={working} onClick={toServers}>{t("action.cancel")}</button>

@@ -43,7 +43,12 @@ func UseCommon(on bool) { commonOff.Store(!on) }
 
 // CommonOn reports whether Check refuses a common password: the list
 // not turned off, and SHA-1, which it is looked up by, to be had.
-func CommonOn() bool { return !commonOff.Load() && CommonUnavailable() == nil }
+func CommonOn() bool { return CommonWanted() && CommonUnavailable() == nil }
+
+// CommonWanted reports whether the switch leaves the list on, whether or
+// not this process can ask it (CommonUnavailable): what the server tells
+// the page, whose own check needs nothing of the server's SHA-1.
+func CommonWanted() bool { return !commonOff.Load() }
 
 // CommonUnavailable returns why the list cannot be asked, as under
 // GODEBUG=fips140=only, which refuses SHA-1; nil where it can. It is

@@ -1,4 +1,4 @@
-# AP CommonPasswords v1.1: Common passwords from Pwned Passwords
+# AP CommonPasswords v1.3: Common passwords from Pwned Passwords
 
 ## TL;DR
 
@@ -17,13 +17,17 @@ a switch turns the list off, and System info then warns.
 - off → an option and a variable, for a test server, say;
   System info warns (AccessEnds.D43-A)
 - credits → the terms' words, their one unsettled clause quoted
-- decided → D1-A, D2-D, D3-A to D9-A (2026-12-09)
+- decided → D1-A, D2-D, D3-A to D9-A, D10-A, D11-A, D12-B, D13-C (2026-12-09)
+- list not to be had at a submit → the user asked: try again, use it anyway,
+  or cancel (D13-C)
 
 ### Blocks
 
 1. Scan: a tool reads every range and writes the commonest as cut hashes
 2. Common: the list refused by the server, the page and the command line;
    the switch and its warning
+3. Ask: the page asks where it cannot check; where the server cannot,
+   System info says why and the page still checks
 
 ## Discussion
 
@@ -104,6 +108,38 @@ so that one's own list can be used, RockYou's or any other.
   every check of a new password, `massimo user`'s by the variable.
 - **D9-A, where the warning shows:**
   System info's badge and line, and a Warn line at the start.
+
+### Decided on the run of Blocks 1 and 2
+
+The owner, 2026-12-09.
+
+- **D10-A, CodeQL's alert on the SHA-1:**
+  dismissed as a false positive: it is the lookup's key into a public list,
+  and nothing hashed so is stored.
+- **D11-A, SHA-1 not to be had** (`GODEBUG=fips140=only`):
+  no SHA-1 of our own in Go; and, in the owner's words,
+  "a warning in the settings where one would normally turn off the check saying
+  that the check has been disabled on this build due to GODEBUG=fips140=only.
+  Browser still checking."
+  Not taken: leaving the warning as it was; a SHA-1 of our own (C).
+- **D12-B, a browser without `requestSubmit`:**
+  its fallback gets a test (the owner, after first taking A, no test).
+  A check of what the browser can do, with a warning, is the roadmap's,
+  not this plan's.
+- **D13-C, the list not to be had at a submit:**
+  the user is asked, in place of the password going unchecked.
+  Not taken: unchecked in silence (A); no submit without the list (B).
+
+### What the run of Blocks 1 and 2 left
+
+- The terms' unsettled clause is quoted in
+  `third_party/pwned-passwords/NOTICE`; both pages read on 2026-12-09 as the
+  Analysis quotes them.
+- The list's code is `internal/password/common.go`;
+  the credits' entry is named `pwned-passwords`;
+  `.gitignore` lets `common.bin` through its rule for `*.bin`.
+- A password set through OPAQUE is checked by the page alone:
+  the server never sees it.
 
 ### What stays as it is
 
@@ -491,6 +527,53 @@ whose output it commits.
   `GUIDELINES/shared/tools/changelog.sh check --staged --strict`;
   `GUIDELINES/shared/tools/check`.
 
+### Block 3: Ask
+
+- **Goal:**
+  no password goes unchecked in silence, and System info says the truth where
+  the server cannot check (D13-C, D11-A), and the old browser's submit is held by a
+  test (D12-B).
+- **Changes:**
+  1. The page, in one shared part that the five forms of a new password use:
+     at a submit, where the list is loaded, as now;
+     where it is on its way, waited for 5 s at most, as now;
+     where it is still not there, or failed, a message in the form,
+     that the password could not be checked against the common ones, with
+     **Try again** (the default: fetched again, then checked),
+     **Use it anyway** (sent; the length and the names still hold) and
+     **Cancel** (the form as typed).
+     Where `/healthz` has not answered yet, alike.
+     Where the switch turned the list off, nothing is asked.
+     The console's warning in place of the question goes.
+  2. SHA-1 not to be had: `/healthz` says the list is on where the switch left it
+     on, so that the page still checks;
+     `GET /api/v1/system` says besides that the server cannot, and why;
+     System info warns, where it warns of the switch,
+     that the server does not check on this build because of
+     `GODEBUG=fips140=only`, and that the browser still does.
+     The start's Warn line stays.
+  3. The texts in the six languages, FR, IT, NL and PL machine-translated and
+     marked.
+- **Tests,** each seen failing first:
+  the UI's: each of the three answers, with the list's fetch failing and with it
+  held past the wait; nothing asked with the switch off; System info's warning
+  for each of the two causes;
+  a form submitted in a page without `requestSubmit` while the list is on its way
+  (D12-B).
+  Go's: `/healthz` and `GET /api/v1/system` where SHA-1 is not to be had.
+- **Documents:**
+  `docs/ui.md`, `docs/api-v1.md`, the OpenAPI file, `src/api.d.ts`.
+- **CHANGELOG:**
+  Block 2's fragment, amended where it no longer says all of it.
+- **Commit:**
+  `feat(ui): The page asks where it cannot check a password against the common ones`
+- **Verification,** each by its exit code:
+  `make ui`; `go vet` for linux, windows and darwin; `gofmt -l .`;
+  the Go tests of `internal/password`, `internal/server` and `cmd/massimo`;
+  `make ui-check`; `go run ./tools/apitypes -check`;
+  the changed UI test files in all four cases;
+  `GUIDELINES/shared/tools/check`.
+
 ## Proposed commit message
 
 Registered with AP AccessEnds v1.2, in one commit of the plans' own:
@@ -531,3 +614,7 @@ Assisted-by: claude-code:claude-opus-5-5
   out by a clear-text list that is read and never shipped) and D3-A to D9-A,
   with the tool's `-short-list` for a list of one's own;
   for 0.19.
+- v1.2 (2026-12-09): D10-A to D12-A and D13-C, with Block 3, Ask;
+  folds in NOTE CommonPasswords v1.1: how the run went.
+- v1.3 (2026-12-09): D12-B in place of D12-A: Block 3 tests the submit without
+  `requestSubmit`.
