@@ -1,4 +1,4 @@
-# AP SteadyTests v2.5: A proxy test's port, and what a kept change may overwrite
+# AP SteadyTests v2.6: The soak's trace off again, and the armv6 job's name
 
 ## TL;DR
 
@@ -9,6 +9,9 @@ and the changes the owner chose from what the checks and the builds found.
 
 To build:
 
+- the trace the soak got makes it about three times slower
+  → it comes off again (Block 20)
+- the job `Test (armv6, QEMU)` → is named `armv6 (QEMU)` (Block 19)
 - a proxy test timed out and could not say why
   → it holds its port, and a failure shows the server's log (Block 16)
 - no test changes a colour scheme just before leaving the page
@@ -20,8 +23,9 @@ To build:
 Done:
 the soak's failure read and two test races mended (Blocks 1, 14, 15),
 a kept settings change and the DejaVu row (Blocks 11, 12),
-the checks (Blocks 2, 3, 4, 6, 7, 13) and the stop flake (Block 8).
-Merged, their report still out: a wait that throws and the soak's trace (Blocks 9, 10).
+the checks (Blocks 2, 3, 4, 6, 7, 13), the stop flake (Block 8)
+and the wait that throws (Block 9).
+Merged, and to be taken off again: the soak's trace (Block 10).
 Not run: Block 5, which needs a real Cube.
 
 ### Blocks
@@ -44,6 +48,8 @@ Not run: Block 5, which needs a real Cube.
 16. ProxyPortHeld: the proxy tests of `serve` hold their ports
 17. SchemeKeptTest: a colour scheme kept across leaving the page
 18. KeptChangeAges: a kept change gives way to age and to a newer one
+19. ArmJobName: the armv6 job is named `armv6 (QEMU)`
+20. SoakTraceOff: the soak's first pass records no trace again
 
 ## Discussion
 
@@ -104,6 +110,17 @@ And, on its evaluation: "EXEC D98-C".
   or when the setting was changed meanwhile,
   and the page says so after the sign-in: Block 18.
 
+The owner, 2026-12-09, with "EXEC D98-C":
+"EVAL: should the CI test "Test (armv6, QEMU)" not be moved under `platforms.yml`
+and/or renamed to "armv6 (QEMU)"?"
+Then, on its evaluation and on the soak's slowness:
+"EXEC D99-B D100-A two commits, one PR".
+
+- D99-B: the job is renamed, and stays in `ci.yml`: Block 19.
+- D100-A: the soak's trace comes off again: Block 20.
+  A lighter trace may be tried later, measured by a soak run before it is turned on;
+  it is no block yet.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -116,7 +133,8 @@ And, on its evaluation: "EXEC D98-C".
   D85-A Block 8, D82-A the checks 2, 3, 4, 6 and 7,
   v2.3's `PLAN++` covers Blocks 1 and 9 to 13,
   the `EXEC` of v2.4 Blocks 14 and 15,
-  and "EXEC D98-C" Blocks 16 to 18.
+  "EXEC D98-C" Blocks 16 to 18,
+  and "EXEC D99-B D100-A" Blocks 19 and 20.
   Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
@@ -146,6 +164,7 @@ And, on its evaluation: "EXEC D98-C".
   it would show them the settings of the one who left.
 - **Two pull requests into `maint/0.18`:**
   Blocks 16 and 17, and Block 18.
+  A third for Blocks 19 and 20, a commit each, as the owner asked.
 - **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
 
 ### What v1 leaves in force
@@ -642,6 +661,29 @@ the server logs why it cannot listen, and the test discards the log.
 The `server` package's own tests hold their ports (`ports_test.go`)
 through `Options.proxyListen`, which `serve`'s tests cannot reach.
 
+### For Block 19: the armv6 job's place
+
+The job runs every package's tests, built for armv6, under QEMU on an Ubuntu runner,
+on every change of the code.
+`platforms.yml` holds the Windows and macOS jobs:
+a pull request may pass without one that no runner took,
+a test of `packaging` asks that of every job in that file,
+and on a pull request they run only when their platform's code changes.
+Moved there, the armv6 job would lose both its certainties.
+No required check and no script reads its name.
+
+### For Block 20: the trace's cost
+
+The soak run of #599 (48381721363), with the trace on its first pass:
+390-en took 79 min, where the tests of the night before took 27;
+390-de 63 min, against 40;
+1100-en and 1100-de were cancelled at the job's limit of 90 min,
+at 68 % and 57 % of their first pass,
+with 7 and 15 failed runs that no summary names,
+and their traces were lost with them.
+The local measurement, 39 % more on one file, did not show it.
+`main` has the trace since the upward merge of 2026-12-09.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -760,9 +802,9 @@ through `Options.proxyListen`, which `serve`'s tests cannot reach.
 
 ### Block 9: ThrowingWaits
 
-- **Status:** merged 2026-12-09, #599 into `maint/0.18`;
+- **Status:** done: merged 2026-12-09, #599 into `maint/0.18`;
   its CI was red by Block 14's race alone, which its branch did not have yet.
-  The builder's report on the proof is still out.
+  An element planted 1 s late: the old wait failed 3 of 3, the new one passed 3 of 3.
 - **Goal:**
   a wait whose expression throws, because its element is not there yet,
   waits on, and says the last error when it gives up.
@@ -781,8 +823,9 @@ through `Options.proxyListen`, which `serve`'s tests cannot reach.
 
 ### Block 10: SoakFirstTrace
 
-- **Status:** merged 2026-12-09, #599;
-  the builder's report and the pull request's soak run are still out.
+- **Status:** merged 2026-12-09, #599, and taken off again by Block 20 (D100-A):
+  it keeps the trace, as a planted failure showed,
+  and makes the soak about three times slower (Analysis, "For Block 20").
 - **Goal:**
   a test that fails in the soak's first pass leaves a trace,
   though its retry passes.
@@ -964,14 +1007,44 @@ through `Options.proxyListen`, which `serve`'s tests cannot reach.
   one `fix(ui…)` commit in a pull request of its own into `maint/0.18`,
   with pictures of the notice.
 
+### Block 19: ArmJobName
+
+- **Goal:**
+  CI's job on 32-bit ARM is named `armv6 (QEMU)`.
+- **Steps:**
+  the job's `name:` in `ci.yml`, and every document and comment that names it.
+  Its id, its cache and where it runs stay.
+- **Result:**
+  one `ci(…)` commit, no CHANGELOG bullet;
+  with Block 20 in one pull request into `maint/0.18`.
+
+### Block 20: SoakTraceOff
+
+- **Goal:**
+  the soak is as fast as before Block 10.
+- **Steps:**
+  take Block 10's commit back: the flag in `ui-soak.yml` and what its comments
+  and documents say of it. A versioned document goes forward, not back.
+  Block 9, the other commit of #599, stays.
+  Proof: the pull request's own soak run, whose four jobs end within their limit.
+- **Result:**
+  one commit, no CHANGELOG bullet, in Block 19's pull request.
+  The session then merges `maint/0.18` up into `main`,
+  where the nightly soak runs.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.5`, onto `maint/0.18`.
+This revision: `chore(aps): +SteadyTests v2.6`, onto `maint/0.18`.
+Blocks 19 and 20: two `ci(…)` commits in one pull request.
 Blocks 16 and 17: `test(…)` commits and the server's option, in one pull request.
 Block 18: a `fix(ui…)` commit in a pull request of its own.
 Each pull request's merge is the owner's.
 
 ## Change History
+
+- v2.6 (2026-12-09): adds Blocks 19 and 20 on the owner's
+  "EXEC D99-B D100-A two commits, one PR",
+  and records Block 9 as done and what Block 10's trace costs.
 
 - v2.5 (2026-12-09): adds Blocks 16 to 18 on the owner's
   "D96-A+B D97-A D98: EVAL C …" and "EXEC D98-C"
