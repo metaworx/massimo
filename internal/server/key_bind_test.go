@@ -19,15 +19,17 @@ import (
 )
 
 // A key is made bound to its phone by POST …/tokens with bind_key and the
-// phone's proof of purpose make in bind_proof, apart from the header (AP MobileApp v1.7, Block 22; D147-E,
-// D151-D, D156-C): the answer and the list say bound, the key answers with
-// the phone's signature and refuses without; a key that is no P-256 public
-// key, a proof missing, of the wrong purpose, of another phone or of an old
-// window is 400 key_bind_bad, one beside allowed_from or manages_users, or
-// beside the list a bearer held to addresses gives, 400 key_bind_list; a
-// phone's clock more than 30 s off is 401 clock_off before any of it; a
-// session of a bound key makes a bound key with its own signature in the
-// header and the new phone's proof in the body.
+// phone's proof of purpose make in bind_proof, apart from the header (AP
+// MobileApp v1.7, Block 22; D147-E, D151-D, D156-C, D161-C): the answer and
+// the list say bound, the key answers with the phone's signature and
+// refuses without; a key that is no P-256 public key, a proof missing, of
+// the wrong purpose, of another phone or of a window older than the two the
+// server takes behind its current one is 400 key_bind_bad; one beside
+// allowed_from or manages_users, whatever their value, or beside the list a
+// bearer held to addresses gives, 400 key_bind_list; a phone's clock more
+// than 30 s off is 401 clock_off before any of it; a session of a bound key
+// makes a bound key with its own signature in the header and the new
+// phone's proof in the body.
 func TestKeyBindMake(t *testing.T) {
 	t.Parallel()
 	opts := storeOptions(t, t.TempDir(), "secret")
@@ -78,7 +80,7 @@ func TestKeyBindMake(t *testing.T) {
 	bad("a request's proof", body(ph.spki, ""), ph.header(keyProofRequest, keyProofMakeID, now, -1), 400, "key_bind_bad")
 	bad("a proof with a key id", body(ph.spki, ""), ph.header(keyProofMake, "7", now, -1), 400, "key_bind_bad")
 	bad("another phone's proof", body(ph.spki, ""), other.header(keyProofMake, keyProofMakeID, now, -1), 400, "key_bind_bad")
-	bad("a proof of an old window", body(ph.spki, ""), ph.header(keyProofMake, keyProofMakeID, now, now.Unix()/keyProofWindow-2), 400, "key_bind_bad")
+	bad("a proof of an old window", body(ph.spki, ""), ph.header(keyProofMake, keyProofMakeID, now, now.Unix()/keyProofWindow-3), 400, "key_bind_bad")
 	bad("a proof that does not read", body(ph.spki, ""), "t=1, w=2", 400, "key_bind_bad")
 	bad("a key that is no key", body("not-a-key", ""), madeProof, 400, "key_bind_bad")
 	p384, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
@@ -89,9 +91,12 @@ func TestKeyBindMake(t *testing.T) {
 	bad("a P-384 key", body(base64.RawURLEncoding.EncodeToString(der), ""), madeProof, 400, "key_bind_bad")
 	bad("a phone's clock 3 minutes off", body(ph.spki, ""), ph.header(keyProofMake, keyProofMakeID, now.Add(3*time.Minute), -1), 401, "clock_off")
 
-	// A bound key holds no list and no switch.
+	// A bound key holds no list and no switch: either named is refused,
+	// whatever its value, as PUT …/tokens/{id} refuses it.
 	bad("beside allowed_from", body(ph.spki, `,"allowed_from":["192.0.2.1"]`), madeProof, 400, "key_bind_list")
+	bad("beside an empty allowed_from", body(ph.spki, `,"allowed_from":[]`), madeProof, 400, "key_bind_list")
 	bad("beside manages_users", body(ph.spki, `,"manages_users":true`), madeProof, 400, "key_bind_list")
+	bad("beside manages_users false", body(ph.spki, `,"manages_users":false`), madeProof, 400, "key_bind_list")
 	bad("beside both", body(ph.spki, `,"allowed_from":["192.0.2.1"],"manages_users":true`), madeProof, 400, "key_bind_list")
 	_, held := heldKey(t, st, anna.ID, "held", "127.0.0.1")
 	if code, text := postAs(held, body(ph.spki, ""), madeProof, nil); code != 400 || answerCode(text) != "key_bind_list" {
@@ -101,8 +106,8 @@ func TestKeyBindMake(t *testing.T) {
 		t.Errorf("%d keys after the refusals, want the held one", len(keys))
 	}
 
-	// Made with an empty list, which says anywhere.
-	code, text := post(body(ph.spki, `,"allowed_from":[]`), madeProof)
+	// Made with neither; null is as absent.
+	code, text := post(body(ph.spki, `,"allowed_from":null,"manages_users":null`), madeProof)
 	var made struct {
 		Token string `json:"token"`
 		ID    int64  `json:"id"`

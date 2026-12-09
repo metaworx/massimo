@@ -86,7 +86,8 @@ var codeKeySwitchNeedsFrom = errorCode("key_switch_needs_from",
 // 401 whatever the token, named by the offset in seconds (D152-C);
 // bind_key at POST …/tokens that is no EC P-256 public key as an SPKI in
 // base64url, or whose make proof is missing or wrong, and one beside
-// allowed_from or manages_users (D156-C); and a bound key's list, switch
+// allowed_from or manages_users, whatever their value (D156-C); and a
+// bound key's list, switch
 // or new secret, which it does not take (D156-C).
 var (
 	codeClockOff = errorCode("clock_off",

@@ -1061,7 +1061,7 @@ paths:
         v1.3, D26-A, D45-A). bind_key, an EC P-256 public key as an SPKI in base64url, binds the key
         to the phone that holds the private key (AP MobileApp v1.7, D147-E): the request carries the
         phone's proof of purpose make in the body's bind_proof, apart from X-Massimo-Key-Proof, which stays the
-        caller's own, and a key that does not read or a proof that is missing or fails is 400 key_bind_bad; beside allowed_from or manages_users, or with the
+        caller's own, and a key that does not read or a proof that is missing or fails is 400 key_bind_bad; beside allowed_from or manages_users, whatever their value, or with the
         list a bearer held to addresses would give it, 400 key_bind_list (D156-C). A bound key, and a
         session made from it, answer a request only with the phone's signature in X-Massimo-Key-Proof
         (401 token_wrong without it, 401 clock_off for a time more than 30 s off the server's).

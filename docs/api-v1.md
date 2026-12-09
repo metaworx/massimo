@@ -1235,7 +1235,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `key_switch_needs_from` | 400 | – | `manages_users: true` at `POST …/tokens` or `PUT …/tokens/{id}` for a key without `allowed_from`, or `allowed_from: []` while the switch is on |
 | `clock_off` | 401 | `offset` | a request whose `X-Massimo-Key-Proof`, or a `bind_proof` at `POST …/tokens`, names a time more than 30 s from the server's, whatever its token, known or not; `offset` the difference in seconds, the `t` of the header less the server's time, signed; counted toward no lockout |
 | `key_bind_bad` | 400 | – | `bind_key` at `POST …/tokens` that is no EC P-256 public key as an SPKI in base64url, or whose `bind_proof` of purpose `make` is missing or does not match it |
-| `key_bind_list` | 400 | – | `bind_key` at `POST …/tokens` beside `allowed_from` or `manages_users`, or with the list a bearer held to addresses would give the key |
+| `key_bind_list` | 400 | – | `bind_key` at `POST …/tokens` beside `allowed_from` or `manages_users`, whatever their value, or with the list a bearer held to addresses would give the key |
 | `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone |
 
 **What the next start refuses of the settings**
@@ -2205,7 +2205,8 @@ the refusal's `Date` and tries again.
 A `bind_key` that is no P-256 public key, or a `bind_proof` that is missing,
 of another window or does not match it, is `400` `key_bind_bad`.
 A bound key holds no list and no switch, and takes no new secret:
-`bind_key` beside `allowed_from` or `manages_users`,
+`bind_key` beside `allowed_from` or `manages_users`, whatever their value,
+an empty list and `false` included (`null` is as absent),
 or beside the list a bearer held to addresses would give the key,
 is `400` `key_bind_list`; `PUT …/tokens/{id}` with `allowed_from` or
 `manages_users`, and `POST …/tokens/{id}/rekey`, are `409` `key_bound`.
