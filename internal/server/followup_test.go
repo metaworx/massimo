@@ -172,8 +172,8 @@ func proxyWrite(t *testing.T, conn net.Conn, r *cube.Reader, data string) {
 // the budget reconnect only.
 func TestFollowUpAfterAProxyClientsWrite(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	rg := startServer(t, withLog(nil), withOptions(Options{RefreshInterval: time.Hour,
 		FollowUpDelays:       []time.Duration{40 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond},
 		FollowUpReconnectGap: time.Millisecond, Proxy: []ProxyListener{{Addr: proxyAddr}}}), listenOn(ports))

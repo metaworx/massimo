@@ -348,6 +348,19 @@ def failed_sign_ins_notice(page):
     page.locator("#failed-sign-ins li button").first.wait_for(state="visible")
 
 
+def kept_changes_notice(page):
+    """The notice of the changes a sign-in did not save (AP SteadyTests
+    v2.5, Block 18), two told for the token's user as the settings' read
+    after a sign-in tells them (MassimoParts.signIn.keptNotice), which
+    writes the browser's storage alone."""
+    on_rooms(page)
+    page.evaluate("""() => MassimoParts.signIn.keptNotice('user:' + state.me.user.name, [
+      { what: 'setting', name: 'lang', value: 'de', why: 'superseded' },
+      { what: 'rule', name: 'window_open', value: { on: true, after_min: 30 }, why: 'dropped' },
+    ])""")
+    page.locator("#kept-changes-hide").wait_for(state="visible")
+
+
 def users_open_server(page):
     """System settings → Users on an open server kept open (AP FirstOwner,
     Block 4): the section of its own instead of the list, the focus on
@@ -954,6 +967,12 @@ REGIONS = (
     # again (one of SOURCES) and the language applied again are its sources.
     Region("failed-sign-ins", ("#failed-sign-ins",), (View("two failed sign-ins on the user's name, the focus on That was me",
                                                           failed_sign_ins_notice, "#failed-sign-ins li button"),),
+           sources=("applyLanguage()",)),
+    # The notice of the changes a sign-in did not save (AP SteadyTests
+    # v2.5, Block 18), drawn from who is in and what it was told: who is
+    # in read again (one of SOURCES) and the language applied again are
+    # its sources.
+    Region("kept-changes", ("#kept-changes",), (View("two changes not saved, the focus on Hide", kept_changes_notice, "#kept-changes-hide"),),
            sources=("applyLanguage()",)),
     Region("home-notice", ("#home-notice",), (View("on the second server, its Cube not connected", home_notice),)),
     Region("rooms", ("#rooms",), (

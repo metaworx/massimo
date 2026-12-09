@@ -58,11 +58,11 @@ const (
 )
 
 // listenProxy opens a proxy's listener: net.Listen, or the tests'
-// Options.proxyListen, which fails as an address the host does not
+// Options.ProxyListen, which fails as an address the host does not
 // carry does.
 func (s *Server) listenProxy(addr string) (net.Listener, error) {
-	if s.opts.proxyListen != nil {
-		return s.opts.proxyListen(addr)
+	if s.opts.ProxyListen != nil {
+		return s.opts.ProxyListen(addr)
 	}
 	return net.Listen("tcp", addr)
 }

@@ -325,7 +325,9 @@ function whoIs(me) {
 // holdPushes takes the settings pushes that wait for their second
 // (schedulePreferences, MassimoParts.notify's save) as the sign-in of
 // askLogin opens, so that none goes out under whoever signs in;
-// resumePushes schedules them again, for the same user.
+// resumePushes schedules them again, where the card is dismissed or
+// nobody was signed in before it (the same user's sign-in judges them
+// first: settleSignIn).
 function holdPushes() {
   return { prefs: takeScheduled(), notify: MassimoParts.notify.takeSave() };
 }
@@ -337,8 +339,10 @@ function resumePushes(held) {
 
 // settleSignIn follows a sign-in of askLogin after a 401, before the
 // reads that waited for it are sent again. Where it is of was, who was
-// signed in, the session merely expired: the drafts stay and the pushes
-// held go on. Where it is another's, or /me cannot be read, the page
+// signed in, the session merely expired: the drafts stay, and the changes
+// the pushes held are judged by the settings' read that follows
+// (heldNow, loadPreferences; AP SteadyTests v2.5, Block 18), which sends
+// each that may go. Where it is another's, or /me cannot be read, the page
 // forgets the one who was, as a sign-out does (forgetSession), and drops
 // the pushes held: the next user neither sees nor saves nor receives
 // anything of the last. A sign-in that nobody was signed in before has
@@ -361,7 +365,7 @@ async function settleSignIn(was, held, known) {
     }
   }
   if (whoIs(me) === was) {
-    resumePushes(held);
+    heldNow = joinMarks(heldNow, markOf(was, held)); // judged by the settings' read after the sign-in (loadPreferences)
     return me;
   }
   await forgetSession(canSync());
@@ -386,6 +390,7 @@ async function forgetSession(synced) {
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
   store(HELD_KEY, null); // and what a page left with the card open kept of them
+  heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
@@ -910,47 +915,129 @@ function flushPreferences() {
 // settings and the schemes the browser had; a change said not sent is no
 // longer among them (takeBack). The server's ui and schemes are then the
 // ones that hold (prefsSync.held). What the sign-in held of the user's
-// changes goes over the server's and is sent (AP SteadyTests v2.3, Block
-// 11): each setting and scheme changed against those that held, both
-// where the page still holds its push (resumePushes, the same user's
-// sign-in on the same page) and where the page was left with them held
-// (keptHeld), with the notification rules held so; the server's stay for
-// the rest. What was kept goes from the browser once taken.
+// changes (AP SteadyTests v2.3, Block 11), both where the page held it
+// on (heldNow, the same user's sign-in on the same page) and where the
+// page was left with it held (keptHeld), and a change whose push waits,
+// is judged change by change against the server's values (judgeHeld; AP
+// SteadyTests v2.5, Block 18): each setting, each colour scheme and each
+// notification rule goes over the server's and is sent, or is passed
+// over where the server holds it already, or is dropped, more than 12
+// hours old or changed meanwhile, which the notice of the changes not
+// saved then lists (MassimoParts.signIn.keptNotice); the server's stay
+// for the rest. Of the rules only those changed go over the server's.
+// What was kept goes from the browser once taken; where the server's
+// cannot be read, what the page held is kept for the next sign-in.
 async function loadPreferences() {
   const kept = await keptHeld();
-  if (!canSync()) return;
+  const who = whoIs(state.me);
+  const pending = who ? markOf(who, { prefs: [...prefsSync.keys], notify: false }) : null;
+  const mark = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
+  heldNow = null;
+  const sync = canSync();
+  const rules = !!(mark && mark.notify) && MassimoParts.notify.canKeep(); // ui/src/notify/
+  if (!sync && !rules) {
+    if (kept) store(HELD_KEY, null); // nothing of it can be sent: the user keeps no settings on the server
+    return;
+  }
   const n = MassimoParts.session();
   let prefs;
   try {
     prefs = (await api("GET", "api/v1/me/preferences")) || {};
   } catch (e) {
+    if (mark && MassimoParts.stillSession(n)) store(HELD_KEY, JSON.stringify(mark)); // for the same user's next sign-in
     return;
   }
   if (!MassimoParts.stillSession(n)) return; // the settings of the user before
   if (kept) store(HELD_KEY, null);
-  const settings = Object.assign({}, kept && kept.ui, prefsSync.keys.has("ui") ? settingChanges() : {});
-  const schemes = Object.assign({}, kept && kept.schemes, prefsSync.keys.has("schemes") ? schemeChanges(prefsSync.held.schemes) : {}); // theme.js
-  if (prefs.schemes) {
-    takeSchemes(prefs.schemes); // theme.js
-    prefsSync.held.schemes = schemesDocument();
-    if (takeSchemeChanges(schemes)) schedulePreferences("schemes");
-  } else if (takeSchemeChanges(schemes) || themeState.custom.length) {
-    schedulePreferences("schemes");
-  }
-  const ui = prefs.ui;
-  if (ui && typeof ui === "object") {
-    for (const k of SETTING_KEYS) {
-      const v = validSetting(k, ui[k]);
-      if (v !== undefined) storeUserSetting(k, v);
+  const now = Date.now();
+  const told = [];
+  if (sync) {
+    if (prefs.schemes) {
+      takeSchemes(prefs.schemes); // theme.js
+      prefsSync.held.schemes = schemesDocument();
     }
-    prefsSync.held.ui = storedSettings(); // app.js
-    if (takeSettings(settings)) schedulePreferences("ui");
-  } else {
-    takeSettings(settings);
-    schedulePreferences("ui");
+    const theirs = prefs.schemes ? prefsSync.held.schemes.schemes : null;
+    const schemes = judgeHeld(mark && mark.schemes, (name) => ({ known: !!theirs, value: theirs && schemeColours(theirs, name) }), sameScheme, now); // theme.js
+    takeSchemeChanges(changeValues(schemes.back, "from")); // where the server holds none: as they were before
+    const took = takeSchemeChanges(changeValues(schemes.send, "to"));
+    for (const [name, c] of Object.entries(schemes.send)) madeAt.schemes[name] = c.at;
+    if (took || (!prefs.schemes && themeState.custom.length)) schedulePreferences("schemes");
+    for (const t of schemes.told) told.push({ what: "scheme", name: t.name, gone: !t.change.to, why: t.why });
+    const ui = prefs.ui && typeof prefs.ui === "object" ? prefs.ui : null;
+    const settings = judgeHeld(mark && mark.ui, (k) => {
+      const v = ui ? validSetting(k, ui[k]) : undefined; // app.js
+      return { known: v !== undefined, value: v };
+    }, (a, b) => a === b, now);
+    takeSettings(changeValues(settings.back, "from"));
+    if (ui) {
+      for (const k of SETTING_KEYS) {
+        const v = validSetting(k, ui[k]);
+        if (v !== undefined) storeUserSetting(k, v);
+      }
+      prefsSync.held.ui = storedSettings(); // app.js
+      if (takeSettings(changeValues(settings.send, "to"))) schedulePreferences("ui");
+    } else {
+      takeSettings(changeValues(settings.send, "to"));
+      schedulePreferences("ui");
+    }
+    for (const [k, c] of Object.entries(settings.send)) madeAt.ui[k] = c.at;
+    for (const t of settings.told) told.push({ what: "setting", name: t.name, value: t.change.to, why: t.why });
   }
-  if (kept && kept.notify) MassimoParts.notify.keepRules(kept.notify); // ui/src/notify/
+  if (rules) {
+    const theirs = MassimoParts.notify.rulesOf(prefs.notify); // what the server's rules are, the defaults where it has none
+    const own = Object.fromEntries(Object.entries(mark.notify).filter(([kind]) => theirs[kind]));
+    const judged = judgeHeld(own, (kind) => ({ known: true, value: theirs[kind] }), sameRule, now);
+    MassimoParts.notify.keepRules(prefs.notify, changeValues(judged.send, "to"), changeValues(judged.send, "at"));
+    for (const t of judged.told) told.push({ what: "rule", name: t.name, value: t.change.to, why: t.why });
+  }
+  if (told.length) MassimoParts.signIn.keptNotice(who, told); // ui/src/signin/
   await applyStoredSettings();
+}
+
+// KEPT_AGE is how long a change held by the sign-in may wait to be sent:
+// one made longer ago is dropped (AP SteadyTests v2.5, Block 18, D98-C).
+const KEPT_AGE = 12 * 60 * 60 * 1000;
+
+// judgeHeld judges held changes, by name, each as {from, to, at} (the
+// value it replaced, its own, when it was made), against the server's
+// values, each change on its own (AP SteadyTests v2.5, Block 18): one the
+// server holds already is passed over; one made more than KEPT_AGE before
+// now is dropped; one whose value the server holds neither as it was
+// before nor as the change made it is superseded; the others are sent.
+// server(name) answers {known, value}, known false where the server holds
+// none; same compares two values. It answers {send, back, told}: the
+// changes to send by name, those not sent where the server holds none
+// (whose value goes back to from), and each not sent as {name, change,
+// why}, why "dropped" or "superseded".
+function judgeHeld(changes, server, same, now) {
+  const out = { send: {}, back: {}, told: [] };
+  for (const [name, c] of Object.entries(changes || {})) {
+    if (!c || typeof c !== "object" || !("to" in c)) continue;
+    const s = server(name);
+    if (s.known && same(s.value, c.to)) continue;
+    const why = !(now - c.at <= KEPT_AGE) ? "dropped" : s.known && !same(s.value, c.from) ? "superseded" : "";
+    if (!why) {
+      out.send[name] = c;
+      continue;
+    }
+    if (!s.known) out.back[name] = c;
+    out.told.push({ name, change: c, why });
+  }
+  return out;
+}
+
+// changeValues are the changes' field of each, by name: from, to or at.
+function changeValues(changes, field) {
+  const out = {};
+  for (const [name, c] of Object.entries(changes)) out[name] = c[field];
+  return out;
+}
+
+// sameRule says whether two notification rules are the same: the switch,
+// the delay and the threshold.
+function sameRule(a, b) {
+  const of = (r) => (r ? [r.on, r.after_min, r.below_c].join("/") : "");
+  return of(a) === of(b);
 }
 
 // takeSettings keeps the settings given, by key, each checked
@@ -967,14 +1054,38 @@ function takeSettings(settings) {
   return any;
 }
 
+// madeAt is when each of the user's settings and colour schemes was last
+// changed on this page, by key and by name (noteMade), so that a change
+// the sign-in holds is judged by its age (judgeHeld; AP SteadyTests v2.5,
+// Block 18).
+const madeAt = { ui: {}, schemes: {} };
+
+// noteMade notes the time of a change: of a setting (setSetting of app.js)
+// or of a colour scheme (storeCustomSchemes of theme.js).
+function noteMade(key, name) {
+  madeAt[key][name] = Date.now();
+}
+
 // settingChanges are the user's settings changed against those that hold
-// (prefsSync.held.ui), by key; none where the page knows none that hold.
+// (prefsSync.held.ui), by key, each as {from, to, at}: the value that
+// held, the browser's, and when it was changed (madeAt); none where the
+// page knows none that hold.
 function settingChanges() {
   const held = prefsSync.held.ui;
   const changes = {};
   if (!held) return changes;
   const now = storedSettings(); // app.js
-  for (const k of SETTING_KEYS) if (now[k] !== held[k]) changes[k] = now[k];
+  for (const k of SETTING_KEYS) if (now[k] !== held[k]) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
+  return changes;
+}
+
+// heldSchemeChanges are the colour schemes changed against those that
+// hold (prefsSync.held.schemes), by name, each as {from, to, at}: the
+// colours that held and the page's, null for none, and when it was
+// changed (madeAt).
+function heldSchemeChanges() {
+  const changes = schemeChanges(prefsSync.held.schemes); // theme.js
+  for (const [name, c] of Object.entries(changes)) c.at = madeAt.schemes[name] || Date.now();
   return changes;
 }
 
@@ -985,32 +1096,54 @@ function settingChanges() {
 // 11). It is {who, ui, schemes, notify}: who the user, as whoIs names
 // it; ui the settings changed against those that held, by key (a change
 // said not sent went back, takeBack, and is not among them); schemes the
-// colour schemes changed so, by name, null for one deleted; notify the
-// notification rules, each kind's switch, delay and threshold; each only
-// where the card holds it. No token and nothing secret: the settings,
-// the schemes and the rules alone. The same user's next sign-in takes
-// and sends it (loadPreferences), another's drops it and forgets the
+// colour schemes changed so, by name; notify the notification rules
+// changed so, by kind; each change as {from, to, at}, the value it
+// replaced, its own and when it was made (AP SteadyTests v2.5, Block 18),
+// and each only where the card holds it. No token and nothing secret:
+// the settings, the schemes and the rules alone. The same user's next
+// sign-in takes it (loadPreferences), another's drops it and forgets the
 // settings the browser kept of the one who left (keptHeld), as a
 // sign-out drops it (forgetSession).
 const HELD_KEY = "massimo.held";
 
-// keepHeld keeps what the sign-in card holds of a user's, as the page is
-// left (HELD_KEY), over what an earlier page of the same user's kept.
-// Where the browser keeps nothing (storage blocked), it is lost, as it
-// was before.
+// heldNow is what the sign-in held of the same user's changes on the same
+// page (settleSignIn), for loadPreferences to judge as it judges what a
+// page left kept; null for nothing. A sign-out drops it (forgetSession).
+let heldNow = null;
+
+// markOf is what the pushes held (holdPushes) carry of who's changes, as
+// HELD_KEY keeps it, null for none.
+function markOf(who, held) {
+  const mark = { who };
+  const settings = held.prefs.includes("ui") ? settingChanges() : {};
+  const schemes = held.prefs.includes("schemes") ? heldSchemeChanges() : {};
+  const rules = held.notify ? MassimoParts.notify.ruleChanges() : {}; // ui/src/notify/
+  if (Object.keys(settings).length) mark.ui = settings;
+  if (Object.keys(schemes).length) mark.schemes = schemes;
+  if (Object.keys(rules).length) mark.notify = rules;
+  return mark.ui || mark.schemes || mark.notify ? mark : null;
+}
+
+// joinMarks joins two marks of the same user, each change of b over a's
+// of the same name; b alone where the users differ.
+function joinMarks(a, b) {
+  if (!a || !b || a.who !== b.who) return b || a;
+  const m = { who: b.who };
+  for (const key of ["ui", "schemes", "notify"]) if (a[key] || b[key]) m[key] = Object.assign({}, a[key], b[key]);
+  return m;
+}
+
+// keepHeld keeps what the sign-in card holds of a user's, or what a
+// sign-in on this page held and has not yet judged (heldNow), as the
+// page is left (HELD_KEY), over what an earlier page of the same user's
+// kept. Where the browser keeps nothing (storage blocked), it is lost, as
+// it was before.
 function keepHeld() {
   const ask = loginPromise && loginPromise.ask;
-  if (!ask || ask.closed || !ask.was.startsWith("user:")) return;
-  const mark = { who: ask.was };
-  const settings = ask.held.prefs.includes("ui") ? settingChanges() : {};
-  const schemes = ask.held.prefs.includes("schemes") ? schemeChanges(prefsSync.held.schemes) : {}; // theme.js
-  const rules = ask.held.notify ? MassimoParts.notify.heldRules() : null; // ui/src/notify/
-  const before = heldMark();
-  const same = before && before.who === mark.who ? before : {};
-  if (Object.keys(settings).length || same.ui) mark.ui = Object.assign({}, same.ui, settings);
-  if (Object.keys(schemes).length || same.schemes) mark.schemes = Object.assign({}, same.schemes, schemes);
-  if (rules || same.notify) mark.notify = rules || same.notify;
-  if (mark.ui || mark.schemes || mark.notify) store(HELD_KEY, JSON.stringify(mark));
+  const open = ask && !ask.closed && ask.was.startsWith("user:") ? markOf(ask.was, ask.held) : null;
+  const mark = joinMarks(heldNow, open);
+  if (!mark) return;
+  store(HELD_KEY, JSON.stringify(joinMarks(heldMark(), mark)));
 }
 
 // heldMark is what the browser keeps under HELD_KEY, null for nothing
@@ -1028,8 +1161,9 @@ function heldMark() {
 // the user signed in now, else null: kept for another, it is dropped,
 // and the settings and schemes the browser kept of that user forgotten,
 // so that they reach neither the page nor the account of the one in now
-// (forgetUserSettings of app.js, as settleSignIn's forgetSession does);
-// nobody known yet (who is in not read), it stays.
+// (forgetUserSettings of app.js, as settleSignIn's forgetSession does),
+// and nothing of it is told; nobody known yet (who is in not read), it
+// stays.
 async function keptHeld() {
   const kept = heldMark();
   const who = whoIs(state.me);

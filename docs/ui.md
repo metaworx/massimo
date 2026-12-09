@@ -543,6 +543,25 @@ and a change said not sent is not among them (AP SteadyTests v2.3, Block 11).
 What is kept is the settings, the schemes and the rules alone, nothing secret
 (`massimo.held`, gone once taken);
 where the browser keeps nothing (its storage blocked), they are lost.
+Each change is judged on its own at that sign-in,
+each setting, each colour scheme and each notification rule
+(AP SteadyTests v2.5, Block 18, D98-C):
+the page keeps with it the value it replaced and when it was made,
+and a change more than 12 hours old is dropped,
+on the same page too;
+one whose setting the server holds neither as it was before
+nor as the change made it was changed meanwhile, on another device,
+and is superseded: the newer value stays;
+one the server holds already is passed over; the others are sent.
+Of the notification rules only those changed go over the server's.
+A notice at the top of every page, edged as the failed sign-ins' is,
+**Some changes from before you signed in were not saved**,
+lists each change dropped or superseded,
+the setting, the scheme or the rule as the page names it, with its value,
+and why ("Language “Deutsch”: superseded, it was changed in the meantime.");
+it stays until its **Hide**, which gives the focus to ☰, a reload included,
+for that user alone, and goes at a sign-out (`massimo.kept`).
+Another user's sign-in drops the changes without a word.
 For the same user a form's draft stays,
 so that it is one click on **Save** again,
 and where the page's message line said that a write was not sent,
@@ -3786,9 +3805,9 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | Server backups | `serverbackups/` | `#sys-server-backups-body` | — |
 | System info | `sysinfo/` | `#sys-info-body` | — |
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
-| Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow` (app.js, login.js) |
+| Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
