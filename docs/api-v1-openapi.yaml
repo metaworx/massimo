@@ -3439,6 +3439,55 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "502": {$ref: "#/components/responses/RepairStopped"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/rooms/{id}/wakeup:
+    post:
+      summary: Wake up a room's devices, which then listen for about a minute
+      x-capability: repair
+      description: |
+        Sends z:1e,G,<room>, the room's id in two hex digits, through the
+        Cube's queue, held by its duty-cycle and memory-slot holds as every
+        radio command is. It reaches the devices whose C line names the
+        room; they then listen for about a minute, whatever the value, so
+        that what follows reaches them at once. It costs about 3 % of the
+        duty cycle (docs/cube-protocol.md). No preview and no plan.
+        accepted says whether the Cube answered the line with A:, which
+        says nothing of who heard it; the budget is the one the Cube last
+        reported, an A: carrying none. A second wakeup of the room
+        replaces one still waiting in the queue, which answers 409.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200": {$ref: "#/components/responses/WakeupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/wakeup:
+    post:
+      summary: Wake up one device, which then listens for about a minute
+      x-capability: repair
+      description: |
+        Sends z:1e,D,<rf> through the Cube's queue, held by its duty-cycle
+        and memory-slot holds as every radio command is: the device,
+        named by its radio address or its serial, in a room or in none,
+        then listens for about a minute. It costs about 2 to 3 % of the
+        duty cycle. A virtual wall thermostat is no device of the Cube
+        (wake its room), nor is the Cube itself: both 400. No preview and
+        no plan; the answer is that of POST …/rooms/{id}/wakeup.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200": {$ref: "#/components/responses/WakeupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
   /api/v1/cubes/{sn}/reboot:
     post:
       summary: Reboot the Cube (UDP R), which drops the radiograms it has not delivered
@@ -5789,6 +5838,11 @@ components:
               discarded: {type: boolean, description: Always false on 200; a discarded command answers 502}
               budget: {$ref: "#/components/schemas/Budget"}
               confirmation: {type: string, enum: [pending, confirmed], description: "A setpoint, a key lock or a display mode: pending until the devices' states show it (the devices' and the room's confirmation, the log's unconfirmed line after five minutes); a configuration or a week programme until their configurations show it (the line after the last re-read, about six minutes). Confirmed where each shows it already. Absent for other writes"}
+    WakeupResult:
+      description: The Cube took the wakeup's line
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/WakeupResult"}
     BadRequest:
       description: Bad input
       content:
@@ -6559,6 +6613,18 @@ components:
         budget: {$ref: "#/components/schemas/Budget"}
         confirmation: {type: string, enum: [pending], description: "Radiograms were sent: the log's device change line says when the Cube's free slots are back, or names the slots still held and the members left flagged"}
         still_flagged: {type: array, items: {type: string}, description: "The devices reset whose flag the device list read after the resets still shows"}
+    WakeupResult:
+      description: >-
+        A wakeup on demand of a room or a device: whether the Cube answered
+        its line with A:, which says nothing of who heard it, the line, and
+        the budget the Cube last reported, an A: carrying none
+      type: object
+      required: [ok, accepted, line]
+      properties:
+        ok: {type: boolean}
+        accepted: {type: boolean, description: "Whether the Cube answered the line with A:"}
+        line: {type: string, description: "The line sent, such as z:1e,G,06 or z:1e,D,0abcde"}
+        budget: {$ref: "#/components/schemas/Budget"}
     RestorePlan:
       type: object
       required: [plan, radio_commands, duty_cost_pct, budget]

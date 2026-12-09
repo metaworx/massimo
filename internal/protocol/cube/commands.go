@@ -74,12 +74,15 @@ const (
 	WakeupDevice WakeupScope = 'D'
 )
 
-// CmdWakeup keeps devices listening for the given duration, which makes
-// subsequent commands faster. target is a room id (WakeupRoom) or a radio
-// address (WakeupDevice) and is ignored for WakeupAll.
+// CmdWakeup keeps devices listening, which makes subsequent commands
+// faster. target is a room id (WakeupRoom) or a radio address
+// (WakeupDevice) and is ignored for WakeupAll.
 //
-// The docs are ambiguous about the unit; the example "1e" is described as
-// 30 seconds, so seconds are used.
+// The docs read the example "1e" as 30 seconds, so the value is taken as
+// seconds; measured on hardware (2026-11-26 and 27, firmware 1.1.3,
+// docs/cube-protocol.md), a room's wakeup kept a device listening about
+// a minute, whatever the value from 05 to 1e, and a device's woke a
+// device in no room, answered A:.
 func CmdWakeup(seconds uint8, scope WakeupScope, target string) Message {
 	if scope == WakeupAll {
 		return Message{Type: 'z', Data: fmt.Sprintf("%02x,A", seconds)}

@@ -277,7 +277,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
-| `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well |
+| `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password, tokens, the identities they sign in with; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
@@ -5424,6 +5424,47 @@ one past 32 bytes whole, which its user shortens before it is sent.
 The log's **device change** names a re-link `relink`, "unlink all and re-link"
 `unlink_relink`, a re-sent configuration `config` and a placement `move`;
 one of a room has no device and names its `rooms`.
+
+### Wakeups: POST …/rooms/{id}/wakeup and …/devices/{rf}/wakeup
+
+A wakeup on demand of a room or of one device,
+with the capability `repair` (AP ClockWakeup, D1-A):
+a wakeup keeps the devices it reaches listening for about a minute,
+so that what follows reaches them at once,
+for a diagnosis or before commands to a device that answers late.
+
+- `POST …/rooms/{id}/wakeup` sends `z:1e,G,<room>`,
+  the room's id in two hex digits:
+  it reaches the devices whose C line names the room.
+- `POST …/devices/{rf}/wakeup` sends `z:1e,D,<rf>`:
+  the device, named by its radio address or its serial, in a room or in none.
+  A virtual wall thermostat is no device of the Cube (wake its room),
+  nor is the Cube itself: both `400`.
+
+The value is always `1e` (D3-A):
+measured on hardware, the devices listen for about a minute whatever it is,
+and a wakeup ends with the Cube's LAN connection (docs/cube-protocol.md).
+A room's costs about 3 % of the duty cycle, a device's 2 to 3 %.
+The line goes through the Cube's queue as every radio command does,
+held while the duty cycle is used up or fewer than 5 memory slots are free
+(the log's `hold`);
+a second wakeup of the same room or device replaces one still waiting there,
+which answers `409`.
+There is no preview and no plan: one line of a known cost.
+An unknown room answers `404` `room_unknown`,
+an unknown device `404` `device_unknown`,
+a Cube not yet connected `503` `cube_not_connected_yet`.
+
+```json
+{"ok": true, "accepted": true, "line": "z:1e,G,06",
+ "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
+```
+
+`accepted` says whether the Cube answered the line with `A:`,
+which says nothing of which devices heard it;
+`budget` is the one the Cube last reported, an `A:` carrying none.
+The audit row's action is `room.wakeup` or `device.wakeup`,
+and the log shows a **change** line for each.
 
 ### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
 

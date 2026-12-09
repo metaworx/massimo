@@ -48,8 +48,11 @@ const repairRunTimeout = 10 * time.Minute
 
 // repairRoutes registers the repairs, each a GET (the preview) and a
 // POST (the run) under repair; "unlink all and re-link" needs structure
-// as well, which its handler checks.
+// as well, which its handler checks. The wakeups on demand of a room and
+// of a device are under repair too, a POST alone (wakeup_api.go).
 func (s *Server) repairRoutes(api func(pattern, capability string, h func(http.ResponseWriter, *http.Request) error)) {
+	api("POST /api/v1/cubes/{sn}/rooms/{id}/wakeup", "repair", s.wakeRoom)
+	api("POST /api/v1/cubes/{sn}/devices/{rf}/wakeup", "repair", s.wakeDevice)
 	api("GET /api/v1/cubes/{sn}/repair/reset", "repair", s.repair("reset", s.buildCubeReset, false))
 	api("POST /api/v1/cubes/{sn}/repair/reset", "repair", s.repair("reset", s.buildCubeReset, true))
 	api("GET /api/v1/cubes/{sn}/rooms/{id}/repair/reset", "repair", s.repair("reset", s.buildRoomReset, false))

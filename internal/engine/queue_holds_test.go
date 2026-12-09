@@ -6,11 +6,13 @@ package engine
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
@@ -80,6 +82,55 @@ func TestQueueHoldsAResetWithARadiogram(t *testing.T) {
 		t.Fatalf("holds %+v, want one for the memory slots", h)
 	}
 	sameSent(t, lines, []string{m.String(), reset.String(), m.String()})
+}
+
+// A command of a z: line, a wakeup on demand, waits for the holds as a
+// radiogram does (AP ClockWakeup v1.1, Block 2): at a full duty cycle
+// until the budget is read again, and while few memory slots are free;
+// the Cube's A: is its reply.
+func TestQueueHoldsAWakeupLine(t *testing.T) {
+	wake := cube.CmdWakeup(0x1e, cube.WakeupDevice, "0a010d")
+	cases := []struct {
+		name   string
+		opts   Options
+		limit  func(srv *fakecube.Server)
+		freed  func(srv *fakecube.Server)
+		reason string
+		least  time.Duration
+	}{
+		{"duty cycle", Options{DutyWait: 100 * time.Millisecond}, func(srv *fakecube.Server) { srv.Duty = 0x64 }, func(srv *fakecube.Server) { srv.Duty = 0 },
+			HoldDutyCycle, 90 * time.Millisecond},
+		{"memory slots", Options{SlotWait: 200 * time.Millisecond}, func(srv *fakecube.Server) { srv.SetFreeSlots(2) }, func(*fakecube.Server) {},
+			HoldMemorySlots, 190 * time.Millisecond},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var rec holdRecorder
+			tc.opts.OnHold = rec.note
+			srv, q, _ := setup(t, tc.opts)
+			lines := cubewatch.Lines(srv)
+			tc.limit(srv)
+			m := roomSetpoint(t)
+			// The first radio command learns the budget the limit set.
+			q.Enqueue(Command{Lines: []cube.Message{m}}).Wait(context.Background())
+			tc.freed(srv)
+			start := time.Now()
+			res := q.Enqueue(Command{Lines: []cube.Message{wake}}).Wait(context.Background())
+			if res.Err != nil || len(res.Replies) != 1 || res.Replies[0].Type != 'A' {
+				t.Fatalf("result %+v", res)
+			}
+			if d := time.Since(start); d < tc.least {
+				t.Fatalf("did not hold: %s", d)
+			}
+			if h := rec.list(); len(h) != 1 || h[0].Reason != tc.reason {
+				t.Fatalf("holds %+v, want one for the %s", h, tc.name)
+			}
+			// the duty cycle's reconnect, which reads the budget again, its q: left out
+			if got := strs(lines.Since(0, cubewatch.Except('l', 'q'))...); strings.Join(got, " ") != m.String()+" "+wake.String() {
+				t.Fatalf("sent %v, want %v and %v", got, m, wake)
+			}
+		})
+	}
 }
 
 // A command whose Wanted says no once the hold has let it pass is

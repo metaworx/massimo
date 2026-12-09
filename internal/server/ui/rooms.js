@@ -397,6 +397,32 @@ async function lockRoom(room, locked, el) {
   });
 }
 
+// wakeRoom wakes the room's devices on demand from the tile's menu (AP
+// ClockWakeup v1.1, Block 2), for a role with repair: the tile's line
+// says that they now listen for about a minute, so that what is sent to
+// them next reaches them at once. An answer that the Cube did not take
+// the line says so as a discarded write does.
+async function wakeRoom(room, el) {
+  closeMenu(el);
+  await tileWrite(room, "wakeup", async () => {
+    const label = t("label.wakeup", { name: room.name });
+    showTileResult(room.id, t("result.waiting", { label }), true);
+    const n = MassimoParts.session();
+    try {
+      const res = await api("POST", base() + "/rooms/" + room.id + "/wakeup");
+      if (!MassimoParts.stillSession(n)) return; // answered after the session ended
+      const ok = !(res && res.accepted === false);
+      let text = ok ? t("result.roomAwake", { name: room.name }) : t("result.discarded", { label });
+      if (ok && res && res.budget) text = t("result.budget", { text, duty: res.budget.duty_cycle_pct, slots: res.budget.free_memory_slots });
+      showTileResult(room.id, text, ok);
+    } catch (e) {
+      if (!MassimoParts.stillSession(n)) return;
+      showTileResult(room.id, errorText(label, e), false);
+    }
+    loadCubes().catch(() => {});
+  });
+}
+
 // lockDevice locks or unlocks one device from its row, as a write of
 // its room's tile, or with its button busy for a device in no room.
 function lockDevice(d, locked, btn) {

@@ -1030,6 +1030,20 @@ export interface RepairResult {
   still_flagged?: string[];
 }
 
+/**
+ * A wakeup on demand of a room or a device: whether the Cube answered its line
+ * with A:, which says nothing of who heard it, the line, and the budget the
+ * Cube last reported, an A: carrying none
+ */
+export interface WakeupResult {
+  ok: boolean;
+  /** Whether the Cube answered the line with A: */
+  accepted: boolean;
+  /** The line sent, such as z:1e,G,06 or z:1e,D,0abcde */
+  line: string;
+  budget?: Budget;
+}
+
 export interface RestorePlan {
   /**
    * SHA-256 over the step list (texts and command lines); POST …/restore
