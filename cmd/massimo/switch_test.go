@@ -138,7 +138,7 @@ func TestServeCommonPasswordsSwitch(t *testing.T) {
 	}
 	// A value that is neither is refused at the flags; one taken would
 	// leave serve running, so the run is given a limit.
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(time.Minute))
 	defer cancel()
 	out, err := exec.CommandContext(ctx, builtBinary(t), "-env", os.DevNull, "-data", t.TempDir(),
 		"serve", "-listen", "127.0.0.1:0", "-proxy", "off", "-discover-interval", "0", "-common-passwords=maybe").CombinedOutput()
