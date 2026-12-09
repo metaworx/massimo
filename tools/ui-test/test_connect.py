@@ -1664,6 +1664,48 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert connects(page, 5), "the main ☰'s Select server"
 
 
+REBIND = {"status": {"can": True, "user": "", "rebind": True, "bound": False, "ask": "start", "plain": False}, "keepAs": "operator"}
+
+
+def rebind_card(new_context, guard, watch):
+    page = server_page(new_context, guard, watch, REBIND)
+    page.locator("#login-dialog[open]").wait_for()
+    page.locator("#login-rebind").wait_for(state="visible")
+    return page
+
+
+def sign_in_with_password(page):
+    page.locator("#login-user").fill("operator")
+    page.locator("#login-password").fill(OPERATOR_PASSWORD)
+    page.locator("#login-form button[type=submit]").click()
+    wait_rooms(page)
+
+
+def test_server_page_rebinds_a_login_kept_before_binding(new_context, case, watch, guard):
+    """A login kept before binding at a server that can bind (login.status's
+    rebind, AP MobileApp v1.7, D155-C): the card has no fingerprint, says
+    the app keeps a new, bound login after the password, and the switch is
+    on by itself; the sign-in asks the app to keep it (login.keep), and
+    turns nothing off."""
+    page = rebind_card(new_context, guard, watch)
+    assert page.locator("#login-way-fp").is_hidden(), "no fingerprint for a login that is to be replaced"
+    assert page.locator("#login-keep").is_checked(), "the switch on by itself"
+    sign_in_with_password(page)
+    assert len(calls(page, "login.keep")) == 1, "the new, bound login is kept"
+    assert not calls(page, "login.off"), "and the old one is not turned off by itself"
+
+
+def test_server_page_rebind_with_the_switch_off_turns_the_old_login_off(new_context, case, watch, guard):
+    """The switch off on a rebind: the old login is turned off, its key
+    ended (login.off), and nothing is kept (docs/app.md, D155-C)."""
+    page = rebind_card(new_context, guard, watch)
+    page.locator("#login-keep-row .slider").click()
+    assert not page.locator("#login-keep").is_checked()
+    sign_in_with_password(page)
+    assert len(calls(page, "login.off")) == 1, "the old login turned off"
+    assert not calls(page, "login.keep"), "and none kept"
+
+
 def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     """Sign out on a server's page in the app, from ☰ and from the
     personal page, ends the session, forgets it in the app, and shows the
@@ -2122,6 +2164,61 @@ def test_connect_login_key_id(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin", "login")
     text = panel.locator(".server-login-kept").inner_text()
     assert text.startswith(LOGIN_KEPT[case.lang]) and "45" not in text, f"no id it does not know: {text!r}"
+
+
+def test_connect_login_binding(new_context, case, watch, guard):
+    """The Login section says whether the kept login is bound to the phone
+    (AP MobileApp v1.7, Block 22; the bridge's version 8): "Bound to this
+    phone" where it is; "Kept before binding: the next sign-in binds it"
+    where it is not and the server can bind (healthz's key_proof, the
+    probe's); "This server cannot bind the login" where it is not and the
+    server cannot; nothing of it where no login is kept or the server does
+    not answer, which would tell nothing. A server whose clock the phone's
+    time for it is off from, as the app says (clock_off), shows the offset
+    with its sign: ahead, or behind."""
+    bound = server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", login_key=45)
+    bound["login_bound"] = True
+    bound["clock_off"] = 42  # the app's word: the phone's time for the server is ahead
+    unbound = server("s2", "Cabin", NODE2, lan=CABIN_LAN, login="bob", login_key=46)
+    unbound["login_bound"] = False
+    old = server("s3", "Barn", NODE4, lan=BARN_LAN, login="carla", login_key=47)
+    old["login_bound"] = False
+    old["clock_off"] = -7  # and behind
+    off = server("s4", "Shed", NODE5, lan=SHED_LAN, login="dora", login_key=48)
+    off["login_bound"] = False
+    plain = server("s5", "Attic", NODE6, lan=ATTIC_LAN)
+    config = {"servers": [bound, unbound, old, off, plain],
+              "answers": {HOME_LAN: {"node": NODE1, "key_proof": True}, CABIN_LAN: {"node": NODE2, "key_proof": True}, BARN_LAN: {"node": NODE4},
+                          ATTIC_LAN: {"node": NODE6, "key_proof": True}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    for name in ("Home", "Cabin", "Barn", "Attic"):
+        wait_state(page, name, st["lan"])
+    wait_state(page, "Shed", st["offline"])
+
+    def lines(name):
+        panel = settings_of(page, name, "login")
+        got = {c: panel.locator("." + c).count() for c in ("server-login-bound", "server-login-unbound", "server-login-bind-old")}
+        text = {c: panel.locator("." + c).inner_text() for c, n in got.items() if n}
+        row(page, name).locator(".server-cog").click()
+        return text
+
+    assert lines("Home") == {"server-login-bound": said(page, "connect.loginBound")}
+    assert lines("Cabin") == {"server-login-unbound": said(page, "connect.loginUnbound")}
+    assert lines("Barn") == {"server-login-bind-old": said(page, "connect.bindOld")}
+    assert lines("Shed") == {}, "a server that does not answer: nothing known of what it can bind"
+    assert lines("Attic") == {}, "no login kept: no line"
+
+    # the phone's time for the server off by what the app says (the bridge's clock_off): its sign says ahead or behind
+    panel = settings_of(page, "Home", "login")
+    ahead = said(page, "connect.clockOff", offset=42, how=said(page, "connect.clockAhead"))
+    assert panel.locator(".server-clock-off").inner_text() == ahead, panel.locator(".server-clock-off").inner_text()
+    row(page, "Home").locator(".server-cog").click()
+    panel = settings_of(page, "Barn", "login")
+    behind = said(page, "connect.clockOff", offset=7, how=said(page, "connect.clockBehind"))
+    assert panel.locator(".server-clock-off").inner_text() == behind, panel.locator(".server-clock-off").inner_text()
+    named_buttons(page, "a server's settings with the binding")
+    assert_axe(page, "a server's settings with the binding")
 
 
 # --- the list (AP MobileApp, Block 19) ---------------------------------

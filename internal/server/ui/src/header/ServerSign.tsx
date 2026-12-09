@@ -36,6 +36,7 @@ export function serverState(): string {
 
 /** serverWords say the server's state, for the pile's label and tooltip. */
 export function serverWords(st: string): string {
+  if (st === "down" && state.cannotSign) return state.cannotSign;
   return t("server." + st, { version: updateLatest(), seconds: state.settings.poll });
 }
 

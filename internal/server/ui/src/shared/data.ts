@@ -40,7 +40,7 @@ Object.defineProperty(state, "me", { enumerable: true, configurable: true, get: 
 // chosen, each Cube's daylight-saving rules, and the server's state: the
 // loads of app.js and the stream write them (loadCubes, selectCube,
 // addFound, loadTimeZone, serverReached, checkVersion).
-adopt(state, ["cubes", "found", "serial", "tz", "serverDown", "newVersion"]);
+adopt(state, ["cubes", "found", "serial", "tz", "serverDown", "cannotSign", "newVersion"]);
 // The chosen Cube's rooms, each a live item, a signal per field: a state
 // event writes a room's devices (updateDevice), so that its tile alone is
 // drawn again, and a load writes the list whole (loadRooms), each room
