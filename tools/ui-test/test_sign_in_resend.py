@@ -615,8 +615,11 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     nor send it with the settings' push that sign-in held and sends on
     (AP SteadyTests v1.1, D14-A), whether the server holds the user's
     settings at the sign-in or holds none (server_holds_settings). That
-    push is the test's own, scheduled after the dismissal as a change of a
-    setting schedules one: the field's change is one (commit_field), its
+    push is the test's own, a change of another setting after the
+    dismissal, the clock's (setSetting, as its choice does): the sign-in
+    sends a held push only where it carries a change (AP SteadyTests v2.5,
+    Block 18), and the push carries it but not the refused poll. The
+    field's change is one (commit_field), its
     push the one the 401 met, and none waits after it, where a change the
     test dispatched once had the field's blur, as the card took the focus,
     push the settings again (AP SteadyTests v1.4, Block 23). Fails on the
@@ -633,15 +636,15 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     assert wait_until(page, said, 5), "the message line says it was not sent"
     assert page.evaluate("!prefsSync.timer && loginPromise.ask.held.prefs.length === 0"), \
         "no push of the settings waits, nor does the sign-in hold one: the change was pushed once"
-    # the push the later sign-in holds and sends on, the test's own: the settings scheduled after the dismissal, as a
-    # change of a setting schedules them (schedulePreferences of login.js); held until the later read's 401 has
+    # the push the later sign-in holds and sends on, the test's own: a change of the clock after the dismissal, which
+    # schedules the settings (setSetting of app.js, schedulePreferences of login.js); held until the later read's 401 has
     # opened the sign-in, which takes it, since without a session it would be refused and said not sent anew,
     # opening a sign-in of its own
     with held_timers(page, "push"):
         page.evaluate("document.getElementById('login-dialog').close()")
         assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "dismissed: the page is back"
         assert page.evaluate(said), "with the line"
-        page.evaluate("schedulePreferences('ui')")
+        page.evaluate("setSetting('clock', 'cube')")
         page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
         assert wait_until(page, DIALOG_OPEN, 5), "a read's 401 opens the sign-in again"
         assert wait_held(page, reads.sent), "the read meets the 401"
@@ -653,6 +656,7 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     assert wait_held(page, pushes, n=pushed + 1), "the settings pushed a second after the sign-in, which could say it again"
     bodies = [p.post_data_json or {} for p in pushes[pushed:]]
     assert all(b.get("poll") != 37 for b in bodies), f"the push after the sign-in does not carry the change: {bodies}"
+    assert bodies[-1].get("clock") == "cube", f"it carries the held change of the clock: {bodies}"
     assert len(reads.sent) == 2, f"the read is sent again: {len(reads.sent)}"
     assert not page.evaluate(said), "the message line shows nothing of the write before"
 
