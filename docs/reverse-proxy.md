@@ -58,12 +58,23 @@ a client sent lets the client pick its address.
 For a key held to a list the server therefore refuses a request
 whose `X-Real-IP` names another client than the one read from `X-Forwarded-For`,
 unless that `X-Real-IP` is a trusted proxy itself (a chain of proxies):
-`403` `key_address_refused`, logged as a warning that names both.
+`401` `token_wrong`, as for a token that ended, logged as a warning that
+names both and written on the key's row (`refused_from`, `refused_at`).
 The lockout, the audit and the log go on reading the client as above.
 Behind a proxy that is not in it, every request it forwards with a header
-is refused for such a key (`403` `key_address_refused`),
+is refused for such a key (`401` `token_wrong`; v0.18.0-alpha.1 answered
+`403` `key_address_refused`, a code that is gone),
 and one that adds no header, as a plain port forward,
 is the proxy's own address, which the list must then name.
+A key bound to its phone (docs/api-v1.md, "A key bound to its phone") holds no
+list, so no proxy setting changes it: its signature, in the header
+`X-Massimo-Key-Proof`, does not depend on the client's address, and the proxy
+must pass that header on, as it passes `Authorization`.
+The phone also signs by the server's clock, which it reads from the `Date`
+of every answer, and a proxy may send its own: nginx replaces the upstream's
+`Date` with its own unless `proxy_pass_header Date;` is set, and the phone
+then follows the proxy's clock, which the server judges by its own.
+Keep the proxy's clock synced, or pass the header through.
 
 ## A path prefix
 

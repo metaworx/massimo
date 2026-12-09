@@ -420,7 +420,10 @@ CREATE TABLE tokens (
     idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
     secret_at      TEXT,                         -- migration 0106: when an API key last took a new secret; NULL until it takes one
     allowed_from   TEXT,                         -- migration 0108: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
-    manages_users  INTEGER NOT NULL DEFAULT 0    -- migration 0109: 1 for a key held to addresses that manages other users without the password
+    manages_users  INTEGER NOT NULL DEFAULT 0,   -- migration 0109: 1 for a key held to addresses that manages other users without the password
+    bind_key       TEXT,                         -- migration 0200: the public key of the phone an API key is bound to, an SPKI in base64url, P-256; NULL for every other token
+    refused_from   TEXT,                         -- migration 0200: the address of the key's last refused request, its session's included; NULL until one
+    refused_at     TEXT                          -- migration 0200: the time of that request, written at most once a minute per key
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -1398,6 +1401,29 @@ A binary for 24 to 108 ignores the column and asks such a key as any.
 Its down part, `0109_token_manages.down.sql`, drops the column,
 taking the file back to 108;
 it loses which keys were switched, and only that.
+`0200_token_bind.sql`, the first of 0.19's block,
+after 0109, which closed 0.18's (AP MobileApp v1.7, Block 22, D147-E),
+adds `tokens.bind_key`, `tokens.refused_from` and `tokens.refused_at`,
+columns `NULL` where not written, additively, keeping `min_reader` 24:
+`bind_key` is the public key of the key pair the phone keeps in its Keystore,
+an SPKI in base64url, P-256 alone, which the server checks the phone's
+signature against (`internal/server/keyproof.go`) and from which no secret
+of the phone's can be had;
+a session made from a key reads its key's, as it reads its key's list,
+and holds none of its own.
+`refused_from` and `refused_at` are the address and the time of the last
+request of a key, or of its session, refused for a missing or wrong signature
+or for an address outside the key's list (D150-F),
+written at most once a minute per key, on the key's row.
+The store refuses a key made with `bind_key` and a list or the switch
+(`ErrBindWithList`; D156-C).
+A binary for 24 to 109 ignores the columns and takes a bound key as any key,
+its signature not asked for,
+so a rollback to one loosens every bound key until a binary of 200 runs again
+(D155-C).
+Its down part, `0200_token_bind.down.sql`, drops the three columns,
+taking the file back to 109;
+it loses which keys were bound and each key's last refusal, and only that.
 
 Rules:
 

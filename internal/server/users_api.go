@@ -1187,7 +1187,16 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 // key held to addresses to manage other users without the password,
 // asked of every bearer, 400 key_switch_needs_from for a key without a
 // list (AP KeyLife v1.3, Block 12, D26-A, D45-A); a key made by a
-// switched key does not take its switch.
+// switched key does not take its switch. bind_key, an EC P-256 public key
+// as an SPKI in base64url, binds the key to the phone that holds the
+// private key (AP MobileApp v1.7, Block 22, D147-E): the request carries
+// the phone's proof of purpose make in the body's bind_proof, in the
+// header's form (t=…, d=…, w=…, s=…), apart from X-Massimo-Key-Proof, which is
+// the caller's own proof, and a key that does not read, a proof that is
+// missing or fails is 400 key_bind_bad;
+// beside allowed_from or manages_users, or with the list a bearer held to
+// addresses would give it, 400 key_bind_list (D156-C). Such a key answers
+// only with the phone's signature (keyproof.go).
 func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1203,6 +1212,8 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		ExpiresAt    json.RawMessage `json:"expires_at"`
 		AllowedFrom  []string        `json:"allowed_from"`
 		ManagesUsers bool            `json:"manages_users"`
+		BindKey      string          `json:"bind_key"`
+		BindProof    string          `json:"bind_proof"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
@@ -1210,6 +1221,9 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	req.Label = strings.TrimSpace(req.Label)
 	if req.Label == "" || len(req.Label) > maxLabel {
 		return refuse(http.StatusBadRequest, codeTokenLabelLength, maxLabel)
+	}
+	if req.BindKey != "" && (len(req.AllowedFrom) > 0 || req.ManagesUsers) {
+		return refuse(http.StatusBadRequest, codeKeyBindList)
 	}
 	end, _, err := expiresOf(req.ExpiresAt)
 	if err != nil {
@@ -1241,6 +1255,28 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if req.ManagesUsers && len(from) == 0 {
 		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom)
 	}
+	// A key bound to its phone holds no list, the one a bearer held to
+	// addresses would give it included (D156-C), and is made with the
+	// phone's proof, before the ask so that a password is not spent on a
+	// key that fails (D32-A).
+	var bind string
+	if req.BindKey != "" {
+		if len(from) > 0 {
+			return refuse(http.StatusBadRequest, codeKeyBindList)
+		}
+		pub, canonical, ok := parseBindKey(req.BindKey)
+		proof := parseKeyProof(req.BindProof)
+		// The make proof's time is judged as a request's is: 401
+		// clock_off with the signed offset, so that the app corrects
+		// itself from the refusal's Date and tries again (D161-C).
+		if err := proofClockOff(proof, s.proofNow()); err != nil {
+			return err
+		}
+		if !ok || proof == nil || !keyProofWindowOK(proof.w, s.proofNow()) || !keyProofValid(pub, keyProofMake, proof, keyProofMakeID) {
+			return refuse(http.StatusBadRequest, codeKeyBindBad)
+		}
+		bind = canonical
+	}
 	ask := askMake
 	if req.IdleExempt || req.ManagesUsers {
 		ask = askGive
@@ -1248,7 +1284,7 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, ask); err != nil {
 		return err
 	}
-	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
+	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: req.ManagesUsers, BindKey: bind}
 	if p.named() && p.token.Kind == store.TokenAPI {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
@@ -1281,6 +1317,9 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if tok.ManagesUsers {
 		line = append(line, "manages_users", true)
 	}
+	if tok.BindKey != "" {
+		line = append(line, "bound", true)
+	}
 	s.log.Info("api key created", line...)
 	writeJSON(w, http.StatusCreated, newKeyAnswer(secret, viewToken(tok)))
 	return nil
@@ -1298,6 +1337,9 @@ func newKeyAnswer(secret string, v tokenView) map[string]any {
 	}
 	if v.ManagesUsers {
 		out["manages_users"] = true
+	}
+	if v.Bound {
+		out["bound"] = true
 	}
 	return out
 }
@@ -1420,6 +1462,11 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	if held && id == file.ID {
 		return refuse(http.StatusConflict, codeTokenSettingsKey)
+	}
+	// A key bound to its phone holds no list and no switch, whatever the
+	// body says of either (AP MobileApp v1.7, Block 22, D156-C).
+	if tok.BindKey != "" && (req.AllowedFrom != nil || req.ManagesUsers != nil) {
+		return refuse(http.StatusConflict, codeKeyBound, id)
 	}
 	// Each field's own rule; the exclusion is who manages the user's alone.
 	if req.IdleExempt != nil {
@@ -1558,6 +1605,12 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	if held && id == file.ID {
 		return refuse(http.StatusConflict, codeTokenSettingsKey)
+	}
+	if tok.BindKey != "" {
+		// A new secret would go to someone without the phone's private
+		// key: the phone keeps its login anew (AP MobileApp v1.7, Block 22,
+		// D156-C).
+		return refuse(http.StatusConflict, codeKeyBound, id)
 	}
 	if u.IntegrationID != 0 {
 		return refuse(http.StatusForbidden, codeNewSecretIntegration)

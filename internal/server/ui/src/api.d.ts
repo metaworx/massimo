@@ -759,6 +759,24 @@ export interface Token {
    */
   manages_users?: boolean;
   /**
+   * An API key bound to the phone that made it (AP MobileApp v1.7, D147-E): it
+   * answers, and so does its session, only with the phone's signature in
+   * X-Massimo-Key-Proof; absent for off and for a session, whose key says it
+   */
+  bound?: boolean;
+  /**
+   * The address of the last request of an API key, or of a session made from
+   * it, refused for a missing or wrong signature or for an address outside the
+   * key's list (AP MobileApp v1.7, D150-F); written at most once a minute per
+   * key; absent until one was
+   */
+  refused_from?: string;
+  /**
+   * When that request was refused; absent until one was
+   * @format date-time
+   */
+  refused_at?: string;
+  /**
    * When an API key last took a new secret (POST …/tokens/{id}/rekey, AP
    * KeyLife, Block 5); absent for a key that never did and for a session
    * @format date-time
@@ -806,6 +824,10 @@ export interface NewKey {
    * v1.3, D45-A); absent for off
    */
   manages_users?: boolean;
+  /**
+   * The key is bound to its phone (AP MobileApp v1.7, D147-E); absent for off
+   */
+  bound?: boolean;
 }
 
 /**

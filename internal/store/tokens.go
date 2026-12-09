@@ -82,6 +82,11 @@ var ErrKeyKept = errors.New("store: the key is kept from the idle limit")
 // D26-A, D45-A), judged on the row as it is written.
 var ErrSwitchNeedsFrom = errors.New("store: only a key held to addresses manages other users without the password")
 
+// ErrBindWithList is the error of an API key made bound to a phone (AP
+// MobileApp v1.7, Block 22, D156-C) together with a list of addresses or
+// the switch to manage other users: a bound key holds neither.
+var ErrBindWithList = errors.New("store: a key bound to its phone holds no list of addresses and no switch")
+
 // Token is one row of tokens, without the hash.
 type Token struct {
 	ID           int64
@@ -132,6 +137,21 @@ type Token struct {
 	// KeyLife v1.3, D26-A, D45-A); false for every other token, a session
 	// made from such a key among them.
 	ManagesUsers bool
+	// BindKey is the public key of the key pair the phone that made an API
+	// key keeps (bind_key, migration 0200; AP MobileApp v1.7, Block 22,
+	// D147-E): an SPKI in base64url, P-256 alone, "" for a key that is no
+	// phone's. For a session made from a key it is the key's, read with its
+	// row by TokenByHash, TokenAlive and TokenAliveAs; Token and Tokens give
+	// a session none. A key with it answers only with the phone's
+	// signature, and so does its session (server/keyproof.go).
+	BindKey string
+	// RefusedFrom and RefusedAt are the address and the time of the last
+	// request of this key, or of a session made from it, that was refused
+	// for a missing or wrong signature or for an address outside its list
+	// (refused_from and refused_at, migration 0200; D150-F); empty and zero
+	// until one is. They sit on the key's row, never a session's.
+	RefusedFrom string
+	RefusedAt   time.Time
 
 	// SettingsKey, IdleEndsAt, EndsAt and Ended are the token's life under
 	// the rule alive at the check that read it (lifeRule.apply): Tokens,
@@ -217,8 +237,8 @@ func NewSecret() (string, error) {
 // k's, joined as tokenJoins joins it (AP KeyLife v1.3, D44-A).
 const (
 	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash, t.manages_users`
-	tokenColumns     = tokenColumnsBase + `, t.allowed_from`
-	liveTokenColumns = tokenColumnsBase + `, CASE WHEN t.parent_id IS NULL THEN t.allowed_from ELSE k.allowed_from END`
+	tokenColumns     = tokenColumnsBase + `, t.allowed_from, t.bind_key, t.refused_from, t.refused_at`
+	liveTokenColumns = tokenColumnsBase + `, CASE WHEN t.parent_id IS NULL THEN t.allowed_from ELSE k.allowed_from END, CASE WHEN t.parent_id IS NULL THEN t.bind_key ELSE k.bind_key END, t.refused_from, t.refused_at`
 )
 
 // tokenJoins joins a token t to its user u and to the key k a session was
@@ -345,14 +365,15 @@ func (r lifeRule) apply(t *Token) {
 
 func scanToken(row scanner) (Token, error) {
 	var t Token
-	var created, expires, used, deleted, secretAt, allowed sql.NullString
+	var created, expires, used, deleted, secretAt, allowed, bind, refusedFrom, refusedAt sql.NullString
 	var parent, madeBy sql.NullInt64
 	if err := row.Scan(&t.ID, &t.UUID, &t.UserID, &t.Kind, &t.Label, &created, &expires, &used, &t.LastUsedFrom, &deleted, &t.Version, &parent, &madeBy,
-		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &t.ManagesUsers, &allowed); err != nil {
+		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &t.ManagesUsers, &allowed, &bind, &refusedFrom, &refusedAt); err != nil {
 		return Token{}, err
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.DeletedAt = parseTime(created), parseTime(expires), parseTime(used), parseTime(deleted)
 	t.SecretAt = parseTime(secretAt)
+	t.BindKey, t.RefusedFrom, t.RefusedAt = bind.String, refusedFrom.String, parseTime(refusedAt)
 	t.AllowedFrom = parsePrefixes(allowed)
 	t.ParentID, t.MadeBy = parent.Int64, madeBy.Int64
 	return t, nil
@@ -446,6 +467,12 @@ type KeyOptions struct {
 	// a key without AllowedFrom is ErrSwitchNeedsFrom. Who may set it is
 	// the caller's question, the server's.
 	ManagesUsers bool
+	// BindKey binds the key to the phone whose public key it is (AP
+	// MobileApp v1.7, Block 22, D147-E): an SPKI in base64url, P-256,
+	// as the server has checked it; "" for a key that is no phone's. A
+	// bound key holds no list and no switch (D156-C): AllowedFrom or
+	// ManagesUsers beside it is ErrBindWithList.
+	BindKey string
 }
 
 // AddKey creates an API key for a user with opts, its end date the one
@@ -543,10 +570,17 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 	if manages && allowed == nil {
 		return 0, ErrSwitchNeedsFrom
 	}
-	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, madeBy, madeBy, TokenAPI,
+	bind := opts.BindKey
+	if kind != TokenAPI {
+		bind = ""
+	}
+	if bind != "" && (allowed != nil || manages) {
+		return 0, ErrBindWithList
+	}
+	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, nullText(bind), madeBy, madeBy, TokenAPI,
 		makerHash, makerHash}, r.args()...)
-	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
+	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users, bind_key)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("store: add token: %w", err)
 	}
@@ -1193,6 +1227,23 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	}
 	r.apply(&t)
 	return t, nil
+}
+
+// NoteRefusal records on a key's row the address and the time of a
+// request of the key, or of a session made from it, that was refused for
+// a missing or wrong signature or for an address outside its list (AP
+// MobileApp v1.7, Block 22, D150-F): refused_from and refused_at, the
+// store's now. The server calls it at most once a minute per key. The
+// row's version is left as a use leaves it.
+func (s *Store) NoteRefusal(ctx context.Context, keyID int64, from string) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET refused_from = ?, refused_at = ? WHERE id = ? AND kind = ?`,
+		from, s.nowText(), keyID, TokenAPI); err != nil {
+		return fmt.Errorf("store: key %d: refusal: %w", keyID, err)
+	}
+	return nil
 }
 
 // TouchToken records a use at now from an address and, for a session,
