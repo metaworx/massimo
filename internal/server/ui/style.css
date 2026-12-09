@@ -2672,6 +2672,13 @@ massimo-week-program { display: contents; }
 .failed-sign-ins-list button { white-space: nowrap; }
 .failed-sign-ins-older { margin: 0 0 8px; }
 .failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+/* The changes from before a sign-in that it did not save, at the top of
+   every page (ui/src/signin/KeptChanges.tsx): edged as the failed
+   sign-ins' notice, a line per change, Hide below. */
+.notice.kept-changes { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
+.kept-changes-list { margin: 6px 0 8px; padding-left: 1.25em; }
+.kept-changes-list li { padding: 2px 0; }
+.kept-changes-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* the open server's warning's buttons (ui/src/signin/Banner.tsx): Create the
    owner… and Hide after its text, wrapping under it on a phone */
 .open-banner-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }

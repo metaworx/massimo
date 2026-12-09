@@ -269,8 +269,8 @@ func TestDiscoveryLeavesOutTheProxysOwnAnswers(t *testing.T) {
 	// The server's proxy answers discovery on own; the request goes to
 	// itself as well, as a broadcast would.
 	own := freeUDP(t, "127.0.0.1")
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	// The start waits for the Cube, whose greeting data the proxy needs
 	// to answer at all.
 	ts := startServer(t, discovering(Options{DiscoveryAddr: own, DiscoveryTargets: []string{own, other.Addr()},
@@ -328,8 +328,8 @@ func TestDiscoveryLeavesOutALaterProxysAnswers(t *testing.T) {
 	}
 	defer other.Close()
 	own := freeUDP(t, "127.0.0.1")
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	r := startServer(t, discovering(Options{DiscoveryAddr: own, DiscoveryTargets: []string{own, other.Addr()}}), listenOn(ports))
 	ts, s := r.ts, r.s
 	if !s.startProxy(ProxyListener{Serial: "KEQ0000100", Addr: proxyAddr, Discovery: true, DiscoverySerial: "KEQ0000999"}) {
@@ -467,8 +467,8 @@ func TestDiscoveryWithoutThePort(t *testing.T) {
 func TestDiscoveryPortShared(t *testing.T) {
 	t.Parallel()
 	own := freeUDP(t, "127.0.0.1")
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	s := startServer(t, discovering(Options{DiscoveryAddr: own, Proxy: []ProxyListener{{Addr: proxyAddr, Discovery: true}}}), listenOn(ports)).s
 	testkit.Eventually(t, "the proxies' discovery socket", func() bool {
 		s.mu.RLock()

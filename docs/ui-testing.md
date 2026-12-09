@@ -1,4 +1,4 @@
-# Testing the web UI (v1.60.0)
+# Testing the web UI (v1.60.1)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -1120,6 +1120,7 @@ software update, maintenance, system info, my settings, appearance,
 notifications, my profile, the page's chrome, the sign-in dialog,
 the first owner's form in it with its step that keeps the server open,
 the notice of failed sign-ins on one's own name (AP FailedSignIns),
+the notice of the changes a sign-in did not save (AP SteadyTests v2.5, Block 18),
 the open server's warning and Users on a server without users (AP FirstOwner),
 and ↑.
 Each has the CSS selectors of its containers,

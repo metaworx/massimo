@@ -103,7 +103,7 @@ func TestOpenRunsAgainstFakeCube(t *testing.T) {
 	clearCubeEnv(t)
 	t.Setenv("MASSIMO_CUBE_KEQ0000100_ADDRESS", startFakeCube(t))
 	data := t.TempDir()
-	logger, logs := testkit.LogWatch(nil)
+	logger, logs := testkit.FailureLog(t, nil)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: data, Version: "massimo test", Proxies: []string{"off"},
 		RefreshInterval: &never, DiscoverInterval: &never, Logger: logger})
 	if err != nil {
@@ -154,7 +154,7 @@ func TestOpenWithoutStore(t *testing.T) {
 	noCubeEnv(t)
 	data := t.TempDir()
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: startFakeCube(t), DataDir: data, Proxies: []string{"off"},
-		RefreshInterval: &never, DiscoverInterval: &never, Logger: quietLog()})
+		RefreshInterval: &never, DiscoverInterval: &never, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestOpenIntervals(t *testing.T) {
 	}
 	st.Close()
 	stale := 90 * time.Second // below the API's minimum of an hour, as a test gives it
-	inst, err := Open(ctx, Config{Listen: "127.0.0.1:0", DataDir: data, RefreshInterval: &never, StaleAfter: &stale, Logger: quietLog()})
+	inst, err := Open(ctx, Config{Listen: "127.0.0.1:0", DataDir: data, RefreshInterval: &never, StaleAfter: &stale, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestOpenPollNever(t *testing.T) {
 	st.Close()
 	zero := time.Duration(0)
 	inst, err := Open(ctx, Config{Listen: "127.0.0.1:0", DataDir: data, Proxies: []string{"off"},
-		PollInterval: &zero, RefreshInterval: &never, DiscoverInterval: &never, Logger: quietLog()})
+		PollInterval: &zero, RefreshInterval: &never, DiscoverInterval: &never, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func fakeAnnounce(t *testing.T, err error) (got chan announce.Service, stopped c
 func TestRunAnnounces(t *testing.T) {
 	clearCubeEnv(t)
 	got, stopped := fakeAnnounce(t, nil)
-	logger, logs := testkit.LogWatch(nil)
+	logger, logs := testkit.FailureLog(t, nil)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
 		Announce: Announce{On: true, Name: "box.example.lan", Version: "v0.12.0"}, Logger: logger})
 	if err != nil {
@@ -439,7 +439,7 @@ func TestRunAnnounces(t *testing.T) {
 func TestRunUnannouncedWarns(t *testing.T) {
 	clearCubeEnv(t)
 	got, _ := fakeAnnounce(t, errors.New("no interface joined the mDNS group"))
-	logger, logs := testkit.LogWatch(nil)
+	logger, logs := testkit.FailureLog(t, nil)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
 		Announce: Announce{On: true}, Logger: logger})
 	if err != nil {
@@ -454,7 +454,7 @@ func TestRunUnannouncedWarns(t *testing.T) {
 	}
 	logs.Has(t, 0, "the warning that nothing was announced", testkit.MsgAt(slog.LevelWarn, "not announced on the LAN", "source", "system", "error", "no interface joined the mDNS group"))
 
-	logger, logs = testkit.LogWatch(nil)
+	logger, logs = testkit.FailureLog(t, nil)
 	inst, err = Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: "127.0.0.1:1", Proxies: []string{"off"}, DiscoverInterval: &never,
 		Announce: Announce{On: true}, Logger: logger})
 	if err != nil {
@@ -517,7 +517,7 @@ func TestOpenDiscoveryListen(t *testing.T) {
 	defer responder.Close()
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: startFakeCube(t), DataDir: t.TempDir(), Proxies: []string{"off"},
 		RefreshInterval: &never, DiscoverInterval: &never, DiscoveryTargets: []string{responder.Addr()}, DiscoveryListen: held.LocalAddr().String(),
-		discoveryWait: testkit.Scale(200 * time.Millisecond), Logger: quietLog()})
+		discoveryWait: testkit.Scale(200 * time.Millisecond), Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -542,7 +542,7 @@ func TestAnnounceSetting(t *testing.T) {
 	t.Parallel()
 	st := testStore(t, t.TempDir())
 	ctx := context.Background()
-	logger, logs := testkit.LogWatch(nil)
+	logger, logs := testkit.FailureLog(t, nil)
 	for _, c := range []struct {
 		value, listen string
 		want          bool
@@ -577,7 +577,7 @@ func TestRunAnnouncesBySetting(t *testing.T) {
 	}
 	st.Close()
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: dir, Proxies: []string{"off"}, DiscoverInterval: &never,
-		Announce: Announce{Auto: true}, Logger: quietLog()})
+		Announce: Announce{Auto: true}, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +599,7 @@ func TestOpenNotLookingOnTheLoopback(t *testing.T) {
 	t.Parallel()
 	noCubeEnv(t)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: t.TempDir(), Proxies: []string{"off"}, DiscoverInterval: &never,
-		Announce: Announce{Auto: true}, Logger: quietLog()})
+		Announce: Announce{Auto: true}, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -633,7 +633,7 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 	}
 	st.Close()
 	inst, err := Open(ctx, Config{Listen: "127.0.0.1:0", DataDir: data, Version: "massimo test", Proxies: []string{"off"},
-		RefreshInterval: &never, DiscoverInterval: &never, Logger: quietLog()})
+		RefreshInterval: &never, DiscoverInterval: &never, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

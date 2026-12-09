@@ -180,6 +180,7 @@ two reads where one moment is compared.
 |-------|--------|----------------------|---------|
 | Go | `testkit.Watch`: `Mark`, then `Await`, `AwaitN` or `AwaitAll` from the mark; `Has`, `HasNot` once the action is over; `Never` with an end | the next line or event after an action: the fake Cube's lines (`cubewatch.Lines`), the server's log (`testkit.LogWatch`), a stream (`testkit.StreamWatch`), a channel (`testkit.ChanWatch`) | "The watcher" |
 | Go | `testkit.Eventually`, `testkit.Within`, `testkit.Never` | a state that is to come, or one that is not to come before an end | "The kit" |
+| Go | `testkit.FailureLog(t, level)`; `serverLog(t)` in `internal/serve` | a product the test starts whose log it does not check: the log is printed where the test fails, so that a wait that timed out says what the product logged | "The watcher" |
 | Go | `testkit.Ready(t, c)` | a Cube client the test has just started, before its first step: its first greeting, the one wait the tests of `internal/cubelan`, `cubeio`, `proxy`, `backup`, `engine` and `server` take | "The kit" |
 | Go | `testkit.HoldRequest(t, addr, method, path, header, body, n)`, then `Held()` and `Finish(what)`; `testkit.NewMoments(t)` | a request that is to be in flight when the server is stopped or cut off: sent in part and held until the server says it holds it (`100 Continue`), never by a sleep after its head, with the step that follows it waiting for a sign of the server's own; the moments of every step logged | "The kit" |
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
@@ -255,7 +256,7 @@ a port another program takes, the tests running beside it.
 
 | Suite | Helper | When a test takes it | In full |
 |-------|--------|----------------------|---------|
-| Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `heldPorts` in `internal/server` | a port the test uses, held from its first listen to its end | "Ports" |
+| Go | `testkit.Listen(t)`, `testkit.ListenPacket(t)`; `testkit.Ports` with `Hold`, `Taken`, `Keep`, its `Listen` handed to a product's listen hook (`server.Options.ProxyListen`) | a port the test uses, held from its first listen to its end; a port a product listens on, held until the product's listen, or `Keep`'s across a stop and a new start | "Ports" |
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
@@ -670,7 +671,7 @@ A loss that such a test waits for comes after two polls unanswered for a second 
 well within the kit's wait of 5 s; both take the scale.
 
 A test that waits longer than it needs to shows in CI:
-the jobs Vet and test, Race and Test (armv6, QEMU)
+the jobs Vet and test, Race and armv6 (QEMU)
 name their 20 slowest tests and their 10 slowest packages in the run's summary
 (`GUIDELINES/project/CI.md`, section 3).
 
@@ -910,6 +911,7 @@ The feeders:
 | Feed | Call | Item |
 |------|------|------|
 | a logger the test hands the product | `log, w := testkit.LogWatch(level, tee...)` | `testkit.Record`: `Level`, `Msg`, `Attrs` (groups joined by dots, values as text), `Line`; matched by its whole message with `testkit.Msg(msg, key, value, …)` or `testkit.MsgAt(level, msg, …)`, by a part of its line (without the time) with `testkit.Contains(text…)` or `testkit.ContainsAt(level, text…)` |
+| a logger the test hands a product whose log it otherwise discards, such as a server it starts | `log, w := testkit.FailureLog(t, level, tee...)` | the same `Record`; where the test fails, it prints each record with its time at its end, after the cleanups registered later, such as the server's stop: a wait on the server that timed out then says what the server logged, as why its proxy did not listen (AP SteadyTests, Block 16) |
 | a child process's log (`cmd/massimo`) | `testkit.ReadLog(w, stderr)` | the same `Record`, read from slog's text or JSON lines |
 | an event stream the test opened | `testkit.StreamWatch(t, resp.Body)` | `testkit.Event`: `ID`, `Kind`, `Data`, or a `Comment` such as the keep-alive; matched with `testkit.Kind(kind, contains…)`; `w.Err()` tells a stream the server ended (`nil`) from one that was cut |
 | a channel the test would read, such as a Cube client's `Events()` | `testkit.ChanWatch(t, ch, show)` | the channel's |
@@ -1359,17 +1361,26 @@ such as another package's tests under `make race`.
   as macOS has 127.0.0.1 alone of the loopback's 127.0.0.0/8,
   and fails on any other error, such as a port another program holds,
   which a skip would turn into a green run with the test not run.
-  CI's jobs Vet and test, Race and Test (armv6,
-  QEMU) name every test that skipped, with its reason,
+  CI's jobs Vet and test, Race and armv6 (QEMU)
+  name every test that skipped, with its reason,
   in the run's summary (`GUIDELINES/project/CI.md`, section 3);
   the Windows and macOS jobs do not report their skips.
-- **The server's proxies** listen through `heldPorts` (`ports_test.go`)
-  and the start's `listenOn(ports)`, over the hook `Options.proxyListen`.
-  `ports.hold(t)` is an address whose listener goes to the first listen at it.
-  `ports.taken(t)` is one the proxy gets only once the test frees it:
+- **The server's proxies** listen through `testkit.Ports`,
+  whose `Listen` the test hands to the hook `server.Options.ProxyListen`:
+  the `server` package's start with `listenOn(ports)`,
+  `internal/serve`'s `runSetup` and its tests that start a server themselves.
+  `ports.Hold(t)` is an address whose listener goes to the first listen at it.
+  `ports.Taken(t)` is one the proxy gets only once the test frees it:
   until then its listens fail as at a port another program holds,
   since the test holds it.
-  `ports.listens(addr)` counts the listens at an address:
+  `ports.Keep(t)` is one the test holds to its end:
+  each listen gets it while none of its listeners is open,
+  and the product's close hands it back,
+  so that a test stops a server and starts another on the same port,
+  as `TestServePlainCubeNotReachedThenAdded` does;
+  a client that dials it meanwhile waits for the next listen,
+  where at a port nothing holds its dial would be refused.
+  `ports.Listens(addr)` counts the listens at an address:
   `TestProxyRetryStops` holds a port it never gives,
   and checks that a stopped slot tries it no more.
 - **The announcer** takes its two sockets through `options.listen`
@@ -1401,7 +1412,6 @@ and the free-port helper stays there, its comment saying why:
 
 - `freeUDP` in `internal/server`, for the server's own discovery socket
   (`Options.DiscoveryAddr`), which the test also sends to;
-- `freeAddr` in `internal/serve`, for the proxy of `MASSIMO_CUBE_PROXY`;
 - `freeAddr` in `cmd/massimo`, for serve's `-proxy`
   and the Windows service test's `-listen`.
 

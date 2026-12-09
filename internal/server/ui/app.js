@@ -228,6 +228,7 @@ function setSetting(key, v) {
     return;
   }
   noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
+  noteMade("ui", key); // login.js: when it was changed
   storeUserSetting(key, v);
   schedulePreferences("ui");
 }
