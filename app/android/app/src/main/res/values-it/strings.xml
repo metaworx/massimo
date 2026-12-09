@@ -27,11 +27,17 @@
     <string name="err_no_login">Per questo server non è conservato alcun accesso.</string>
     <string name="err_login_changed">Il server non è quello per cui l\'accesso era conservato: l\'app lo ha dimenticato. Accedi con la password.</string>
     <string name="err_key_invalidated">Il telefono non apre più l\'accesso conservato (una nuova impronta, o il blocco schermo è cambiato): l\'app lo ha dimenticato. Accedi con la password.</string>
-    <string name="err_key_refused">Il server non accetta più l\'accesso conservato (la sua chiave è stata revocata): l\'app lo ha dimenticato. Accedi con la password.</string>
+    <string name="err_key_refused">Il server non accetta più l\'accesso conservato: l\'app lo ha dimenticato. Accedi con la password.</string>
     <string name="err_server">Il server non ha risposto come previsto: %1$s</string>
     <string name="err_internal">Qualcosa è andato storto nell\'app: %1$s</string>
     <string name="probe_unreachable">Non raggiungibile: %1$s</string>
     <string name="probe_timeout">Nessuna risposta entro quattro secondi.</string>
     <string name="probe_not_massimo">Questo non è un server Massimo.</string>
     <string name="probe_status">Il server ha risposto con lo stato %1$d.</string>
+    <string name="ask_revoke_full">La chiave %1$d di questo telefono funziona ancora su %2$s: %3$s le ha dato un nuovo segreto il %4$s dall\'indirizzo %5$s. Revocarla?</string>
+    <string name="ask_revoke_date">La chiave %1$d di questo telefono funziona ancora su %2$s: ha ricevuto un nuovo segreto il %3$s. Revocarla?</string>
+    <string name="ask_revoke_none">La chiave %1$d di questo telefono funziona ancora su %2$s: ha un nuovo segreto. Revocarla?</string>
+    <string name="ask_revoke_yes">Revoca</string>
+    <string name="ask_revoke_no">Mantieni</string>
+    <string name="ask_revoke_later">Puoi anche revocarla più tardi in Il mio profilo.</string>
 </resources>

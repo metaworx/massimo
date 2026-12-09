@@ -549,6 +549,8 @@ class Bridge(
                     runCatching { sessions.look(s, url) }
                     main.post { then(session) }
                 } catch (e: ServerApi.Refused) {
+                    // D142-A: the key's id is noted as left, marked refused, with no code, as Turn off notes it
+                    runCatching { left.refused(s.id, kept.user, r.secret.id.takeIf { it > 0 } ?: kept.keyId) }
                     forgetLogin(s.id)
                     answer.fail(BridgeException(R.string.err_key_refused))
                 } catch (e: IOException) {
@@ -632,7 +634,8 @@ class Bridge(
     // app holds there, without the prompt, else with the key itself after
     // the prompt once; then the session signed out and the login forgotten,
     // the prompt or the server failing or not, a key not revoked left
-    // (Revoker); the answer says whether the server revoked the key.
+    // (Revoker); the answer says whether the server revoked the key, or refused
+    // it, revoked or given a new secret elsewhere (refused, D137-A).
     private fun forget(id: String, url: String, answer: Answer) {
         io.execute {
             val k = byKey()
@@ -642,6 +645,7 @@ class Bridge(
                     // pending: what Turn off left waits for its revoke code (contract version 6)
                     answer.ok(
                         JSONObject().put("revoked", off.outcome == Revoker.Outcome.REVOKED).put("left", off.outcome == Revoker.Outcome.LEFT)
+                            .put("refused", off.outcome == Revoker.Outcome.REFUSED) // D137-A
                             .put("pending", off.pending),
                     )
                 }
@@ -675,6 +679,9 @@ class Bridge(
                                 .put("keys", JSONArray(removed.keys))
                                 .put("sessions", JSONArray(removed.sessions))
                                 .put("local", removed.off?.outcome == Revoker.Outcome.LOCAL)
+                                .put("refused", JSONArray(removed.refused)) // D139-A
+                                // the login's key refused with no id known: nothing to name, said apart (D139-A)
+                                .put("refusedUnknown", removed.off?.let { it.outcome == Revoker.Outcome.REFUSED && !it.noted } ?: false)
                                 .put("pending", removed.pending),
                         )
                     }, { e -> answer.fail(e) })
@@ -699,7 +706,7 @@ class Bridge(
                     main.post { host.privacy() }
                     answer.ok(
                         JSONObject().put("revoked", JSONArray(done.revoked)).put("left", JSONArray(done.left)).put("local", JSONArray(done.local))
-                            .put("pending", JSONArray(done.pending)),
+                            .put("pending", JSONArray(done.pending)).put("refused", JSONArray(done.refused)), // D139-A
                     )
                 }
             } catch (e: Exception) {

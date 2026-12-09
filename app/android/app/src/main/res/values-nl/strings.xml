@@ -27,11 +27,17 @@
     <string name="err_no_login">Voor deze server is geen aanmelding bewaard.</string>
     <string name="err_login_changed">De server is niet die waarvoor de aanmelding was bewaard: de app is haar vergeten. Meld je aan met je wachtwoord.</string>
     <string name="err_key_invalidated">De telefoon opent de bewaarde aanmelding niet meer (een nieuwe vingerafdruk, of de schermvergrendeling is gewijzigd): de app is haar vergeten. Meld je aan met je wachtwoord.</string>
-    <string name="err_key_refused">De server accepteert de bewaarde aanmelding niet meer (de sleutel is ingetrokken): de app is haar vergeten. Meld je aan met je wachtwoord.</string>
+    <string name="err_key_refused">De server accepteert de bewaarde aanmelding niet meer: de app is haar vergeten. Meld je aan met je wachtwoord.</string>
     <string name="err_server">De server antwoordde niet zoals verwacht: %1$s</string>
     <string name="err_internal">Er ging iets mis in de app: %1$s</string>
     <string name="probe_unreachable">Niet bereikbaar: %1$s</string>
     <string name="probe_timeout">Geen antwoord binnen vier seconden.</string>
     <string name="probe_not_massimo">Dit is geen Massimo-server.</string>
     <string name="probe_status">De server antwoordde met status %1$d.</string>
+    <string name="ask_revoke_full">Sleutel %1$d van deze telefoon werkt nog bij %2$s: %3$s gaf hem op %4$s vanaf %5$s een nieuw geheim. Intrekken?</string>
+    <string name="ask_revoke_date">Sleutel %1$d van deze telefoon werkt nog bij %2$s: hij kreeg op %3$s een nieuw geheim. Intrekken?</string>
+    <string name="ask_revoke_none">Sleutel %1$d van deze telefoon werkt nog bij %2$s: hij heeft een nieuw geheim. Intrekken?</string>
+    <string name="ask_revoke_yes">Intrekken</string>
+    <string name="ask_revoke_no">Houden</string>
+    <string name="ask_revoke_later">Je kunt hem ook later intrekken onder Mijn profiel.</string>
 </resources>

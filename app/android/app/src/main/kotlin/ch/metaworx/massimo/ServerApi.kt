@@ -58,8 +58,20 @@ class ServerApi(
      */
     data class Me(val user: String, val keyId: Long, val tokenId: Long = 0, val kind: String = "", val createdAt: String = "")
 
-    /** Token is a row of a user's sessions and keys: its id, its kind, `session` or `api`, and when it was made, as the server writes it. */
-    data class Token(val id: Long, val kind: String, val createdAt: String = "")
+    /**
+     * Token is a row of a user's sessions and keys: its id, its kind, `session` or `api`, and when it was made, as the server writes it;
+     * [ended] says why a key has ended (`idle`, `expired`), "" while it lives; [secretAt], [secretBy] and [secretFrom] are, for a key
+     * that took a new secret, when, who gave it and from which address (AP MobileApp, D143-A), "" where the server does not say.
+     */
+    data class Token(
+        val id: Long,
+        val kind: String,
+        val createdAt: String = "",
+        val ended: String = "",
+        val secretAt: String = "",
+        val secretBy: String = "",
+        val secretFrom: String = "",
+    )
 
     /** Taken is how a server answered a revoke code (`POST /api/v1/tokens/revoke`, D112-A). */
     enum class Taken {
@@ -105,7 +117,12 @@ class ServerApi(
             throw Failed(HttpURLConnection.HTTP_OK, "no list of tokens in the answer")
         }
         return (0 until a.length()).mapNotNull { i ->
-            a.optJSONObject(i)?.let { Token(it.optLong("id"), ServerStore.str(it, "kind"), ServerStore.str(it, "created_at")) }
+            a.optJSONObject(i)?.let {
+                Token(
+                    it.optLong("id"), ServerStore.str(it, "kind"), ServerStore.str(it, "created_at"), ServerStore.str(it, "ended"),
+                    ServerStore.str(it, "secret_at"), ServerStore.str(it, "secret_by"), ServerStore.str(it, "secret_from"),
+                )
+            }
         }
     }
 

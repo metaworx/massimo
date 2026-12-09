@@ -214,6 +214,29 @@ At home, on the local network, plain `http://` works as usual.
   afterwards its message names any key or session that stays valid,
   to revoke under My profile.
 
+Where the server refuses the phone's key (it was revoked,
+has ended or was given a new secret elsewhere, and the app cannot tell which),
+Turn off says only that the login is off on this phone and the app signed out.
+Forget all says nothing more of it,
+and the server's settings show no line for it.
+Remove says one line: if the key is still listed under My profile at the server,
+revoke it there.
+Where the server answers that the phone's key may not revoke itself (a key held
+to addresses the phone is not on, or of a disabled user),
+Turn off ends the key at once with its revoke code;
+if the server does not answer,
+the app ends the key the next time it reaches the server.
+
+The next time you sign in to that server as the same user,
+and the key still works, the app asks once whether to revoke it,
+and says who gave it a new secret, when and from where.
+This holds too for a key that Turn off could not end because the server gave no answer,
+if it has a new secret since: the server's later answer proves no revoke.
+Revoke ends it, and Keep leaves it as it is,
+and you can revoke it later under My profile; if you dismiss the question,
+it comes again at the next sign-in.
+A key that was revoked or has ended is not asked about.
+
 When Turn off or Forget all cannot remove the key at the server (it does not answer,
 or you dismiss the fingerprint), the phone forgets the key all the same,
 and the server's settings say that a key of this phone is still valid there.

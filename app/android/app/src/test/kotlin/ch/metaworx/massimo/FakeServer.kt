@@ -38,6 +38,7 @@ import java.net.InetSocketAddress
 class FakeServer : Closeable {
     private val seen = mutableListOf<String>()
     private val gone = mutableSetOf(43L)
+    private val ended = mutableSetOf<Long>()
     private val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
 
     /** base is the server's address, as a Server keeps it. */
@@ -67,6 +68,11 @@ class FakeServer : Closeable {
     @Volatile
     var answering: ((String) -> Int?)? = null
 
+    /** end lists the key [id] as ended (`"ended": "idle"`), as a key past its idle limit is listed (D142-A). */
+    fun end(id: Long) {
+        synchronized(ended) { ended.add(id) }
+    }
+
     /** dropLogout makes `POST /api/v1/logout` end without an answer, a connection that fails. */
     @Volatile
     var dropLogout = false
@@ -93,6 +99,12 @@ class FakeServer : Closeable {
         val anna = setOf("session-anna", "session-anna-fp", "session-anna-expiring", "key-own", "key-secret")
         when {
             m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")
+            // a key held to addresses, or of a disabled user: its own revoke is refused (403), its revoke code is taken (D141-A)
+            m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-forbidden-") -> answer(ex, 403, """{"error":"address not allowed"}""")
+            m == "POST" && path == "/api/v1/tokens/revoke" -> {
+                ex.sendResponseHeaders(204, -1)
+                ex.close()
+            }
             m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-self-") -> {
                 val id = bearer.removePrefix("key-self-").toLongOrNull() ?: 0
                 if (synchronized(gone) { gone.add(id) }) answer(ex, 200, """{"ok":true,"id":$id}""") else answer(ex, 401, """{"error":"missing or wrong token"}""")
@@ -103,7 +115,12 @@ class FakeServer : Closeable {
                 answer(ex, 200, """{"ok":true}""")
             m == "GET" && path == "/api/v1/users/anna/tokens" && bearer == "session-anna-quiet" -> answer(ex, 200, "")
             m == "GET" && path == "/api/v1/users/anna/tokens" && bearer in anna -> {
-                val keys = (42L..49L).filter { synchronized(gone) { it !in gone } }.joinToString(",") { """{"id":$it,"kind":"api"}""" }
+                // key 49 took a new secret, its facts as the server's list gives them (D143-A); a key told to end is listed ended
+                val keys = (42L..49L).filter { synchronized(gone) { it !in gone } }.joinToString(",") {
+                    val facts = if (it == 49L) ",\"secret_at\":\"2026-12-01T10:00:00Z\",\"secret_by\":\"anna\",\"secret_from\":\"192.0.2.7\"" else ""
+                    val over = if (synchronized(ended) { it in ended }) ",\"ended\":\"idle\"" else ""
+                    """{"id":$it,"kind":"api"$facts$over}"""
+                }
                 val more = if (synchronized(gone) { 52L in gone }) "" else ""","""+session(52)
                 val timeless = if (synchronized(gone) { 53L in gone }) "" else """,{"id":53,"kind":"session"}"""
                 val listed = listOf(session(7), session(8, ""","key_id":42"""), session(10), session(51)).joinToString(",") + timeless

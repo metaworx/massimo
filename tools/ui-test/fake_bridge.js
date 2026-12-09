@@ -63,6 +63,10 @@
 //            id 0 for a login kept before the id was (contract version 4)
 //   unrevokable the ids of the servers whose key the server does not
 //            revoke (it fails there)
+//   refusing the ids of the servers that refuse the key's own revoke
+//            (`401`, as for a key given a new secret elsewhere, AP
+//            MobileApp D137-A): where one answers, Turn off says refused
+//            and leaves the key's id from keys, with no code
 //   sessionIds by server id, the session the app holds there as its last
 //            check found it, {user, id} (contract version 5): where the app
 //            forgets it without reaching the server, it is left in the
@@ -96,9 +100,10 @@
 // one of its addresses in answers, as the app looks for one) and is not
 // unrevokable; else, with a key id from keys, left once in the server's
 // unrevoked; else forgotten on the phone alone. forget answers
-// {revoked, left}, forgetAll {revoked, left, local} by server id, remove
-// {revoked, keys, sessions, local} with keys and sessions the ids of the
-// keys and the sessions still valid there. A session the app forgets
+// {revoked, left, refused}, forgetAll {revoked, left, local, refused} by server id, remove
+// {revoked, keys, refused, refusedUnknown, sessions, local} with keys and sessions the ids of the
+// keys and the sessions still valid there, and refused the ids of the keys
+// the server refused (D139-A), which an entry of unrevoked with refused: true is. A session the app forgets
 // without reaching the server (Sign out without an address, Turn off,
 // Forget all and Remove where the server does not answer) is left in the
 // server's unended by its id in sessionIds; Remove signs out first. A
@@ -233,14 +238,25 @@
   };
   // pending reports whether a key or a session left at s waits for its code (contract version 6).
   const pending = (s) => !!s && [...(s.unrevoked || []), ...(s.unended || [])].some((x) => x.pending === true);
+  // keyKnown reports whether the key the login of s keeps has an id, so that a refused key's id is noted (D137-A).
+  const keyKnown = (s) => !!s && ((cfg.keys || {})[s.id] || {}).id > 0;
   // turnOff turns a server's kept login off, as the app's Revoker does,
   // and says how its key went: "revoked", "left" (by its id, once, in the
-  // server's unrevoked) or "local"; the session signed out.
+  // server's unrevoked), "refused" (the server refused the key, which is
+  // left by its id with no code where the id is known, D137-A) or "local";
+  // the session signed out.
   const turnOff = (s, reached) => {
     const key = (cfg.keys || {})[s.id];
     s.login = "";
     s.login_key = 0;
     signedOut(s, reached);
+    if (reached && (cfg.refusing || []).includes(s.id)) {
+      if (key && key.id > 0) {
+        s.unrevoked = s.unrevoked || [];
+        if (!s.unrevoked.some((k) => k.user === key.user && k.id === key.id)) s.unrevoked.push(Object.assign(copy(key), { refused: true }));
+      }
+      return "refused";
+    }
     if (reached && !(cfg.unrevokable || []).includes(s.id)) return "revoked";
     if (!key || !(key.id > 0)) return "local";
     s.unrevoked = s.unrevoked || [];
@@ -300,10 +316,11 @@
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
       else if (s) signedOut(s, reached(s, url)); // signed out first (D69-A)
-      const keys = s ? (s.unrevoked || []).map((k) => k.id) : [];
+      const keys = s ? (s.unrevoked || []).filter((k) => k.refused !== true).map((k) => k.id) : [];
+      const refused = s ? (s.unrevoked || []).filter((k) => k.refused === true).map((k) => k.id) : []; // D139-A
       const sessions = s ? (s.unended || []).map((x) => x.id) : [];
       rec.servers = rec.servers.filter((x) => x.id !== id);
-      return later({ revoked: went === "revoked", keys, sessions, local: went === "local", pending: !!cfg.codes && pending(s) }, 30);
+      return later({ revoked: went === "revoked", keys, refused, refusedUnknown: went === "refused" && !keyKnown(s), sessions, local: went === "local", pending: !!cfg.codes && pending(s) }, 30);
     },
     discover(ms) {
       call("discover", ms);
@@ -340,13 +357,13 @@
       call("forget", id, url);
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
-      return later({ revoked: went === "revoked", left: went === "left", pending: went !== "revoked" && pending(s) }, 30);
+      return later({ revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) }, 30);
     },
     forgetAll() {
       call("forgetAll");
-      const res = { revoked: [], left: [], local: [], pending: [] };
+      const res = { revoked: [], left: [], local: [], pending: [], refused: [] };
       for (const s of rec.servers) {
-        if (s.login) res[turnOff(s, reached(s, ""))].push(s.id); // at the address that answers
+        if (s.login) res[turnOff(s, reached(s, ""))].push(s.id); // at the address that answers; "refused" is its own list (D139-A)
         if (pending(s)) res.pending.push(s.id);
       }
       return later(res, 30);

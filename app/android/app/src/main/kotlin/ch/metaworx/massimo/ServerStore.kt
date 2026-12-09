@@ -20,16 +20,22 @@ import java.time.temporal.ChronoUnit
  * [code] is its revoke code (D112-A), "" for none, which the app posts at
  * the next contact; [taken] says the server took it (`204`), the entry
  * kept, hidden from the page, until the next session there for that user
- * checks it.
+ * checks it. [refused] marks a key whose own revoke the server refused
+ * (`401`, AP MobileApp D137-A, D139-A): revoked, ended or given a new secret,
+ * which the app cannot tell apart; its texts say what happened and no more (D142-A).
  */
-data class KeyLeft(val user: String, val id: Long, val code: String = "", val taken: Boolean = false) {
-    /** toJson is the key as the connect page sees it, `{user, id}`, with `pending: true` while its code waits; never the code. */
-    fun toJson(): JSONObject = JSONObject().put("user", user).put("id", id).apply { if (code.isNotEmpty()) put("pending", true) }
+data class KeyLeft(val user: String, val id: Long, val code: String = "", val taken: Boolean = false, val refused: Boolean = false) {
+    /** toJson is the key as the connect page sees it, `{user, id}`, with `pending: true` while its code waits and `refused: true` where the server refused it; never the code. */
+    fun toJson(): JSONObject = JSONObject().put("user", user).put("id", id).apply {
+        if (code.isNotEmpty()) put("pending", true)
+        if (refused) put("refused", true)
+    }
 
     /** fileJson is the key as the store keeps it, with its code and whether it was taken. */
     fun fileJson(): JSONObject = JSONObject().put("user", user).put("id", id).apply {
         if (code.isNotEmpty()) put("code", code)
         if (taken) put("taken", true)
+        if (refused) put("refused", true)
     }
 
     /** same reports whether [o] is this key, whatever its code says. */
@@ -40,7 +46,7 @@ data class KeyLeft(val user: String, val id: Long, val code: String = "", val ta
 
     override fun hashCode(): Int = 31 * user.hashCode() + id.hashCode()
 
-    override fun toString(): String = "KeyLeft(user=$user, id=$id, pending=${code.isNotEmpty()}, taken=$taken)"
+    override fun toString(): String = "KeyLeft(user=$user, id=$id, pending=${code.isNotEmpty()}, taken=$taken, refused=$refused)"
 }
 
 /**
@@ -291,15 +297,21 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
      * [id] (KeysLeft), with its revoke [code] where the app has one, and
      * reports whether it is noted now: a key noted already is, once, and
      * takes the code where it had none; a key without an id, or of a server
-     * not kept, is not.
+     * not kept, is not. [refused] marks a key whose own revoke the server
+     * refused (D139-A): a mark once made is never lost by a later note.
      */
     @Synchronized
-    fun leave(id: String, user: String, keyId: Long, code: String = ""): Boolean {
+    fun leave(id: String, user: String, keyId: Long, code: String = "", refused: Boolean = false): Boolean {
         val at = servers.indexOfFirst { it.id == id }
         if (at < 0 || keyId <= 0 || user.isEmpty()) return false
-        val key = KeyLeft(user, keyId, code.takeIf(RevokeCode::valid) ?: "")
-        val had = servers[at].unrevoked.firstOrNull { it.same(key) }
-        if (had != null && (had.code.isNotEmpty() || had.taken || key.code.isEmpty())) return true
+        val had = servers[at].unrevoked.firstOrNull { it.user == user && it.id == keyId }
+        val key = KeyLeft(user, keyId, code.takeIf(RevokeCode::valid) ?: "", refused = refused || had?.refused == true)
+        if (had != null && (had.code.isNotEmpty() || had.taken || key.code.isEmpty())) {
+            if (had.refused == key.refused) return true
+            servers[at] = servers[at].copy(unrevoked = servers[at].unrevoked.map { if (it.same(had)) it.copy(refused = true) else it })
+            write()
+            return true
+        }
         servers[at] = servers[at].copy(unrevoked = servers[at].unrevoked.filter { !it.same(key) } + key)
         write()
         return true
@@ -313,6 +325,21 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
         val rest = servers[at].unrevoked.filter { k -> keys.none { it.same(k) } }
         if (rest.size == servers[at].unrevoked.size) return
         servers[at] = servers[at].copy(unrevoked = rest)
+        write()
+    }
+
+    /**
+     * refuse marks [keys] of the server [id] as refused (D145-A): a key whose code the server took and whose key lives
+     * still, which the app asks about as one the server refused. Its code is of no use against a new secret, and goes.
+     */
+    @Synchronized
+    fun refuse(id: String, keys: Collection<KeyLeft>) {
+        val at = servers.indexOfFirst { it.id == id }
+        if (at < 0 || keys.isEmpty()) return
+        val marked = servers[at].unrevoked.map { k -> if (keys.any { it.same(k) }) k.copy(code = "", taken = false, refused = true) else k }
+        // KeyLeft's equality is its user and id alone, so the files' lines are compared
+        if (marked.map { it.fileJson().toString() } == servers[at].unrevoked.map { it.fileJson().toString() }) return
+        servers[at] = servers[at].copy(unrevoked = marked)
         write()
     }
 
@@ -558,7 +585,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             if (a == null) return emptyList()
             return (0 until a.length()).mapNotNull { i ->
                 val o = a.optJSONObject(i) ?: return@mapNotNull null
-                KeyLeft(str(o, "user"), o.optLong("id"), str(o, "code").takeIf(RevokeCode::valid) ?: "", o.optBoolean("taken"))
+                KeyLeft(str(o, "user"), o.optLong("id"), str(o, "code").takeIf(RevokeCode::valid) ?: "", o.optBoolean("taken"), o.optBoolean("refused"))
                     .takeIf { it.user.isNotEmpty() && it.id > 0 }
             }.distinctBy { it.user to it.id }
         }

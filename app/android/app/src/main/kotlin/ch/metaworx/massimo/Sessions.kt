@@ -509,24 +509,59 @@ class Sessions(
         checked[s.id]?.keyId?.takeIf { it > 0 } ?: made[s.id] ?: heldAsChecked(s)?.keyId ?: 0
     }
 
+    /** KeyRevoke is how the key's own revoke went at its server (D137-A). */
+    enum class KeyRevoke {
+        /** The server revoked it. */
+        REVOKED,
+
+        /** The server refused the key (`401`): revoked already, or given a new secret elsewhere (KeyLife.D13-A); the app cannot tell which. */
+        REFUSED,
+
+        /** The server did not answer as asked, or the app had exited (D134-A); logged. */
+        FAILED,
+    }
+
     /**
      * revokeWithKey revokes the kept key with the key itself, [secret], opened
      * after the prompt, at [url]: Turn off where the app holds no session
      * (`DELETE /api/v1/me/token`, at an older server by its user and id,
-     * [ServerApi.revokeSelf]). It reports whether the server revoked it, or
-     * takes the key no more; a failure is logged.
+     * [ServerApi.revokeSelf]). It reports whether the server revoked it, took
+     * the key no more ([KeyRevoke.REFUSED], which is not "revoked": a key given
+     * a new secret elsewhere lives on, KeyLife.D13-A, AP MobileApp D137-A), or
+     * failed, [ServerApi.StoppedIO] after Exit included (D134-A); a failure is
+     * logged. A `403` (the key's list of addresses, a disabled user or role) is
+     * answered at once with the key's revoke code in a second request, which
+     * needs no token: a `204` is [KeyRevoke.REVOKED]; no answer, or any failure
+     * of it, is [KeyRevoke.FAILED], the key left with its code (D141-A).
      */
-    fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): Boolean {
+    fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): KeyRevoke {
         return try {
             api.revokeSelf(url, s.fp, secret.key, user, secret.id)
-            true
+            KeyRevoke.REVOKED
         } catch (e: ServerApi.Refused) {
-            true // the server takes the key no more
+            KeyRevoke.REFUSED // the server takes the key no more: revoked already, or given a new secret (D137-A)
+        } catch (e: ServerApi.Failed) {
+            if (e.status == HttpURLConnection.HTTP_FORBIDDEN) return byCode(s, url, secret)
+            log.warn("turn off: the key of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
+            KeyRevoke.FAILED
         } catch (e: IOException) {
             log.warn("turn off: the key of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
-            false
+            KeyRevoke.FAILED
         }
     }
+
+    // byCode revokes the key [secret] by its revoke code, after its own revoke was
+    // refused with a 403 (D141-A): the code needs no token, so no address list,
+    // disabled user or disabled role stands in its way (`POST /api/v1/tokens/revoke`
+    // matches a live key by its code alone). Only a 204 is revoked; after Exit the
+    // request is not sent (D134-A), and the answer is a failure.
+    private fun byCode(s: Server, url: String, secret: LoginSecret): KeyRevoke =
+        if (api.revokeCode(url, s.fp, RevokeCode.of(secret.key)) == ServerApi.Taken.TAKEN) {
+            KeyRevoke.REVOKED
+        } else {
+            log.warn("turn off: the key of ${s.id} was refused (403), and its revoke code was not taken at ${where(url)}")
+            KeyRevoke.FAILED
+        }
 
     // end ends [token] at [url]; a session the server had ended already
     // counts as ended, an API key (which is no session) and a failure as not.
