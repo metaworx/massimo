@@ -859,7 +859,10 @@ def held_stream(page):
     (internal/server/followup.go): the config event of a re-read after
     test_pairing.py's copy into the virtual thermostat's room drew its
     form in test_unsaved.py's second of nothing (AP SteadyTests v1.10,
-    Block 52). The stream stays open and every event is recorded as it
+    Block 52); or the structure check's "done" line, two minutes after a
+    pairing or a removal, which lifts a list of a full page, the log's
+    200, past what a reload brings (test_log_filters, AP SteadyTests v2.4,
+    Block 15). The stream stays open and every event is recorded as it
     comes (Stream, its held true until it is handed on); events a test
     dispatches, its probes among them, go as they do. At the end the held
     events go to the page's listeners at once, in order, but those of a

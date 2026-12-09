@@ -38,11 +38,15 @@ func TestHeldRequest(t *testing.T) {
 	})
 	req := HoldRequest(t, addr, http.MethodPut, "/api/v1/x", http.Header{"Authorization": {"Bearer k"}}, `{"a": "bcd"}`, 8)
 	req.Held()
-	select {
-	case <-reading:
-	default:
-		t.Fatal("held before the handler read the body")
-	}
+	// Go's server sends the 100 Continue before the handler's read returns.
+	Eventually(t, "the handler to read the body", func() bool {
+		select {
+		case <-reading:
+			return true
+		default:
+			return false
+		}
+	})
 	select {
 	case <-done:
 		t.Fatal("the handler finished before the rest of the body was sent")
