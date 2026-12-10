@@ -24,8 +24,8 @@
 #     <!-- ci-rerun -->, which notifies the pull request's author: once
 #     for each re-run that made a job pass.
 #   - A push (no PR) gets the summary and the annotations alone.
-#   - On a pull request and a push to main (GITHUB_EVENT_NAME and
-#     GITHUB_REF), a job of UNRUN_JOBS cancelled before a runner took it
+#   - On a pull request, a manual run and a push to main (GITHUB_EVENT_NAME
+#     and GITHUB_REF), a job of UNRUN_JOBS cancelled before a runner took it
 #     counts as not run (AP TestSpeed, D5-A, D16-A), where every job of
 #     UNRUN_JOBS with the same id among the needs passed, was skipped or
 #     was not taken either, that id's result there is abandoned, cancelled
@@ -35,7 +35,8 @@
 #     report where there is one, and its id written as the step's output
 #     unrun, which the verdict reads. The Tested record says false for
 #     it: on a pull request the push of the merged tree runs it, on main
-#     the nightly build runs it before it ships the code. A job cancelled
+#     the nightly build runs it before it ships the code, and a manual run
+#     records nothing. A job cancelled
 #     after a runner took it fails as before, and so does any job on a
 #     tag, where the summary says that Retry (retry.yml) runs a job no
 #     runner took again.
@@ -63,10 +64,13 @@ sha="${SHA:-}"
 unrun_jobs="${UNRUN_JOBS:-}"
 output="${GITHUB_OUTPUT:-/dev/null}"
 ref="${GITHUB_REF:-}"
-# Where a job no runner took counts as not run: a pull request, a push to main.
+# Where a job no runner took counts as not run: a pull request, a manual run
+# (AP BranchCI), a push to main.
 spare=""
 if [ -n "$pr" ]; then
 	spare="pull request"
+elif [ "${GITHUB_EVENT_NAME:-}" = workflow_dispatch ]; then
+	spare="manual run"
 elif [ "${GITHUB_EVENT_NAME:-}" = push ] && [ "$ref" = refs/heads/main ]; then
 	spare=main
 fi
@@ -112,8 +116,8 @@ if [ "$attempt" -gt 1 ]; then
 	all=$(api_jobs all | jq -s .) || { all='[]'; all_read=false; }
 fi
 
-# On a pull request and a push to main, a job of UNRUN_JOBS that no runner
-# took counts as not run (D5-A, D16-A): cancelled with no runner and no
+# On a pull request, a manual run and a push to main, a job of UNRUN_JOBS
+# that no runner took counts as not run (D5-A, D16-A): cancelled with no runner and no
 # step in the API, and its id among the needs abandoned, which is how
 # GitHub gave a job of its own there, cancelled, or failed, as a called
 # workflow's caller may give it, where every job of UNRUN_JOBS with that
@@ -203,6 +207,9 @@ unrun_lines() {
 if [ "$spare" = main ]; then
 	unrun_head="Not run, as no runner took them; the Tested record says so, and the nightly build runs them before it ships this code:"
 	unrun_warning="no runner took it, so it did not run on this push to main; the nightly build runs it before it ships this code"
+elif [ "$spare" = "manual run" ]; then
+	unrun_head="Not run, as no runner took them; a manual run records nothing, and the branch's pull request or the next manual run runs them:"
+	unrun_warning="no runner took it, so it did not run in this manual run; the branch's pull request runs it"
 else
 	unrun_head="Not run, as no runner took them; the Tested record leaves them out, and the push of the merged tree runs them:"
 	unrun_warning="no runner took it, so it did not run on this pull request; the push of the merged tree runs it"

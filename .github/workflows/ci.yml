@@ -29,18 +29,27 @@ name: CI
 # a macOS or Windows job no runner took again in a tag's run. A push to a release branch
 # (release/alpha) runs nothing: the release moved it to a commit this
 # workflow had tested.
+# A manual run (workflow_dispatch: gh workflow run ci.yml --ref <branch>)
+# tests any branch without a pull request (AP BranchCI): it has no base,
+# so What to test answers true for everything, and it builds, releases,
+# deploys and records nothing. Its two required checks carry names of
+# their own, "Guidelines (manual run)" and "All tests passed (manual
+# run)", so that it cannot stand in for a pull request's.
 on:
   push:
     branches: [ main, 'maint/[0-9]+.[0-9]+' ]
     tags: [ 'v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*' ]
   pull_request:
+  workflow_dispatch:
 
 # A new push to a pull request cancels the run it supersedes; runs of
 # main and of a maintenance branch are never cancelled, each commit keeps
-# its own.
+# its own. A manual run has a group of its own, never main's, so that it
+# cannot push out a push run that waits; a newer manual run of a branch
+# cancels the older.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -140,6 +149,9 @@ jobs:
   # skips a job: a step that fails anyway leaves every answer empty, so
   # every job runs, and All tests passed counts this job's failure.
   # Every job's condition names its status function for that reason.
+  # A manual run (workflow_dispatch) of any branch has no base and no
+  # record to read: it answers true for everything and tests all of it,
+  # and writes no Tested status (AP BranchCI).
   changes:
     name: What to test
     runs-on: ubuntu-latest
@@ -209,6 +221,11 @@ jobs:
               base="$BEFORE"
               prev="$(git rev-parse --verify --quiet HEAD^2 || true)"
             fi
+            ;;
+          workflow_dispatch:*)
+            # A manual run of any branch has no base to compare with and
+            # no record to read: base and prev stay empty.
+            say "a manual run has no base: it tests everything."
             ;;
           esac
           # Documents alone (GUIDELINES/config.ini, [ci] untested): the
@@ -1206,7 +1223,7 @@ jobs:
   # sections against their tags, and, on a pull request, the commit
   # messages of the pull request's commits.
   guidelines:
-    name: Guidelines
+    name: ${{ github.event_name == 'workflow_dispatch' && 'Guidelines (manual run)' || 'Guidelines' }}
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
@@ -1239,8 +1256,19 @@ jobs:
       # check runs on them. Without a range, check reads what is not on the
       # remote's default branch wherever the checkout has an origin/HEAD.
       - name: Checks
-        if: github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]'
+        if: github.event_name == 'push' || github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
         run: GUIDELINES/shared/tools/check --commit-range HEAD..HEAD
+      # A manual run reads the branch's own commits, as a pull request into
+      # the closest of main and the maintenance branches would: those
+      # since the one of origin/main and origin/maint/* with the fewest
+      # commits to HEAD (packaging/ci-base.sh; the checkout holds every
+      # origin/* branch, fetch-depth 0); the step fails where there is none.
+      - name: Checks, with the branch's own commit messages
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          base="$(packaging/ci-base.sh)"
+          echo "The branch's own commits: ${base}..HEAD"
+          GUIDELINES/shared/tools/check --commit-range "${base}..HEAD"
       # base..head, not ..HEAD: on a pull request HEAD is the merge commit
       # GitHub makes for the run, whose message is not ours to write; the
       # merge commits main receives are left out the same way, by running
@@ -1327,13 +1355,14 @@ jobs:
   # and so is Release.
   # Once it has passed, it writes the Tested status (GUIDELINES/project/CI.md,
   # section 2) on the commit the run tested, a pull request's head or the
-  # commit pushed to main or to a maintenance branch: the fingerprint of the code that ran and whether
+  # commit pushed to main or to a maintenance branch, never a manual run's
+  # (AP BranchCI: it must not change what a later run skips): the fingerprint of the code that ran and whether
   # the UI tests, LAN, Fuzz, the Android app, macOS and Windows passed for
   # it, in this run or the one it carries on, the Android app where its
   # build and its emulator both passed; LAN, the Android app, macOS
   # and Windows are unneeded where What to test answered false for them
   # and they did not pass (packaging/tested-record.sh). A macOS or Windows
-  # job that no runner took on a pull request or a push to main counts as
+  # job that no runner took on a pull request, a manual run or a push to main counts as
   # not run (AP TestSpeed, D5-A, D16-A): it fails nothing, the record says
   # false for it, the merge's push runs it, and the nightly build runs it
   # before it ships the code; on a tag it fails, and Retry (retry.yml)
@@ -1342,7 +1371,7 @@ jobs:
   # that tested documents alone, nor for a tag; a fork's pull request has
   # a read-only token, and the step's failure fails nothing.
   tests:
-    name: All tests passed
+    name: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
     needs: [ changes, test, actionlint, ui-types, race, armv6, fuzz, screenshots, lan, targets, android, emulator, govulncheck, deb, platforms, guidelines, site, code-result ]
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' }}
     runs-on: ubuntu-latest
@@ -1381,7 +1410,7 @@ jobs:
       # a job pass, which notifies the author. The names come from the run's
       # jobs, every attempt's from the second on; not this job's, nor those
       # of the workflows it calls, which are not among its needs (CALLED;
-      # Platforms' are). On a pull request and a push to main it names, as
+      # Platforms' are). On a pull request, a manual run and a push to main it names, as
       # its output unrun, the callers' ids of the jobs of UNRUN_JOBS that no
       # runner took (AP TestSpeed, D5-A, D16-A). The
       # verdict is the next step's, from needs; this one fails nothing.
@@ -1394,12 +1423,12 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          SELF: All tests passed
+          SELF: ${{ github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed' }}
           CALLED: '^(Build|Release|Deploy site)( / |$)'
         run: packaging/ci-report.sh
 
       # Every job passed or was skipped, but for a macOS or Windows job no
-      # runner took on a pull request or a push to main, which counts as
+      # runner took on a pull request, a manual run or a push to main, which counts as
       # not run (D5-A, D16-A): the API gives such a job cancelled with no
       # runner and no step, and its caller, Platforms, is then abandoned,
       # cancelled or failed among the needs (a called workflow's result is
@@ -1412,7 +1441,7 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           NEEDS: ${{ toJSON(needs) }}
-          UNRUN: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && steps.report.outputs.unrun || '' }}
+          UNRUN: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && steps.report.outputs.unrun || '' }}
         run: |
           echo "results: ${RESULTS}"
           [ -z "$UNRUN" ] || echo "not run, as no runner took them: ${UNRUN}"
@@ -1421,9 +1450,11 @@ jobs:
               or ((.value.result | IN("cancelled", "abandoned", "failure")) and (.key | IN($unrun[]))))' <<<"$NEEDS" >/dev/null
 
       # The record's words from the needs, What to test's answers and
-      # Platforms' outputs (packaging/tested-record.sh).
+      # Platforms' outputs (packaging/tested-record.sh). For a pull request
+      # and a push to main or a maintenance branch only: a manual run
+      # writes none (AP BranchCI).
       - name: Write the Tested status
-        if: needs.changes.outputs.fp != '' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/'))
+        if: needs.changes.outputs.fp != '' && (github.event_name == 'pull_request' || github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')))
         continue-on-error: true
         timeout-minutes: 2
         env:
