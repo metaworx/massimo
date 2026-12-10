@@ -145,9 +145,6 @@ A fetch that failed is also tried again at the next key.
 Where the server's `-common-passwords=off` turned the list off,
 as `/healthz` says it, the page asks for no list,
 asks nothing and takes such a password.
-The server's own check is not needed for the page's:
-a server under `GODEBUG=fips140=only` cannot check,
-and its page still does.
 A suggestion is never on the list.
 The names are the user's login name and display name as they are typed
 (the first owner's name, a new user's name and display name,
@@ -2340,11 +2337,14 @@ Where the server accepts common passwords
 (`serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
 a warning above the table says so and names both,
 and the page's row carries an amber badge, **common passwords accepted**.
-Where the list is on but the server cannot check it (`GODEBUG=fips140=only`,
-which refuses SHA-1), a warning in the same place says
-that the server does not check on this build because of it,
-and that the browser still does,
-with the badge **common passwords: browser check only**.
+Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
+`fips_only`), a notice in the same place, for a security reviewer,
+says that, as an exception to that mode, the server uses SHA-1
+to check new passwords against the list of common ones,
+and why: the list is public and made of SHA-1 hashes,
+so SHA-1 protects nothing there
+([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+It has no badge, and is not shown while the list is off.
 The page is a table of the server's version and what it was built with,
 when it started, as the server's clock read it, to the second in its zone,
 then how long ago, the server's time in its own zone, ticking,

@@ -930,10 +930,37 @@ turns that off, for a test server, say;
 the switch takes the same values as `MASSIMO_REBOOT`.
 The log then warns at each start,
 and System info says that common passwords are accepted.
-Under `GODEBUG=fips140=only`, which refuses the SHA-1 the list is looked up by,
-neither the server nor `massimo user` checks a password against it,
-while the web page still does;
-both warn, and System info says so.
+The list is checked under `GODEBUG=fips140=only` too
+(["SHA-1 under `fips140=only`"](#sha-1-under-fips140only)).
+
+### SHA-1 under `fips140=only`
+
+For a security reviewer.
+`GODEBUG=fips140=only` is Go's strict FIPS 140-3 mode,
+in which the standard library refuses SHA-1,
+since its validated module holds SHA-2 and SHA-3 alone.
+Massimo lifts that refusal on purpose in one place:
+
+- **Where:** `digest` in
+  [`internal/password/common.go`](internal/password/common.go),
+  by `crypto/fips140.WithoutEnforcement`,
+  whose function holds the SHA-1 call and nothing else.
+  The rest of the program stays enforced.
+- **For what:** to look a new password up in the list of common passwords,
+  in the server and in `massimo user`.
+- **Why it is acceptable:** the list is a public one, Have I Been Pwned's
+  [Pwned Passwords](https://haveibeenpwned.com/Passwords).
+  The embedded list is built from its SHA-1 edition and holds no passwords,
+  so it can only be matched by SHA-1
+  (the NTLM edition is no FIPS hash either).
+  SHA-1 protects nothing there: it is no security function,
+  and the hash is compared and dropped, never stored or sent.
+  Passwords are stored as before, without SHA-1.
+- **Without it** the server would accept common passwords in that mode.
+
+In that mode System info says so, unless the list is off,
+which leaves nothing to hash.
+`GET /api/v1/system` then has `fips_only`.
 
 ### Moving to a new box
 
@@ -1360,8 +1387,8 @@ by Have I Been Pwned's [Pwned Passwords](https://haveibeenpwned.com/Passwords):
 the 10,000 seen most often, but those too short for the rule anyway,
 as typed or lower-cased;
 `MASSIMO_COMMON_PASSWORDS=off` takes them, for a test server, say.
-Under `GODEBUG=fips140=only` neither `massimo user`, which then warns,
-nor the server checks for them; the web page still does.
+They are refused under `GODEBUG=fips140=only` too
+(["SHA-1 under `fips140=only`"](#sha-1-under-fips140only)).
 It contains no name of the user's or the box's, whatever the case:
 not the login name, the display name or a word of either,
 not the first label of the box's host name, not `massimo` or `maxcube`,
