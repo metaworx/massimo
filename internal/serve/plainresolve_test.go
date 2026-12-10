@@ -23,6 +23,7 @@ import (
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // plainAt is the plain lines with the address addr.
@@ -184,7 +185,7 @@ func TestServePlainNameOfAStoredCube(t *testing.T) {
 	clearCubeEnv(t)
 	ctx := context.Background()
 	t.Setenv(env.Address, "cube.example")
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addUICube(t, st, "KEQ0000100", "192.0.2.1:62910")
 
 	failing := &lookups{}
@@ -220,7 +221,7 @@ func TestServePlainNameOfSeveralCubes(t *testing.T) {
 	clearCubeEnv(t)
 	ctx := context.Background()
 	t.Setenv(env.Address, "several.lan")
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addUICube(t, st, "KEQ0000100", "192.0.2.7")
 	addUICube(t, st, "KEQ0000101", "192.0.2.1:62910")
 	l := &lookups{names: map[string][]string{"several.lan": {"192.0.2.1", "192.0.2.7"}}}

@@ -14,11 +14,10 @@ import urllib.request
 import pytest
 
 from conftest import TOKEN, URL, api_call, api_open
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id,
-                     owner_page, proofs_of, reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms,
-                     wait_until)
-from test_admin_updates import out, stub_integrations
-from test_login import sign_in
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page,
+                     proofs_of, reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until,
+                     sign_in, sign_out_asked)
+from test_admin_updates import stub_integrations
 
 HEADER = "X-MassimoHA-On-Behalf-Of"
 
@@ -773,13 +772,15 @@ def test_a_sign_out_during_the_reload_reads_no_users(new_context, case, watch, g
     assert wait_held(page, lists), "the read that follows the save held"
     reads = ApiReads(page)
     mark = len(users)
-    out(page)
+    sign_out_asked(page)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out"
     for route in lists:
         route.fallback()
     assert reads.answered(10), f"the page's reads answered: {reads.open}"
     assert users[mark:] == [], f"no users read after the sign-out: {users[mark:]}"
     sign_in(page, "operator", OPERATOR_PASSWORD)
+    # sign_in has waited for the page's start (started_again), whose last ask is the ticket; the reads answered with
+    # none begun within the quiet time show that no read of the users came after it
     assert reads.answered(10), f"the operator's reads answered: {reads.open}"
     assert users[mark:] == [], f"none after the operator's sign-in: {users[mark:]}"
 

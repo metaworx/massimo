@@ -196,18 +196,7 @@ func (r *driftRig) outcomes(kind string) []string {
 // radioSince are the s: and r: lines the fake Cube received from the
 // cursor on.
 func (r *driftRig) radioSince(from testkit.Cursor) []string {
-	return lineStrings(r.lines.Since(from, cubewatch.Type('s', 'r')))
-}
-
-// setpointLine is the room command that sets a room to mode and temp,
-// named to its master.
-func setpointLine(t *testing.T, master cube.RFAddress, room uint8, temp float64, mode cube.Mode) string {
-	t.Helper()
-	m, err := cube.CmdSetTemperature(cube.Target{RFAddress: master, RoomID: room, Room: true}, temp, mode, cube.Until{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m.String()
+	return cubewatch.Strings(r.lines.Since(from, cubewatch.Type('s', 'r')))
 }
 
 // Members of a room that differ for ten minutes are reported; ten
@@ -246,7 +235,7 @@ func TestDisagreeResendsMassimosSetpoint(t *testing.T) {
 	}
 	r.clock.add(2 * time.Minute)
 	r.check()
-	want := setpointLine(t, 0x0a0204, 2, 21, cube.ModeManual)
+	want := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
 	if got := r.radioSince(sent); !slices.Equal(got, []string{want}) {
 		t.Fatalf("the re-send: %v, want %s", got, want)
 	}
@@ -410,7 +399,7 @@ func (r *driftRig) wantResend(sent testkit.Cursor, master cube.RFAddress, room u
 // where held says so: its event then carries before_change.
 func (r *driftRig) wantResendOf(sent testkit.Cursor, master cube.RFAddress, room uint8, temp float64, mode cube.Mode, from string, held bool) {
 	r.t.Helper()
-	want := setpointLine(r.t, master, room, temp, mode)
+	want := cubewatch.SetTemperature(r.t, cube.Target{RFAddress: master, RoomID: room, Room: true}, temp, mode, cube.Until{})
 	if got := r.radioSince(sent); !slices.Equal(got, []string{want}) {
 		r.t.Fatalf("the re-send: %v, want %s", got, want)
 	}
@@ -1380,23 +1369,7 @@ func TestNewestPassesOverNoOnesChanges(t *testing.T) {
 // initialized bit (0x02) set.
 func withoutValues(t *testing.T, lines []cube.Message, rf cube.RFAddress) []cube.Message {
 	t.Helper()
-	out := append([]cube.Message(nil), lines...)
-	for i, m := range out {
-		if m.Type != 'L' {
-			continue
-		}
-		raw, err := base64.StdEncoding.DecodeString(m.Data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for j := 0; j < len(raw); j += int(raw[j]) + 1 {
-			if cube.RFAddressFromBytes(raw[j+1:j+4]) == rf {
-				raw[j+5] &^= 0x12
-			}
-		}
-		out[i].Data = base64.StdEncoding.EncodeToString(raw)
-	}
-	return out
+	return cubewatch.WithFlags(t, lines, rf, func(b byte) byte { return b &^ 0x12 })
 }
 
 // A room's state read before a newer setpoint of Massimo's to the room,

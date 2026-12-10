@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // scripted is a Gateway that answers every line, but for the radio line
@@ -56,10 +56,7 @@ func (g *scripted) Budget() cubelan.Budget { return cubelan.Budget{} }
 // a discard on line k; a wakeup or a prelude that fails sends no line
 // of the command's, 0.
 func TestResultSent(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	snap, err := cubelan.SnapshotOf(withError(t, greeting, 0x0a010d), time.Now())
 	if err != nil {
 		t.Fatal(err)

@@ -211,7 +211,7 @@ func TestRestorePlan(t *testing.T) {
 		t.Fatalf("body of %d bytes: %d %v, want 413", len(big), code, out)
 	}
 	// Planning writes nothing.
-	if got := lineStrings(received.Since(0, noReads)); len(got) != 0 {
+	if got := cubewatch.Strings(received.Since(0, noReads)); len(got) != 0 {
 		t.Fatalf("planning sent %v", got)
 	}
 	if code, out := do(t, ts, "GET", restoreBase, ""); code != 200 || out["state"] != "none" {
@@ -245,7 +245,7 @@ func TestRestoreRunSendsThePlan(t *testing.T) {
 		return st["state"] == "done"
 	})
 	// Exactly the wakeup of room 6 and the 0x11 radiogram.
-	if got := lineStrings(received.Since(before, noReads)); len(got) != 2 || got[0] != "z:1e,G,06" || got[1] != ecoLine {
+	if got := cubewatch.Strings(received.Since(before, noReads)); len(got) != 2 || got[0] != "z:1e,G,06" || got[1] != ecoLine {
 		t.Fatalf("restore sent %v", got)
 	}
 	// The state has the step with its result.
@@ -353,7 +353,7 @@ func TestRestoreRefusals(t *testing.T) {
 	if code, _ := postBackup(t, ts, restoreBase+"?plan="+hash, "application/json", big); code != 413 {
 		t.Fatalf("restore with a body of %d bytes: %d, want 413", len(big), code)
 	}
-	if got := lineStrings(received.Since(0, noReads)); len(got) != 0 {
+	if got := cubewatch.Strings(received.Since(0, noReads)); len(got) != 0 {
 		t.Fatalf("refused restores sent %v", got)
 	}
 
@@ -376,7 +376,7 @@ func TestRestoreRefusals(t *testing.T) {
 		_, st := do(t, ts, "GET", restoreBase, "")
 		return st["state"] == "done"
 	})
-	got := lineStrings(received.Since(before, noReads))
+	got := cubewatch.Strings(received.Since(before, noReads))
 	if len(got) != 3 || !strings.HasPrefix(got[0], "m:00,") || got[1] != "z:1e,G,06" || got[2] != ecoLine {
 		t.Fatalf("restore sent %v", got)
 	}
@@ -422,7 +422,7 @@ func TestRestoreRefusesHighDutyCycle(t *testing.T) {
 		_, st := do(t, ts, "GET", restoreBase, "")
 		return st["state"] == "done"
 	})
-	if got := lineStrings(received.Since(0, noReads)); len(got) != 1 || !strings.HasPrefix(got[0], "m:00,") {
+	if got := cubewatch.Strings(received.Since(0, noReads)); len(got) != 1 || !strings.HasPrefix(got[0], "m:00,") {
 		t.Fatalf("restore sent %v", got)
 	}
 }

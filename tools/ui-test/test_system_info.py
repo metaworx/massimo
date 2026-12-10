@@ -17,8 +17,8 @@ import time
 import pytest
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until
-from test_login import sign_in
+from helpers import (OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
+                     sign_in)
 from test_sign_out_late import nothing_waits
 
 OTHER = {"en": "Other: by hand, a container or another supervisor",

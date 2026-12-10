@@ -20,8 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms, show_view, undo,
-                     wait_held, wait_rooms, wait_until)
+from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms, show_view,
+                     undo, wait_held, wait_rooms, wait_until, sign_in)
 
 CLIENT_ID = "massimo-ui-test"
 SECRET = "ui-test-secret"
@@ -311,11 +311,7 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
         # signed in by the password meanwhile: the card closed on the same opening, the button turning still
         button.click()
         assert wait_held(page, held), "the provider's start, held"
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
-        assert wait_until(page, "state.eventsOpen", 10), "signed in with the password, the page started"
+        sign_in(page, "operator", OPERATOR_PASSWORD)  # signed in with the password, the page started
         released(page, held.pop())
         assert wait_until(page, f"!({busy})", 5), "the start answered"
         assert page.evaluate("window.__navigated") == [], "no navigation to the provider"
@@ -392,9 +388,7 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
             "the start ended"
         frames(page)
         assert page.evaluate(DIALOG_OPEN), "the page stays, the card open"
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own wait follows: who is in
         assert wait_until(page, "!!state.me && !!state.me.user && state.me.user.name === 'operator'", 10), "the password signs in"
         assert page.evaluate("state.token") == page.evaluate("localStorage.getItem('massimo.token')") and page.evaluate("state.me.token.kind") == "session", \
             "with its session the page's token"

@@ -21,9 +21,8 @@ import pytest
 
 from conftest import URL, api_call, server_holds_settings
 from helpers import (OPERATOR_PASSWORD, QUIET_JS, answered, api_reads, frames, held_poll, held_stream, hold, open_personal_page, pause_clock,
-                     route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms, wait_started,
-                     wait_until)
-from test_login import sign_in
+                     route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms, wait_started, wait_until,
+                     sign_in)
 from test_preferences import clear_user, operator_key
 
 # The walk: every page with a row and Rooms, twice.

@@ -332,15 +332,6 @@ func copyGreeting(t *testing.T) []cube.Message {
 	return withValidStates(t, out, map[cube.RFAddress]float64{0x0a010a: 21, copyWall: 21, copyNew: 21, copyContact: 0, copyNew2: 21})
 }
 
-// lineStrings writes protocol lines as the Cube received them.
-func lineStrings(lines []cube.Message) []string {
-	var out []string
-	for _, l := range lines {
-		out = append(out, l.String())
-	}
-	return out
-}
-
 // lineIs matches the line that reads as line ("c:0a010a").
 func lineIs(line string) func(cube.Message) bool {
 	return func(m cube.Message) bool { return m.String() == line }
@@ -352,7 +343,7 @@ func lineIs(line string) func(cube.Message) bool {
 func sameLines(t *testing.T, received *testkit.Watch[cube.Message], from testkit.Cursor, want []string) {
 	t.Helper()
 	got := received.Since(from, cubewatch.Except('l'))
-	g := lineStrings(got)
+	g := cubewatch.Strings(got)
 	if len(g) != len(want) {
 		t.Fatalf("cube received %d lines, want %d:\n%s", len(g), len(want), strings.Join(g, "\n"))
 	}
@@ -416,7 +407,7 @@ func TestAddCopiesTheRoomsSettings(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, lineStrings(ls)...)
+		want = append(want, cubewatch.Strings(ls)...)
 	}
 	want = append(want, roomTemps(t, copyNew, 0))
 	sameLines(t, received, before, want)
@@ -552,7 +543,7 @@ func TestMoveCopiesTheNewRoomsSettings(t *testing.T) {
 		}
 	}
 	if reread < 0 || got[reread-1].Type != 'm' {
-		t.Fatalf("no metadata and re-read before the copy: %v", lineStrings(got))
+		t.Fatalf("no metadata and re-read before the copy: %v", cubewatch.Strings(got))
 	}
 	var kinds []string
 	for _, m := range got[reread+1:] {
@@ -782,7 +773,7 @@ func TestRoomSetpointResetsFlaggedMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	radio := lineStrings(received.Since(sent, cubewatch.Type('r', 's')))
+	radio := cubewatch.Strings(received.Since(sent, cubewatch.Type('r', 's')))
 	if want := []string{cube.CmdResetError(0x0a0109).String(), cube.CmdResetError(0x0a010a).String(), m.String()}; !slices.Equal(radio, want) {
 		t.Fatalf("radio lines\n%s\nwant\n%s", strings.Join(radio, "\n"), strings.Join(want, "\n"))
 	}
@@ -860,7 +851,7 @@ func TestCopyAfterADiscardedMode(t *testing.T) {
 	if code != 200 || copied["mode_not_set"] != true || copied["room_mode"] != nil || copied["valve"] != true || copied["days"] != float64(5) {
 		t.Fatalf("add with a discarded 0x40: %d %v", code, out)
 	}
-	if room := setTemp(t, room1(0x0a010a), 0, cube.ModeAuto, cube.Until{}); !slices.Contains(lineStrings(cubewatch.Lines(fc).Since(0, cubewatch.Type('s'))), room) {
+	if room := cubewatch.SetTemperature(t, room1(0x0a010a), 0, cube.ModeAuto, cube.Until{}); !slices.Contains(cubewatch.Strings(cubewatch.Lines(fc).Since(0, cubewatch.Type('s'))), room) {
 		t.Fatalf("no room command %s after the discard", room)
 	}
 	if n := cubewatch.Lines(fc).Count(0, cubewatch.Type('r')); n != 0 {
@@ -1100,7 +1091,7 @@ func TestRoomCommandAddress(t *testing.T) {
 			received := cubewatch.Lines(fc)
 			sent := received.Mark()
 			code, out := do(t, ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/1/setpoint", `{"mode":"auto"}`)
-			got := lineStrings(received.Since(sent, cubewatch.Type('s')))
+			got := cubewatch.Strings(received.Since(sent, cubewatch.Type('s')))
 			if c.want == "" {
 				if code != http.StatusConflict || len(got) != 0 {
 					t.Fatalf("%d %v, sent %v; want 409 and nothing sent", code, out, got)
@@ -1204,16 +1195,6 @@ func newcomerLink() []string {
 		cube.CmdSetGroup(newcomer, 1, false).String(), "m:", "c:0a0201"}
 }
 
-// setTemp is a 0x40 to t.
-func setTemp(t *testing.T, to cube.Target, temp float64, mode cube.Mode, until cube.Until) string {
-	t.Helper()
-	m, err := cube.CmdSetTemperature(to, temp, mode, until)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m.String()
-}
-
 // copyOf is the copy's configuration for 0a0201 put into room after its
 // 0x40, from ref, the room's configuration as RoomConfig decides it:
 // after a wakeup 0x11 to every thermostat of the room, radiator
@@ -1247,7 +1228,7 @@ func copyOf(t *testing.T, room uint8, radiators []cube.RFAddress, ref cube.Therm
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, lineStrings(ls)...)
+		out = append(out, cubewatch.Strings(ls)...)
 	}
 	return append(out, temps(newcomer))
 }
@@ -1266,7 +1247,7 @@ func TestCopyKeepsTheRoomsManualSetpoint(t *testing.T) {
 	r.set(0x0a0202, "manual", 5)
 	sent := r.lines.Mark()
 	out := r.putNewcomer(1)
-	want := append(newcomerLink(), setTemp(t, direct(newcomer), 5, cube.ModeManual, cube.Until{}))
+	want := append(newcomerLink(), cubewatch.SetTemperature(t, direct(newcomer), 5, cube.ModeManual, cube.Until{}))
 	sameLines(t, r.lines, sent, append(want, copyOf(t, 1, []cube.RFAddress{0x0a0202}, *r.rt.client.Snapshot().Config(0x0a0202).Thermostat)...))
 	if copied, _ := out["copied"].(map[string]any); copied["days"] != float64(7) || copied["valve"] != true || copied["mode_not_set"] != nil {
 		t.Fatalf("copied %v", out["copied"])
@@ -1334,7 +1315,7 @@ func TestCopyReadsTheRoomBeforeTheLinks(t *testing.T) {
 	if st, ok := r.rt.client.Snapshot().State(0x0a0202); !ok || st.Mode != cube.ModeAuto {
 		t.Fatalf("0a0202 not in auto by the copy: %+v", st)
 	}
-	want := append(newcomerLink(), setTemp(t, direct(newcomer), 5, cube.ModeManual, cube.Until{}))
+	want := append(newcomerLink(), cubewatch.SetTemperature(t, direct(newcomer), 5, cube.ModeManual, cube.Until{}))
 	sameLines(t, r.lines, sent, append(want, copyOf(t, 1, []cube.RFAddress{0x0a0202}, *r.rt.client.Snapshot().Config(0x0a0202).Thermostat)...))
 	if held, ok := r.heldIn(1); !ok || held.mode != cube.ModeManual || held.temp != 5 || held.from != fromMajority {
 		t.Fatalf("held for room 1: %+v %v", held, ok)
@@ -1356,8 +1337,8 @@ func TestCopyGivesTheRoomsState(t *testing.T) {
 		state func(r *driftRig)
 		want  string
 	}{
-		{"auto on the programme", 1, func(r *driftRig) { r.set(0x0a0202, "auto", 21) }, setTemp(t, direct(newcomer), 0, cube.ModeAuto, cube.Until{})},
-		{"auto with a temperature", 1, func(r *driftRig) { r.set(0x0a0202, "auto", 23) }, setTemp(t, direct(newcomer), 23, cube.ModeAuto, cube.Until{})},
+		{"auto on the programme", 1, func(r *driftRig) { r.set(0x0a0202, "auto", 21) }, cubewatch.SetTemperature(t, direct(newcomer), 0, cube.ModeAuto, cube.Until{})},
+		{"auto with a temperature", 1, func(r *driftRig) { r.set(0x0a0202, "auto", 23) }, cubewatch.SetTemperature(t, direct(newcomer), 23, cube.ModeAuto, cube.Until{})},
 		{"a holiday", 1, func(r *driftRig) {
 			m, err := cube.CmdSetTemperature(direct(0x0a0202), 12, cube.ModeVacation, holiday)
 			if err != nil {
@@ -1370,8 +1351,8 @@ func TestCopyGivesTheRoomsState(t *testing.T) {
 				st, ok := r.rt.client.Snapshot().State(0x0a0202)
 				return ok && st.Mode == cube.ModeVacation && st.Until != nil && *st.Until == holiday
 			})
-		}, setTemp(t, direct(newcomer), 12, cube.ModeVacation, holiday)},
-		{"no other thermostat", 3, func(r *driftRig) { r.set(0x0a0202, "manual", 5) }, setTemp(t, direct(newcomer), 0, cube.ModeAuto, cube.Until{})},
+		}, cubewatch.SetTemperature(t, direct(newcomer), 12, cube.ModeVacation, holiday)},
+		{"no other thermostat", 3, func(r *driftRig) { r.set(0x0a0202, "manual", 5) }, cubewatch.SetTemperature(t, direct(newcomer), 0, cube.ModeAuto, cube.Until{})},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -1379,7 +1360,7 @@ func TestCopyGivesTheRoomsState(t *testing.T) {
 			c.state(r)
 			sent := r.lines.Mark()
 			out := r.putNewcomer(c.room)
-			got := lineStrings(r.lines.Since(sent, cubewatch.Except('l')))
+			got := cubewatch.Strings(r.lines.Since(sent, cubewatch.Except('l')))
 			at := slices.Index(got, "c:0a0201")
 			if at < 0 || at+1 >= len(got) || got[at+1] != c.want {
 				t.Fatalf("the copy's 0x40, after the re-read, in %v; want %s", got, c.want)
@@ -1416,9 +1397,9 @@ func TestCopyAfterADiscardedModeSendsTheRoom(t *testing.T) {
 	r.set(0x0a0202, "manual", 5)
 	sent := r.lines.Mark()
 	out := r.putNewcomer(1)
-	want := append(newcomerLink(), setTemp(t, direct(newcomer), 5, cube.ModeManual, cube.Until{}))
+	want := append(newcomerLink(), cubewatch.SetTemperature(t, direct(newcomer), 5, cube.ModeManual, cube.Until{}))
 	want = append(want, copyOf(t, 1, []cube.RFAddress{0x0a0202}, *r.rt.client.Snapshot().Config(0x0a0202).Thermostat)...)
-	sameLines(t, r.lines, sent, append(want, setTemp(t, room1(0x0a0202), 5, cube.ModeManual, cube.Until{})))
+	sameLines(t, r.lines, sent, append(want, cubewatch.SetTemperature(t, room1(0x0a0202), 5, cube.ModeManual, cube.Until{})))
 	if copied, _ := out["copied"].(map[string]any); copied["mode_not_set"] != true || copied["room_mode"] != true {
 		t.Fatalf("copied %v", out["copied"])
 	}
@@ -1502,7 +1483,7 @@ func TestCopyTakesTheRoomsConfigurationPerGroup(t *testing.T) {
 		linkPartner(direct(newcomer), true, 0x0a0205, cube.DeviceRadiatorThermostat),
 		linkPartner(direct(newcomer), true, 0x0a0206, cube.DeviceRadiatorThermostat),
 		cube.CmdSetGroup(newcomer, 2, false).String(), "m:", "c:0a0201",
-		setTemp(t, direct(newcomer), 20, cube.ModeAuto, cube.Until{})} // the three in auto at 20 °C, off their programme's 21
+		cubewatch.SetTemperature(t, direct(newcomer), 20, cube.ModeAuto, cube.Until{})} // the three in auto at 20 °C, off their programme's 21
 	sameLines(t, r.lines, sent, append(want, copyOf(t, 2, []cube.RFAddress{0x0a0204, 0x0a0205, 0x0a0206}, base)...))
 
 	for _, rf := range []cube.RFAddress{0x0a0204, 0x0a0205, 0x0a0206, newcomer} {
@@ -1536,8 +1517,8 @@ func TestCopyLeavesTheNewcomerOutOfTheRoomsState(t *testing.T) {
 	r.set(newcomer, "manual", 18)
 	sent := r.lines.Mark()
 	r.putNewcomer(1)
-	got := lineStrings(r.lines.Since(sent, cubewatch.Except('l')))
-	want := setTemp(t, direct(newcomer), 5, cube.ModeManual, cube.Until{})
+	got := cubewatch.Strings(r.lines.Since(sent, cubewatch.Except('l')))
+	want := cubewatch.SetTemperature(t, direct(newcomer), 5, cube.ModeManual, cube.Until{})
 	if at := slices.Index(got, "c:0a0201"); at < 0 || at+1 >= len(got) || got[at+1] != want {
 		t.Fatalf("the copy's 0x40, after the re-read, in %v; want %s", got, want)
 	}
@@ -1559,8 +1540,8 @@ func TestMoveGivesTheRoomsState(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("the move: %d %v", code, out)
 	}
-	got := lineStrings(r.lines.Since(sent, cubewatch.Except('l')))
-	want := setTemp(t, direct(0x0a0204), 5, cube.ModeManual, cube.Until{})
+	got := cubewatch.Strings(r.lines.Since(sent, cubewatch.Except('l')))
+	want := cubewatch.SetTemperature(t, direct(0x0a0204), 5, cube.ModeManual, cube.Until{})
 	if at := slices.Index(got, "c:0a0204"); at < 0 || at+1 >= len(got) || got[at+1] != want {
 		t.Fatalf("the copy's 0x40, after the re-read, in %v; want %s", got, want)
 	}
@@ -1681,7 +1662,7 @@ func TestMoveNamesTheCLinesRoom(t *testing.T) {
 			if cfg, st := fakeDevice(t, r.addr, moved); cfg.RoomID != 1 || st.Error {
 				t.Fatalf("after the move: C line in room %d, %+v; want room 1, no flag", cfg.RoomID, st)
 			}
-			got := lineStrings(received.Since(from, cubewatch.Except('l')))
+			got := cubewatch.Strings(received.Since(from, cubewatch.Except('l')))
 			want := []string{"z:1e,G,02", "z:1e,D,0a0204"}
 			if c.cLine != 0 {
 				want = append(want, cube.CmdSetGroup(moved, c.cLine, true).String())
@@ -1824,11 +1805,11 @@ func TestCopyTakesANewerSetpoint(t *testing.T) {
 	}
 	link := newcomerLink()
 	half := slices.Index(link, "m:") // the link half, before the metadata
-	want := append(append([]string(nil), link[:half]...), setTemp(t, room1(0x0a0202), 21, cube.ModeManual, cube.Until{}))
+	want := append(append([]string(nil), link[:half]...), cubewatch.SetTemperature(t, room1(0x0a0202), 21, cube.ModeManual, cube.Until{}))
 	want = append(want, link[half:]...)
-	want = append(want, setTemp(t, direct(newcomer), 21, cube.ModeManual, cube.Until{}))
+	want = append(want, cubewatch.SetTemperature(t, direct(newcomer), 21, cube.ModeManual, cube.Until{}))
 	want = append(want, copyOf(t, 1, []cube.RFAddress{0x0a0202}, *r.rt.client.Snapshot().Config(0x0a0202).Thermostat)...)
-	sameLines(t, r.lines, sent, append(want, setTemp(t, room1(0x0a0202), 21, cube.ModeManual, cube.Until{})))
+	sameLines(t, r.lines, sent, append(want, cubewatch.SetTemperature(t, room1(0x0a0202), 21, cube.ModeManual, cube.Until{})))
 	if copied, _ := out["copied"].(map[string]any); copied["mode_not_set"] != true || copied["room_mode"] != true ||
 		fmt.Sprint(copied["state"]) != "map[mode:manual setpoint:21]" {
 		t.Fatalf("copied %v", out["copied"])

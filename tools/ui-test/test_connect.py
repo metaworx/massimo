@@ -30,7 +30,7 @@ from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
 from helpers import (safe_route, OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
-                     open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until)
+                     open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until, sign_in)
 
 CONNECT = URL + "ui/connect.html"
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
@@ -535,9 +535,7 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "Forget key asks who is there"
     assert calls(page, "setToken") == [["setToken", None]], "and the app forgets the key"
 
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own waits follow: the app's session, the tiles
     # The rooms are still drawn behind the dialog: the session is waited for.
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'setToken').length >= 2", 10), "the sign-in hands the app its session"
     wait_rooms(page)
@@ -1629,6 +1627,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert connects(page, 3), "the API key's Cancel calls the app"
     page.locator("#login-ways .login-way[data-way='password']").click()
 
+    # inline, not sign_in: the keep slider is clicked between the fill and the submit, the card's own
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-keep-row .slider").click()
@@ -1674,13 +1673,6 @@ def rebind_card(new_context, guard, watch):
     return page
 
 
-def sign_in_with_password(page):
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-
-
 def test_server_page_rebinds_a_login_kept_before_binding(new_context, case, watch, guard):
     """A login kept before binding at a server that can bind (login.status's
     rebind, AP MobileApp v1.7, D155-C): the card has no fingerprint, says
@@ -1690,7 +1682,7 @@ def test_server_page_rebinds_a_login_kept_before_binding(new_context, case, watc
     page = rebind_card(new_context, guard, watch)
     assert page.locator("#login-way-fp").is_hidden(), "no fingerprint for a login that is to be replaced"
     assert page.locator("#login-keep").is_checked(), "the switch on by itself"
-    sign_in_with_password(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert len(calls(page, "login.keep")) == 1, "the new, bound login is kept"
     assert not calls(page, "login.off"), "and the old one is not turned off by itself"
 
@@ -1701,7 +1693,7 @@ def test_server_page_rebind_with_the_switch_off_turns_the_old_login_off(new_cont
     page = rebind_card(new_context, guard, watch)
     page.locator("#login-keep-row .slider").click()
     assert not page.locator("#login-keep").is_checked()
-    sign_in_with_password(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert len(calls(page, "login.off")) == 1, "the old login turned off"
     assert not calls(page, "login.keep"), "and none kept"
 
@@ -1713,11 +1705,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     MobileApp, Block 20); where the app does not take the page there, its
     connect failing, the card shows, as in a browser (test_main_menu.py)."""
     page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}})
-    page.locator("#login-dialog[open]").wait_for()
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     session = page.evaluate("state.token")
     page.locator("#nav-menu summary").click()
     page.locator("#menu-logout").click()
@@ -1735,11 +1723,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     # the personal page's Sign out alike; an app that does not take the page there: the card
     page.evaluate("() => { window.massimo.connect = () => { window.__fakeBridge.calls.push(['connect']); return Promise.reject(new Error('no list')); }; }")
     page.evaluate("() => { askLogin(); }")
-    page.locator("#login-dialog[open]").wait_for()
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     open_personal_page(page)
     page.locator("#logout-btn").click()
     assert connects(page, 2), "the personal page's Sign out asks for the list too"
@@ -2086,10 +2070,7 @@ def test_server_page_this_devices_key(new_context, case, watch, guard):
                            more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 1500}})
         order = []
         page.on("request", lambda r: order.append(r.method + " " + r.url.split("/api/v1/")[-1]) if "/users/operator/tokens" in r.url else None)
-        page.locator("#login-dialog[open]").wait_for()
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own waits follow: the toast, the row
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
         row.wait_for(timeout=scaled_ms(10))
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
@@ -2130,10 +2111,7 @@ def test_server_page_revoked_at_once(new_context, case, watch, guard):
         status = {"can": True, "user": "operator", "ask": "start", "plain": False}
         page = server_page(new_context, guard, watch, {"status": status}, address=f"#profile?key={gone['id']}",
                            more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 0}})
-        page.locator("#login-dialog[open]").wait_for()
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own waits follow: the toast, the row
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
                                 f".includes({json.dumps(REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']))})", 10), \
             f"a toast names the key the sign-in revoked at once: {page.locator('#toast').inner_text()!r}"

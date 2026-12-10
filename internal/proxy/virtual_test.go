@@ -46,11 +46,7 @@ func setupVirtual(t *testing.T) (*fakecube.Server, *cube.Reader, net.Conn, []cub
 	if err != nil {
 		t.Fatal(err)
 	}
-	fc := &fakecube.Server{Greeting: greeting, Duty: 0x19}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	fc, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting), func(fc *fakecube.Server) { fc.Duty = 0x19 })
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
@@ -58,7 +54,7 @@ func setupVirtual(t *testing.T) (*fakecube.Server, *cube.Reader, net.Conn, []cub
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
 	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second, Virtual: virtualsOfRooms})
-	t.Cleanup(func() { cancel(); fc.Close() })
+	t.Cleanup(cancel)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

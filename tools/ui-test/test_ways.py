@@ -13,7 +13,8 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms, wait_until
+from helpers import (OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms, wait_until,
+                     sign_in)
 from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page, turned
 from test_users import INTEGRATION_USERS
 
@@ -506,10 +507,7 @@ def test_the_turn_on_a_running_page_forgets_the_open_page(new_context, case, wat
     page.unroute("**/api/v1/me?again=1")
     stage["me"] = None
     page.evaluate("() => { signIn = window.__signIn || signIn; }")
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")  # signed in, the page started: no tiles waited for
     assert page.evaluate("state.me.user.name") == "operator", "as the operator"
     assert writes == [], f"no setpoint sent under the operator: {writes}"
 
@@ -558,9 +556,7 @@ def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watc
     held.pop().abort()
     turned(page)
     stage["me"] = None
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the wait that follows is the test's own: the read answered
     assert wait_until(page, f"!({DIALOG_OPEN}) && window.__read === 'operator'", 10), "signed in, the read answered"
 
 

@@ -27,6 +27,7 @@ import (
 	"go.metaworx.ch/massimo/internal/roomorder"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -747,23 +748,7 @@ func TestMismatchEventLine(t *testing.T) {
 // (0x02) and not valid (0x10).
 func outOfDate(t *testing.T, lines []cube.Message, rf cube.RFAddress) []cube.Message {
 	t.Helper()
-	out := append([]cube.Message(nil), lines...)
-	for i, m := range out {
-		if m.Type != 'L' {
-			continue
-		}
-		raw, err := base64.StdEncoding.DecodeString(m.Data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for j := 0; j < len(raw); j += int(raw[j]) + 1 {
-			if cube.RFAddressFromBytes(raw[j+1:j+4]) == rf {
-				raw[j+5] = raw[j+5]&^0x10 | 0x02
-			}
-		}
-		out[i].Data = base64.StdEncoding.EncodeToString(raw)
-	}
-	return out
+	return cubewatch.WithFlags(t, lines, rf, func(b byte) byte { return b&^0x10 | 0x02 })
 }
 
 // The report's tie of a room's thermostats takes the first of the

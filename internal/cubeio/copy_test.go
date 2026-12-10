@@ -21,6 +21,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // stepLines are the lines of steps' commands as they go to the Cube,
@@ -35,17 +36,6 @@ func stepLines(steps []CopyStep) [][]string {
 		out = append(out, ls)
 	}
 	return out
-}
-
-// setTemperature is a 0x40 to t, failing the test where it cannot be
-// built.
-func setTemperature(t *testing.T, to cube.Target, temp float64, mode cube.Mode, until cube.Until) string {
-	t.Helper()
-	m, err := cube.CmdSetTemperature(to, temp, mode, until)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return m.String()
 }
 
 // setTemperatures is a 0x11 to rf with the temperatures of c, a radiator
@@ -83,16 +73,16 @@ func TestCopyCommandsTakeTheRoomsState(t *testing.T) {
 		mode  string // the 0x40
 		room0 string // the room command, "" for none
 	}{
-		{"manual 5 °C", 1, &RoomState{Mode: cube.ModeManual, Temp: 5}, setTemperature(t, direct, 5, cube.ModeManual, cube.Until{}),
-			setTemperature(t, room1, 5, cube.ModeManual, cube.Until{})},
-		{"auto on the programme", 1, &RoomState{}, setTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}),
-			setTemperature(t, room1, 0, cube.ModeAuto, cube.Until{})},
-		{"auto with a temperature", 1, &RoomState{Mode: cube.ModeAuto, Temp: 23}, setTemperature(t, direct, 23, cube.ModeAuto, cube.Until{}),
-			setTemperature(t, room1, 23, cube.ModeAuto, cube.Until{})},
-		{"a holiday", 1, &RoomState{Mode: cube.ModeVacation, Temp: 12, Until: holiday}, setTemperature(t, direct, 12, cube.ModeVacation, holiday),
-			setTemperature(t, room1, 12, cube.ModeVacation, holiday)},
-		{"no state", 1, nil, setTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}), ""},
-		{"no other thermostat", 3, &RoomState{Mode: cube.ModeManual, Temp: 5}, setTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}), ""},
+		{"manual 5 °C", 1, &RoomState{Mode: cube.ModeManual, Temp: 5}, cubewatch.SetTemperature(t, direct, 5, cube.ModeManual, cube.Until{}),
+			cubewatch.SetTemperature(t, room1, 5, cube.ModeManual, cube.Until{})},
+		{"auto on the programme", 1, &RoomState{}, cubewatch.SetTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}),
+			cubewatch.SetTemperature(t, room1, 0, cube.ModeAuto, cube.Until{})},
+		{"auto with a temperature", 1, &RoomState{Mode: cube.ModeAuto, Temp: 23}, cubewatch.SetTemperature(t, direct, 23, cube.ModeAuto, cube.Until{}),
+			cubewatch.SetTemperature(t, room1, 23, cube.ModeAuto, cube.Until{})},
+		{"a holiday", 1, &RoomState{Mode: cube.ModeVacation, Temp: 12, Until: holiday}, cubewatch.SetTemperature(t, direct, 12, cube.ModeVacation, holiday),
+			cubewatch.SetTemperature(t, room1, 12, cube.ModeVacation, holiday)},
+		{"no state", 1, nil, cubewatch.SetTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}), ""},
+		{"no other thermostat", 3, &RoomState{Mode: cube.ModeManual, Temp: 5}, cubewatch.SetTemperature(t, direct, 0, cube.ModeAuto, cube.Until{}), ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			steps, err := CopyCommands(snap, 0x0a0204, cube.DeviceRadiatorThermostat, c.room, nil, c.state)
@@ -141,7 +131,7 @@ func TestCopyCommandsTakeTheRoomsConfiguration(t *testing.T) {
 	valve, _ := cube.CmdSetValveConfig(cube.Target{RFAddress: 0x0a0204}, cube.ValveSettings{BoostMinutes: 5, BoostValvePct: 80,
 		DecalcDay: cube.Saturday, DecalcHour: 12, MaxValvePct: 100})
 	want := [][]string{
-		{setTemperature(t, cube.Target{RFAddress: 0x0a0204}, 0, cube.ModeAuto, cube.Until{})},
+		{cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204}, 0, cube.ModeAuto, cube.Until{})},
 		{setTemperatures(t, 0x0a0202, rad, 15, 0), setTemperatures(t, 0x0a0203, rad, 15, 0), setTemperatures(t, 0x0a0204, rad, 15, 0),
 			setTemperatures(t, 0x0a0201, rad, 15, 0)},
 		{valve.String()},
@@ -163,7 +153,7 @@ func TestCopyCommandsTakeTheRoomsConfiguration(t *testing.T) {
 	valve, _ = cube.CmdSetValveConfig(cube.Target{RFAddress: 0x0a0204}, cube.ValveSettings{BoostMinutes: w.BoostMinutes, BoostValvePct: w.BoostValvePct,
 		DecalcDay: cube.Saturday, DecalcHour: 12, MaxValvePct: 100})
 	want = [][]string{
-		{setTemperature(t, cube.Target{RFAddress: 0x0a0204}, 0, cube.ModeAuto, cube.Until{})},
+		{cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204}, 0, cube.ModeAuto, cube.Until{})},
 		{setTemperatures(t, 0x0a0204, walls, 15, 0), setTemperatures(t, 0x0a0201, walls, 15, 0)},
 		{valve.String()},
 	}
