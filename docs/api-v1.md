@@ -2092,8 +2092,9 @@ reset.
 
 Each change is a line of the log (`second_factor.on`, `.off`, `.reset`,
 `.renew`) and a notification `second_factor` to that user.
-A reset ends the sessions and with them what they subscribed to push,
-so its notification reaches only what the user's API keys subscribed.
+A reset ends the sessions and with them what they subscribed to push;
+those subscriptions are read before it and told of it once it has happened,
+as the user's API keys' are (AP SecondFactor, D88-A).
 No answer of these routes is kept for an `Idempotency-Key`:
 a retry is a new request.
 
