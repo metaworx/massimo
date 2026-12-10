@@ -8,10 +8,8 @@ fake Cube; the routes have their Go tests
 import json
 import re
 
-from helpers import (REPAIR_BUDGET, RepairStub, answer_all, assert_busy, hold, named_buttons, scroll_width, sent_requests, stub_me, unhold,
+from helpers import (REPAIR_BUDGET, RepairStub, AUTO_TILE, answer_all, assert_busy, hold, named_buttons, scroll_width, sent_requests, stub_me, unhold,
                      wait_held, wait_until)
-
-TILE = ".room:has(.mode-auto:not(.hidden))"
 
 
 def budget_text(page, key, params=None):
@@ -26,7 +24,7 @@ def test_wake_up_from_the_room_menu(page, case):
     menu closing, the item turning until the answer; the tile's line then
     says that the room's devices listen for about a minute, with the
     budget."""
-    tile = page.locator(TILE).first
+    tile = page.locator(AUTO_TILE).first
     tile.wait_for()
     rid, name = tile.get_attribute("data-id"), tile.locator(".room-name-btn").inner_text().strip()
     sel = '.room[data-id="%s"]' % rid
@@ -109,7 +107,7 @@ def test_no_wake_up_without_repair(page, case):
     try:
         stub_me(page, ["read", "setpoint", "lock"])
         assert wait_until(page, "document.body.classList.contains('no-repair')", 5), "the page knows the role has no repair"
-        tile = page.locator(TILE).first
+        tile = page.locator(AUTO_TILE).first
         tile.locator(".tile-head > details.menu summary").click()
         tile.locator(".menu-lock").wait_for(state="visible")
         assert tile.locator(".menu-wakeup").is_hidden(), "no Wake up"

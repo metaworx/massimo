@@ -3182,7 +3182,7 @@ def alerts_route(page, alerts):
 # --- the reported devices of the batteries ---------------------------------------
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js).
-_ROOMS_ANY = "**/rooms?devices=all"
+ROOMS_ANY = "**/rooms?devices=all"
 
 
 class Device:
@@ -3199,7 +3199,7 @@ class Device:
         }""")
         self.rf, self.serial, self.name = found["rf"], found["serial"], found["name"]
         self.want = {"level": "ok", "flag": False}
-        reads.change(_ROOMS_ANY, self._told)
+        reads.change(ROOMS_ANY, self._told)
         self.tile = page.locator(".room", has=page.locator(".room-name", has_text=found["room"])).first
         self.selector = ".room .device[data-rf='%s']" % self.rf
         self.row = page.locator(self.selector)
@@ -3688,12 +3688,12 @@ def head_shows(room, want, what, tone=None):
 
 # --- a room's tile and its configuration -----------------------------------------
 
-_AUTO_TILE = ".room:has(.mode-auto:not(.hidden))"
+AUTO_TILE = ".room:has(.mode-auto:not(.hidden))"
 
 
 def first_tile(page):
     """The first tile with a thermostat; its selector for page.evaluate."""
-    tile = page.locator(_AUTO_TILE).first
+    tile = page.locator(AUTO_TILE).first
     tile.wait_for()
     rid = tile.get_attribute("data-id")
     return tile, '.room[data-id="%s"]' % rid
