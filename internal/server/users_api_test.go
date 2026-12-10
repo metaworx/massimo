@@ -13,8 +13,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -1771,21 +1769,7 @@ func said(t *testing.T, ts *httptest.Server, path, key string) any {
 // With the switch off, both say that the list is off.
 func TestUsersPasswordRuleUnderFIPSOnly(t *testing.T) {
 	t.Parallel()
-	const child = "MASSIMO_TEST_FIPS_ONLY"
-	if os.Getenv(child) == "" {
-		// The armv6 job runs the test binary under QEMU, which cannot
-		// start a copy of it by itself.
-		if testing.Short() {
-			t.Skip("runs the test binary")
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), testkit.Scale(time.Minute))
-		defer cancel()
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUsersPasswordRuleUnderFIPSOnly$", "-test.v")
-		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
-		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "--- PASS: TestUsersPasswordRuleUnderFIPSOnly") {
-			t.Fatalf("under fips140=only: %v\n%s", err, out)
-		}
+	if !testkit.UnderFIPSOnly(t) {
 		return
 	}
 	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
