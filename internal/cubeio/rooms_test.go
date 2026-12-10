@@ -217,6 +217,60 @@ func TestRoomOrder(t *testing.T) {
 	}
 }
 
+// A room is empty where neither its C lines nor the room list place an
+// RT or WT in it (AP FakeGroup v1.2, Block 7): room 3 of the rooms
+// fixture, its window contact alone, and room 2 once its RTs are in no
+// room by both sides; not room 2 while one side still has them there,
+// nor room 3 while one side has an RT of room 2 there.
+func TestRoomEmpty(t *testing.T) {
+	snap := roomsSnapshot(t)
+	md := snap.Metadata()
+	// configIn gives the devices of moved C lines naming their rooms there.
+	configIn := func(moved map[cube.RFAddress]uint8) func(cube.RFAddress) *cube.DeviceConfig {
+		return func(rf cube.RFAddress) *cube.DeviceConfig {
+			c := snap.Config(rf)
+			if room, ok := moved[rf]; ok && c != nil {
+				cp := *c
+				cp.RoomID = room
+				return &cp
+			}
+			return c
+		}
+	}
+	// listedIn is the room list with the devices of moved in their rooms there.
+	listedIn := func(moved map[cube.RFAddress]uint8) *cube.Metadata {
+		cp := *md
+		cp.Devices = slices.Clone(md.Devices)
+		for i, d := range cp.Devices {
+			if room, ok := moved[d.RFAddress]; ok {
+				cp.Devices[i].RoomID = room
+			}
+		}
+		return &cp
+	}
+	out := map[cube.RFAddress]uint8{0x0a0204: 0, 0x0a0205: 0, 0x0a0206: 0}
+	in3 := map[cube.RFAddress]uint8{0x0a0204: 3}
+	for _, c := range []struct {
+		name   string
+		md     *cube.Metadata
+		config func(cube.RFAddress) *cube.DeviceConfig
+		room   uint8
+		want   bool
+	}{
+		{"a window contact alone", md, nil, 3, true},
+		{"a WT and two RTs", md, nil, 1, false},
+		{"its RTs in no room by both sides", listedIn(out), configIn(out), 2, true},
+		{"its RTs in no room by their C lines, listed in it", md, configIn(out), 2, false},
+		{"its RTs listed in no room, in it by their C lines", listedIn(out), nil, 2, false},
+		{"an RT in it by its C line alone", md, configIn(in3), 3, false},
+		{"an RT listed in it alone", listedIn(in3), nil, 3, false},
+	} {
+		if got := RoomEmpty(snap, c.md, c.room, c.config); got != c.want {
+			t.Errorf("%s: room %d empty %v, want %v", c.name, c.room, got, c.want)
+		}
+	}
+}
+
 // A move's link half into a room whose wall thermostat, its master, is
 // dead names the room's first radiator thermostat in its radiogram with
 // the room flag (RoomMajority.D9): a dead addressee would not pass it on.

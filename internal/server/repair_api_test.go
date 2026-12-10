@@ -771,6 +771,46 @@ func TestRepairMaster(t *testing.T) {
 	nothingOf(t, ts, "/api/v1/cubes/KEQ0000100/rooms/1/repair/master", "a thermostat of the room already")
 }
 
+// A room with no RT or WT, by its C lines and the room list alike, that
+// names a stale master gets 000000 (AP FakeGroup v1.2, Block 7): room 7,
+// empty, names room 1's radiator thermostat, as a room a move emptied
+// before Block 6 kept it. The run writes the room list alone; then the
+// room has nothing to name.
+func TestRepairMasterOfAnEmptyRoom(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, repairing(), withFake(func(fc *fakecube.Server) {
+		withMetadata(t, fc.Greeting, func(md *cube.Metadata) {
+			md.Rooms = append(md.Rooms, cube.RoomMeta{ID: 7, Name: "Empty", RFAddress: 0x0a010a})
+		})
+	}))
+	fc, ts, s := rg.fc, rg.ts, rg.s
+	const path = "/api/v1/cubes/KEQ0000100/rooms/7/repair/master"
+	received := cubewatch.Lines(fc)
+	sent := received.Mark()
+	p, code, out := runRepairOf(t, ts, path, "")
+	if p.Details["master"] != "0a010a" || p.Details["new_master"] != "000000" || p.Radiograms != 0 || !p.Metadata {
+		t.Fatalf("preview %+v", p)
+	}
+	if code != 200 {
+		t.Fatalf("run: %d %v", code, out)
+	}
+	got := received.Since(sent, cubewatch.Except('l'))
+	if len(got) == 0 {
+		t.Fatal("nothing sent")
+	}
+	for _, m := range got {
+		if m.Type != 'm' {
+			t.Fatalf("sent %s", m)
+		}
+	}
+	for _, r := range s.cubes["keq0000100"].client.Snapshot().Metadata().Rooms {
+		if r.ID == 7 && r.RFAddress != 0 {
+			t.Fatalf("room 7's master %s", r.RFAddress)
+		}
+	}
+	nothingOf(t, ts, path, "room 7 has no thermostat to name as its master")
+}
+
 // Every preview sends nothing to the Cube, whichever repair.
 func TestRepairPreviewsSendNothing(t *testing.T) {
 	t.Parallel()

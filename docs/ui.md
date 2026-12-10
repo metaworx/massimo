@@ -1417,6 +1417,8 @@ every box is closed and forgotten with what it held.
   **Name the room's master**,
   where the Cube's list names no thermostat of the room, the wall thermostat,
   else the first radiator thermostat, one the Cube has no state for passed over,
+  and none (000000) in a room with no radiator or wall thermostat,
+  by the Cube and by its list,
   in the list only; **Re-link the room**,
   each device's links and room sent again, adding only;
   **Unlink all and re-link**, with `structure` as well,

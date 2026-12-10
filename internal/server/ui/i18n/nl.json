@@ -2391,7 +2391,7 @@
   "repair.roomReset": "Communicatiefouten resetten",
   "repair.roomResetHelp": "Wist de communicatiefout van de apparaten van de ruimte die er een hebben: één reset per apparaat, zonder radiokosten.",
   "repair.master": "Hoofdapparaat van de ruimte aanwijzen",
-  "repair.masterHelp": "Waar de lijst van de Cube geen thermostaat van de ruimte als hoofdapparaat noemt, wordt de wandthermostaat aangewezen, anders de eerste radiatorthermostaat; een thermostaat waarvan de Cube geen stand heeft, wordt overgeslagen. Geen radio.",
+  "repair.masterHelp": "Waar de lijst van de Cube geen thermostaat van de ruimte als hoofdapparaat noemt, wordt de wandthermostaat aangewezen, anders de eerste radiatorthermostaat; een thermostaat waarvan de Cube geen stand heeft, wordt overgeslagen. In een ruimte zonder radiator- of wandthermostaat, volgens de Cube en zijn lijst, wordt geen hoofdapparaat aangewezen (000000). Geen radio.",
   "repair.relink": "Ruimte opnieuw koppelen",
   "repair.relinkHelp": "Stuurt elk apparaat van de ruimte opnieuw zijn koppelingen met de andere en zijn ruimte, alleen toevoegend: niets wordt ontkoppeld.",
   "repair.unlinkRelink": "Alles ontkoppelen en opnieuw koppelen",

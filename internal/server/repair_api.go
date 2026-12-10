@@ -530,7 +530,13 @@ func resetAction(rt *runtime, name string, devices []cube.RFAddress, key string)
 // its wall thermostat, else its first radiator thermostat, a dead one
 // passed over (cubeio.MasterCandidate, RoomMajority.D9, in place of
 // D167), where the metadata's master is no thermostat of the room
-// (item 3).
+// (item 3). An empty room, with no RT or WT by its C lines and the
+// metadata alike, hidden devices counted (cubeio.RoomEmpty), gets none,
+// 000000, where it names another master (AP FakeGroup v1.2, Block 7),
+// the metadata alone, as a move that empties a room writes it. A room
+// without a thermostat by its C lines that is at 000000 already, or
+// whose metadata still holds an RT or WT, has nothing to name: the
+// placement repairs the latter first.
 func (s *Server) buildMaster(r *http.Request, rt *runtime) (*repairAction, error) {
 	room, md, err := s.visibleRoom(rt, r)
 	if err != nil {
@@ -542,7 +548,10 @@ func (s *Server) buildMaster(r *http.Request, rt *runtime) (*repairAction, error
 	}
 	next, ok := cubeio.MasterCandidate(snap, room.ID, hidden)
 	if !ok {
-		return nil, refuse(http.StatusConflict, codeRepairMasterNone, room.ID)
+		if room.RFAddress == 0 || !cubeio.RoomEmpty(snap, md, room.ID, nil) {
+			return nil, refuse(http.StatusConflict, codeRepairMasterNone, room.ID)
+		}
+		next = 0 // an empty room's master: none
 	}
 	cp := *md
 	cp.Rooms = append([]cube.RoomMeta(nil), md.Rooms...)
