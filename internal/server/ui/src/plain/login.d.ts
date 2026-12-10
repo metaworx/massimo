@@ -47,7 +47,7 @@ declare global {
   /** In the app, the bridge's login by fingerprint (contract version 2 and later); null in a browser. */
   function appLogin(): {
     status(): Promise<AppLoginStatus | null>;
-    /** Keeps the login after a sign-in; with trade true (contract version 8, AP MobileApp D165-A) a login kept bound answers the session made from its key, which the page takes in place of the password's (takeKeyed), and true where it kept the password's. */
+    /** Keeps the login after a sign-in; with trade true (within contract version 9, AP MobileApp D165-A) a login kept bound answers the session made from its key, which the page takes in place of the password's (takeKeyed), and true where it kept the password's. */
     keep(trade?: boolean): Promise<boolean | string>;
     fingerprint(): Promise<string | null>;
     /** Contract version 8: turns the login kept before binding off, ending its key, the session staying. */

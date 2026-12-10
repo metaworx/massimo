@@ -39,7 +39,7 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
-                     held_stream, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
+                     held_stream, frames, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
                      sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page)
 
 pytestmark = pytest.mark.clock
@@ -1224,6 +1224,44 @@ def test_leaving_dialog_waits_for_a_page_that_goes(page, case):
     page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
     assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(LEAVING_DIALOG), 5), "taken back as the page is hidden"
     assert page.evaluate("MassimoParts.leaving.changes()"), "the draft kept"
+
+
+# The dialog of a stay taken back and a sign-out asking before the browser
+# has sent the close event, which Chromium sends with the next frame: drawn
+# closed, asked again, drawn open. The drawings are waited for in microtasks
+# alone, between which no event comes, and no timer of the page's clock.
+# It returns whether the dialog closed and opened that way; window.__signOut
+# says whether the sign-out still waits.
+SIGN_OUT_AT_ONCE = """async (sel) => {
+  const d = document.querySelector(sel);
+  const drawn = async (open) => {
+    for (let i = 0; i < 1000 && d.open !== open; i++) await null;
+    return d.open === open;
+  };
+  dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}));
+  const closed = await drawn(false);
+  window.__signOut = 'waiting';
+  MassimoParts.leaving.signOut().then((go) => { window.__signOut = go ? 'go' : 'stay'; });
+  return closed && await drawn(true);
+}"""
+
+
+def test_a_sign_out_right_after_the_dialog_closed_still_asks(page, case):
+    """The dialog taken back and a sign-out asking before the browser has
+    told of the close: the sign-out's dialog opens and stays, its button
+    that stays answering it. Fails on the page before: the first dialog's
+    late close event answered the sign-out with a stay."""
+    seen = prompts(page)
+    form = changed_cube_form(page, " twice")
+    stay_after_prompt(page, seen)
+    assert page.evaluate(SIGN_OUT_AT_ONCE, LEAVING_DIALOG), "closed and opened again within one task"
+    frames(page)
+    assert page.evaluate("window.__signOut") == "waiting" and dialog_open(page), \
+        f"the sign-out's dialog stays open: {page.evaluate('window.__signOut')}"
+    page.locator(LEAVING_DIALOG + " .dialog-stay").click()
+    assert wait_until(page, "window.__signOut === 'stay'", 5), "its button answers it"
+    assert not dialog_open(page), "and closes it"
+    form.locator(".form-reset").click()
 
 
 def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch):

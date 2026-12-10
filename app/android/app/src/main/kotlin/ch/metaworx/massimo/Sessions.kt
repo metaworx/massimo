@@ -310,11 +310,16 @@ class Sessions(
         return synchronized(checked) { if (held(s) != null) checked[s.id]?.user else null }
     }
 
-    /** forget forgets the session held for the server [id], what was checked of it, its record as held and what it was owed (D166-A), in one step a check's record cannot come between. */
+    /**
+     * forget forgets the session held for the server [id], what was checked of it, its record as held, what it was owed
+     * (D166-A), and the clock the server found off (D161-C), in one step a check's record cannot come between: the server
+     * is removed, or another server was taken on at its addresses (TakeOn, D164-C).
+     */
     fun forget(id: String) {
         synchronized(checked) {
             checked.remove(id)
             made.remove(id)
+            clock.remove(id)
             keeper.forget(id)
             runCatching { left?.unhold(id) }
             runCatching { left?.untrade(id, 0) }

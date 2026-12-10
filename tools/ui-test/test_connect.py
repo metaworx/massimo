@@ -11,7 +11,8 @@ of a changed one, a server's settings with Open at start and when the
 fingerprint is asked, the panel taking the focus, a tap that leaves the
 fingerprint to the app and the row's sign-in icon, Turn off and Forget all with the keys they
 leave valid, the sessions the app holds with Sign out and Sign out of
-all, a server's certificate, App settings with the appearance, the card
+all, a server's Info with its version, its id and its certificate, the
+take-on of another server answering at its addresses, App settings with the appearance, the card
 of the server on the phone; a browser without the bridge; and the
 server's page taking its token from the bridge and handing it back, its
 login by fingerprint and "Select server" (docs/app.md, contract
@@ -649,7 +650,7 @@ def close_toast(page):
 
 def settings_of(page, name, section=None):
     """Opens a server's settings from its cog and gives the panel, with
-    section ("login", "certificate") that section shown, else Connection,
+    section ("login", "info") that section shown, else Connection,
     the first."""
     r = row(page, name)
     r.locator(".server-cog").click()
@@ -1244,7 +1245,8 @@ def test_connect_server_down_and_revoke_codes(new_context, case, watch, guard):
 
 
 def test_connect_certificate(new_context, case, watch, guard):
-    """A server's Certificate section (AP MobileApp, D111-A; D51-B) shows in
+    """A server's Certificate, in its Info section (AP MobileApp, D111-A;
+    D51-B; D163-A, which keeps what the Certificate section showed), shows in
     place what the certificate's dialog showed: over HTTPS the address in
     use, the subject, the issuer or "self-signed", the names, the validity,
     the fingerprint and since when it is trusted; while the server does not
@@ -1273,12 +1275,12 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
     assert page.locator("#cert-dialog").count() == 0 and page.locator("dialog").count() == 1, "no certificate's dialog, the fingerprint sheet alone"
-    panel = settings_of(page, "Cabin", "certificate")
+    panel = settings_of(page, "Cabin", "info")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"
     row(page, "Cabin").locator(".server-cog").click()
 
-    panel = settings_of(page, "Home", "certificate")
+    panel = settings_of(page, "Home", "info")
     sec = panel.locator(".server-certificate")
     assert panel.locator(".server-cert-open").count() == 0, "no Certificate… any more"
     assert sec.locator(".cert-address").inner_text() == "192.168.1.10:8443", "the address in use"
@@ -1293,7 +1295,7 @@ def test_connect_certificate(new_context, case, watch, guard):
     if case.width == 390:
         for lang in LANGUAGES:
             page.evaluate("async (l) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
-                          "showSection(conn.panel, 'certificate'); }", lang)
+                          "showSection(conn.panel, 'info'); }", lang)
             row(page, "Home").locator(".server-certificate .cert-fp").wait_for(state="visible")
             cut = page.evaluate(FITS, ".server-panel .server-certificate, .server-panel .server-certificate *")
             assert not cut, f"cut or out of the window in {lang}: {cut}"
@@ -1301,19 +1303,19 @@ def test_connect_certificate(new_context, case, watch, guard):
     row(page, "Home").locator(".server-cog").click()
 
     # the server does not answer: the fingerprint pinned, and since when
-    panel = settings_of(page, "Office", "certificate")
+    panel = settings_of(page, "Office", "info")
     sec = panel.locator(".server-certificate")
     assert sec.locator(".server-cert-pinned").inner_text() == page_text(page, "connect.certPinned")
     assert sec.locator(".cert-fp").inner_text() == FP2 and "2026" in sec.locator(".cert-trusted").inner_text(), "the pinned fingerprint, since when"
     assert sec.locator(".cert-subject").count() == 0 and sec.locator(".cert-address").count() == 0, "nothing of a probe"
     assert_axe(page, "the Certificate section of a server that does not answer")
     row(page, "Office").locator(".server-cog").click()
-    panel = settings_of(page, "Shed", "certificate")
+    panel = settings_of(page, "Shed", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(page, "connect.certWaiting"), "none pinned: it shows once the server answers"
     row(page, "Shed").locator(".server-cog").click()
 
     # the certificate changed: the one trusted and the new one, said so; nothing of a server that does not answer
-    panel = settings_of(page, "Barn", "certificate")
+    panel = settings_of(page, "Barn", "info")
     sec = panel.locator(".server-certificate")
     assert sec.locator(".server-cert-changed").inner_text() == page_text(page, "connect.fpChangedTitle"), sec.inner_text()
     assert sec.locator(".cert-fp-old").inner_text() == FP1 and sec.locator(".cert-fp-new").inner_text() == FP2, "both fingerprints"
@@ -1323,18 +1325,195 @@ def test_connect_certificate(new_context, case, watch, guard):
     # while the first probe runs: that the certificate shows once the server answers, then the certificate
     slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
     assert wait_until(slow, "!!conn.probes.s1 && conn.probes.s1.state === 'probing'", 3)
-    panel = settings_of(slow, "Home", "certificate")
+    panel = settings_of(slow, "Home", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certWaiting"), "waiting, not down"
     panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=scaled_ms(8))
     assert panel.locator(".server-certificate .cert-fp").inner_text() == FP1
     # a server of plain HTTP alone, no fingerprint pinned: none, also while its first probe runs
     slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
     assert wait_until(slow, "!!conn.probes.s2 && conn.probes.s2.state === 'probing'", 3)
-    panel = settings_of(slow, "Cabin", "certificate")
+    panel = settings_of(slow, "Cabin", "info")
     assert panel.locator(".server-certificate").inner_text() == page_text(slow, "connect.certPlain"), "plain HTTP while the probe runs"
 
 
-TABS = {"en": ["Connection", "Login", "Certificate"], "de": ["Verbindung", "Anmeldung", "Zertifikat"]}
+def fits_in_every_language(page, name, section, shown, where):
+    """At 390 px: the open settings of the server name, drawn anew in each
+    of the six languages with the section shown, show shown, and nothing of
+    where is cut or out of the window (FITS); then drawn anew in the page's
+    language again."""
+    for lang in LANGUAGES:
+        page.evaluate("async ([l, key]) => { await setLanguage(l); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
+                      "showSection(conn.panel, key); }", [lang, section])
+        row(page, name).locator(shown).wait_for(state="visible")
+        cut = page.evaluate(FITS, where)
+        assert not cut, f"cut or out of the window in {lang}: {cut}"
+    page.evaluate("async (key) => { await setLanguage('auto'); applyI18n(document); const id = conn.open; toggleSettings(id); toggleSettings(id); "
+                  "showSection(conn.panel, key); }", section)
+    row(page, name).locator(shown).wait_for(state="visible")
+
+
+def test_connect_info_server(new_context, case, watch, guard):
+    """A server's Info section (AP MobileApp v1.7, D163-A): under Server,
+    the version the last probe found the server at and its id, the node
+    saved for it, each labelled, and under Certificate what the
+    Certificate section showed; a probe that finds another version shows
+    it; where the server does not answer, its id, and that the version is
+    unknown until it answers. At 390 px nothing of it is cut or out of the
+    window in the six languages."""
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
+              "answers": {HOME_LAN: {"node": NODE1, "version": "0.19.0-test"}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    wait_state(page, "Home", st["lan"])
+    wait_state(page, "Cabin", st["offline"])
+    panel = settings_of(page, "Home", "info")
+    sec = panel.locator(".server-info")
+    heads = sec.locator(".server-info-head").all_inner_texts()
+    assert heads == [page_text(page, "connect.info.server"), page_text(page, "connect.info.certificate")], f"Server, then Certificate: {heads}"
+    labels = sec.locator(".server-node-facts .fp-row > .muted").all_inner_texts()
+    assert labels == [page_text(page, "connect.info.version"), page_text(page, "connect.info.node")], f"labelled: {labels}"
+    assert sec.locator(".server-version").inner_text() == "0.19.0-test", "the version the probe found"
+    assert sec.locator(".server-node").inner_text() == NODE1, "the id saved"
+    assert sec.locator(".server-node-old").count() == 0 and sec.locator(".server-node-other").count() == 0, "no other server"
+    assert sec.locator(".server-certificate").inner_text() == page_text(page, "connect.certPlain"), "the certificate as the section had it"
+    named_buttons(page, "a server's Info section")
+    assert_axe(page, "a server's Info section")
+    if case.width == 390:
+        fits_in_every_language(page, "Home", "info", ".server-version", ".server-panel .server-info, .server-panel .server-info *")
+
+    # a probe that finds another version shows it
+    page.evaluate("(u) => { window.__fakeBridgeConfig.answers[u].version = '0.19.1-test'; "
+                  "window.dispatchEvent(new CustomEvent('massimo', { detail: { type: 'network' } })); }", HOME_LAN)
+    shown, last = settled(page, sec.locator(".server-version").inner_text, lambda got: got == "0.19.1-test")
+    assert shown, f"the version of the last probe: {last!r}"
+    row(page, "Home").locator(".server-cog").click()
+
+    # the server does not answer: its id, the version unknown until it answers
+    panel = settings_of(page, "Cabin", "info")
+    sec = panel.locator(".server-info")
+    assert sec.locator(".server-version").inner_text() == page_text(page, "connect.info.versionUnknown"), "unknown until it answers"
+    assert sec.locator(".server-node").inner_text() == NODE2, "the id saved"
+    assert_axe(page, "the Info section of a server that does not answer")
+
+
+def test_connect_another_server_answers(new_context, case, watch, guard):
+    """Another server answers at a saved server's address (AP MobileApp
+    v1.7, D164-C, F50): its row says so, not that it is not reachable, the
+    session's badge grey, and a tap says so in the toast and opens nothing;
+    an answer without an id is no server's, and stays not reachable. Info
+    shows the id saved and the id of the server answering, each labelled,
+    and the version of the one answering. Connection holds the take-on, as
+    the sign-in card's Keep it open is built: the warning first, the id to
+    copy, a field and Take on, off until the field holds that id exactly,
+    spaces at its ends aside, the line under it saying where it differs,
+    Enter with another id sending nothing, and no change of Connection's.
+    Take on takes the new id (takeNode), the toast says so, the row
+    answers, the login, the session and the key left there are gone, Info
+    shows the new id, and the certificate pinned stays. A take-on the app
+    refuses, the server saved answering again meanwhile, is said under the
+    field, nothing taken, and the server probed again. An app before version
+    9 shows the ids and no take-on. At 390 px nothing of the take-on is cut
+    or out of the window in the six languages."""
+    lan = "https://192.168.1.10:8443/"
+    config = {"servers": [server("s1", "Home", NODE1, lan=lan, fp=FP1, trusted_at="2026-11-20T08:30:00Z", login="anna", login_key=45, session="anna",
+                                 unrevoked=[{"user": "anna", "id": 47}]),
+                          server("s2", "Cabin", NODE2, lan=CABIN_LAN), server("s3", "Shed", NODE4, lan=SHED_LAN)],
+              "answers": {lan: {"node": NODE3, "version": "0.19.0-other", "fingerprint": FP1, "self_signed": True},
+                          CABIN_LAN: {"node": ""}, SHED_LAN: {"node": NODE5}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    other = page_text(page, "connect.state.other")
+    wait_state(page, "Home", other)
+    wait_state(page, "Shed", other)
+    wait_state(page, "Cabin", st["offline"])
+    home = row(page, "Home")
+    assert st["offline"] not in home.inner_text(), "not said to be not reachable"
+    assert "mode" in (home.locator(".session-badge").get_attribute("class") or "").split(), "the session's badge grey"
+
+    # a tap says so, and opens nothing
+    home.locator(".server-open").click()
+    wait_toast(page, page_text(page, "connect.otherAnswers", name="Home"), bad=True)
+    assert bridge_calls(page, "open") == [], "nothing opened"
+    close_toast(page)
+
+    # Info: the id saved and the one answering, labelled, and the version of the one answering
+    panel = settings_of(page, "Home", "info")
+    facts = panel.locator(".server-node-facts")
+    assert facts.locator(".server-node-other").inner_text() == page_text(page, "connect.info.otherAnswers")
+    labels = facts.locator(".fp-row > .muted").all_inner_texts()
+    assert labels == [page_text(page, k) for k in ("connect.info.nodeOld", "connect.info.nodeNew", "connect.info.versionOther")], f"labelled: {labels}"
+    assert facts.locator(".server-node-old").inner_text() == NODE1 and facts.locator(".server-node-new").inner_text() == NODE3, "both ids"
+    assert facts.locator(".server-version").inner_text() == "0.19.0-other", "the version of the one answering"
+    assert_axe(page, "the Info section while another server answers")
+
+    # Connection: the take-on, Take on off until the field holds the id
+    open_section(panel, "connection")
+    box = panel.locator(".server-take-on")
+    box.wait_for(state="visible")
+    warning = box.locator(".server-take-on-warning")
+    assert warning.inner_text() == page_text(page, "connect.takeOn.warning") and warning.get_attribute("role") == "note", "the warning first"
+    assert box.locator(".server-take-on-id .mono").inner_text() == NODE3, "the id to copy"
+    field, take, hint = box.locator(".server-take-on-input"), box.locator(".server-take-on-confirm"), box.locator(".server-take-on-hint")
+    assert take.is_disabled() and hint.is_hidden(), "off while the field is empty"
+    for wrong in (NODE1, NODE3[:-1], NODE3 + "3"):
+        field.fill(wrong)
+        assert take.is_disabled(), f"off for {wrong}"
+        assert hint.inner_text() == page_text(page, "connect.takeOn.differs") and field.get_attribute("aria-invalid") == "true", f"said for {wrong}"
+    field.press("Enter")
+    assert bridge_calls(page, "takeNode") == [], "Enter with another id sends nothing"
+    field.fill(NODE3)
+    assert not take.is_disabled() and hint.is_hidden() and field.get_attribute("aria-invalid") is None, "on for the id"
+    assert panel.locator(".server-connection button[type=submit]").is_disabled() and panel.locator(".server-tab-unsaved").count() == 0, \
+        "no change of Connection's"
+    named_buttons(page, "the take-on")
+    assert_axe(page, "the take-on in Connection")
+    if case.width == 390:
+        fits_in_every_language(page, "Home", "connection", ".server-take-on", ".server-panel .server-take-on, .server-panel .server-take-on *")
+
+    # Take on: the new id taken, what was bound to the old one gone, the certificate kept
+    field.fill(f" {NODE3} ")
+    assert not take.is_disabled(), "spaces at its ends aside"
+    take.click()
+    wait_toast(page, page_text(page, "connect.takeOn.done", name="Home"))
+    assert bridge_calls(page, "takeNode") == [["takeNode", "s1", NODE3]], "the id of the one answering, taken"
+    wait_state(page, "Home", st["lan"])
+    box.wait_for(state="hidden")
+    assert home.locator(".session-badge").count() == 0 and home.locator(".server-signin").is_hidden(), "no session, no login"
+    open_section(panel, "login")
+    assert panel.locator(".server-login-none").is_visible() and panel.locator(".server-key-left").count() == 0, "the login, the session and the key left gone"
+    open_section(panel, "info")
+    shown, last = settled(page, facts.locator(".server-node").inner_text, lambda got: got == NODE3)
+    assert shown, f"Info shows the new id: {last!r}"
+    assert facts.locator(".server-node-old").count() == 0 and panel.locator(".server-certificate .cert-fp").inner_text() == FP1, "the certificate kept"
+    kept = page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's1')")
+    assert (kept["node"], kept["fp"], kept["lan"], kept["name"]) == (NODE3, FP1, lan, "Home"), f"the same server, the new id: {kept}"
+    home.locator(".server-cog").click()
+
+    # a take-on the app refuses: the server saved answers again meanwhile; the probe after it slow, so that the line is
+    # seen before the probe finds the server and the take-on goes
+    panel = settings_of(page, "Shed")
+    box = panel.locator(".server-take-on")
+    box.wait_for(state="visible")
+    box.locator(".server-take-on-input").fill(NODE5)
+    page.evaluate("([u, n]) => { window.__fakeBridgeConfig.answers[u].node = n; window.__fakeBridgeConfig.probeMs = 1500; }", [SHED_LAN, NODE4])
+    box.locator(".server-take-on-confirm").click()
+    msg = box.locator(".server-take-on-msg")
+    msg.wait_for(state="visible")
+    assert "nothing to take on" in msg.inner_text() and msg.get_attribute("role") == "alert", msg.inner_text()
+    wait_state(page, "Shed", st["lan"])
+    box.wait_for(state="hidden")
+    assert page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's3').node") == NODE4, "nothing taken"
+
+    # an app before version 9: the ids, no take-on
+    old = open_connect(new_context, guard, watch, dict(config, contract=8))
+    wait_state(old, "Home", other)
+    panel = settings_of(old, "Home")
+    assert panel.locator(".server-take-on").is_hidden(), "no take-on"
+    open_section(panel, "info")
+    assert panel.locator(".server-node-new").inner_text() == NODE3, "the ids shown"
+
+
+TABS ={"en": ["Connection", "Login", "Info"], "de": ["Verbindung", "Anmeldung", "Info"]}
 # the tabs of the open settings on one line, inside the panel, none cut short
 TABS_FIT = """() => {
   const panel = document.querySelector('.server-panel').getBoundingClientRect();
@@ -1349,14 +1528,14 @@ TABS_FIT = """() => {
 def test_connect_sections(new_context, case, watch, guard):
     """A server's settings in three sections (AP MobileApp, D111-A, D93-A,
     D94-A): a head with the server's name and a labelled ✕; a tab list named
-    for a screen reader, Connection, Login and Certificate, each a tab of the
+    for a screen reader, Connection, Login and Info (D163-A), each a tab of the
     section it controls, Connection first and shown, the names on one line
     at 390 px in the six languages, none cut short; Save and Cancel off
     until a change and off again when it is undone, Cancel giving the fields
     what is kept again; a switch between the sections keeping what is typed;
     Connection's tab marked while it differs; Login's tab with a dot while a
     key or a session is left there, gone when none is; Login's actions
-    without a Save; Back and ✕, each from Login and from Certificate,
+    without a Save; Back and ✕, each from Login and from Info,
     Connection changed, showing Connection with the question, the focus on
     it; Stay with the field put back meanwhile leaving Save and Cancel off;
     ✕ closing settings without changes."""
@@ -1374,7 +1553,7 @@ def test_connect_sections(new_context, case, watch, guard):
     tablist = panel.locator(".server-tabs")
     assert tablist.get_attribute("role") == "tablist" and tablist.get_attribute("aria-label") == page_text(page, "connect.sections")
     tabs = panel.locator(".server-tab")
-    assert [tabs.nth(i).locator(".page-link-label").inner_text() for i in range(3)] == TABS[case.lang], "Connection, Login, Certificate"
+    assert [tabs.nth(i).locator(".page-link-label").inner_text() for i in range(3)] == TABS[case.lang], "Connection, Login, Info"
     roles = panel.evaluate("""(p) => [...p.querySelectorAll('.server-tab')].map((b) => { const sec = document.getElementById(b.getAttribute('aria-controls'));
       return [b.getAttribute('role'), b.getAttribute('aria-selected'), !!sec && sec.getAttribute('role') === 'tabpanel' && sec.getAttribute('aria-labelledby') === b.id,
               !!sec && !sec.classList.contains('hidden')]; })""")
@@ -1406,8 +1585,8 @@ def test_connect_sections(new_context, case, watch, guard):
     open_section(panel, "login")
     assert not panel.locator(".server-connection").is_visible(), "one section at a time"
     assert_axe(page, "a server's Login section")
-    open_section(panel, "certificate")
-    assert_axe(page, "a server's Certificate section")
+    open_section(panel, "info")
+    assert_axe(page, "a server's Info section")
     open_section(panel, "connection")
     assert name.input_value() == "Home sweet", "a switch keeps what is typed"
     name.fill("Home")
@@ -1427,9 +1606,9 @@ def test_connect_sections(new_context, case, watch, guard):
     assert name.input_value() == "Home sweet" and mark.count() == 1, "Connection's draft and mark kept"
     close_toast(page)
 
-    # Back and ✕ from Login and from Certificate, Connection changed: Connection shown with the question, the focus on it
+    # Back and ✕ from Login and from Info, Connection changed: Connection shown with the question, the focus on it
     question = panel.locator(".server-connection .confirm-box")
-    for key, how in (("login", "back"), ("login", "close"), ("certificate", "back"), ("certificate", "close")):
+    for key, how in (("login", "back"), ("login", "close"), ("info", "back"), ("info", "close")):
         open_section(panel, key)
         entry(page)
         if how == "back":
@@ -1452,7 +1631,7 @@ def test_connect_sections(new_context, case, watch, guard):
     assert save.is_disabled() and cancel.is_disabled() and mark.count() == 0, "as kept: off, unmarked"
     name.fill("Home sweet")
     # Discard closes
-    open_section(panel, "certificate")
+    open_section(panel, "info")
     close.click()
     question.wait_for(state="visible")
     question.locator(".confirm-yes").click()

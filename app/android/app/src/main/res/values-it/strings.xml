@@ -12,6 +12,8 @@
     <string name="err_no_address">Un server ha bisogno di un indirizzo nella rete locale o di uno dall\'esterno.</string>
     <string name="err_bad_address">Non è l\'indirizzo di un server: %1$s</string>
     <string name="err_open_url">Questo indirizzo non è uno di quelli del server.</string>
+    <string name="err_take_saved">Il server salvato risponde di nuovo a uno dei suoi indirizzi: non c\'è nulla da rilevare.</string>
+    <string name="err_take_gone">Nessun server risponde ora agli indirizzi del server con questo ID. Controlla di nuovo, poi riprova.</string>
     <string name="err_bad_fp">Non è un\'impronta SHA-256.</string>
     <string name="err_storage">Il telefono non ha potuto conservare l\'accesso: %1$s</string>
     <string name="login_title">Accedi a %1$s</string>

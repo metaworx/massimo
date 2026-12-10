@@ -12,6 +12,8 @@
     <string name="err_no_address">Serwer potrzebuje adresu w sieci lokalnej albo adresu z zewnątrz.</string>
     <string name="err_bad_address">To nie jest adres serwera: %1$s</string>
     <string name="err_open_url">Ten adres nie należy do serwera.</string>
+    <string name="err_take_saved">Zapisany serwer znów odpowiada pod jednym ze swoich adresów: nie ma czego przejmować.</string>
+    <string name="err_take_gone">Pod adresami serwera nie odpowiada teraz żaden serwer z tym identyfikatorem. Sprawdź ponownie, a potem spróbuj jeszcze raz.</string>
     <string name="err_bad_fp">To nie jest odcisk SHA-256.</string>
     <string name="err_storage">Telefon nie mógł zachować logowania: %1$s</string>
     <string name="login_title">Zaloguj do %1$s</string>

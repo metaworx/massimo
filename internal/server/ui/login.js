@@ -122,7 +122,7 @@ function setToken(token) {
 }
 
 // takeKeyed takes the session the app made from the login it has just kept
-// bound (login.keep(true)'s answer, contract version 8; AP MobileApp,
+// bound (login.keep(true)'s answer, within contract version 9; AP MobileApp,
 // D165-A) in place of the password's session the login was kept with. The
 // proof the page kept is dropped first (keyProofAgain, app.js), since it may
 // say the login is not bound, and setToken then hands the session to the
@@ -541,7 +541,11 @@ function askLogin(on) {
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
     if (!owner) renderLoginProviders();
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
-    dlg.onclose = dismiss;
+    // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
+    // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
+    dlg.onclose = () => {
+      if (!dlg.open) dismiss();
+    };
     document.body.classList.add("signed-out");
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its
