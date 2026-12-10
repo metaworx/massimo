@@ -1,4 +1,4 @@
-# AP CommonPasswords v1.3: Common passwords from Pwned Passwords
+# AP CommonPasswords v1.4: Common passwords from Pwned Passwords
 
 ## TL;DR
 
@@ -17,7 +17,8 @@ a switch turns the list off, and System info then warns.
 - off → an option and a variable, for a test server, say;
   System info warns (AccessEnds.D43-A)
 - credits → the terms' words, their one unsettled clause quoted
-- decided → D1-A, D2-D, D3-A to D9-A, D10-A, D11-A, D12-B, D13-C (2026-12-09)
+- decided → D1-A, D2-D, D3-A to D9-A, D10-A, D11-A, D12-B, D13-C (2026-12-09),
+  D14-B (2026-12-10)
 - list not to be had at a submit → the user asked: try again, use it anyway,
   or cancel (D13-C)
 
@@ -28,6 +29,7 @@ a switch turns the list off, and System info then warns.
    the switch and its warning
 3. Ask: the page asks where it cannot check; where the server cannot,
    System info says why and the page still checks
+4. Order: the question comes after the form's own refusals
 
 ## Discussion
 
@@ -129,6 +131,18 @@ The owner, 2026-12-09.
 - **D13-C, the list not to be had at a submit:**
   the user is asked, in place of the password going unchecked.
   Not taken: unchecked in silence (A); no submit without the list (B).
+
+### Decided on the run of Block 3
+
+The owner, 2026-12-10, "EXEC D14-B".
+
+- **D14-B, what the review of Block 3 left:**
+  the question comes only once the form has nothing of its own to refuse,
+  and signing out or closing the form while it shows gets a test.
+  Dropped: that a screen reader may read the question twice (not tried);
+  that the CHANGELOG does not say that a server under
+  `GODEBUG=fips140=only` takes a common password through the API.
+  Not taken: all four dropped (A).
 
 ### What the run of Blocks 1 and 2 left
 
@@ -574,6 +588,29 @@ whose output it commits.
   the changed UI test files in all four cases;
   `GUIDELINES/shared/tools/check`.
 
+### Block 4: Order
+
+- **Goal:**
+  nobody is asked about a password that the form would refuse anyway (D14-B).
+- **Changes:**
+  in each of the five forms of a new password,
+  what the form refuses without the list (the length, the names,
+  two passwords that differ, and the form's other checks of what is typed)
+  is said first,
+  and only a form with nothing to refuse waits for the list or asks.
+- **Tests,** each seen failing first where it states new behaviour:
+  with the list not to be had, a form with a refusal of its own says it and
+  asks nothing;
+  signing out, or closing the form, while the question shows:
+  nothing is sent, and the form opened again asks nothing until it is submitted.
+- **CHANGELOG:**
+  none: it refines Block 3, which is not released.
+- **Commit:**
+  `fix(ui): The page asks about a password only where the form would send it`
+- **Verification,** each by its exit code:
+  `make ui`; `make ui-check`; the changed UI test files in all four cases;
+  `go test ./tools/ui-test/idioms/`; `GUIDELINES/shared/tools/check`.
+
 ## Proposed commit message
 
 Registered with AP AccessEnds v1.2, in one commit of the plans' own:
@@ -618,3 +655,4 @@ Assisted-by: claude-code:claude-opus-5-5
   folds in NOTE CommonPasswords v1.1: how the run went.
 - v1.3 (2026-12-09): D12-B in place of D12-A: Block 3 tests the submit without
   `requestSubmit`.
+- v1.4 (2026-12-10): D14-B, with Block 4, Order.
