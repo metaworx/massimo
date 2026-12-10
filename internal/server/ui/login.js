@@ -618,8 +618,12 @@ async function finishSignIn(ask, me) {
 // it does not open the server's answer and the server still takes the
 // password sign-in, that follows, for a user still of version 1, with
 // the purpose too (AP KeyLife v1.3, D31-A): the proof the password's
-// asks take (MassimoParts.askPassword).
-async function signIn(user, password, purpose) {
+// asks take (MassimoParts.askPassword). For a user with a second factor
+// the server answers a pending step in place of either, and second, given
+// the step, asks for its code and answers what the server then gave, null
+// where the user left (secondStep; AP SecondFactor v1.4, Block 6); without
+// second the page's dialog asks (MassimoParts.askCode).
+async function signIn(user, password, purpose, second) {
   const opaque = await opaqueModule();
   const start = opaque.client.startLogin({ password });
   const started = await apiRequest("POST", "api/v1/login/start", { user, ke1: start.startLoginRequest, purpose }, { auth: false });
@@ -629,7 +633,7 @@ async function signIn(user, password, purpose) {
     password,
     keyStretching: keyStretching(started.ksf),
   });
-  if (done) return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false });
+  if (done) return secondStep(await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false }), second);
   if (!started.v1) {
     // With the password sign-in off, a password of version 1 is no longer
     // checked: the refusal says so (passwordOff), for the password's ask
@@ -643,10 +647,22 @@ async function signIn(user, password, purpose) {
   }
   // The password sign-in takes the start over, so that the attempt counts
   // once; a user still of version 1 is upgraded at once, but for a proof.
-  if (purpose) return apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose }, { auth: false });
-  const session = await apiRequest("POST", "api/v1/login", { user, password, login: started.login }, { auth: false });
+  if (purpose) return secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose }, { auth: false }), second);
+  const session = await secondStep(await apiRequest("POST", "api/v1/login", { user, password, login: started.login }, { auth: false }), second);
   if (session.upgrade) await upgradePassword(session, password);
   return session;
+}
+
+// secondStep is a password's answer, or where it is a pending step what the
+// code gave: second asks for it. A step the user left throws an error that
+// says so, its cancelled true.
+async function secondStep(answer, second) {
+  if (!answer || !answer.second) return answer;
+  const passed = await (second || MassimoParts.askCode)(answer);
+  if (passed) return passed;
+  const e = new Error(t("second.cancelled"));
+  e.cancelled = true;
+  throw e;
 }
 
 // upgradePassword moves a user of version 1 to version 2 right after its
@@ -688,9 +704,10 @@ async function registerPassword(name, password, token) {
 
 // currentPassword proves the current password for one's own change: for a
 // user of version 2 a proof from a sign-in by OPAQUE, which keeps it in
-// the browser, for one still of version 1 the password itself.
+// the browser, for one still of version 1 the password itself; a user with
+// a second factor, of either version, gets the proof, after its code.
 async function currentPassword(user, password) {
-  if (user.auth_version === 2) return { proof: (await signIn(user.name, password, "proof")).proof };
+  if (user.auth_version === 2 || user.second_factor) return { proof: (await signIn(user.name, password, "proof")).proof };
   return { current_password: password };
 }
 

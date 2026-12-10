@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 The Massimo Authors
+"""The second factor (AP SecondFactor v1.4; docs/api-v1.md, "The second
+step"; docs/ui.md): a user with one signs in by name and password, and
+the sign-in card then asks for the code of the authenticator app, or a
+recovery code, in the password form's place, Back returning to it; the
+password's dialog asks for it after the password, and My profile's
+current password in a dialog of its own. The tests compute the codes from
+the user's secret (totp_code)."""
+import email.utils
+import json
+import time
+
+from conftest import api_call
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, assert_login_card_centred, each_language, factor_user, hold, named_buttons,
+                     own_page, released, remove_user, reopen, safe_route, scroll_width, sessions_of, settled, show_view, sign_in, totp_code,
+                     unhold,
+                     wait_held, wait_rooms, wait_until, wrong_totp)
+
+SECOND = "**/api/v1/login/second"
+SUBMIT = "#login-second button[type=submit]"
+
+
+def user_name(case, what):
+    """A user's name of this test and case."""
+    return f"sf-{what}-{case.width}-{case.lang}"
+
+
+def password_given(page, name):
+    """The card's password way sent for name, and the code's field there."""
+    sign_in(page, name, FACTOR_PASSWORD, wait=None)
+    page.locator("#login-code").wait_for()
+
+
+def at_the_code(new_context, guard, watch, name):
+    """A page of its own at the sign-in card, name's password given: the
+    code's form shown."""
+    page = own_page(new_context, guard, watch, ready="card")
+    password_given(page, name)
+    return page
+
+
+def signed_in(page, name):
+    """The card closed, name in, its rooms shown."""
+    assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes on the right code"
+    assert wait_until(page, f"!!state.me && !!state.me.user && state.me.user.name === {name!r}", 10), f"{name} is in"
+    wait_rooms(page)
+
+
+def says(page, selector, key, params=None):
+    """selector's text becomes the page's text of key."""
+    want = page.evaluate("([k, p]) => t(k, p || undefined)", [key, params])
+    assert wait_until(page, f"document.querySelector({json.dumps(selector)})?.textContent === {json.dumps(want)}", 10), \
+        f"{selector} says {want!r}: {page.evaluate(f'document.querySelector({json.dumps(selector)})?.textContent')!r}"
+
+
+def back_at_the_password(page):
+    """The code's form gone, the password's shown."""
+    page.locator("#login-code").wait_for(state="detached")
+    page.locator("#login-password").wait_for(state="visible")
+
+
+def end_of(name, key):
+    """The end date the server holds for name's key, None for none."""
+    return next(tk for tk in api_call("GET", f"api/v1/users/{name}/tokens") if tk["id"] == key).get("expires_at")
+
+
+def test_the_card_asks_for_the_code(new_context, case, watch, guard):
+    """After the right password the card asks for the code in the form's
+    place, the field in focus, made for a one-time code, the ways to sign
+    in hidden; a wrong code is said with the tries left and the field
+    emptied; the right one signs in."""
+    name = user_name(case, "card")
+    try:
+        secret, _ = factor_user(name)
+        watch.expected += [("/api/v1/login/second", 401)]
+        page = at_the_code(new_context, guard, watch, name)
+        field = page.locator("#login-code")
+        assert (field.get_attribute("autocomplete"), field.get_attribute("inputmode")) == ("one-time-code", "numeric"), "a one-time code's field"
+        assert wait_until(page, "document.activeElement && document.activeElement.id === 'login-code'", 5), "the focus in it"
+        assert not page.locator("#login-password").is_visible() and not page.locator("#login-ways").is_visible(), "in the password's place"
+        assert not page.locator(".second-skew").count(), "the clocks agree: nothing said of them"
+        says(page, "#login-second .second-text", "second.text")
+        named_buttons(page, "the code step")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        assert not sessions_of(name), "no session from the password alone"
+
+        field.fill(wrong_totp(secret))
+        page.locator(SUBMIT).click()
+        says(page, "#login-second .second-error", "second.wrong", {"tries": 2})
+        assert field.input_value() == "", "the field emptied"
+
+        field.fill(totp_code(secret))
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+        assert len(sessions_of(name)) == 1, "one session"
+    finally:
+        remove_user(name)
+
+
+def test_back_and_a_recovery_code(new_context, case, watch, guard):
+    """Back returns to the password, which is kept, nothing said; Use a
+    recovery code turns the field into one for it, saying how many are
+    left, and the code signs in."""
+    name = user_name(case, "back")
+    try:
+        _, codes = factor_user(name)
+        page = at_the_code(new_context, guard, watch, name)
+        page.locator("#login-second .second-cancel").click()
+        back_at_the_password(page)
+        assert wait_until(page, "document.activeElement && document.activeElement.id === 'login-password'", 5), "the focus on the password"
+        assert page.locator("#login-password").input_value() == FACTOR_PASSWORD, "the password kept"
+        assert page.locator("#login-error").inner_text() == "", "Back says nothing"
+        assert page.locator("#login-ways").is_visible(), "the ways again"
+
+        page.locator("#login-form button[type=submit]").click()
+        page.locator("#login-code").wait_for()
+        page.locator("#login-second .second-switch").click()
+        says(page, "#login-second .second-text", "second.recoveryText", {"left": 10})
+        field = page.locator("#login-code")
+        assert field.get_attribute("name") == "recovery" and field.get_attribute("inputmode") is None, "a field for a recovery code"
+        field.fill(codes[0])
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+    finally:
+        remove_user(name)
+
+
+def test_a_step_that_ends_goes_back_to_the_password(new_context, case, watch, guard):
+    """The third wrong code spends the step, and a step the server no
+    longer has (five minutes passed) ends it too: the card returns to the
+    password and says why."""
+    name = user_name(case, "ends")
+    try:
+        secret, _ = factor_user(name)
+        watch.expected += [("/api/v1/login/second", 401)]
+        page = at_the_code(new_context, guard, watch, name)
+        for left in (2, 1):
+            page.locator("#login-code").fill(wrong_totp(secret))
+            page.locator(SUBMIT).click()
+            says(page, "#login-second .second-error", "second.wrong", {"tries": left})
+        page.locator("#login-code").fill(wrong_totp(secret))
+        page.locator(SUBMIT).click()
+        back_at_the_password(page)
+        says(page, "#login-error", "second.spent")
+
+        page.locator("#login-form button[type=submit]").click()
+        page.locator("#login-code").wait_for()
+        late = json.dumps({"error": "no sign-in is waiting for this code", "code": "second_not_started"})
+        safe_route(page, SECOND, lambda route: route.fulfill(status=401, content_type="application/json", body=late))
+        page.locator("#login-code").fill("123456")
+        page.locator(SUBMIT).click()
+        back_at_the_password(page)
+        says(page, "#login-error", "second.expired")
+        assert not sessions_of(name), "nobody signed in"
+    finally:
+        remove_user(name)
+
+
+def test_the_step_says_where_the_clocks_differ(new_context, case, watch, guard):
+    """Where the server's clock, as its answers give it, is more than 30 s
+    from the browser's, the code step says so."""
+    name = user_name(case, "skew")
+
+    def ahead(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, headers={**answer.headers, "date": email.utils.formatdate(time.time() + 120, usegmt=True)})
+
+    try:
+        factor_user(name)
+        page = own_page(new_context, guard, watch, ready="card")
+        safe_route(page, "**/api/v1/login", ahead)  # the answer that brings the step to a user of version 1
+        password_given(page, name)
+        says(page, "#login-second .second-skew", "second.skew")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        remove_user(name)
+
+
+def test_a_code_answered_after_the_card_moved_on_signs_nobody_in(new_context, case, watch, guard):
+    """Back, or the card opened anew, while the code is on its way: the
+    session that comes then is ended at the server, and the card stays as
+    it is."""
+    name = user_name(case, "late")
+    try:
+        secret, _ = factor_user(name)
+        page = at_the_code(new_context, guard, watch, name)
+        for offset, move in enumerate((lambda: page.locator("#login-second .second-cancel").click(), lambda: reopen(page))):
+            if offset:
+                password_given(page, name)
+            held, sent = [], []
+            hold(page, SECOND, "POST", held, sent)
+            try:
+                page.locator("#login-code").fill(totp_code(secret, offset))
+                page.locator(SUBMIT).click()
+                assert wait_held(page, held), "the code on its way"
+                move()
+                back_at_the_password(page)
+                assert released(page, held.pop()).status == 200, "the server took the code"
+            finally:
+                unhold(page, SECOND, held)
+            assert page.evaluate("!state.token") and page.evaluate(DIALOG_OPEN), "nobody is in, the card stays"
+            ended, live = settled(page, lambda: sessions_of(name), lambda ids: not ids)
+            assert ended, f"the late session ended at the server: {live}"
+    finally:
+        remove_user(name)
+
+
+def test_the_password_dialog_asks_for_the_code(new_context, case, watch, guard):
+    """A change that gives access, asked for the password, asks for the
+    code after it in the same dialog; Cancel there makes no change, and
+    the right code sends it with the proof."""
+    name = user_name(case, "ask")
+    try:
+        secret, _ = factor_user(name)
+        key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})
+        page = own_page(new_context, guard, watch, token=key["token"], ready="started")
+        own = page.evaluate("state.me.token.id")
+        watch.expected += [(f"/tokens/{own}", 403)]
+        show_view(page, "profile")
+        row = page.locator(f"#profile-tokens li[data-id='{own}']")
+        row.locator(".change-key").click()
+        form = row.locator("form.token-change")
+        form.locator(".token-end-input").fill("2031-02-03T12:30")
+        ask = page.locator("dialog.password-ask")
+
+        def to_the_code():
+            form.locator("button[type=submit]").click()
+            assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+            page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+            ask.locator("button[type=submit]").click()
+            page.locator("#password-ask-code").wait_for()
+
+        to_the_code()
+        assert not page.locator("#password-ask-input").count(), "the code in the password's place"
+        assert wait_until(page, "document.activeElement && document.activeElement.id === 'password-ask-code'", 5), "the focus in it"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        ask.locator(".second-cancel").click()
+        assert wait_until(page, "!" + ASK_OPEN, 5), "Cancel closes the dialog"
+        assert not end_of(name, own), "and nothing is changed"
+
+        to_the_code()
+        page.locator("#password-ask-code").fill(totp_code(secret))
+        with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith(f"/tokens/{own}") and r.status == 200):
+            ask.locator("button[type=submit]").click()
+        assert wait_until(page, "!" + ASK_OPEN, 5), "the dialog closes"
+        assert end_of(name, own), "the key has its end"
+    finally:
+        remove_user(name)
+
+
+def test_the_current_password_asks_for_the_code(new_context, case, watch, guard):
+    """My profile's Change password asks for the code in a dialog once the
+    current password matched: Cancel changes nothing and says why, the
+    right code saves the new password."""
+    name = user_name(case, "pw")
+    try:
+        secret, codes = factor_user(name)
+        page = at_the_code(new_context, guard, watch, name)
+        page.locator("#login-second .second-switch").click()  # a recovery code, which leaves both of the app's next codes
+        page.locator("#login-code").fill(codes[0])
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+        show_view(page, "profile")
+        page.locator("#me-password-title").click()
+        page.locator("#me-current").fill(FACTOR_PASSWORD)
+        page.locator("#me-new").fill("amber-window-kettle")
+        page.locator("#me-again").fill("amber-window-kettle")
+        page.locator("#me-password-form button[type=submit]").click()
+        page.locator("#password-ask-code").wait_for()
+        says(page, "dialog.password-ask h3", "second.title")
+        page.locator("dialog.password-ask .second-cancel").click()
+        assert wait_until(page, "!" + ASK_OPEN, 5), "Cancel closes the dialog"
+        want = page.evaluate("(name) => t('users.failed', { name, error: t('second.cancelled') })", name)
+        assert wait_until(page, f"document.getElementById('me-password-msg').textContent === {json.dumps(want)}", 5), "the form says why"
+
+        page.locator("#me-password-form button[type=submit]").click()
+        page.locator("#password-ask-code").fill(totp_code(secret))
+        page.locator("dialog.password-ask button[type=submit]").click()
+        says(page, "#me-password-msg", "me.passwordChanged")
+    finally:
+        remove_user(name)
+
+
+def test_the_code_step_fits_in_every_language(new_context, case, watch, guard):
+    """The card with the code step, and with the recovery code's, in the
+    case's language and in French, Italian, Dutch and Polish: in the
+    middle of the window, nothing cut, no horizontal scroll."""
+    name = user_name(case, "fit")
+    try:
+        factor_user(name)
+        page = at_the_code(new_context, guard, watch, name)
+
+        def check(lang):
+            assert scroll_width(page) <= case.width, f"no horizontal scroll in {lang}"
+            assert_login_card_centred(page, f"the code step in {lang}")
+
+        for _ in range(2):  # the app's code, then the recovery code
+            check(case.lang)
+            each_language(page, case, "login.title", check)
+            page.locator("#login-second .second-switch").click()
+    finally:
+        remove_user(name)

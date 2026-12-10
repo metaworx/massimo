@@ -17,17 +17,23 @@
  * session, the change then to be made again; first, the server's first
  * password, set for the user and then its proof; none, who can give the
  * user a password. Cancel throws the refusal, said in the page's language.
- * One dialog at a time: a second ask waits for the first.
+ * For a user with a second factor the password is followed by the code's
+ * form in the same dialog (shared/second.tsx; AP SecondFactor v1.4,
+ * Block 6). The dialog asks for a code alone too (askCode), for a sign-in
+ * that has no place of its own for it: the current password of one's own
+ * change. One dialog at a time: a second ask waits for the first.
  */
 
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
+import type { SecondStep } from "../api";
 import { loadIdentities, userPath } from "./account";
 import { Modal } from "./dialog";
 import { FormFooter } from "./field";
 import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "./password";
 import { mounter } from "./region";
+import { CodeForm, type CodeWait, codeWait, type Passed } from "./second";
 
 /** The params of a refusal password_needed: the user asked, and its way. */
 export interface AskParams {
@@ -40,10 +46,12 @@ export interface AskAnswer {
   proof: string;
 }
 
-/** The ask shown: the user, its way, and its answer. */
+/** The ask shown: its number, the user, its way, and its answer; for the way code, the step waited for. */
 interface Asking {
+  id: number;
   user: string;
   way: string;
+  wait?: CodeWait;
   done: (a: AskAnswer | null) => void;
 }
 
@@ -51,6 +59,38 @@ const asking = signal<Asking | null>(null);
 
 /** The asks in turn: each waits for the one before it. */
 let queue: Promise<unknown> = Promise.resolve();
+
+let asks = 0;
+
+/**
+ * show shows the dialog for an ask in its turn and answers its proof, null
+ * for none, and at once where the page has no place for it. An ask is
+ * answered once: a request of one closed already, whose answer comes late,
+ * closes nothing of the next.
+ */
+function show(what: Omit<Asking, "id" | "done">): Promise<AskAnswer | null> {
+  const turn = queue.then(
+    () =>
+      new Promise<AskAnswer | null>((resolve) => {
+        if (!mount()) {
+          resolve(null);
+          return;
+        }
+        const mine: Asking = {
+          ...what,
+          id: ++asks,
+          done: (a) => {
+            if (asking.peek() !== mine) return;
+            asking.value = null;
+            resolve(a);
+          },
+        };
+        asking.value = mine;
+      }),
+  );
+  queue = turn.catch(() => null);
+  return turn;
+}
 
 /**
  * askPassword shows the dialog for a refusal's params and answers its
@@ -61,25 +101,24 @@ let queue: Promise<unknown> = Promise.resolve();
 export function askPassword(params: AskParams | null): Promise<AskAnswer | null> {
   const user = typeof params?.user === "string" ? params.user : "";
   const way = typeof params?.way === "string" ? params.way : "password";
-  const turn = queue.then(
-    () =>
-      new Promise<AskAnswer | null>((resolve) => {
-        if (!user || !mount()) {
-          resolve(null);
-          return;
-        }
-        asking.value = {
-          user,
-          way,
-          done: (a) => {
-            asking.value = null;
-            resolve(a);
-          },
-        };
-      }),
-  );
-  queue = turn.catch(() => null);
-  return turn;
+  return user ? show({ user, way }) : Promise.resolve(null);
+}
+
+/**
+ * askCode asks in the dialog for the code of a pending step and answers
+ * what the code gave, null for Cancel (MassimoParts.askCode, which signIn
+ * of login.js calls where its caller asks nowhere else).
+ */
+export function askCode(step: SecondStep): Promise<Passed | null> {
+  const { wait, answer } = codeWait(step);
+  show({ user: "", way: "code", wait }).then(wait.left); // Cancel, Escape, a sign-out
+  // the step passed or ended while its dialog shows: the dialog goes
+  const close = () => {
+    const a = asking.peek();
+    if (a?.wait === wait) a.done(null);
+  };
+  answer.then(close, close);
+  return answer;
 }
 
 /** closeAsk answers the ask shown as Cancel does: at a sign-out, whose user it asked (index.ts signedOut). */
@@ -91,33 +130,80 @@ export function closeAsk(): void {
  * failedText is a failure's line in the dialog: a wrong password as the
  * sign-in says it, with the password sign-in off one that may be of the
  * old kind, which is changed in My profile first (signIn's passwordOff);
- * else the error.
+ * why a second step ended as it says it; else the error.
  */
 function failedText(e: unknown): string {
-  const err = e as { status?: number; message?: string; passwordOff?: boolean };
+  const err = e as { status?: number; message?: string; passwordOff?: boolean; said?: boolean };
+  if (err.said) return err.message || "";
   if (err.status === 401 && err.passwordOff) return t("passwordAsk.wrongOrOld");
   if (err.status === 401) return t("login.wrong");
   return t("passwordAsk.failed", { error: err.message || "" });
 }
 
-/** WithPassword asks for the user's password and answers its proof (signIn with the purpose proof). */
+/**
+ * useCodeHere is the second step shown in a form's own place: wait, the
+ * step being waited for, null for none, and ask, which signIn of login.js
+ * calls with it. A form that is gone (its dialog cancelled or closed)
+ * leaves the step, and asks no more for one that comes after.
+ */
+function useCodeHere(): { wait: CodeWait | null; gone: () => boolean; ask: (step: SecondStep) => Promise<Passed | null> } {
+  const [wait, setWait] = useState<CodeWait | null>(null);
+  const open = useRef<CodeWait | null>(null);
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+      open.current?.left();
+    },
+    [],
+  );
+  return {
+    wait,
+    gone: () => gone.current,
+    ask(step) {
+      if (gone.current) return Promise.resolve(null);
+      const w = codeWait(step);
+      open.current = w.wait;
+      setWait(w.wait);
+      return w.answer.finally(() => {
+        open.current = null;
+        setWait(null);
+      });
+    },
+  };
+}
+
+/** Code is the code's form in the dialog, Cancel the dialog's. */
+function Code({ wait, onCancel }: { wait: CodeWait; onCancel: () => void }) {
+  return (
+    <div class="password-ask-form">
+      <CodeForm key={wait.id} wait={wait} id="password-ask-code" submit={t("passwordAsk.send")} cancel={t("action.cancel")} onCancel={onCancel} />
+    </div>
+  );
+}
+
+/** WithPassword asks for the user's password, then the code of a second factor, and answers its proof (signIn with the purpose proof). */
 function WithPassword({ a }: { a: Asking }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const code = useCodeHere();
+  // the password's field in focus as it comes, at the start and again where the code's form gave way to it
   useEffect(() => {
-    input.current?.focus();
-  }, []);
+    if (!code.wait) input.current?.focus();
+  }, [code.wait]);
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy || !password) return;
     setBusy(true);
+    setError("");
     try {
-      const r = await signIn(a.user, password, "proof");
+      const r = await signIn(a.user, password, "proof", code.ask);
       if (!r.proof) throw new Error(t("api.badToken"));
       a.done({ proof: r.proof });
     } catch (e) {
+      if (code.gone()) return;
       setError(failedText(e));
       setPassword("");
       input.current?.focus();
@@ -125,6 +211,7 @@ function WithPassword({ a }: { a: Asking }) {
       setBusy(false);
     }
   };
+  if (code.wait) return <Code wait={code.wait} onCancel={() => a.done(null)} />;
   return (
     <form class="password-ask-form" onSubmit={submit}>
       <p class="password-ask-text">{t("passwordAsk.text", { user: a.user })}</p>
@@ -153,9 +240,10 @@ function FirstPassword({ a }: { a: Asking }) {
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   const listWait = useListWait();
+  const code = useCodeHere();
   useEffect(() => {
-    newRef.current?.focus();
-  }, []);
+    if (!code.wait) newRef.current?.focus();
+  }, [code.wait]);
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy) return;
@@ -175,16 +263,17 @@ function FirstPassword({ a }: { a: Asking }) {
         await apiRequest("PUT", userPath(a.user), await registerPassword(a.user, password));
         setPw.current = password;
       }
-      const r = await signIn(a.user, setPw.current, "proof");
+      const r = await signIn(a.user, setPw.current, "proof", code.ask);
       loadMe();
       if (!r.proof) throw new Error(t("api.badToken"));
       a.done({ proof: r.proof });
     } catch (e) {
-      setError(failedText(e));
+      if (!code.gone()) setError(failedText(e));
     } finally {
       setBusy(false);
     }
   };
+  if (code.wait) return <Code wait={code.wait} onCancel={() => a.done(null)} />;
   return (
     <form class="password-ask-form" onSubmit={submit}>
       <p class="password-ask-text">{t("passwordAsk.firstText", { user: a.user })}</p>
@@ -257,11 +346,12 @@ function PasswordAsk() {
   const a = asking.value;
   const first = a?.way === "first";
   return (
-    <Modal shown={!!a} title={t(first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" onClose={() => a?.done(null)}>
-      {a && (first ? <FirstPassword key={a.user} a={a} />
-        : a.way === "provider" ? <WithProvider key={a.user} a={a} />
-        : a.way === "none" ? <WithNone key={a.user} a={a} />
-        : <WithPassword key={a.user} a={a} />)}
+    <Modal shown={!!a} title={t(a?.wait ? "second.title" : first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" onClose={() => a?.done(null)}>
+      {a && (a.wait ? <Code key={a.id} wait={a.wait} onCancel={() => a.done(null)} />
+        : first ? <FirstPassword key={a.id} a={a} />
+        : a.way === "provider" ? <WithProvider key={a.id} a={a} />
+        : a.way === "none" ? <WithNone key={a.id} a={a} />
+        : <WithPassword key={a.id} a={a} />)}
     </Modal>
   );
 }

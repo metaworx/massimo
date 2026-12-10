@@ -15,6 +15,8 @@
  */
 
 import type { User } from "../api";
+import type { SecondStep } from "../api";
+import type { Passed } from "../shared/second";
 
 declare global {
   /** A link of the own account come back from a provider (oidcReturn), for My profile to show or say why there is none; null for none, set back to null once taken. */
@@ -81,8 +83,8 @@ declare global {
   function endSession(token: string, kept?: boolean): void;
   /** The bridge's answer to the last token setToken handed it, a sign-in's ({revoked}, contract version 5); null in a browser, before any, and where the bridge failed. */
   function tokenAnswer(): Promise<unknown>;
-  /** Signs in by OPAQUE, without a token and without the dialog: the session, its token among it, or with the purpose "proof" a proof of the password for the password's asks (AP KeyLife, D31-A); the answer's error is thrown. */
-  function signIn(user: string, password: string, purpose?: "proof"): Promise<{ token: string; proof?: string }>;
+  /** Signs in by OPAQUE, without a token and without the dialog: the session, its token among it, or with the purpose "proof" a proof of the password for the password's asks (AP KeyLife, D31-A); the answer's error is thrown. For a user with a second factor second asks for the code of the pending step and answers what it gave, null for none, at which an error with cancelled true is thrown; without it the page's dialog asks. */
+  function signIn(user: string, password: string, purpose?: "proof", second?: (step: SecondStep) => Promise<Passed | null>): Promise<{ token: string; proof?: string }>;
   /** Signs out as Sign out does: the page's dialog first where settings are unsaved, then a session ends and the page forgets who was in. */
   function logout(): Promise<void>;
   /** Reads who the page is signed in as again and applies it. */

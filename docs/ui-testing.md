@@ -1,4 +1,4 @@
-# Testing the web UI (v1.69.0)
+# Testing the web UI (v1.70.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -341,6 +341,17 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `revoke_keys`:
   the operator's API keys with a label, or labelled with a prefix, revoked.
   ("The near-copies of helpers")
+
+**helpers.py, a second factor**
+
+- `FACTOR_PASSWORD`:
+  the password of the users a test gives a second factor.
+- `totp_code`:
+  the code an authenticator app shows for a secret, now or steps from now.
+- `wrong_totp`:
+  six digits the server does not take now.
+- `factor_user`:
+  a user made anew with a second factor, its secret and recovery codes.
 
 **helpers.py, the password asked again**
 

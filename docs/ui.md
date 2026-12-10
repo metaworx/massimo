@@ -351,6 +351,25 @@ A user whose password the server still hashes (`auth_version` 1) is signed in
 with the password after the OPAQUE attempt, while the server takes that,
 and the page registers the password by OPAQUE at once:
 it is the last time that password goes to the server.
+A user with a second factor is then asked for its code (AP SecondFactor v1.4,
+Block 6; docs/api-v1.md, "The second step"),
+in the card, in the password form's place,
+the ways to sign in hidden and the providers' buttons off:
+**Enter the 6-digit code from your authenticator app.**,
+a field the phone offers the app's code for,
+**Use a recovery code**, which turns it into a field for one of those and says
+how many are left, **Back** and **Sign in**.
+A wrong code is said with the tries left and the field emptied;
+the third, or a step older than five minutes,
+returns to the password and says to enter it again.
+**Back** returns to the password, which is kept.
+Where the browser's clock and the server's differ by more than 30 seconds,
+the step says so and to check both.
+A factor the server cannot read any more is not asked for:
+the card says that it has to be reset.
+A code that answers after **Back**,
+or after the card was closed or opened anew, signs nobody in,
+and its session is ended at the server.
 A server without users asks whoever opens its page from the local network
 to create the owner, in the sign-in card,
 at each load of the page (AP FirstOwner);
@@ -2271,6 +2290,13 @@ the user's new password with its suggestion, set and then used as the proof;
 or who can give the user a password, with **Close**.
 **Cancel** and Escape fail the change with the refusal's text.
 One dialog at a time: a second change waits for the first's answer.
+For a user with a second factor the password is followed, in the same dialog,
+by the code's form as the sign-in card has it, with **Cancel** and **Confirm**.
+**Change password** in My profile, and one's own in a user's panel,
+which prove the current password themselves,
+ask for the code in the dialog **Enter your code**;
+**Cancel** there leaves the password as it was and the form says that no code
+was entered.
 In the app the page forgets the password entered as the app leaves the screen;
 a move to another page inside the app (`pagehide` first) keeps it.
 
@@ -4354,6 +4380,8 @@ for the first owner's toast and the log's `open_setup` line.
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown`, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
 | `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `Modal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`: `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; `MassimoParts.askPassword` | `params` (`{ user, way }`) |
+| `askCode` | `passwordask.tsx` | the code of a second factor asked in the same dialog (`dialog.password-ask`, AP SecondFactor v1.4, Block 6), for a sign-in with no place of its own for it, the current password of one's own change (`currentPassword` of `login.js`): `MassimoParts.askCode`, answering what the code gave, null for Cancel, Escape and a sign-out | `step` (the pending step) |
+| `CodeForm`, `codeWait` | `second.tsx` | the second step of a password sign-in (AP SecondFactor v1.4, Block 6): `codeWait` makes the wait for a pending step, which settles once, passed with the server's answer, ended with why (too many wrong codes, too late) or left (Back, Cancel, the card or dialog closed), a session that comes after it ended at the server; `CodeForm` asks for the app's code (`autocomplete="one-time-code"`) or a recovery code and sends it (`POST api/v1/login/second`), says the tries left, turns to the recovery code where the factor takes no more codes, and says where the clocks differ by more than 30 s; the sign-in card's (`signin/`) and the password dialog's | `wait`, `id` (the field's), `submit`, `cancel` (the buttons' labels), `onCancel`; `step` |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |
 | `burstReader` | `burst.ts` | one read for a burst of the stream's events: a read in flight and at most one more after it, which reads what the events meanwhile asked for, none asked for in the session before (the parts that follow the server while shown) | `read(what)`, the reads by name; gives `ask(...what)` |
 | `sharedReader` | `burst.ts` | one read where several loads ask for the same: a load that reads only what the page does not hold takes the read under way instead of asking again, never one of the session before, whichever of their requests is answered first; a showing or a change reads anew, and after a write `forget` leaves no read under way to be taken (the roles, for the roles card and the user list's role choice; a Cube's backups and its devices; the kinds of server backup target; the plain scripts', as `MassimoParts.sharedReader`: a device's detail, a Cube's daylight-saving rules and the sign-in providers) | `read(key)`, which reads and keeps what it read, or answers it; gives `fresh(key)`, `take(key)`, `forget()` |

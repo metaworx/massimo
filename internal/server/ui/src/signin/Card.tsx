@@ -19,7 +19,10 @@
  * success; the box that says the login by
  * fingerprint was not kept, the two forms and the box in one place of one
  * height (style.css .login-forms), so that a switch of the way moves
- * nothing of the card (UiParts D224); on a server without users, in
+ * nothing of the card (UiParts D224); for a user with a second factor, in
+ * that place once the password matched, the code's form (shared/second.tsx;
+ * AP SecondFactor v1.4, Block 6), the ways hidden and the providers off,
+ * Back returning to the password; on a server without users, in
  * their place and the ways', the first owner's form (Owner.tsx), the card
  * at its own height, its title saying that there are no users yet and no
  * provider read (AP FirstOwner, D23); the version at the foot. The forms
@@ -80,11 +83,12 @@ import { Dropdown, MenuItem } from "../shared/menu";
 import { ModeSelect } from "../shared/mode";
 import { PasswordInput } from "../shared/password";
 import { BusyButton, busyProps, useBusy } from "../shared/question";
+import { CodeForm } from "../shared/second";
 import { VersionRow, version } from "../shared/server";
 import { keepLogin, kept, offer, plainHere } from "./app";
 import { Owner } from "./Owner";
 import { ServerLine } from "./Server";
-import { askFocus, card, chooseWay, keepChosen, opening, type Way } from "./store";
+import { askCodeHere, askFocus, card, chooseWay, keepChosen, opening, type Way } from "./store";
 
 /** The ways to sign in by a form, their data-way and their name's key, in the row's order after the fingerprint. */
 const WAYS: [Way, string][] = [["password", "login.password"], ["key", "login.token"]];
@@ -189,13 +193,14 @@ export function Card() {
     pw.run(async () => {
       let session: { token: string };
       try {
-        session = await signIn(user, password);
+        // the code of a second factor asked in the card, for the opening the password was typed in alone
+        session = await signIn(user, password, undefined, (step) => (still() ? askCodeHere(step) : Promise.resolve(null)));
       } catch (e) {
         if (!still()) return;
-        const err = e as Error & { status?: number };
+        const err = e as Error & { status?: number; cancelled?: boolean; said?: boolean };
         // the server's 401 in the page's language; any other refusal (too many attempts, a server not ready) says more
-        // in the server's own words than a key would
-        fail(err.status === 401 ? t("login.wrong") : t("login.failed", { error: err.message }));
+        // in the server's own words than a key would; why a second step ended as it says it, and Back says nothing
+        if (!err.cancelled) fail(err.said ? err.message : err.status === 401 ? t("login.wrong") : t("login.failed", { error: err.message }));
         askFocus("password");
         return;
       }
@@ -311,6 +316,7 @@ export function Card() {
   const fpLabel = fpShown && st ? t("connect.loginAs", { name: st.user || "" }) : t("login.fingerprint");
   const v = version.value;
   const keepFailed = card.keepFailed;
+  const code = card.code;
   return (
     <>
       <BrandName />
@@ -319,14 +325,14 @@ export function Card() {
       <div id="login-providers" class={"login-providers" + hid(owner || (!card.providers.length && !card.providersSaid))}>
         <div id="login-provider-buttons" class="login-provider-buttons">
           {card.providers.map((p) => (
-            <BusyButton key={p.key} label={t("login.with", { name: p.name })} data={{ provider: p.key }} epoch={opened} off={card.working}
+            <BusyButton key={p.key} label={t("login.with", { name: p.name })} data={{ provider: p.key }} epoch={opened} off={card.working || !!code}
               run={() => provider(p.key)} />
           ))}
         </div>
         <ResultLine id="login-providers-error" cls="small" role="alert" res={card.providersSaid} />
       </div>
       <div id="login-row" class="login-row">
-        <div id="login-ways" class={"login-ways" + hid(card.waysOff || owner)} role="group" aria-label={t("login.ways")}>
+        <div id="login-ways" class={"login-ways" + hid(card.waysOff || owner || !!code)} role="group" aria-label={t("login.ways")}>
           <button type="button" id="login-way-fp" {...busyProps("login-way login-way-fp" + hid(!fpShown), fp.busy, pw.busy || kb.busy)} aria-label={fpLabel} title={fpLabel}
             onClick={fingerprint}><Icon symbol="icon-fingerprint" cls="ni" /></button>
           {WAYS.map(([w, key]) => (
@@ -337,7 +343,7 @@ export function Card() {
       </div>
       <p id="login-fp-plain" class={"notice small" + hid(!plainHere(st) || owner)} role="note">{t("login.fingerprintPlain")}</p>
       <div class={"login-forms" + hid(owner)}>
-        <form id="login-form" method="post" class={hid(way !== "password" || !!keepFailed).trim() || undefined} onSubmit={submitPassword}>
+        <form id="login-form" method="post" class={hid(way !== "password" || !!keepFailed || !!code).trim() || undefined} onSubmit={submitPassword}>
           <p class="muted">{t("login.text")}</p>
           <p id="login-tls" class={"notice small" + hid(!card.selfSigned)} role="note">{t("header.selfSigned")}</p>
           <label><span>{t("login.user")}</span> <input ref={userRef} type="text" id="login-user" name="username" autocomplete="username" autocapitalize="none" spellcheck={false} /></label>
@@ -364,7 +370,12 @@ export function Card() {
             <button ref={retryRef} type="button" id="login-keep-retry" class="primary" onClick={() => keepChosen(true)}>{t("login.keepRetry")}</button>
           </div>
         </div>
-        <form id="login-key-form" class={hid(way !== "key").trim() || undefined} onSubmit={submitKey}>
+        {code && (
+          <div id="login-second">
+            <CodeForm key={code.id} wait={code} id="login-code" submit={t("login.submit")} cancel={t("second.back")} onCancel={code.left} />
+          </div>
+        )}
+        <form id="login-key-form" class={hid(way !== "key" || !!code).trim() || undefined} onSubmit={submitKey}>
           <label><span>{t("login.token")}</span> <input ref={keyRef} type="password" id="login-token" name="api-key" autocomplete="off" /></label>
           <ResultLine id="login-key-error" cls="small" role="alert" res={card.keySaid} />
           <div class="actions">
