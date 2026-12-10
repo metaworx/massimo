@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -74,7 +75,7 @@ func TestCIManualRunTrigger(t *testing.T) {
 		"\n  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && 'manual-' || '' }}${{ github.ref }}\n" +
 			"  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}\n",
 		"\n          workflow_dispatch:*)\n",
-		"say \"a manual run has no base: it tests everything.\"",
+		"say \"a manual run has no base: it tests everything",
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml lacks %q", want)
@@ -238,3 +239,251 @@ func TestCIBaseNoBranch(t *testing.T) {
 		t.Errorf("ci-base.sh = %q (ok %v, stderr %q), want a failure naming the missing branches", out, ok, stderr)
 	}
 }
+
+// ciWordsOutput runs packaging/ci-words.sh with ONLY and SKIP as given and
+// returns its standard output without the newline, its standard error and
+// whether it succeeded.
+func ciWordsOutput(t *testing.T, only, skip string) (out, stderr string, ok bool) {
+	t.Helper()
+	script, err := filepath.Abs("ci-words.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In a directory of files named as a word could be, which a pattern
+	// word would match if the script let the shell expand it.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(scriptShell(t), script)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "ONLY="+only, "SKIP="+skip)
+	var o, e strings.Builder
+	cmd.Stdout, cmd.Stderr = &o, &e
+	err = cmd.Run()
+	if _, isExit := err.(*exec.ExitError); err != nil && !isExit {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(o.String(), "\n"), e.String(), err == nil
+}
+
+// TestCIWords: ci-words.sh names the words a manual run leaves out, in the
+// order of its words, and fails on an unknown word and on both inputs set.
+func TestCIWords(t *testing.T) {
+	const all = "go race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site"
+	for _, tc := range []struct {
+		name, only, skip string
+		want             string // the words left out
+		wantErr          string // a part of the error, where it fails
+	}{
+		{name: "neither", want: ""},
+		{name: "blanks alone", only: " \t\n", skip: "  ", want: ""},
+		{name: "only one word", only: "go", want: "race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site"},
+		{name: "only, repeated spaces and a newline", only: "  go   ui\n\tsite ", want: "race armv6 lan targets android macos windows vuln deb actionlint uitypes"},
+		{name: "only, a word twice", only: "go go", want: "race armv6 ui lan targets android macos windows vuln deb actionlint uitypes site"},
+		{name: "only every word", only: all, want: ""},
+		{name: "skip one word", skip: "race", want: "race"},
+		{name: "skip, in another order, repeated spaces", skip: "  site   go  ", want: "go site"},
+		{name: "skip every word", skip: all, want: all},
+		{name: "unknown word in only", only: "go nonsense", wantErr: "unknown word 'nonsense'"},
+		{name: "unknown word in skip", skip: "fuzz", wantErr: "unknown word 'fuzz'"},
+		{name: "guidelines is no word", only: "guidelines", wantErr: "unknown word 'guidelines'"},
+		{name: "a pattern is no word", skip: "*", wantErr: "unknown word '*'"},
+		{name: "a comma is no blank", only: "go,ui", wantErr: "unknown word 'go,ui'"},
+		{name: "both set", only: "go", skip: "ui", wantErr: "only and skip are both set"},
+		{name: "both set, one unknown", only: "x", skip: "ui", wantErr: "only and skip are both set"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, stderr, ok := ciWordsOutput(t, tc.only, tc.skip)
+			if tc.wantErr != "" {
+				if ok || out != "" || !strings.Contains(stderr, tc.wantErr) {
+					t.Errorf("ci-words.sh = %q (ok %v, stderr %q), want a failure with %q", out, ok, stderr, tc.wantErr)
+				}
+				return
+			}
+			if !ok || out != tc.want || stderr != "" {
+				t.Errorf("ci-words.sh = %q (ok %v, stderr %q), want %q", out, ok, stderr, tc.want)
+			}
+		})
+	}
+}
+
+// whatToTestRun is one run of ci.yml's What to test on a manual run, with
+// what it left: its log, its summary, its outputs and whether it passed.
+type whatToTestRun struct {
+	log, summary string
+	outputs      map[string]string
+	ok           bool
+}
+
+// runWhatToTestManually runs the step's script in a directory that holds
+// packaging/ci-words.sh alone, as a manual run of a branch: its arm for
+// workflow_dispatch reads no repository.
+func runWhatToTestManually(t *testing.T, only, skip string) whatToTestRun {
+	t.Helper()
+	bash := scriptShell(t)
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "packaging"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	words, err := os.ReadFile("ci-words.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "packaging", "ci-words.sh"), words, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	summary, outputs := filepath.Join(dir, "summary.md"), filepath.Join(dir, "outputs")
+	cmd := exec.Command(bash, "-e", "-c", stepScript(t, "ci.yml", "What to test"))
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_REF=refs/heads/feature",
+		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_OUTPUT="+outputs, "ONLY="+only, "SKIP="+skip)
+	out, err := cmd.CombinedOutput()
+	if _, isExit := err.(*exec.ExitError); err != nil && !isExit {
+		t.Fatal(err)
+	}
+	run := whatToTestRun{log: string(out), outputs: map[string]string{}, ok: err == nil}
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	run.summary = read(summary)
+	for _, line := range strings.Split(read(outputs), "\n") {
+		if k, v, found := strings.Cut(line, "="); found {
+			run.outputs[k] = v
+		}
+	}
+	return run
+}
+
+// TestCIManualRunWords: What to test on a manual run turns the six
+// answers it has false for the words left out, carries the others in left,
+// comma-padded, and says so in the summary; with no word it leaves
+// nothing out.
+func TestCIManualRunWords(t *testing.T) {
+	answers := func(ui, lan, app, macos, windows, target string) map[string]string {
+		return map[string]string{"ui": ui, "lan": lan, "app": app, "macos": macos, "windows": windows, "target": target}
+	}
+	for _, tc := range []struct {
+		name, only, skip, left string
+		want                   map[string]string
+		summary                []string
+	}{
+		{"no words", "", "", "", answers("true", "true", "true", "true", "true", "true"),
+			[]string{"a manual run has no base: it tests everything, less the words only and skip leave out.", "| ui | `true` | UI test runs |"}},
+		{"only go", "go", "", ",race,armv6,ui,lan,targets,android,macos,windows,vuln,deb,actionlint,uitypes,site,",
+			answers("false", "false", "false", "false", "false", "false"),
+			[]string{"the manual run leaves out: race armv6 ui", "| ui | `false` | UI test is left out by the manual run: skipped |",
+				"| app | `false` | Android app and Android emulator is left out by the manual run: skipped |",
+				"| target | `false` | Backup targets is left out by the manual run: skipped |"}},
+		{"skip the platforms and a plain one", "", "macos windows android deb", ",android,macos,windows,deb,",
+			answers("true", "true", "false", "false", "false", "true"),
+			[]string{"| macos | `false` | macOS LaunchDaemon is left out by the manual run: skipped |", "| ui | `true` | UI test runs |"}},
+		{"skip targets", "", "targets", ",targets,", answers("true", "true", "true", "true", "true", "false"), nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := runWhatToTestManually(t, tc.only, tc.skip)
+			if !run.ok {
+				t.Fatalf("What to test failed:\n%s", run.log)
+			}
+			if run.outputs["left"] != tc.left || run.outputs["suite"] != "true" || run.outputs["code"] != "true" || run.outputs["tested"] != "false" {
+				t.Errorf("outputs = %v, want left %q, suite and code true", run.outputs, tc.left)
+			}
+			for k, v := range tc.want {
+				if run.outputs[k] != v {
+					t.Errorf("output %s = %q, want %q", k, run.outputs[k], v)
+				}
+			}
+			wants(t, "summary", run.summary, tc.summary...)
+			want := "none"
+			if tc.left != "" {
+				want = strings.ReplaceAll(strings.Trim(tc.left, ","), ",", " ")
+			}
+			wants(t, "summary", run.summary, "| left | `"+want+"` |")
+		})
+	}
+}
+
+// TestCIManualRunWrongWords: an unknown word, or both inputs set, fails
+// What to test after it has written suite=false and every other answer
+// false to its outputs, so that no job runs and the run is red.
+func TestCIManualRunWrongWords(t *testing.T) {
+	for _, tc := range []struct{ name, only, skip, why string }{
+		{"unknown word", "go nonsense", "", "unknown word 'nonsense'"},
+		{"both", "go", "ui", "only and skip are both set"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := runWhatToTestManually(t, tc.only, tc.skip)
+			if run.ok {
+				t.Fatalf("What to test passed:\n%s", run.log)
+			}
+			wants(t, "log", run.log, "::error::"+tc.why)
+			wants(t, "summary", run.summary, "no job runs: "+tc.why)
+			for _, k := range []string{"suite", "code", "site", "tested", "ui", "lan", "app", "macos", "windows", "target"} {
+				if run.outputs[k] != "false" {
+					t.Errorf("output %s = %q, want false", k, run.outputs[k])
+				}
+			}
+		})
+	}
+}
+
+// TestCIManualRunWordsGateTheirJobs: each word's jobs read its answer: the
+// six answers by their own conditions, the eight others through left, which
+// every one of their conditions names by the word, and no job reads a word
+// that ci-words.sh does not know.
+func TestCIManualRunWordsGateTheirJobs(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	for _, want := range []string{
+		"\n      left: ${{ steps.what.outputs.left }}\n",
+		"\n          ONLY: ${{ inputs.only }}\n          SKIP: ${{ inputs.skip }}\n",
+		"\n      only:\n", "\n      skip:\n",
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("ci.yml lacks %q", want)
+		}
+	}
+	for id, word := range map[string]string{"test": "go", "race": "race", "armv6": "armv6", "govulncheck": "vuln", "deb": "deb",
+		"actionlint": "actionlint", "ui-types": "uitypes", "site": "site"} {
+		if cond := ciJobIf(t, id); !strings.Contains(cond, "!contains(needs.changes.outputs.left, ',"+word+",')") {
+			t.Errorf("ci.yml's %s does not leave out the word %s:\n%s", id, word, cond)
+		}
+	}
+	for id, answer := range map[string]string{"screenshots": "ui", "lan": "lan", "android": "app", "emulator": "app", "targets": "target"} {
+		if cond := ciJobIf(t, id); !strings.Contains(cond, "needs.changes.outputs."+answer+" != 'false'") {
+			t.Errorf("ci.yml's %s does not read the answer %s:\n%s", id, answer, cond)
+		}
+	}
+	if cond := ciJobIf(t, "platforms"); !strings.Contains(cond, "outputs.windows != 'false'") || !strings.Contains(cond, "outputs.macos != 'false'") {
+		t.Errorf("ci.yml's platforms does not read the answers macos and windows:\n%s", cond)
+	}
+	for _, id := range []string{"guidelines", "tests"} {
+		if strings.Contains(ciJobIf(t, id), "outputs.left") {
+			t.Errorf("ci.yml's %s reads a word: Guidelines always runs, and All tests passed follows the suite", id)
+		}
+	}
+	// A job's word is in the script's list.
+	script, err := os.ReadFile("ci-words.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range regexpWords(ci) {
+		if !strings.Contains(string(script), " "+w+" ") && !strings.Contains(string(script), "("+w+" ") && !strings.Contains(string(script), " "+w+")") {
+			t.Errorf("ci.yml names the word %q, which ci-words.sh lacks", w)
+		}
+	}
+}
+
+// regexpWords returns the words ci.yml's conditions test in left.
+func regexpWords(ci string) []string {
+	var words []string
+	for _, m := range ciLeftWord.FindAllStringSubmatch(ci, -1) {
+		words = append(words, m[1])
+	}
+	return words
+}
+
+var ciLeftWord = regexp.MustCompile(`contains\(needs\.changes\.outputs\.left, ',([a-z0-9]+),'\)`)
