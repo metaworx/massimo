@@ -446,9 +446,6 @@ function logSummaryText(kind: string, s: Loose, serial: string): string {
     case "drift":
       return logDriftText(s);
     case "hold":
-      if (s.reason === "duty_cycle" && s.cost_pct) {
-        return t("log.sum.holdCost", { duty: num(s.duty_pct), cost: num(s.cost_pct), until: s.until ? fmtTimeOfDay(new Date(s.until)) : "–" });
-      }
       if (s.reason === "duty_cycle") return t("log.sum.holdDuty", { duty: num(s.duty_pct), until: s.until ? fmtTimeOfDay(new Date(s.until)) : "–" });
       return t("log.sum.holdSlots", { slots: num(s.free_slots), wait: num(s.wait_s) });
     case "login":

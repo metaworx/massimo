@@ -2597,7 +2597,12 @@ settings forms and have none of it.
   in place of the button it asks first, saying that the Cube and its devices
   take the server's time and what that costs of the radio budget,
   about 8 points of the duty cycle per device, for the Cube's count of devices,
-  which the command waits for;
+  next to the points the duty cycle leaves before radio commands wait
+  (`clock_estimate_pct` and `clock_room_pct`),
+  and, where the estimate uses up what is left,
+  that other radio commands then wait until the duty cycle falls again:
+  the command waits for the queue's normal holds alone, not for that room,
+  so the person decides (AP ClockWakeup v1.2, D16-A);
   the message line then says the Cube took the time,
   with the estimate and the budget, or that it did not take it, or the error;
   the server reads the Cube again 15 s later, and its clock's notice goes once

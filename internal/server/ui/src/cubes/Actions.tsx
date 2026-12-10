@@ -10,7 +10,8 @@
  * asks nothing (AP RefreshBatteries, D10-B), beside Reboot the Cube; and
  * Remove, each of the others asking in its own place. Reboot's question names the radiograms
  * pending as the Cube says now (D126); Set the clocks' the points of the
- * duty cycle its devices cost (AP ClockWakeup v1.1, D13-A).
+ * duty cycle its devices cost (AP ClockWakeup v1.1, D13-A), next to the
+ * room left (v1.2, D16-A).
  */
 
 import type { Cube } from "../api";
@@ -58,15 +59,22 @@ function Refresh({ serial }: { serial: string }) {
  * every programme of the Cube. It asks in place of the button, saying
  * that the Cube and its devices take the server's time and what the
  * Cube's sending it to its devices costs of the duty cycle, about 8
- * points per device (D13-A), which the queue waits for; Yes sends it.
+ * points per device (D13-A), next to the room the duty cycle leaves
+ * before radio commands wait, and, where the estimate uses that up, that
+ * other radio commands then wait until it falls again: the queue does
+ * not wait for room for the estimate, so the person decides (v1.2,
+ * D16-A); Yes sends it.
  */
 function SetClocks({ c }: { c: Cube }) {
   const ask = useAsk<HTMLButtonElement>();
   if (ask.asking) {
     const n = c.devices || 0;
-    const text = tn("cubes.clockConfirm", n, { serial: c.serial, estimate: c.clock_estimate_pct ?? 8 * n });
+    const estimate = c.clock_estimate_pct;
+    const room = c.clock_room_pct;
+    const parts = [tn("cubes.clockConfirm", n, { serial: c.serial, estimate, room })];
+    if (estimate > 0 && estimate >= room) parts.push(t("cubes.clockUsesUp"));
     return (
-      <Question text={text} yes={t("cubes.setClocks")} no={t("action.cancel")} onNo={() => ask.done()}
+      <Question text={parts.join(" ")} yes={t("cubes.setClocks")} no={t("action.cancel")} onNo={() => ask.done()}
         onYes={async () => {
           await setClocks(c.serial);
           ask.done();
