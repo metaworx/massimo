@@ -1,0 +1,42 @@
+# The UI suite's copies (idioms_test.go, TestCopies; AP TestHelpers v1.1,
+# Block 3): two functions of two Python files of tools/ui-test, test files
+# and kit alike, that are alike. The comparison reads the top-level
+# functions that are no test, without docstring and comments, blanks
+# reduced. Two bodies are a copy if they are equal; or if each has four
+# lines or more and 2·LCS/(a+b) over the lines is 90 % or more; or, where
+# the lines are not alike, if each has 60 characters or more, the lines
+# joined, and 2·LCS/(a+b) over the characters is 90 % or more. A pair a
+# line, as function file function file reason, the pair in either order,
+# the reason after two blanks; a line goes out in the commit that removes
+# the copy, and a line whose pair is no copy any longer fails. The list
+# only falls: a new pair is not added but avoided, by extending the helper
+# that exists or by moving it to helpers.py or conftest.py under a name of
+# its own (docs/testing.md, "The authors' rule" and "The kit";
+# docs/ui-testing.md, section 1); a pair that only looks alike and has
+# its reason may be added.
+across test_admin_updates.py across test_personal_updates.py  before AP TestHelpers, Block 4 (a session ended across a sign-in: across, sign_off)
+across test_admin_updates.py sign_off test_log_updates.py  before AP TestHelpers, Block 4 (a session ended across a sign-in: across, sign_off)
+answer test_send.py answer_all test_room_marks.py  before AP TestHelpers, Block 5 (the held writes answered: answer, answer_all)
+announce_setting test_announce_setting.py limit test_limits.py  before AP TestHelpers, Block 5 (a setting as GET /api/v1/settings gives it)
+announce_setting test_announce_setting.py setting test_cube_intervals.py  before AP TestHelpers, Block 5 (a setting as GET /api/v1/settings gives it)
+days_ahead test_room_updates.py tomorrow_at test_send.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)
+expert test_parts_guard.py expert test_unsaved.py  before AP TestHelpers, Block 5 (expert)
+focused test_log_updates.py focused_on test_server_backups.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)
+grant_clipboard helpers.py grant test_settings_copy.py  before AP TestHelpers, Block 5 (a copy of a kit helper that the plan does not name)
+house_panel test_parts_guard.py open_house test_room_updates.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)
+icons test_icon_choice.py sign_icons test_rooms.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)
+is_read test_first_owner.py is_read test_integrations.py  before AP TestHelpers, Block 5 (is_read)
+limit test_limits.py setting test_cube_intervals.py  before AP TestHelpers, Block 5 (a setting as GET /api/v1/settings gives it)
+new_page test_login.py own_page test_sign_in_resend.py  before AP TestHelpers, Block 5 (the page starters)
+put_taken test_limits.py push_read test_personal_updates.py  only alike: each waits with taken for another request (the PUT of the settings, the GET of me/push), the call's shape is taken's
+put_taken test_limits.py user_read test_personal_updates.py  only alike: each waits with taken for another request (the PUT of the settings, the GET of a user), the call's shape is taken's
+remove_user test_admin_updates.py remove_user test_users.py  before AP TestHelpers, Block 5 (remove_user)
+remove_user test_admin_updates.py removed test_failed_sign_ins.py  before AP TestHelpers, Block 5 (remove_user)
+remove_user test_users.py removed test_failed_sign_ins.py  before AP TestHelpers, Block 5 (remove_user)
+revoke test_admin_updates.py revoke_keys test_users.py  before AP TestHelpers, Block 5 (revoke, revoke_keys)
+sessions_of test_login.py sessions_of test_sign_in_resend.py  before AP TestHelpers, Block 4 (what ends a session: sessions_of)
+stub_creation test_first_owner.py stub_creation test_ways.py  before AP TestHelpers, Block 5 (stub_creation)
+toast_gone test_connect.py log_shown test_log.py  only alike: the toast hidden against the log's view shown, two elements and two waits of one shape, wait_until of a class
+toast_gone test_connect.py toast_hidden test_first_owner.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)
+toast_hidden test_first_owner.py log_shown test_log.py  only alike: the toast hidden against the log's view shown, two elements and two waits of one shape, wait_until of a class
+tomorrow_at test_send.py week_ahead test_room_updates.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)

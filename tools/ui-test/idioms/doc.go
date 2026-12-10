@@ -11,7 +11,13 @@
 // later in the function, and its deadlines of its own on the host's
 // clock; and per Python file of the suite, its kit's among them, its
 // literal timeouts of 1000 ms or more, which no UI_TEST_SCALE reaches;
-// each counted against its list in this directory. A list may only fall:
+// each counted against its list in this directory; and (AP TestHelpers
+// v1.1, Block 3) per test file the names it imports from another test
+// file (cross_imports.txt, the kit's files too), and every pair of
+// functions of two files of the suite, test files and kit alike, that are
+// equal, or 90 % alike over four lines or more, or 90 % alike over the
+// characters of 60 or more, docstring and comments dropped (copies.txt, a
+// pair and its reason a line; copies_test.go). A list may only fall:
 // a count above its listed one fails `go test`, and so does a count
 // below it, until the commit that lowered it lowers the list too
 // (docs/ui-testing.md, section 1). It has no code of its own;
