@@ -343,6 +343,7 @@ def test_system_info_common_passwords(page, case):
 
 
 FIPS_CODES = {"en": "authenticator", "de": "Authenticator"}
+FIPS_IF_ENABLED = {"en": "common ones (if enabled)", "de": "häufiger Passwörter zu prüfen (falls aktiviert)"}
 
 
 def test_system_info_fips_sha1(page, case):
@@ -368,6 +369,7 @@ def test_system_info_fips_sha1(page, case):
         assert said == page.evaluate("t('sysinfo.fipsSha1', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
         assert "GODEBUG=fips140=only" in said and "SHA-1" in said, "naming the mode and the hash"
         assert FIPS_CODES[case.lang] in said, f"naming the authenticator codes: {said!r}"
+        assert FIPS_IF_ENABLED[case.lang] in said, f"the lookup named as one that may be off: {said!r}"
         assert page.locator("#info-common").count() == 0, "the list on: no warning of it"
         assert page.locator("#info-page .section-badges .flag").count() == 0, "an explanation, no badge"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"

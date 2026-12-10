@@ -1110,6 +1110,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
 | `second_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
 | `second_code_used` | 403 | – | the right `code` of those two routes, used already: the next one is taken |
+| `second_needed_for_key` | 403 | – | `POST …/tokens` or `POST …/tokens/{id}/rekey` by a token that did not pass the second factor its user has, or its user's role requires |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -2121,6 +2122,22 @@ from who manages the user alone (`403` for anyone else);
 `"allowed_from"` holds it to a list of addresses and ranges (below),
 and `"manages_users": true` switches such a key to manage users (below);
 an integration's user gets none (`403`, "Acting for an integration's users").
+
+**A key needs the second factor** (AP SecondFactor v1.2, Block 5;
+D70-A, D77-A).
+Where the caller has one ("The second factor"), or its role requires one,
+the token that asks must have passed it, else `403` `second_needed_for_key`,
+and no key is made; a password's proof does not help.
+It has passed it as a session of a sign-in that gave a code,
+or through a provider, as the session that turned the factor on,
+as a key made by such a token, by `massimo user token`
+or by the settings file, and as a session made from such a key.
+A session and a key from before the factor was turned on have not:
+signed in again with the code, the user makes its keys.
+The rule is the caller's, whoever the key is for:
+who manages users needs its own factor, not the other user's.
+The key made has passed it where the token that made it had.
+
 A key made asks for the password of a session not marked,
 and one kept from the idle limit of every bearer, an API key used directly too
 (Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
@@ -2457,6 +2474,12 @@ and a retry with its `Idempotency-Key` answering without it and giving no other:
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
 ```
+
+A new secret needs the second factor as a new key does
+(`403` `second_needed_for_key`, above; D77-A),
+the key itself among the callers.
+The key then counts as having passed it where the token that asked had,
+and no longer where it had not.
 
 The key keeps its row: its id, label, making, last use, end date,
 exclusion from the idle limit, maker and heirs stay.

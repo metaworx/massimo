@@ -769,6 +769,18 @@ A way the dialog cannot answer at once, a sign-in through a provider,
 or a password that has none of OPAQUE yet (`v1`), keeps nothing, said so;
 on a server's page, signed in with the password again, its key is made.
 
+A user with a second factor, or whose role requires one,
+makes a key only with a session that passed it
+(docs/api-v1.md, "Tokens"; AP SecondFactor v1.2, Block 5).
+With a session from before, `keep` and `login.keep` are refused
+with `403 second_needed_for_key`, nothing kept,
+and the app shows the refusal's English text the same way,
+"sign in with your second factor to make a key";
+signed out and in again with the code, Store login makes its key.
+The session a kept key gives has passed it where the key had,
+so a login kept before the factor was turned on still signs in,
+but its sessions make no key.
+
 - **Enabling.**
   The sign-in form asks `login.status()` when it is drawn,
   and where the phone `can` shows the switch "Enable login by fingerprint".

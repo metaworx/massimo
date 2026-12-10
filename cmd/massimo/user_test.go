@@ -180,7 +180,8 @@ func TestUserCommands(t *testing.T) {
 // user revoke takes, so that one leaked key can go alone.
 func TestUserTokens(t *testing.T) {
 	clearCubeEnv(t)
-	t.Setenv(env.DataVar, t.TempDir())
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
 	if _, err := runUserWith(t, "", "add", "anna", "-no-password"); err != nil {
 		t.Fatal(err)
 	}
@@ -192,6 +193,19 @@ func TestUserTokens(t *testing.T) {
 		}
 		keys = append(keys, strings.TrimSpace(out))
 	}
+	// A key made on the box counts as having passed a second factor (AP
+	// SecondFactor, D61-A).
+	st, err := store.OpenReadOnly(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range keys {
+		secret := k[strings.LastIndexAny(k, " \n")+1:]
+		if tok, ok, err := st.TokenByHash(context.Background(), store.HashToken(secret)); err != nil || !ok || !tok.Factor {
+			t.Errorf("a key of user token: found %v, marked %v, %v", ok, tok.Factor, err)
+		}
+	}
+	st.Close()
 	out, err := runUserWith(t, "", "tokens", "anna")
 	if err != nil {
 		t.Fatalf("tokens: %v", err)

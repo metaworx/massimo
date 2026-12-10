@@ -523,7 +523,12 @@ func TestSecondStepProof(t *testing.T) {
 	t.Parallel()
 	r := newSecondRig(t)
 	u, _ := r.withSecond(t, "anna", store.RoleOperator)
+	// a session that passed the factor, so that it may make a key, and
+	// whose password is not fresh
 	sess := signedIn(t, r.st, "anna")
+	if err := r.st.MarkTokenFactor(t.Context(), sessionToken(t, r.st, sess).ID); err != nil {
+		t.Fatal(err)
+	}
 	rekey := func(bearer, proof string) (int, string) {
 		t.Helper()
 		return askedWith(t, r.ts, "POST", "/api/v1/users/anna/tokens", bearer, `{"label":"x"}`, proof)

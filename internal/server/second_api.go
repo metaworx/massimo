@@ -373,6 +373,47 @@ func (s *Server) unlessFactor(ctx context.Context, userID int64, give func()) (h
 	return false, nil
 }
 
+// mayGiveKey refuses a key, or a new secret for one, to a token that did
+// not pass a second factor, where its user has one or its role requires
+// one (D77-A). The rule is the caller's, whoever the key is for (D70-A):
+// who manages users is held to its own factor, and may reset the other's
+// anyway. A server without users asks nothing.
+func (s *Server) mayGiveKey(ctx context.Context, p *principal) error {
+	if !p.named() || p.token.Factor {
+		return nil
+	}
+	if !p.user.HasFactor {
+		role, ok, err := s.opts.Store.Role(ctx, p.user.Role)
+		if err != nil {
+			return userFail(err)
+		}
+		if !ok || !role.SecondFactor {
+			return nil
+		}
+	}
+	return refuse(http.StatusForbidden, codeSecondNeededForKey)
+}
+
+// byOwnFactor runs give, which writes a key's secret for p, once
+// mayGiveKey let p pass. For a token without the mark it looks again as it
+// writes (unlessFactor): a request let in before its user turned the
+// factor on gets no key after it, one the enrolment's end_others would
+// not have seen.
+func (s *Server) byOwnFactor(ctx context.Context, p *principal, give func()) error {
+	if !p.named() || p.token.Factor {
+		give()
+		return nil
+	}
+	has, err := s.unlessFactor(ctx, p.user.ID, give)
+	if err != nil {
+		return userFail(err)
+	}
+	if has {
+		return refuse(http.StatusForbidden, codeSecondNeededForKey)
+	}
+	return nil
+}
+
 // pendingEnrolment is a new secret waiting for its first code.
 type pendingEnrolment struct {
 	// token is the session or key that asked for the secret, and gave the
