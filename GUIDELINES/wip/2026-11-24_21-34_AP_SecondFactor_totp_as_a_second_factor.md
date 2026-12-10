@@ -1,4 +1,4 @@
-# AP SecondFactor v1.1: TOTP as a second factor
+# AP SecondFactor v1.2: TOTP as a second factor
 
 ## TL;DR
 
@@ -9,12 +9,15 @@ for a user who turned it on in My profile or whose role requires it.
   held to the address) → code or recovery code → session
 - covered: OPAQUE, version 1; exempt: providers, keys, the box,
   `MASSIMO_API_TOKEN`
-- session marked as passed → only a marked token makes a key, `login.keep()` too
+- session marked as passed → only a marked token makes a key, `login.keep()` too;
+  a key's new secret takes the mark of the token that asks for it
 - enrolment in My profile after the password: QR (SVG), secret in fours, link,
   first code, ten recovery codes shown once
 - role's flag → enrolment inside the sign-in
 - wrong code → lockout, as a wrong password; each code once, ±1 step;
   30 wrong in a row → recovery codes only
+- `opaque.key` lost → no code and no recovery code: reset only (D83-A)
+- a token keeps its mark over a reset and a new enrolment (D84-A)
 - reset: Users' panel, `massimo user totp <name> off`; log and push
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
 - migration 0201 raises `min_reader`: no older binary opens the store
@@ -164,7 +167,9 @@ Each as recommended, and each the owner's to change:
   the link
   `otpauth://totp/Massimo:<name>@<server's host name>?secret=…&issuer=Massimo`,
   so that two servers stand apart in the app.
-  A secret that does not open (`opaque.key` lost) refuses codes and takes recovery codes.
+  A factor whose secret does not open (`opaque.key` lost) is reset only
+  (amended at v1.2, D83-A):
+  it takes no code and no recovery code.
 - **D69-A.
   The role's flag** is `roles.second_factor`,
   set by `PUT /api/v1/roles/{key}/second-factor` with `roles`; the owner's role,
@@ -285,6 +290,38 @@ and each the owner's to change:
   by OPAQUE and by `POST /api/v1/login` with `purpose: proof`.
 - **The role's requirement turned off asks for the password;**
   turned on, it does not (`askRoutes`).
+
+### Amended at v1.2
+
+From Block 1 as built and its review, 2026-12-10:
+
+- **D61:** a key given a new secret takes the mark of the token that asks for it:
+  marked by a marked one, unmarked by any other (D77-A),
+  since the new secret is that caller's.
+- **D68:** with `opaque.key` lost a factor takes no recovery code either.
+  The recovery codes' MAC key is sealed under it (D65-B).
+- **A code is judged against the factor that was read:**
+  `UseStep`, `FactorFailed` and `UseRecovery` name it by its uuid,
+  so that a factor reset and set again in between is neither passed by a code of
+  the old one nor counted against.
+
+### Decided at v1.2
+
+In the writing of Block 1, built as recommended, and each the owner's to change:
+
+- **D83-A.
+  A lost `opaque.key` is answered by a reset of the factor**
+  (a holder of `users`, or the box).
+  Not chosen: B, the recovery codes' MAC key kept unsealed,
+  which keeps them good without `opaque.key`,
+  but lets a copy of `massimo.db` alone be searched for codes of 50 bits.
+- **D84-A.
+  Tokens keep their mark after a reset and a new enrolment:**
+  a mark says that its holder passed a factor of the user's then.
+  A reset by someone else ends the sessions; the keys stay,
+  and the enrolment offers to end them.
+  Not chosen: B, `SetFactor` clears the marks of the user's tokens,
+  so that every key kept from before can make no key until given a new secret.
 
 ### What stays as it is
 
@@ -468,6 +505,7 @@ Built first.
     asked), `UseStep` (true once per step, the step above `last_step`,
     in its transaction), `FactorFailed` and D75's count of 30,
     `UseRecovery`, `RenewRecovery`, `RecoveryLeft`.
+    `UseStep`, `FactorFailed` and `UseRecovery` take the factor's uuid.
   - `restore.go`: the two tables in the users' scope (`scopeTables`), the two
     columns in `sealedColumns`.
   - `roles.go`: `Role.SecondFactor`, `SetRoleSecondFactor`,
@@ -476,6 +514,7 @@ Built first.
     token; a key's session copies its key's;
     a way to end a user's sessions and keys but the calling one, for the
     enrolment's "end the others".
+    `RekeyToken` takes the asking token's mark, which `rekeyToken` passes.
   - `users.go`: `User.HasFactor` read with the user.
 - **Tests:**
   `factors_test.go`: a factor set and read, its secret sealed and lost with
@@ -571,6 +610,12 @@ Built first.
     the session marked (D61), its password noted (`s.marks`) and the
     `upgrade` proof (D66), or the proof; then `cleared`.
     After D75's 30 wrong codes in a row it takes a recovery code alone.
+    The code is judged against the factor read for it
+    (`UseStep(ctx, factor.UUID, step)`, `UseRecovery(ctx, factor.UUID, code)`,
+    `FactorFailed(ctx, factor.UUID)`);
+    `ErrNoFactor` there, the factor reset meanwhile, ends the pending step.
+    A lost secret (`Factor.SecretLost`) is "reset only" (D83-A):
+    the sign-in is refused with that said, and takes no recovery code.
   - `users_api.go`:
     `current_password` takes `code` for a user with a factor;
     a proof, in the body or in `X-Massimo-Password-Proof`, had its code.
@@ -581,7 +626,8 @@ Built first.
   `internal/server/second_test.go`: no step without a factor;
   the step for OPAQUE and for version 1; a right code, the session marked;
   a code taken twice; a step either side; three tries; another address;
-  five minutes passed; a recovery code once; a wrong code counted,
+  five minutes passed; a recovery code once; a lost secret refused;
+  a wrong code counted,
   the password's success clearing nothing; the proof through the step;
   `current_password` without a code;
   a provider's and a key's session without a step; the notification sent;
@@ -653,7 +699,9 @@ Built first.
     `403` with "sign in with your second factor to make a key" for an unmarked
     token where its user has a factor or its role requires one;
     the key made marked.
-    `rekeyToken`: the same refusal, and the key marked by its new secret.
+    `rekeyToken`: the same refusal; the key's new mark is the caller's token's,
+    which Block 1 passes already
+    (`RekeyToken(ctx, id, kept, factor)`).
   - `cmd/massimo/user.go` and `MASSIMO_API_TOKEN`'s key
     (`internal/store/bootstrap.go`): their keys marked.
 - **Tests:**
@@ -686,6 +734,8 @@ Built first.
     six digits), "Use a recovery code" (a text field), Back to the password,
     in the forms' one place; the server's refusals, the tries left,
     five minutes passed; the notice where `serverSkew` passes 30 s.
+    For a lost secret the card says "reset only"
+    and offers no code and no recovery code.
   - Every caller of `signIn` takes the step: the card, the first owner's form,
     the password dialog (`src/shared/passwordask.tsx`, KeyLife.D27-A) and
     `currentPassword` from My profile and Users.
@@ -793,7 +843,7 @@ Built first.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.1`
+The plan: `chore(aps): +SecondFactor v1.2`
 
 Block 1:
 
@@ -832,3 +882,7 @@ Assisted-by: claude-code:claude-sonnet-5-5
   the Analysis and the blocks brought to main as it stands
   (migration 0201, AP KeyLife's asks, restore by scope);
   folds in "NOTE SecondFactor v1.0: next version".
+- v1.2 (2026-12-10): Block 1 as built and its review:
+  D61 and D68 amended, D83-A and D84-A decided in the writing,
+  the factor named by its uuid and `RekeyToken`'s mark in Blocks 1, 3 and 5,
+  "reset only" for a lost secret in Blocks 3 and 6.
