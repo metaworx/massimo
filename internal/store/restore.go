@@ -52,7 +52,8 @@ const (
 	// identifiers, and the server backups' targets and keys.
 	ScopeSettings = "settings"
 	// ScopeUsers is users and sign-in: the users that are not an
-	// integration's, the roles and their capabilities, the sign-in
+	// integration's, their second factors and recovery codes, the roles
+	// and their capabilities, the sign-in
 	// providers and their identities, the users' API keys, preferences
 	// and push subscriptions; opaque.key travels with it (D7-A).
 	ScopeUsers = "users"
@@ -193,6 +194,8 @@ var scopeTables = []scopeTable{
 	{table: "role_capabilities", scope: ScopeUsers},
 	{table: "capabilities_disabled", scope: ScopeUsers},
 	{table: "users", scope: ScopeUsers, where: `integration_id IS NULL`},
+	{table: "user_factors", scope: ScopeUsers},
+	{table: "recovery_codes", scope: ScopeUsers},
 	{table: "auth_providers", scope: ScopeUsers, match: []string{"key"}},
 	{table: "user_identities", scope: ScopeUsers, where: `provider_id IS NOT NULL`},
 	{table: "tokens", scope: ScopeUsers, where: `kind = 'api' AND user_id IN (` + regularIDs + `)`, null: []string{"parent_id"}},
@@ -241,10 +244,13 @@ type sealedColumn struct {
 }
 
 // sealedColumns are the sealed secrets of the store: a provider's client
-// secret, a target's secret, and the settings of sealedSettings.
+// secret, a target's secret, a second factor's secret and the key of its
+// recovery codes, and the settings of sealedSettings.
 var sealedColumns = []sealedColumn{
 	{table: "auth_providers", column: "client_secret", aad: "uuid"},
 	{table: "server_backup_targets", column: "secret", aad: "uuid"},
+	{table: "user_factors", column: "secret", aad: "uuid"},
+	{table: "user_factors", column: "recovery_key", aad: "uuid"},
 	{table: "settings", column: "value", aad: "key", where: `key IN (` + quotedList(sealedSettings) + `)`, json: true},
 }
 

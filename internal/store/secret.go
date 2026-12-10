@@ -21,7 +21,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -140,15 +139,14 @@ func (s *Store) openSecret(aad, kept string) (plain string, lost bool) {
 	return out, false
 }
 
-// sealBox is the base64 of a nonce and the AES-256-GCM box of plain.
+// sealBox is the base64 of a random 12-byte nonce and the AES-256-GCM
+// box of plain under it.
 func sealBox(key []byte, aad, plain string) (string, error) {
 	gcm, err := newGCM(key)
 	if err != nil {
 		return "", err
 	}
-	nonce := make([]byte, gcm.NonceSize())
-	rand.Read(nonce)
-	return base64.RawStdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte(plain), []byte(aad))), nil
+	return base64.RawStdEncoding.EncodeToString(gcm.Seal(nil, nil, []byte(plain), []byte(aad))), nil
 }
 
 // openBox opens what sealBox made.
@@ -158,22 +156,25 @@ func openBox(key []byte, aad, box string) (string, error) {
 		return "", err
 	}
 	raw, err := base64.RawStdEncoding.DecodeString(box)
-	if err != nil || len(raw) < gcm.NonceSize() {
+	if err != nil || len(raw) < gcm.Overhead() {
 		return "", errors.New("store: not a sealed box")
 	}
-	out, err := gcm.Open(nil, raw[:gcm.NonceSize()], raw[gcm.NonceSize():], []byte(aad))
+	out, err := gcm.Open(nil, nil, raw, []byte(aad))
 	if err != nil {
 		return "", err
 	}
 	return string(out), nil
 }
 
+// newGCM is AES-GCM that draws its own nonce and keeps it before the
+// ciphertext, the one form of GCM that Go takes under
+// GODEBUG=fips140=only.
 func newGCM(key []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("store: secret: %w", err)
 	}
-	return cipher.NewGCM(block)
+	return cipher.NewGCMWithRandomNonce(block)
 }
 
 // sealPlainSecrets seals, at the open of a writable store, the client

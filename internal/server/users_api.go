@@ -1636,7 +1636,9 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	auditSubject(r, tokenSubject(tok, u))
 	// The store judges the exclusion again on the row it writes: a key
 	// kept since the check above is refused all the same (D10-A).
-	got, secret, err := st.RekeyToken(r.Context(), id, manages)
+	// The key's mark of the second factor follows the token that asks
+	// (AP SecondFactor, D61-A).
+	got, secret, err := st.RekeyToken(r.Context(), id, manages, principalOf(r).token.Factor)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
 	}
