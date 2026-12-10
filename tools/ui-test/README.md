@@ -845,6 +845,8 @@ hence `failed_checks_forgotten`.
   the clocks' notice, a code answered after the card moved on,
   whose session is ended; the code asked in the password's dialog and,
   for My profile's Change password, in a dialog of its own;
+  with the password sign-in off, Change password of an old-kind password
+  sending the code beside the current one;
   the card's measures with the step in six languages.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
   the sign-in's password, My profile's current one and the new user's have it,

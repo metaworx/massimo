@@ -660,9 +660,15 @@ async function secondStep(answer, second) {
   if (!answer || !answer.second) return answer;
   const passed = await (second || MassimoParts.askCode)(answer);
   if (passed) return passed;
+  throw codeCancelled();
+}
+
+// codeCancelled is the error of a code asked for and not given, its
+// cancelled true.
+function codeCancelled() {
   const e = new Error(t("second.cancelled"));
   e.cancelled = true;
-  throw e;
+  return e;
 }
 
 // upgradePassword moves a user of version 1 to version 2 right after its
@@ -705,10 +711,20 @@ async function registerPassword(name, password, token) {
 // currentPassword proves the current password for one's own change: for a
 // user of version 2 a proof from a sign-in by OPAQUE, which keeps it in
 // the browser, for one still of version 1 the password itself; a user with
-// a second factor, of either version, gets the proof, after its code.
+// a second factor, of either version, gets the proof, after its code. With
+// the password sign-in off, a password of version 1 gets no proof: it goes
+// with the change itself, the app's code beside it (AP SecondFactor,
+// D66-A), asked in the dialog with no pending step.
 async function currentPassword(user, password) {
-  if (user.auth_version === 2 || user.second_factor) return { proof: (await signIn(user.name, password, "proof")).proof };
-  return { current_password: password };
+  if (user.auth_version !== 2 && !user.second_factor) return { current_password: password };
+  try {
+    return { proof: (await signIn(user.name, password, "proof")).proof };
+  } catch (e) {
+    if (!e.passwordOff || user.auth_version === 2) throw e;
+  }
+  const typed = await MassimoParts.askCode({ second: "totp", pending: "", expires_at: "", recovery_left: 0 });
+  if (!typed) throw codeCancelled();
+  return { current_password: password, code: typed.code };
 }
 
 // afterLogin reads who is in, unless read is false (the sign-in read it

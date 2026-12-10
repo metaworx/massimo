@@ -92,7 +92,7 @@ declare global {
   /** A password of version 2 made in the browser for a name: the fields that set it, for POST /api/v1/users or PUT …/users/{name}. */
   function registerPassword(name: string, password: string): Promise<{ record: string; ksf: string }>;
   /** The proof of one's own current password, or for a user still of version 1 the password itself, for PUT …/users/{name}. */
-  function currentPassword(user: User, password: string): Promise<{ proof?: string; current_password?: string }>;
+  function currentPassword(user: User, password: string): Promise<{ proof?: string; current_password?: string; code?: string }>;
   /** The page's own address, with a slash at its end: the base of the redirect URI and of a link's return. */
   function pageBase(): string;
 }

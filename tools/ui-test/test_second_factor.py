@@ -282,6 +282,39 @@ def test_the_current_password_asks_for_the_code(new_context, case, watch, guard)
         remove_user(name)
 
 
+def test_a_password_of_the_old_kind_changes_with_the_password_sign_in_off(new_context, case, watch, guard):
+    """With the password sign-in off (the sign-in's start answered so by
+    the test), a password of version 1 gets no proof: Change password asks
+    for the code and sends it beside the current password, which changes
+    it."""
+    name = user_name(case, "v1off")
+
+    def off(route):
+        answer = route.fetch()
+        route.fulfill(response=answer, json={**answer.json(), "v1": False})
+
+    try:
+        secret, _ = factor_user(name)
+        key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})
+        watch.expected += [("/api/v1/login/finish", 401)]
+        page = own_page(new_context, guard, watch, token=key["token"], ready="started")
+        safe_route(page, "**/api/v1/login/start", off)
+        show_view(page, "profile")
+        page.locator("#me-password-title").click()
+        page.locator("#me-current").fill(FACTOR_PASSWORD)
+        page.locator("#me-new").fill("amber-window-kettle")
+        page.locator("#me-again").fill("amber-window-kettle")
+        page.locator("#me-password-form button[type=submit]").click()
+        page.locator("#password-ask-code").wait_for()
+        assert not page.locator("dialog.password-ask .second-switch").count(), "the app's code alone is taken with the current password"
+        page.locator("#password-ask-code").fill(totp_code(secret))
+        page.locator("dialog.password-ask button[type=submit]").click()
+        says(page, "#me-password-msg", "me.passwordChanged")
+        assert api_call("GET", "api/v1/users/" + name)["auth_version"] == 2, "the new password is stored"
+    finally:
+        remove_user(name)
+
+
 def test_the_code_step_fits_in_every_language(new_context, case, watch, guard):
     """The card with the code step, and with the recovery code's, in the
     case's language and in French, Italian, Dutch and Polish: in the

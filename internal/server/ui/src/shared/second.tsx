@@ -13,7 +13,10 @@
  * login.js waits for it: passed with the server's answer, ended where the
  * step is of no more use (too many wrong codes, too late), or left by the
  * user. It settles once: a session that comes after the user left is ended
- * at the server, so that no live session is left that nobody holds.
+ * at the server, so that no live session is left that nobody holds. A step
+ * with no pending id is none of the server's: its code is not sent but
+ * answered as typed, for a request that takes it itself (currentPassword
+ * of login.js).
  */
 
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -25,6 +28,8 @@ import { busyProps } from "./question";
 export interface Passed {
   token: string;
   proof?: string;
+  /** The code as typed, of a step with no pending id. */
+  code?: string;
 }
 
 /** A pending step being waited for; id tells one wait's form from the next's. */
@@ -106,6 +111,10 @@ export function CodeForm({ wait, id, submit, cancel, onCancel }: { wait: CodeWai
     ev.preventDefault();
     const given = value.trim();
     if (busy || !given) return;
+    if (!wait.step.pending) {
+      wait.passed({ token: "", code: given });
+      return;
+    }
     setBusy(true);
     setError("");
     try {

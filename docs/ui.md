@@ -2297,6 +2297,9 @@ which prove the current password themselves,
 ask for the code in the dialog **Enter your code**;
 **Cancel** there leaves the password as it was and the form says that no code
 was entered.
+With the password sign-in off, a password of the old kind gets no proof:
+the same dialog takes the app's code, no recovery code,
+which goes to the server with the current password (D66-A).
 In the app the page forgets the password entered as the app leaves the screen;
 a move to another page inside the app (`pagehide` first) keeps it.
 
