@@ -65,9 +65,11 @@
 # UI_TEST_SERVE_LOG; worker gw<n> takes set n's from UI_TEST_URL_<n>,
 # UI_TEST_DOWN_URL_<n> and UI_TEST_SERVE_LOG_<n> (conftest.py). A set has
 # started when each of its programs says it listens on its own port and
-# the server is connected to its fake Cube; every program started must
-# still run then, since a server of another run on one of the ports would
-# answer the same token. For the suite, each set's Cube then gets a
+# the server is connected to its fake Cube, each waited for as long as
+# the program runs, for two minutes at most, and one that has exited
+# fails the run at once (workdir_until, AP SteadyTests v2.8, Block 25);
+# every program started must still run then, since a server of another
+# run on one of the ports would answer the same token. For the suite, each set's Cube then gets a
 # backup taken by hand, so that its server takes no automatic one while
 # the tests run (backed_up).
 #
@@ -281,12 +283,14 @@ start_set() {
 		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 -clock \
 		-pair 0a010d,0abcde,TEQ0000001 > fakecube.log 2>&1 &
 	pids="$pids $!"
+	echo "$!" > fakecube.pid
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" serve -proxy off -poll 0 \
 		-listen "127.0.0.1:$((api_port + 2 * $1))" -update-status "$d/no-update-status.json" \
 		-discover-target "$disc" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > serve.log 2>&1 &
 	pids="$pids $!"
+	echo "$!" > serve.pid
 	cd "$d/down"
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000200_ADDRESS="127.0.0.1:9" MASSIMO_CUBE_KEQ0000200_NAME="Cellar Cube" \
@@ -294,43 +298,57 @@ start_set() {
 		-listen "127.0.0.1:$((down_port + 2 * $1))" -update-status "$d/no-update-status.json" \
 		-discover-target "127.0.0.1:9" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > ../serve-down.log 2>&1 &
 	pids="$pids $!"
+	echo "$!" > ../serve-down.pid
 }
 
-# listening log line what: waits up to 10 s for the line in which a
-# program says it listens on its own port.
+# START_SECONDS is how long a program of a set may take to start while it
+# runs: two minutes, since a busy runner took more than 20 s to migrate a
+# server's new store (AP SteadyTests v2.8, Block 25).
+START_SECONDS=120
+
+# started rc what log: says why the program what did not start, from
+# workdir_until's code rc (1: it has exited, 2: the limit), shows its log
+# and stops the run.
+started() {
+	if [ "$1" -eq 1 ]; then
+		echo "ui-test: $2 did not start: it has exited (its port in use?); its log:" >&2
+	else
+		echo "ui-test: $2 did not start within $START_SECONDS s; its log:" >&2
+	fi
+	cat "$3" >&2
+	exit 1
+}
+
+# listening log line what pidfile: waits for the line in which a program
+# says it listens on its own port as long as it runs, its PID in pidfile,
+# for START_SECONDS at most (workdir_until of workdir.sh): one that has
+# exited stops the run at once.
 listening() {
-	i=0
-	until grep -qF "$2" "$1" 2>/dev/null; do
-		i=$((i + 1))
-		if [ $i -gt 50 ]; then
-			echo "ui-test: $3 did not start (its port in use?); its log:" >&2
-			cat "$1" >&2
-			exit 1
-		fi
-		sleep 0.2
-	done
+	rc=0
+	workdir_until "$(cat "$4")" "$START_SECONDS" grep -qF "$2" "$1" || rc=$?
+	if [ $rc -ne 0 ]; then started $rc "$3" "$1"; fi
+}
+
+# connected api: whether the server at api is connected to its fake Cube.
+# workdir_until runs it, which shellcheck takes for unreachable.
+# shellcheck disable=SC2317
+connected() {
+	curl -sf -H "Authorization: Bearer $token" "http://$1/api/v1/cubes" 2>/dev/null | grep -q '"connected": *true'
 }
 
 # ready_set n: set n's programs listen on their own ports, and its server
-# is connected to its fake Cube.
+# is connected to its fake Cube, waited for as long as each runs.
 ready_set() {
 	d="$work/set$1"
 	api="127.0.0.1:$((api_port + 2 * $1))"
-	listening "$d/fakecube.log" "fake cube listening on 127.0.0.1:$((cube_port + $1)) " "the fake Cube of set $1"
-	listening "$d/fakecube.log" "answering discovery on 127.0.0.1:$((discovery_port + $1)) " "the fake Cube's discovery of set $1"
-	listening "$d/fakecube.log" "control listening on 127.0.0.1:$((control_port + $1))" "the fake Cube's control of set $1"
-	listening "$d/serve.log" "msg=\"api listening\" source=system addr=$api " "the server of set $1"
-	listening "$d/serve-down.log" "msg=\"api listening\" source=system addr=127.0.0.1:$((down_port + 2 * $1)) " "the second server of set $1"
-	i=0
-	until curl -sf -H "Authorization: Bearer $token" "http://$api/api/v1/cubes" 2>/dev/null | grep -q '"connected": *true'; do
-		i=$((i + 1))
-		if [ $i -gt 50 ]; then
-			echo "ui-test: the server of set $1 did not connect to its fake Cube; its log:" >&2
-			cat "$d/serve.log" >&2
-			exit 1
-		fi
-		sleep 0.2
-	done
+	listening "$d/fakecube.log" "fake cube listening on 127.0.0.1:$((cube_port + $1)) " "the fake Cube of set $1" "$d/fakecube.pid"
+	listening "$d/fakecube.log" "answering discovery on 127.0.0.1:$((discovery_port + $1)) " "the fake Cube's discovery of set $1" "$d/fakecube.pid"
+	listening "$d/fakecube.log" "control listening on 127.0.0.1:$((control_port + $1))" "the fake Cube's control of set $1" "$d/fakecube.pid"
+	listening "$d/serve.log" "msg=\"api listening\" source=system addr=$api " "the server of set $1" "$d/serve.pid"
+	listening "$d/serve-down.log" "msg=\"api listening\" source=system addr=127.0.0.1:$((down_port + 2 * $1)) " "the second server of set $1" "$d/serve-down.pid"
+	rc=0
+	workdir_until "$(cat "$d/serve.pid")" "$START_SECONDS" connected "$api" || rc=$?
+	if [ $rc -ne 0 ]; then started $rc "the server of set $1 (its connection to its fake Cube)" "$d/serve.log"; fi
 }
 
 n=0

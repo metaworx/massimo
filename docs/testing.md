@@ -195,6 +195,7 @@ two reads where one moment is compared.
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
+| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved: never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
@@ -260,6 +261,7 @@ a port another program takes, the tests running beside it.
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
+| Scripts | `workdir_until <pid> <seconds> <command>` of `tools/workdir/workdir.sh` | a suite's script that waits for a program it started to say it listens, or to answer: as long as the program runs, for two minutes at most, one that has exited failing at once | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
 | Go | `awayWait` | a wait for the Cube client to see a fake that closed: the kit's wait, a poll on its way ending with the connection | "Parallel tests" |
 | Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting, within `awayWait` | "Parallel tests" |
 | Go | `movedTo3` of the moving Cube's rig, its client's backoff 50 ms (`cubeOptions`) | a wait for a Cube at its new address: the connections since the move, a refused dial tried again soon | `internal/server/discovery_test.go`, `movingCube` |

@@ -7,6 +7,8 @@ that make one at each run: the UI suite's (`tools/ui-test/run.sh`,
 A run's work directory holds what it makes and needs no longer at its end:
 the binaries, the servers' stores and logs,
 and in the emulator suite the AVD.
+It also holds the suites' wait for a program they started to start,
+`workdir_until` (below).
 
 It is a POSIX `sh` library,
 since the UI suite's `run.sh` is `sh` and the emulator suite's `bash`.
@@ -36,6 +38,23 @@ since `workdir_make` and the sweep test each step that can fail themselves;
   removes the directory,
   or under `KEEP=1` keeps it and says so on standard error,
   `<who>: KEEP=1, the work directory is kept: <dir>`.
+- `workdir_until <pid> <seconds> <command> [<arg>…]`,
+  a suite's wait for a program it started (AP SteadyTests v2.8, Block 25):
+  runs the command, 0.2 s apart, until it succeeds,
+  as long as the program of `<pid>` runs, for `<seconds>` at most.
+  It returns 0 once the command succeeds,
+  1 at once where the program has exited (after a last run of the command),
+  and 2 at the limit; it prints nothing,
+  so that the caller says which program did not start, and why,
+  and shows its log.
+  It is called in a condition, `rc=0; workdir_until … || rc=$?`.
+  The UI suite's `run.sh` waits so for the line in which each program of a set
+  says it listens (`grep -qF`) and for its server's connection to its fake Cube,
+  the emulator suite's `servers.sh` for the same of its two servers,
+  and the store fixture's `make.sh` (`tools/store-fixture/`) for its server's Cube,
+  each for two minutes:
+  the emulator job's server a was stopped at the 20 s it then had,
+  still migrating its new store on a busy runner (run 48416868418, 2026-12-09).
 
 A name is letters, digits, `-` and `_`;
 any other is refused,
@@ -72,7 +91,9 @@ The emulator suite's holds its AVD, about 1.2 GB after a run.
 
 `workdir_test.go` runs each function in `sh`, and in `bash` where there is one,
 under `set -eu` as the suites run,
-against directories it plants in a `TMPDIR` of its own;
+against directories it plants in a `TMPDIR` of its own,
+and `workdir_until` against a stand-in program:
+one that says it listens late, one that exits, one that says nothing;
 they are a part of `go test ./...`,
 skipped on Windows and where there is no `sh`:
 

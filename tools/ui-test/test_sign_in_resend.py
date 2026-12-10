@@ -33,7 +33,7 @@ import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings, token_user
 from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock, sent_requests,
-                     settled, show_view, sign_out, start_pushed, wait_held, wait_rooms, wait_until)
+                     settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until)
 from test_login import sign_in
 from test_personal_updates import STALE, flip_stale, forget_rules, notify_puts, notify_shown
 from test_preferences import clear_user, operator_key, server_ui, wait_server
@@ -78,23 +78,18 @@ def ok(route):
     route.fulfill(status=200, content_type="application/json", body="{}")
 
 
-def tickets(page):
-    """The stream's tickets asked for, a list that grows (sent_requests)."""
-    return sent_requests(page, "POST", "**/events/ticket")
-
-
 def settings_pushes(page):
     """The page's pushes of its settings, a list that grows (sent_requests)."""
     return sent_requests(page, "PUT", "**/api/v1/me/preferences/ui")
 
 
 def back(page, seen, before):
-    """Waits for the page's restart after the sign-in: a ticket asked for
-    after the before ones, and the stream open, for 10 s (scaled)."""
+    """Waits for the page's restart after the sign-in: the card closed,
+    the page shown, and its start over (started_again: a ticket asked for
+    after the before ones, and the stream open)."""
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page is shown"
-    came, _ = settled(page, lambda: len(seen) > before and page.evaluate("state.eventsOpen"), bool, 10)
-    assert came, f"the stream did not open again after the sign-in: {len(seen) - before} new ticket(s)"
+    started_again(page, seen, before)
 
 
 def sign_in_key(page):
@@ -136,7 +131,7 @@ def test_write_not_sent_again(new_context, case, watch, guard):
     page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
-    seen = tickets(page)
+    seen = stream_tickets(page)
     writes = Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT")
     reads = Refusal(page, "**/api/v1/me?again=1", "GET")
     tile = page.locator(".room").first
@@ -171,7 +166,7 @@ def test_stream_ticket_waits_for_the_sign_in(page, case, watch):
     read: while it is open no retry of the stream is planned, and the
     stream opens again once the key is in."""
     watch.expected.append(("/events/ticket", 401))
-    seen = tickets(page)
+    seen = stream_tickets(page)
     refusal = Refusal(page, "**/events/ticket", "POST")
     page.evaluate("() => { connectEvents(); }")  # not awaited: it waits for the sign-in
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens"
@@ -191,7 +186,7 @@ def test_upload_not_sent_again(page, case, watch):
     """A backup's file (apiRaw) that meets a 401 is not sent again after
     the sign-in, and the box says why, also once the page is back."""
     watch.expected.append(("/restore/plan", 401))
-    seen = tickets(page)
+    seen = stream_tickets(page)
     refusal = Refusal(page, "**/restore/plan*", "POST")
     show_view(page, "cube")
     box = page.locator("#cube-backup .backup-box")
@@ -214,7 +209,7 @@ def test_cube_save_after_the_sign_in(page, case, watch):
     sign-in, and nothing sent again; the next Save sends it once."""
     from test_unsaved import save_state, wait_save
     watch.expected.append(("/cubes/" + SERIAL, 401))
-    seen = tickets(page)
+    seen = stream_tickets(page)
     refusal = Refusal(page, CUBE_PATH, "PUT", answer=ok)
     _, form = open_cube_panel(page)
     field = form.locator("input[name=name]")
@@ -242,7 +237,7 @@ def test_role_save_says_not_sent(page, case, watch):
     """A plain form: a role's Save that meets a 401 says so in the roles'
     line, also once the page is back, and is not sent again."""
     watch.expected.append(("/roles/operator", 401))
-    seen = tickets(page)
+    seen = stream_tickets(page)
     refusal = Refusal(page, "**/api/v1/roles/operator", "PUT", answer=ok)
     show_view(page, "system")
     assert wait_until(page, "document.querySelectorAll('.role-panel').length >= 6", 5), "the roles are listed"
@@ -280,7 +275,7 @@ def test_message_line_after_the_sign_in(page, case, watch, holds):
     dispatched once had the field's blur, as the card took the focus, push
     the settings again (AP SteadyTests v1.4, Block 23)."""
     watch.expected.append(("/me/preferences/ui", 401))
-    seen, pushes = tickets(page), settings_pushes(page)
+    seen, pushes = stream_tickets(page), settings_pushes(page)
     refusal = Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     # the page's start pushes the browser's settings to a server without them a second after it read them: gone before
     # the change, so that the change is a push of its own
@@ -332,7 +327,7 @@ def test_a_refused_scheme_goes_back(page, case, watch, tmp_path, holds):
     the sign-in handed it over."""
     name = f"Refused {case.width}-{case.lang}"
     watch.expected.extend([("/me/preferences/schemes", 401), ("/me/preferences/ui", 401)])
-    seen = tickets(page)
+    seen = stream_tickets(page)
     pushes = sent_requests(page, "PUT", "**/api/v1/me/preferences/schemes")
 
     def carries(r):
@@ -384,7 +379,7 @@ def test_stepped_setpoint_dropped_at_the_sign_in(new_context, case, watch, guard
     page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
-    seen = tickets(page)
+    seen = stream_tickets(page)
     writes = Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", armed=0, answer=ok)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET", armed=0)
     tile = page.locator(THERMOSTAT_ROOM).first
@@ -414,7 +409,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
-    seen = tickets(page)
+    seen = stream_tickets(page)
     Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", answer=ok)
     Refusal(page, "**/api/v1/users/operator/register", "POST")
     Refusal(page, "**/api/v1/users/operator", "PUT", armed=0, answer=ok)
@@ -458,7 +453,7 @@ def test_another_user_gets_nothing_of_the_first(new_context, case, watch, guard)
 def test_delete_not_sent_again(page, case, watch):
     """A deletion that meets a 401, a backup's, is not sent again after
     the sign-in, and the backup stays."""
-    seen = tickets(page)
+    seen = stream_tickets(page)
     show_view(page, "cube")
     box = page.locator("#cube-backup .backup-box")
     box.scroll_into_view_if_needed()
@@ -494,7 +489,7 @@ def test_two_tiles_one_sign_in(page, case, watch):
     drops the page's token (AP MobileApp, F7), so that its reads until the
     sign-in go without one and are refused too."""
     watch.expected.extend([("/setpoint", 401), ("/api/v1/cubes", 401)])
-    seen = tickets(page)
+    seen = stream_tickets(page)
     writes = Refusal(page, "**/api/v1/cubes/*/rooms/*/setpoint", "PUT", armed=2, answer=ok)
     tiles = page.locator(THERMOSTAT_ROOM)
     assert tiles.count() >= 2, "two rooms with a thermostat"
@@ -625,7 +620,7 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
     push the settings again (AP SteadyTests v1.4, Block 23). Fails on the
     page before where the server holds none."""
     watch.expected.extend([("/me/preferences/ui", 401), ("/me?again=1", 401)])
-    seen, pushes = tickets(page), settings_pushes(page)
+    seen, pushes = stream_tickets(page), settings_pushes(page)
     Refusal(page, "**/api/v1/me/preferences/ui", "PUT", match=lambda r: (r.post_data_json or {}).get("poll") == 37)
     reads = Refusal(page, "**/api/v1/me?again=1", "GET")
     show_view(page, "prefs")
@@ -705,9 +700,14 @@ def hold_changes(page):
 def signed_in_again(page, user=None, password=None):
     """The card's sign-in, with the owner's key or by user and password,
     on the page shown where the page was left (Notifications, not the
-    tiles); then the page's start: the settings read and applied before
-    the stream opens (loadMeAndPreferences, afterLogin)."""
+    tiles); then the page's start over (started_again): the settings read
+    and applied, and what they bring drawn, before its ticket is asked
+    for (loadMeAndPreferences, afterLogin). On the same page the stream
+    stays open behind the card, so that the stream open alone said
+    nothing of the settings, and the notice was read before it was drawn
+    (AP SteadyTests v2.8, Block 24)."""
     assert wait_until(page, DIALOG_OPEN, 10), "the sign-in asked for"
+    seen = stream_tickets(page)
     if user:
         page.locator("#login-user").fill(user)
         page.locator("#login-password").fill(password)
@@ -717,7 +717,7 @@ def signed_in_again(page, user=None, password=None):
         page.locator("#login-token").fill(TOKEN)
         page.locator("#login-key-form button[type=submit]").click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
-    assert wait_until(page, "state.eventsOpen", 10), "the stream is open: the settings read after the sign-in have settled"
+    started_again(page, seen)
 
 
 def kept(page):

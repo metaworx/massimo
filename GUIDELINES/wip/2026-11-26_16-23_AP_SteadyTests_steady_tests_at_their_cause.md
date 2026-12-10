@@ -1,4 +1,4 @@
-# AP SteadyTests v2.7: A test with 50 ms to spare, and faster CI
+# AP SteadyTests v2.8: A notice read too early, and a server given too little time to start
 
 ## TL;DR
 
@@ -9,20 +9,22 @@ and the changes the owner chose from what the checks and the builds found.
 
 To build:
 
-- a search test leaves a fake Cube's answer 50 ms to arrive
-  → nothing hangs on those 50 ms (Block 21)
-- a UI case takes 11 to 16 min → it runs in two halves (Block 22)
-- the armv6 job takes 8 to 10 min
-  → it runs on an ARM machine, or in two halves (Block 23)
-- the soak's trace makes it three times slower, and the armv6 job's name
-  → built, #607, for the owner to merge (Blocks 20, 19)
+- the test of the notice of changes not saved reads it before it is drawn,
+  and failed three times in an evening → it waits for it (Block 24)
+- a test server gets 20 s or 10 s to start, and a busy runner needs longer
+  → it gets longer while it runs (Block 25)
+- a proxy search test has 400 ms to spare on any runner
+  → its wait scales (Block 26)
 
 Done:
 the soak's failure read and two test races mended (Blocks 1, 14, 15),
 a kept settings change, how long it lasts, and the DejaVu row (Blocks 11, 18, 12),
 the proxy tests' ports and a kept colour scheme's test (Blocks 16, 17),
-the checks (Blocks 2, 3, 4, 6, 7, 13), the stop flake (Block 8)
-and the wait that throws (Block 9).
+the checks (Blocks 2, 3, 4, 6, 7, 13), the stop flake (Block 8),
+the wait that throws (Block 9), the soak's trace off again (Block 20),
+a search test's 50 ms (Block 21),
+and faster CI: the UI cases in two halves and armv6 on an ARM runner
+(Blocks 22, 23, 19).
 Not run: Block 5, which needs a real Cube.
 
 ### Blocks
@@ -50,6 +52,9 @@ Not run: Block 5, which needs a real Cube.
 21. LateCubeWaits: the search test's 50 ms
 22. UiHalves: each UI case in two jobs
 23. ArmFaster: the armv6 job on an ARM machine, or in two
+24. KeptNoticeAwaited: the notice's test waits for the notice
+25. ServerStartWaits: a test server gets longer to start
+26. ProxySearchScaled: the proxy search test's wait scales
 
 ## Discussion
 
@@ -130,6 +135,15 @@ Then, on the options and on a test AP CommonPasswords found: "EXEC as recommende
 - D103-A: GitHub's ARM runners are tried for the armv6 job,
   and where they cannot run it, the job is split: Block 23.
 
+The owner, 2026-12-10, on a second test with a narrow margin
+and on two jobs that had failed: "EXEC as recommended".
+
+- D104-C: the proxy search test's wait scales,
+  in one pull request with the two below: Block 26.
+  (D104-A would have added it to #611, which merged first.)
+- D105-A: the test of the notice waits for it: Block 24.
+- D106-A: a test server gets longer to start: Block 25.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -144,7 +158,8 @@ Then, on the options and on a test AP CommonPasswords found: "EXEC as recommende
   the `EXEC` of v2.4 Blocks 14 and 15,
   "EXEC D98-C" Blocks 16 to 18,
   "EXEC D99-B D100-A" Blocks 19 and 20,
-  and "EXEC as recommended" on D101 to D103 Blocks 21 to 23.
+  "EXEC as recommended" on D101 to D103 Blocks 21 to 23,
+  and on D104 to D106 Blocks 24 to 26.
   Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
@@ -718,6 +733,30 @@ The Android emulator takes 11.5 min, which a run that has it keeps.
 The account runs 20 jobs at once (Block 13).
 Whether GitHub's ARM runners run 32-bit programs, no document read says.
 
+### For Blocks 24 to 26: after Block 23
+
+**The notice.**
+`test_a_kept_change_gives_way` (`tools/ui-test/test_sign_in_resend.py`, Block 18)
+failed three times on 2026-12-09, each in a `same-page` case with "the notice: []":
+#611's run 48418841943 (390-en), #609's run 48419851081 (1100-de)
+and `main`'s run 48418728969 (1100-en), which it turned red.
+By reading, not shown by a run:
+the test takes the notice's lines as soon as `signed_in_again` returns,
+which waits for `state.eventsOpen`,
+and the page draws the notice only once `loadPreferences` has read the settings.
+
+**A server's start.**
+The Android emulator job of `maint/0.18`'s run 48416868418 failed
+with "server a did not start (its port in use?)".
+`servers_listening` (`tools/app-emulator/servers.sh`) gives a server 20 s;
+the server's log shows it still migrating its new database when it was stopped.
+`listening` in `tools/ui-test/run.sh` waits the same way, for 10 s.
+
+**The proxy search.**
+`TestDiscoverCutShortByAnotherProgramsSearch` (`internal/proxy/responder_test.go`)
+sends another program's search about 100 ms into a wait of 600 ms that is not scaled.
+Block 21's sweep found it; it has not been seen failing.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -1052,7 +1091,7 @@ Whether GitHub's ARM runners run 32-bit programs, no document read says.
 
 ### Block 19: ArmJobName
 
-- **Status:** built 2026-12-09, #607, open.
+- **Status:** done: merged 2026-12-09, #607; Block 23 renamed the job again.
 - **Goal:**
   CI's job on 32-bit ARM is named `armv6 (QEMU)`.
 - **Steps:**
@@ -1064,7 +1103,7 @@ Whether GitHub's ARM runners run 32-bit programs, no document read says.
 
 ### Block 20: SoakTraceOff
 
-- **Status:** built 2026-12-09, #607, open;
+- **Status:** done: merged 2026-12-09, #607;
   its soak run passed in all four cases.
 - **Goal:**
   the soak is as fast as before Block 10.
@@ -1080,6 +1119,10 @@ Whether GitHub's ARM runners run 32-bit programs, no document read says.
 
 ### Block 21: LateCubeWaits
 
+- **Status:** done: merged 2026-12-09, #610, CI green.
+  With 100 ms planted the old test failed 3 of 3 and the new one passed;
+  with the search's extra second taken out the new one fails.
+  The sweep found no other test like it; the nearest is Block 26's.
 - **Goal:**
   `TestSearchWaitsForALateAnswer` passes however late its fake Cube runs,
   and still shows that what comes after the wait is had.
@@ -1095,6 +1138,10 @@ Whether GitHub's ARM runners run 32-bit programs, no document read says.
 
 ### Block 22: UiHalves
 
+- **Status:** done: merged 2026-12-09, #611.
+  A case's two jobs took 5.6 to 8.2 min each (before, 10 to 14),
+  and `test_halves.py` holds every test in exactly one half.
+  A pull request's run has 33 jobs, 4 more than before.
 - **Goal:**
   a UI case's job takes about half as long.
 - **Steps:**
@@ -1111,6 +1158,11 @@ Whether GitHub's ARM runners run 32-bit programs, no document read says.
 
 ### Block 23: ArmFaster
 
+- **Status:** done: merged 2026-12-09, #611.
+  GitHub's ARM runners run the tests as they are: 2.5 min (before, 8 to 10).
+  A short run under `qemu-arm -cpu arm1176` stays,
+  of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube`.
+  The job is named `armv6 (ARM runner)`.
 - **Goal:**
   the armv6 job takes half as long, or less.
 - **Steps:**
@@ -1124,14 +1176,61 @@ Whether GitHub's ARM runners run 32-bit programs, no document read says.
   one `ci(…)` commit with the trial's finding in its text,
   no CHANGELOG bullet, in Block 22's pull request.
 
+### Block 24: KeptNoticeAwaited
+
+- **Goal:**
+  `test_a_kept_change_gives_way` reads the notice once the page has drawn it,
+  however late that is.
+- **Steps:**
+  1. The cause shown first:
+     with the settings' read after the sign-in held back,
+     the test fails with "the notice: []" as in CI.
+     Where the page itself is at fault, the block stops and says so.
+  2. A sweep for other tests that read, right after a sign-in,
+     what only the sign-in's reads bring;
+     where there is more than one, the wait is a helper they all take.
+  3. Proof: the read held back, the old test fails and the new one passes,
+     3 runs each.
+- **Result:**
+  one `test(ui-test)` commit, no CHANGELOG bullet.
+
+### Block 25: ServerStartWaits
+
+- **Goal:**
+  a test server that is slow to start does not fail the run,
+  and one that has died fails it at once.
+- **Steps:**
+  1. `servers_listening` and `listening` wait as long as the program runs,
+     up to two minutes, fail at once where it has exited,
+     and show its log as now.
+  2. A sweep for other scripts that wait so; one helper where they can share it.
+  3. Proof with a stand-in program: one that is late by more than the old wait
+     passes, one that exits fails at once,
+     and one that stays silent fails at the limit.
+- **Result:**
+  one `test(…)` commit, no CHANGELOG bullet.
+
+### Block 26: ProxySearchScaled
+
+- **Goal:**
+  `TestDiscoverCutShortByAnotherProgramsSearch` has more time on a slow runner.
+- **Steps:**
+  its search waits `testkit.Scale(600*time.Millisecond)`;
+  the test run by name, 3 times, at scale 1 and 4.
+- **Result:**
+  one `test(proxy)` commit, no CHANGELOG bullet.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.7`, onto `maint/0.18`.
-Block 21: a `test(…)` commit in a pull request of its own.
-Blocks 22 and 23: two `ci(…)` commits in one pull request.
-Each pull request's merge is the owner's.
+This revision: `chore(aps): +SteadyTests v2.8`, onto `maint/0.18`.
+Blocks 24 to 26: a commit each, in one pull request.
+Its merge is the owner's.
 
 ## Change History
+
+- v2.8 (2026-12-10): adds Blocks 24 to 26 on the owner's "EXEC as recommended"
+  (D104-C, D105-A, D106-A),
+  and records Blocks 19 to 23 as merged (#607, #610, #611).
 
 - v2.7 (2026-12-09): adds Blocks 21 to 23 on the owner's "EXEC as recommended"
   (D101-A, D102-A, D103-A),
