@@ -30,7 +30,7 @@ import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
-import { firstOwnerOf, isMe, me } from "../shared/me";
+import { firstOwnerOf, isMe, me, needsCurrent } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
 import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
@@ -109,8 +109,10 @@ const trim = (v: string) => v.trim();
  * integrations, who manages it, may not (AP AccessEnds, D46-A). A new
  * password is typed once (AP PasswordRules, D51-A) and held to the rule,
  * its line under it; a Save the rule refuses sends nothing and puts the
- * focus in it; left empty, the password stays as it is and is not
- * checked. The dice beside it suggests one (Block 4).
+ * focus in it; one's own new password without the current one, where that
+ * is needed (needsCurrent), sends nothing either, the list's line saying
+ * so, the focus in the current one; left empty, the password stays as it
+ * is and is not checked. The dice beside it suggests one (Block 4).
  */
 function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   useLook();
@@ -125,6 +127,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const [password, setPassword] = useState("");
   const [current, setCurrent] = useState("");
   const passRef = useRef<HTMLInputElement>(null);
+  const currentRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
   const listWait = useListWait();
   const ask = useAsk<HTMLButtonElement>();
@@ -145,14 +148,23 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       usersMsg(t("users.unchanged"), true);
       return;
     }
-    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
-    // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler; empty is
-    // unchanged and not checked
-    if (password && passwordRefusal(password, words())) {
-      setRefused((r) => r + 1);
-      passRef.current?.focus();
-      return;
-    }
+    // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler, before
+    // the form waits for the list of common passwords; then one's own without the current one, where it is needed; empty
+    // is unchanged and not checked
+    const refuses = () => {
+      said.users = null; // the line, of an earlier attempt, cleared, so that it does not contradict what comes now
+      if (!password) return false;
+      if (passwordRefusal(password, words())) {
+        setRefused((r) => r + 1);
+        passRef.current?.focus();
+        return true;
+      }
+      if (!self || manage || !needsCurrent(u) || current) return false;
+      usersMsg(t("users.currentPasswordNeeded"), false);
+      currentRef.current?.focus();
+      return true;
+    };
+    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
     form.save(() => saveUser(u, { ...body }, password, self && !manage ? current : null));
   };
   const id = (field: string) => "user-" + u.name + "-" + field;
@@ -191,7 +203,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
               form.place("password").changed();
             }} />
           <PasswordField label={t("users.currentPassword")} id={id("current_password")} name="current_password" autocomplete="current-password"
-            cls={"field-current" + hid(manage || !self)} reset={open} value={current} set={setCurrent} />
+            cls={"field-current" + hid(manage || !self)} reset={open} value={current} set={setCurrent} inputRef={currentRef} />
         </>
       )}
       {listWait.question}
@@ -244,7 +256,7 @@ function UserPanel({ u }: { u: User }) {
 /**
  * NewUser is the form that adds a user: its name, checked NAME_CHECK_MS
  * after the last keystroke and when the field is left, and Create sends
- * nothing while it is wrong; its display name, role, password and end.
+ * nothing while it is wrong, spaces alone being wrong too; its display name, role, password and end.
  * What is typed is the form's own, until it is cancelled or the user is
  * added; the password never leaves it but registered by OPAQUE. The
  * password is typed once (AP PasswordRules, D51-A) and held to the rule,
@@ -268,22 +280,24 @@ function NewUser() {
   const [refused, setRefused] = useState(0);
   const listWait = useListWait();
   const create = useBusy();
-  const nc = useNameCheck(() => users.list.map((u) => u.name));
+  const nc = useNameCheck(() => users.list.map((u) => u.name), true);
   const words = () => [name.trim(), display.trim()];
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (create.busy) return; // a second submit while the creation runs, before the rule is asked
-    if (!nc.check(name)) {
-      nameRef.current?.focus();
-      return;
-    }
-    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
-    // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
-    if (password && passwordRefusal(password, words())) {
+    // what the form refuses of what is typed, said before it waits for the list of common passwords
+    const refuses = () => {
+      if (!nc.check(name)) {
+        nameRef.current?.focus();
+        return true;
+      }
+      // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
+      if (!password || !passwordRefusal(password, words())) return false;
       setRefused((r) => r + 1);
       passRef.current?.focus();
-      return;
-    }
+      return true;
+    };
+    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
     const body: Record<string, unknown> & { name: string } = { name: name.trim(), role };
     if (display.trim()) body.display_name = display.trim();
     const end = isoOf(expires);

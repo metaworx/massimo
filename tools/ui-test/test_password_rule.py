@@ -6,10 +6,13 @@ holds it in Go, none of the commonest (AP CommonPasswords: the server's
 list, fetched at the first key in a new password's field and asked
 through the page's own SHA-1, ui/src/shared/sha1.ts), its cases
 (testdata/cases.json) answered alike through
-MassimoParts.passwordProblem. A submit waits for the list; without it,
+MassimoParts.passwordProblem. A form says first what it refuses without
+the list (D14-B), an empty current password and a user name of spaces alone
+among it; else a submit waits for the list; without it,
 or before /healthz has said whether the server refuses such, the user is
-asked: try again, use it anyway or cancel (D13-C); with the server's
-switch off the list is not asked and nothing is. The page's five forms that set a password,
+asked: try again, use it anyway or cancel (D13-C); closed, or left for
+another page, a form asks nothing until it is submitted again; with the server's switch off the
+list is not asked and nothing is. The page's five forms that set a password,
 the first owner's, My profile's Set a password and Change password, and
 in System settings → Users the adding of a user and a user's panel,
 say under the new password while it is typed what it lacks, in a line
@@ -31,9 +34,9 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call, keys_only_page
-from helpers import (frames, mismatch_said_once, OPEN_SERVER, OPERATOR_PASSWORD, own_page, owner_card, page_text, PASSWORD_CASES, REAL_REGISTER,
-                     remove_user, requests_noted, rule_line, safe_route, SAME_LINE, scroll_width, show_view, sign_in, stub_creation, STUB_REGISTER,
-                     user_writes, wait_held, wait_until, WATCH_LINE)
+from helpers import (frames, LEAVING_DIALOG, mismatch_said_once, OPEN_SERVER, OPERATOR_PASSWORD, own_page, owner_card, page_text, PASSWORD_CASES,
+                     REAL_REGISTER, remove_user, requests_noted, rule_line, safe_route, SAME_LINE, scroll_width, show_view, sign_in, sign_out,
+                     stub_creation, STUB_REGISTER, user_writes, wait_held, wait_until, WATCH_LINE)
 
 
 SHORT = "mxtqvzl"  # seven letters, refused
@@ -243,6 +246,11 @@ def test_the_first_owners_form(new_context, case, watch, guard):
 
 
 def submit_profile(page, new, again):
+    """My profile's form sent with new and again; a current password asked
+    and still empty is filled too, with one nothing here sends."""
+    current = page.locator("#me-current")
+    if current.is_visible() and not current.input_value():
+        current.fill(OPERATOR_PASSWORD)
     page.locator("#me-new").fill(new)
     page.locator("#me-again").fill(again)
     page.locator("#me-password-form button[type=submit]").click()
@@ -823,6 +831,509 @@ def test_the_other_forms_ask_too(page, case):
     finally:
         stop()
         remove_user(name)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def refused_without_asking(page, form, said, what):
+    """form has said a refusal of its own, the expression said true, and
+    asks nothing."""
+    assert wait_until(page, said, 3), f"{what}: the form's refusal"
+    frames(page)
+    assert page.locator(f"{form} {ASK}").count() == 0, f"{what}: nothing asked"
+
+
+def rule_says(field, key):
+    """The expression that the line under field says the text of key."""
+    return f"document.getElementById('{field}-rule').textContent === t('{key}')"
+
+
+def msg_says(selector, key):
+    """The expression that the element selector finds says the text of
+    key."""
+    return f"document.querySelector('{selector}').textContent === t('{key}')"
+
+
+MINE = "my-massimo-1"  # long enough, and refused for the server's name
+DIALOG = "dialog.password-ask"
+
+
+def ask_first_password(page, user):
+    """The dialog of the server's first password, for user."""
+    page.evaluate("(user) => { MassimoParts.askPassword({ user, way: 'first' }); }", user)
+    page.locator("#password-ask-new").wait_for(state="visible")
+
+
+def submit_first_password(page, new, again):
+    page.locator("#password-ask-new").fill(new)
+    page.locator("#password-ask-again").fill(again)
+    page.locator(f"{DIALOG} button[type=submit]").click()
+
+
+def open_profile_password(page):
+    show_view(page, "profile")
+    if not page.locator("#me-password").evaluate("(d) => d.open"):
+        page.locator("#me-password-title").click()
+    page.locator("#me-new").wait_for(state="visible")
+
+
+def open_panel(page, name):
+    """System settings → Users, the panel of name open; its selector."""
+    show_view(page, "system")
+    panel = f".user-panel[data-name='{name}']"
+    page.locator(panel).wait_for()
+    if not page.locator(panel).evaluate("(d) => d.open"):
+        page.locator(f"{panel} > summary").click()
+    page.locator(f"#user-{name}-password").wait_for(state="visible")
+    return panel
+
+
+@pytest.mark.fresh_session
+def test_a_refusal_of_the_forms_own_comes_before_the_question(page, case):
+    """With the list's fetch failing, a form that would refuse what is
+    typed whatever the list said says so and asks nothing (AP
+    CommonPasswords, D14-B): Add a user a bad user name and the server's
+    name in the password; a user's panel the latter; My profile and the
+    dialog of the server's first password also two passwords that differ
+    and a repetition left empty; the first owner's form is
+    test_the_first_owners_form_refuses_before_it_asks's. A refusal said
+    before is gone from the form's line once the form asks. Fails on the
+    page before: the question came, and the refusal only after Use it
+    anyway."""
+    name = f"rule-first-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
+    failing_list(page)
+    out, stop = user_writes(page)
+    try:
+        new_user(page, "No such name!")
+        page.locator("#user-new-password").fill(FINE)
+        create = page.locator("#user-new button[type=submit]")
+        create.click()
+        refused_without_asking(page, "#user-new", msg_says("#user-new-name-msg", "users.nameBad"), "Add a user, a bad name")
+        page.locator("#user-new input[name=name]").fill(name + "-new")
+        page.locator("#user-new-password").fill(MINE)
+        create.click()
+        refused_without_asking(page, "#user-new", rule_says("user-new-password", "password.refusedContext"), "Add a user, the server's name")
+        page.locator("#user-new .form-cancel").click()
+
+        panel = open_panel(page, name)
+        page.locator(f"#user-{name}-password").fill(MINE)
+        page.locator(f"{panel} form button[type=submit]").click()
+        refused_without_asking(page, panel, rule_says(f"user-{name}-password", "password.refusedContext"), "a user's panel")
+        page.locator(f"{panel} form .form-reset").click()
+
+        open_profile_password(page)
+        form = "#me-password-form"
+        submit_profile(page, MINE, MINE)
+        refused_without_asking(page, form, rule_says("me-new", "password.refusedContext"), "My profile, the server's name")
+        submit_profile(page, FINE, FINE + "x")
+        refused_without_asking(page, form, msg_says("#me-again-problem", "setup.mismatch"), "My profile, two that differ")
+        submit_profile(page, FINE, "")
+        refused_without_asking(page, form, msg_says("#me-password-msg", "setup.mismatch"), "My profile, no repetition")
+        submit_profile(page, FINE, FINE)
+        asked(page, form)
+        assert page.locator("#me-password-msg").inner_text() == "", "the refusal before gone as the form asks"
+        page.locator(f"{form} .pw-ask-cancel").click()
+        page.locator(f"{form} .form-reset").click()
+
+        ask_first_password(page, name)
+        submit_first_password(page, MINE, MINE)
+        refused_without_asking(page, DIALOG, rule_says("password-ask-new", "password.refusedContext"), "the dialog, the server's name")
+        submit_first_password(page, FINE, FINE + "x")
+        refused_without_asking(page, DIALOG, msg_says("#password-ask-again-problem", "setup.mismatch"), "the dialog, two that differ")
+        submit_first_password(page, FINE, "")
+        refused_without_asking(page, DIALOG, msg_says(f"{DIALOG} .password-ask-error", "setup.mismatch"), "the dialog, no repetition")
+        submit_first_password(page, FINE, FINE)
+        asked(page, DIALOG)
+        assert page.locator(f"{DIALOG} .password-ask-error").inner_text() == "", "the refusal before gone as the dialog asks"
+        page.locator(f"{DIALOG} .actions .form-cancel").click()
+        assert not out, f"nothing sent: {out}"
+    finally:
+        stop()
+        remove_user(name)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def test_the_first_owners_form_refuses_before_it_asks(new_context, case, watch, guard):
+    """The first owner's form with the list's fetch failing: a bad user
+    name, a blank one, the server's name in the password and two passwords
+    that differ are each said, nothing asked; then it asks. Fails on the
+    page before: the question came first."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    failing_list(page)
+    made = []
+    stub_creation(page, made)
+
+    def create(name, password, again):
+        page.locator("#setup-user").fill(name)
+        page.locator("#setup-password").fill(password)
+        page.locator("#setup-again").fill(again)
+        page.locator("#setup-form button[type=submit]").click()
+    create("No such name!", FINE, FINE)
+    refused_without_asking(page, "#setup-form", msg_says("#setup-name-msg", "users.nameBad"), "a bad name")
+    create(" ", FINE, FINE)
+    refused_without_asking(page, "#setup-form", msg_says("#setup-msg", "login.missing"), "a blank name")
+    create("owner", MINE, MINE)
+    refused_without_asking(page, "#setup-form", rule_says("setup-password", "password.refusedContext"), "the server's name")
+    create("owner", FINE, FINE + "x")
+    refused_without_asking(page, "#setup-form", msg_says("#setup-again-problem", "setup.mismatch"), "two that differ")
+    create("owner", FINE, FINE)
+    asked(page, "#setup-form")
+    assert not made, f"nothing sent: {made}"
+
+
+@pytest.mark.fresh_session
+def test_a_form_made_wrong_while_it_asks(page, case):
+    """Asked, then the repetition changed so that the two differ, which
+    leaves the question standing: Use it anyway, Try again and Enter in the
+    field each say the mismatch, take the question away and send
+    nothing."""
+    failing_list(page)
+    out, stop = user_writes(page)
+    ask_first_password(page, "rule-wrong")
+    again = page.locator("#password-ask-again")
+    differ = msg_says("#password-ask-again-problem", "setup.mismatch")
+    for answer in (".pw-ask-use", ".pw-ask-retry", None):
+        submit_first_password(page, FINE, FINE)
+        asked(page, DIALOG)
+        again.fill(FINE + "x")
+        frames(page)
+        assert page.locator(f"{DIALOG} {ASK}").count() == 1, "the question stands: it is about the new password"
+        if answer:
+            page.locator(f"{DIALOG} {answer}").click()
+        else:
+            again.press("Enter")
+        not_asked(page, DIALOG)
+        assert wait_until(page, differ, 3), f"{answer or 'Enter'}: the mismatch said"
+        assert wait_until(page, "document.activeElement.id === 'password-ask-again'", 3), f"{answer or 'Enter'}: the focus in the repetition"
+    page.locator(f"{DIALOG} .actions .form-cancel").click()
+    stop()
+    assert not out, f"nothing sent: {out}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_refusal_that_takes_no_field_keeps_the_focus_in_the_form(page, case):
+    """My profile asked, then the repetition emptied, which the form's
+    line says without a field taking the focus: Try again says it, takes
+    the question away and gives the focus to Save, nothing sent. Fails on
+    the page before: the focus went to the page with the button that had
+    it."""
+    failing_list(page)
+    out, stop = user_writes(page)
+    form = "#me-password-form"
+    open_profile_password(page)
+    submit_profile(page, FINE, FINE)
+    asked(page, form)
+    page.locator("#me-again").fill("")
+    page.locator(f"{form} .pw-ask-retry").click()
+    not_asked(page, form)
+    assert wait_until(page, msg_says("#me-password-msg", "setup.mismatch"), 3), "the mismatch said"
+    frames(page)
+    assert page.evaluate(FOCUSED, f"{form} button[type=submit]"), \
+        f"the focus on Save: {page.evaluate('document.activeElement.outerHTML.slice(0, 80)')}"
+    page.locator(f"{form} .form-reset").click()
+    stop()
+    assert not out, f"nothing sent: {out}"
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def not_asked_until_submitted(page, form, submit, what):
+    """form, opened again, shows no question; submitted, it asks."""
+    frames(page)
+    assert page.locator(f"{form} {ASK}").count() == 0, f"{what}: opened again, nothing asked"
+    submit()
+    asked(page, form)
+
+
+@pytest.mark.fresh_session
+def test_a_form_closed_while_it_asks(page, case):
+    """A form closed while it asks (Add a user's Cancel, the dialog's, a
+    user's panel and My profile's Change password folded): nothing is
+    sent, and opened again it asks nothing until it is submitted."""
+    name = f"rule-closed-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
+    failing_list(page)
+    out, stop = user_writes(page)
+    try:
+        def add():
+            page.locator("#user-new-password").fill(FINE)
+            page.locator("#user-new button[type=submit]").click()
+        new_user(page, name + "-new")
+        add()
+        asked(page, "#user-new")
+        page.locator("#user-new .form-cancel").click()
+        new_user(page, name + "-new")
+        not_asked_until_submitted(page, "#user-new", add, "Add a user")
+        page.locator("#user-new .form-cancel").click()
+
+        def first():
+            submit_first_password(page, FINE, FINE)
+        ask_first_password(page, name)
+        first()
+        asked(page, DIALOG)
+        page.locator(f"{DIALOG} .actions .form-cancel").click()
+        ask_first_password(page, name)
+        not_asked_until_submitted(page, DIALOG, first, "the dialog")
+        page.locator(f"{DIALOG} .actions .form-cancel").click()
+
+        panel = open_panel(page, name)
+        save = page.locator(f"{panel} form button[type=submit]")
+        page.locator(f"#user-{name}-password").fill(FINE)
+        save.click()
+        asked(page, panel)
+        page.locator(f"{panel} > summary").click()
+        frames(page)
+        open_panel(page, name)
+        not_asked_until_submitted(page, panel, save.click, "a user's panel")
+        page.locator(f"{panel} .pw-ask-cancel").click()
+        page.locator(f"{panel} form .form-reset").click()
+
+        form = "#me-password-form"
+        open_profile_password(page)
+        submit_profile(page, FINE, FINE)
+        asked(page, form)
+        page.locator("#me-password-title").click()
+        frames(page)
+        open_profile_password(page)
+        not_asked_until_submitted(page, form, page.locator(f"{form} button[type=submit]").click, "My profile")
+        page.locator(f"{form} .pw-ask-cancel").click()
+        page.locator(f"{form} .form-reset").click()
+        assert not out, f"nothing sent: {out}"
+    finally:
+        stop()
+        remove_user(name)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def test_the_first_owners_form_closed_while_it_asks(new_context, case, watch, guard):
+    """The first owner's form skipped while it asks, then opened again:
+    nothing sent, and nothing asked until it is submitted."""
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
+    owner_card(page)
+    failing_list(page)
+    made = []
+    stub_creation(page, made)
+
+    def create():
+        page.locator("#setup-user").fill("owner")
+        for field in ("#setup-password", "#setup-again"):
+            page.locator(field).fill(FINE)
+        page.locator("#setup-form button[type=submit]").click()
+    create()
+    asked(page, "#setup-form")
+    page.locator("#setup-skip").click()
+    assert wait_until(page, "!document.getElementById('login-dialog').open", 5), "the card closed"
+    page.evaluate("() => { askLogin('owner'); }")
+    owner_card(page)
+    not_asked_until_submitted(page, "#setup-form", create, "the first owner's form")
+    assert not made, f"nothing sent: {made}"
+
+
+def test_signed_out_while_it_asks(new_context, case, watch, guard):
+    """Signed out while My profile's form, then Add a user, asks: nothing
+    is sent, and after signing in again the form opened asks nothing until
+    it is submitted. A manager of the test's own, signed in by its
+    password."""
+    name = f"rule-out-{case.width}-{case.lang}"
+    password = "fixed-pw-01"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "manager", "password": password})
+    try:
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, password)
+        failing_list(page)
+
+        def profile():
+            page.locator("#me-current").fill(password)
+            submit_profile(page, FINE, FINE)
+
+        def add():
+            page.locator("#user-new-password").fill(FINE)
+            page.locator("#user-new button[type=submit]").click()
+        for form, opened, submit in (("#me-password-form", lambda: open_profile_password(page), profile),
+                                     ("#user-new", lambda: new_user(page, name + "-new"), add)):
+            opened()
+            submit()
+            asked(page, form)
+            out, stop = user_writes(page)
+            sign_out(page)
+            page.locator(f"{LEAVING_DIALOG} .dialog-go").click()  # what is typed is unsaved: signed out all the same
+            assert wait_until(page, "document.getElementById('login-dialog').open", 5), f"{form}: signed out"
+            frames(page)
+            assert page.locator(ASK).count() == 0, f"{form}: no question left"
+            stop()
+            assert not [u for _, u in out if "/api/v1/users" in u], f"{form}: nothing sent: {out}"
+            sign_in(page, name, password)
+            opened()
+            not_asked_until_submitted(page, form, submit, f"{form}, signed in again")
+            page.locator(f"{form} .pw-ask-cancel").click()
+            show_view(page, "tiles")
+    finally:
+        remove_user(name)
+
+
+@pytest.mark.fresh_session
+def test_add_a_user_refuses_a_name_of_spaces(page, case):
+    """Add a user with a user name of spaces alone, which the browser takes
+    as filled and the server refuses: the name's line says the rule, the
+    focus in the name, nothing asked and nothing sent, with a password and
+    without; the line stays as the field is left. Fails on the page before:
+    with a password it asked about it, without one it sent the user."""
+    failing_list(page)
+    new_user(page, "   ")
+    posts = stub_adding(page)
+    out, stop = user_writes(page)
+    create = page.locator("#user-new button[type=submit]")
+    said = msg_says("#user-new-name-msg", "users.nameBad")
+    for password in (FINE, ""):
+        page.locator("#user-new-password").fill(password)
+        create.click()
+        refused_without_asking(page, "#user-new", said, f"a name of spaces, password {password!r}")
+        assert page.evaluate("document.activeElement.id") == "user-new-name", "the focus in the name"
+    page.locator("#user-new-password").focus()
+    frames(page)
+    assert page.evaluate(said), "the line stays as the field is left"
+    stop()
+    assert not out and not posts, f"nothing sent: {out} {posts}"
+    page.locator("#user-new .form-cancel").click()
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def test_an_empty_current_password_is_refused_in_the_page(new_context, case, watch, guard):
+    """My profile's Change password and one's own user panel with the
+    current password left empty: the form says that it is needed, the focus
+    in it, nothing asked about the list and nothing sent; filled, it asks;
+    emptied while it asks, Use it anyway says it again. A manager of the
+    test's own, who does not manage its own user and so gives the current
+    password in both. Fails on the page before: the question came, and the
+    server alone refused."""
+    name = f"rule-current-{case.width}-{case.lang}"
+    password = "fixed-pw-01"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "manager", "password": password})
+    try:
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, password)
+        failing_list(page)
+        out, stop = user_writes(page)
+
+        def check(form, field, msg, submit):
+            said = msg_says(msg, "users.currentPasswordNeeded")
+            submit()
+            refused_without_asking(page, form, said, f"{form}, no current password")
+            assert page.evaluate("document.activeElement.id") == field, f"{form}: the focus in the current password"
+            page.locator("#" + field).fill(password)
+            submit()
+            asked(page, form)
+            assert not page.evaluate(said), f"{form}: the refusal before gone as the form asks"
+            page.locator("#" + field).fill("")
+            page.locator(f"{form} .pw-ask-use").click()
+            not_asked(page, form)
+            refused_without_asking(page, form, said, f"{form}, emptied while asked")
+            assert page.evaluate("document.activeElement.id") == field, f"{form}: the focus in the current password again"
+            page.locator(f"{form} .form-reset").click()
+
+        open_profile_password(page)
+
+        def profile():
+            page.locator("#me-new").fill(FINE)
+            page.locator("#me-again").fill(FINE)
+            page.locator("#me-password-form button[type=submit]").click()
+        check("#me-password-form", "me-current", "#me-password-msg", profile)
+        panel = open_panel(page, name)
+
+        def own():
+            page.locator(f"#user-{name}-password").fill(FINE)
+            page.locator(f"{panel} form button[type=submit]").click()
+        check(panel, f"user-{name}-current_password", "#users-msg", own)
+        stop()
+        assert not [u for _, u in out if "/api/v1/" in u], f"nothing sent: {out}"
+    finally:
+        remove_user(name)
+
+
+@pytest.mark.fresh_session
+def test_a_form_left_for_another_page_while_it_asks(page, case):
+    """Another page of the app opened while a form asks (Add a user, a
+    user's panel, My profile's Change password), and back: the question is
+    gone, nothing sent, the form as typed, and it asks again once it is
+    submitted. Fails on the page before: the question stood."""
+    name = f"rule-left-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
+    failing_list(page)
+    out, stop = user_writes(page)
+    try:
+        def left(form, field, back, submit):
+            submit()
+            asked(page, form)
+            show_view(page, "tiles")
+            back()
+            frames(page)
+            assert page.locator(f"#{field}").input_value() == FINE, f"{form}: as typed"
+            not_asked_until_submitted(page, form, submit, f"{form}, left and back")
+            page.locator(f"{form} .pw-ask-cancel").click()
+
+        def add():
+            page.locator("#user-new button[type=submit]").click()
+        new_user(page, name + "-new")
+        page.locator("#user-new-password").fill(FINE)
+        left("#user-new", "user-new-password", lambda: show_view(page, "system"), add)
+        page.locator("#user-new .form-cancel").click()
+
+        panel = open_panel(page, name)
+        page.locator(f"#user-{name}-password").fill(FINE)
+        left(panel, f"user-{name}-password", lambda: open_panel(page, name), page.locator(f"{panel} form button[type=submit]").click)
+        page.locator(f"{panel} form .form-reset").click()
+
+        form = "#me-password-form"
+        open_profile_password(page)
+        submit_profile(page, FINE, FINE)
+        asked(page, form)
+        page.locator(f"{form} .pw-ask-cancel").click()
+        left(form, "me-new", lambda: open_profile_password(page), page.locator(f"{form} button[type=submit]").click)
+        page.locator(f"{form} .form-reset").click()
+        assert not out, f"nothing sent: {out}"
+    finally:
+        stop()
+        remove_user(name)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_form_left_while_it_waits_for_the_list(page, case):
+    """The list held back, Create, then another page and back before it has
+    come: the submit is dropped, so that the list, once there, sends nothing
+    and nothing is asked; Create then sends. Fails on the page before: the
+    user was added as the list came."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-away-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill(FINE)
+    assert wait_held(page, held), "the list asked for"
+    create = page.locator("#user-new button[type=submit]")
+    create.click()
+    frames(page)
+    show_view(page, "tiles")
+    show_view(page, "system")
+    held[0].continue_()
+    page.evaluate("() => MassimoParts.commonPasswords().then(() => {})")
+    frames(page)
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
+    assert page.locator(ASK).count() == 0, "nothing asked"
+    create.click()
+    sent_once(page, posts, FINE)
     page.unroute(LIST)
     show_view(page, "tiles")
 

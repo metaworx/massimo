@@ -18,11 +18,12 @@
  * profile (profileOf); and who is in in
  * the page's words (whoOf): the personal page's row, ☰'s Sign out and
  * Personal settings' tooltip, and the sign-out's question say it alike;
- * and whether the first owner can be created from here (firstOwnerOf).
+ * and whether the first owner can be created from here (firstOwnerOf);
+ * and whether one's own new password needs the current one (needsCurrent).
  */
 
 import { computed, signal } from "@preact/signals";
-import type { Me, Token } from "../api";
+import type { Me, Token, User } from "../api";
 
 /** Who the page is signed in as (GET /api/v1/me), null before it is read and after a sign-out. */
 export const me = signal<Me | null>(null);
@@ -129,6 +130,18 @@ export function settingsPageOf(m: Me | null = me.value): boolean {
 /** isMe reports whether a user is the one signed in (isSelf of login.js). */
 export function isMe(name: string, m: Me | null = me.value): boolean {
   return !!(m && m.user && m.user.name === name);
+}
+
+/**
+ * needsCurrent says whether a user's own new password goes only with the
+ * current one (putUser of internal/server/users_api.go): the user has
+ * one, and it is of auth_version 2, which the page proves by signing in
+ * with it, or who is in does not hold users. A holder of users whose
+ * password is still of version 1 may leave it empty: the server then asks
+ * for the password in its own dialog.
+ */
+export function needsCurrent(u: User, m: Me | null = me.value): boolean {
+  return u.has_password && (u.auth_version === 2 || !can("users", m));
 }
 
 /**

@@ -24,10 +24,10 @@ const USER_NAME = /^[a-z0-9][a-z0-9._@-]{0,63}$/;
 /** NAME_CHECK_MS is how long a name being typed waits before it is checked: the owner asked for a check once the field has not changed for 2 s. */
 const NAME_CHECK_MS = 2000;
 
-/** nameProblem says what is wrong with a new user's name, "" for nothing: the store's rule, or a name in use among taken. */
-function nameProblem(name: string, taken: string[]): string {
+/** nameProblem says what is wrong with a new user's name, "" for nothing: the store's rule, or a name in use among taken. An empty field is nothing, the browser asking for it; one of spaces alone is the rule's where blank is true, else the form's to say. */
+function nameProblem(name: string, taken: string[], blank: boolean): string {
   const n = name.trim().toLowerCase();
-  if (!n) return "";
+  if (!n) return blank && name ? t("users.nameBad") : "";
   if (!USER_NAME.test(n)) return t("users.nameBad");
   if ((taken || []).includes(n)) return t("users.nameTaken", { name: n });
   return "";
@@ -52,14 +52,14 @@ export interface NameCheck {
   typed(v: string): void;
 }
 
-/** useNameCheck is a new name's check, against the names taken returns. */
-export function useNameCheck(taken: () => string[]): NameCheck {
+/** useNameCheck is a new name's check, against the names taken returns; blank refuses a name of spaces alone too, which the server refuses (the first owner's form says its own words for it). */
+export function useNameCheck(taken: () => string[], blank = false): NameCheck {
   const [problem, setProblem] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const check = (v: string) => {
     clearTimeout(timer.current);
-    const p = nameProblem(v, taken());
+    const p = nameProblem(v, taken(), blank);
     setProblem(p);
     return !p;
   };
@@ -69,7 +69,7 @@ export function useNameCheck(taken: () => string[]): NameCheck {
     check,
     typed(v) {
       clearTimeout(timer.current);
-      if (!nameProblem(v, taken())) setProblem("");
+      if (!nameProblem(v, taken(), blank)) setProblem("");
       else timer.current = setTimeout(() => check(v), NAME_CHECK_MS);
     },
   };

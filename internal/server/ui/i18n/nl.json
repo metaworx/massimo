@@ -2199,6 +2199,7 @@
   "users.keyIdleOff": "API-sleutels vervallen niet meer als ze ongebruikt blijven.",
   "users.noPasswordHint": "leeg: een gebruiker met alleen sleutels",
   "users.currentPassword": "Huidig wachtwoord",
+  "users.currentPasswordNeeded": "Het huidige wachtwoord is nodig.",
   "users.keysOnly": "alleen sleutels",
   "users.integrationUser": "gebruiker van een integratie",
   "users.integrationNoSignIn": "Handelt alleen via zijn integratie: geen nieuw wachtwoord of nieuwe sleutel, en geen eigen aanmelding.",
