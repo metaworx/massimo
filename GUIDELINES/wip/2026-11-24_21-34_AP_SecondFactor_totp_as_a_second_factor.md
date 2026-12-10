@@ -1,4 +1,4 @@
-# AP SecondFactor v1.2: TOTP as a second factor
+# AP SecondFactor v1.3: TOTP as a second factor
 
 ## TL;DR
 
@@ -18,11 +18,13 @@ for a user who turned it on in My profile or whose role requires it.
   30 wrong in a row → recovery codes only
 - `opaque.key` lost → no code and no recovery code: reset only (D83-A)
 - a token keeps its mark over a reset and a new enrolment (D84-A)
+- turning it on drops the proofs of the password given before (D86-A)
 - reset: Users' panel, `massimo user totp <name> off`; log and push
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
 - migration 0201 raises `min_reader`: no older binary opens the store
 - `GODEBUG=fips140=only` → SHA-1 allowed for the codes and the common-password
-  lookup, said in System info, in the code and in the docs
+  lookup, said in System info, in the code and in the docs;
+  one notice, the lookup named "(if enabled)" (D85-A)
 - built in the order 9, 1 to 8, each pull request stacked on the one before
 
 ### Blocks
@@ -307,7 +309,8 @@ From Block 1 as built and its review, 2026-12-10:
 
 ### Decided at v1.2
 
-In the writing of Block 1, built as recommended, and each the owner's to change:
+In the writing of Block 1, built as recommended,
+and confirmed by the owner (v1.3):
 
 - **D83-A.
   A lost `opaque.key` is answered by a reset of the factor**
@@ -322,6 +325,22 @@ In the writing of Block 1, built as recommended, and each the owner's to change:
   and the enrolment offers to end them.
   Not chosen: B, `SetFactor` clears the marks of the user's tokens,
   so that every key kept from before can make no key until given a new secret.
+
+### Decided at v1.3
+
+On 2026-12-10, D83-A and D84-A confirmed by the owner, and:
+
+- **D85-A.
+  System info's notice of strict FIPS mode is one text,**
+  whether the list of common passwords is on or off,
+  and names its lookup with "(if enabled)", the owner's addition.
+  Not chosen: B, a second text for the list turned off,
+  naming the authenticator codes alone.
+- **D86-A.
+  Turning the factor on drops the proofs of the user's password given before**,
+  which came without a code and would else be good for up to five minutes more.
+  Built as recommended in Block 4.
+  Not chosen: B, they run out by themselves.
 
 ### What stays as it is
 
@@ -843,7 +862,7 @@ Built first.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.2`
+The plan: `chore(aps): +SecondFactor v1.3`
 
 Block 1:
 
@@ -886,3 +905,6 @@ Assisted-by: claude-code:claude-sonnet-5-5
   D61 and D68 amended, D83-A and D84-A decided in the writing,
   the factor named by its uuid and `RekeyToken`'s mark in Blocks 1, 3 and 5,
   "reset only" for a lost secret in Blocks 3 and 6.
+- v1.3 (2026-12-10): D83-A and D84-A confirmed by the owner;
+  D85-A, with "(if enabled)" in the FIPS notice;
+  D86-A, built as recommended in Block 4.
