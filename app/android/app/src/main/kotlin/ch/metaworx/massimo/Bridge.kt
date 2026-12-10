@@ -701,15 +701,16 @@ class Bridge(
     // is ended there first (D127-A), before that check, which would revoke
     // it by its id and make the server refuse the logout; the page waits
     // for both. One made from the same key, the server ended with this
-    // one's making, and is not logged out (D100-A).
+    // one's making, and is not logged out (D100-A). Whoever's the session
+    // replaced is, and the sessions noted there, any user's, end with it
+    // (Sessions.login, AP MobileApp D169-C).
     private fun openKept(s: Server, url: String, kept: KeptLogin, answer: Answer, then: (String?) -> Unit) {
         appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
             when (r) {
                 is AppKey.Result.Opened -> try {
                     val session = api.loginKey(url, s.fp, r.secret.key)
                     val keyId = r.secret.id.takeIf { it > 0 } ?: kept.keyId
-                    sessions.replace(s, session, url, keyId) // ends a session it replaces, before the check
-                    runCatching { sessions.look(s, url) }
+                    sessions.login(s, session, url, keyId) // ends every other session held or noted there, before the check
                     main.post { then(session) }
                 } catch (e: ServerApi.Refused) {
                     // D142-A: the key's id is noted as left, marked refused, with no code, as Turn off notes it

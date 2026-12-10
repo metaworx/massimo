@@ -8,7 +8,7 @@ enum class Held { NONE, MEMORY, SEALED }
 
 /**
  * Opening is what a tap on a server in the connect page's list does (AP
- * MobileApp, F40; D72-B, D74-A, D166-A, D168-A; docs/app.md, "The login by
+ * MobileApp, F40; D72-B, D74-A, D166-A, D168-A, D169-C; docs/app.md, "The login by
  * fingerprint"), which the bridge's `open` applies, so that no page opens
  * around it. A prompt cancelled or failed opens the page at its sign-in
  * card, the session held withheld for that opening.
@@ -40,14 +40,15 @@ enum class Opening {
          * kept login's key or not: without a kept login the page opens,
          * with its session or at its card, as before; with one and no
          * session the prompt makes one with the key (D74-A); with one
-         * and a session owed the trade, any not of the key of a login kept
-         * bound (Sessions.owed: the password's it was kept with whose trade
-         * failed, D166-A, or one signed in at the card beside it, D168-A),
-         * the prompt makes the key's in its place, at any ask; with one
-         * and another session, a server asked at each return asks each
-         * time it is opened
-         * (D72-B), any other opens with it, the fingerprint having been
-         * asked in this run (at each start) or being asked after a logout.
+         * and a session owed the trade, any of the login's user not of the
+         * key of a login kept bound (Sessions.owed: the password's it was
+         * kept with whose trade failed, D166-A, or one signed in at the card
+         * beside it, D168-A), the prompt makes the key's in its place, at
+         * any ask; with one and another session, another user's among them
+         * (D169-C), a server asked at each return asks each time it is
+         * opened (D72-B), any other opens with it, the fingerprint having
+         * been asked in this run (at each start) or being asked after a
+         * logout.
          */
         fun of(ask: String, kept: Boolean, held: Held, owed: Boolean = false): Opening = when {
             !kept -> OPEN

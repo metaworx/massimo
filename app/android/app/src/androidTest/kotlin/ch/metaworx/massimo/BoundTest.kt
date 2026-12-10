@@ -141,9 +141,9 @@ class BoundTest : EmulatorTest() {
     @Test
     fun aPasswordsSignInAtTheCardBesideABoundLoginIsTradedAtTheNextTap() {
         // D168-A: the prompt cancelled, the password's sign-in at the card without keeping a login holds an unbound session
-        // beside the login kept bound, noted as owed the trade as the page hands it in; then, as D166-A has it, a tap asks
-        // for the fingerprint, whatever the ask; cancelled, the card opens and the session stays owed; passed, the page
-        // opens with a session of the key and the password's is signed out
+        // beside the login kept bound, noted as owed the trade once the page hands it in and its check names the login's
+        // user (D169-C); then, as D166-A has it, a tap asks for the fingerprint, whatever the ask; cancelled, the card
+        // opens and the session stays owed; passed, the page opens with the key's session and the password's is signed out
         val t = Rig.a
         val h = Host(t)
         val id = add(t, A)

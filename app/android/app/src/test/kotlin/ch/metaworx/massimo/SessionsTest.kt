@@ -555,10 +555,11 @@ class SessionsTest {
             val next = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, KeysLeft(servers, logins, api, logged::add), logged::add, Checks())
             assertFalse("nor an opening of a new process", next.owed(s, login))
             assertEquals(-56L, ServerStore(File(tmp.root, "servers.json")).get(s.id)!!.untraded)
-            // forgotten, then a password's session held again: judged anew, and owed
+            // forgotten, then a password's session held again: judged anew at its check, and owed
             st.put(s, null)
             assertEquals(0L, servers.get(s.id)!!.untraded)
             st.put(s, "session-anna")
+            st.check(s, fake.base)
             assertTrue(st.owed(s, login))
         }
     }
@@ -586,33 +587,41 @@ class SessionsTest {
 
     @Test
     fun whatASessionIsOwedGoesWithItWhicheverWayItEnds() {
-        // D166-A, D168-A: a session put in its place (a sign-in, the page's setToken) is judged anew, the key's owed nothing
-        // and any other owed the trade; Sign out, a forget (Turn off, Remove, Forget all, a refusal) and the process's end
-        // take the note with them, a waiver too
+        // D166-A, D168-A: a session put in its place (a sign-in, the page's setToken) is judged anew at its check, the key's
+        // owed nothing, another user's nothing (D169-C), and any other of the login's user owed the trade; Sign out, a
+        // forget (Turn off, Remove, Forget all, a refusal) and the process's end take the note with them, a waiver too
         held { fake, servers, st, s ->
             logins.put(s.id, kept(56).copy(bound = true))
+            fun hold(token: String) {
+                st.put(s, token)
+                st.check(s, fake.base)
+            }
             st.put(s, "session-anna")
-            assertEquals("owed as it is put", 56L, servers.get(s.id)!!.untraded)
+            assertEquals("its user not known as it is put: nothing noted yet", 0L, servers.get(s.id)!!.untraded)
+            st.check(s, fake.base)
+            assertEquals("owed once its check names the login's user", 56L, servers.get(s.id)!!.untraded)
             st.put(s, "session-anna")
             assertEquals("the same session handed in again: still owed", 56L, servers.get(s.id)!!.untraded)
             st.put(s, "session-anna-bound", keyId = 56)
             assertEquals("a session of the key put in its place", 0L, servers.get(s.id)!!.untraded)
-            st.put(s, "session-bob")
-            assertEquals("another put in its place, owed anew", 56L, servers.get(s.id)!!.untraded)
+            hold("session-bob")
+            assertEquals("another user's, owed nothing (D169-C)", 0L, servers.get(s.id)!!.untraded)
+            hold("session-anna")
+            assertEquals("the login's user's again, owed anew", 56L, servers.get(s.id)!!.untraded)
             st.put(s, null)
             assertEquals("forgotten by the page", 0L, servers.get(s.id)!!.untraded)
-            st.put(s, "session-anna")
+            hold("session-anna")
             st.waive(s, 56)
             st.put(s, null)
             assertEquals("a waiver forgotten by the page", 0L, servers.get(s.id)!!.untraded)
-            st.put(s, "session-anna")
+            hold("session-anna")
+            assertEquals(56L, servers.get(s.id)!!.untraded)
             assertTrue(st.signOut(s, fake.base))
             assertEquals("signed out", 0L, servers.get(s.id)!!.untraded)
-            st.put(s, "session-anna")
+            hold("session-anna")
             st.forget(s.id)
             assertEquals("forgotten", 0L, servers.get(s.id)!!.untraded)
-            st.put(s, "session-anna")
-            st.check(s, fake.base)
+            hold("session-anna")
             assertEquals(56L, servers.get(s.id)!!.untraded)
             SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)).leaveForgotten(servers, logins)
             assertEquals("the process's end, the session in memory", 0L, servers.get(s.id)!!.untraded)
@@ -622,15 +631,16 @@ class SessionsTest {
     @Test
     fun aPasswordsSessionSignedInAtTheCardBesideALoginKeptBoundIsOwedTheTrade() {
         // D168-A: the prompt cancelled, then the password's sign-in at the card without keeping a login: the page's setToken
-        // holds an unbound session beside the login kept bound, owed the trade as it is put and after its check; the next
-        // opening trades it, the password's ended
+        // holds an unbound session beside the login kept bound, owed the trade once its check names the login's user
+        // (D169-C); the next opening trades it, the password's ended
         held { fake, servers, st, s ->
             val login = kept(56).copy(bound = true)
             logins.put(s.id, login)
             st.replace(s, "session-anna", fake.base) // the page's setToken
-            assertEquals("owed as it is put", 56L, servers.get(s.id)!!.untraded)
+            assertEquals("its user not known as it is put", 0L, servers.get(s.id)!!.untraded)
+            assertFalse("nor owed at an opening before its check", st.owed(s, login))
             st.look(s, fake.base)
-            assertEquals("and after its check", 56L, servers.get(s.id)!!.untraded)
+            assertEquals("owed after its check", 56L, servers.get(s.id)!!.untraded)
             assertTrue("the opening trades it", st.owed(s, login))
             assertEquals("session-anna-bound", st.trade(s, fake.base, "key-bound", 56, hold = true))
             assertFalse("traded: owed no more", st.owed(s, login))
@@ -680,7 +690,7 @@ class SessionsTest {
             assertFalse(st.owed(s, login))
             assertEquals(0L, servers.get(s.id)!!.untraded)
             st.put(s, null)
-            st.replace(s, "session-anna-bound", fake.base) // its key not said: owed till its check says
+            st.replace(s, "session-anna-bound", fake.base) // its key not said: judged at its check
             st.look(s, fake.base)
             assertEquals("its check names the key", 0L, servers.get(s.id)!!.untraded)
             val next = Sessions(SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)), logins, api, none, left, logged::add, Checks())
@@ -733,6 +743,130 @@ class SessionsTest {
     }
 
     @Test
+    fun anotherUsersSessionBesideALoginKeptBoundIsOwedNothingAndAsksForNoPrompt() {
+        // D169-C: bob signs in at the card beside anna's login kept bound: his session is owed no trade, so that no tap,
+        // nor Open at start, of this process or the next, asks for a prompt for it; it stays signed in, and what anna's
+        // session before it was owed goes with that one
+        held { fake, servers, st, s ->
+            val login = kept(56).copy(bound = true)
+            logins.put(s.id, login)
+            st.replace(s, "session-anna", fake.base)
+            st.look(s, fake.base)
+            assertEquals("anna's password's session, owed", 56L, servers.get(s.id)!!.untraded)
+            st.replace(s, "session-bob", fake.base) // the page's setToken
+            st.look(s, fake.base)
+            assertEquals("bob's owed nothing", 0L, servers.get(s.id)!!.untraded)
+            assertFalse(st.owed(s, login))
+            assertTrue("no trade at a tap", Opening.of(s.ask, true, st.where(s), st.owed(s, login)) != Opening.TRADE)
+            val next = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, KeysLeft(servers, logins, api, logged::add), logged::add, Checks())
+            assertFalse("nor at a new process's opening, by its record as held", next.owed(s, login))
+            assertEquals("signed in still", "session-bob", st.held(s))
+            assertEquals("bob", st.user(s))
+            assertTrue("bob's not ended: ${fake.requests()}", fake.requests().none { it == "POST /api/v1/logout session-bob" })
+        }
+    }
+
+    // ending is [held] with the server's revoke codes posted by a Codes of the same store, as the app's Sessions posts them
+    // at a fingerprint login (D169-C); the Codes too, for a test's next contact.
+    private fun ending(test: (FakeServer, ServerStore, Sessions, Codes, Server) -> Unit) = FakeServer().use { fake ->
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val checks = Checks()
+        val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
+        val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = false) } }
+        val codes = Codes(servers, GoneStore(File(tmp.root, "gone.json")), api, none, logged::add, leaving = checks.leaving)
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+        test(fake, servers, Sessions(keeper, logins, api, none, left, logged::add, checks, post = codes::post), codes, s)
+    }
+
+    @Test
+    fun aFingerprintLoginEndsEverySessionTheAppHoldsOrHasNotedThereWhoeverItIs() {
+        // D169-C: bob's session held from the card beside anna's login kept bound, and a session of each noted as left there
+        // with its code; anna's fingerprint login (a tap's prompt, the card's button) signs bob's out, ends the noted ones by
+        // their codes, both before the new session's check, and holds hers alone; no sign-out of all, nothing new asked, and
+        // the login stays kept
+        ending { fake, servers, st, _, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            assertTrue(servers.leaveSession(s.id, "bob", 12, "", RevokeCode.of("session-bob-old")))
+            assertTrue(servers.leaveSession(s.id, "anna", 51, "", RevokeCode.of("session-anna-old")))
+            st.replace(s, "session-bob", fake.base)
+            st.look(s, fake.base)
+            val before = fake.requests().size
+            st.login(s, "session-anna-bound", fake.base, 56)
+            val r = fake.requests().drop(before)
+            val out = r.indexOf("POST /api/v1/logout session-bob")
+            val coded = r.indices.filter { r[it].startsWith("POST /api/v1/tokens/revoke") }
+            val checked = r.indexOf("GET /api/v1/me session-anna-bound")
+            assertTrue("bob's signed out, the two noted ended by their codes, then hers checked: $r", out >= 0 && coded.size == 2 && out < coded.first() && coded.last() < checked)
+            val asked = listOf("POST /api/v1/logout session-bob", "POST /api/v1/tokens/revoke", "GET /api/v1/me ", "GET /api/v1/users/anna/tokens ", "DELETE /api/v1/users/anna/tokens/")
+            assertTrue("nothing else asked: $r", r.all { line -> asked.any { line.startsWith(it) } })
+            assertEquals("hers alone held", "session-anna-bound", st.held(s))
+            assertTrue("nothing noted waits: ${servers.get(s.id)!!.unended}", servers.get(s.id)!!.codes().isEmpty())
+            assertTrue("the login kept", logins.get(s.id)!!.bound)
+            assertEquals(0L, servers.get(s.id)!!.untraded)
+        }
+    }
+
+    @Test
+    fun aTradeEndsTheSessionsNotedThereAsAFingerprintLoginDoes() {
+        // D169-C: the trade's prompt at a tap or at Open at start (D166-A), and the keeping's trade (D165-A), are fingerprint
+        // logins too: the password's session ended, and another user's noted as left there ended by its code, before the
+        // new session's check
+        ending { fake, servers, st, _, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            assertTrue(servers.leaveSession(s.id, "bob", 12, "", RevokeCode.of("session-bob-old")))
+            st.replace(s, "session-anna", fake.base)
+            st.look(s, fake.base)
+            assertEquals("session-anna-bound", st.trade(s, fake.base, "key-bound", 56, hold = true))
+            val r = fake.requests()
+            val ended = r.indexOf("POST /api/v1/logout session-anna")
+            val coded = r.indexOfFirst { it.startsWith("POST /api/v1/tokens/revoke") }
+            val checked = r.indexOf("GET /api/v1/me session-anna-bound")
+            assertTrue("the password's ended, bob's by its code, then the new one checked: $r", ended in 0 until coded && coded < checked)
+            assertEquals("session-anna-bound", st.held(s))
+            assertTrue(servers.get(s.id)!!.codes().isEmpty())
+        }
+    }
+
+    @Test
+    fun aTradeForThePageEndsTheSessionsNotedThereAtOnce() {
+        // D169-C: the keeping's trade for the page ends the sessions noted there by their codes as it makes the new one;
+        // the password's is ended once the page hands the new one in, as before (D165-A)
+        ending { fake, servers, st, _, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            assertTrue(servers.leaveSession(s.id, "bob", 12, "", RevokeCode.of("session-bob-old")))
+            st.put(s, "session-anna")
+            assertEquals("session-anna-bound", st.trade(s, fake.base, "key-bound", 56, hold = false))
+            val r = fake.requests()
+            assertTrue("the key's session made, then bob's code: $r", r.size == 2 && r[0] == "POST /api/v1/login/key key-bound" && r[1].startsWith("POST /api/v1/tokens/revoke"))
+            assertTrue(servers.get(s.id)!!.codes().isEmpty())
+            assertEquals("the password's held till the page hands the new one in", "session-anna", st.held(s))
+        }
+    }
+
+    @Test
+    fun aFingerprintLoginWhoseEndingsFailHoldsTheNewSessionAndLeavesTheOthersNoted() {
+        // D169-C: a logout that fails and a server that takes no code now lose neither the new session nor the login: the
+        // session replaced stays noted with its code, beside the one noted before, and the next contact ends both
+        ending { fake, servers, st, codes, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            assertTrue(servers.leaveSession(s.id, "bob", 12, "", RevokeCode.of("session-bob-old")))
+            st.replace(s, "session-bob", fake.base)
+            st.look(s, fake.base)
+            fake.dropLogout = true
+            fake.answering = { r -> if (r.startsWith("POST /api/v1/tokens/revoke")) 503 else null }
+            st.login(s, "session-anna-bound", fake.base, 56)
+            assertEquals("the new session held", "session-anna-bound", st.held(s))
+            assertTrue("the login kept", logins.get(s.id)!!.bound)
+            assertEquals("both noted with their codes", setOf(RevokeCode.of("session-bob"), RevokeCode.of("session-bob-old")), servers.get(s.id)!!.codes().toSet())
+            fake.dropLogout = false
+            fake.answering = null
+            assertTrue("the next contact", codes.post(s, fake.base))
+            assertTrue(servers.get(s.id)!!.codes().isEmpty())
+            assertTrue("no secret logged: $logged", logged.none { it.contains("session-bob") || it.contains("session-anna") })
+        }
+    }
+
+    @Test
     fun aTradeAtAServerThatDoesNotAnswerChangesNothingAndLogsNoSecret() {
         // D165-A: a broken connection answers null, the session held as it was, a line in the log without the key
         val st = sessions()
@@ -751,7 +885,7 @@ class SessionsTest {
             val servers = ServerStore(File(tmp.root, "servers.json"))
             val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
             val left = KeysLeft(servers, logins, api, logged::add)
-            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks()) { true }
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), stopped = { true })
             st.put(s, "session-anna")
             assertNull(st.trade(s, fake.base, "key-bound", 56, hold = true))
             assertTrue("nothing sent: ${fake.requests()}", fake.requests().isEmpty())
