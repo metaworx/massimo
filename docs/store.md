@@ -2336,6 +2336,12 @@ migration 0201).
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+- **Turned on, off and reset** under the user's name
+  (docs/api-v1.md, "The second factor"), and on the box by
+  `massimo user totp <name> off`.
+  Turning it off and new recovery codes take a session asked for the
+  password, before a code is judged or counted (D90-A).
+  A new secret waits ten minutes in the server's memory for its first code.
 
 ### The commands
 
@@ -2344,6 +2350,7 @@ password twice, or `-no-password` for a key-only user), `user list`,
 `user passwd <name>`,
 `user rename <name> <new name>` (asks for the password again,
 or `-no-password`), `user disable <name>`, `user enable <name>`,
+`user totp <name> off` (the second factor away, the sessions ended),
 `user token <name> -label <text>` (prints a new API key once),
 `user tokens <name>` (the sessions and keys with their ids),
 `user revoke <name> [<token id>]`.

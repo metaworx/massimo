@@ -1088,6 +1088,148 @@ paths:
         "404": {$ref: "#/components/responses/NoUser"}
         "429": {$ref: "#/components/responses/LockedOut"}
         "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/second-factor:
+    get:
+      summary: The user's second factor
+      x-capability: users
+      description: The user itself, and whoever sees the user.
+      parameters: [{$ref: "#/components/parameters/name"}]
+      responses:
+        "200":
+          description: Whether the user has one, and how it stands
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SecondFactor"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    post:
+      summary: A new secret to set an authenticator app up with
+      x-capability: users
+      description: |
+        The user alone (403 second_own_only for anyone else). Asks for the
+        password: not of a session a password was entered on within 5
+        minutes. Nothing is stored; the secret waits 10 minutes for PUT
+        with its first code, from the same session or key.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      responses:
+        "200":
+          description: The secret, its link and the link's QR code
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SecondFactorSecret"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: The user has a second factor already (second_exists)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    put:
+      summary: Turn the second factor on with its first code
+      x-capability: users
+      description: |
+        The user alone, with the session or key that asked for the secret.
+        Stores the factor and answers ten recovery codes, shown once. The
+        calling session is marked as having passed it; proofs of the
+        password given before are dropped.
+      parameters: [{$ref: "#/components/parameters/name"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorFirstCode"}
+      responses:
+        "200":
+          description: On, with its recovery codes
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SecondFactorOn"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NoUser"}
+        "409":
+          description: No secret waits for a code (second_enrol_not_started), or the user has a factor already (second_exists)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+    delete:
+      summary: Turn the second factor off, or reset another user's
+      x-capability: users
+      description: |
+        The user, with code or recovery in the body, from a session asked
+        for the password before the code is looked at; never with an API
+        key (403 second_own_session). A code used already, as the one the
+        password's dialog took, is 403 second_code_used and counts nothing.
+        Another user's, with no body, by a holder of users who outranks the
+        user, from a session and asked for the password; never with an API
+        key (403 second_reset_session). A reset ends that user's sessions,
+        not its keys.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorProof"}
+      responses:
+        "200":
+          description: Off
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown), or it has no second factor (second_none)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
+  /api/v1/users/{name}/second-factor/recovery:
+    post:
+      summary: New recovery codes
+      x-capability: users
+      description: |
+        The user alone, with a code, from a session asked for the password
+        before the code is looked at; never with an API key (403
+        second_own_session). A code used already, as the one the password's
+        dialog took, is 403 second_code_used and counts nothing. The old
+        recovery codes are gone.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/passwordProof"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/SecondFactorCode"}
+      responses:
+        "200":
+          description: Ten new codes, shown once
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/RecoveryCodes"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404":
+          description: No such user (user_unknown), or it has no second factor (second_none)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "503": {$ref: "#/components/responses/NoStore"}
   /api/v1/users/{name}/tokens:
     get:
       summary: The user's sessions and API keys
@@ -6351,6 +6493,54 @@ components:
         pending: {type: string}
         code: {type: string, description: The six digits of the authenticator app}
         recovery: {type: string, description: One of the recovery codes}
+    SecondFactor:
+      type: object
+      description: A user's second factor; without one, enabled false alone.
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        kind: {type: string, enum: [totp]}
+        since: {type: string, format: date-time, description: When it was turned on}
+        recovery_left: {type: integer, description: The recovery codes not used yet}
+        secret_lost: {type: boolean, description: "The server cannot read it: it is reset only"}
+        codes_closed: {type: boolean, description: "30 wrong codes in a row: a recovery code alone is taken"}
+    SecondFactorSecret:
+      type: object
+      required: [secret, uri, qr, expires_at]
+      properties:
+        secret: {type: string, description: "The secret in base32, in groups of four, to type into the app"}
+        uri: {type: string, description: The otpauth link}
+        qr: {type: string, description: "The link's QR code, a data:image/svg+xml URL"}
+        expires_at: {type: string, format: date-time, description: Ten minutes from now}
+    SecondFactorFirstCode:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string, description: The six digits the app shows for the new secret}
+        end_others: {type: boolean, description: End the user's other sessions and API keys}
+    SecondFactorOn:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes: {type: array, items: {type: string}, description: Shown once}
+        ended: {type: array, items: {type: integer}, description: "With end_others: the ids of the sessions and keys ended"}
+        end_failed: {type: boolean, description: "The factor is on, but the others could not be ended"}
+    SecondFactorProof:
+      type: object
+      description: Either code or recovery.
+      properties:
+        code: {type: string, description: The six digits of the authenticator app}
+        recovery: {type: string, description: One of the recovery codes}
+    SecondFactorCode:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string, description: The six digits of the authenticator app}
+    RecoveryCodes:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes: {type: array, items: {type: string}, description: Shown once}
     Provider:
       type: object
       required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, callback, created_at, updated_at]
@@ -6501,7 +6691,7 @@ components:
           example: "Home › Anna, as anna"
     User:
       type: object
-      required: [name, role, disabled, has_password, auth_version, created_at, updated_at]
+      required: [name, role, disabled, has_password, auth_version, second_factor, created_at, updated_at]
       properties:
         name: {type: string, description: "The login name, lower case; an integration's users' are <the integration's uuid>:, <uuid>:system and <uuid>:<its id there>"}
         display_name: {type: string}
@@ -6517,6 +6707,7 @@ components:
         expires_at: {type: string, format: date-time, description: "Guests: disabled from then on"}
         invited_by: {type: string, description: The user that created this one}
         auth_version: {type: integer, description: "1: the server hashes the password; 2: OPAQUE, the server keeps a record and never sees the password"}
+        second_factor: {type: boolean, description: The user has a second factor}
         created_at: {type: string, format: date-time}
         updated_at: {type: string, format: date-time}
         last_login_at: {type: string, format: date-time}

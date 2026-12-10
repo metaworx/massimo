@@ -293,7 +293,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
 | `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
@@ -449,6 +449,10 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
 | `DELETE /api/v1/users/{name}` | – | always |
 | `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
+| `POST /api/v1/users/{name}/second-factor` | always | – |
+| `PUT /api/v1/users/{name}/second-factor` | – | always: its secret was asked for |
+| `DELETE /api/v1/users/{name}/second-factor` | always, from a session alone | – |
+| `POST /api/v1/users/{name}/second-factor/recovery` | always, from a session alone | – |
 | `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
 | `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
 | `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
@@ -1096,9 +1100,16 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
 | `second_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
-| `second_code_wrong` | 403 | – | the `code` beside `current_password` is wrong |
+| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or of a route of the second factor (there a recovery code too) |
 | `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
+| `second_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
+| `second_exists` | 409 | – | the user has a second factor already |
+| `second_none` | 404 | – | the user has no second factor |
+| `second_enrol_not_started` | 409 | – | no secret waits for a code of this token, or it took too long |
+| `second_reset_session` | 403 | – | another user's factor reset by an API key, an integration or a server without users |
+| `second_own_session` | 403 | – | one's own factor turned off, or new recovery codes asked for, with an API key used directly |
+| `second_code_used` | 403 | – | the right `code` of those two routes, used already: the next one is taken |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -1401,7 +1412,7 @@ answers a session:
   "token": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "expires_at": "2026-12-06T10:42:00Z",
   "user": {"name": "anna", "display_name": "Anna", "role": "operator", "disabled": false, "has_password": true,
-           "auth_version": 1, "created_at": "…", "updated_at": "…", "last_login_at": "…"},
+           "auth_version": 1, "second_factor": false, "created_at": "…", "updated_at": "…", "last_login_at": "…"},
   "role": {"key": "operator", "name": "", "disabled": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
 }
@@ -1822,6 +1833,7 @@ with `", as <login name>"` where it is linked to a Massimo user
 (`"Home › Anna, as anna"`),
 and `integration`, with the integration's `uuid`.
 `display_name` stays as it is.
+`second_factor` says whether the user has one ("The second factor", below).
 
 `POST /api/v1/users` creates one:
 
@@ -1972,6 +1984,117 @@ the removal would revoke the key with the user's tokens,
 and the next start would not add it back, its hash being taken;
 the key is changed or removed in the settings file first (AP MobileApp v1.4,
 D89-A).
+
+### The second factor: /api/v1/users/{name}/second-factor
+
+A user's second factor, the codes of an authenticator app that a password
+sign-in then asks for ("The second step"; AP SecondFactor v1.2).
+A user turns it on and off itself;
+whoever manages users can only take it away.
+
+| Route | Who |
+|---|---|
+| `GET …/second-factor` | the user, and whoever sees the user |
+| `POST …/second-factor`, `PUT …/second-factor` | the user alone, asked for the password |
+| `DELETE …/second-factor` | the user, signed in, with a code; a signed-in holder of `users` who outranks the user |
+| `POST …/second-factor/recovery` | the user alone, signed in, with a code |
+
+**"The user alone"** means a session or an API key of that user:
+anyone else, a server without users included,
+is `403 second_own_only`, and a call through an integration has none of the
+rights of a user's own name.
+
+`GET` answers `{"enabled": false}`, or
+
+```json
+{"enabled": true, "kind": "totp", "since": "2026-12-10T18:00:00Z", "recovery_left": 10}
+```
+
+with `"secret_lost": true` where the server cannot read the factor, which is
+then reset only, and `"codes_closed": true` after 30 wrong codes in a row,
+when a recovery code alone is taken.
+
+**Turning it on** takes two requests.
+`POST` with no body makes a secret and stores nothing.
+It asks for the password ("The password asked again"):
+a session is not asked within 5 minutes of a password entered on it,
+an API key used directly is asked every time.
+
+```json
+{"secret": "GEZD GNBV GY3T QOJQ GEZD GNBV GY3T QOJQ",
+ "uri": "otpauth://totp/Massimo:anna@…?issuer=Massimo&secret=…",
+ "qr": "data:image/svg+xml;base64,…",
+ "expires_at": "…"}
+```
+
+`secret` is for typing into the app, `uri` is the link an app on the same
+device opens, and `qr` is that link as a QR code, for an `<img>`.
+The secret waits **10 minutes** in the server's memory; another `POST`
+replaces it.
+
+`PUT` with `{"code": "123456", "end_others": false}`, the app's first code,
+stores the factor.
+Only the session or key that asked for the secret may send it
+(`409 second_enrol_not_started` for another, or after 10 minutes);
+a wrong code is `403 second_code_wrong` and may be sent again.
+
+```json
+{"recovery_codes": ["abcde-fghij", "…"], "ended": [7, 9]}
+```
+
+The ten recovery codes are shown **once**.
+With `end_others` true every other session and API key of the user ends,
+`ended` naming them
+(the key a calling session was made from stays, as does the settings file's);
+should that fail after the factor was stored,
+the answer has `end_failed` true in its place.
+The calling session is marked as having passed the factor;
+an API key used directly is not.
+Proofs of the user's password given before are dropped,
+and the user's other sessions are asked for the password again,
+since neither came with a code.
+
+**Turning it off, and new recovery codes**, take a **session** of the user's,
+of a sign-in or made from a key, with the password entered on it in the last
+5 minutes or its proof ("The password asked again"), as turning it on does
+(D90-A).
+An API key used directly is `403 second_own_session`.
+Both are asked before a code is looked at, so that nobody without the
+password can send wrong codes until the 30 that close the user's.
+
+The password's dialog takes a code itself, and a code passes once:
+right after it the change waits for the app's next one, up to 30 seconds.
+The code the dialog took is `403 second_code_used` and counts nothing.
+
+**Turning it off** is `DELETE` with `{"code": "123456"}` or
+`{"recovery": "abcde-fghij"}`; without either it is `400`, whoever the user.
+It answers `{"ok": true}`; the user's sessions and keys stay.
+
+**New recovery codes** are `POST …/second-factor/recovery` with
+`{"code": "123456"}`, answered `{"recovery_codes": […]}`;
+the old ones are gone.
+
+Any other wrong code of these two counts as at the sign-in:
+toward the lockout, toward the 30 in a row, and in the log as a
+`login_failed` line with `"step": "code"`.
+
+**A reset** is `DELETE` of another user's factor, with no body.
+It needs `users` and a role that outranks the user's,
+a **session** of a sign-in or made from a key, and the password as above.
+An API key used directly never resets a factor,
+one switched to manage users neither (`403 second_reset_session`),
+nor does a call through an integration.
+It ends the user's sessions; its API keys stay.
+On the box, `massimo user totp <name> off` does the same.
+A user who lost the phone signs in with a recovery code, or has the factor
+reset.
+
+Each change is a line of the log (`second_factor.on`, `.off`, `.reset`,
+`.renew`) and a notification `second_factor` to that user.
+A reset ends the sessions and with them what they subscribed to push,
+so its notification reaches only what the user's API keys subscribed.
+No answer of these routes is kept for an `Idempotency-Key`:
+a retry is a new request.
 
 ### Tokens: /api/v1/users/{name}/tokens
 
@@ -2940,7 +3063,7 @@ keep the default:
 | `cube_found` | discovery found a Cube that is not configured | off |
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
 | `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` beside `notifications`, and never through an integration (Delivery, below) | on |
-| `second_factor` | a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
+| `second_factor` | the user's second factor was turned on, off or reset, or its recovery codes renewed ("The second factor"); a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -2968,9 +3091,11 @@ for `cube_offline`, `cube_online` and `window_open`; `values` are the kind's:
 `type` (`paired`), `address` (`cube_found`, whose `cube` is the one found),
 `version` (`update`), `step`, `target` and `backup` (`server_backup_failed`:
 `make` or `copy`, the target's name, the backup's uuid),
-`event` (`second_factor`: `wrong_code`, `recovery_used` or `codes_closed`),
+`event` (`second_factor`: `wrong_code`, `recovery_used`, `codes_closed`,
+`on`, `off`, `reset` or `renewed`),
 with `address`, the client's, for the first two,
-and `left`, the recovery codes left, for `recovery_used`.
+`left`, the recovery codes left, for `recovery_used`,
+and `by`, the name of who reset it, for `reset`.
 A `device_error` names the flags set then:
 `error` the communication error, with `failed_radiogram`,
 the type of the radiogram that failed, where the device gives it

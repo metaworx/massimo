@@ -45,9 +45,11 @@ type userView struct {
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	InvitedBy   string     `json:"invited_by,omitempty"`
 	AuthVersion int        `json:"auth_version"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
-	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
+	// SecondFactor says that the user has a second factor.
+	SecondFactor bool       `json:"second_factor"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	LastLoginAt  *time.Time `json:"last_login_at,omitempty"`
 	// May is what the caller may do with the user, in the users routes'
 	// answers (users_api.go); absent elsewhere.
 	May *userMay `json:"may,omitempty"`
@@ -216,7 +218,7 @@ func optTime(t time.Time) *time.Time {
 
 func viewUser(u store.User, invitedBy string) userView {
 	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, SecondFactor: u.HasFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it
@@ -483,12 +485,40 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		return s.askSecond(w, r, u, in)
 	}
 	var tok store.Token
-	var secret string
+	var secret, upgrade string
 	var err error
-	if in.by == byKey {
-		tok, secret, err = st.AddKeySessionAs(ctx, in.key, label, now.Add(SessionLifetime))
+	add := func() {
+		if in.by == byKey {
+			tok, secret, err = st.AddKeySessionAs(ctx, in.key, label, now.Add(SessionLifetime))
+		} else {
+			tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor || in.by == byProvider)
+		}
+		if err != nil {
+			return
+		}
+		if in.by != byKey {
+			// A sign-in by a password, after its second factor where it has
+			// one, or by a provider is a password entered on the session; a
+			// key's session starts unmarked (asks.go; AP KeyLife, D29-A).
+			s.marks.mark(tok.ID, s.askNow())
+		}
+		if in.upgrade && u.AuthVersion == 1 {
+			upgrade, _ = s.logins.issueProof(u.ID, s.askNow())
+		}
+	}
+	if in.by == byPassword {
+		// Not while an enrolment ends: the password alone gives nothing
+		// to a user that has a factor by now.
+		has, ferr := s.unlessFactor(ctx, u.ID, add)
+		switch {
+		case ferr != nil:
+			return fail(http.StatusInternalServerError, "%v", ferr)
+		case has:
+			in.label = label
+			return s.askSecond(w, r, u, in)
+		}
 	} else {
-		tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor || in.by == byProvider)
+		add()
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		return refuse(http.StatusUnauthorized, codeTokenWrong) // the key was revoked, or given a new secret, meanwhile: errBadToken's words
@@ -496,20 +526,12 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	if in.by != byKey {
-		// A sign-in by a password, after its second factor where it has
-		// one, or by a provider is a password entered on the session; a
-		// key's session starts unmarked (asks.go; AP KeyLife, D29-A).
-		s.marks.mark(tok.ID, s.askNow())
-	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		s.log.Warn("api: session not touched", "error", err)
 	}
 	extra := in.extra
-	if in.upgrade && u.AuthVersion == 1 {
-		if proof, _ := s.logins.issueProof(u.ID, s.askNow()); proof != "" {
-			extra = map[string]any{"upgrade": proof}
-		}
+	if upgrade != "" {
+		extra = map[string]any{"upgrade": upgrade}
 	}
 	if err := st.NoteLogin(ctx, u.ID); err != nil {
 		s.log.Warn("api: login not noted", "error", err)

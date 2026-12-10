@@ -46,7 +46,8 @@ func userUsage() {
 
   add <name> [-role <key>] [-display-name <text>] [-expires <time>] [-no-password | -password-stdin]
                      create a user; the password is asked twice on the terminal
-  list               every user, as the page shows it, with its role, state, password and tokens
+  list               every user, as the page shows it, with its role, state, password,
+                     second factor and tokens
   passwd <name> [-password-stdin]
                      set a user's password, which ends its sessions
   rename <name> <new name> [-no-password | -password-stdin]
@@ -54,6 +55,8 @@ func userUsage() {
                      is asked again, and the sessions end; API keys stay
   disable <name>     refuse the user everything, keeping its rows
   enable <name>
+  totp <name> off    take the user's second factor away, which ends its sessions,
+                     for a user who lost the phone and the recovery codes
   token <name> -label <text>
                      create an API key for the user and print it once
   tokens <name>      the user's live sessions and keys with their ids
@@ -95,6 +98,8 @@ func runUser(args []string) error {
 		return u.rename(args[1:])
 	case "disable", "enable":
 		return u.setDisabled(args[1:], args[0] == "disable")
+	case "totp":
+		return u.totp(args[1:])
 	case "token":
 		return u.token(args[1:])
 	case "tokens":
@@ -420,7 +425,7 @@ func (u *userCmd) list(args []string) error {
 		return err
 	}
 	w := tabwriter.NewWriter(stdout, 0, 8, 2, ' ', 0)
-	fmt.Fprintln(w, "NAME\tSHOWN AS\tROLE\tSTATE\tPASSWORD\tTOKENS\tLAST LOGIN")
+	fmt.Fprintln(w, "NAME\tSHOWN AS\tROLE\tSTATE\tPASSWORD\tSECOND FACTOR\tTOKENS\tLAST LOGIN")
 	now := time.Now()
 	// SHOWN AS is the page's name for the user: an integration's user
 	// by its chain, "<the integration's name> › <its display name>".
@@ -436,10 +441,7 @@ func (u *userCmd) list(args []string) error {
 		case !us.ExpiresAt.IsZero():
 			state = "until " + us.ExpiresAt.Local().Format("2006-01-02")
 		}
-		password := "no"
-		if us.HasPassword {
-			password = "yes"
-		}
+		yesNo := map[bool]string{false: "no", true: "yes"}
 		tokens, err := u.st.Tokens(u.ctx, us.ID)
 		if err != nil {
 			return err
@@ -448,7 +450,7 @@ func (u *userCmd) list(args []string) error {
 		if !us.LastLoginAt.IsZero() {
 			last = us.LastLoginAt.Local().Format("2006-01-02 15:04")
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", us.Name, terminalText(namer.Current(u.ctx, us)), us.Role, state, password, len(tokens), last)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", us.Name, terminalText(namer.Current(u.ctx, us)), us.Role, state, yesNo[us.HasPassword], yesNo[us.HasFactor], len(tokens), last)
 	}
 	return w.Flush()
 }
@@ -576,6 +578,41 @@ func (u *userCmd) setDisabled(args []string, disabled bool) error {
 		return fmt.Errorf("user %s: %w", verb, err)
 	}
 	fmt.Fprintf(stdout, "user %s %sd%s\n", us.Name, verb, u.where())
+	return nil
+}
+
+// totp takes a user's second factor away, as a reset in the page does:
+// its sessions end and its API keys stay (AP SecondFactor, D25-A). Off is
+// all there is to say: a user turns a factor on for itself.
+func (u *userCmd) totp(args []string) error {
+	names, err := u.flags("totp", args, flag.NewFlagSet("user totp", flag.ContinueOnError))
+	if err != nil {
+		return err
+	}
+	if len(names) != 2 || names[1] != "off" {
+		userUsage()
+		return errors.New("user totp: give the name and off")
+	}
+	if err := u.open(); err != nil {
+		return err
+	}
+	us, ok, err := u.st.User(u.ctx, names[0])
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("user totp: no user %q", names[0])
+	}
+	if !us.HasFactor {
+		return fmt.Errorf("user totp: %s has no second factor", us.Name)
+	}
+	err = u.st.DropFactor(u.ctx, us.ID, true)
+	// second_factor.reset, as a reset through the API is.
+	u.audit("second_factor.reset", "user:"+us.Name, nil, err)
+	if err != nil {
+		return fmt.Errorf("user totp: %w", err)
+	}
+	fmt.Fprintf(stdout, "second factor of %s turned off; its sessions are ended, its API keys kept%s\n", us.Name, u.where())
 	return nil
 }
 

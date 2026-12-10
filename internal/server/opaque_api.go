@@ -193,6 +193,19 @@ func (o *opaqueLogins) issueProof(user int64, now time.Time) (string, time.Time)
 	return id, end
 }
 
+// dropProofs ends every proof of the user's password: an enrolment of a
+// second factor, before which they were given without a code (AP
+// SecondFactor, D86-A).
+func (o *opaqueLogins) dropProofs(user int64) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for k, p := range o.proofs {
+		if p.user == user {
+			delete(o.proofs, k)
+		}
+	}
+}
+
 // redeemProof spends a proof: true when it stood and was the user's.
 func (o *opaqueLogins) redeemProof(id string, user int64, now time.Time) bool {
 	_, ok := o.redeemProofAt(id, user, now)
@@ -348,8 +361,21 @@ func (s *Server) givePasswordProof(w http.ResponseWriter, r *http.Request, u sto
 	if in.needsSecond(u) {
 		return s.askSecond(w, r, u, in)
 	}
+	var proof string
+	var end time.Time
+	give := func() { proof, end = s.logins.issueProof(u.ID, s.askNow()) }
+	if in.by == byPassword {
+		has, err := s.unlessFactor(r.Context(), u.ID, give)
+		switch {
+		case err != nil:
+			return fail(http.StatusInternalServerError, "%v", err)
+		case has: // turned on since the user was read
+			return s.askSecond(w, r, u, in)
+		}
+	} else {
+		give()
+	}
 	s.cleared(r.Context(), in.attempt)
-	proof, end := s.logins.issueProof(u.ID, s.askNow())
 	if proof == "" {
 		return passwordBusy(store.ErrBusy)
 	}

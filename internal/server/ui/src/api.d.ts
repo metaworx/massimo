@@ -380,6 +380,71 @@ export interface LoginSecond {
   recovery?: string;
 }
 
+/** A user's second factor; without one, enabled false alone. */
+export interface SecondFactor {
+  enabled: boolean;
+  kind?: "totp";
+  /**
+   * When it was turned on
+   * @format date-time
+   */
+  since?: string;
+  /** The recovery codes not used yet */
+  recovery_left?: number;
+  /** The server cannot read it: it is reset only */
+  secret_lost?: boolean;
+  /** 30 wrong codes in a row: a recovery code alone is taken */
+  codes_closed?: boolean;
+}
+
+export interface SecondFactorSecret {
+  /** The secret in base32, in groups of four, to type into the app */
+  secret: string;
+  /** The otpauth link */
+  uri: string;
+  /** The link's QR code, a data:image/svg+xml URL */
+  qr: string;
+  /**
+   * Ten minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+}
+
+export interface SecondFactorFirstCode {
+  /** The six digits the app shows for the new secret */
+  code: string;
+  /** End the user's other sessions and API keys */
+  end_others?: boolean;
+}
+
+export interface SecondFactorOn {
+  /** Shown once */
+  recovery_codes: string[];
+  /** With end_others: the ids of the sessions and keys ended */
+  ended?: number[];
+  /** The factor is on, but the others could not be ended */
+  end_failed?: boolean;
+}
+
+/** Either code or recovery. */
+export interface SecondFactorProof {
+  /** The six digits of the authenticator app */
+  code?: string;
+  /** One of the recovery codes */
+  recovery?: string;
+}
+
+export interface SecondFactorCode {
+  /** The six digits of the authenticator app */
+  code: string;
+}
+
+export interface RecoveryCodes {
+  /** Shown once */
+  recovery_codes: string[];
+}
+
 export interface Provider {
   key: string;
   /** On the sign-in button; the key shows where empty */
@@ -617,6 +682,8 @@ export interface User {
    * never sees the password
    */
   auth_version: number;
+  /** The user has a second factor */
+  second_factor: boolean;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
