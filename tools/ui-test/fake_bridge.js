@@ -49,7 +49,9 @@
 //            server's time then; null for a login not bound; "error:<message>"
 //            for a bridge that fails (a locked phone); without proofs the
 //            bridge has no proof(), as a browser's has none. Each call is
-//            recorded with its argument (true for the page's clock_off)
+//            recorded with its argument (true for the page's clock_off).
+//            Read at each call: a test gives new answers while the page
+//            runs (bridge_proofs of helpers.py)
 //   login    for kind "server", the login by fingerprint (contract
 //            version 2): {status: {can, user, ask, plain, key_id, server}, keep: [answers
 //            of login.keep in turn, true, false or "error:<message>"],
@@ -184,10 +186,9 @@
       },
     };
     if (cfg.proofs) {
-      const proofs = copy(cfg.proofs);
       api.proof = (resync) => {
         call("proof", resync);
-        const p = proofs.length > 1 ? proofs.shift() : proofs[0];
+        const p = cfg.proofs.length > 1 ? cfg.proofs.shift() : cfg.proofs[0];
         if (p && p.w === "now") {
           const t = Math.floor((Date.now() + (p.off || 0)) / 1000);
           return later({ ...p, w: Math.floor((t - 30) / 30) });

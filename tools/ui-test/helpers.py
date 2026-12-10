@@ -3669,6 +3669,41 @@ def bridge_calls(page, name=None):
     return [c for c in got if name is None or c[0] == name]
 
 
+def bridge_proofs(page, *answers):
+    """The fake phone's answers of proof() from now on (FAKE_BRIDGE,
+    proofs: in turn, the last one repeated), and the signature the page
+    keeps dropped, so that its next request asks for one. An answer with
+    w "now" signs the window of the moment it is asked; one with a window
+    the test works out itself is for a page whose clock is held
+    (held_proof_window)."""
+    page.evaluate("(answers) => { window.__fakeBridgeConfig.proofs = answers; keyProof = null; }", list(answers))
+
+
+@contextlib.contextmanager
+def held_proof_window(page):
+    """The page's clock held for the with block, 15 s into a 30-second
+    slot of the server's time (t = 30 * slot + 15), when the phone signs
+    the window slot - 1 (keyProofWindow of app.js); yields slot. A
+    signature serves its 30-second window alone and the page asks the phone
+    again once that has passed, so a window that ends within a test changes
+    what the page asks and sends, or fails the request where the test gave
+    the fake phone a window of its own ("the app could not sign the
+    request", AP SteadyTests v2.13, Block 30). Date.now alone is held, the
+    page's timers run; a test moves the held clock by setting Date.now
+    itself. At the end the page has its own clock again."""
+    slot = page.evaluate("""() => {
+        window.__realNow = Date.now;
+        const slot = Math.floor(window.__realNow() / 30000);
+        Date.now = () => (slot * 30 + 15) * 1000;
+        return slot;
+    }""")
+    try:
+        yield slot
+    finally:
+        if not page.is_closed():
+            page.evaluate("() => { Date.now = window.__realNow; }")
+
+
 def head_problem_icons(room):
     """The icons of a tile head's problems, by their symbols."""
     return sign_icons(room.locator(".tile-head .problems-sum"))
