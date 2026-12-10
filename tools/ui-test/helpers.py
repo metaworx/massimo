@@ -3657,6 +3657,18 @@ def cube_problem_icons(page):
     return sign_icons(page.locator("#cube-problems .problems-sum"))
 
 
+def cubes_restored(page):
+    """The server's own list of Cubes again, after a stubbed one."""
+    reads_of(page).clear(CUBES)
+    page.evaluate("loadCubes()")
+
+
+def bridge_calls(page, name=None):
+    """The calls the page made to the app's bridge (FAKE_BRIDGE), or those of one name."""
+    got = page.evaluate("window.__fakeBridge.calls")
+    return [c for c in got if name is None or c[0] == name]
+
+
 def head_problem_icons(room):
     """The icons of a tile head's problems, by their symbols."""
     return sign_icons(room.locator(".tile-head .problems-sum"))

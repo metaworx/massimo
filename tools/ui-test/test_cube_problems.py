@@ -4,7 +4,7 @@
 renderCubeProblems): a Cube with a problem as the heading, its devices
 under it, the settings last for one who may change them; nothing where
 nothing is wrong."""
-from helpers import CUBES, configured_only, reads_of, wait_until, cube_problem_icons
+from helpers import CUBES, configured_only, cube_problem_icons, cubes_restored, reads_of, wait_until
 
 
 def told(page, link, problems, failing):
@@ -15,12 +15,6 @@ def told(page, link, problems, failing):
     reads.change(CUBES, configured_only)
     reads.cube("KEQ0000100", link={"state": link} if link else None, connected=not link or link == "connected",
                problems=problems, proxy_failing=failing)
-    page.evaluate("loadCubes()")
-
-
-def restored(page):
-    """The server's own list again."""
-    reads_of(page).clear(CUBES)
     page.evaluate("loadCubes()")
 
 
@@ -76,4 +70,4 @@ def test_header_problems(page, case):
         assert page.locator("#cube-menu .menu-items .conn-sign").count() >= 1, "the choice's list keeps each Cube's sign"
         page.keyboard.press("Escape")
     finally:
-        restored(page)
+        cubes_restored(page)

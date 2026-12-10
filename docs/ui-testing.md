@@ -1,4 +1,4 @@
-# Testing the web UI (v1.65.0)
+# Testing the web UI (v1.66.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -618,6 +618,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   ("The helpers the test files shared")
 - `cube_problem_icons`:
   the icons of the Cube problems' pill, each by its symbols.
+  ("The helpers the test files shared")
+- `cubes_restored`:
+  the server's own list of Cubes again, after a stubbed one.
+  ("The helpers the test files shared")
+- `bridge_calls`:
+  the calls the page made to the app's bridge, or those of one name.
   ("The helpers the test files shared")
 - `head_problem_icons`:
   the icons of a tile head's problems, by their symbols.
@@ -1709,6 +1715,7 @@ the server's and the test's, in order,
     `open_tab` and `config_tab` are `config_tab(tile, tab)`,
     `restart_route` of `test_maint_updates.py` and the inline restart handlers are `stub_restart`
     (its answer may be a function that gives one at each read),
+    `calls` of `test_connect.py` is `bridge_calls` and `restored` of `test_cube_problems.py` is `cubes_restored`,
     `summary_icons` is `cube_problem_icons` and `head_icons` of `test_confirm.py` is `head_problem_icons`,
     both on `sign_icons`, and `push_read` is `request_taken`.
   - A helper that only one file uses stays in that file.

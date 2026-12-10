@@ -11,7 +11,7 @@ reaches the fake Cube; the route has its Go tests
 (internal/server/cube_clock_test.go)."""
 import json
 
-from helpers import (CUBES, assert_busy, css_hidden, hold, named_buttons, open_cube_panel, scroll_width, show_view, stub_me, unhold, wait_held,
+from helpers import (CUBES, answer_all, assert_busy, css_hidden, hold, named_buttons, open_cube_panel, scroll_width, show_view, stub_me, unhold, wait_held,
                      wait_until)
 
 CLOCK = "**/api/v1/cubes/*/clock"
@@ -24,13 +24,6 @@ OFF = {"ahead": {"offset_s": 420, "cube_time": "2026-11-03 19:58", "server_time"
                  "since": "2026-11-03T20:51:20+01:00", "logged": "2026-11-03T20:51:21+01:00"},
        "behind": {"offset_s": -360, "cube_time": "2026-11-03 19:45", "server_time": "2026-11-03 19:51:20",
                   "since": "2026-11-03T20:51:20+01:00", "logged": "2026-11-03T20:51:21+01:00"}}
-
-
-def answer(held, body):
-    """Answers the held POSTs with body."""
-    for route in held:
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    held.clear()
 
 
 def msg_is(page, want):
@@ -77,7 +70,7 @@ def test_set_the_clocks_asks_with_its_cost(page, case, reads):
         assert held[0].request.url.endswith("/api/v1/cubes/KEQ0000100/clock"), f"to the Cube's clock: {held[0].request.url}"
         assert sent == [{}], f"one request, nothing in its body: {sent}"
         assert_busy(page, PAGE_PANEL + " .confirm-box .confirm-yes", "Yes")
-        answer(held, DONE)
+        answer_all(held, DONE)
         want = page.evaluate("([b]) => t('result.budget', {text: t('cubes.clocksSet', {serial: 'KEQ0000100', estimate: 24}),"
                              " duty: b.duty_cycle_pct, slots: b.free_memory_slots})", [BUDGET])
         assert msg_is(page, want), "the line says the Cube took the time, with the estimate and the budget"
@@ -133,7 +126,7 @@ def test_set_the_clocks_not_taken(page, case):
         panel.locator(".cube-clock-btn").click()
         panel.locator(".confirm-box .confirm-yes").click()
         assert wait_held(page, held), "the POST sent"
-        answer(held, dict(DONE, accepted=False))
+        answer_all(held, dict(DONE, accepted=False))
         want = page.evaluate("t('cubes.failed', {serial: 'KEQ0000100', error: t('cubes.clockNotTaken')})")
         assert msg_is(page, want), "the line says the Cube did not take the time"
         assert "bad" in (page.locator("#cube-page-msg").get_attribute("class") or ""), "in red"

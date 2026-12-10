@@ -31,9 +31,9 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call, keys_only_page
-from helpers import (OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER,
-                     PASSWORD_CASES, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, mismatch_said_once, owner_card, requests_noted, rule_line,
-                     user_writes, page_text)
+from helpers import (frames, mismatch_said_once, OPEN_SERVER, OPERATOR_PASSWORD, own_page, owner_card, page_text, PASSWORD_CASES, REAL_REGISTER,
+                     remove_user, requests_noted, rule_line, safe_route, SAME_LINE, scroll_width, show_view, sign_in, stub_creation, STUB_REGISTER,
+                     user_writes, wait_held, wait_until, WATCH_LINE)
 
 
 SHORT = "mxtqvzl"  # seven letters, refused
@@ -122,13 +122,13 @@ def check_common(page, field, msg=None):
     f = page.locator("#" + field)
     f.fill(COMMON)
     assert wait_until(page, f"document.getElementById('{field}-rule').textContent === t('password.common')", 5), \
-        f"{field}: a common password: {line(page, field)}"
-    assert line(page, field)["sign"] == "#mark-warn", f"{field}: with the warning's sign"
+        f"{field}: a common password: {rule_line(page, field)}"
+    assert rule_line(page, field)["sign"] == "#mark-warn", f"{field}: with the warning's sign"
     f.focus()
     f.press("Enter")
     frames(page)
-    s = line(page, field)
-    assert s["text"] == words(page, "password.refusedCommon") and s["invalid"] == "true", f"{field}: refused as common: {s}"
+    s = rule_line(page, field)
+    assert s["text"] == page_text(page, "password.refusedCommon") and s["invalid"] == "true", f"{field}: refused as common: {s}"
     assert page.evaluate("document.activeElement.id") == field, f"{field}: the focus in the field"
     if msg:
         assert page.evaluate("(sel) => document.querySelector(sel).textContent", msg) == "", f"{field}: the form's line says nothing of it"
@@ -457,7 +457,7 @@ def test_a_submit_waits_for_the_list(page, case):
     assert not posts and page.evaluate("window.__registered") == [], f"nothing sent while the list is on its way: {posts}"
     held[0].continue_()
     assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
-        f"then refused: {line(page, 'user-new-password')}"
+        f"then refused: {rule_line(page, 'user-new-password')}"
     assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the field"
     frames(page)
     assert not posts and page.evaluate("window.__registered") == [], f"and nothing sent: {posts}"
@@ -505,13 +505,13 @@ def asked(page, form, seconds=5):
     q = page.locator(f"{form} {ASK}")
     assert wait_until(page, f'!!document.querySelector("{form} .pw-ask-retry:not(.busy)")', seconds), f"{form}: the question"
     frames(page)
-    assert q.locator(".pw-ask-text").inner_text() == words(page, "password.unchecked"), f"{form}: what it says"
+    assert q.locator(".pw-ask-text").inner_text() == page_text(page, "password.unchecked"), f"{form}: what it says"
     buttons = q.locator("button").all_inner_texts()
-    assert [b.strip() for b in buttons] == [words(page, k) for k in ("password.tryAgain", "password.useAnyway", "action.cancel")], \
+    assert [b.strip() for b in buttons] == [page_text(page, k) for k in ("password.tryAgain", "password.useAnyway", "action.cancel")], \
         f"{form}: its three answers: {buttons}"
     assert page.evaluate(FOCUSED, f"{form} .pw-ask-retry"), f"{form}: the focus on Try again"
     described = q.locator(".pw-ask-retry").evaluate("(b) => document.getElementById(b.getAttribute('aria-describedby'))?.textContent")
-    assert described == words(page, "password.unchecked"), f"{form}: Try again described by the words: {described!r}"
+    assert described == page_text(page, "password.unchecked"), f"{form}: Try again described by the words: {described!r}"
     assert scroll_width(page) <= page.viewport_size["width"], f"{form}: no horizontal scroll with the question"
     return q
 
@@ -555,13 +555,13 @@ def test_a_list_that_cannot_be_had(page, case):
     for value, key in ((SHORT, "password.tooShort"), ("my-massimo-1", "password.context"), (COMMON, "password.fine")):
         f.fill(value)
         frames(page)
-        assert line(page, "user-new-password")["text"] == words(page, key), f"{value} without the list: {line(page, 'user-new-password')}"
+        assert rule_line(page, "user-new-password")["text"] == page_text(page, key), f"{value} without the list: {rule_line(page, 'user-new-password')}"
     assert wait_held(page, tries, n=2), f"a fetch that failed is tried again: {len(tries)}"
     submit = page.locator("#user-new button[type=submit]")
     f.fill(SHORT)
     submit.click()
     frames(page)
-    assert line(page, "user-new-password")["text"] == words(page, "password.refusedShort") and page.locator(ASK).count() == 0, \
+    assert rule_line(page, "user-new-password")["text"] == page_text(page, "password.refusedShort") and page.locator(ASK).count() == 0, \
         "a short password is refused, nothing asked"
     f.fill(COMMON)
     submit.click()
@@ -603,7 +603,7 @@ def test_try_again_that_gets_the_list(page, case):
     page.unroute(LIST)
     q.locator(".pw-ask-retry").click()
     assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
-        f"checked, then refused: {line(page, 'user-new-password')}"
+        f"checked, then refused: {rule_line(page, 'user-new-password')}"
     not_asked(page, "#user-new")
     assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the field"
     assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
@@ -646,7 +646,7 @@ def test_a_list_held_past_the_wait(page, case):
     assert wait_held(page, held, n=before + 1), f"Try again sends a new request: {len(held)}"
     held[-1].continue_()
     assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
-        f"the list had: refused: {line(page, 'user-new-password')}"
+        f"the list had: refused: {rule_line(page, 'user-new-password')}"
     not_asked(page, "#user-new")
     assert not posts, f"nothing sent: {posts}"
     page.unroute(LIST)
@@ -716,7 +716,7 @@ def test_the_list_that_comes_while_asked(page, case):
     held[0].continue_()
     not_asked(page, "#user-new")
     assert wait_until(page, "document.getElementById('user-new-password-rule').textContent === t('password.refusedCommon')", 5), \
-        f"checked, then refused: {line(page, 'user-new-password')}"
+        f"checked, then refused: {rule_line(page, 'user-new-password')}"
     assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the field"
     assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
     page.unroute(LIST)
@@ -750,7 +750,7 @@ def test_escape_answers_cancel(page, case):
     disabled, the focus went to the page, and Escape closed the dialog."""
     held = []
     safe_route(page, LIST, held.append)
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     form = "dialog.password-ask"
     page.evaluate("() => { MassimoParts.askPassword({ user: 'rule-escape', way: 'first' }); }")
     page.locator("#password-ask-new").fill(FINE)
@@ -794,7 +794,7 @@ def test_the_other_forms_ask_too(page, case):
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
     failing_list(page)
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     try:
         show_view(page, "system")
         panel = f".user-panel[data-name={name}]"
@@ -840,7 +840,7 @@ def test_before_healthz_has_answered(new_context, case, watch, guard):
         context = new_context(**kwargs)
         safe_route(context, "**/healthz", lambda route: route.continue_() if let else health.append(route))
         return context
-    page = start_page(holding, guard, watch, OPEN)
+    page = own_page(holding, guard, watch, OPEN_SERVER)
     owner_card(page)
     made = []
     stub_creation(page, made)
@@ -854,7 +854,7 @@ def test_before_healthz_has_answered(new_context, case, watch, guard):
     let.append(True)
     q.locator(".pw-ask-retry").click()
     assert wait_until(page, "document.getElementById('setup-password-rule').textContent === t('password.refusedCommon')", 10), \
-        f"checked, then refused: {line(page, 'setup-password')}"
+        f"checked, then refused: {rule_line(page, 'setup-password')}"
     not_asked(page, "#setup-form")
     assert not made, f"nothing sent: {made}"
 
@@ -897,7 +897,7 @@ def test_the_list_turned_off(page, case):
     posts = stub_adding(page)
     page.locator("#user-new-password").fill("password1")
     frames(page)
-    assert line(page, "user-new-password")["text"] == words(page, "password.fine"), f"taken: {line(page, 'user-new-password')}"
+    assert rule_line(page, "user-new-password")["text"] == page_text(page, "password.fine"), f"taken: {rule_line(page, 'user-new-password')}"
     page.locator("#user-new button[type=submit]").click()
     assert wait_until(page, "!document.querySelector('#user-new form')", 10), "and sent"
     assert len(posts) == 1 and not fetched, f"no list asked for: {fetched}"

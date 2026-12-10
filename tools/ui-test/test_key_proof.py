@@ -20,9 +20,7 @@ import json
 import re
 import time
 
-from conftest import TOKEN
-from helpers import safe_route, wait_rooms
-from test_connect import calls, server_page
+from helpers import bridge_calls, own_page, safe_route, wait_rooms
 
 STATUS = {"can": True, "user": "", "ask": "start", "plain": False}
 HEADER = "x-massimo-key-proof"
@@ -32,7 +30,7 @@ SIGNED = "c2lnbmF0dXJl"
 
 
 def with_proof(new_context, guard, watch, proofs):
-    page = server_page(new_context, guard, watch, {"status": STATUS}, token=TOKEN, more={"proofs": proofs})
+    page = own_page(new_context, guard, watch, app={"status": STATUS}, more={"proofs": proofs}, fresh_preferences=True)
     seen = []
     page.on("request", lambda r: seen.append((r.method, r.url, r.headers.get(HEADER))) if "/api/v1/" in r.url else None)
     page.reload()
@@ -55,7 +53,7 @@ def test_the_page_adds_the_phones_signature_to_every_request(new_context, case, 
         assert abs(int(m.group(1)) - time.time()) < 90, "t is the server's time by the bridge's offset, made fresh"
         assert m.group(2) == "0", "d: the phone's clock less the server's, 0 for an offset of 0"
         assert m.group(4) == SIGNED, "the bridge's signature"
-    asked = calls(page, "proof")
+    asked = bridge_calls(page, "proof")
     assert 1 <= len(asked) <= 2 and all(c[1] is not True for c in asked), f"one window, one proof, never a resync: {asked}"
     # the stream's ticket and the raw request
     seen.clear()
@@ -70,7 +68,7 @@ def test_the_ts_are_fresh_in_a_kept_window(new_context, case, watch, guard):
     bridge for nothing, and carries its own t; the page's clock is held in
     the middle of a window, so that no boundary falls between the two."""
     page, seen = with_proof(new_context, guard, watch, [{"w": "now", "s": SIGNED, "off": 0}])
-    before = len(calls(page, "proof"))
+    before = len(bridge_calls(page, "proof"))
     t1, t2 = page.evaluate("""() => {
         const w = keyProofWindow(Math.floor(Date.now() / 1000));
         let cur = (w * 30 + 45) * 1000; // 15 s into the window w
@@ -89,7 +87,7 @@ def test_the_ts_are_fresh_in_a_kept_window(new_context, case, watch, guard):
     assert m1 and m2, (t1, t2)
     assert int(m2.group(1)) == int(m1.group(1)) + 1, "t made fresh for each request"
     assert m1.group(3) == m2.group(3) and m1.group(4) == m2.group(4), "the window's signature kept"
-    assert len(calls(page, "proof")) == before, "the bridge not asked again within the window"
+    assert len(bridge_calls(page, "proof")) == before, "the bridge not asked again within the window"
 
 
 def test_a_login_not_bound_and_a_bridge_without_proof_send_none(new_context, case, watch, guard):
@@ -99,8 +97,8 @@ def test_a_login_not_bound_and_a_bridge_without_proof_send_none(new_context, cas
     page, seen = with_proof(new_context, guard, watch, [None])
     authed = [h for (_, url, h) in seen if "/api/v1/" in url]
     assert authed and not any(authed), f"no header for a login not bound: {seen}"
-    assert len(calls(page, "proof")) == 1, "asked once: not bound is kept for a while"
-    page = server_page(new_context, guard, watch, {"status": STATUS}, token=TOKEN)
+    assert len(bridge_calls(page, "proof")) == 1, "asked once: not bound is kept for a while"
+    page = own_page(new_context, guard, watch, app={"status": STATUS}, fresh_preferences=True)
     page.on("request", lambda r: seen.append((r.method, r.url, r.headers.get(HEADER))))
     seen.clear()
     page.reload()
@@ -137,7 +135,7 @@ def test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more(new_con
     safe_route(page, "**/api/v1/me", handler)
     got = page.evaluate("() => api('GET', 'api/v1/me').then((d) => d && d.mode || 'ok', (e) => 'error ' + e.status)")
     assert got != "error 401", "the request went through once more"
-    proofs = calls(page, "proof")
+    proofs = bridge_calls(page, "proof")
     assert proofs[-1] == ["proof", True], f"the page asked the app to learn the clock, giving it nothing: {proofs}"
     assert len(sent) == 2 and sent[0] != sent[1], f"sent once more with the other signature: {sent}"
     assert sent[0].endswith("s=Zmlyc3Q") and sent[1].endswith("s=c2Vjb25k"), sent
@@ -150,7 +148,7 @@ def test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more(new_con
     assert got == "error 401 clock_off", f"the second clock_off is the error: {got}"
     assert len(sent) == 2, f"sent once more only: {sent}"
     assert page.evaluate("() => state.token") == token, "the session is kept"
-    assert ["setToken", None] not in calls(page, "setToken"), "and not forgotten at the app"
+    assert ["setToken", None] not in bridge_calls(page, "setToken"), "and not forgotten at the app"
 
     # the same through apiRaw
     sent.clear()
@@ -160,7 +158,7 @@ def test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more(new_con
     assert got == "error 401 clock_off", f"apiRaw: the second clock_off is the error: {got}"
     assert len(sent) == 2, f"apiRaw sent once more only: {sent}"
     assert page.evaluate("() => state.token") == token, "the session is kept"
-    assert ["setToken", None] not in calls(page, "setToken"), "and not forgotten at the app"
+    assert ["setToken", None] not in bridge_calls(page, "setToken"), "and not forgotten at the app"
 
 
 # the page's clock held 15 s into a 30-second slot of the server's time (t = 30 * slot + 15), so that no window's end
@@ -192,7 +190,7 @@ def test_a_bridge_that_fails_fails_the_request_here_never_unsigned(new_context, 
         assert isinstance(got, dict) and got["failed"] and got["status"] is None, f"the app's own failure, no status: {got}"
         assert page.evaluate("() => location.host") in got["text"], f"the notice names the server: {got}"
         assert not [x for x in seen if x[1].endswith("/api/v1/me")], f"nothing was sent: {seen}"
-        assert page.evaluate("() => state.token") == token and ["setToken", None] not in calls(page, "setToken"), "the session is kept"
+        assert page.evaluate("() => state.token") == token and ["setToken", None] not in bridge_calls(page, "setToken"), "the session is kept"
 
         # unlocked: a window past on the first answer, asked again once
         page.evaluate("""(slot) => {
