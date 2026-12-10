@@ -644,7 +644,7 @@
   "sysinfo.proxyNoScheme": "Der Proxy sendet kein X-Forwarded-Proto: damit liest der Server das Zertifikat des Proxys.",
   "sysinfo.commonOff": "Die Liste häufiger Passwörter ist aus ({option}): häufige Passwörter werden angenommen.",
   "sysinfo.commonBadge": "häufige Passwörter erlaubt",
-  "sysinfo.fipsSha1": "Eine Ausnahme vom strikten FIPS-Modus ({option}): Der Server verwendet SHA-1, um neue Passwörter gegen die Liste häufiger Passwörter zu prüfen. Die Liste ist öffentlich und besteht aus SHA-1-Hashes; SHA-1 schützt hier also nichts.",
+  "sysinfo.fipsSha1": "Eine Ausnahme vom strikten FIPS-Modus ({option}): Der Server verwendet SHA-1 für die Codes von Authenticator-Apps und um neue Passwörter gegen die Liste häufiger Passwörter zu prüfen. Die Apps berechnen ihre Codes mit HMAC-SHA-1. Die Liste ist öffentlich und besteht aus SHA-1-Hashes; SHA-1 schützt dort also nichts.",
   "sysinfo.ownCert": "das eigene des Servers: {cert}",
   "credits.title": "Mitwirkende und Lizenzen",
   "credits.sum.one": "{n} Teil",

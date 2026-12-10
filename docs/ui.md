@@ -2345,11 +2345,11 @@ and the page's row carries an amber badge, **common passwords accepted**.
 Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
 `fips_only`), a notice in the same place, for a security reviewer,
 says that, as an exception to that mode, the server uses SHA-1
-to check new passwords against the list of common ones,
-and why: the list is public and made of SHA-1 hashes,
-so SHA-1 protects nothing there
+for the codes of authenticator apps, which compute them with HMAC-SHA-1,
+and to check new passwords against the list of common ones,
+a public list made of SHA-1 hashes, where SHA-1 protects nothing
 ([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
-It has no badge, and is not shown while the list is off.
+It has no badge, and is shown with the list off too, for the codes.
 The page is a table of the server's version and what it was built with,
 when it started, as the server's clock read it, to the second in its zone,
 then how long ago, the server's time in its own zone, ticking,

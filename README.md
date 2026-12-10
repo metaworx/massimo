@@ -939,13 +939,28 @@ For a security reviewer.
 `GODEBUG=fips140=only` is Go's strict FIPS 140-3 mode,
 in which the standard library refuses SHA-1,
 since its validated module holds SHA-2 and SHA-3 alone.
-Massimo lifts that refusal on purpose in one place:
+Massimo lifts that refusal on purpose in two places,
+each by `crypto/fips140.WithoutEnforcement`;
+the rest of the program stays enforced.
+
+The codes of authenticator apps, the second factor of a password sign-in:
+
+- **Where:** `mac` in [`internal/totp/totp.go`](internal/totp/totp.go),
+  whose function given to `WithoutEnforcement` holds the HMAC-SHA-1 and
+  nothing else.
+- **For what:** to compute a code (TOTP, RFC 6238),
+  which must be the one the user's app computes.
+- **Why it is acceptable:** the apps compute HMAC-SHA-1, the standard's
+  default, and many pass over a request for another hash
+  and show codes that are never right.
+  The attacks known on SHA-1 are collisions, which HMAC does not rest on.
+- **Without it** there would be no second factor in that mode.
+
+The list of common passwords:
 
 - **Where:** `digest` in
   [`internal/password/common.go`](internal/password/common.go),
-  by `crypto/fips140.WithoutEnforcement`,
   whose function holds the SHA-1 call and nothing else.
-  The rest of the program stays enforced.
 - **For what:** to look a new password up in the list of common passwords,
   in the server and in `massimo user`.
 - **Why it is acceptable:** the list is a public one, Have I Been Pwned's
@@ -958,9 +973,7 @@ Massimo lifts that refusal on purpose in one place:
   Passwords are stored as before, without SHA-1.
 - **Without it** the server would accept common passwords in that mode.
 
-In that mode System info says so, unless the list is off,
-which leaves nothing to hash.
-`GET /api/v1/system` then has `fips_only`.
+In that mode System info says so, and `GET /api/v1/system` has `fips_only`.
 
 ### Moving to a new box
 

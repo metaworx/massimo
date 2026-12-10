@@ -645,7 +645,7 @@
   "sysinfo.proxyNoScheme": "De proxy stuurt geen X-Forwarded-Proto: daarmee leest de server het certificaat van de proxy.",
   "sysinfo.commonOff": "De lijst met veelgebruikte wachtwoorden staat uit ({option}): veelgebruikte wachtwoorden worden aanvaard.",
   "sysinfo.commonBadge": "veelgebruikte wachtwoorden toegestaan",
-  "sysinfo.fipsSha1": "Een uitzondering op de strikte FIPS-modus ({option}): de server gebruikt SHA-1 om nieuwe wachtwoorden te vergelijken met de lijst met veelgebruikte. De lijst is openbaar en bestaat uit SHA-1-hashes, dus SHA-1 beschermt hier niets.",
+  "sysinfo.fipsSha1": "Een uitzondering op de strikte FIPS-modus ({option}): de server gebruikt SHA-1 voor de codes van authenticator-apps en om nieuwe wachtwoorden te vergelijken met de lijst met veelgebruikte. De apps berekenen hun codes met HMAC-SHA-1. De lijst is openbaar en bestaat uit SHA-1-hashes, dus daar beschermt SHA-1 niets.",
   "sysinfo.ownCert": "dat van de server: {cert}",
   "credits.title": "Credits en licenties",
   "credits.sum.one": "{n} onderdeel",
