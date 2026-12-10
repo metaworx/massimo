@@ -12,6 +12,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
@@ -241,4 +242,40 @@ func TestPlanDeviceMoveReadsTheCopy(t *testing.T) {
 		t.Fatalf("in %q, want %q", got, wantIn)
 	}
 	checkMastersOf(t, cp, map[uint8]cube.RFAddress{1: secondWallRF, 2: 0x0a0204})
+}
+
+// The move's steps are the unlink of the room left, where out has lines,
+// and the link into the room entered, with both rooms and, for a
+// thermostat, the room to hold; a device with no room to leave gets the
+// link alone; a room kept adds nothing.
+func TestDeviceMoveAddSteps(t *testing.T) {
+	t.Parallel()
+	out := engine.Command{Key: "move-out:0a0204", Lines: []cube.Message{cube.CmdSetGroup(0x0a0204, 2, true)}}
+	in := engine.Command{Key: "move-in:0a0204", Lines: []cube.Message{cube.CmdSetGroup(0x0a0204, 3, false)}}
+	contactIn := engine.Command{Key: "move-in:0a0207", Lines: []cube.Message{cube.CmdSetGroup(0x0a0207, 3, false)}}
+	move := deviceMove{rf: 0x0a0204, typ: cube.DeviceRadiatorThermostat, from: 2, to: 3, out: out, in: in}
+	for _, tc := range []struct {
+		name  string
+		start repairAction // the action the steps are added to
+		m     deviceMove
+		want  repairAction
+	}{
+		{"leaves and enters", repairAction{}, move, repairAction{
+			steps: []repairCmd{{"unlink 0a0204 from room 2", out}, {"link 0a0204 into room 3", in}}, rooms: []uint8{2, 3}, hold: 3}},
+		{"no room to leave", repairAction{}, deviceMove{rf: 0x0a0207, typ: cube.DeviceShutterContact, from: 0, to: 3, in: contactIn}, repairAction{
+			steps: []repairCmd{{"link 0a0207 into room 3", contactIn}}, rooms: []uint8{0, 3}}},
+		{"after earlier steps", repairAction{steps: []repairCmd{{"x", out}}, rooms: []uint8{5}, hold: 5},
+			deviceMove{rf: 0x0a0207, typ: cube.DeviceShutterContact, from: 0, to: 3, in: contactIn},
+			repairAction{steps: []repairCmd{{"x", out}, {"link 0a0207 into room 3", contactIn}}, rooms: []uint8{5, 0, 3}, hold: 5}},
+		{"room kept", repairAction{}, deviceMove{rf: 0x0a0204, typ: cube.DeviceRadiatorThermostat, from: 2, to: 2}, repairAction{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a := tc.start
+			tc.m.addSteps(&a)
+			if !reflect.DeepEqual(a, tc.want) {
+				t.Fatalf("steps %+v, want %+v", a, tc.want)
+			}
+		})
+	}
 }

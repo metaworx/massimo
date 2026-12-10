@@ -9,6 +9,7 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -40,6 +41,25 @@ func (m deviceMove) hold() uint8 {
 		return m.to
 	}
 	return 0
+}
+
+// addSteps adds the move's steps to the repair a: nothing where the room
+// stays; else the unlink of the room left, where out has lines (a
+// room or a group to leave), then the link into the room entered,
+// both rooms for the read-back, and the room to hold, where hold gives
+// one (repairAction.hold).
+func (m deviceMove) addSteps(a *repairAction) {
+	if !m.moves() {
+		return
+	}
+	if len(m.out.Lines) > 0 {
+		a.steps = append(a.steps, repairCmd{what: fmt.Sprintf("unlink %s from room %d", m.rf, m.from), cmd: m.out})
+	}
+	a.steps = append(a.steps, repairCmd{what: fmt.Sprintf("link %s into room %d", m.rf, m.to), cmd: m.in})
+	a.rooms = append(a.rooms, m.from, m.to)
+	if room := m.hold(); room != 0 {
+		a.hold = room
+	}
 }
 
 // planDeviceMove plans the move of the device c, now in room from, into
