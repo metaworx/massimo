@@ -2863,7 +2863,6 @@
   "connect.info.nodeNew": "Id van de server die antwoordt",
   "connect.takeOn.warning": "Op de adressen van deze server antwoordt een andere server. Hij is misschien vervangen, of iemand heeft hem gemanipuleerd. Als je hem overneemt, vertrouwt de app hem vanaf nu als deze server.",
   "connect.takeOn.text": "Overnemen beëindigt op de telefoon de bewaarde aanmelding en de gehouden sessie van deze server: die zijn gemaakt bij de server van daarvoor. Een gewijzigd certificaat wordt nog steeds apart gecontroleerd. Kopieer ter bevestiging de id van de server die antwoordt in het vak:",
-  "connect.takeOn.id": "de id van de server die antwoordt",
   "connect.takeOn.enter": "Server-id",
   "connect.takeOn.differs": "De id verschilt van die van de server die antwoordt.",
   "connect.takeOn.confirm": "Deze server overnemen",

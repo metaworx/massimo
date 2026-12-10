@@ -1250,7 +1250,8 @@ function fillTakeOn(panel, s) {
   form.dataset.node = node;
   const where = form.querySelector(".server-take-on-id");
   clear(where);
-  where.appendChild(copyEl(node, { label: t("connect.takeOn.id"), icon: true }));
+  // named after the id itself ("Copy …"), so that its name holds the text it shows
+  where.appendChild(copyEl(node, { icon: true }));
   markTakeOn(form);
 }
 

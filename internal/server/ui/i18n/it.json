@@ -2864,7 +2864,6 @@
   "connect.info.nodeNew": "ID del server che risponde",
   "connect.takeOn.warning": "Agli indirizzi di questo server risponde un altro server. Potrebbe essere stato sostituito, o qualcuno potrebbe averlo manipolato. Se lo rilevi, da ora l'app si fida di lui come di questo server.",
   "connect.takeOn.text": "Il rilevamento termina sul telefono l'accesso salvato e la sessione tenuta per questo server: sono stati fatti presso il server di prima. Un certificato cambiato viene comunque verificato a parte. Per confermare, copia l'ID del server che risponde nel campo:",
-  "connect.takeOn.id": "l'ID del server che risponde",
   "connect.takeOn.enter": "ID del server",
   "connect.takeOn.differs": "L'ID è diverso da quello del server che risponde.",
   "connect.takeOn.confirm": "Rileva questo server",

@@ -2864,7 +2864,6 @@
   "connect.info.nodeNew": "Identifiant du serveur qui répond",
   "connect.takeOn.warning": "Un autre serveur répond aux adresses de ce serveur. Il a peut-être été remplacé, ou quelqu'un l'a manipulé. Si vous le reprenez, l'app lui fait confiance comme à ce serveur à partir de maintenant.",
   "connect.takeOn.text": "La reprise met fin, sur le téléphone, à la connexion conservée et à la session détenue pour ce serveur : elles ont été faites auprès du serveur d'avant. Un certificat changé reste vérifié à part. Pour confirmer, copiez l'identifiant du serveur qui répond dans le champ :",
-  "connect.takeOn.id": "l'identifiant du serveur qui répond",
   "connect.takeOn.enter": "Identifiant du serveur",
   "connect.takeOn.differs": "L'identifiant diffère de celui du serveur qui répond.",
   "connect.takeOn.confirm": "Reprendre ce serveur",

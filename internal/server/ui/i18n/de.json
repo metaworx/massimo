@@ -2862,7 +2862,6 @@
   "connect.info.nodeNew": "ID des antwortenden Servers",
   "connect.takeOn.warning": "An den Adressen dieses Servers antwortet ein anderer Server. Er wurde vielleicht ersetzt, oder jemand hat ihn manipuliert. Übernimmst du ihn, vertraut ihm die App von jetzt an als diesem Server.",
   "connect.takeOn.text": "Die Übernahme beendet auf dem Telefon die gespeicherte Anmeldung und die gehaltene Sitzung dieses Servers: Sie wurden beim Server davor gemacht. Ein geändertes Zertifikat wird weiterhin für sich geprüft. Zur Bestätigung die ID des antwortenden Servers ins Feld kopieren:",
-  "connect.takeOn.id": "die ID des antwortenden Servers",
   "connect.takeOn.enter": "Server-ID",
   "connect.takeOn.differs": "Die ID weicht von der des antwortenden Servers ab.",
   "connect.takeOn.confirm": "Diesen Server übernehmen",

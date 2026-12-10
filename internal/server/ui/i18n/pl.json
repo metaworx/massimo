@@ -2955,7 +2955,6 @@
   "connect.info.nodeNew": "Identyfikator odpowiadającego serwera",
   "connect.takeOn.warning": "Pod adresami tego serwera odpowiada inny serwer. Mógł zostać wymieniony albo ktoś mógł go zmanipulować. Jeśli go przejmiesz, aplikacja będzie mu od teraz ufać jako temu serwerowi.",
   "connect.takeOn.text": "Przejęcie kończy na telefonie zapisane logowanie i trzymaną sesję tego serwera: zostały utworzone na poprzednim serwerze. Zmieniony certyfikat jest nadal sprawdzany osobno. Aby potwierdzić, skopiuj identyfikator odpowiadającego serwera do pola:",
-  "connect.takeOn.id": "identyfikator odpowiadającego serwera",
   "connect.takeOn.enter": "Identyfikator serwera",
   "connect.takeOn.differs": "Identyfikator różni się od identyfikatora odpowiadającego serwera.",
   "connect.takeOn.confirm": "Przejmij ten serwer",

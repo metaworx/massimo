@@ -2862,7 +2862,6 @@
   "connect.info.nodeNew": "Id of the server answering",
   "connect.takeOn.warning": "Another server answers at this server's addresses. It may have been replaced, or someone may have manipulated it. If you take it on, the app trusts it as this server from now on.",
   "connect.takeOn.text": "Taking it on ends the login kept and the session held for this server on the phone: they were made at the server before. A certificate that changed is still checked on its own. To confirm, copy the id of the server answering into the box:",
-  "connect.takeOn.id": "the id of the server answering",
   "connect.takeOn.enter": "Server id",
   "connect.takeOn.differs": "The id differs from the one of the server answering.",
   "connect.takeOn.confirm": "Take on this server",
