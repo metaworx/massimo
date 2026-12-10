@@ -1319,6 +1319,11 @@ export interface SystemInfo {
    */
   now: string;
   /**
+   * Whether a time service keeps the server's clock synchronised, as the kernel
+   * says; on Linux, absent elsewhere and where the system does not say.
+   */
+  clock_synced?: boolean;
+  /**
    * The server's zone: TZ, else what /etc/localtime links to, else its
    * abbreviation.
    */

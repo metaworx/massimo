@@ -6886,6 +6886,7 @@ components:
         hostname: {type: string}
         client_ip: {type: string, description: The caller's address as the server sees it.}
         now: {type: string, format: date-time, description: The server's clock with its offset.}
+        clock_synced: {type: boolean, description: "Whether a time service keeps the server's clock synchronised, as the kernel says; on Linux, absent elsewhere and where the system does not say.", example: true}
         time_zone: {type: string, description: "The server's zone: TZ, else what /etc/localtime links to, else its abbreviation."}
         fqdn: {type: string, description: The host's full name as hostname -f gives it.}
         interfaces:

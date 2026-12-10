@@ -6437,8 +6437,8 @@ but the route answers all the same.
 What System settings → System Info shows (capability `read`):
 the version, the start and the certificate, as `/healthz` has them,
 and what `/healthz` does not tell anyone:
-how the server was installed, the computer it runs on, its clock,
-its full name, the interfaces it listens on,
+how the server was installed, the computer it runs on, its clock
+and whether that is synchronised, its full name, the interfaces it listens on,
 the caller's address as the server sees it,
 the client a trusted proxy names (`serve -trusted-proxies`),
 that proxy, where the request came through one,
@@ -6458,6 +6458,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
   "client_ip": "192.168.1.20",
   "now": "2026-11-13T09:53:10.25+01:00",
   "time_zone": "Europe/Zurich",
+  "clock_synced": true,
   "fqdn": "massimo.example.net",
   "interfaces": [
     {"name": "eth0", "mac": "02:00:00:00:00:01", "addresses": [{"ip": "192.168.1.8", "api": true}, {"ip": "192.168.1.31"}]}
@@ -6497,6 +6498,10 @@ System Info then says that SHA-1 is used all the same, for what and why
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
+`clock_synced` says whether a time service, such as NTP,
+keeps that clock synchronised, as the Linux kernel reports it (`adjtimex`);
+it is absent on other systems, and where the system refuses to say,
+as a container may.
 `fqdn` is the host's full name as `hostname -f` gives it, `/etc/hosts` first,
 `hostname` where there is none.
 `interfaces` are those the API or a Cube proxy listens on:
