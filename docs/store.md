@@ -2336,6 +2336,12 @@ migration 0201).
   all but the calling one,
   the key a calling session was made from, and the settings file's key,
   with the keys the ended ones made.
+- **Turned on, off and reset** under the user's name
+  (docs/api-v1.md, "The second factor"), and on the box by
+  `massimo user totp <name> off`.
+  Turning it off and new recovery codes take a session asked for the
+  password, before a code is judged or counted (D90-A).
+  A new secret waits ten minutes in the server's memory for its first code.
 
 ### The commands
 

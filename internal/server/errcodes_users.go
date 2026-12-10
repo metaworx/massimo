@@ -89,6 +89,20 @@ var (
 	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
 )
 
+// A second factor turned on, off and reset (second_api.go; AP
+// SecondFactor, Block 4): what a user alone does; a factor there already,
+// or none; a secret not asked for by this token, or too long ago; and a
+// reset by anything but a signed-in user.
+var (
+	codeSecondOwnOnly         = errorCode("second_own_only", "only the user sets up its own second factor and its recovery codes")
+	codeSecondExists          = errorCode("second_exists", "this user has a second factor already: turn it off first")
+	codeSecondNone            = errorCode("second_none", "this user has no second factor")
+	codeSecondEnrolNotStarted = errorCode("second_enrol_not_started", "no second factor is being set up here, or it took too long; start again")
+	codeSecondResetSession    = errorCode("second_reset_session", "another user's second factor is reset by a signed-in user, never with an API key, or with massimo on the server")
+	codeSecondOwnSession      = errorCode("second_own_session", "your second factor is turned off, and its recovery codes renewed, by a signed-in session, never with an API key")
+	codeSecondCodeUsed        = errorCode("second_code_used", "this code was used already: wait for the next one")
+)
+
 // The first owner, made on an open server (users_api.go, opaque_api.go).
 var (
 	codeFirstOwnerNotLocal       = errorCode("first_owner_not_local", "the first owner is created from the local network, or on the box with massimo user add")

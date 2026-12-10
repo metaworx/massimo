@@ -62,6 +62,7 @@
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
+//	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
 //	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled   the roles and their sets (roles_api.go)
 //	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
@@ -469,10 +470,13 @@ type Server struct {
 	integFound          foundIntegrations // integrations_found.go
 	logins              opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
 	factorMu            sync.Mutex        // one code of a second factor judged at a time (second_api.go)
-	marks               passwordMarks     // when a password was last entered on each session (asks.go)
-	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
-	tickets             *ticketStore
-	refusals            *refusalAudit // nil without a store
+	// enrolments are the new secrets waiting for their first code, by
+	// user; under factorMu.
+	enrolments map[int64]pendingEnrolment
+	marks      passwordMarks // when a password was last entered on each session (asks.go)
+	oidc       oidcFlows     // the sign-ins through a provider started, and their codes (oidc.go)
+	tickets    *ticketStore
+	refusals   *refusalAudit // nil without a store
 	// keyProofs and keyRefusals are the phone's signatures checked per
 	// key and the throttle of the refusals written to a key's row
 	// (keyproof.go).
@@ -1695,6 +1699,11 @@ func (s *Server) routes() {
 	api("POST /api/v1/users/{name}/tokens/{id}/rekey", "users", s.rekeyToken)
 	api("DELETE /api/v1/users/{name}/tokens/{id}", "users", s.deleteToken)
 	api("POST /api/v1/users/{name}/register", "users", s.registerOpaque)
+	api("GET /api/v1/users/{name}/second-factor", "users", s.getSecondFactor)
+	api("POST /api/v1/users/{name}/second-factor", "users", s.startSecondFactor)
+	api("PUT /api/v1/users/{name}/second-factor", "users", s.confirmSecondFactor)
+	api("DELETE /api/v1/users/{name}/second-factor", "users", s.deleteSecondFactor)
+	api("POST /api/v1/users/{name}/second-factor/recovery", "users", s.renewRecovery)
 	api("GET /api/v1/users/{name}/identities", "users", s.listIdentities)
 	api("POST /api/v1/users/{name}/identities", "users", s.postIdentity)
 	api("PUT /api/v1/users/{name}/identities/{id}", "users", s.putIdentity)

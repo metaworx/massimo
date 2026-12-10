@@ -109,6 +109,10 @@ var actions = map[string]string{
 	"DELETE /api/v1/users/{name}":                                "user.remove",
 	"POST /api/v1/users/{name}/tokens":                           "token.add",
 	"POST /api/v1/users/{name}/register":                         "", // nothing is kept
+	"POST /api/v1/users/{name}/second-factor":                    "second_factor.start",
+	"PUT /api/v1/users/{name}/second-factor":                     "second_factor.on",
+	"DELETE /api/v1/users/{name}/second-factor":                  "second_factor.off",
+	"POST /api/v1/users/{name}/second-factor/recovery":           "second_factor.renew",
 	"PUT /api/v1/users/{name}/tokens/{id}":                       "token.update",
 	"POST /api/v1/users/{name}/tokens/{id}/rekey":                "token.rekey",
 	"DELETE /api/v1/users/{name}/tokens/{id}":                    "token.revoke",
@@ -167,6 +171,14 @@ var actions = map[string]string{
 	"POST /api/v1/setup/backup/restore":                          "serverbackup.newbox_restore",
 }
 
+// actionFactorReset is the name a handler gives its row (auditAction):
+// DELETE …/second-factor is a reset where the factor is another user's.
+const actionFactorReset = "second_factor.reset"
+
+// renamedActions are the actions no route is registered with, a handler
+// renaming its row to one; each says its line in changeLines too.
+var renamedActions = []string{actionFactorReset}
+
 // streamedBodies are the routes whose body the audit does not read
 // ahead: a server backup uploaded, of up to gigabytes, which the handler
 // streams to a file; its row keeps the body's absence.
@@ -194,6 +206,8 @@ var changeLines = map[string]string{
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
 	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change",
+	// a secret asked for changes nothing until its first code
+	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change",
 	// the server's backups: a job writes its own server_backup lines
 	// (serverbackups.go), a test of a target none
 	"serverbackup.make": "system", "serverbackup.upload": "system", "serverbackup.check": "system", "serverbackup.retry": "system",
@@ -223,7 +237,10 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 	"serverbackup.restore": true, "serverbackup.restore_plan": true, "serverbackup.check_key": true,
 	// a new box's: its restore as a restore, the rest send nothing
 	"serverbackup.newbox_upload": true, "serverbackup.newbox_list": true, "serverbackup.newbox_fetch": true, "serverbackup.newbox_plan": true,
-	"serverbackup.newbox_restore": true}
+	"serverbackup.newbox_restore": true,
+	// a second factor's answers hold its secret and its recovery codes,
+	// shown once: no command row keeps them
+	"second_factor.start": true, "second_factor.on": true, "second_factor.off": true, "second_factor.renew": true}
 
 // secretFields are the body fields an audit row never keeps, and the
 // answer's a command row never keeps: a server backup target's secret, a

@@ -55,6 +55,12 @@ func TestEveryActionHasALine(t *testing.T) {
 			t.Errorf("%s: line %q", action, line)
 		}
 	}
+	for _, action := range renamedActions {
+		seen[action] = true
+		if _, ok := changeLines[action]; !ok {
+			t.Errorf("%s says no line of the log", action)
+		}
+	}
 	for action := range changeLines {
 		if !seen[action] {
 			t.Errorf("changeLines names %q, which no route has", action)
