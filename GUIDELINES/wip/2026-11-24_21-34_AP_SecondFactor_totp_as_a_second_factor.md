@@ -1,4 +1,4 @@
-# AP SecondFactor v1.3: TOTP as a second factor
+# AP SecondFactor v1.4: TOTP as a second factor
 
 ## TL;DR
 
@@ -19,6 +19,8 @@ for a user who turned it on in My profile or whose role requires it.
 - `opaque.key` lost → no code and no recovery code: reset only (D83-A)
 - a token keeps its mark over a reset and a new enrolment (D84-A)
 - turning it on drops the proofs of the password given before (D86-A)
+- turning one's own off, and new recovery codes: a session with the password,
+  then the code (D90-A)
 - reset: Users' panel, `massimo user totp <name> off`; log and push
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
 - migration 0201 raises `min_reader`: no older binary opens the store
@@ -341,6 +343,25 @@ On 2026-12-10, D83-A and D84-A confirmed by the owner, and:
   which came without a code and would else be good for up to five minutes more.
   Built as recommended in Block 4.
   Not chosen: B, they run out by themselves.
+
+### Decided at v1.4
+
+From the security review of Blocks 4 and 5, built as recommended;
+the owner has been asked and may change it:
+
+- **D90-A.
+  Turning one's own factor off, and new recovery codes, take a signed-in
+  session with the password,** as turning it on does (D78-B),
+  asked before any code is judged or counted;
+  an API key used directly is refused.
+  Else a leaked key, without the password, could send wrong codes until the 30
+  that close the user's codes.
+  Cost: right after the password dialog, which takes a code itself,
+  the user waits for the next one;
+  the code the dialog took is answered `second_code_used` and counts nothing.
+  The box's reset stays.
+  Not chosen: B, wrong codes there count toward the lockout only, not the 30;
+  cost: a leaked key can guess codes and turn the factor off.
 
 ### What stays as it is
 
@@ -678,10 +699,12 @@ Built first.
     the ten codes answered once,
     `end_others` ending the user's other sessions and keys,
     the calling session marked; `DELETE`,
-    oneself with a code or a recovery code,
+    oneself with a code or a recovery code, from a session asked for the
+    password (D90-A),
     or by a holder of `users` who outranks the user, from a session alone,
     asked for the password, ending the user's sessions (D79-A),
-    one's own refused (D71); `POST …/recovery` with a code: ten new codes.
+    one's own refused (D71); `POST …/recovery` with a code, from a session
+    asked for the password (D90-A): ten new codes.
   - `asks.go`: the routes' rows in `askRoutes`.
   - `users_api.go`, `login_api.go`:
     `second_factor` in a user's view and in `/me`.
@@ -692,7 +715,9 @@ Built first.
   the open server; enrolment without the password, with a wrong first code,
   after ten minutes; the codes once; the others ended;
   the reset's push and log line; a reset by an API key, one that manages users
-  too, refused; a session asked and not asked within five minutes.
+  too, refused; a session asked and not asked within five minutes;
+  one's own turning off and new codes by a key refused and by a stale session
+  asked, nothing counted.
   `cmd/massimo/user_test.go`: `totp off` and `list`.
 - **Documents:**
   `docs/api-v1.md` (Users, a section "The second factor"), the OpenAPI file,
@@ -862,7 +887,7 @@ Built first.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.3`
+The plan: `chore(aps): +SecondFactor v1.4`
 
 Block 1:
 
@@ -908,3 +933,5 @@ Assisted-by: claude-code:claude-sonnet-5-5
 - v1.3 (2026-12-10): D83-A and D84-A confirmed by the owner;
   D85-A, with "(if enabled)" in the FIPS notice;
   D86-A, built as recommended in Block 4.
+- v1.4 (2026-12-10): D90-A from the security review of Blocks 4 and 5,
+  built as recommended in Block 4.
