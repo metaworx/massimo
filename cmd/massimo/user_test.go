@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -454,6 +455,7 @@ func TestHelpCreatesNoStore(t *testing.T) {
 		{true, "user add -h"}, {true, "user add anna -h"}, {true, "user list -h"},
 		{true, "user passwd -h"}, {true, "user disable -h"}, {true, "user enable -h"},
 		{true, "user token -h"}, {true, "user tokens -h"}, {true, "user revoke -h"}, {true, "user rename -h"},
+		{true, "user totp -h"}, {false, "user totp"}, {false, "user totp anna"}, {false, "user totp anna on"},
 		{true, "store -h"}, {true, "store help"}, {true, "store backup -h"},
 		{true, "store migrate -h"}, {true, "store info -h"},
 		{true, "store keygen -h"}, {true, "store inspect -h"}, {true, "store decrypt -h"},
@@ -795,5 +797,77 @@ func TestUserListChain(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("no %q in %s", want, out)
 		}
+	}
+}
+
+// massimo user totp <name> off takes a user's second factor away and ends
+// its sessions, its keys kept; user list shows who has one (AP
+// SecondFactor, Block 4).
+func TestUserSecondFactorOff(t *testing.T) {
+	clearCubeEnv(t)
+	dir := t.TempDir()
+	t.Setenv(env.DataVar, dir)
+	ctx := context.Background()
+	for _, name := range []string{"anna", "bert"} {
+		if _, err := runUserWith(t, "", "add", name, "-no-password"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := store.Open(dir, store.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	anna, _, _ := st.User(ctx, "anna")
+	if _, err := st.SetFactor(ctx, anna.ID, []byte("placeholder-secret-0"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.AddSession(ctx, anna.ID, "browser", time.Now().Add(time.Hour), true); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := st.AddKey(ctx, anna.ID, store.KeyOptions{Label: "script"}); err != nil {
+		t.Fatal(err)
+	}
+	// factors is user list's SECOND FACTOR column by user.
+	factors := func() map[string]string {
+		t.Helper()
+		out, err := runUserWith(t, "", "list")
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		from, to := strings.Index(lines[0], "SECOND FACTOR"), strings.Index(lines[0], "TOKENS")
+		if from < 0 || to < from {
+			t.Fatalf("no column SECOND FACTOR: %s", out)
+		}
+		got := map[string]string{}
+		for _, l := range lines[1:] {
+			got[strings.Fields(l)[0]] = strings.TrimSpace(l[from:to])
+		}
+		return got
+	}
+	if got := factors(); got["anna"] != "yes" || got["bert"] != "no" {
+		t.Errorf("before: %v", got)
+	}
+	if _, err := runUserWith(t, "", "totp", "bert", "off"); err == nil || !strings.Contains(err.Error(), "no second factor") {
+		t.Errorf("a user without one: %v", err)
+	}
+	if _, err := runUserWith(t, "", "totp", "nobody", "off"); err == nil || !strings.Contains(err.Error(), "no user") {
+		t.Errorf("no such user: %v", err)
+	}
+	out, err := runUserWith(t, "", "totp", "Anna", "off")
+	if err != nil || !strings.Contains(out, "second factor of anna turned off") {
+		t.Fatalf("off: %q %v", out, err)
+	}
+	if got := factors(); got["anna"] != "no" {
+		t.Errorf("after: %v", got)
+	}
+	tokens, err := st.Tokens(ctx, anna.ID)
+	if err != nil || len(tokens) != 1 || tokens[0].Kind != store.TokenAPI {
+		t.Errorf("what is left: %+v %v", tokens, err)
+	}
+	rows, err := st.Events(ctx, store.EventQuery{Kind: "change", Limit: 10})
+	if err != nil || !slices.ContainsFunc(rows, func(r store.Event) bool { return strings.Contains(fmt.Sprintf("%s", r.Data), "second_factor.reset") }) {
+		t.Errorf("no line of the reset among %d: %v", len(rows), err)
 	}
 }

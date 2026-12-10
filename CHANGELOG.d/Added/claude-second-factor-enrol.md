@@ -1,2 +1,2 @@
 - A user turns a second factor on and off through
-  `/api/v1/users/{name}/second-factor`.
+  `/api/v1/users/{name}/second-factor`; `massimo user totp <name> off`.
