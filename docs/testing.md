@@ -241,6 +241,7 @@ two reads where one moment is compared.
 | Go | `testkit.HoldRequest(t, addr, method, path, header, body, n)`, then `Held()` and `Finish(what)`; `testkit.NewMoments(t)` | a request that is to be in flight when the server is stopped or cut off: sent in part and held until the server says it holds it (`100 Continue`), never by a sleep after its head, with the step that follows it waiting for a sign of the server's own; the moments of every step logged | "The kit" |
 | Go | `logMark`, `logAfter`, `logAfterN`, `logLines` | the next line of the log's API after an action, in `internal/server` | "The log's cursor" |
 | Go | `storekit.Events(t, st, q)` | the log's rows read from the store itself, a count before an action among them: the lines handed to the store's writer written first | "The log's cursor" |
+| Go | `stepCount` with `waitSteps`, `waitStepsAtLeast` (`internal/server`) | a count the tests wait for that a watch of the server keeps (the Cube's clock check, the slots' readings, the congruence check): counted once the step's events are out, so that the log read after the wait has them | "A count after its events" |
 | Go | `pumpSync` | after a change seen through the API, before the log, the stream's events, the alerts or the next change | "The pump" |
 | UI | `answered(page, held=…)`, `ApiReads` | before a test counts what an action read, or checks what the answers drew | "The page's reads all answered" |
 | UI | `taken(page, predicate)` | a check of what an answer drew, or a step it must come before: the page has read its body | "The answer taken" |
@@ -1167,6 +1168,26 @@ The cursor or a watch of the server's log (`withLog`, `testkit.LogWatch`):
   but a test of what the API's log keeps waits through the cursor:
   the printed line has no id,
   and is printed before the store keeps it, or drops it.
+
+## A count after its events
+
+A watch of the server that a test waits on keeps its count in a `stepCount`
+(`internal/server/stepcount.go`): the Cube's clock check (`clockCheck.checks`),
+the slots' readings (`slots.readings`) and the congruence check (`cong.checks`).
+A step counts itself with `done()` only once its events went through `rt.emit`,
+never before:
+the log's route flushes the store's writer before it reads,
+but an event that `emit` has not yet handed to the store is not in what it flushes,
+so a test that read the log on seeing the count found the warning and missed the "ok" next to it
+(AP ClockWakeup v1.2, Block 3; the Race job of CI run 48621598872).
+
+- **`waitSteps(t, what, &count, n)`** waits until the count is exactly `n`,
+  the wait of the tests that start one step and wait for it.
+- **`waitStepsAtLeast(t, what, &count, n)`** waits until it is `n` or more,
+  for a test that holds no exact count.
+- **A new watch the tests wait for** takes a `stepCount`,
+  counts after its emit, and waits with these helpers;
+  the count is never a field the step bumps under its own lock before its events.
 
 ## The pump
 

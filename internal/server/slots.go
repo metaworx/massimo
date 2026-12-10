@@ -86,7 +86,7 @@ type slotWatch struct {
 	level     string    // the level logged in the run: "", warn or error
 	logged    time.Time // when it was logged
 	free      int       // the count at the last reading
-	readings  int       // the readings taken, which the tests wait for
+	readings  stepCount // the readings taken, counted once their events are out; the tests wait for it
 }
 
 // checkNow is the clock of the radio health checks, the readings of the
@@ -148,7 +148,6 @@ func (s *Server) slotsGreeting(ctx context.Context, rt *runtime) {
 func (s *Server) slotsRead(rt *runtime, free int, now time.Time) {
 	w := &rt.slots
 	w.mu.Lock()
-	w.readings++
 	w.free = free
 	var ev *event
 	if free >= slotsWarnBelow {
@@ -189,6 +188,7 @@ func (s *Server) slotsRead(rt *runtime, free int, now time.Time) {
 	if ev != nil {
 		rt.emit(*ev)
 	}
+	w.readings.done()
 }
 
 // event is the slots event of a state, a step from another where from is
