@@ -31,18 +31,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from conftest import TOKEN, URL, api_call, clear_preferences, server_holds_settings, token_user
-from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock, sent_requests,
-                     settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until, sign_in, expire,
-                     sessions_of)
-from test_personal_updates import STALE, flip_stale, forget_rules, notify_puts, notify_shown
-from test_preferences import clear_user, operator_key, server_ui, wait_server
+from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
+                      wait_server)
+from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
+                     sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
+                     sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
             "de": "nicht gesendet, da Sie abgemeldet waren: tun Sie es angemeldet noch einmal"}
 SERIAL = "KEQ0000100"
 CUBE_PATH = "**/api/v1/cubes/" + SERIAL
-DIALOG_OPEN = "document.getElementById('login-dialog').open"
+
 
 
 class Refusal:
@@ -93,15 +92,6 @@ def shows_not_sent(page, case):
 def nothing_waits(page):
     """Whether no tile holds a stepped setpoint waiting for its time."""
     return page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)")
-
-
-def own_page(new_context, guard, watch):
-    """A page of its own, without the test's token, for a sign-in by
-    name, as test_login.py's; the console is not watched there."""
-    page = new_context().new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    return page
 
 
 def test_write_not_sent_again(new_context, case, watch, guard):
@@ -182,7 +172,6 @@ def test_cube_save_after_the_sign_in(page, case, watch):
     """Cube settings' Save that meets a 401 is a failed save: the cross
     on Save, the draft kept, the region's line saying why, also after the
     sign-in, and nothing sent again; the next Save sends it once."""
-    from test_unsaved import save_state, wait_save
     watch.expected.append(("/cubes/" + SERIAL, 401))
     refusal = Refusal(page, CUBE_PATH, "PUT", answer=ok)
     _, form = open_cube_panel(page)
@@ -600,22 +589,11 @@ def test_dismissed_then_a_later_sign_in(page, case, watch, holds):
 HELD_KEY = "massimo.held"
 
 
-def leaving_page(new_context, guard, watch):
-    """A page of its own, the owner's key its token at its first load
-    alone, under Playwright's clock: a reload after the session ended
-    starts with the token the page kept, as a browser's does, where the
-    page fixture's token comes back at every load."""
-    ctx = new_context()
-    ctx.add_init_script("if (!sessionStorage.getItem('ui-test-token')) {"
-                        f" sessionStorage.setItem('ui-test-token', '1'); localStorage.setItem('massimo.token', {TOKEN!r}); }}")
-    ctx.clock.install()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.goto(URL)
-    wait_rooms(page)
-    assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
-    return page
+# own_page's options for a page of its own, the owner's key its token at its
+# first load alone, under Playwright's clock: a reload after the session ended
+# starts with the token the page kept, as a browser's does, where the page
+# fixture's token comes back at every load.
+LEAVING = {"token": "first", "clock": True, "ready": "started"}
 
 
 def hold_changes(page):
@@ -624,7 +602,7 @@ def hold_changes(page):
     the sign-in card opens and holds both pushes (holdPushes of login.js).
     It answers the rule's state as flipped."""
     notify_shown(page)
-    flipped = not page.locator(STALE).is_checked()
+    flipped = not page.locator(STALE_ROW).is_checked()
     pause_clock(page)
     try:
         flip_stale(page)
@@ -653,7 +631,7 @@ def test_a_change_the_sign_in_holds_is_sent_after_it(new_context, case, watch, g
     which stays. Once taken, nothing is kept (AP SteadyTests v2.3,
     Block 11). Fails on the page before: the server's poll won, and a
     reload kept nothing."""
-    page = leaving_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, **LEAVING)
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         puts = notify_puts(page)
@@ -691,7 +669,7 @@ def test_another_users_sign_in_drops_what_was_held(new_context, case, watch, gua
     the sign-in (loadPreferences). Fails on the page before: the owner's
     poll, which the browser kept, went to the operator."""
     op, op_id = operator_key()
-    page = leaving_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, **LEAVING)
     try:
         clear_user(op)
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
@@ -720,7 +698,7 @@ def test_a_change_said_not_sent_is_not_kept(new_context, case, watch, guard):
     back; the page reloaded with the card open keeps nothing, and the same
     user's sign-in sends nothing of it (AP SteadyTests v1.1, D14-A; v2.3,
     Block 11)."""
-    page = leaving_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, **LEAVING)
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         pushes = []
@@ -792,7 +770,7 @@ def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
     away for good, the focus on ☰; dropped, it stays through a reload and
     goes at a sign-out. Fails on the page before: the held poll overwrote
     the newer one and the old changes were sent, and nothing was told."""
-    page = leaving_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, **LEAVING)
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         puts = notify_puts(page)
@@ -827,7 +805,7 @@ def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
                                       page.evaluate("(on) => t(on ? 'kept.on' : 'kept.off')", flipped), why)
             assert sorted(lines) == sorted([["setting", "poll", "dropped", poll_line], ["rule", "device_stale", "dropped", rule_line]]), f"the notice: {lines}"
             assert page.evaluate("state.settings.poll === 10 && !prefsSync.timer"), "the old poll neither shown nor waiting to be sent"
-            assert page.locator(STALE).is_checked() is not flipped and not puts, f"nor the old rule: {puts}"
+            assert page.locator(STALE_ROW).is_checked() is not flipped and not puts, f"nor the old rule: {puts}"
             assert (server_ui() or {}).get("poll") == 10, "the server's poll as it was"
             page.reload()
             assert wait_until(page, "state.eventsOpen", 10), "the reloaded page has started"
@@ -866,7 +844,7 @@ def test_a_scheme_the_sign_in_holds_is_sent_after_it(new_context, case, watch, g
     it). Fails on a page whose sign-in does not take the kept schemes: the
     server's older colours win."""
     name = f"Kept {case.width}-{case.lang}"
-    page = leaving_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, **LEAVING)
     try:
         assert wait_server(page, lambda ui: ui.get("poll") == 10), "the page hands its settings to the server first"
         doc = page.evaluate("(n) => Object.assign(schemeDoc(schemeById('massimo')), { name: n })", name)

@@ -9,29 +9,13 @@ run of a case has an installation of its own (helpers.own_id), revoked
 at the end: a revoked integration stays, disabled, and a request from
 its installation would join it."""
 import json
-import urllib.request
 
 import pytest
 
-from conftest import TOKEN, URL, api_call, api_open
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page,
-                     proofs_of, reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until,
-                     sign_in, sign_out_asked)
-from test_admin_updates import stub_integrations
-
-HEADER = "X-MassimoHA-On-Behalf-Of"
-
-
-def raw_call(method, path, body=None, headers=None):
-    """A request without the test token: the integration's own."""
-    data = json.dumps(body).encode() if body is not None else None
-    h = dict(headers or {})
-    if data is not None:
-        h["Content-Type"] = "application/json"
-    req = urllib.request.Request(URL.rstrip("/") + "/" + path.lstrip("/"), method=method, headers=h, data=data)
-    with api_open(req) as resp:
-        text = resp.read()
-        return resp.status, json.loads(text) if text else None
+from conftest import api_call, case_ended, raw_call
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
+                     reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
+                     sign_out_asked, is_read, GUARD_IG, GUARD_REQ, IG_STUB, IG_USER, ON_BEHALF_HEADER, REQ_STUB, stub_integrations, own_page)
 
 
 @pytest.mark.fresh_session
@@ -88,7 +72,7 @@ def test_register_and_link(page, case):
         assert page.locator("#integrations-msg").inner_text() == want, "and says so"
         approved = page.locator(sel)
         on_behalf = f"id={subject}; level=control; name=operator; instance={instance}"
-        status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + key["key"], HEADER: on_behalf})
+        status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + key["key"], ON_BEHALF_HEADER: on_behalf})
         assert status == 200 and me["acts_for"]["id"] == subject, "the integration acts for its user"
 
         approved.locator("summary").click()
@@ -116,7 +100,7 @@ def test_register_and_link(page, case):
         # never acted, or not approved: nothing linked (a 404)
         cleanup(lambda: undo("the integration user's link",
                              lambda: api_call("PUT", f"api/v1/integrations/{uuid}/users/{subject}", {"user": None})),
-                lambda: _end(uuid))
+                lambda: case_ended(uuid))
 
 
 @pytest.mark.cases("1100-en", "390-de")
@@ -149,7 +133,7 @@ def test_an_approval_asks_for_the_password(page, case, watch):
         got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
         assert got["state"] == "active", f"approved: {got}"
     finally:
-        _end(uuid)
+        case_ended(uuid)
     show_view(page, "tiles")
 
 
@@ -222,17 +206,6 @@ def _approval_expired(page, case, uuid):
         assert scroll_width(page) <= case.width, "no horizontal scroll with approval expired"
     finally:
         reads.clear("**/api/v1/integrations")
-
-
-def _end(uuid):
-    """The case's request refused, or its integration revoked."""
-    for i in api_call("GET", "api/v1/integrations"):
-        if i["uuid"] != uuid:
-            continue
-        if i["state"] == "pending":
-            api_call("POST", f"api/v1/integrations/{uuid}/refuse")
-        elif i["state"] == "active":
-            api_call("DELETE", f"api/v1/integrations/{uuid}")
 
 
 def found_box(page):
@@ -350,11 +323,6 @@ def test_nothing_of_the_lan_before_its_answer(page, case):
         show_view(page, "tiles")
 
 
-def is_read(end):
-    """A test of a GET whose path ends with end."""
-    return lambda r: r.method == "GET" and r.url.split("?")[0].endswith(end)
-
-
 def test_the_newest_read_of_the_integrations_wins(page, case):
     """Two showings of System settings whose reads of the integrations
     overlap, each answered with the server's list as it was at its
@@ -366,7 +334,6 @@ def test_the_newest_read_of_the_integrations_wins(page, case):
     read's list follows the first's, without it (AP LooseEnds, Block 3).
     Fails on the page before: the older answer, written last, took the
     request out."""
-    from test_parts_guard import GUARD_REQ, REQ_STUB
     held = []
     asks = {"now": False}
 
@@ -432,7 +399,6 @@ def test_the_newest_read_of_a_panel_wins(page, case, reads):
     does for an open panel: the opening's read answered last leaves the
     newer read's users (AP LooseEnds, Block 3). Fails on the page before:
     the older answer, written last, put its user back."""
-    from test_parts_guard import GUARD_IG, IG_STUB, IG_USER
     old_user = dict(IG_USER, id="c" * 32, name="Old user")
     held = []
 
@@ -488,7 +454,6 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
     whatever was chosen and sent them all with the attach, widening the
     integration's maximum, and where the switches were a copy sent
     always, which wrote back a maximum changed meanwhile."""
-    from test_parts_guard import GUARD_IG, GUARD_REQ, IG_STUB, REQ_STUB
     request = dict(REQ_STUB, instance_id=IG_STUB["instance_id"])
     stored = {"max": IG_STUB["max_caps"]}
     reads.change("**/api/v1/integrations", lambda body: [request, dict(IG_STUB, max_caps=stored["max"])])
@@ -552,7 +517,6 @@ def test_a_key_only_from_the_request(page, case, reads):
     such switch; an integration whose key is held to addresses says so in
     its panel. Stubbed (test_parts_guard.py's), so that nothing is
     registered."""
-    from test_parts_guard import GUARD_IG, GUARD_REQ, IG_STUB, REQ_STUB
     unknown = dict(REQ_STUB, uuid="c" * 32, name="Unknown address", request_remote="")
     reads.change("**/api/v1/integrations", lambda body: [REQ_STUB, unknown, dict(IG_STUB, key_from=["192.0.2.30/32"])])
     details = safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", lambda route: route.fulfill(
@@ -756,7 +720,7 @@ def test_a_sign_out_during_the_reload_reads_no_users(new_context, case, watch, g
     after its await without the session's number: the users were read
     with no key after the sign-out, and again with the operator's after
     the sign-in."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     guard_ig, _ = stub_integrations(page)
     users = []
     page.on("request", lambda r: users.append(r.headers.get("authorization", "")) if r.method == "GET" and r.url.endswith("/api/v1/users") else None)

@@ -652,6 +652,14 @@ hence `failed_checks_forgotten`.
   and the next a whole interval after it;
   Rooms' button while Rooms is shown reads nothing and leaves the poll,
   and the page's start reads the rooms once;
+  System settings reads the roles once where their answer comes last
+  (AP SteadyTests v2.11, Block 28),
+  the user list's role choice taking the read under way and offering what it answers,
+  or the default roles where it fails;
+  Maintenance, and Cube settings,
+  shown again while the kinds of server backup target,
+  or the Cube's devices, are still being read,
+  ask for them once;
   Personal settings shown while a sign-out waits for the signed-out language's
   table reads nothing of My profile, and the page ends signed out;
   in that wait the rooms are gone, the stream closed, the poll stopped,

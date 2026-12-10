@@ -28,7 +28,7 @@
 import type { ServerBackup, ServerBackupCopy, ServerBackupKey, ServerBackupKind, ServerBackupList, ServerBackupResult, ServerBackupStep, ServerBackupTarget, ServerBackupTargetState } from "../api";
 import type { ServerEvent } from "../model/event";
 import { actionRunner, type Outcome } from "../shared/action";
-import { burstReader } from "../shared/burst";
+import { burstReader, sharedReader } from "../shared/burst";
 import { forgetForms } from "../shared/forms";
 import { can } from "../shared/me";
 import { isShown } from "../shared/pages";
@@ -143,9 +143,8 @@ export async function loadKeys(): Promise<void> {
   }
 }
 
-/** loadKinds reads the kinds of target and their fields once, for a holder of backup.server: they change only with the server, whose new version loads the page again. */
-export async function loadKinds(): Promise<void> {
-  if (sb.kinds || !can("backup.server")) return;
+/** readKinds reads the kinds of target and their fields; a failure is said under the targets. */
+async function readKinds(): Promise<void> {
   const n = session();
   try {
     const kinds = (await api<ServerBackupKind[]>("GET", TARGETS + "/kinds")) || [];
@@ -153,6 +152,14 @@ export async function loadKinds(): Promise<void> {
   } catch (e) {
     if (stillSession(n)) card.targets = { text: t("serverbackup.readFailed", { error: (e as Error).message }), ok: false };
   }
+}
+
+/** The kinds' reader, whose read under way a later showing takes. */
+const kindsReader = sharedReader(readKinds);
+
+/** loadKinds reads the kinds of target and their fields once, for a holder of backup.server: they change only with the server, whose new version loads the page again. */
+export async function loadKinds(): Promise<void> {
+  if (!sb.kinds && can("backup.server")) await kindsReader.take();
 }
 
 /** loadShown reads everything the card shows, as Maintenance is shown: each read asks for the capability it needs. */

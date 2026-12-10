@@ -1,4 +1,4 @@
-# AP SteadyTests v2.10: One of the three server changes seen on a real Cube
+# AP SteadyTests v2.11: ARM machines without 32-bit, and roles read twice
 
 ## TL;DR
 
@@ -7,7 +7,10 @@ v2 replaces it: a check for each point v1 left to look into,
 the flakes seen since,
 and the changes the owner chose from what the checks and the builds found.
 
-Nothing is left to build.
+Left to build: Blocks 27 and 28, for two CI failures of 2026-12-10.
+The armv6 tests fail on an ARM machine that cannot run 32-bit programs,
+and System settings sometimes reads the roles twice.
+
 Of Block 5's three server changes one was seen on a real Cube;
 the other two are recorded as not observed.
 
@@ -52,6 +55,8 @@ and the three server changes looked for on a real Cube (Block 5).
 24. KeptNoticeAwaited: the notice's test waits for the notice
 25. ServerStartWaits: a test server gets longer to start
 26. ProxySearchScaled: the proxy search test's wait scales
+27. ArmFallback: the armv6 tests on a machine without 32-bit
+28. RolesReadOnce: System settings reads the roles once
 
 ## Discussion
 
@@ -161,6 +166,16 @@ The owner, 2026-12-10, on whether to send one write for Block 5
 - D114-A: the write, on the owner's test Cube.
   The other two changes are recorded as not observed.
 
+The owner, 2026-12-10, on two CI failures the session of AP TestHelpers reported
+(D116: the armv6 job; D117: a page test): "Yes, build both".
+
+- D116-A: the armv6 job tries the machine first
+  and emulates only where it must: Block 27.
+  Not taken: emulating on every machine (B),
+  and running a failed job again by hand (C).
+- D117-A: the user list takes the roles' read that is under way: Block 28.
+  Not taken: a test that allows one read or two (B), and leaving it (C).
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -177,8 +192,9 @@ The owner, 2026-12-10, on whether to send one write for Block 5
   "EXEC D99-B D100-A" Blocks 19 and 20,
   "EXEC as recommended" on D101 to D103 Blocks 21 to 23,
   on D104 to D106 Blocks 24 to 26,
-  and "EXEC++" with D111-B Block 5,
-  its one write with D114-A.
+  "EXEC++" with D111-B Block 5,
+  its one write with D114-A,
+  and "Yes, build both" on D116 and D117 Blocks 27 and 28.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
@@ -209,6 +225,8 @@ The owner, 2026-12-10, on whether to send one write for Block 5
   Blocks 16 and 17, and Block 18.
   A third for Blocks 19 and 20, a commit each, as the owner asked.
   Two more: Block 21, and Blocks 22 and 23, a commit each.
+  And two for Blocks 27 and 28, one each:
+  Block 27 holds up every other pull request, so it does not wait for 28.
 - **The Pi 1's processor stays checked:**
   where the armv6 tests leave QEMU for a real ARM machine,
   a short run under QEMU as the Pi 1's core stays,
@@ -800,6 +818,32 @@ The answer was `confirmed`.
 the first change, observed.
 What went over the air is not known.
 
+### For Block 27: the machine without 32-bit
+
+On 2026-12-10 `make test-armv6` failed five times,
+each with "exec format error" for every test binary:
+twice on #616 (run 48454226223)
+and three times in a row on #624 (runs 48537186358 and 48539491422),
+with the image and the Go version of the runs that passed.
+The step after it, which runs under `qemu-arm`, passed.
+Others report GitHub ARM machines whose processor runs no 32-bit programs
+(posit-dev/commons issue 574, halide/Halide issue 9752).
+That this is the cause here is inferred from the errors, not shown.
+
+### For Block 28: the roles read twice
+
+`test_pages_read_at_each_showing_what_they_read` failed once,
+in #624's run 48537186358 (390-en), and passed its retry:
+System settings read `roles` twice.
+By reading, not shown by a run:
+showing System settings starts the roles card's load (`loadRoles`)
+and the user list's (`loadUsers`).
+The user list reads the users, then the login providers,
+then the roles for its role choice unless the page holds them
+(`loadRolesForUsers`).
+Where the card's read has not answered by then,
+the roles are asked for again.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -1247,7 +1291,7 @@ What went over the air is not known.
 - **Status:** done: merged 2026-12-10, #613.
   `workdir_until` waits as long as the program runs, 120 s at most,
   in the UI suite's, the emulator suite's and the store fixture's scripts;
-  the store fixture's was not run.
+  the store fixture's, not run then, ran later that day without a fault.
 - **Goal:**
   a test server that is slow to start does not fail the run,
   and one that has died fails it at once.
@@ -1273,11 +1317,54 @@ What went over the air is not known.
 - **Result:**
   one `test(proxy)` commit, no CHANGELOG bullet.
 
+### Block 27: ArmFallback
+
+- **Status:** not built.
+- **Goal:**
+  the armv6 job passes on a machine that runs no 32-bit programs,
+  and is as fast as now on one that does.
+- **Steps:**
+  1. Before the tests, the job tries a small program built for `GOARM=6`.
+  2. Where it runs, the tests run as now.
+     Where it does not, they all run under `qemu-arm`,
+     with the longer waits `make test-armv6` gives an emulated run.
+     The job says which of the two it did.
+  3. A sweep for other jobs that run 32-bit ARM programs on an ARM machine;
+     where there is more than one, they take the same check.
+  4. Proof: a run of the job with the emulation forced, green, its time recorded.
+- **Result:**
+  one `ci(…)` commit, no CHANGELOG bullet,
+  in a pull request of its own into `maint/0.18`.
+
+### Block 28: RolesReadOnce
+
+- **Status:** not built.
+- **Goal:**
+  showing System settings reads the roles once,
+  whichever of its reads is answered first.
+- **Steps:**
+  1. The cause shown first:
+     with the roles' read held back until the user list's reads are answered,
+     the page reads the roles twice.
+     Where it does not, the block stops and says so.
+  2. The user list takes the roles' read that is under way.
+  3. A sweep of the page for other loads that ask for what another is reading;
+     where there is more than one, they share a helper.
+  4. A test with the read held back: it fails before and passes after.
+- **Result:**
+  one `fix(ui)` commit, no CHANGELOG bullet,
+  as nothing a user sees changes,
+  in a pull request of its own into `maint/0.18`.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.10`, onto `maint/0.18`.
+This revision: `chore(aps): +SteadyTests v2.11`, onto `maint/0.18`.
 
 ## Change History
+
+- v2.11 (2026-12-10): adds Blocks 27 and 28 on the owner's "Yes, build both"
+  (D116-A, D117-A),
+  and records the store fixture's script of Block 25 as run.
 
 - v2.10 (2026-12-10): records D114-A and Block 5 as done:
   one write on the owner's test Cube showed the first of its three changes.

@@ -8,16 +8,8 @@ fake Cube; the routes have their Go tests
 import json
 import re
 
-from helpers import REPAIR_BUDGET, RepairStub, assert_busy, hold, named_buttons, scroll_width, sent_requests, stub_me, unhold, wait_held, wait_until
-
-TILE = ".room:has(.mode-auto:not(.hidden))"
-
-
-def answer(held, body):
-    """Answers the held wakeups with body."""
-    for route in held:
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    held.clear()
+from helpers import (REPAIR_BUDGET, RepairStub, AUTO_TILE, answer_all, assert_busy, hold, named_buttons, scroll_width, sent_requests, stub_me, unhold,
+                     wait_held, wait_until)
 
 
 def budget_text(page, key, params=None):
@@ -32,7 +24,7 @@ def test_wake_up_from_the_room_menu(page, case):
     menu closing, the item turning until the answer; the tile's line then
     says that the room's devices listen for about a minute, with the
     budget."""
-    tile = page.locator(TILE).first
+    tile = page.locator(AUTO_TILE).first
     tile.wait_for()
     rid, name = tile.get_attribute("data-id"), tile.locator(".room-name-btn").inner_text().strip()
     sel = '.room[data-id="%s"]' % rid
@@ -49,7 +41,7 @@ def test_wake_up_from_the_room_menu(page, case):
         assert len(sent) == 1 and re.search(r"/api/v1/cubes/[^/]+/rooms/%s/wakeup$" % rid, sent[0]), f"to the room's route: {sent}"
         assert tile.locator(".tile-head > details.menu").get_attribute("open") is None, "the menu closes"
         assert_busy(page, sel + " .menu-wakeup", "the menu's Wake up while it is sent")
-        answer(held, {"ok": True, "accepted": True, "line": "z:1e,G,%02x" % int(rid), "budget": REPAIR_BUDGET})
+        answer_all(held, {"ok": True, "accepted": True, "line": "z:1e,G,%02x" % int(rid), "budget": REPAIR_BUDGET})
         want = budget_text(page, "result.roomAwake", {"name": name})
         assert wait_until(page, "document.querySelector(%r)?.textContent === %s" % (sel + " .tile-result", json.dumps(want)), 5), \
             "the tile says the room listens for about a minute"
@@ -92,14 +84,14 @@ def test_wake_up_a_device(page, case):
         assert wait_held(page, held), "the wakeup's POST is sent at once"
         assert len(sent) == 1 and re.search(r"/api/v1/cubes/[^/]+/devices/[^/]+/wakeup$", sent[0]), f"to the device's route: {sent}"
         assert_busy(page, ".repair-item[data-repair=wakeup] .repair-direct", "Wake up while it is sent")
-        answer(held, {"ok": True, "accepted": True, "line": "z:1e,D,0abcde", "budget": REPAIR_BUDGET})
+        answer_all(held, {"ok": True, "accepted": True, "line": "z:1e,D,0abcde", "budget": REPAIR_BUDGET})
         want = budget_text(page, "repair.wakeupDone")
         assert wait_until(page, "document.querySelector('.repair-item[data-repair=wakeup] .repair-result.ok')?.textContent === %s"
                           % json.dumps(want), 5), "the device listens for about a minute"
 
         button.click()
         assert wait_held(page, held), "a second wakeup is sent"
-        answer(held, {"ok": True, "accepted": False, "line": "z:1e,D,0abcde", "budget": REPAIR_BUDGET})
+        answer_all(held, {"ok": True, "accepted": False, "line": "z:1e,D,0abcde", "budget": REPAIR_BUDGET})
         want = page.evaluate("t('repair.wakeupNotTaken')")
         assert wait_until(page, "document.querySelector('.repair-item[data-repair=wakeup] .repair-result.bad')?.textContent === %s"
                           % json.dumps(want), 5), "the Cube did not take it"
@@ -115,7 +107,7 @@ def test_no_wake_up_without_repair(page, case):
     try:
         stub_me(page, ["read", "setpoint", "lock"])
         assert wait_until(page, "document.body.classList.contains('no-repair')", 5), "the page knows the role has no repair"
-        tile = page.locator(TILE).first
+        tile = page.locator(AUTO_TILE).first
         tile.locator(".tile-head > details.menu summary").click()
         tile.locator(".menu-lock").wait_for(state="visible")
         assert tile.locator(".menu-wakeup").is_hidden(), "no Wake up"

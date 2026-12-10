@@ -19,7 +19,7 @@ its next poll of the Cube. So the test keeps its thermostat
 """
 import re
 
-from helpers import isolate_log, scroll_width, show_view, wait_log_live, wait_until
+from helpers import isolate_log, scroll_width, show_view, wait_log_live, wait_until, head_problem_icons
 
 ROOMS = "**/rooms?devices=all"
 
@@ -64,11 +64,6 @@ def room_of(page, name):
     return page.locator(".room", has=page.locator(".room-name", has_text=name)).first
 
 
-def head_icons(room):
-    """The symbols of a tile head's problem icons."""
-    return room.locator(".tile-head .problems-sum svg use").evaluate_all("(us) => us.map((u) => u.getAttribute('href'))")
-
-
 def told_thermostat(rf, told):
     """A change of the rooms read (reads.change): the thermostat rf in
     auto at 20 °C, with told["confirmation"], its write's, where it is
@@ -106,7 +101,7 @@ def test_unconfirmed_marks(page, case, reads):
 
     confirmation("pending", ["mode", "setpoint"])
     room.locator(".setpoint-big", has_text=re.compile(r"^20[.,]0")).wait_for()  # the read drawn, at the 20 °C told
-    assert "#icon-unconfirmed" not in head_icons(room), "nothing while pending"
+    assert not any("#icon-unconfirmed" in i for i in head_problem_icons(room)), "nothing while pending"
 
     confirmation("unconfirmed", ["mode", "setpoint"])
     assert wait_until(page, "document.querySelector('.room .tile-head use[href=\"#icon-unconfirmed\"]') !== null", 5), "the tile's icon"

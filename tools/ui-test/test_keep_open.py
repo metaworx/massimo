@@ -16,10 +16,11 @@ import json
 import pytest
 
 from conftest import URL
-from helpers import ApiReads, LOGIN_BOX, assert_login_card_placed, frames, safe_route, same_box, scroll_width, show_view, wait_bubble_at, wait_held, wait_rooms, wait_until
-from test_first_owner import APP, DIALOG_OPEN, IN_FIELD, OPEN, dice_pressed, each_language, owner_card, sent, start_page, turned, wrapped
+from helpers import (ApiReads, LOGIN_BOX, assert_login_card_placed, frames, safe_route, same_box, scroll_width, show_view, wait_bubble_at, wait_held,
+                     wait_rooms, wait_until, own_page, DIALOG_OPEN, IN_FIELD, OPEN_SERVER, OWNER_APP, buttons_wrapped, card_turned, dice_pressed,
+                     each_language, owner_card, requests_noted)
 
-KEPT = dict(OPEN, kept_open=True)
+KEPT = dict(OPEN_SERVER, kept_open=True)
 CONFIRM = "#keep-open-confirm"
 
 
@@ -85,7 +86,7 @@ def test_keep_open_asks_for_the_address(new_context, case, watch, guard):
     check of the browser's own stands in); Back shows the form with what
     was typed in both, the focus on Keep it open…. Fails on the page
     before: no Keep it open…."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     bodies = []
     put_route(page, bodies)
@@ -131,7 +132,7 @@ def test_keep_open_on_another_name_of_the_server(new_context, case, watch, guard
     """The same server reached as localhost: its own address matches,
     the host in capitals too, and the address of 127.0.0.1 does not (the
     other host). Fails on the page before: no Keep it open…."""
-    page = start_page(new_context, guard, watch, OPEN, url=URL.replace("127.0.0.1", "localhost"))
+    page = own_page(new_context, guard, watch, OPEN_SERVER, url=URL.replace("127.0.0.1", "localhost"))
     owner_card(page)
     keep_step(page)
     origin = page.evaluate("location.origin")
@@ -144,8 +145,8 @@ def test_confirm_keeps_the_server_open(new_context, case, watch, guard):
     card's ☰ entry off meanwhile; then who is in says kept_open, the card
     closes and the page starts once, with its banner; a reload asks no
     more. Fails on the page before: no Keep it open…."""
-    stage = {"me": OPEN}
-    page = start_page(new_context, guard, watch, lambda: stage["me"], app=APP)
+    stage = {"me": OPEN_SERVER}
+    page = own_page(new_context, guard, watch, lambda: stage["me"], app=OWNER_APP)
     owner_card(page)
     bodies, held = [], []
     put_route(page, bodies, lambda route: held.append(route))
@@ -164,7 +165,7 @@ def test_confirm_keeps_the_server_open(new_context, case, watch, guard):
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert reads.answered(), f"the page's reads answered: {reads.open}"
     assert bodies == [{"auth.keep_open": True}], f"the setting sent once: {bodies}"
-    assert len(sent(page, "POST", "/events/ticket")) == 1, "the page started once"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == 1, "the page started once"
     assert page.locator("#open-banner").is_visible(), "the open server's banner stays (FirstOwner D30)"
     page.reload()
     wait_rooms(page)
@@ -182,7 +183,7 @@ def test_a_refusal_of_keep_open(new_context, case, watch, guard, refusal):
             return route.abort()
         status = int(refusal)
         route.fulfill(status=status, content_type="application/json", body=json.dumps({"error": f"refused {status}"}))
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     if refusal == "network":
         watch.expected.append(("/api/v1/settings", "net::"))
     else:
@@ -193,7 +194,7 @@ def test_a_refusal_of_keep_open(new_context, case, watch, guard, refusal):
     page.locator("#keep-open-address").fill(page.evaluate("location.origin"))
     page.locator(CONFIRM).click()
     if refusal in ("401", "409"):
-        turned(page)
+        card_turned(page)
         return
     assert wait_until(page, "!document.getElementById('keep-open-msg').classList.contains('hidden')", 5), "the refusal said"
     assert page.evaluate("document.getElementById('keep-open-msg').textContent.startsWith(t('keepOpen.failed', {error: ''}))"), \
@@ -208,7 +209,7 @@ def test_keep_open_on_a_touch_screen(new_context, case, watch, guard):
     so that no soft keyboard comes by itself: the warning takes it, which
     a screen reader then reads first. Fails on the page before: no Keep it
     open…."""
-    page = start_page(new_context, guard, watch, OPEN, has_touch=True, is_mobile=case.width == 390)
+    page = own_page(new_context, guard, watch, OPEN_SERVER, has_touch=True, is_mobile=case.width == 390)
     owner_card(page)
     page.locator("#setup-keep-open").tap()
     page.locator("#keep-open").wait_for(state="visible")
@@ -222,7 +223,7 @@ def test_no_keep_open_where_kept_open(new_context, case, watch, guard):
     the banner, ☰ and Users will open it) offers no Keep it open…. Fails
     on the page before: the button did not exist, so nothing is hidden;
     a forward guard for the opening of the block after."""
-    page = start_page(new_context, guard, watch, KEPT)
+    page = own_page(new_context, guard, watch, KEPT)
     wait_rooms(page)
     assert not page.evaluate(DIALOG_OPEN), "no card on a server kept open"
     page.evaluate("() => { askLogin('owner'); }")
@@ -252,12 +253,12 @@ def test_the_switch_undoes_keep_open(new_context, case, watch, guard):
     an owner" while off too (the walk-through, finding 7). Fails on the
     page before that: no switch."""
     stage = {"me": KEPT}
-    page = start_page(new_context, guard, watch, lambda: stage["me"])
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
     wait_rooms(page)
     bodies = []
 
     def answer(route):
-        stage["me"] = OPEN
+        stage["me"] = OPEN_SERVER
         route.fulfill(status=200, content_type="application/json", body="{}")
     put_route(page, bodies, answer)
     users_section(page)
@@ -288,7 +289,7 @@ def test_the_switch_refused_and_where_it_is_not(new_context, case, watch, guard)
     on a server that asks, and the switch is looked for under it. Fails
     on the page before: no switch."""
     stage = {"me": KEPT}
-    page = start_page(new_context, guard, watch, lambda: stage["me"])
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
     wait_rooms(page)
     watch.expected.append(("/api/v1/settings", 500))
     put_route(page, [], lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"refused"}'))
@@ -300,7 +301,7 @@ def test_the_switch_refused_and_where_it_is_not(new_context, case, watch, guard)
         page.locator("#users-msg").inner_text()
     assert wait_until(page, "document.getElementById('keep-open-switch').checked && !document.getElementById('keep-open-switch').disabled", 3), \
         "the switch on again"
-    for me, card in ((OPEN, True), (None, False)):
+    for me, card in ((OPEN_SERVER, True), (None, False)):
         stage["me"] = me
         page.evaluate("() => loadMe()")
         frames(page)
@@ -319,12 +320,12 @@ def test_the_switch_and_the_card_agree(new_context, case, watch, guard):
     page before: the card hid Keep it open… and the switch stayed off
     until a reload."""
     stage = {"me": KEPT}
-    page = start_page(new_context, guard, watch, lambda: stage["me"])
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
     wait_rooms(page)
 
     def answer(route):
         body = json.loads(route.request.post_data or "{}")
-        stage["me"] = KEPT if body.get("auth.keep_open") else OPEN
+        stage["me"] = KEPT if body.get("auth.keep_open") else OPEN_SERVER
         route.fulfill(status=200, content_type="application/json", body="{}")
     put_route(page, [], answer)
     users_section(page)
@@ -349,8 +350,8 @@ def test_the_turn_lets_the_card_go(new_context, case, watch, guard):
     """Where the read of who is in after Keep it open meets a refusal, the
     card turns to the sign-in, and its ways out are on there again: Select
     server in the card's ☰. Fails on the page before: it stayed off."""
-    stage = {"me": OPEN}
-    page = start_page(new_context, guard, watch, lambda: stage["me"], app=APP)
+    stage = {"me": OPEN_SERVER}
+    page = own_page(new_context, guard, watch, lambda: stage["me"], app=OWNER_APP)
     owner_card(page)
 
     def answer(route):
@@ -367,7 +368,7 @@ def test_the_turn_lets_the_card_go(new_context, case, watch, guard):
     keep_step(page)
     page.locator("#keep-open-address").fill(page.evaluate("location.origin"))
     page.locator(CONFIRM).click()
-    turned(page)
+    card_turned(page)
     assert not page.evaluate("document.getElementById('login-menu-servers').disabled"), "Select server on again"
 
 
@@ -385,14 +386,14 @@ def test_keep_open_measures(new_context, case, watch, guard, app):
     to select.
     Fails on the page before: no Keep it open…."""
     no_clipboard = "Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true });"
-    page = start_page(new_context, guard, watch, OPEN, app=APP if app else None, init=no_clipboard if app else None)
+    page = own_page(new_context, guard, watch, OPEN_SERVER, app=OWNER_APP if app else None, init=no_clipboard if app else None)
     owner_card(page)
     keep_step(page)
 
     def placed(what):
         assert_login_card_placed(page, what)
         assert scroll_width(page) <= case.width, f"no horizontal scroll on {what}"
-        assert not wrapped(page), f"each button's text on one line on {what}: {wrapped(page)}"
+        assert not buttons_wrapped(page), f"each button's text on one line on {what}: {buttons_wrapped(page)}"
     placed("the confirmation")
     if app:
         page.evaluate("() => { document.addEventListener('copy', () => { window.__copied = String(document.getSelection()); }); }")
@@ -424,8 +425,8 @@ def test_the_server_named_on_the_owner_steps(new_context, case, watch, guard):
     D62-A; Block 20) shows on the first owner's form and on the confirmation that
     keeps the server open alike, the title's text each step's own, and
     the card stays where it is as the steps turn."""
-    app = dict(APP, status=dict(APP["status"], server={"name": "Home", "url": URL, "node": "11111111-1111-4111-8111-111111111111", "fp": ""}))
-    page = start_page(new_context, guard, watch, OPEN, app=app)
+    app = dict(OWNER_APP, status=dict(OWNER_APP["status"], server={"name": "Home", "url": URL, "node": "11111111-1111-4111-8111-111111111111", "fp": ""}))
+    page = own_page(new_context, guard, watch, OPEN_SERVER, app=app)
     owner_card(page)
     line = page.locator("#login-server")
     line.wait_for(state="visible")

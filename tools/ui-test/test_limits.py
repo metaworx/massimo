@@ -29,9 +29,8 @@ import pytest
 
 from conftest import CUBE, WINDOW_LIMITS, api_call
 from helpers import (ROOMS, answered, cleanup, css_hidden, fixed_read, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width,
-                     sent_requests, settled, show_view, stub_me, taken, undo, unhold, wait_held, wait_until)
-from test_maint_updates import settings_change
-from test_rooms import change_room, head_shows
+                     sent_requests, settled, show_view, stub_me, undo, unhold, wait_held, wait_until, change_room, head_shows, row_top, saved_line,
+                     settings_change, request_taken, setting)
 
 WARN, ALERT = "#limit-window-warn", "#limit-window-alert"
 STALE, STALE_WALL, KEEP = "#limit-stale", "#limit-stale-wall", "#limit-log-keep"
@@ -89,11 +88,6 @@ LINED = ROWS + ["#announce", "#interval-poll", "#interval-refresh", "#interval-d
 MESSAGES = "(ids) => ids.map((s) => document.querySelector(s + '-msg').textContent)"
 
 
-def limit(key):
-    """A limit as GET /api/v1/settings gives it."""
-    return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
-
-
 def values_are(page, warn, alert):
     """Waits until the two rows have warn and alert chosen."""
     return wait_until(page, "document.querySelector(%s).value === %s && document.querySelector(%s).value === %s"
@@ -123,20 +117,9 @@ def messages(page):
     return page.evaluate(MESSAGES, LINED)
 
 
-def saved(page, value):
-    """The line of a save, naming value as its list names it (D12-B): one
-    full stop after a unit that ends in one."""
-    return page.evaluate("(v) => t('action.saved', {value: v}).replace(/\\.\\.$/, '.')", value)
-
-
 def default_of(page, value):
     """A list's first choice, the default, named with its value."""
     return page.evaluate("(v) => t('steps.default', {value: v})", value)
-
-
-def top(page, sel):
-    """The top of the row of a list, from the page's top, in px."""
-    return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
 
 
 def kept_empty(page, sel):
@@ -146,11 +129,6 @@ def kept_empty(page, sel):
     return page.evaluate("""(s) => { const p = document.querySelector(s);
       return !!p && p.textContent === '' && p.getAttribute('role') === 'status' && !p.classList.contains('hidden')
         && getComputedStyle(p).display !== 'none'; }""", sel)
-
-
-def put_taken(page):
-    """taken for this page's PUT of the settings: a block whose end waits until the page has read its answer."""
-    return taken(page, lambda r: r.request.method == "PUT" and r.url.endswith("/api/v1/settings"))
 
 
 def open_contact():
@@ -216,20 +194,20 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         assert sel.is_enabled() and sel.input_value() == "180", "on, with 3 min, while it saves"
         assert page.evaluate("document.activeElement.id") == WARN[1:], "the focus on it"
         released(page, held[0])
-        said = saved(page, page.evaluate("fmtUnit(3, 'minute')"))
+        said = saved_line(page, page.evaluate("fmtUnit(3, 'minute')"))
         assert wait_until(page, "document.querySelector('%s-msg').textContent === %s" % (WARN, json.dumps(said)), 5), "saved, naming 3 min"
         assert "ok" in (page.locator(WARN + "-msg").get_attribute("class") or ""), "in green"
         frames(page)  # the save ended: the choice takes the next one
-        stored = limit("window_warn_after")
+        stored = setting("window_warn_after")
         assert stored.get("value") == "3m" and stored.get("set") is True and stored.get("in_effect") == "3m", f"3 min, at once: {stored}"
         sel.select_option("default")
         assert wait_held(page, held, n=2), "the second PUT sent"
         assert sent[1] == {"window_warn_after": None}, f"Default as null: {sent}"
         released(page, held[1])
-        said = saved(page, default_of(page, page.evaluate("fmtUnit(5, 'minute')")))
+        said = saved_line(page, default_of(page, page.evaluate("fmtUnit(5, 'minute')")))
         assert wait_until(page, "document.querySelector('%s').value === 'default' && document.querySelector('%s-msg').textContent === %s"
                           % (WARN, WARN, json.dumps(said)), 5), "Default, saved, naming it"
-        assert limit("window_warn_after").get("set") is False, "the server holds none"
+        assert setting("window_warn_after").get("set") is False, "the server holds none"
     finally:
         cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
@@ -276,7 +254,7 @@ def test_a_refusal_shows_on_its_row_by_its_code(page, case, watch):
         hold(page, SETTINGS, "GET", held, sent)
         api_call("PUT", "api/v1/settings", {"window_warn_after": "30m", "window_alert_after": "45m"})
         assert not offs(page, ALERT)["900"], "15 min offered: the page holds the defaults"
-        with put_taken(page) as answer:
+        with request_taken(page, "/api/v1/settings", "PUT") as answer:
             page.locator(ALERT).select_option("900")
         body = answer.value.json()
         assert answer.value.status == 400 and body.get("code") == "setting_alert_under_warning" and body.get("params") == REFUSED, \
@@ -467,7 +445,7 @@ def test_the_new_rows_send_their_steps(page, case):
             assert row_of(page, sel).locator(".confirm-box").count() == 0, f"{body}: no question"
             released(page, held[n])
             frames(page)  # the save ended: the choice takes the next one
-            want = saved(page, value)
+            want = saved_line(page, value)
             assert page.locator(sel + "-msg").inner_text() == want, f"{body}: the row's own line, {page.locator(sel + '-msg').inner_text()!r}"
         got = api_call("GET", "api/v1/settings")
         assert got["stale_after"]["set"] is False and got["stale_after"]["in_effect"] == "50h", f"the default again: {got['stale_after']}"
@@ -513,7 +491,7 @@ def test_a_shorter_log_asks_first(page, case):
         assert sent == [{"log.keep_days": 14}], f"14 days, the row's first request: {sent}"
         released(page, held[0])
         frames(page)
-        assert page.locator(KEEP + "-msg").inner_text() == saved(page, page.evaluate("fmtUnit(14, 'day')")), "the log's line names 14 days"
+        assert page.locator(KEEP + "-msg").inner_text() == saved_line(page, page.evaluate("fmtUnit(14, 'day')")), "the log's line names 14 days"
         for n, (choice, body) in enumerate([("60", {"log.keep_days": 60}), ("0", {"log.keep_days": 0})], start=1):
             sel.select_option(choice)
             assert wait_held(page, held, n=n + 1), f"{body} sent at once"
@@ -764,17 +742,17 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         show_view(page, "maint")
         assert values_are(page, "default", "default"), "both at Default"
         assert kept_empty(page, msg), "the empty line there, a status in the accessibility tree"
-        below = top(page, ALERT)
+        below = row_top(page, ALERT)
         hold(page, SETTINGS, "PUT", held, sent)
         page.locator(WARN).select_option("180")
         assert wait_held(page, held), "3 min sent"
-        assert top(page, ALERT) == below, f"the alert's row still while the save runs: {top(page, ALERT)} after {below}"
+        assert row_top(page, ALERT) == below, f"the alert's row still while the save runs: {row_top(page, ALERT)} after {below}"
         pause_clock(page)
         released(page, held[0])
-        said = saved(page, page.evaluate("fmtUnit(3, 'minute')"))
+        said = saved_line(page, page.evaluate("fmtUnit(3, 'minute')"))
         assert wait_until(page, has % json.dumps(said), 5), f"it names 3 min: {line.inner_text()!r}"
         assert "ok" in (line.get_attribute("class") or ""), "in green"
-        assert top(page, ALERT) == below, f"the alert's row still with the line shown: {top(page, ALERT)} after {below}"
+        assert row_top(page, ALERT) == below, f"the alert's row still with the line shown: {row_top(page, ALERT)} after {below}"
         gap = page.evaluate("""(s) => { const p = document.querySelector(s + '-msg');
           return p.getBoundingClientRect().top + parseFloat(getComputedStyle(p).paddingTop) - document.querySelector(s + '-text').getBoundingClientRect().bottom; }""", WARN)
         assert gap >= 4, f"the line set apart from the hint above it: {gap} px"
@@ -783,11 +761,11 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         page.clock.run_for(200)
         assert wait_until(page, has % "''", 5), f"gone 5 s on: {line.inner_text()!r}"
         assert kept_empty(page, msg), "the empty line still there, a status"
-        assert top(page, ALERT) == below, f"the alert's row still after the fade: {top(page, ALERT)} after {below}"
+        assert row_top(page, ALERT) == below, f"the alert's row still after the fade: {row_top(page, ALERT)} after {below}"
         page.locator(WARN).select_option("300")
         assert wait_held(page, held, n=2), "5 min sent"
         released(page, held[1])
-        said = saved(page, page.evaluate("fmtUnit(5, 'minute')"))
+        said = saved_line(page, page.evaluate("fmtUnit(5, 'minute')"))
         assert wait_until(page, has % json.dumps(said), 5), f"a second save's line, anew: {line.inner_text()!r}"
         page.unroute(SETTINGS)
         down = {"error": "the store is closed"}
@@ -800,7 +778,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         assert line.inner_text() == failed and "bad" in (line.get_attribute("class") or ""), "the failure stays, in red"
         page.unroute(SETTINGS)
         page.locator(WARN).select_option("120")
-        said = saved(page, page.evaluate("fmtUnit(2, 'minute')"))
+        said = saved_line(page, page.evaluate("fmtUnit(2, 'minute')"))
         assert wait_until(page, has % json.dumps(said), 5), f"until the next try: {line.inner_text()!r}"
     finally:
         page.clock.resume()
@@ -878,7 +856,7 @@ def test_the_audit_and_commands_rows_send_their_steps(page, case):
             released(page, held[n])
             frames(page)  # the save ended: the choice takes the next one
             got = page.locator(sel + "-msg").inner_text()
-            assert got == saved(page, value), f"{body}: the row's own line, {got!r}"
+            assert got == saved_line(page, value), f"{body}: the row's own line, {got!r}"
         got = api_call("GET", "api/v1/settings")
         assert got["audit.keep_days"]["value"] == "0" and got["audit.keep_days"]["set"] is True, f"the audit's Forever: {got['audit.keep_days']}"
         assert got["commands.keep_days"]["set"] is False, f"the commands' default: {got['commands.keep_days']}"

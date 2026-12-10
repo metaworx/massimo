@@ -17,8 +17,7 @@ draw the signs again."""
 import json
 
 from conftest import server_holds_settings
-from helpers import answered, settled, show_view, wait_rooms, wait_until
-from test_room_more import open_list
+from helpers import answered, settled, show_view, wait_rooms, wait_until, open_problem_list, sign_icons
 
 # Chooses the drawings in the page's settings and draws what shows them
 # again, as a change of the choice does (theme.js redrawSigns); no choice
@@ -74,12 +73,6 @@ DRAWN = {
 }
 
 
-def icons(summary):
-    """The icons of a problems' summary, each by its symbols."""
-    return [svg.evaluate("(s) => [...s.querySelectorAll('use')].map((u) => u.getAttribute('href')).join('+')")
-            for svg in summary.locator("svg").all()]
-
-
 def check(page, reads, rid, drawn):
     """The room's head, its list and its device list drawn as chosen, each
     look at the head's icons waited for (settled), the list opened again
@@ -88,7 +81,7 @@ def check(page, reads, rid, drawn):
     head = room.locator(".tile-head .problems-sum")
 
     def shows(ok, what):
-        held, got = settled(page, lambda: icons(head), ok)
+        held, got = settled(page, lambda: sign_icons(head), ok)
         assert held, f"{what} ({got})"
 
     problems(page, reads, 11)
@@ -97,7 +90,7 @@ def check(page, reads, rid, drawn):
     shows(lambda i: drawn["warn"] in i, "the window amber")
     problems(page, reads, 1)
     shows(lambda i: drawn["open"] in i, "the window open briefly, plain")
-    open_list(room, """(([type, open]) => (d) => [...d.querySelectorAll('.problem-entry')].some((e) => !!e.querySelector('.flag.fill-open')
+    open_problem_list(room, """(([type, open]) => (d) => [...d.querySelectorAll('.problem-entry')].some((e) => !!e.querySelector('.flag.fill-open')
       && e.querySelector(':scope > .problem-icon use')?.getAttribute('href') === type
       && e.querySelector('.flag.fill-open use')?.getAttribute('href') === open))(%s)""" % json.dumps([drawn["type"], drawn["open"]]),
               "the contact's type icon in the list, the open window's badge led by its icon")
@@ -128,7 +121,7 @@ def test_the_other_drawings(page, case, reads):
 
 def preview(page, which):
     """The symbols of a choice's preview in My settings."""
-    return icons(page.locator("#icon-%s-preview" % which))
+    return sign_icons(page.locator("#icon-%s-preview" % which))
 
 
 def test_the_choice_in_my_settings(page, case, reads):

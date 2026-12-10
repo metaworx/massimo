@@ -22,7 +22,7 @@ the room in Auto as the server has it (SET_MODE)."""
 import datetime
 import json
 
-from helpers import click_aside, hold, look_ms, open_by_key, open_details, settled, unhold, wait_held, wait_until
+from helpers import click_aside, hold, open_by_key, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -119,21 +119,6 @@ class Modes:
         assert wait_until(self.page, "(%s)(%s)" % (SHOWS, json.dumps([self.rid, want])), 5), f"the room shows the modes told: {want}"
 
 
-def open_list(tile, check, what):
-    """The tile head's problem list opened, again where a redraw closed it
-    (a server's event of a thermostat, then keep's read, each draw the
-    list anew, closed), until check (a JS function of the list's details)
-    holds."""
-    details = tile.locator(".tile-head details.problems")
-
-    def look():
-        open_details(details)
-        return details.evaluate(check, timeout=look_ms())
-
-    ok, got = settled(tile.page, look, bool)
-    assert ok, f"{what} (the last look: {got})"
-
-
 def tile_of(page, rid):
     """The room's tile and its selector for page.evaluate."""
     sel = '.room[data-id="%s"]' % rid
@@ -144,16 +129,6 @@ def presets(page, rid):
     """The room's eco and comfort temperatures, as the page reads them
     (presetTemps: the room's entry's)."""
     return page.evaluate("(rid) => presetTemps(state.rooms.find((r) => r.id === rid))", rid)
-
-
-def answer(page, held, sel):
-    """Answers the held writes with a stub and waits until the tile's
-    write is over."""
-    for route in held:
-        route.fulfill(status=200, content_type="application/json", body="{}")
-    held.clear()
-    assert wait_until(page, "!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), 5), \
-        "More stops turning once answered"
 
 
 def send(page, tile, item, held, sent):
@@ -195,7 +170,7 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         assert tile.locator(".more-menu").get_attribute("open") is None, "the choice closes the menu"
         assert page.evaluate("document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum")), "More turns"
         assert tile.locator(".menu-comfort").is_disabled(), "the menu's writes are off meanwhile"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
 
         modes.shows()
         tile.locator(".more-sum").click()
@@ -205,7 +180,7 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         tile.locator(".more-menu .menu-comfort").click()
         assert wait_held(page, held), "Comfort sends"
         assert sent[-1] == {"mode": "manual", "temp": temps["comfort"]}, f"with Hold, Comfort holds it in Manual: {sent}"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
         tile.locator(".more-sum").click()
         assert tile.locator(".more-hold input").is_checked(), "Hold stays on"
         page.keyboard.press("Escape")
@@ -216,12 +191,12 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         page.keyboard.press("Escape")
         modes.shows()
         assert send(page, tile, ".menu-eco", held, sent) == {"mode": "manual", "temp": temps["eco"]}, f"Eco keeps Manual: {sent}"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
 
         modes.tell("vacation", "2026-12-24 18:00")
         body = send(page, tile, ".menu-eco", held, sent)
         assert body == {"mode": "vacation", "temp": temps["eco"], "until": "2026-12-24 18:00"}, f"Eco keeps the holiday: {sent}"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
         assert len(sent) == 4, f"one PUT a choice: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
@@ -298,7 +273,7 @@ def test_a_holiday_shows_its_end(page, case, reads):
       return !!m && m.textContent.trim() === want && m.classList.contains('active') && !!s
         && !!s.querySelector("use[href='#icon-suitcase']") && (s.getAttribute('aria-label') || '').includes(item); })(%s)"""
                       % json.dumps([sel, want, item]), 5), "More says until when, pressed; the pill with the suitcase, named to a screen reader"
-    open_list(tile, """(d) => { const f = [...d.querySelectorAll('.problem-entry .flag.fill-info')];
+    open_problem_list(tile, """(d) => { const f = [...d.querySelectorAll('.problem-entry .flag.fill-info')];
       return f.length === %d && f.every((x) => x.innerText.trim() === %s); }""" % (len(modes.rfs), json.dumps(item)),
               "each thermostat listed with the holiday and its end")
     page.keyboard.press("Escape")
