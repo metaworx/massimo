@@ -1,4 +1,4 @@
-# Testing the web UI (v1.60.1)
+# Testing the web UI (v1.61.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -566,6 +566,24 @@ the server's and the test's, in order,
   What a reload brings is waited for too,
   not looked at once when the page is shown:
   the page's start goes on after it (`test_header.py`).
+- **The page's start after a sign-in** (`started_again`, `stream_tickets`,
+  AP SteadyTests v2.8, Block 24):
+  a test that checks what the reads after a sign-in of its own bring,
+  the user's settings or the notice of the changes not saved,
+  takes the stream's tickets (`stream_tickets`) before the sign-in
+  and waits with `started_again` for a ticket asked for after it and the stream open.
+  The page asks for that ticket last,
+  once who is in and the settings are read and applied (`login.js`,
+  `afterLogin`, `loadMeAndPreferences`).
+  `state.eventsOpen` alone is no such moment where the session ended on a running page:
+  its stream stays open behind the sign-in card,
+  and the wait returns before the settings are read.
+  `test_a_kept_change_gives_way` read the notice so on the same page,
+  "the notice: []", three times in CI on 2026-12-09;
+  with the settings' read after the sign-in held back 1.5 s,
+  its same-page cases failed three runs of three so,
+  and with `started_again` all four passed three of three (1100-en, 2026-12-10).
+  `test_sign_in_resend.py`'s `back` and `signed_in_again` take it.
 - **The page's reads all answered** (`answered(page, held=…)`, AP SteadyTests,
   Block 4): the one wait for a page that has read all it reads now,
   before a test counts what an action read ("one read",

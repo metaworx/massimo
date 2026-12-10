@@ -188,8 +188,12 @@ func TestDiscoverCutShortByAnotherProgramsSearch(t *testing.T) {
 	r.mu.Unlock()
 	to := &net.UDPAddr{IP: net.IPv4(192, 0, 2, 255), Port: cubelan.DiscoveryPort}
 	done := make(chan error, 1)
+	// The search's wait scales, so that another program's search, sent
+	// about 100 ms in, still falls inside it on a slow runner (AP
+	// SteadyTests v2.8, Block 26).
+	wait := testkit.Scale(600 * time.Millisecond)
 	go func() {
-		_, err := r.Discover(context.Background(), cubelan.SearchOptions{Targets: []*net.UDPAddr{to}, Wait: 600 * time.Millisecond, MAC: func(net.IP) string { return "" }})
+		_, err := r.Discover(context.Background(), cubelan.SearchOptions{Targets: []*net.UDPAddr{to}, Wait: wait, MAC: func(net.IP) string { return "" }})
 		done <- err
 	}()
 	// Search sends twice, 50 ms apart; another program's search comes

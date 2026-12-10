@@ -27,6 +27,17 @@
 # workdir_done dir who: at the run's end, removes dir, or under KEEP=1
 # keeps it and says so, its path named, the line opened by who.
 #
+# workdir_until pid seconds command [arg…]: the suites' wait for a program
+# they started (AP SteadyTests v2.8, Block 25): runs command until it
+# succeeds, the line in which the program says it listens (grep -qF) or
+# an answer of its own, as long as the program of pid runs, for seconds
+# at most. It returns 0 once command succeeds, 1 at once where the
+# program has exited (after a last run of command), and 2 at the limit;
+# it prints nothing, so that the caller says which program did not
+# start, and why, and shows its log. It is called in a condition
+# (rc=0; workdir_until … || rc=$?), whose codes set -e leaves. The UI suite's run.sh, the emulator
+# suite's servers.sh and the store fixture's make.sh wait so.
+#
 # A library: it sets no shell option.
 # shellcheck shell=sh
 
@@ -103,4 +114,20 @@ workdir_done() {
 	else
 		rm -rf "$1"
 	fi
+}
+
+# workdir_until pid seconds command [arg…]: command run until it
+# succeeds, 0.2 s apart, as long as the program of pid runs (above).
+workdir_until() {
+	workdir_upid=$1
+	workdir_uend=$(($(date +%s) + $2))
+	shift 2
+	until "$@"; do
+		if ! kill -0 "$workdir_upid" 2>/dev/null; then
+			if "$@"; then return 0; fi
+			return 1
+		fi
+		[ "$(date +%s)" -lt "$workdir_uend" ] || return 2
+		sleep 0.2
+	done
 }
