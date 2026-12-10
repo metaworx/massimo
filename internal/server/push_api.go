@@ -375,19 +375,28 @@ func (s *Server) notifyUsers(ctx context.Context) ([]notify.User, error) {
 			continue
 		}
 		seen[sub.UserID] = true
-		prefs := notify.Defaults()
-		if pr, ok, err := st.Preference(ctx, sub.UserID, notify.PrefKey); err != nil {
+		prefs, err := s.notifyPrefs(ctx, sub.UserID)
+		if err != nil {
 			return nil, err
-		} else if ok {
-			if p, err := notify.ParsePrefs(pr.Value); err != nil {
-				s.log.Warn("notify preference ignored, the defaults apply", "user", sub.UserID, "error", err)
-			} else {
-				prefs = p
-			}
 		}
 		out = append(out, notify.User{ID: sub.UserID, Prefs: prefs})
 	}
 	return out, nil
+}
+
+// notifyPrefs is the user's notify preference; one that does not parse is
+// logged, and the defaults apply.
+func (s *Server) notifyPrefs(ctx context.Context, userID int64) (notify.Prefs, error) {
+	pr, ok, err := s.opts.Store.Preference(ctx, userID, notify.PrefKey)
+	if err != nil || !ok {
+		return notify.Defaults(), err
+	}
+	p, err := notify.ParsePrefs(pr.Value)
+	if err != nil {
+		s.log.Warn("notify preference ignored, the defaults apply", "user", userID, "error", err)
+		return notify.Defaults(), nil
+	}
+	return p, nil
 }
 
 // notifyDevices are every Cube's devices for the stale scan.
@@ -528,21 +537,28 @@ func (s *Server) deliverNotification(userID int64, n notify.Notification) {
 	}
 	ds = append(ds, s.opts.Deliverers...)
 	for _, d := range ds {
-		ctx := s.track()
-		if ctx == nil {
+		s.deliverAside(func(ctx context.Context) { d.Deliver(ctx, userID, n) })
+	}
+}
+
+// deliverAside runs a delivery on a goroutine of its own, one of
+// maxDeliveries at a time, which the server's stop ends; none is started
+// once it stops.
+func (s *Server) deliverAside(deliver func(ctx context.Context)) {
+	ctx := s.track()
+	if ctx == nil {
+		return
+	}
+	go func() {
+		defer s.wg.Done()
+		select {
+		case s.pushSlots <- struct{}{}:
+		case <-ctx.Done():
 			return
 		}
-		go func() {
-			defer s.wg.Done()
-			select {
-			case s.pushSlots <- struct{}{}:
-			case <-ctx.Done():
-				return
-			}
-			defer func() { <-s.pushSlots }()
-			d.Deliver(ctx, userID, n)
-		}()
-	}
+		defer func() { <-s.pushSlots }()
+		deliver(ctx)
+	}()
 }
 
 // notifiable reports whether a notification of kind goes to the user

@@ -13,7 +13,7 @@ from conftest import URL, address_failures, api_call, case_ended, keys_only_page
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard,
                      held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
                      sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
-                     INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page)
+                     INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page, FACTOR_PASSWORD, factor_user)
 
 
 def test_users_and_roles(page, case):
@@ -2037,3 +2037,52 @@ def test_profile_offers_a_first_password(new_context, case, watch, guard):
         assert page.locator("#me-current").is_hidden() and page.locator("#me-new").is_visible(), "no current password asked"
     finally:
         remove_user(name)
+
+
+def test_reset_second_factor(new_context, case, watch, guard):
+    """A user with a second factor has a badge in Users, and who manages
+    it Reset second factor, which asks first, saying the user's sessions
+    end: Keep leaves it, and Yes takes it away, badge and button with it. A
+    page signed in with an API key shows the badge and no button, since the
+    server resets for a session alone."""
+    name, boss = f"sfreset-{case.width}-{case.lang}", f"sfboss-{case.width}-{case.lang}"
+    try:
+        factor_user(name, role="viewer")
+        remove_user(boss)
+        api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        key = api_call("POST", f"api/v1/users/{boss}/tokens", {"label": "ui-test"})["token"]
+        keyed = own_page(new_context, guard, watch, token=key, ready="started")
+        show_view(keyed, "system")
+        panel = keyed.locator(f".user-panel[data-name='{name}']")
+        panel.locator("summary .flag", has_text=keyed.evaluate("t('users.secondFactor')")).wait_for()
+        panel.locator("summary").first.click()
+        panel.locator(".user-form .remove-user").wait_for()
+        assert not panel.locator(".reset-second").count(), "no Reset for a page signed in with a key"
+        keyed.close()
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, boss, FACTOR_PASSWORD)
+        show_view(page, "system")
+        panel = page.locator(f".user-panel[data-name='{name}']")
+        badge = panel.locator("summary .flag", has_text=page.evaluate("t('users.secondFactor')"))
+        badge.wait_for()
+        panel.locator("summary").first.click()
+        reset = panel.locator(".reset-second")
+        reset.click()
+        text = panel.locator(".confirm-box .confirm-text")
+        assert text.inner_text() == page.evaluate("(name) => t('users.resetSecondConfirm', { name })", name), "it asks, saying what ends"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        panel.locator(".confirm-box .confirm-no").click()
+        reset.wait_for()
+        assert api_call("GET", f"api/v1/users/{name}/second-factor")["enabled"], "kept"
+
+        reset.click()
+        panel.locator(".confirm-box .confirm-yes").click()
+        badge.wait_for(state="detached")
+        assert not reset.count(), "no button without a factor"
+        assert not api_call("GET", f"api/v1/users/{name}/second-factor")["enabled"], "reset at the server"
+        want = page.evaluate("(name) => t('users.secondReset', { name })", name)
+        assert wait_until(page, f"document.getElementById('users-msg').textContent === {json.dumps(want)}", 5), "the list says so"
+    finally:
+        remove_user(name)
+        remove_user(boss)
+

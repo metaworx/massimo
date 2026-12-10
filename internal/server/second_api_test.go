@@ -646,6 +646,70 @@ func subscribePush(t *testing.T, r secondRig, name, bearer string) {
 	}
 }
 
+// A reset is pushed to what the user's sessions subscribed, which it ends
+// with them: they are read before it, and told once it has happened (AP
+// SecondFactor, D88-A). A user who turned the notification off is told
+// nothing there either: asked of what the reset reads before it, since a
+// push that is not sent cannot be waited for.
+func TestResetSecondFactorTellsTheSessions(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.withKeeper(t, "mona")
+	manager := signedInSession(t, r, "mona")
+	svc := pushService(t, r.ts)
+	// signed in with a subscription to push, at the path of the name
+	subscribed := func(name string) string {
+		_, codes := r.withSecond(t, name, store.RoleOperator)
+		sess := passedSession(t, r, name, codes[0])
+		if code, text := callAPI(t, r.ts, "POST", "/api/v1/me/push", sess, svc.Subscription("/send/"+name, "phone")); code != 201 {
+			t.Fatalf("%s subscribes: %d %s", name, code, text)
+		}
+		return sess
+	}
+	resets := func(name string) (n int) {
+		for _, got := range svc.Received() {
+			if got.Path == "/send/"+name && strings.Contains(string(got.Message), `"event":"reset"`) {
+				n++
+			}
+		}
+		return n
+	}
+	// parting counts the subscriptions a reset of name would be pushed to
+	parting := func(name string) int {
+		u, ok, err := r.st.User(t.Context(), name)
+		if err != nil || !ok {
+			t.Fatal("no user "+name, err)
+		}
+		return len(r.s.partingSubscriptions(t.Context(), u.ID, notify.Notification{Kind: notify.KindSecondFactor}))
+	}
+	quiet := subscribed("bert")
+	if n := parting("bert"); n != 1 {
+		t.Fatalf("bert's reset would be pushed to %d subscriptions, want 1", n)
+	}
+	if code, text := callAPI(t, r.ts, "PUT", "/api/v1/me/preferences/notify", quiet, `{"second_factor":{"on":false}}`); code != 200 {
+		t.Fatalf("bert's preference: %d %s", code, text)
+	}
+	if n := parting("bert"); n != 0 {
+		t.Errorf("bert, who turned it off, would be pushed to %d", n)
+	}
+	subscribed("anna")
+	if n := parting("anna"); n != 1 {
+		t.Fatalf("anna's reset would be pushed to %d subscriptions, want 1", n)
+	}
+	// no values beside the event
+	bert, _, _ := r.st.User(t.Context(), "bert")
+	r.s.partingPush(t.Context(), bert.ID, factorReset, nil)()
+	factorCall(t, r, "DELETE", factorPath("anna"), manager, "", "").want(t, "anna's reset", 200, "")
+	testkit.Eventually(t, "the reset pushed to anna's session", func() bool { return resets("anna") == 1 })
+	u, ok, err := r.st.User(t.Context(), "anna")
+	if err != nil || !ok {
+		t.Fatal("no anna", err)
+	}
+	if subs, err := r.st.PushSubscriptions(t.Context(), u.ID); err != nil || len(subs) != 0 {
+		t.Errorf("her sessions' subscriptions after the reset: %v %v", subs, err)
+	}
+}
+
 // Nobody else resets a factor: no API key used directly, one switched to
 // manage users neither, no lower role, no holder of passwords or guests,
 // no integration, and not the user itself without a code.

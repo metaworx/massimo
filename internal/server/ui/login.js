@@ -179,14 +179,18 @@ let sawOpen = false;
 // after which the next load asks (D31, D44).
 // A read refused with a 401 opens the sign-in, whose card closes only once
 // it has read who is in (finishSignIn): loadMe takes that read in place of
-// sending its own again (meAfterSignIn).
+// sending its own again (meAfterSignIn). A read that failed on the way, or
+// at the server, tells nothing new: who was in with the token held stays,
+// so that nothing drawn for them goes, as the recovery codes My profile
+// shows once would (AP SecondFactor, Block 7).
 async function loadMe(asks = true) {
   const n = MassimoParts.session();
   let me = null;
   try {
     me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
   } catch (e) {
-    me = null;
+    const passing = !e.status || e.status >= 500 || e.status === 429;
+    me = passing && meToken === (state.token || "") ? state.me : null;
   }
   if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
   takeMe(me);

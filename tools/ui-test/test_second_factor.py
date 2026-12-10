@@ -1,24 +1,29 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 The Massimo Authors
 """The second factor (AP SecondFactor v1.4; docs/api-v1.md, "The second
-step"; docs/ui.md): a user with one signs in by name and password, and
+factor"; docs/ui.md): a user with one signs in by name and password, and
 the sign-in card then asks for the code of the authenticator app, or a
 recovery code, in the password form's place, Back returning to it; the
 password's dialog asks for it after the password, and My profile's
-current password in a dialog of its own. The tests compute the codes from
-the user's secret (totp_code)."""
+current password in a dialog of its own. My profile turns it on, with a
+QR code and a first code, gives its recovery codes once, renews them and
+turns it off. The tests compute the codes from the user's secret
+(totp_code)."""
 import email.utils
 import json
 import time
 
 from conftest import api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, assert_login_card_centred, each_language, factor_user, hold, named_buttons,
-                     own_page, released, remove_user, reopen, safe_route, scroll_width, sessions_of, settled, show_view, sign_in, totp_code,
-                     unhold,
-                     wait_held, wait_rooms, wait_until, wrong_totp)
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, assert_login_card_centred, each_language, factor_user, frames, grant_clipboard, hold,
+                     named_buttons, own_page, released, remove_user, reopen, safe_route, scroll_width, sessions_of, settled, show_view,
+                     sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
 SECOND = "**/api/v1/login/second"
 SUBMIT = "#login-second button[type=submit]"
+# My profile's: the factor's route, its form's button and its line of a refused code
+FACTOR = "**/second-factor"
+SEND = ".factor-form button[type=submit]"
+REFUSED = ".factor-form .second-error"
 
 
 def user_name(case, what):
@@ -332,5 +337,218 @@ def test_the_code_step_fits_in_every_language(new_context, case, watch, guard):
             check(case.lang)
             each_language(page, case, "login.title", check)
             page.locator("#login-second .second-switch").click()
+    finally:
+        remove_user(name)
+
+
+def at_my_factor(new_context, guard, watch, name, recovery=None):
+    """A page of its own with name signed in, by a recovery code where one
+    is given, at My profile with its Second factor open."""
+    page = own_page(new_context, guard, watch, ready="card")
+    if recovery:
+        password_given(page, name)
+        page.locator("#login-second .second-switch").click()
+        page.locator("#login-code").fill(recovery)
+        page.locator(SUBMIT).click()
+        signed_in(page, name)
+    else:
+        sign_in(page, name, FACTOR_PASSWORD)
+    show_view(page, "profile")
+    page.locator("#me-factor-title").click()
+    return page
+
+
+def codes_shown(page):
+    """The recovery codes the fold shows, once they are there."""
+    page.locator(".factor-code-list li").first.wait_for()
+    codes = page.locator(".factor-code-list li").all_inner_texts()
+    assert len(set(codes)) == 10, f"ten codes: {codes}"
+    return codes
+
+
+def factor_of(name):
+    """What the server says of name's second factor."""
+    return api_call("GET", f"api/v1/users/{name}/second-factor")
+
+
+def with_password(name):
+    """A user made anew with a password and no second factor."""
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "operator", "password": FACTOR_PASSWORD})
+
+
+def test_my_profile_turns_it_on(new_context, case, watch, guard):
+    """Turn on shows the new secret as a QR code, as text in groups of
+    four and as a link; a wrong first code is said and changes nothing; the
+    right one, with the other sessions and keys to be ended, turns it on,
+    Cancel off while it is on its way. The ten recovery codes are shown,
+    copied, and gone once kept."""
+    name = user_name(case, "on")
+    try:
+        with_password(name)
+        key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["id"]
+        watch.expected += [("/second-factor", 403)]
+        page = at_my_factor(new_context, guard, watch, name)
+        says(page, "#me-factor .factor-state", "factor.isOff")
+        page.locator("#me-factor-on").click()
+        qr = page.locator(".factor-qr")
+        qr.wait_for()
+        assert qr.get_attribute("src").startswith("data:image/svg+xml"), "the QR code as an image"
+        assert qr.get_attribute("alt") == page.evaluate("t('factor.qrAlt')"), "with a text for it"
+        assert wait_until(page, "document.querySelector('.factor-qr').naturalWidth > 0", 5), "drawn"
+        secret = page.locator("#me-factor-secret").inner_text()
+        assert all(len(g) == 4 for g in secret.split()[:-1]) and len(secret.split()) > 1, f"in groups of four: {secret}"
+        assert page.locator(".factor-link").get_attribute("href").startswith("otpauth://totp/"), "the link"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        named_buttons(page, "setting up a second factor")
+
+        field = page.locator("#me-factor-code")
+        field.fill(wrong_totp(secret))
+        page.locator(SEND).click()
+        says(page, REFUSED, "factor.wrongCode")
+        assert field.input_value() == "", "the field emptied"
+        assert not factor_of(name)["enabled"], "nothing is on"
+
+        page.locator(".factor-form .switch").click()
+        assert page.locator("#me-factor-end-others").is_checked(), "the others to be ended"
+        field.fill(totp_code(secret))
+        held, sent = [], []
+        hold(page, FACTOR, "PUT", held, sent)
+        try:
+            page.locator(SEND).click()
+            assert wait_held(page, held), "the first code on its way"
+            assert page.locator(".factor-cancel").is_disabled(), "no Cancel while the codes are on their way"
+            assert released(page, held.pop()).status == 200, "the server took the code"
+        finally:
+            unhold(page, FACTOR, held)
+        codes = codes_shown(page)
+        assert factor_of(name)["enabled"], "it is on"
+        assert key not in {tk["id"] for tk in api_call("GET", f"api/v1/users/{name}/tokens") or []}, "the other key ended"
+        assert len(sessions_of(name)) == 1, "the page's session stays"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the codes"
+        grant_clipboard(page)
+        page.locator(".factor-copy").click()
+        assert wait_until(page, f"navigator.clipboard.readText().then((v) => v === {json.dumps(chr(10).join(codes))})", 5), "Copy copies them all"
+
+        page.locator(".factor-kept").click()
+        page.locator("#me-factor-off").wait_for()
+        says(page, "#me-factor .factor-left", "factor.left", {"left": 10})
+        assert codes[0] not in page.content() and secret not in page.content(), "neither the codes nor the secret stay in the page"
+    finally:
+        remove_user(name)
+
+
+def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, guard):
+    """The recovery codes, shown once, stay where the read of who is in
+    that follows the change fails: the page keeps who was in."""
+    name = user_name(case, "me")
+    try:
+        with_password(name)
+        watch.expected += [("/api/v1/me", 503)]
+        page = at_my_factor(new_context, guard, watch, name)
+        page.locator("#me-factor-on").click()
+        page.locator(".factor-qr").wait_for()
+        secret = page.locator("#me-factor-secret").inner_text()
+        safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"test"}'))
+        page.locator("#me-factor-code").fill(totp_code(secret))
+        page.locator(SEND).click()
+        codes = codes_shown(page)
+        page.evaluate("() => loadMe().then(() => null)")  # a read that has failed and been taken
+        frames(page)
+        assert page.locator(".factor-code-list li").all_inner_texts() == codes, "the codes still there"
+        assert page.locator(".factor-code-list").is_visible(), "and shown"
+    finally:
+        remove_user(name)
+
+
+def test_new_recovery_codes_and_off(new_context, case, watch, guard):
+    """New recovery codes, with a code of the app, shows ten new ones;
+    Turn off, with a recovery code, turns the factor off and says so."""
+    name = user_name(case, "off")
+    try:
+        secret, old = factor_user(name)
+        page = at_my_factor(new_context, guard, watch, name, old[0])
+        page.locator("#me-factor-renew").click()
+        assert not page.locator(".factor-form .second-switch").count(), "new codes take the app's code alone"
+        page.locator("#me-factor-code").fill(totp_code(secret))
+        page.locator(SEND).click()
+        new = codes_shown(page)
+        assert not set(new) & set(old), "none of the old ones"
+        page.locator(".factor-kept").click()
+
+        page.locator("#me-factor-off").click()
+        says(page, ".factor-off .factor-asked", "factor.askedHint")
+        page.locator(".factor-form .second-switch").click()
+        page.locator("#me-factor-code").fill(new[0])
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator(SEND).click()
+        says(page, "#me-factor-msg", "factor.turnedOff")
+        says(page, "#me-factor .factor-state", "factor.isOff")
+        assert not factor_of(name)["enabled"], "off at the server"
+    finally:
+        remove_user(name)
+
+
+def test_a_code_the_password_dialog_took_is_said_to_be_used(new_context, case, watch, guard):
+    """Turn off asked for the password first (the first request answered
+    so by the test): the dialog takes the password and a code, after which
+    the code typed in the form before is used up. The form says so and to
+    enter the next one, and stays."""
+    name = user_name(case, "used")
+    asked = []
+
+    def ask_first(route):
+        if route.request.method != "DELETE" or asked:
+            return route.fallback()
+        asked.append(True)
+        route.fulfill(status=403, content_type="application/json",
+                      body=json.dumps({"error": "enter your password", "code": "password_needed", "params": {"user": name, "way": "password"}}))
+
+    try:
+        secret, codes = factor_user(name)
+        watch.expected += [("/second-factor", 403)]
+        page = at_my_factor(new_context, guard, watch, name, codes[0])
+        safe_route(page, FACTOR, ask_first)
+        page.locator("#me-factor-off").click()
+        field = page.locator("#me-factor-code")
+        field.fill(totp_code(secret))
+        page.locator(SEND).click()
+        assert wait_until(page, ASK_OPEN, 5), "the password asked"
+        page.locator("#password-ask-input").fill(FACTOR_PASSWORD)
+        page.locator("dialog.password-ask button[type=submit]").click()
+        page.locator("#password-ask-code").fill(totp_code(secret, 1))
+        page.locator("dialog.password-ask button[type=submit]").click()
+        says(page, REFUSED, "factor.codeUsed")
+        assert field.input_value() == "", "the field emptied"
+        assert factor_of(name)["enabled"], "still on"
+
+        page.locator(".factor-form .second-switch").click()  # no waiting for the app's next code: a recovery code
+        field.fill(codes[1])
+        page.locator(SEND).click()
+        says(page, "#me-factor-msg", "factor.turnedOff")
+    finally:
+        remove_user(name)
+
+
+def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guard):
+    """A first code for a secret the server no longer holds (ten minutes
+    passed) says so and shows Turn on again; Cancel leaves it off too."""
+    name = user_name(case, "slow")
+    gone = json.dumps({"error": "no second factor is being set up here", "code": "second_enrol_not_started"})
+    try:
+        with_password(name)
+        watch.expected += [("/second-factor", 409)]
+        page = at_my_factor(new_context, guard, watch, name)
+        page.locator("#me-factor-on").click()
+        page.locator(".factor-cancel").click()
+        page.locator("#me-factor-on").click()
+        page.locator(".factor-qr").wait_for()
+        safe_route(page, FACTOR, lambda route: route.fulfill(status=409, content_type="application/json", body=gone)
+                   if route.request.method == "PUT" else route.fallback())
+        page.locator("#me-factor-code").fill("123456")
+        page.locator(SEND).click()
+        page.locator(".factor-qr").wait_for(state="detached")
+        says(page, "#me-factor-msg", "err.second_enrol_not_started")
+        page.locator("#me-factor-on").wait_for()
     finally:
         remove_user(name)

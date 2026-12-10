@@ -37,6 +37,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -312,6 +313,50 @@ func (s *Server) tellFactor(userID int64, event string, values map[string]any) {
 	}
 	values["event"] = event
 	s.pushNotify(notify.Event{Kind: notify.KindSecondFactor, User: userID, Values: values})
+}
+
+// partingPush reads what the sessions of the user of userID subscribed to
+// push, before something ends them, and returns what then tells those of
+// the event, once it has happened: the end of a session takes its
+// subscriptions with it, so that tellFactor reaches only what API keys
+// subscribed (D88-A). values, which may be nil, are the notification's
+// beside the event.
+func (s *Server) partingPush(ctx context.Context, userID int64, event string, values map[string]any) (send func()) {
+	told := map[string]any{}
+	maps.Copy(told, values)
+	told["event"] = event
+	n := notify.Notification{Kind: notify.KindSecondFactor, Values: told, Time: time.Now(), URL: "/"}
+	subs := s.partingSubscriptions(ctx, userID, n)
+	if len(subs) == 0 {
+		return func() {}
+	}
+	return func() {
+		s.deliverAside(func(ctx context.Context) { s.webPush.SendTo(ctx, userID, n, subs) })
+	}
+}
+
+// partingSubscriptions are the push subscriptions of the user's sessions
+// that may be sent n now: none for a user who is told nothing of its
+// second factor, by its preference or its role.
+func (s *Server) partingSubscriptions(ctx context.Context, userID int64, n notify.Notification) []store.PushSubscription {
+	if s.webPush == nil || !s.notifiable(ctx, userID, n.Kind) {
+		return nil
+	}
+	prefs, err := s.notifyPrefs(ctx, userID)
+	if err != nil {
+		s.log.Warn("push: the notify preference not read; the sessions are not told", "user", userID, "error", err)
+		return nil
+	}
+	if !prefs[n.Kind].On {
+		return nil
+	}
+	var subs []store.PushSubscription
+	for _, sub := range s.webPush.Subscribers(ctx, userID, n) {
+		if tok, ok, err := s.opts.Store.TokenAlive(ctx, sub.TokenID); err == nil && ok && tok.Kind == store.TokenSession {
+			subs = append(subs, sub)
+		}
+	}
+	return subs
 }
 
 // currentCode is the second factor's part of one's own password change by
@@ -758,8 +803,12 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 		return err
 	}
 	auditAction(r, actionFactorReset)
+	values := map[string]any{"by": p.user.Name}
 	s.factorMu.Lock()
 	defer s.factorMu.Unlock()
+	// read before the reset ends the sessions, and their subscriptions with
+	// them (D88-A)
+	tellSessions := s.partingPush(r.Context(), u.ID, factorReset, values)
 	err := st.DropFactor(r.Context(), u.ID, true)
 	if errors.Is(err, store.ErrNoFactor) {
 		return refuse(http.StatusNotFound, codeSecondNone)
@@ -770,7 +819,8 @@ func (s *Server) resetSecondFactor(w http.ResponseWriter, r *http.Request, st *s
 	delete(s.enrolments, u.ID)
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor reset", "user", u.Name, "by", p.user.Name, "remote", s.clientIP(r))
-	s.tellFactor(u.ID, factorReset, map[string]any{"by": p.user.Name})
+	tellSessions()
+	s.tellFactor(u.ID, factorReset, values)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
 }
