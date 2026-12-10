@@ -7,8 +7,9 @@ that make one at each run: the UI suite's (`tools/ui-test/run.sh`,
 A run's work directory holds what it makes and needs no longer at its end:
 the binaries, the servers' stores and logs,
 and in the emulator suite the AVD.
-It also holds the suites' wait for a program they started to start,
-`workdir_until` (below).
+It also holds the suites' start of a program in the background, `workdir_start`,
+and their wait for it to start, `workdir_until` (below);
+the store fixture's `make.sh` (`tools/store-fixture/`) sources it for these two.
 
 It is a POSIX `sh` library,
 since the UI suite's `run.sh` is `sh` and the emulator suite's `bash`.
@@ -18,6 +19,7 @@ It is safe under `set -eu` and `set -euo pipefail`,
 and inside `$(…)` whether `set -e` holds there or not,
 since `workdir_make` and the sweep test each step that can fail themselves;
 `workdir_pid` and `workdir_done` leave a failure to the caller's `set -e`.
+`workdir_start` alone is never called inside `$(…)`.
 
 ## The functions
 
@@ -38,6 +40,23 @@ since `workdir_make` and the sweep test each step that can fail themselves;
   removes the directory,
   or under `KEEP=1` keeps it and says so on standard error,
   `<who>: KEEP=1, the work directory is kept: <dir>`.
+- `workdir_start <dir> <log> [NAME=value…] <program> [<arg>…]`,
+  a script's start of a program in the background:
+  in `<dir>`, with a clean environment (`env -i`) of `PATH`,
+  the caller's `HOME` and the `NAME=value`s,
+  a `HOME=…` among them taking the caller's place,
+  its standard output and error into `<log>`,
+  a path from the caller's directory.
+  The program takes the subshell's place (`exec`),
+  so that `$!` right after the call is its own PID,
+  and a `kill` of it stops the program:
+  where `$!` was a subshell around it, the `kill` ended the subshell alone,
+  and the store fixture's fake Cube ran on after its script had ended.
+  It is called directly, never inside `$(…)`, in a pipe or with `&`,
+  each of which leaves the caller without the program's PID in `$!`.
+  The UI suite's `run.sh` starts the programs of its sets so,
+  the emulator suite's `servers.sh` its two servers and their fake Cubes,
+  and the store fixture's `make.sh` its server and fake Cube.
 - `workdir_until <pid> <seconds> <command> [<arg>…]`,
   a suite's wait for a program it started (AP SteadyTests v2.8, Block 25):
   runs the command, 0.2 s apart, until it succeeds,
@@ -92,8 +111,9 @@ The emulator suite's holds its AVD, about 1.2 GB after a run.
 `workdir_test.go` runs each function in `sh`, and in `bash` where there is one,
 under `set -eu` as the suites run,
 against directories it plants in a `TMPDIR` of its own,
-and `workdir_until` against a stand-in program:
-one that says it listens late, one that exits, one that says nothing;
+and `workdir_start` and `workdir_until` against stand-in programs:
+one that says its PID, its directory and its environment,
+and ones that say they listen late, exit, or say nothing;
 they are a part of `go test ./...`,
 skipped on Windows and where there is no `sh`:
 

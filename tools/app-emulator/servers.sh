@@ -26,22 +26,24 @@ servers_build() {
 	(cd "$root" && go -C tools/uibundle run . && go build -o "$work/massimo" ./cmd/massimo)
 }
 
-# servers_start s starts server s and its fake Cube; their logs go to out.
+# servers_start s starts server s and its fake Cube, in the server's
+# directory (workdir_start of tools/workdir/workdir.sh, which run.sh
+# sources); their logs go to out.
 servers_start() {
 	local s=$1 d="$work/$1" api cube disc
 	api=$(servers_port api "$s")
 	cube=$(servers_port cube "$s")
 	disc=$(servers_port disc "$s")
 	mkdir -p "$d"
-	(cd "$d" && exec env -i PATH="$PATH" HOME="$HOME" "$work/massimo" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
-		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc") >"$out/fakecube-$s.log" 2>&1 &
+	workdir_start "$d" "$out/fakecube-$s.log" "$work/massimo" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
+		-listen "127.0.0.1:$cube" -discovery "127.0.0.1:$disc"
 	pids+=("$!")
 	printf -v "pid_fakecube_$s" '%s' "$!"
-	(cd "$d" && exec env -i PATH="$PATH" HOME="$HOME" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" \
+	workdir_start "$d" "$out/serve-$s.log" MASSIMO_ENV_FILE=/dev/null MASSIMO_API_TOKEN="$key" \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="127.0.0.1:$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" -data "$d" serve -proxy off -announce=off -tls self-signed -listen "127.0.0.1:$api" \
 		-update-status "$d/no-update-status.json" -discover-target "127.0.0.1:$disc" -discover-listen 127.0.0.1:0 \
-		-discover-interval 0) >"$out/serve-$s.log" 2>&1 &
+		-discover-interval 0
 	pids+=("$!")
 	printf -v "pid_serve_$s" '%s' "$!"
 }
