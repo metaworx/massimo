@@ -99,7 +99,9 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
  * focusRef's element where given, else where the browser puts it;
  * closed as shown says, the browser then giving the focus back to where
  * it was. Closed by the browser, by Escape among it, it runs onClose;
- * while held (a request under way that is not to be left) Escape leaves
+ * the close event, which comes a frame after the close, says nothing
+ * where the dialog has been opened again meanwhile, so that it never
+ * closes what was shown next; while held (a request under way that is not to be left) Escape leaves
  * it open, and a close the browser makes all the same (a second Escape)
  * opens it again. title is its heading, which names it; cls its class.
  */
@@ -130,8 +132,9 @@ export function Modal({ shown, title, cls, held, focusRef, onClose, children }: 
     <dialog ref={ref} class={cls} aria-labelledby={titleId} onCancel={(ev) => {
       if (held) ev.preventDefault();
     }} onClose={(ev) => {
-      // a close of its own, shown no longer, says nothing; held, it is opened again
-      if (!shown) return;
+      // a close of its own, shown no longer, says nothing, nor does one told after the dialog opened again; held, it is
+      // opened again
+      if (!shown || ev.currentTarget.open) return;
       if (held) ev.currentTarget.showModal();
       else onClose();
     }}>
