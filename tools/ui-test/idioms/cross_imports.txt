@@ -7,5 +7,5 @@
 # goes to helpers.py or conftest.py under a name of its own
 # (docs/testing.md, "The authors' rule" and "The kit"; docs/ui-testing.md,
 # section 1). The list only falls: a count may not rise, and a count that
-# fell is lowered in the commit that did it. The lines come out as AP
-# TestHelpers v1.1 moves the helpers into the kit.
+# fell is lowered in the commit that did it. AP TestHelpers moved the
+# helpers into the kit (2026-12-10), and no line is left.
