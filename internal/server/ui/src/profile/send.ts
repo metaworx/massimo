@@ -58,12 +58,12 @@ export const passwordMsg = passwordRunner.say;
 
 /**
  * loadProfile reads the signed-in user for My profile, with the enabled
- * providers where none are known yet, and counts the read, at which its
- * sessions, keys and identities are read again; then a link come back
- * from a provider (oidcReturn, login.js) is shown to confirm, or why there
- * is none. A read that fails says so and leaves the card as it was;
- * nothing is read where no user name is left to read, as after a
- * sign-out.
+ * providers where none are known yet (a read of them under way taken),
+ * and counts the read, at which its sessions, keys and identities are
+ * read again; then a link come back from a provider (oidcReturn,
+ * login.js) is shown to confirm, or why there is none. A read that fails
+ * says so and leaves the card as it was; nothing is read where no user
+ * name is left to read, as after a sign-out.
  */
 export async function loadProfile(): Promise<void> {
   if (!profileOf(me.peek())) return;
@@ -78,7 +78,7 @@ export async function loadProfile(): Promise<void> {
     return;
   }
   if (!stillSession(n)) return;
-  if (!providersUI.login.length) await loadLoginProviders();
+  if (!providersUI.login.length) await takeLoginProviders();
   if (!stillSession(n)) return;
   profile.providers = providersUI.login;
   profile.user = u;

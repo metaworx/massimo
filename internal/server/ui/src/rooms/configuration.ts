@@ -324,7 +324,7 @@ export async function sendRoomConfig(room: PageRoom, cs: ConfigState, body: Reco
     ok = !!(res && res.ok);
     say(cs, deviceResults(label, res), ok);
     if (ok && cs.cfg) cs.cfg = { ...cs.cfg, ...body };
-    state.details = {};
+    forgetDetails();
   } catch (e) {
     if (!stillSession(n)) return false;
     say(cs, errorText(label, e as Error), false);
@@ -373,7 +373,7 @@ export async function sendDevice(room: PageRoom, cs: ConfigState, d: Device, cha
         const devices = (cs.cfg.devices || []).map((x) => (x.rf_address === d.rf_address ? { ...x, ...cfg } : x));
         cs.cfg = { ...cs.cfg, devices };
       }
-      state.details = {};
+      forgetDetails();
     }
     if (Object.keys(meta).length) {
       const res = await api<Answer | null>("PUT", devicePath(d), meta);
@@ -467,7 +467,7 @@ export async function sendProgram(room: PageRoom, cs: ConfigState, edited: Progr
       cs.program = edited;
     }
     say(cs, resultText(label, res), ok);
-    state.details = {};
+    forgetDetails();
   } catch (e) {
     if (!stillSession(n)) return false;
     if ((e as { status?: number }).status === 412) {
@@ -558,7 +558,7 @@ export async function sendCopy(cs: ConfigState, k: CopyChoice): Promise<boolean>
     }
   }
   if (!stillSession(n)) return false;
-  state.details = {};
+  forgetDetails();
   say(cs, lines.join("\n"), allOk);
   loadCubes().catch(() => {});
   return allOk;

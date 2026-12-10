@@ -20,9 +20,9 @@ from collections import Counter
 import pytest
 
 from conftest import URL, api_call, server_holds_settings, clear_user, operator_key
-from helpers import (OPERATOR_PASSWORD, QUIET_JS, answered, api_reads, frames, held_poll, held_stream, hold, open_personal_page, pause_clock,
-                     released, request_taken, route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms,
-                     wait_started, wait_until, sign_in, own_page)
+from helpers import (OPERATOR_PASSWORD, QUIET_JS, Device, answered, api_reads, config_tab, frames, held_poll, held_stream, hold, load_cubes,
+                     open_personal_page, pause_clock, released, request_taken, route_matches, safe_route, scaled_ms, scroll_settled,
+                     sent_requests, settled, show_view, unhold, wait_held, wait_rooms, wait_started, wait_until, sign_in, own_page)
 
 # The walk: every page with a row and Rooms, twice.
 WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
@@ -236,10 +236,14 @@ def test_the_start_reads_the_rooms_once(page, case):
 
 
 # The reads of the roles, which System settings' roles card and the user
-# list's role choice both want, and of the kinds of server backup target,
-# which Server backups reads once.
+# list's role choice both want, of the kinds of server backup target,
+# which Server backups reads once, of the sign-in providers, which My
+# profile reads where the page holds none, and of the fake Cube's own
+# entry, which has its daylight-saving rules (loadTimeZone of app.js).
 ROLES_READ = "**/api/v1/roles"
 KINDS_READ = "**/api/v1/server-backup-targets/kinds"
+PROVIDERS_READ = "**/api/v1/login/providers"
+CUBE_READ = "**/api/v1/cubes/KEQ0000100"
 
 
 @pytest.mark.parametrize("answer", ["roles", "failure"])
@@ -283,14 +287,17 @@ def test_the_roles_that_come_last_are_read_once(page, case, watch, answer):
         page.unroute(ROLES_READ)
 
 
-@pytest.mark.parametrize("view, read", [("maint", KINDS_READ), ("cube", DEVICES_READ)], ids=["kinds", "devices"])
+@pytest.mark.parametrize("view, read", [("maint", KINDS_READ), ("cube", DEVICES_READ), ("me", PROVIDERS_READ)],
+                         ids=["kinds", "devices", "providers"])
 def test_a_page_shown_again_takes_the_read_under_way(page, case, view, read):
     """A page shown, left for System info and shown again while a read it
     makes only where it holds nothing of it is still unanswered,
-    Maintenance's kinds of server backup target and Cube settings' devices:
-    the read under way is taken, not made again (AP SteadyTests v2.11,
-    Block 28; sharedReader of ui/src/shared/burst.ts). Fails on the page
-    before, which asked at every showing until an answer had come."""
+    Maintenance's kinds of server backup target, Cube settings' devices
+    and My profile's sign-in providers, of which the test's server has
+    none, so that the page holds none: the read under way is taken, not
+    made again (AP SteadyTests v2.11, Block 28, and v2.12, Block 29;
+    sharedReader of ui/src/shared/burst.ts). Fails on the page before,
+    which asked at every showing until an answer had come."""
     answered(page)
     held, sent = [], []
     with held_poll(page), held_stream(page):  # neither reads the Cube's devices meanwhile
@@ -305,6 +312,163 @@ def test_a_page_shown_again_takes_the_read_under_way(page, case, view, read):
             released(page, held[0])
         finally:
             page.unroute(read)
+
+
+def offset_shown(page, device):
+    """The offset the device's row (helpers.Device) shows, "" before the
+    device's configuration came, None without the row."""
+    return page.evaluate("""(sel) => [...document.querySelectorAll(sel + " .device-vals .cell")]
+      .find((c) => c.querySelector(".k")?.textContent === t("val.offset"))?.querySelector(".num").textContent ?? null""", device.selector)
+
+
+def test_a_row_drawn_again_takes_the_read_under_way(page, case, reads):
+    """A thermostat's row asks for the device's configuration, and the
+    rooms are read again while that read is unanswered, which draws the
+    row with its device anew, as a report of the device does: the read
+    under way is taken, not made again, and the row shows the offset once
+    it is answered (AP SteadyTests v2.12, Block 29, D118-B; deviceDetail
+    of app.js). Fails on the page before, which asked again at every
+    drawing until an answer had come."""
+    device = Device(page, reads)
+    read = "**/api/v1/cubes/*/devices/" + device.serial
+    answered(page)
+    held, sent = [], []
+    with held_poll(page), held_stream(page):  # neither draws the row again by itself
+        hold(page, read, "GET", held, sent)
+        try:
+            device.open()
+            assert wait_held(page, held), "the row asks for the device's configuration"
+            page.evaluate("loadRooms()")
+            answered(page, held=held)
+            assert len(held) == 1, f"asked for once, the read under way taken: {len(held)}"
+            released(page, held[0])
+            ok, got = settled(page, lambda: offset_shown(page, device), bool)
+            assert ok, f"the row shows the offset read: {got!r}"
+        finally:
+            page.unroute(read)
+
+
+@pytest.mark.parametrize("late", ["first", "last"])
+def test_a_configuration_read_before_a_write_is_not_kept(page, case, reads, late):
+    """A thermostat's offset saved in its room's configuration while the
+    read of the device's configuration that its row asked for is still
+    unanswered. The device list shown again has the configuration read
+    anew and shows the offset saved, whether the old read is answered
+    before that or only after the new one; what the old read answers is
+    neither shown nor kept (AP SteadyTests v2.12, Block 29, D118-B;
+    deviceDetail and forgetDetails of app.js). Fails on the page before,
+    which kept the old answer as the device's configuration, though it had
+    forgotten every configuration at the write, and showed the old offset."""
+    device = Device(page, reads)
+    read = "**/api/v1/cubes/*/devices/" + device.serial
+    room = page.evaluate("(rf) => state.rooms.find((r) => r.devices.some((d) => d.rf_address === rf)).id", device.rf)
+    before = api_call("GET", "api/v1/cubes/KEQ0000100/devices/" + device.serial)
+    kind = "thermostat" if "thermostat" in before else "wall_thermostat"
+    old = before[kind]["temp_offset"]
+    new = old - 0.5 if old > 0 else old + 0.5
+    after = dict(before, **{kind: dict(before[kind], temp_offset=new)})
+    answered(page)
+    want = page.evaluate("(v) => (v > 0 ? '+' : '') + fmtNum(v, 1)", new)
+    held, writes, sent = [], [], []
+    with held_poll(page), held_stream(page):
+        hold(page, read, "GET", held, sent)
+        hold(page, read + "/config", "PUT", writes, sent)
+        try:
+            device.open()
+            assert wait_held(page, held), "the row asks for the device's configuration"
+            config_tab(device.tile, "devices")
+            field = page.locator("#cfg-%s-%s-temp_offset" % (room, device.rf))
+            field.fill(str(new))
+            device.tile.locator(".cfg-device", has=field).locator("button[type=submit]").click()
+            assert wait_held(page, writes), "the offset's write is on its way"
+            released(page, writes[0], json={"ok": True, "devices": []})  # taken, and nothing sent to the Cube
+            if late == "first":
+                released(page, held[0], json=before)
+            device.open()
+            assert wait_held(page, held, n=2), "the configuration asked for anew after the write"
+            released(page, held[1], json=after)
+            if late == "last":
+                released(page, held[0], json=before)
+            ok, got = settled(page, lambda: offset_shown(page, device), lambda v: v == want)
+            assert ok, f"the row shows the offset saved, {want}: {got!r}"
+            device.tile.locator(".tile-info").click()
+            device.row.wait_for(state="detached")
+            device.open()  # drawn anew from what the page keeps
+            answered(page, held=held)
+            ok, got = settled(page, lambda: offset_shown(page, device), lambda v: v == want)
+            assert ok, f"and keeps it, {want}: {got!r}"
+            assert len(held) == 2, f"read once before the write and once after it: {len(held)}"
+        finally:
+            unhold(page, read + "/config", writes)
+            page.unroute(read)
+
+
+def test_loads_of_the_cubes_that_overlap_read_the_time_zone_once(page, case):
+    """The page loaded anew, the read of the chosen Cube's daylight-saving
+    rules that its start makes held, and a second load of the Cubes made
+    meanwhile, as the poll or an event of the stream makes it: the rules
+    are asked for once, the second load taking the read under way (AP
+    SteadyTests v2.12, Block 29, D118-B; loadTimeZone of app.js). Fails
+    on the page before, whose every load asked until an answer had come."""
+    answered(page)
+    held, sent = [], []
+    hold(page, CUBE_READ, "GET", held, sent)
+    try:
+        page.reload()
+        assert wait_held(page, held), "the page's start asks for the rules"
+        page.evaluate("() => { loadCubes(); }")
+        answered(page, held=held)
+        assert len(held) == 1, f"asked for once, the read under way taken: {len(held)}"
+        released(page, held[0])
+        wait_started(page, api_reads(page))
+        assert wait_until(page, "!!state.tz['KEQ0000100']?.winter", 5), "the rules kept"
+    finally:
+        page.unroute(CUBE_READ)
+
+
+@pytest.mark.parametrize("answer", ["none", "failure", "unheard"])
+def test_a_cube_without_daylight_saving_rules_is_asked_once(page, case, watch, answer):
+    """The page loaded anew while the Cube's own entry gives no
+    daylight-saving rules, then three loads of the Cubes, as the poll
+    makes them. A connected Cube without a configuration has no rules:
+    the start asks, and no load after it. A read that fails, and an entry
+    without a configuration while the Cube is not connected, which the
+    server has not read yet, say nothing about the rules: every load asks
+    again, and the rules are kept once they come (AP SteadyTests v2.12,
+    Block 29, D118-B; loadTimeZone of app.js). The first fails on the page
+    before, which asked a Cube without rules at every load; the others it
+    passes."""
+    entry = api_call("GET", "api/v1/cubes/KEQ0000100")
+    assert entry["connected"] and entry["config"]["tz_winter"], "the fake Cube connected, with its rules"
+    bare = {k: v for k, v in entry.items() if k != "config"}
+    answers = {"none": {"json": bare}, "failure": {"status": 500, "json": {"error": "no rules today"}},
+               "unheard": {"json": dict(bare, connected=False)}}
+    if answer == "failure":
+        watch.expected.append(("/api/v1/cubes/KEQ0000100", 500))
+    asked = []
+
+    def handle(route):
+        asked.append(route.request.url)
+        route.fulfill(**answers[answer])
+
+    answered(page)
+    safe_route(page, CUBE_READ, handle)
+    try:
+        page.reload()
+        wait_started(page, api_reads(page))
+        assert wait_until(page, "state.eventsOpen", 10), "the page started, its stream open"
+        with held_poll(page), held_stream(page):  # no load of the Cubes but the test's
+            answered(page)
+            start = len(asked)
+            assert start, "the page's start asks for the rules"
+            for _ in range(3):
+                load_cubes(page)
+            assert len(asked) - start == (0 if answer == "none" else 3), f"{answer}: asked {len(asked) - start} times in three loads"
+    finally:
+        page.unroute(CUBE_READ)
+    if answer != "none":
+        load_cubes(page)
+        assert wait_until(page, "!!state.tz['KEQ0000100']?.winter", 5), "the rules kept once they come"
 
 
 def test_sections_menu_kept_through_who_is_in_and_the_language(page, case):
