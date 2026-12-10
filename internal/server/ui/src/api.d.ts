@@ -1288,8 +1288,8 @@ export interface SystemInfo {
   /**
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
-   * is used all the same, to look new passwords up in the list of common ones
-   * (README, SHA-1 under fips140=only).
+   * is used all the same, for the codes of authenticator apps and to look new
+   * passwords up in the list of common ones (README, SHA-1 under fips140=only).
    */
   fips_only?: boolean;
   /**

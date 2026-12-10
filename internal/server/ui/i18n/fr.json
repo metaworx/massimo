@@ -646,7 +646,7 @@
   "sysinfo.proxyNoScheme": "Le proxy n'envoie pas X-Forwarded-Proto : avec cet en-tête, le serveur lit le certificat du proxy.",
   "sysinfo.commonOff": "La liste des mots de passe courants est désactivée ({option}) : les mots de passe courants sont acceptés.",
   "sysinfo.commonBadge": "mots de passe courants acceptés",
-  "sysinfo.fipsSha1": "Une exception au mode FIPS strict ({option}) : le serveur utilise SHA-1 pour comparer les nouveaux mots de passe à la liste des mots de passe courants. Cette liste est publique et composée d'empreintes SHA-1 ; SHA-1 ne protège donc rien ici.",
+  "sysinfo.fipsSha1": "Une exception au mode FIPS strict ({option}) : le serveur utilise SHA-1 pour les codes des applications d'authentification et pour comparer les nouveaux mots de passe à la liste des mots de passe courants. Ces applications calculent leurs codes avec HMAC-SHA-1. La liste est publique et composée d'empreintes SHA-1 ; SHA-1 n'y protège donc rien.",
   "sysinfo.ownCert": "celui du serveur : {cert}",
   "credits.title": "Crédits et licences",
   "credits.sum.one": "{n} élément",

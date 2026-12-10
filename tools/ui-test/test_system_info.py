@@ -342,12 +342,17 @@ def test_system_info_common_passwords(page, case):
     show_view(page, "tiles")
 
 
+FIPS_CODES = {"en": "authenticator", "de": "Authenticator"}
+
+
 def test_system_info_fips_sha1(page, case):
     """A server under GODEBUG=fips140=only (fips_only): a notice for a
     security reviewer, naming the mode, the SHA-1 it uses all the same and
-    for what, with no badge; none without the field, and none where the
-    list of common passwords is off, which leaves nothing to hash; nothing
-    overflowing. Fails on the page before: no word of it."""
+    for what, the authenticator codes and the lookup of common passwords,
+    with no badge; none without the field, and still there where the list
+    of common passwords is off, since the codes use SHA-1 anyway; nothing
+    overflowing. Fails on the page before: no word of the codes, and no
+    notice with the list off."""
     box = dict(BOX, common_passwords=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     try:
@@ -362,6 +367,7 @@ def test_system_info_fips_sha1(page, case):
         said = page.locator("#info-fips").inner_text().strip()
         assert said == page.evaluate("t('sysinfo.fipsSha1', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
         assert "GODEBUG=fips140=only" in said and "SHA-1" in said, "naming the mode and the hash"
+        assert FIPS_CODES[case.lang] in said, f"naming the authenticator codes: {said!r}"
         assert page.locator("#info-common").count() == 0, "the list on: no warning of it"
         assert page.locator("#info-page .section-badges .flag").count() == 0, "an explanation, no badge"
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
@@ -369,7 +375,7 @@ def test_system_info_fips_sha1(page, case):
         box["common_passwords"] = False
         show_view(page, "info")
         assert wait_until(page, "!!document.getElementById('info-common')", 5), "the list off: its warning"
-        assert page.locator("#info-fips").count() == 0, "the list off: SHA-1 not used"
+        assert page.locator("#info-fips").inner_text().strip() == said, "the list off: the codes use SHA-1 still"
     finally:
         page.unroute("**/api/v1/system")
         show_view(page, "tiles")

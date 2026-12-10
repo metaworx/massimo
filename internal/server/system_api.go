@@ -69,7 +69,7 @@ type systemView struct {
 	CommonPasswords bool `json:"common_passwords"`
 	// FIPSOnly says that the server runs in Go's strict FIPS 140-3 mode
 	// (GODEBUG=fips140=only), absent otherwise: System info then names the
-	// SHA-1 used all the same, and why (password's digest).
+	// SHA-1 used all the same, and why (totp's mac, password's digest).
 	FIPSOnly bool `json:"fips_only,omitempty"`
 }
 

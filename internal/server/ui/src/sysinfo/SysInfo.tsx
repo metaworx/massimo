@@ -336,9 +336,10 @@ export function SysInfo() {
   const badge = failing ? tn("proxy.badge.failing", failing) : "";
   const commonOff = v?.common_passwords === false;
   const common = commonOff ? t("sysinfo.commonBadge") : "";
-  // For a security reviewer: a server in strict FIPS mode says that it uses SHA-1 all the same, for what and why
-  // (internal/password's digest, the one exception); with the list of common passwords off, nothing is hashed.
-  const sha1 = !!v?.fips_only && !commonOff;
+  // For a security reviewer: a server in strict FIPS mode says that it uses SHA-1 all the same, for what and why:
+  // the authenticator codes (internal/totp's mac) and the lookup of common passwords (internal/password's digest),
+  // the two exceptions. Shown with that list off too, since the codes remain.
+  const sha1 = !!v?.fips_only;
   // the page's row counts the proxies that do not listen, and says where common passwords are accepted
   useLayoutEffect(() => {
     cardBadges("info-page", [badge, common].filter(Boolean).map((text) => ({ text, kind: "warn" })));
