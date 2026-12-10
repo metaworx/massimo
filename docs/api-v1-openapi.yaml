@@ -216,7 +216,10 @@ paths:
         the secret the step showed: it stores the factor and answers the
         session with its recovery codes, end_others ending the user's other
         sessions and keys. A wrong one is 403 second_code_wrong, counts
-        nowhere and takes none of the step; recovery is 400.
+        nowhere and takes none of the step; recovery is 400. Where no
+        session can be made once the factor is stored, it is 500
+        second_on_no_session: the factor is on, and new recovery codes are
+        made in My profile.
       security: []
       requestBody:
         required: true

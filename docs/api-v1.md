@@ -1105,6 +1105,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
 | `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, of a route of the second factor (there a recovery code too), or the first one of a sign-in that sets a factor up |
 | `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
+| `second_on_no_session` | 500 | – | a sign-in that set a factor up stored it and then made no session: the factor is on, its recovery codes were given to nobody |
 | `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
 | `second_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
 | `second_exists` | 409 | – | the user has a second factor already |
@@ -1772,6 +1773,11 @@ No session exists before.
   ends the step (`401 second_not_started`).
 - The factor is turned on as in My profile: a line of the log
   (`second_factor.on`, by the user) and a notification.
+  The audit log has a row `second_factor.on` beside the sign-in's `login`.
+- Where no session can be made once the factor is stored,
+  the answer is `500 second_on_no_session`:
+  the user signs in again with a code of the app,
+  and makes new recovery codes in My profile.
 - Only a sign-in that makes a session sets a factor up.
   The password asked again (`"purpose": "proof"`) gives its proof as before,
   and the sessions the user has stay.

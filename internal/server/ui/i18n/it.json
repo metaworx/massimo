@@ -385,6 +385,7 @@
   "err.second_enrol_not_started": "qui non è in corso la configurazione di un secondo fattore, oppure è passato troppo tempo: ricomincia",
   "err.second_exists": "esiste già un secondo fattore: prima disattivalo",
   "err.second_factor_lost": "questo secondo fattore non è più leggibile: va reimpostato, da un amministratore o sul server",
+  "err.second_on_no_session": "il secondo fattore è attivo, ma l’accesso non è riuscito: accedi di nuovo con un codice della tua app, poi crea nuovi codici di recupero in Il mio profilo",
   "err.second_needed_for_key": "accedi con il tuo secondo fattore per creare una chiave",
   "err.second_none": "questo utente non ha un secondo fattore",
   "err.second_not_started": "nessun accesso aspetta questo codice, oppure è passato troppo tempo: accedi di nuovo",

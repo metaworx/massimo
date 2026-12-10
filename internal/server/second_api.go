@@ -215,7 +215,15 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	if p.login.purpose == purposeProof {
 		return s.givePasswordProof(w, r, u, in)
 	}
-	return s.openSessionFrom(w, r, u, in)
+	err = s.openSessionFrom(w, r, u, in)
+	if err == nil || p.setup == nil {
+		return err
+	}
+	// The factor is stored and nobody gets its recovery codes: the answer
+	// says so, and how to get new ones.
+	s.log.Error("api: no session after a second factor was set up", "user", u.Name, "error", err)
+	s.factorStored(context.WithoutCancel(r.Context()), u, 0, false)
+	return refuse(http.StatusInternalServerError, codeSecondOnNoSession)
 }
 
 // passSecond judges the code of a pending step and, where it is right,
@@ -341,10 +349,9 @@ func (s *Server) setUpFactor(r *http.Request, p *pendingSecond, u store.User, re
 	delete(s.enrolments, u.ID)
 	s.logins.dropProofs(u.ID) // given without a code (D86-A)
 	ip := s.clientIP(r)
-	// The row and the line say that the factor was turned on, by its user.
-	auditAction(r, "second_factor.on")
-	auditActor(r, u)
-	auditSubject(r, userSubject(u))
+	// A row and a line of their own say that the factor was turned on, by
+	// its user; the request's row stays the sign-in's.
+	s.auditBeside(r, "second_factor.on", u)
 	s.log.Info("second factor turned on", "user", u.Name, "at", "sign-in", "others_ended", req.EndOthers, "remote", ip)
 	s.tellFactor(u.ID, factorOn, nil)
 	return codes, nil

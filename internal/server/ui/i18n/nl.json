@@ -384,6 +384,7 @@
   "err.second_enrol_not_started": "hier wordt geen tweede factor ingesteld, of het duurde te lang: begin opnieuw",
   "err.second_exists": "er is al een tweede factor: zet die eerst uit",
   "err.second_factor_lost": "deze tweede factor is niet meer leesbaar: hij moet worden gereset, door een beheerder of op de server",
+  "err.second_on_no_session": "je tweede factor staat aan, maar het aanmelden is mislukt: meld je opnieuw aan met een code uit je app en maak daarna in Mijn profiel nieuwe herstelcodes",
   "err.second_needed_for_key": "meld je aan met je tweede factor om een sleutel te maken",
   "err.second_none": "deze gebruiker heeft geen tweede factor",
   "err.second_not_started": "er wacht geen aanmelding op deze code, of het duurde te lang: meld je opnieuw aan",

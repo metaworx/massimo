@@ -87,6 +87,7 @@ var (
 	codeSecondCodeWrong   = errorCode("second_code_wrong", "code is wrong")
 	codeSecondCodesClosed = errorCode("second_codes_closed", "too many wrong codes in a row: use a recovery code")
 	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
+	codeSecondOnNoSession = errorCode("second_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
 )
 
 // A second factor turned on, off and reset (second_api.go; AP

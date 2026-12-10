@@ -314,14 +314,6 @@ func auditTarget(r *http.Request, target string) {
 	}
 }
 
-// auditActor names who made the request's change, where its bearer does
-// not: the user whose sign-in set its second factor up.
-func auditActor(r *http.Request, u store.User) {
-	if a := auditOf(r); a != nil {
-		a.p = &principal{mode: modeUsers, user: u}
-	}
-}
-
 // auditAction renames the request's action: login.failed for a login
 // that failed.
 func auditAction(r *http.Request, action string) {
@@ -614,6 +606,28 @@ func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []st
 		}
 		s.log.Info("token revoked", line...)
 	}
+}
+
+// auditBeside writes a row of its own, and its change line, for a change
+// a request made beside what its own row says, by the user u: a second
+// factor set up by a sign-in. The row has the request's address, time and
+// target, and in detail the cause, which is the request's action.
+func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
+	st := s.opts.Store
+	a := auditOf(r)
+	if st == nil || a == nil {
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"cause": a.action})
+	e := store.AuditEntry{Time: a.started, Remote: s.clientIP(r), Action: action, Target: a.target, Detail: raw, Result: store.ResultOK,
+		EffectiveUserID: u.ID, RealUserID: u.ID}
+	// The request's context may be over; the row is written anyway.
+	if _, err := st.Audit(context.WithoutCancel(r.Context()), e); err != nil {
+		s.log.Error("api: audit row not written", "action", action, "error", err)
+	}
+	line := *a
+	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, userSubject(u)
+	s.logChange(&line)
 }
 
 // logChange writes the change line of a request that changed something:

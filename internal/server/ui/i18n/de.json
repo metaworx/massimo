@@ -383,6 +383,7 @@
   "err.second_enrol_not_started": "hier wird kein zweiter Faktor eingerichtet, oder es hat zu lange gedauert: neu beginnen",
   "err.second_exists": "es gibt schon einen zweiten Faktor: ihn zuerst ausschalten",
   "err.second_factor_lost": "dieser zweite Faktor ist nicht mehr lesbar: er muss zurückgesetzt werden, durch einen Administrator oder auf dem Server",
+  "err.second_on_no_session": "dein zweiter Faktor ist an, aber die Anmeldung ist fehlgeschlagen: Melde dich mit einem Code deiner App erneut an und erstelle dann in Mein Profil neue Wiederherstellungscodes",
   "err.second_needed_for_key": "melde dich mit deinem zweiten Faktor an, um einen Schlüssel zu erstellen",
   "err.second_none": "dieser Benutzer hat keinen zweiten Faktor",
   "err.second_not_started": "keine Anmeldung wartet auf diesen Code, oder es hat zu lange gedauert: erneut anmelden",

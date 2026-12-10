@@ -1125,6 +1125,48 @@ func TestSetUpOnlyAtASignIn(t *testing.T) {
 	}
 }
 
+// A user who may no longer sign in when the first code comes, here a
+// guest whose time ran out since the password, gets no factor: its
+// recovery codes would be seen by nobody.
+func TestSetUpAtSignInUserEnded(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "gina", store.RoleGuest)
+	end := func(u *store.User) error { u.ExpiresAt = time.Now().Add(time.Minute); return nil }
+	if _, err := r.st.UpdateUser(t.Context(), "gina", end, 0); err != nil {
+		t.Fatal(err)
+	}
+	step := setupFor(t, r.ts, "gina")
+	r.clock.step(2 * time.Minute)
+	wantRefused(t, "after the guest's end", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 403, "user_account_expired")
+	if hasFactor(t, r.st, "gina") {
+		t.Error("a factor for a user that may not sign in")
+	}
+}
+
+// Where no session can be made once the factor is stored, the answer says
+// that the factor is on, and the next sign-in asks for its code.
+func TestSetUpAtSignInNoSession(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "anna", store.RoleOperator)
+	step := setupFor(t, r.ts, "anna")
+	db := storekit.Raw(t, r.st)
+	if _, err := db.Exec(`CREATE TRIGGER no_session BEFORE INSERT ON tokens BEGIN SELECT RAISE(ABORT, 'no session in this test'); END`); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, "the code", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 500, "second_on_no_session")
+	if !hasFactor(t, r.st, "anna") {
+		t.Fatal("the answer says the factor is on, and it is not")
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_session`); err != nil {
+		t.Fatal(err)
+	}
+	if a := signInAs(t, r.ts, "anna", ""); a.status != 200 || a.Second != "totp" {
+		t.Errorf("the next sign-in: %d %s", a.status, a.text)
+	}
+}
+
 // The factor set up at a sign-in is in the log and told, as one turned on
 // in My profile is.
 func TestSetUpAtSignInAudit(t *testing.T) {
@@ -1141,6 +1183,19 @@ func TestSetUpAtSignInAudit(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("%d change lines", len(lines))
 	}
+	// The sign-in keeps its row, and the factor has one beside it, by the user.
+	testkit.Eventually(t, "one row of the sign-in and one of the factor", func() bool {
+		signIn, on := 0, 0
+		for _, row := range auditRows(t, r.ts, "secret", "?limit=100") {
+			switch {
+			case row.Action == "login" && row.Result == store.ResultOK && detailOf(t, row)["path"] == "/api/v1/login/second":
+				signIn++
+			case row.Action == "second_factor.on" && row.Target == "user:anna" && row.EffectiveUser != nil && row.EffectiveUser.Name == "anna":
+				on++
+			}
+		}
+		return signIn == 1 && on == 1
+	})
 	got := jsonOf(lines[0])
 	for _, secret := range []string{step.Pending, code, strings.ReplaceAll(step.Secret, " ", ""), a.RecoveryCodes[0]} {
 		if strings.Contains(got, secret) {
