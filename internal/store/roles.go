@@ -59,12 +59,15 @@ var roleKey = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // Role is one row of roles with its set.
 type Role struct {
-	ID           int64
-	UUID         string
-	Key          string
-	Name         string // display name; "" shows the key's translated default
-	Builtin      bool
-	Disabled     bool
+	ID       int64
+	UUID     string
+	Key      string
+	Name     string // display name; "" shows the key's translated default
+	Builtin  bool
+	Disabled bool
+	// SecondFactor says that the role requires a second factor of its
+	// users at a password sign-in (second_factor, migration 0201).
+	SecondFactor bool
 	Capabilities []string // sorted; empty for owner, which has every one
 	Users        int      // users with this role, removed ones not counted
 	CreatedAt    time.Time
@@ -89,13 +92,13 @@ func normalCaps(list []string) []string {
 
 const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version,
 	coalesce((SELECT group_concat(c.capability) FROM role_capabilities c WHERE c.role_id = r.id), ''),
-	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL)`
+	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL), r.second_factor`
 
 func scanRole(row scanner) (Role, error) {
 	var r Role
 	var created, updated sql.NullString
 	var caps string
-	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users, &r.SecondFactor); err != nil {
 		return Role{}, err
 	}
 	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)
@@ -244,6 +247,28 @@ func (s *Store) SetRoleDisabled(ctx context.Context, key string, disabled bool, 
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE roles SET disabled = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE key = ? AND deleted_at IS NULL`,
 		disabled, s.nowText(), nullID(by), s.nodeID, key)
+	if err != nil {
+		return fmt.Errorf("store: role %s: %w", key, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: %s", ErrNoRole, key)
+	}
+	return nil
+}
+
+// SetRoleSecondFactor sets whether a role requires a second factor (AP
+// SecondFactor, D69-A), the owner's too, which is fixed otherwise; the
+// integration's role is ErrImmutable, its users signing in by no
+// password. Who may set it is the caller's question (the server's).
+func (s *Store) SetRoleSecondFactor(ctx context.Context, key string, required bool, by int64) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if key == RoleIntegration {
+		return fmt.Errorf("%w: %s", ErrImmutable, key)
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE roles SET second_factor = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE key = ? AND deleted_at IS NULL`,
+		required, s.nowText(), nullID(by), s.nodeID, key)
 	if err != nil {
 		return fmt.Errorf("store: role %s: %w", key, err)
 	}

@@ -68,11 +68,13 @@ type User struct {
 	Name        string // the login name, lower case
 	DisplayName string
 	HasPassword bool
-	RoleID      int64
-	Role        string // the role's key
-	Disabled    bool
-	ExpiresAt   time.Time // guests: disabled from then on; zero for none
-	InvitedBy   int64     // the user that created this one; 0 for none
+	// HasFactor says that the user has a second factor (factors.go).
+	HasFactor bool
+	RoleID    int64
+	Role      string // the role's key
+	Disabled  bool
+	ExpiresAt time.Time // guests: disabled from then on; zero for none
+	InvitedBy int64     // the user that created this one; 0 for none
 	// IntegrationID is the integration whose user this is, 0 for none
 	// (integrations.go).
 	IntegrationID int64
@@ -88,7 +90,8 @@ type User struct {
 func (u User) Expired(now time.Time) bool { return !u.ExpiresAt.IsZero() && !now.Before(u.ExpiresAt) }
 
 const userColumns = `u.id, u.uuid, u.name, u.display_name, (u.password_hash <> '' OR u.opaque_record IS NOT NULL), u.role_id, r.key, u.disabled, u.expires_at, u.invited_by,
-	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin`
+	coalesce(u.integration_id, 0), u.created_at, u.updated_at, u.last_login_at, u.auth_version, u.version, u.origin,
+	EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id)`
 
 const userFrom = ` FROM users u JOIN roles r ON r.id = u.role_id `
 
@@ -97,7 +100,7 @@ func scanUser(row scanner) (User, error) {
 	var expires, created, updated, last sql.NullString
 	var invited sql.NullInt64
 	if err := row.Scan(&u.ID, &u.UUID, &u.Name, &u.DisplayName, &u.HasPassword, &u.RoleID, &u.Role, &u.Disabled, &expires, &invited,
-		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin); err != nil {
+		&u.IntegrationID, &created, &updated, &last, &u.AuthVersion, &u.Version, &u.Origin, &u.HasFactor); err != nil {
 		return User{}, err
 	}
 	u.ExpiresAt, u.CreatedAt, u.UpdatedAt, u.LastLoginAt = parseTime(expires), parseTime(created), parseTime(updated), parseTime(last)
@@ -673,7 +676,8 @@ func (s *Store) NoteLogin(ctx context.Context, id int64) error {
 
 // DeleteUser removes a user: a tombstone that keeps its name, with every
 // token of the user revoked, and the keys they made, and theirs, of any
-// user (revokeHeirs, AP KeyLife, D5-A), every preference and every
+// user (revokeHeirs, AP KeyLife, D5-A), its second factor and recovery
+// codes deleted, every preference and every
 // identity a tombstone too, those that act as the user and an
 // integration's user's own, linked or not, so that its integration's
 // next call makes it anew, unlinked. Its push subscriptions go, and so
@@ -716,6 +720,9 @@ func (s *Store) DeleteUser(ctx context.Context, name string, by int64) error {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE user_id = ? AND deleted_at IS NULL`, now, s.nodeID, u.ID); err != nil {
+		return fmt.Errorf("store: user %s: %w", u.Name, err)
+	}
+	if _, err := dropFactor(ctx, tx, u.ID); err != nil {
 		return fmt.Errorf("store: user %s: %w", u.Name, err)
 	}
 	if err := s.removePreferences(ctx, tx, u.ID, now); err != nil {

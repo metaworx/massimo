@@ -37,6 +37,9 @@ var contentColumns = map[string][]string{
 	"backups":     {"note"},
 	"backup_data": {"data"}, // the backups' files (migration 0024)
 	"commands":    {"request", "result"},
+	// the second factor's sealed secret and the sealed key of its
+	// recovery codes (migration 0201)
+	"user_factors": {"secret", "recovery_key"},
 	// the OpenID Connect providers: the button's name and the client's
 	// secret; the identities' e-mail is a key a sign-in is found by
 	"auth_providers": {"name", "client_secret"},

@@ -125,3 +125,41 @@ func TestEffective(t *testing.T) {
 		t.Fatalf("unknown role: %v", err)
 	}
 }
+
+// A role may require a second factor (AP SecondFactor, D69-A): the
+// owner's, fixed otherwise, among them, the integration's refused, its
+// users signing in by no password.
+func TestRoleSecondFactor(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	for _, key := range []string{RoleOwner, RoleViewer} {
+		was, _, _ := s.Role(ctx, key)
+		if was.SecondFactor {
+			t.Errorf("%s requires one from the start", key)
+		}
+		if err := s.SetRoleSecondFactor(ctx, key, true, 0); err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		if r, _, _ := s.Role(ctx, key); !r.SecondFactor || r.Version != was.Version+1 {
+			t.Errorf("%s: %+v", key, r)
+		}
+		if err := s.SetRoleSecondFactor(ctx, key, false, 0); err != nil {
+			t.Fatal(err)
+		}
+		if r, _, _ := s.Role(ctx, key); r.SecondFactor {
+			t.Errorf("%s still requires one", key)
+		}
+	}
+	if err := s.SetRoleSecondFactor(ctx, RoleIntegration, true, 0); !errors.Is(err, ErrImmutable) {
+		t.Errorf("integration: %v", err)
+	}
+	if err := s.SetRoleSecondFactor(ctx, "nope", true, 0); !errors.Is(err, ErrNoRole) {
+		t.Errorf("unknown: %v", err)
+	}
+	// A change of the role's name and set keeps the flag.
+	s.SetRoleSecondFactor(ctx, RoleViewer, true, 0)
+	if r, err := s.UpdateRole(ctx, RoleViewer, func(r *Role) error { r.Name = "Look"; return nil }, 0); err != nil || !r.SecondFactor {
+		t.Errorf("after a change: %+v %v", r, err)
+	}
+}

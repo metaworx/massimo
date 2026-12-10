@@ -113,8 +113,10 @@ func (s *Store) Bootstrap(ctx context.Context, token string) (BootstrapResult, e
 			// A key the bootstrap takes in has no maker (AP KeyLife, D5-A),
 			// so that the revoke of the file's old key below, which may
 			// have made it, leaves it; and no end date (D3-A), which the
-			// rule passes over for it all the same (alive).
-			if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET made_by = NULL, expires_at = NULL, origin = ?, version = version + 1 WHERE id = ? AND (made_by IS NOT NULL OR expires_at IS NOT NULL)`, s.nodeID, k.id); err != nil {
+			// rule passes over for it all the same (alive). It counts as
+			// having passed a second factor, as a key made on the box does
+			// (AP SecondFactor, D61-A).
+			if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET made_by = NULL, expires_at = NULL, factor = 1, origin = ?, version = version + 1 WHERE id = ? AND (made_by IS NOT NULL OR expires_at IS NOT NULL OR factor = 0)`, s.nodeID, k.id); err != nil {
 				return res, fmt.Errorf("store: bootstrap: %w", err)
 			}
 		}
@@ -198,13 +200,13 @@ func (s *Store) heldByIntegration(ctx context.Context, hash string) (int64, stri
 func (s *Store) keyIn(ctx context.Context, tx *sql.Tx, held, owner int64, hash string) error {
 	now := s.nowText()
 	if held == 0 {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, origin, factor) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
 			newUUID(), owner, TokenAPI, hash, BootstrapLabel, now, s.nodeID); err != nil {
 			return fmt.Errorf("store: bootstrap: %w", err)
 		}
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET user_id = ?, kind = ?, label = ?, expires_at = NULL, deleted_at = NULL, made_by = NULL, origin = ?, version = version + 1 WHERE id = ?`,
+	if _, err := tx.ExecContext(ctx, `UPDATE tokens SET user_id = ?, kind = ?, label = ?, expires_at = NULL, deleted_at = NULL, made_by = NULL, factor = 1, origin = ?, version = version + 1 WHERE id = ?`,
 		owner, TokenAPI, BootstrapLabel, s.nodeID, held); err != nil {
 		return fmt.Errorf("store: bootstrap: %w", err)
 	}

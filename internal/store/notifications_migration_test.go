@@ -196,8 +196,9 @@ func TestNotificationsMigration(t *testing.T) {
 		if v, mr := old.SchemaVersion(); v != 105 || mr != 24 {
 			t.Errorf("a binary for %d reads version %d, min_reader %d", reader, v, mr)
 		}
-		if r, ok, err := old.Role(ctx, RoleViewer); err != nil || !ok || !slices.Contains(r.Capabilities, "preferences") {
-			t.Errorf("a binary for %d reads the viewer: %+v %v %v", reader, r, ok, err)
+		// In SQL, since this binary's reads of a role need later columns.
+		if caps := textsIn(t, old.db, `SELECT r.key, c.capability FROM roles r JOIN role_capabilities c ON c.role_id = r.id WHERE r.key = 'viewer' AND c.capability = 'preferences'`); len(caps) != 1 {
+			t.Errorf("a binary for %d reads the viewer: %v", reader, caps)
 		}
 		old.Close()
 	}

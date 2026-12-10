@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 )
@@ -912,4 +913,165 @@ func TestAddKeyKeepsItsRevokeCode(t *testing.T) {
 			t.Errorf("%s lives on after its code", c.what)
 		}
 	}
+}
+
+// A token's row says that it passed a second factor (AP SecondFactor,
+// D61-A): a session or a key made so, a key's session copying its key's,
+// a token marked later, and the settings file's key from every start on.
+func TestTokenFactor(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := open(t, t.TempDir())
+	if _, err := s.Bootstrap(ctx, "placeholder-file-token"); err != nil {
+		t.Fatal(err)
+	}
+	factorOf := func(secret string) bool {
+		t.Helper()
+		tok, ok, err := s.TokenByHash(ctx, HashToken(secret))
+		if err != nil || !ok {
+			t.Fatalf("token: %v %v", ok, err)
+		}
+		return tok.Factor
+	}
+	if !factorOf("placeholder-file-token") {
+		t.Error("the settings file's key, the owner made from it")
+	}
+	anna, _ := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, "", 0)
+	end := time.Now().Add(time.Hour)
+	_, plain, _ := s.AddToken(ctx, anna.ID, TokenSession, "browser", end)
+	passed, secret, err := s.AddSession(ctx, anna.ID, "browser", end, true)
+	if err != nil || !passed.Factor || passed.Kind != TokenSession {
+		t.Fatalf("a session %+v %v", passed, err)
+	}
+	if factorOf(plain) || !factorOf(secret) {
+		t.Error("the sessions' marks")
+	}
+	for _, mark := range []bool{false, true} {
+		key, keySecret, err := s.AddKey(ctx, anna.ID, KeyOptions{Label: "key", Factor: mark})
+		if err != nil || key.Factor != mark || factorOf(keySecret) != mark {
+			t.Fatalf("a key made %v: %+v %v", mark, key, err)
+		}
+		session, sessionSecret, err := s.AddKeySession(ctx, key.ID, "phone", end)
+		if err != nil || session.Factor != mark || factorOf(sessionSecret) != mark {
+			t.Fatalf("the session of a key made %v: %+v %v", mark, session, err)
+		}
+		// A new secret takes the mark of the token that asked for it,
+		// whatever the key had (D61-A, D77-A).
+		for _, by := range []bool{!mark, !mark, mark} {
+			again, newSecret, err := s.RekeyToken(ctx, key.ID, true, by)
+			if err != nil || again.Factor != by || factorOf(newSecret) != by {
+				t.Fatalf("a new secret by %v of a key made %v: %+v %v", by, mark, again, err)
+			}
+			if row, _, err := s.Token(ctx, key.ID); err != nil || row.Factor != by {
+				t.Fatalf("the row after a new secret by %v: %+v %v", by, row, err)
+			}
+		}
+	}
+	if err := s.MarkTokenFactor(ctx, mustToken(t, s, plain).ID); err != nil || !factorOf(plain) {
+		t.Fatalf("marked later: %v", err)
+	}
+	gone := mustToken(t, s, plain)
+	s.RevokeToken(ctx, gone.ID)
+	for _, id := range []int64{gone.ID, 9999} {
+		if err := s.MarkTokenFactor(ctx, id); !errors.Is(err, ErrNoToken) {
+			t.Errorf("mark %d: %v", id, err)
+		}
+	}
+
+	// A file's key made before the mark gets it at the next start, and so
+	// does one the file now names that the store already held.
+	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET factor = 0`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Bootstrap(ctx, "placeholder-file-token"); err != nil || !factorOf("placeholder-file-token") {
+		t.Errorf("at the next start: %v", err)
+	}
+	if _, err := s.Bootstrap(ctx, "placeholder-other-token"); err != nil || !factorOf("placeholder-other-token") {
+		t.Errorf("a new token in the file: %v", err)
+	}
+}
+
+// mustToken is the live token of a secret.
+func mustToken(t *testing.T, s *Store, secret string) Token {
+	t.Helper()
+	tok, ok, err := s.TokenByHash(context.Background(), HashToken(secret))
+	if err != nil || !ok {
+		t.Fatalf("token: %v %v", ok, err)
+	}
+	return tok
+}
+
+// "End the others" of the enrolment (AP SecondFactor, D23-A): every
+// session and key of the user ends but the calling one, the key it was
+// made from, and the settings file's key; the keys the ended ones made go
+// with them, the calling one's chain not reaching it; other users' stay.
+func TestRevokeOtherTokens(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, calling := range []string{"a session", "a key's session", "a key"} {
+		t.Run(calling, func(t *testing.T) {
+			s := open(t, t.TempDir())
+			if _, err := s.Bootstrap(ctx, "placeholder-file-token"); err != nil {
+				t.Fatal(err)
+			}
+			owner, _, _ := s.User(ctx, BootstrapUser)
+			bob, _ := s.AddUser(ctx, User{Name: "bob", Role: RoleOperator}, "", 0)
+			end := time.Now().Add(time.Hour)
+			maker, makerSecret, _ := s.AddKey(ctx, owner.ID, KeyOptions{Label: "maker"})
+			made, madeSecret, _ := s.AddKey(ctx, owner.ID, KeyOptions{Label: "made by the maker", MadeBy: maker.ID})
+			_, bobsHeir, _ := s.AddKey(ctx, bob.ID, KeyOptions{Label: "bob's, made by the maker", MadeBy: maker.ID})
+			_, bobs, _ := s.AddKey(ctx, bob.ID, KeyOptions{Label: "bob's own"})
+			_, browser, _ := s.AddSession(ctx, owner.ID, "browser", end, false)
+			phone, phoneSecret, _ := s.AddSession(ctx, owner.ID, "phone", end, false)
+			_, keysSession, err := s.AddKeySession(ctx, made.ID, "app", end)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := s.AddPushSubscription(ctx, PushSubscription{UserID: owner.ID, TokenID: phone.ID, Endpoint: "https://push.example.net/a", P256dh: "k", Auth: "a"}); err != nil {
+				t.Fatal(err)
+			}
+			all := map[string]string{"the file's key": "placeholder-file-token", "maker": makerSecret, "made": madeSecret,
+				"bob's heir": bobsHeir, "bob's own": bobs, "browser": browser, "phone": phoneSecret, "the key's session": keysSession}
+			keep, stay := "", []string{"the file's key", "bob's own"}
+			switch calling {
+			case "a session":
+				keep, stay = browser, append(stay, "browser")
+			case "a key's session":
+				keep, stay = keysSession, append(stay, "the key's session", "made")
+			case "a key":
+				keep, stay = madeSecret, append(stay, "made")
+			}
+			ended, err := s.RevokeOtherTokens(ctx, owner.ID, mustToken(t, s, keep).ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, secret := range all {
+				_, ok, err := s.TokenByHash(ctx, HashToken(secret))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if want := slices.Contains(stay, name); ok != want {
+					t.Errorf("%s: lives %v, want %v", name, ok, want)
+				}
+			}
+			if len(ended) != len(all)-len(stay) {
+				t.Errorf("ended %v, want %d", ended, len(all)-len(stay))
+			}
+			if subs, _ := s.PushSubscriptions(ctx, 0); len(subs) != 0 {
+				t.Errorf("an ended session's subscription stayed: %+v", subs)
+			}
+		})
+	}
+	// A token that is not the user's live one ends nothing.
+	s := open(t, t.TempDir())
+	anna, _ := s.AddUser(ctx, User{Name: "anna", Role: RoleOperator}, "", 0)
+	bob, _ := s.AddUser(ctx, User{Name: "bob", Role: RoleOperator}, "", 0)
+	_, annas, _ := s.AddToken(ctx, anna.ID, TokenAPI, "anna's", time.Time{})
+	bobs, _, _ := s.AddToken(ctx, bob.ID, TokenAPI, "bob's", time.Time{})
+	for _, id := range []int64{bobs.ID, 0, 9999} {
+		if _, err := s.RevokeOtherTokens(ctx, anna.ID, id); !errors.Is(err, ErrNoToken) {
+			t.Errorf("keeping %d: %v", id, err)
+		}
+	}
+	mustToken(t, s, annas)
 }
