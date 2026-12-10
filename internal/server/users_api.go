@@ -1290,6 +1290,11 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		bind = canonical
 	}
+	// Before the ask, as the checks above: no password is spent on a key
+	// the second factor refuses.
+	if err := s.mayGiveKey(r.Context(), p); err != nil {
+		return err
+	}
 	ask := askMake
 	if req.IdleExempt || manages {
 		ask = askGive
@@ -1297,11 +1302,19 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if err := s.asks(r, ask); err != nil {
 		return err
 	}
-	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: manages, BindKey: bind}
+	// The key passed the second factor where the token that makes it did
+	// (D61-A).
+	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: manages, BindKey: bind, Factor: p.token.Factor}
 	if p.named() && p.token.Kind == store.TokenAPI {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
-	tok, secret, err := st.AddKey(r.Context(), u.ID, opts)
+	var tok store.Token
+	var secret string
+	if refused := s.byOwnFactor(r.Context(), p, func() {
+		tok, secret, err = st.AddKey(r.Context(), u.ID, opts)
+	}); refused != nil {
+		return refused
+	}
 	if opts.Maker.ID != 0 && errors.Is(err, store.ErrNoToken) {
 		// The bearer, let in a moment before, was revoked, ended or given
 		// a new secret since: no key is made, as none would have been made
@@ -1637,6 +1650,10 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	} else if !live {
 		return refuse(http.StatusConflict, codeNewSecretEnded, id)
 	}
+	p := principalOf(r)
+	if err := s.mayGiveKey(r.Context(), p); err != nil {
+		return err
+	}
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
@@ -1646,7 +1663,13 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	// kept since the check above is refused all the same (D10-A).
 	// The key's mark of the second factor follows the token that asks
 	// (AP SecondFactor, D61-A).
-	got, secret, err := st.RekeyToken(r.Context(), id, manages, principalOf(r).token.Factor)
+	var got store.Token
+	var secret string
+	if refused := s.byOwnFactor(r.Context(), p, func() {
+		got, secret, err = st.RekeyToken(r.Context(), id, manages, p.token.Factor)
+	}); refused != nil {
+		return refused
+	}
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
 	}

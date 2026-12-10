@@ -384,6 +384,7 @@
   "err.second_enrol_not_started": "aucun second facteur n’est en cours de configuration ici, ou cela a pris trop de temps : recommencez",
   "err.second_exists": "il y a déjà un second facteur : désactivez-le d’abord",
   "err.second_factor_lost": "ce second facteur n’est plus lisible : il doit être réinitialisé, par un administrateur ou sur le serveur",
+  "err.second_needed_for_key": "connectez-vous avec votre second facteur pour créer une clé",
   "err.second_none": "cet utilisateur n’a pas de second facteur",
   "err.second_not_started": "aucune connexion n’attend ce code, ou cela a pris trop de temps : reconnectez-vous",
   "err.second_own_only": "seul l’utilisateur configure son second facteur et ses codes de récupération",

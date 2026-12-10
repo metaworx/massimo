@@ -2331,7 +2331,11 @@ migration 0201).
   a session made from a key copies its key's,
   and a key given a new secret takes the mark of the token that asked for it,
   or loses it.
+  A key of `massimo user token` has it too.
   The tokens of before have 0.
+- **Only a token with the mark makes a key or gives one a new secret**,
+  where its user has a factor or its role requires one
+  (`403 second_needed_for_key`).
 - The enrolment may end the user's other sessions and keys (`RevokeOtherTokens`):
   all but the calling one,
   the key a calling session was made from, and the settings file's key,

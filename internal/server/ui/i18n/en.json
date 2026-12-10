@@ -382,6 +382,7 @@
   "err.second_enrol_not_started": "no second factor is being set up here, or it took too long: start again",
   "err.second_exists": "there is a second factor already: turn it off first",
   "err.second_factor_lost": "this second factor cannot be read any more: it has to be reset, by an administrator or on the server",
+  "err.second_needed_for_key": "sign in with your second factor to make a key",
   "err.second_none": "this user has no second factor",
   "err.second_not_started": "no sign-in is waiting for this code, or it took too long: sign in again",
   "err.second_own_only": "only the user sets up their own second factor and recovery codes",

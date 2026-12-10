@@ -389,6 +389,7 @@
   "err.second_enrol_not_started": "nie trwa tu konfiguracja drugiego składnika albo trwała zbyt długo: zacznij od nowa",
   "err.second_exists": "drugi składnik już istnieje: najpierw go wyłącz",
   "err.second_factor_lost": "tego drugiego składnika nie można już odczytać: musi go zresetować administrator lub trzeba to zrobić na serwerze",
+  "err.second_needed_for_key": "zaloguj się z drugim składnikiem, aby utworzyć klucz",
   "err.second_none": "ten użytkownik nie ma drugiego składnika",
   "err.second_not_started": "żadne logowanie nie czeka na ten kod albo trwało to zbyt długo: zaloguj się ponownie",
   "err.second_own_only": "drugi składnik i kody odzyskiwania konfiguruje tylko sam użytkownik",

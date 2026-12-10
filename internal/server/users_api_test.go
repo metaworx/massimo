@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -1827,4 +1828,218 @@ func TestFirstOwnerPasswordRule(t *testing.T) {
 	if n, _ := r.s.opts.Store.CountUsers(t.Context()); n != 0 || r.s.AuthMode() != "open" {
 		t.Fatalf("a refused first owner: %d users, mode %s", n, r.s.AuthMode())
 	}
+}
+
+// passwordNotAsked leaves the password's asks out, so that the second
+// factor's refusal is all there is (TestKeyAsksNothingWhereRefused has
+// the two together).
+func passwordNotAsked(o *Options) { o.asksOff = true }
+
+// keyOf is a key of the user as the store holds it, made with or without
+// the mark of a second factor, and its secret.
+func keyOf(t *testing.T, st *store.Store, userID int64, marked bool) (store.Token, string) {
+	t.Helper()
+	tok, secret, err := st.AddKey(t.Context(), userID, store.KeyOptions{Label: "script", Factor: marked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok, secret
+}
+
+// factorCallers are the callers the rule of a key tells apart (AP
+// SecondFactor, D70-A, D77-A): the tokens of anna, who has a second
+// factor, of mona, who manages users and has none, of olaf, who manages
+// users and has one, of nils, who has none, and of rita, whose role
+// requires one she has not set up.
+type factorCallers struct {
+	r secondRig
+	// users by name
+	users map[string]store.User
+	// bearers by what they are
+	bearers map[string]string
+}
+
+func newFactorCallers(t *testing.T) factorCallers {
+	t.Helper()
+	r := newSecondRig(t, passwordNotAsked)
+	if _, err := r.st.AddRole(t.Context(), store.Role{Key: "careful", Capabilities: []string{"read"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.SetRoleSecondFactor(t.Context(), "careful", true, 0); err != nil {
+		t.Fatal(err)
+	}
+	anna, annaCodes := r.withSecond(t, "anna", store.RoleViewer)
+	olaf, olafCodes := r.withSecond(t, "olaf", store.RoleOwner)
+	mona := r.withPassword(t, "mona", store.RoleOwner)
+	nils := r.withPassword(t, "nils", store.RoleViewer)
+	rita := r.withPassword(t, "rita", "careful")
+	c := factorCallers{r: r, users: map[string]store.User{"anna": anna, "olaf": olaf, "mona": mona, "nils": nils, "rita": rita}}
+	plain, plainSecret := keyOf(t, r.st, anna.ID, false)
+	marked, markedSecret := keyOf(t, r.st, anna.ID, true)
+	_, olafKey := keyOf(t, r.st, olaf.ID, false)
+	switched, switchedSecret, err := r.st.AddKey(t.Context(), olaf.ID, store.KeyOptions{
+		Label: "provisioning", ManagesUsers: true, AllowedFrom: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}})
+	if err != nil || switched.Factor {
+		t.Fatalf("the key that manages users: %+v %v", switched, err)
+	}
+	c.bearers = map[string]string{
+		"anna's session that passed":          passedSession(t, r, "anna", annaCodes[0]),
+		"anna's session from before":          signedIn(t, r.st, "anna"),
+		"anna's key that passed":              markedSecret,
+		"anna's key from before":              plainSecret,
+		"a session of anna's key that passed": keySession(t, r.st, marked.ID),
+		"a session of anna's key from before": keySession(t, r.st, plain.ID),
+		"mona's session":                      signedInSession(t, r, "mona"),
+		"olaf's session that passed":          passedSession(t, r, "olaf", olafCodes[0]),
+		"olaf's session from before":          signedIn(t, r.st, "olaf"),
+		"olaf's key from before":              olafKey,
+		"olaf's key that manages users":       switchedSecret,
+		"nils's session":                      signedInSession(t, r, "nils"),
+		"rita's session, her factor missing":  signedIn(t, r.st, "rita"),
+	}
+	return c
+}
+
+// factorCases are who may make a key, or give one a new secret, for whom:
+// the rule is the caller's own factor, whoever the key is for.
+var factorCases = []struct {
+	who, of string
+	may     bool
+	marked  bool // the mark the key then has
+}{
+	{"anna's session that passed", "anna", true, true},
+	{"anna's session from before", "anna", false, false},
+	{"anna's key that passed", "anna", true, true},
+	{"anna's key from before", "anna", false, false},
+	{"a session of anna's key that passed", "anna", true, true},
+	{"a session of anna's key from before", "anna", false, false},
+	{"mona's session", "anna", true, false},
+	{"mona's session", "olaf", true, false},
+	{"olaf's session that passed", "nils", true, true},
+	{"olaf's session from before", "nils", false, false},
+	{"olaf's session from before", "olaf", false, false},
+	{"olaf's key from before", "nils", false, false},
+	{"olaf's key that manages users", "nils", false, false},
+	{"nils's session", "nils", true, false},
+	{"rita's session, her factor missing", "rita", false, false},
+}
+
+// A key is made only by a token that passed the second factor, where the
+// caller has one or its role requires one (AP SecondFactor, Block 5); the
+// key has the mark of the token that made it.
+func TestKeyNeedsSecondFactor(t *testing.T) {
+	t.Parallel()
+	c := newFactorCallers(t)
+	for _, k := range factorCases {
+		t.Run(k.who+" for "+k.of, func(t *testing.T) {
+			before, err := c.r.st.Tokens(t.Context(), c.users[k.of].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			status, text := callAPI(t, c.r.ts, "POST", "/api/v1/users/"+k.of+"/tokens", c.bearers[k.who], `{"label":"new"}`)
+			if !k.may {
+				if status != 403 || !strings.Contains(text, `"second_needed_for_key"`) {
+					t.Errorf("%d %s, want 403 second_needed_for_key", status, text)
+				}
+				if after, _ := c.r.st.Tokens(t.Context(), c.users[k.of].ID); len(after) != len(before) {
+					t.Errorf("a key was made all the same: %d tokens, %d before", len(after), len(before))
+				}
+				return
+			}
+			var made struct{ Token string }
+			if json.Unmarshal([]byte(text), &made); status != 201 || made.Token == "" {
+				t.Fatalf("%d %s, want 201", status, text)
+			}
+			if got := sessionToken(t, c.r.st, made.Token).Factor; got != k.marked {
+				t.Errorf("the key's mark: %v, want %v", got, k.marked)
+			}
+		})
+	}
+}
+
+// A new secret for a key needs the factor as making one does, and the
+// key then has the mark of the token that asked, or loses it (D77-A).
+func TestNewSecretNeedsSecondFactor(t *testing.T) {
+	t.Parallel()
+	c := newFactorCallers(t)
+	for _, k := range factorCases {
+		t.Run(k.who+" for "+k.of, func(t *testing.T) {
+			// marked the other way round, so that the new mark shows
+			key, secret := keyOf(t, c.r.st, c.users[k.of].ID, !k.marked)
+			status, text := callAPI(t, c.r.ts, "POST", fmt.Sprintf("/api/v1/users/%s/tokens/%d/rekey", k.of, key.ID), c.bearers[k.who], "")
+			if !k.may {
+				if status != 403 || !strings.Contains(text, `"second_needed_for_key"`) {
+					t.Errorf("%d %s, want 403 second_needed_for_key", status, text)
+				}
+				if got := sessionToken(t, c.r.st, secret); got.Factor != key.Factor {
+					t.Errorf("the key changed: %+v", got)
+				}
+				return
+			}
+			var made struct{ Token string }
+			if json.Unmarshal([]byte(text), &made); status != 200 || made.Token == "" {
+				t.Fatalf("%d %s, want 200", status, text)
+			}
+			if got := sessionToken(t, c.r.st, made.Token).Factor; got != k.marked {
+				t.Errorf("the key's mark: %v, want %v", got, k.marked)
+			}
+		})
+	}
+}
+
+// A key gives itself a new secret only where it passed the factor.
+func TestKeyRekeysItselfWithSecondFactor(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t, passwordNotAsked)
+	anna, _ := r.withSecond(t, "anna", store.RoleViewer)
+	for _, marked := range []bool{false, true} {
+		key, secret := keyOf(t, r.st, anna.ID, marked)
+		status, text := callAPI(t, r.ts, "POST", fmt.Sprintf("/api/v1/users/anna/tokens/%d/rekey", key.ID), secret, "")
+		if !marked {
+			if status != 403 || !strings.Contains(text, `"second_needed_for_key"`) {
+				t.Errorf("a key from before: %d %s", status, text)
+			}
+			if code, _ := callAPI(t, r.ts, "GET", "/api/v1/me", secret, ""); code != 200 {
+				t.Errorf("its secret after the refusal: %d", code)
+			}
+			continue
+		}
+		var made struct{ Token string }
+		if json.Unmarshal([]byte(text), &made); status != 200 || !sessionToken(t, r.st, made.Token).Factor {
+			t.Errorf("a key that passed: %d %s", status, text)
+		}
+	}
+}
+
+// A request let in before its user turned the factor on makes no key after
+// it: the write looks again, under the lock the enrolment holds.
+func TestKeyOvertakenByEnrolment(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	anna := r.withPassword(t, "anna", store.RoleViewer)
+	bearer := sessionToken(t, r.st, signedIn(t, r.st, "anna"))
+	p := &principal{mode: modeUsers, user: anna, token: bearer} // as the request was let in
+	if _, err := r.st.SetFactor(t.Context(), anna.ID, secondSecret, 0); err != nil {
+		t.Fatal(err)
+	}
+	gave := false
+	err := r.s.byOwnFactor(t.Context(), p, func() { gave = true })
+	var refused *httpError
+	if gave || !errors.As(err, &refused) || refused.code != codeSecondNeededForKey {
+		t.Errorf("gave %v, %v", gave, err)
+	}
+}
+
+// The factor's refusal comes before the password's: nobody is asked for a
+// password that would not help. A token that passed is asked as before.
+func TestKeyAsksNothingWhereRefused(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	anna, _ := r.withSecond(t, "anna", store.RoleViewer)
+	_, plain := keyOf(t, r.st, anna.ID, false)
+	key, marked := keyOf(t, r.st, anna.ID, true)
+	rekey := fmt.Sprintf("/api/v1/users/anna/tokens/%d/rekey", key.ID)
+	factorCall(t, r, "POST", rekey, plain, "", "").want(t, "a new secret without the factor", 403, "second_needed_for_key")
+	factorCall(t, r, "POST", rekey, marked, "", "").want(t, "a new secret with it", 403, "password_needed")
+	factorCall(t, r, "POST", "/api/v1/users/anna/tokens", signedIn(t, r.st, "anna"), `{"label":"new"}`, "").want(t, "a key by a session without the factor", 403, "second_needed_for_key")
 }

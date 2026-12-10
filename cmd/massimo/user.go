@@ -637,7 +637,10 @@ func (u *userCmd) token(args []string) error {
 	if !ok {
 		return fmt.Errorf("user token: no user %q", names[0])
 	}
-	tok, secret, err := u.st.AddToken(u.ctx, us.ID, store.TokenAPI, strings.TrimSpace(*label), time.Time{})
+	// Who runs a command on the box has the store itself: the key counts as
+	// having passed a second factor, so that it can make keys where its
+	// user has one (AP SecondFactor, D61-A).
+	tok, secret, err := u.st.AddKey(u.ctx, us.ID, store.KeyOptions{Label: strings.TrimSpace(*label), Factor: true})
 	target := "user:" + us.Name
 	if err == nil {
 		target = "token:" + strconv.FormatInt(tok.ID, 10)
