@@ -1,4 +1,4 @@
-# Testing the web UI (v1.67.0)
+# Testing the web UI (v1.69.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -96,7 +96,7 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   a route handler that gives the first ticket request a used ticket.
 - `hold`:
   holds the requests of a method to a pattern until the test lets them go.
-  ("The page's read after one of its own")
+  ("The page's read after one of its own", "A held write")
 - `unhold`:
   the cleanup of a route that holds writes.
   ("A held write")
@@ -652,6 +652,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `config_tab`:
   a tile's configuration open on a tab, its first form.
   ("The helpers the test files shared")
+- `vwt_room`:
+  the first room with a virtual wall thermostat,
+  its id, name and the thermostat's API path.
+- `open_vwt`:
+  a room's device list open on its virtual wall thermostat's settings,
+  their form.
 
 **helpers.py, the server backups' page**
 
@@ -1862,6 +1868,12 @@ the server's and the test's, in order,
   where another route of the test's answers the reads,
   it hands the write on with `route.fallback()` to the `hold` beneath it
   (`test_update.py`, AP SteadyTests v1.11, Block 55).
+  Where the read and the write have one address,
+  as a device's configuration and its removal have,
+  both are held by `hold`, the write's second and with `fallback=True`,
+  which hands every other method to the read's beneath it;
+  `unhold` of that address removes both (`test_shell_updates.py`,
+  AP SteadyTests v2.14, Block 31).
   A route a test never removes needs none of it:
   the context's close at the test's end aborts what it holds.
 - **A setting read, not a control disabled**
