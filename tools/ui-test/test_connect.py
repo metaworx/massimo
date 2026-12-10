@@ -1278,7 +1278,9 @@ def test_connect_certificate(new_context, case, watch, guard):
     wait_state(page, "Office", st["offline"])
     wait_state(page, "Shed", st["offline"])
     wait_state(page, "Barn", st["cert"])
-    assert page.locator("#cert-dialog").count() == 0 and page.locator("dialog").count() == 1, "no certificate's dialog, the fingerprint sheet alone"
+    # the page's dialogs: the fingerprint sheet, and the password Store login may ask for (AP MobileApp, D162-A)
+    dialogs = page.locator("dialog").evaluate_all("(ds) => ds.map((d) => d.id)")
+    assert page.locator("#cert-dialog").count() == 0 and dialogs == ["fp-dialog", "password-ask"], f"no certificate's dialog: {dialogs!r}"
     panel = settings_of(page, "Cabin", "certificate")
     sec = panel.locator(".server-certificate")
     assert sec.inner_text() == page_text(page, "connect.certPlain") and sec.locator(".server-cert").count() == 0, f"plain HTTP: none: {sec.inner_text()!r}"
