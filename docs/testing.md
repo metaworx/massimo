@@ -57,6 +57,17 @@ the packages' tests), which a niceness does not reach.
 Nice inside WSL does not reach Windows,
 which schedules the whole virtual machine.
 
+CI on a branch needs no pull request:
+`gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
+`-f only='go ui'` runs the groups of jobs it names and
+`-f skip='android macos windows'` all but the groups it names
+(the words are in `GUIDELINES/project/CI.md`, section 2, "The manual run"),
+and `gh run watch` follows the run it started.
+Its checks are named "Guidelines (manual run)" and "All tests passed (manual run)",
+and it builds, releases and records nothing.
+The branch's `ci.yml` must hold the trigger, which a merge of `main` or of
+`maint/0.18` brings.
+
 A radio write costs duty cycle:
 the plans on hardware send nothing to a real Cube without the owner's go,
 as the contract says ("The Cube").
