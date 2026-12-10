@@ -11,6 +11,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -41,8 +42,10 @@ class ListTest : EmulatorTest() {
         tap(id)
         signIn(t, A, keep = true)
         val token = page.run("return await massimo.token();", "the page's session") as? String ?: return fail("the page holds no session")
-        val session = h.sessionId(token)
         toList()
+        // the bound key's session, which the keeping holds since D165-A: read with the phone's signature
+        val key = server(id).optLong("login_key")
+        val session = h.sessionId(token, (Rig.app.applicationContext as MassimoApp).keyProof.header(BindKey.alias(id), t.url, key))
         ready(id) // the list's check of the session asked before Exit
         val mark = h.mark()
         page.click("#servers-menu > summary")
@@ -51,12 +54,12 @@ class ListTest : EmulatorTest() {
         gone()
         assertTrue("the app is still in the recent apps", noTasks())
         // nothing sent to the server: the session still valid there, no logout
-        assertEquals("the session Exit dropped ended at once", 200, h.status(token))
+        assertTrue("the session Exit dropped ended at once", h.listed(session))
         assertTrue("Exit logged out: ${h.since(mark)}", h.since(mark).none { it.action == "logout" })
         // started again: the first server added opens at start (D43-A) and takes its codes
         relaunch()
         h.revokedByCode(mark, session)
-        assertEquals("the session Exit dropped still valid at the server", 401, h.status(token))
+        assertFalse("the session Exit dropped still valid at the server", h.listed(session))
     }
 
     @Test

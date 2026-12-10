@@ -71,7 +71,7 @@ import { me } from "../shared/me";
 import { keptOpen } from "../shared/owner";
 import { showView } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
-import { offer } from "./app";
+import { keepOnce, offer } from "./app";
 import { FromBackup } from "./FromBackup";
 import { KeepOpen } from "./KeepOpen";
 import { ask, backupAsk, card, creationEnded, keepAsk, leaves, skip } from "./store";
@@ -227,7 +227,7 @@ export function Owner() {
         if (keep && offer(app.value) && login) {
           await put;
           try {
-            kept = await login.keep();
+            kept = await keepOnce(login); // a session of a key kept bound taken in the password's place (D165-A)
           } catch (e) {
             kept = false;
           }

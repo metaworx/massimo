@@ -416,9 +416,12 @@ class Bridge(
                 val resync = args.opt(0) == true
                 background(answer) { proofOf(o, resync) }
             }
+            // true (within version 9, D165-A): the page takes a session made from the key kept bound in place of the password's,
+            // which login.keep then answers; a page that does not say so is answered true and keeps the password's
             "login.keep" -> {
                 val o = now ?: throw bad()
-                keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), o.url, answer)
+                val trade = if (args.opt(0) == true) Trade.PAGE else Trade.NONE
+                keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), o.url, answer, trade)
             }
             // turns off the login kept before binding, as the card's keep switch left off asks after a password sign-in
             // (D155-C): its key ended by its revoke code, left noted where the server did not take it; the page's session stays.
@@ -476,7 +479,7 @@ class Bridge(
                 val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
                 val url = string(args, 1)
                 if (s.opening(url) != url) throw BridgeException(R.string.err_open_url)
-                keep(s, url, answer)
+                keep(s, url, answer, Trade.APP)
             }
             else -> throw bad()
         }
@@ -546,9 +549,10 @@ class Bridge(
                 try {
                     val kept = logins.get(s.id)
                     kept?.let { bindGone(s, it) } // D153-C
-                    rule = Opening.of(s.ask, logins.get(s.id) != null, sessions.where(s))
+                    val now = logins.get(s.id)
+                    rule = Opening.of(s.ask, now != null, sessions.where(s), owed(s, now))
                     // D155-C: a login kept before binding, at a server that can bind, opens the card at its first use
-                    rebind = rule != Opening.OPEN && rule != Opening.ASK && !Origins.plainOutside(base) &&
+                    rebind = rule == Opening.LOGIN && !Origins.plainOutside(base) &&
                         logins.get(s.id)?.let { !it.bound } == true && bindable(s, base)
                 } catch (e: Exception) {
                     answer.fail(e)
@@ -568,12 +572,70 @@ class Bridge(
             when {
                 rule == Opening.OPEN -> go(false)
                 rule == Opening.ASK -> biometric.unlock(texts.get(R.string.login_title, s.name)) { passed -> go(!passed) }
+                // D166-A: no key over plain HTTP outside the home network (D36-A): the page opens with the session, still owed
+                rule == Opening.TRADE -> if (Origins.plainOutside(base)) go(false) else retrade(s, base, go)
                 Origins.plainOutside(base) -> go(true)
                 rebind -> go(true) // the card asks for the password once, then keeps a bound login (D155-C)
                 else -> fingerprint(s, base, answer) { session -> go(session == null) }
             }
         } catch (e: Exception) {
             answer.fail(e)
+        }
+    }
+
+    // owed reports whether the session held for [s] is owed a trade for one
+    // of the key of [kept], the login kept there (ServerStore.untrade, D166-A):
+    // the note read anew from the store, for the key of the login kept now.
+    private fun owed(s: Server, kept: KeptLogin?): Boolean {
+        val keyId = servers.get(s.id)?.untraded ?: 0L
+        return kept != null && keyId > 0 && keyId == kept.keyId
+    }
+
+    /**
+     * owes reports whether Open at start, which is no tap, finds the session
+     * held for [s] owed a trade (Opening.TRADE, AP MobileApp D166-A) at
+     * [url], the address it opens: then it has [retrade] make it before the
+     * page opens, as a tap does. Read off the main thread.
+     */
+    fun owes(s: Server, url: String): Boolean {
+        val kept = logins.get(s.id)
+        return !Origins.plainOutside(url) && Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)) == Opening.TRADE
+    }
+
+    /**
+     * retrade makes a session of the kept login's key in place of the one
+     * held for [s], owed that trade (Opening.TRADE; AP MobileApp, D166-A):
+     * the login's prompt asked once, whatever the server's ask, the key
+     * opened behind it, and the session made at [base] and held, the one
+     * before ended ahead of the new one's check (Sessions.trade, which clears
+     * the note); then [go] opens the page with the session held, on the main
+     * thread, as a tap's opening by fingerprint does. Where the trade fails
+     * again, the page opens with the session held before, still owed, so that
+     * the next opening tries again, unless the key can make none (refused,
+     * or gone from the phone), whose note is cleared, since the prompt would
+     * be asked in vain. A prompt cancelled or failed opens the page at its
+     * card, the session withheld for that opening, as each prompt of a tap's
+     * does, and still owed. None of them ends the session or turns the login
+     * off, the rules of the opening by fingerprint judging a dead key when no
+     * session is held (D142-A, D153-C).
+     */
+    fun retrade(s: Server, base: String, go: (Boolean) -> Unit) {
+        val kept = logins.get(s.id)
+        if (kept == null || !Revoker.matches(s, kept)) return go(false)
+        onIo {
+            try {
+                appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
+                    when (r) {
+                        is AppKey.Result.Opened ->
+                            runCatching { sessions.trade(s, base, r.secret.key, r.secret.id.takeIf { it > 0 } ?: kept.keyId, hold = true) }
+                        is AppKey.Result.Gone -> sessions.owe(s, 0) // the login opens no more: asked in vain
+                        else -> {}
+                    }
+                    main.post { go(r is AppKey.Result.Dismissed) }
+                }
+            } catch (e: Exception) {
+                main.post { go(false) }
+            }
         }
     }
 
@@ -656,7 +718,12 @@ class Bridge(
     // with it, then the prompt, which opens the app key, or makes it the
     // first time, to seal the key under, its revoke code beside its id
     // (D112-A); a prompt not passed revokes the key again and resolves false.
-    private fun keep(s: Server, url: String, answer: Answer) {
+    // A login kept bound then has the password's session traded for one of its
+    // key, as [trade] says (D165-A): where that fails the login stays kept, the
+    // password's session held, and the answer is true; the session is noted
+    // as owed the trade, which the next opening makes (D166-A), as it is for
+    // a page that takes none.
+    private fun keep(s: Server, url: String, answer: Answer, trade: Trade) {
         if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
         if (!biometric.canStrong()) throw BridgeException(R.string.err_no_biometric)
         val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
@@ -710,7 +777,14 @@ class Bridge(
                             if (old != null) endOldKey(s, url, old, key.id) // D155-C: the login kept before is ended
                             keeper.move(s.id, SessionKeeper.memoryFor(s.ask, true))
                             main.post { host.privacy() }
-                            answer.ok(true)
+                            // D165-A: the password's session traded for one of the key just kept bound; null where it failed,
+                            // and for a page that takes none, the session then owed the trade, for the next opening (D166-A)
+                            val traded = when {
+                                !bind -> null
+                                trade == Trade.NONE -> null.also { sessions.owe(s, key.id) }
+                                else -> sessions.trade(s, url, key.token, key.id, hold = trade == Trade.APP)
+                            }
+                            answer.ok(if (trade == Trade.PAGE && traded != null) traded else true)
                         } catch (e: Exception) {
                             answer.fail(BridgeException(R.string.err_storage, reason(e)))
                         }
@@ -731,6 +805,18 @@ class Bridge(
             }
         }
     }
+
+    /**
+     * Trade is who takes the session made from a key just kept bound, in place
+     * of the password's (AP MobileApp, D165-A): the app itself, at Store login,
+     * where no page holds the session; the page, whose login.keep(true) is
+     * answered the session for its setToken, which ends the password's once
+     * the page holds the new one, so that no request of the page's meets a
+     * session ended under it; or nobody, for a page that does not take one,
+     * which keeps the password's session, owed the trade the next opening
+     * makes (D166-A).
+     */
+    private enum class Trade { APP, PAGE, NONE }
 
     // forget turns a server's login off (Turn off, AP MobileApp F6), at
     // url, the address the probe chose: the key revoked with the session the

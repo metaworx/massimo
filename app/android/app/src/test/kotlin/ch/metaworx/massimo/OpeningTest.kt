@@ -38,4 +38,15 @@ class OpeningTest {
         // D74-A, whatever the server's choice
         for (ask in Server.ASKS) assertEquals(ask, Opening.LOGIN, Opening.of(ask, true, Held.NONE))
     }
+
+    @Test
+    fun aSessionOwedATradeForTheKeysIsTradedWhateverTheAsk() {
+        // D166-A: the password's session a login was kept bound with, whose trade failed, sealed or in memory
+        for (ask in Server.ASKS) {
+            for (held in listOf(Held.MEMORY, Held.SEALED)) assertEquals("$ask, $held", Opening.TRADE, Opening.of(ask, true, held, owed = true))
+            // none held: the key logs in as for any kept login; none kept: nothing to trade for
+            assertEquals(ask, Opening.LOGIN, Opening.of(ask, true, Held.NONE, owed = true))
+            assertEquals(ask, Opening.OPEN, Opening.of(ask, false, Held.SEALED, owed = true))
+        }
+    }
 }

@@ -103,7 +103,12 @@ class Checks {
  * into `unended` at the next start (D102-A). A session the server ended
  * itself, made from the key a new one was made from (D31-A) or from a key
  * revoked, is forgotten without a logout and goes into no `unended`
- * (D100-A). What was checked is [checks]', which outlive the activity.
+ * (D100-A). A login just kept bound has the password's session it was
+ * kept with traded for one of its key ([trade], D165-A), and till a
+ * session of the key replaces it, that session is noted in [left]'s store
+ * as owed the trade ([owe], D166-A): any session put or forgotten in its
+ * place clears the note. What was checked is [checks]', which outlive the
+ * activity.
  * Once [stopped] (the list's Exit, AP MobileApp D91-A), a check asks and
  * writes nothing more, not even one asked for just before: the requests of
  * every method end at [ServerApi]'s gate as a broken connection (D134-A),
@@ -204,6 +209,8 @@ class Sessions(
             if (keyId > 0 && token != null) made[s.id] = keyId else made.remove(s.id)
             // in the same step as the swap, so that no check's record of the one replaced outlives it
             if (replaced) runCatching { left?.unhold(s.id) }
+            // D166-A: what the one held was owed goes with it, a session of the key or any other put in its place
+            if (old != token) runCatching { left?.untrade(s.id, 0) }
             old to was
         }
         if (url == null || token == null || old == null || old == token || was?.kind == KIND_KEY) return null
@@ -244,6 +251,58 @@ class Sessions(
         }
     }
 
+    /**
+     * trade makes a session from [key], the key of the login kept bound for
+     * [s], whose id is [keyId], at [url] (`POST /api/v1/login/key`, which
+     * [ServerApi] signs with the phone's proof as a fingerprint's opening does),
+     * in place of the password's session the login was kept with, so that every
+     * session the app holds at a server that binds is bound (AP MobileApp,
+     * D165-A): right after the keeping, and at the next opening of the server
+     * where that failed (D166-A). It first notes the session held as owed the
+     * trade ([owe]). With [hold] the app takes the new session itself (Store
+     * login, an opening, where no page holds the session): [replace] ends the
+     * password's session at [url] before the new one is checked (D68-A,
+     * D127-A), and clears the note. Without it the session is made alone, for
+     * the page to take with `setToken`, whose replace ends the password's once
+     * the page holds the new one, and clears the note then. Where the trade
+     * fails, a broken connection, a phone locked whose key cannot sign, a
+     * refusal or Exit, it answers null and changes nothing else: the
+     * password's session stays held as it is, the login stays kept, and the
+     * note stays, so that the next opening tries again; but where the key
+     * can make no session, the server refusing it or the phone having lost
+     * the key it is bound to, the note is cleared, since trying again would
+     * ask for the fingerprint in vain.
+     */
+    fun trade(s: Server, url: String, key: String, keyId: Long, hold: Boolean): String? {
+        if (stopped()) return null
+        owe(s, keyId)
+        if (!s.has(url)) return null
+        val session = try {
+            api.loginKey(url, s.fp, key)
+        } catch (e: Exception) {
+            if (e is ServerApi.Refused || e is BindGone) runCatching { left?.untrade(s.id, 0) }
+            // D134-A: after the list's Exit nothing is logged as failed
+            if (e !is ServerApi.StoppedIO) log.warn("trade: the session of ${s.id} was not traded at ${where(url)}: ${if (e is IOException) what(e) else e.javaClass.simpleName}")
+            return null
+        }
+        if (hold) {
+            replace(s, session, url, keyId)
+            runCatching { look(s, url) }
+        }
+        return session
+    }
+
+    /**
+     * owe notes that the session held for [s] is owed a trade for one of the
+     * key [keyId], a login's just kept bound (D166-A): written to the store
+     * beside the session's record as held, never to the page; cleared by any
+     * session put or forgotten in its place, and so read by a tap's
+     * [Opening], which trades it. Nothing once [stopped] (D134-A).
+     */
+    fun owe(s: Server, keyId: Long) {
+        if (!stopped()) runCatching { left?.untrade(s.id, keyId) }
+    }
+
     /** user is the user the last check found for the session held for [s], null where none is held or none was checked. */
     fun user(s: Server): String? {
         // D133-A: the record and the token read in one step, so that a put between the two
@@ -252,9 +311,9 @@ class Sessions(
     }
 
     /**
-     * forget forgets the session held for the server [id], what was checked of it, its record as held, and the clock the
-     * server found off (D161-C), in one step a check's record cannot come between: the server is removed, or another
-     * server was taken on at its addresses (TakeOn, D164-C).
+     * forget forgets the session held for the server [id], what was checked of it, its record as held, what it was owed
+     * (D166-A), and the clock the server found off (D161-C), in one step a check's record cannot come between: the server
+     * is removed, or another server was taken on at its addresses (TakeOn, D164-C).
      */
     fun forget(id: String) {
         synchronized(checked) {
@@ -263,6 +322,7 @@ class Sessions(
             clock.remove(id)
             keeper.forget(id)
             runCatching { left?.unhold(id) }
+            runCatching { left?.untrade(id, 0) }
         }
     }
 

@@ -438,7 +438,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `TapTest.signOutOnAServersPageShowsTheList` | Sign out on a server's page ends the session at the server (`GET /api/v1/me` refused) and shows the list, the app holding no session there | 20 |
 | `TapTest.theListsCallsAfterItOpensAServerDoNotCrashTheApp` | the list calls the bridge in the tasks after the open's answer, before the server's page commits: the server's card shows and the app lives (D128-A) | 15 |
 | `ForgetAllTest.forgetAllAsksOnceForTwoServers` | Forget all over two servers without a session, one prompt, each key revoking itself (both audits) | 17 |
-| `SessionsTest.turnOffWithASessionRevokesTheKeyWithItAndSignsItOut` | Turn off with a session: no prompt, the key revoked with the session, which is signed out after (the audit) | 16 |
+| `SessionsTest.turnOffWithASessionRevokesTheKeyWithItAndSignsItOut` | Turn off with a password's session held beside the kept login, signed in at the card of a tap whose prompt is cancelled (the keeping holds its key's session since D165-A): no prompt, the key revoked with the session, which is signed out after (the audit) | 16 |
 | `SessionsTest.turnOffWithoutASessionRevokesTheKeyWithItselfAfterThePrompt` | Turn off without a session: the prompt, the key revoking itself (the audit) | 16 |
 | `SessionsTest.removeSignsTheSessionOutFirst` | Remove of a server without a kept login signs its session out, which the server then refuses | 16 |
 | `ListTest.exitLeavesTheRecentAppsAndItsSessionIsEndedAtTheNextStart` | Exit from the list's ☰ ends the app's task with nothing sent, and the session it dropped is ended by its code at the next start (the audit) | 19 |

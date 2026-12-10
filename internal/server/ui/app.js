@@ -182,6 +182,16 @@ async function keyProofAsked(b, resync) {
   }
 }
 
+// keyProofAgain drops the proof kept, once a proof() under way has answered,
+// so that the next request asks the bridge anew: for a session the page
+// takes from a login the app has bound since it last asked (takeKeyed,
+// login.js; AP MobileApp, D165-A), which the page may have been told is not
+// bound.
+async function keyProofAgain() {
+  if (keyProofAsk) await keyProofAsk.catch(() => {});
+  keyProof = null;
+}
+
 // keyProofHeader is the header for a request of the page's own session, ""
 // in a browser and for a login not bound. A bound session's request is never
 // sent unsigned: where the bridge fails (a locked phone, a key gone) the

@@ -13,8 +13,8 @@ import org.junit.runner.RunWith
 
 /**
  * Sessions and keys (AP MobileApp, Block 16; F28, F38; D69-A, D80-B), each
- * read back from the server's audit: Turn off with a session revokes the
- * kept key with it, no prompt, and signs it out; without one, the key
+ * read back from the server's audit: Turn off with a password's session
+ * revokes the kept key with it, no prompt, and signs it out; without one, the key
  * revokes itself after the prompt; Remove of a server without a kept login
  * signs its session out first.
  */
@@ -25,7 +25,16 @@ class SessionsTest : EmulatorTest() {
         val t = Rig.a
         val h = Host(t)
         val id = add(t, A)
-        val key = keepLogin(t, A, id) // the password's session held
+        val key = keepLogin(t, A, id)
+        // a password's session held beside the kept login: the keeping holds its key's since D165-A, which the key's
+        // revoke ends with it, unasked (HeldTest); so the password signs in anew, at the card of a tap whose prompt is
+        // cancelled
+        signOut(id, t)
+        tap(id)
+        Prompt.cancel(Prompt.login(A))
+        cardWithFingerprint(t)
+        signIn(t, A, keep = false)
+        toList()
         val mark = h.mark()
         openSettings(id)
         section(id, "login")
