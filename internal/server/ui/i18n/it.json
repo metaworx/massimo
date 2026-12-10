@@ -2200,6 +2200,7 @@
   "users.keyIdleOff": "Le chiavi API non scadono più se inutilizzate.",
   "users.noPasswordHint": "vuoto: un utente solo con chiavi",
   "users.currentPassword": "Password attuale",
+  "users.currentPasswordNeeded": "La password attuale è necessaria.",
   "users.keysOnly": "solo chiavi",
   "users.integrationUser": "utente di un'integrazione",
   "users.integrationNoSignIn": "Agisce solo tramite la sua integrazione: nessuna nuova password o chiave e nessun accesso proprio.",

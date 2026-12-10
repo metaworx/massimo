@@ -2198,6 +2198,7 @@
   "users.keyIdleOff": "API keys no longer end unused.",
   "users.noPasswordHint": "empty: a user with keys only",
   "users.currentPassword": "Current password",
+  "users.currentPasswordNeeded": "The current password is needed.",
   "users.keysOnly": "keys only",
   "users.integrationUser": "integration user",
   "users.integrationNoSignIn": "Acts through its integration alone: no new password or key, and no sign-in of its own.",

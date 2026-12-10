@@ -2259,6 +2259,7 @@
   "users.keyIdleOff": "Klucze API nie wygasają już z powodu nieużywania.",
   "users.noPasswordHint": "puste: użytkownik tylko z kluczami",
   "users.currentPassword": "Obecne hasło",
+  "users.currentPasswordNeeded": "Wymagane jest obecne hasło.",
   "users.keysOnly": "tylko klucze",
   "users.integrationUser": "użytkownik integracji",
   "users.integrationNoSignIn": "Działa wyłącznie przez swoją integrację: bez nowego hasła ani klucza i bez własnego logowania.",

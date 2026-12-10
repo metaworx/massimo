@@ -49,6 +49,7 @@ import { Copy } from "./copy";
 import { Field } from "./field";
 import { Icon } from "./icon";
 import { useLang } from "./lang";
+import { page } from "./pages";
 import { session, stillSession } from "./session";
 import { sha1 } from "./sha1";
 import { ListError, type SuggestKind, suggestPassword } from "./suggest";
@@ -250,17 +251,22 @@ function submitForm(form: HTMLFormElement): void {
   else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
 }
 
-/** watchClosing calls closed as a fold or a dialog the form is in closes, and returns what watches, to be disconnected; null for a form in none. */
-function watchClosing(form: HTMLFormElement, closed: () => void): MutationObserver | null {
+/** watchLeaving calls left as a fold or a dialog the form is in closes, or, for a form in no dialog, as another page of the app is shown, and returns what ends the watch. A dialog stays before the user whatever page is behind it. */
+function watchLeaving(form: HTMLFormElement, left: () => void): () => void {
   const watch = new MutationObserver((records) => {
-    if (toggled(records)) closed();
+    if (toggled(records)) left();
   });
-  let found = false;
   for (let d = form.closest("details, dialog"); d; d = d.parentElement?.closest("details, dialog") ?? null) {
     watch.observe(d, { attributes: true, attributeFilter: ["open"], attributeOldValue: true });
-    found = true;
   }
-  return found ? watch : null;
+  const on = page.peek();
+  const unsubscribe = form.closest("dialog") ? undefined : page.subscribe((now) => {
+    if (now !== on) left();
+  });
+  return () => {
+    watch.disconnect();
+    unsubscribe?.();
+  };
 }
 
 /**
@@ -284,7 +290,8 @@ function watchClosing(form: HTMLFormElement, closed: () => void): MutationObserv
  * as typed. What was missing coming while it asks does as a Try again
  * that got it. Nothing is submitted, and nothing asked, where the
  * password changed meanwhile, the form is gone or hidden, a fold or a
- * dialog it is in closed, or the session ended; a second submit while one
+ * dialog it is in closed, another page of the app was shown (a form in no
+ * dialog), or the session ended; a second submit while one
  * waits does nothing, but one of a password changed since is held in its
  * place. Where the server has the list turned off, nothing waits and
  * nothing is asked.
@@ -296,11 +303,11 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
   const latest = useRef<HeldSubmit | null>(null);
   const waiting = useRef(false);
   const again = useRef(false);
-  // the folds and the dialog around the form of that submit, watched for their closing
-  const closing = useRef<MutationObserver | null>(null);
-  useEffect(() => () => closing.current?.disconnect(), []);
+  // ends the watch for the form of that submit being closed or left (watchLeaving)
+  const unwatch = useRef<(() => void) | null>(null);
+  useEffect(() => () => unwatch.current?.(), []);
   const drop = () => {
-    closing.current?.disconnect();
+    unwatch.current?.();
     latest.current = null;
     waiting.current = false;
     setAsked(null);
@@ -321,8 +328,8 @@ export function useListWait(): { stops: (ev: Event, password: () => string, refu
   const wait = (h: HeldSubmit) => {
     latest.current = h;
     waiting.current = true;
-    closing.current?.disconnect();
-    closing.current = watchClosing(h.form, drop);
+    unwatch.current?.();
+    unwatch.current = watchLeaving(h.form, drop);
     void canCheck().then((can) => {
       if (latest.current !== h) return; // taken back meanwhile
       waiting.current = false;

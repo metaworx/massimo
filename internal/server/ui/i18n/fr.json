@@ -2200,6 +2200,7 @@
   "users.keyIdleOff": "Les clés API n'expirent plus faute d'utilisation.",
   "users.noPasswordHint": "vide : un utilisateur avec des clés seulement",
   "users.currentPassword": "Mot de passe actuel",
+  "users.currentPasswordNeeded": "Le mot de passe actuel est nécessaire.",
   "users.keysOnly": "clés seulement",
   "users.integrationUser": "utilisateur d'une intégration",
   "users.integrationNoSignIn": "Agit uniquement par son intégration : ni nouveau mot de passe, ni nouvelle clé, ni connexion propre.",

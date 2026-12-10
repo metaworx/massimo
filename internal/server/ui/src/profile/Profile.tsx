@@ -29,7 +29,7 @@ import { useHelp } from "../shared/help";
 import { Identities } from "../shared/identities";
 import { useLang } from "../shared/lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "../shared/password";
-import { can, me, profileOf } from "../shared/me";
+import { can, me, needsCurrent, profileOf } from "../shared/me";
 import { BusyButton } from "../shared/question";
 import { Tokens } from "../shared/tokens";
 import { cancelLink, changePassword, confirmLink, passwordMsg, profileMsg, run, saveName, startLink } from "./send";
@@ -91,7 +91,8 @@ function NameForm({ u }: { u: User }) {
  * one and fills both fields (Block 4). A Save where the two differ says
  * so under the repetition alone and puts the focus in it (AP MobileApp,
  * D118-A); a repetition left empty, which no line under it says, the
- * form's line says.
+ * form's line says, as it says a current password left empty where it is
+ * needed (needsCurrent), the focus in that field.
  */
 function PasswordForm({ who }: { who: User }) {
   useLang();
@@ -101,6 +102,7 @@ function PasswordForm({ who }: { who: User }) {
   const [current, setCurrent] = useState("");
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
+  const currentRef = useRef<HTMLInputElement>(null);
   const newRef = useRef<HTMLInputElement>(null);
   const againRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
@@ -122,6 +124,11 @@ function PasswordForm({ who }: { who: User }) {
       // the form's line, of an earlier attempt, cleared, so that nothing contradicts the new password's line once the
       // password can be set, nor the question about the list
       said.password = null;
+      if (hasPw && !current && needsCurrent(who)) {
+        passwordMsg(t("users.currentPasswordNeeded"), false);
+        currentRef.current?.focus();
+        return true;
+      }
       const problem = newPasswordProblem(password, again, [who.name, who.display_name || ""]);
       if (!problem) return false;
       // the rule's refusal is said by the new password's line alone, the focus in it, in the submit's handler
@@ -142,7 +149,7 @@ function PasswordForm({ who }: { who: User }) {
       <p id="me-password-hint" class={"muted small" + hid(hasPw)}>{t("me.setPasswordHint")}</p>
       <form {...form.props} id="me-password-form" onSubmit={submit}>
         <PasswordField label={t("users.currentPassword")} id="me-current" name="current_password" autocomplete="current-password"
-          cls={"me-current-field" + hid(!hasPw)} reset={profile.passwordOpen} value={current} set={typed(setCurrent)} />
+          cls={"me-current-field" + hid(!hasPw)} reset={profile.passwordOpen} value={current} set={typed(setCurrent)} inputRef={currentRef} />
         <NewPassword ids={["me-new", "me-again"]} names={["password", "again"]} label={t("users.password")} reset={profile.passwordOpen}
           value={password} set={typed(setPassword)} again={again} setAgain={typed(setAgain)} inputRef={newRef} againRef={againRef} context={() => [who.name, who.display_name || ""]}
           refused={refused} suggest />

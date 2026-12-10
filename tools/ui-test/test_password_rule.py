@@ -7,10 +7,11 @@ list, fetched at the first key in a new password's field and asked
 through the page's own SHA-1, ui/src/shared/sha1.ts), its cases
 (testdata/cases.json) answered alike through
 MassimoParts.passwordProblem. A form says first what it refuses without
-the list (D14-B); else a submit waits for the list; without it,
+the list (D14-B), an empty current password and a user name of spaces alone
+among it; else a submit waits for the list; without it,
 or before /healthz has said whether the server refuses such, the user is
-asked: try again, use it anyway or cancel (D13-C); closed, a form asks
-nothing until it is submitted again; with the server's switch off the
+asked: try again, use it anyway or cancel (D13-C); closed, or left for
+another page, a form asks nothing until it is submitted again; with the server's switch off the
 list is not asked and nothing is. The page's five forms that set a password,
 the first owner's, My profile's Set a password and Change password, and
 in System settings → Users the adding of a user and a user's panel,
@@ -313,6 +314,11 @@ def test_the_first_owners_form(new_context, case, watch, guard):
 
 
 def submit_profile(page, new, again):
+    """My profile's form sent with new and again; a current password asked
+    and still empty is filled too, with one nothing here sends."""
+    current = page.locator("#me-current")
+    if current.is_visible() and not current.input_value():
+        current.fill(OPERATOR_PASSWORD)
     page.locator("#me-new").fill(new)
     page.locator("#me-again").fill(again)
     page.locator("#me-password-form button[type=submit]").click()
@@ -1240,6 +1246,164 @@ def test_signed_out_while_it_asks(new_context, case, watch, guard):
             show_view(page, "tiles")
     finally:
         remove_user(name)
+
+
+@pytest.mark.fresh_session
+def test_add_a_user_refuses_a_name_of_spaces(page, case):
+    """Add a user with a user name of spaces alone, which the browser takes
+    as filled and the server refuses: the name's line says the rule, the
+    focus in the name, nothing asked and nothing sent, with a password and
+    without; the line stays as the field is left. Fails on the page before:
+    with a password it asked about it, without one it sent the user."""
+    failing_list(page)
+    new_user(page, "   ")
+    posts = stub_adding(page)
+    out, stop = writes(page)
+    create = page.locator("#user-new button[type=submit]")
+    said = msg_says("#user-new-name-msg", "users.nameBad")
+    for password in (FINE, ""):
+        page.locator("#user-new-password").fill(password)
+        create.click()
+        refused_without_asking(page, "#user-new", said, f"a name of spaces, password {password!r}")
+        assert page.evaluate("document.activeElement.id") == "user-new-name", "the focus in the name"
+    page.locator("#user-new-password").focus()
+    frames(page)
+    assert page.evaluate(said), "the line stays as the field is left"
+    stop()
+    assert not out and not posts, f"nothing sent: {out} {posts}"
+    page.locator("#user-new .form-cancel").click()
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+def test_an_empty_current_password_is_refused_in_the_page(new_context, case, watch, guard):
+    """My profile's Change password and one's own user panel with the
+    current password left empty: the form says that it is needed, the focus
+    in it, nothing asked about the list and nothing sent; filled, it asks;
+    emptied while it asks, Use it anyway says it again. A manager of the
+    test's own, who does not manage its own user and so gives the current
+    password in both. Fails on the page before: the question came, and the
+    server alone refused."""
+    name = f"rule-current-{case.width}-{case.lang}"
+    password = "fixed-pw-01"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "manager", "password": password})
+    try:
+        page = fresh_page(new_context, guard, watch)
+        sign_in(page, name, password)
+        failing_list(page)
+        out, stop = writes(page)
+
+        def check(form, field, msg, submit):
+            said = msg_says(msg, "users.currentPasswordNeeded")
+            submit()
+            refused_without_asking(page, form, said, f"{form}, no current password")
+            assert page.evaluate("document.activeElement.id") == field, f"{form}: the focus in the current password"
+            page.locator("#" + field).fill(password)
+            submit()
+            asked(page, form)
+            assert not page.evaluate(said), f"{form}: the refusal before gone as the form asks"
+            page.locator("#" + field).fill("")
+            page.locator(f"{form} .pw-ask-use").click()
+            not_asked(page, form)
+            refused_without_asking(page, form, said, f"{form}, emptied while asked")
+            assert page.evaluate("document.activeElement.id") == field, f"{form}: the focus in the current password again"
+            page.locator(f"{form} .form-reset").click()
+
+        open_profile_password(page)
+
+        def profile():
+            page.locator("#me-new").fill(FINE)
+            page.locator("#me-again").fill(FINE)
+            page.locator("#me-password-form button[type=submit]").click()
+        check("#me-password-form", "me-current", "#me-password-msg", profile)
+        panel = open_panel(page, name)
+
+        def own():
+            page.locator(f"#user-{name}-password").fill(FINE)
+            page.locator(f"{panel} form button[type=submit]").click()
+        check(panel, f"user-{name}-current_password", "#users-msg", own)
+        stop()
+        assert not [u for _, u in out if "/api/v1/" in u], f"nothing sent: {out}"
+    finally:
+        remove_user(name)
+
+
+@pytest.mark.fresh_session
+def test_a_form_left_for_another_page_while_it_asks(page, case):
+    """Another page of the app opened while a form asks (Add a user, a
+    user's panel, My profile's Change password), and back: the question is
+    gone, nothing sent, the form as typed, and it asks again once it is
+    submitted. Fails on the page before: the question stood."""
+    name = f"rule-left-{case.width}-{case.lang}"
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
+    failing_list(page)
+    out, stop = writes(page)
+    try:
+        def left(form, field, back, submit):
+            submit()
+            asked(page, form)
+            show_view(page, "tiles")
+            back()
+            frames(page)
+            assert page.locator(f"#{field}").input_value() == FINE, f"{form}: as typed"
+            not_asked_until_submitted(page, form, submit, f"{form}, left and back")
+            page.locator(f"{form} .pw-ask-cancel").click()
+
+        def add():
+            page.locator("#user-new button[type=submit]").click()
+        new_user(page, name + "-new")
+        page.locator("#user-new-password").fill(FINE)
+        left("#user-new", "user-new-password", lambda: show_view(page, "system"), add)
+        page.locator("#user-new .form-cancel").click()
+
+        panel = open_panel(page, name)
+        page.locator(f"#user-{name}-password").fill(FINE)
+        left(panel, f"user-{name}-password", lambda: open_panel(page, name), page.locator(f"{panel} form button[type=submit]").click)
+        page.locator(f"{panel} form .form-reset").click()
+
+        form = "#me-password-form"
+        open_profile_password(page)
+        submit_profile(page, FINE, FINE)
+        asked(page, form)
+        page.locator(f"{form} .pw-ask-cancel").click()
+        left(form, "me-new", lambda: open_profile_password(page), page.locator(f"{form} button[type=submit]").click)
+        page.locator(f"{form} .form-reset").click()
+        assert not out, f"nothing sent: {out}"
+    finally:
+        stop()
+        remove_user(name)
+    page.unroute(LIST)
+    show_view(page, "tiles")
+
+
+@pytest.mark.fresh_session
+def test_a_form_left_while_it_waits_for_the_list(page, case):
+    """The list held back, Create, then another page and back before it has
+    come: the submit is dropped, so that the list, once there, sends nothing
+    and nothing is asked; Create then sends. Fails on the page before: the
+    user was added as the list came."""
+    held = []
+    safe_route(page, LIST, held.append)
+    new_user(page, f"rule-away-{case.width}-{case.lang}")
+    posts = stub_adding(page)
+    page.locator("#user-new-password").fill(FINE)
+    assert wait_held(page, held), "the list asked for"
+    create = page.locator("#user-new button[type=submit]")
+    create.click()
+    frames(page)
+    show_view(page, "tiles")
+    show_view(page, "system")
+    held[0].continue_()
+    page.evaluate("() => MassimoParts.commonPasswords().then(() => {})")
+    frames(page)
+    assert not posts and page.evaluate("window.__registered") == [], f"nothing sent: {posts}"
+    assert page.locator(ASK).count() == 0, "nothing asked"
+    create.click()
+    sent_once(page, posts, FINE)
+    page.unroute(LIST)
+    show_view(page, "tiles")
 
 
 def test_before_healthz_has_answered(new_context, case, watch, guard):
