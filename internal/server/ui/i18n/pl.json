@@ -2508,7 +2508,7 @@
   "repair.roomReset": "Skasuj błędy komunikacji",
   "repair.roomResetHelp": "Kasuje błąd komunikacji urządzeń pomieszczenia, które go mają: jedno kasowanie na urządzenie, bez kosztów radiowych.",
   "repair.master": "Wskaż urządzenie główne pomieszczenia",
-  "repair.masterHelp": "Tam, gdzie lista Cube nie wskazuje żadnego termostatu pomieszczenia jako głównego, wskazuje jego termostat ścienny, a w przeciwnym razie pierwszy termostat grzejnikowy, pomijając te, dla których Cube nie ma stanu. Bez radia.",
+  "repair.masterHelp": "Tam, gdzie lista Cube nie wskazuje żadnego termostatu pomieszczenia jako głównego, wskazuje jego termostat ścienny, a w przeciwnym razie pierwszy termostat grzejnikowy, pomijając te, dla których Cube nie ma stanu. W pomieszczeniu bez termostatu grzejnikowego ani ściennego, według Cube i jego listy, nie wskazuje żadnego (000000). Bez radia.",
   "repair.relink": "Połącz ponownie pomieszczenie",
   "repair.relinkHelp": "Wysyła ponownie każdemu urządzeniu pomieszczenia jego połączenia z innymi i jego pomieszczenie, tylko dodając: nic nie jest rozłączane.",
   "repair.unlinkRelink": "Rozłącz wszystko i połącz ponownie",

@@ -3210,8 +3210,13 @@ paths:
         thermostat as master, else its first radiator thermostat, one the
         Cube holds no valid state for passed over while another is not (the
         room's order without its master, RoomMajority.D9, in place of
-        AP DeviceUnPairingFix, D167); metadata only, no radio. Nothing to send where
-        the master is valid or the room has no thermostat.
+        AP DeviceUnPairingFix, D167); metadata only, no radio. In a room with
+        no radiator or wall thermostat, by its C lines and by the room list
+        alike, the hidden devices counted, the master becomes none (000000)
+        where it is another (AP FakeGroup v1.2, Block 7). Nothing to send
+        where the master is valid, or where the room has no thermostat by
+        its C lines and its master is 000000 already or the room list still
+        has a radiator or wall thermostat there.
         The preview sends nothing: the lines a run would send and what they
         cost, and the plan's hash for the run.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]

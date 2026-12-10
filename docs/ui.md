@@ -1194,7 +1194,10 @@ Every room has a tile:
   locks or unlocks the buttons on the room's thermostats,
   deletes a room that has no devices,
   with **Wake up** wakes the room's devices up (Repairs, below),
-  and with **Repair…** opens the room's repairs under the tile (Repairs, below).
+  and with **Repair…** opens the room's repairs under the tile (Repairs, below);
+  a room with devices but no RT or WT has no menu,
+  except while its master is warned of:
+  then the menu shows **Wake up** and **Repair…** alone.
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
@@ -1483,6 +1486,8 @@ every box is closed and forgotten with what it held.
   **Name the room's master**,
   where the Cube's list names no thermostat of the room, the wall thermostat,
   else the first radiator thermostat, one the Cube has no state for passed over,
+  and none (000000) in a room with no radiator or wall thermostat,
+  by the Cube and by its list,
   in the list only; **Re-link the room**,
   each device's links and room sent again, adding only;
   **Unlink all and re-link**, with `structure` as well,

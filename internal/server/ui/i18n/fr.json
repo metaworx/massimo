@@ -2441,7 +2441,7 @@
   "repair.roomReset": "Réinitialiser les erreurs de communication",
   "repair.roomResetHelp": "Efface l'erreur de communication des appareils de la pièce qui en ont une : une réinitialisation chacun, sans coût radio.",
   "repair.master": "Désigner l'appareil principal de la pièce",
-  "repair.masterHelp": "Là où la liste du Cube ne désigne aucun thermostat de la pièce comme appareil principal, désigne son thermostat mural, sinon son premier thermostat de radiateur, en passant ceux dont le Cube n'a pas d'état. Pas de radio.",
+  "repair.masterHelp": "Là où la liste du Cube ne désigne aucun thermostat de la pièce comme appareil principal, désigne son thermostat mural, sinon son premier thermostat de radiateur, en passant ceux dont le Cube n'a pas d'état. Dans une pièce sans thermostat de radiateur ni thermostat mural, selon le Cube et selon sa liste, n'en désigne aucun (000000). Pas de radio.",
   "repair.relink": "Relier à nouveau la pièce",
   "repair.relinkHelp": "Renvoie à chaque appareil de la pièce ses liens avec les autres et sa pièce, en ajoutant seulement : rien n'est délié.",
   "repair.unlinkRelink": "Tout délier et relier à nouveau",
