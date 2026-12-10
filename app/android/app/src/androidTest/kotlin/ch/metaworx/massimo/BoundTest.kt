@@ -29,7 +29,8 @@ import java.security.PrivateKey
  * revoked; and the phone's clock, which the signer is given an offset of
  * here, is corrected from the server's Date. A login kept bound, at the
  * sign-in or by Store login, holds a session of its key, the password's
- * signed out (D165-A).
+ * signed out (D165-A); a password's session owed that trade is traded at
+ * the next tap, behind the login's prompt (D166-A).
  */
 @RunWith(AndroidJUnit4::class)
 class BoundTest : EmulatorTest() {
@@ -134,6 +135,42 @@ class BoundTest : EmulatorTest() {
         val (code, body) = h.get("api/v1/me", token, process.keyProof.header(BindKey.alias(id), t.url, key))
         assertEquals("with the phone's signature it answers", 200, code)
         assertEquals("a session of the bound key", key, JSONObject(body).getJSONObject("token").optLong("key_id"))
+    }
+
+    @Test
+    fun aSessionOwedATradeIsTradedAtTheNextTapBehindTheLoginsPrompt() {
+        // D166-A: a password's session held beside a login kept bound, owed the trade that failed after the keeping, noted
+        // here as that failure notes it: a tap asks for the fingerprint, whatever the ask; cancelled, the card opens and the
+        // session stays owed; passed, the page opens with a session of the key and the password's is signed out
+        val t = Rig.a
+        val h = Host(t)
+        val id = add(t, A)
+        val key = keepLogin(t, A, id)
+        signOut(id, t)
+        tap(id)
+        Prompt.cancel(Prompt.login(A))
+        cardWithFingerprint(t)
+        signIn(t, A, keep = false)
+        val password = page.run("return await massimo.token();", "the password's session") as? String ?: return fail("the app holds no session")
+        toList()
+        process.servers.untrade(id, key)
+        tap(id)
+        Prompt.cancel(Prompt.login(A))
+        cardWithFingerprint(t)
+        assertEquals("cancelled: still owed", key, process.servers.get(id)?.untraded)
+        assertEquals("and the password's session not ended", 200, h.status(password))
+        toList()
+        tap(id)
+        Prompt.pass(Prompt.login(A))
+        signedIn(t)
+        val token = page.run("return await massimo.token();", "the page's session") as? String ?: return fail("the page holds no session")
+        assertNotEquals("a new session", password, token)
+        assertEquals("a copy, without the phone's signature, is refused", 401, h.status(token))
+        val (code, body) = h.get("api/v1/me", token, process.keyProof.header(BindKey.alias(id), t.url, key))
+        assertEquals("with the phone's signature it answers", 200, code)
+        assertEquals("a session of the bound key", key, JSONObject(body).getJSONObject("token").optLong("key_id"))
+        Wait.until("the password's session ended at the server") { h.status(password) == 401 }
+        assertEquals("owed no more", 0L, process.servers.get(id)?.untraded)
     }
 
     @Test
