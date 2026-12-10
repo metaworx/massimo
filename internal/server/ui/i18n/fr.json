@@ -2760,6 +2760,8 @@
   "connect.storeLoginPlain": "Non chiffré ici : l'app ne conserve une connexion que via HTTPS ou sur le réseau domestique.",
   "connect.storeLoginNoBiometric": "Enregistrez d'abord une empreinte digitale sur le téléphone : la connexion par empreinte digitale en a besoin.",
   "connect.storeLoginDone": "La connexion par empreinte digitale à {name} est conservée.",
+  "connect.storeLoginAsked": "La connexion par empreinte digitale n'a pas été conservée : le serveur demande d'abord le mot de passe de {user}.",
+  "connect.passwordAskOld": "Mot de passe incorrect, ou de l'ancien type, que l'app n'envoie pas : connectez-vous avec sur la page du serveur, puis enregistrez à nouveau la connexion.",
   "connect.forgetAll": "Oublier tous les identifiants conservés",
   "connect.forgetAllQuestion": "Oublier la connexion par empreinte digitale de tous les serveurs ? Chaque clé est aussi révoquée sur son serveur, et l'app s'y déconnecte ; votre empreinte est demandée là où l'app n'est pas connectée.",
   "connect.forgotAll": "Tous les identifiants conservés sont oubliés, et leurs clés révoquées sur leurs serveurs.",

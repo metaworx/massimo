@@ -2759,6 +2759,8 @@
   "connect.storeLoginPlain": "Hier niet versleuteld: de app bewaart een aanmelding alleen via HTTPS of op het thuisnetwerk.",
   "connect.storeLoginNoBiometric": "Registreer eerst een vingerafdruk op de telefoon: aanmelden met vingerafdruk heeft er een nodig.",
   "connect.storeLoginDone": "Aanmelden met vingerafdruk bij {name} is bewaard.",
+  "connect.storeLoginAsked": "Aanmelden met vingerafdruk is niet bewaard: de server vraagt eerst om het wachtwoord van {user}.",
+  "connect.passwordAskOld": "Verkeerd wachtwoord, of een van de oude soort, dat de app niet verstuurt: meld je ermee aan op de pagina van de server en sla de aanmelding daarna opnieuw op.",
   "connect.forgetAll": "Alle bewaarde aanmeldgegevens vergeten",
   "connect.forgetAllQuestion": "Aanmelden met vingerafdruk bij alle servers vergeten? Elke sleutel wordt ook op zijn server ingetrokken en de app daar afgemeld; je vingerafdruk wordt gevraagd waar de app niet is aangemeld.",
   "connect.forgotAll": "Alle bewaarde aanmeldgegevens zijn vergeten, en hun sleutels op de servers ingetrokken.",

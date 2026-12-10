@@ -58,6 +58,7 @@ class ServerApiBoundTest {
     private val seen = mutableListOf<String>() // "<method> <path>"
     private val headers = mutableListOf<String>()
     private val bodies = mutableListOf<String>()
+    private val passwords = mutableListOf<String>() // the password's proof each request carried, "" for none
     private val dates = mutableListOf<Long>() // the Date of each answer, in Unix seconds
 
     // what the fake does: the number of requests with a proof it answers clock_off first, and the offset it names
@@ -91,6 +92,7 @@ class ServerApiBoundTest {
                 seen.add("${ex.requestMethod} $path")
                 headers.add(h)
                 bodies.add(body)
+                passwords.add(ex.requestHeaders.getFirst(ServerApi.PROOF_HEADER).orEmpty())
             }
             val carried = h.isNotEmpty() || body.contains("bind_proof")
             when {
@@ -219,6 +221,20 @@ class ServerApiBoundTest {
         val second = JSONObject(bodies[1]).getString("bind_proof")
         assertEquals(phoneS.toString(), field(first, "t"))
         assertEquals("corrected by the refusal's Date", dates[0].toString(), field(second, "t"))
+    }
+
+    @Test
+    fun aBoundKeysRequestCarriesThePasswordsProofToo() {
+        // Store login after a 403 password_needed at a server that binds (D162-A with Block 22): the password's proof in
+        // its header, the make proof in the body and the bound session's own signature on one request; the retry after
+        // a clock off carries the same password's proof, which the server judges after the body's (AP KeyLife, D32-A)
+        val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(keys.make(alias))
+        clockOffs = 1
+        val made = api.createKey(base, "", "session-1", "anna", "Phone", spki, alias, proof = "proof-1")
+        assertEquals(42L, made.id)
+        assertEquals(listOf("proof-1", "proof-1"), passwords)
+        assertTrue("the session's own signature on both", headers.all { it.isNotEmpty() })
+        assertTrue("the make proof in both bodies", bodies.all { JSONObject(it).has("bind_proof") })
     }
 
     @Test

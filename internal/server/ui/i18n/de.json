@@ -2758,6 +2758,8 @@
   "connect.storeLoginPlain": "Hier nicht verschlüsselt: Die App speichert eine Anmeldung nur über HTTPS oder im Heimnetz.",
   "connect.storeLoginNoBiometric": "Zuerst einen Fingerabdruck auf dem Telefon einrichten: Die Anmeldung mit Fingerabdruck braucht einen.",
   "connect.storeLoginDone": "Die Anmeldung mit Fingerabdruck bei {name} ist gespeichert.",
+  "connect.storeLoginAsked": "Die Anmeldung mit Fingerabdruck wurde nicht gespeichert: Der Server verlangt zuerst das Passwort von {user}.",
+  "connect.passwordAskOld": "Falsches Passwort, oder eines der alten Art, das die App nicht sendet: Melde dich damit auf der Seite des Servers an und speichere die Anmeldung dann noch einmal.",
   "connect.forgetAll": "Alle gespeicherten Anmeldungen vergessen",
   "connect.forgetAllQuestion": "Die Anmeldung mit Fingerabdruck bei allen Servern vergessen? Jeder Schlüssel wird auch bei seinem Server widerrufen und die App dort abgemeldet; wo die App nicht angemeldet ist, wird dein Fingerabdruck verlangt.",
   "connect.forgotAll": "Alle gespeicherten Anmeldungen sind vergessen und ihre Schlüssel bei den Servern widerrufen.",

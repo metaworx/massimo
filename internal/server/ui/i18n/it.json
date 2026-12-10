@@ -2760,6 +2760,8 @@
   "connect.storeLoginPlain": "Qui non cifrato: l'app conserva un accesso solo via HTTPS o sulla rete di casa.",
   "connect.storeLoginNoBiometric": "Registra prima un'impronta digitale sul telefono: l'accesso con impronta digitale ne ha bisogno.",
   "connect.storeLoginDone": "L'accesso con impronta digitale a {name} è conservato.",
+  "connect.storeLoginAsked": "L'accesso con impronta digitale non è stato conservato: il server chiede prima la password di {user}.",
+  "connect.passwordAskOld": "Password errata, o del vecchio tipo, che l'app non invia: accedi con essa sulla pagina del server, poi salva di nuovo l'accesso.",
   "connect.forgetAll": "Dimentica tutte le credenziali conservate",
   "connect.forgetAllQuestion": "Dimenticare l'accesso con impronta digitale di tutti i server? Ogni chiave viene anche revocata sul suo server, e l'app ne esce; la tua impronta viene chiesta dove l'app non ha effettuato l'accesso.",
   "connect.forgotAll": "Tutte le credenziali conservate sono state dimenticate, e le loro chiavi revocate sui server.",

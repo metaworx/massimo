@@ -2835,6 +2835,8 @@
   "connect.storeLoginPlain": "Tu bez szyfrowania: aplikacja zachowuje logowanie tylko przez HTTPS lub w sieci domowej.",
   "connect.storeLoginNoBiometric": "Najpierw zarejestruj odcisk palca w telefonie: logowanie odciskiem palca go wymaga.",
   "connect.storeLoginDone": "Logowanie odciskiem palca do {name} jest zachowane.",
+  "connect.storeLoginAsked": "Logowanie odciskiem palca nie zostało zachowane: serwer najpierw prosi o hasło użytkownika {user}.",
+  "connect.passwordAskOld": "Nieprawidłowe hasło lub hasło starego rodzaju, którego aplikacja nie wysyła: zaloguj się nim na stronie serwera, a potem zapisz logowanie ponownie.",
   "connect.forgetAll": "Zapomnij wszystkie zapisane dane logowania",
   "connect.forgetAllQuestion": "Zapomnieć logowanie odciskiem palca do wszystkich serwerów? Każdy klucz zostanie też odwołany na swoim serwerze, a aplikacja tam wylogowana; odcisk palca jest wymagany tam, gdzie aplikacja nie jest zalogowana.",
   "connect.forgotAll": "Wszystkie zapisane dane logowania zostały zapomniane, a ich klucze odwołane na serwerach.",

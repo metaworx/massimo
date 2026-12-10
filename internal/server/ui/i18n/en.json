@@ -2758,6 +2758,8 @@
   "connect.storeLoginPlain": "Not encrypted here: the app keeps a login only over HTTPS or on the home network.",
   "connect.storeLoginNoBiometric": "Enroll a fingerprint on the phone first: the login by fingerprint needs one.",
   "connect.storeLoginDone": "The login by fingerprint of {name} is kept.",
+  "connect.storeLoginAsked": "The login by fingerprint was not kept: the server asks for the password of {user} first.",
+  "connect.passwordAskOld": "Wrong password, or one of the old kind, which the app does not send: sign in with it on the server's page, then store the login again.",
   "connect.forgetAll": "Forget all stored credentials",
   "connect.forgetAllQuestion": "Forget the login by fingerprint of every server? Each key is revoked at its server too, and the app signed out there; your fingerprint is asked where the app is not signed in.",
   "connect.forgotAll": "Every stored login is forgotten, and its key revoked at its server.",
