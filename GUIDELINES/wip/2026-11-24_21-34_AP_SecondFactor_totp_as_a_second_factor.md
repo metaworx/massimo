@@ -1,4 +1,4 @@
-# AP SecondFactor v1.0: TOTP as a second factor
+# AP SecondFactor v1.1: TOTP as a second factor
 
 ## TL;DR
 
@@ -13,9 +13,14 @@ for a user who turned it on in My profile or whose role requires it.
 - enrolment in My profile after the password: QR (SVG), secret in fours, link,
   first code, ten recovery codes shown once
 - role's flag → enrolment inside the sign-in
-- wrong code → lockout, as a wrong password; each code once, ±1 step
+- wrong code → lockout, as a wrong password; each code once, ±1 step;
+  30 wrong in a row → recovery codes only
 - reset: Users' panel, `massimo user totp <name> off`; log and push
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
+- migration 0201 raises `min_reader`: no older binary opens the store
+- `GODEBUG=fips140=only` → SHA-1 allowed for the codes and the common-password
+  lookup, said in System info, in the code and in the docs
+- built in the order 9, 1 to 8, each pull request stacked on the one before
 
 ### Blocks
 
@@ -29,6 +34,8 @@ for a user who turned it on in My profile or whose role requires it.
 7. Profile: enrolment in My profile, the reset in Users, the credits' row
 8. RoleRequired: the role's flag, enrolment inside the sign-in,
    the roles' editor
+9. FipsException (built first): the common-password check under
+   `fips140=only`, and System info's notice of it
 
 ## Discussion
 
@@ -184,51 +191,100 @@ Each as recommended, and each the owner's to change:
   for the same and for a recovery code used.
   A right password with a wrong code tells the user the password is known (OWASP).
 
-### Still open
+### Decided at v1.1
 
-- **D73.
-  How long a session of a factor lasts.**
-  Sessions last 30 days from their last use (`SessionLifetime`, `auth.go`),
-  so a code at the sign-in guards a month;
-  NIST SP 800-63B-4 would have it asked again within 24 hours at AAL2.
-  - **A (recommended).
-    Leave 30 days.**
-    The factor's job here is a stolen password;
-    a code a day on a wall tablet is a nuisance a home does not need,
-    and sessions can be ended in My profile and by enrolment.
-  - **B.**
-    A session of a factor lasts 24 hours from its last use.
-    Cost: a code a day in every browser;
-    the app's fingerprint login is not touched.
-  - **C.**
-    A setting `auth.factor_session_days`, 30 by default.
-    Cost: small; one more setting.
-- **D74.
-  A binary rolled back would pass the factor by.**
-  The migration only adds, so by the store's rule it keeps `min_reader`:
-  a binary from before it opens the store and signs every user in with the password alone.
-  - **A (recommended).
-    The migration raises `min_reader`** to its own version,
-    with its down part and the copy `massimo.db.before-<N>`:
-    a rollback needs `massimo store downgrade`,
-    which drops the factors on the box, where whoever holds it holds everything.
-  - **B.
-    Additive.**
-    Cost: a rollback turns the second factor off without a word.
-- **D75.
-  Consecutive wrong codes per user.**
-  The lockout lets about five codes through in six minutes per name,
-  each sign-in's start counting beside its wrong code (D62):
-  with three codes valid at a time, about one in three hundred thousand a try,
-  a patient attacker who holds the password would pass within months.
-  NIST §3.2.2 caps consecutive failures at 100 per authenticator.
-  - **A (recommended).
-    At 100 wrong codes in a row** the factor takes recovery codes alone until a
-    right one or a reset; a right code sets the count to 0;
-    the user is told (D72).
-  - **B.
-    The lockout alone.**
-    Cost: as above.
+The owner, 2026-12-10, at the gate before Block 1, run by `EXEC++`.
+AP SecondFactor waited for this version at the owner's word of 2026-11-26
+("AP SecondFactor goes in the next version").
+D31 is met: AP LooseEnds and AP PasswordRules are merged, retired and
+released.
+
+
+- **D73-A.
+  A session of a factor lasts 30 days, as every session**
+  (`SessionLifetime`, `auth.go`).
+  The factor's job here is a stolen password,
+  and a change that gives access asks for the password again (AP KeyLife).
+  Not chosen: B, 24 hours from its last use, a code a day in every browser;
+  C, a setting.
+- **D74-A.
+  The migration raises `min_reader`** to its own version,
+  with its down part and the copy `massimo.db.before-201`,
+  so that no binary from before it signs a user in with the password alone.
+  A package manager's downgrade refuses to start until
+  `massimo store downgrade`, which drops the factors;
+  the rollback of `massimo update` runs that itself and says so in its status
+  (`docs/store.md`, "Migrations").
+  Not chosen: B, additive, a rollback turning the factor off without a word.
+- **D75-C.
+  At 30 wrong codes in a row** the factor takes recovery codes alone until a
+  right one or a reset; a right code sets the count to 0; the user is told (D72).
+  The lockout's window is fixed and nine failures in a minute never lock
+  (`internal/store/lockout.go`), so with D62 and D63 someone who holds the
+  password gets about 6.75 codes a minute, 9,700 a day,
+  and half a chance of passing within about 24 days;
+  30 codes give about 0.009 %.
+  Not chosen: A, 100 in a row; B, the lockout alone; D, 50 in a row.
+- **D76-A.
+  SHA-1 for the codes under `GODEBUG=fips140=only`,**
+  inside `crypto/fips140.WithoutEnforcement`,
+  its closure holding the hash call and nothing else.
+  Go refuses SHA-1 there, `hmac.New(sha1.New, …)` panicking,
+  because its validated module holds SHA-2 and SHA-3 alone;
+  authenticator apps compute HMAC-SHA-1.
+  Not chosen: B, no second factor in that mode;
+  C, HMAC-SHA-256, which many apps pass over without saying and show wrong codes.
+- **D77-A.
+  A new secret for a key needs the factor** as making a key does
+  (`POST …/tokens/{id}/rekey`; D70).
+  Not chosen: B, no, an unmarked session then getting a working secret.
+- **D78-B.
+  Turning the factor on asks for the password as other changes that give
+  access do** (`asks.go`): a session is not asked within five minutes of a
+  password entered on it.
+  It takes the place of D67's asking every time.
+  Not chosen: A, always.
+- **D79-A.
+  Another user's factor is reset by a signed-in user with `users` who gives
+  their password, or on the box.**
+  The route refuses an API key used directly, one switched to manage users
+  too, and an integration; a session, the phone's app among them,
+  is asked as `asks.go` asks.
+  Not chosen: B, a key that manages users too.
+- **D80-A.
+  The common-password check runs under `fips140=only` too,**
+  its SHA-1 inside `WithoutEnforcement` as D76's:
+  a lookup in a public list, no security function.
+  It takes the place of CommonPasswords.D11-A.
+  Not chosen: B, off there, the browser alone checking.
+- **D81-A.
+  System info says it,** the owner's wish of 2026-12-10, for a security
+  reviewer: where the server runs under `fips140=only`, a notice names each use
+  of SHA-1 made all the same, the common-password lookup and the
+  authenticator codes, and why.
+  Shown in that mode alone, since only there is it an exception;
+  each exception has its comment in the code, and the docs describe both.
+
+### Amended at v1.1
+
+Decided in the writing, from main as it stands,
+and each the owner's to change:
+
+- **D61:** `MASSIMO_API_TOKEN`'s key is made in `internal/store/bootstrap.go`;
+  a key given a new secret by a marked token is marked.
+- **D65-B.
+  The recovery codes' MAC key is the factor's own:**
+  32 random bytes in the factor's row, sealed as its secret is.
+  A restore that keeps this server's `opaque.key` seals sealed columns again
+  (`restore.go`, `sealedColumns`), which keeps the codes good;
+  a MAC under a key derived from `opaque.key` could not be made again.
+  Not chosen: D65-A's derived key.
+- **D67:** the password is asked by `asks()` (D78-B).
+- **The password dialog asks the code too** (KeyLife.D27-A, left to this plan):
+  a proof is given only after the second step,
+  by OPAQUE and by `POST /api/v1/login` with `purpose: proof`.
+- **The role's requirement turned off asks for the password;**
+  turned on, it does not (`askRoutes`).
 
 ### What stays as it is
 
@@ -240,141 +296,213 @@ Each as recommended, and each the owner's to change:
 
 ## Analysis
 
+Read against main on 2026-12-10.
+
 - **Every session comes from `openSessionFrom`**
   (`internal/server/login_api.go`), through `openSession`:
   from `login` (version 1, and the takeover of an OPAQUE start),
   from `loginFinish` (`opaque_api.go`), from `oidcFinish` (`oidc.go`,
-  with `provider` in `extra`) and from `loginKey` (with the key's id).
-  It does not know how the user signed in; only `keyID` and `extra` tell.
-- **The proof** (`issueProof`, `redeemProof`, `opaque_api.go`) lasts `proofTTL`,
-  five minutes, and is spent by its first use; it is held to the user,
-  not to the address.
+  with `provider` in `extra`) and from `loginKey`, which gives the key itself.
+  It marks the session as having had a password entered where there is no key;
+  with a second step that mark comes after the code.
+- **The password asked again** (AP KeyLife; `asks.go`):
+  a change that gives access asks a session for the password unless one was
+  entered on it within five minutes, and an API key used directly for a proof
+  in `X-Massimo-Password-Proof`.
+  Every write route of the users and the roles has a row in `askRoutes` and in
+  the table of `docs/api-v1.md` (`TestAskTableCoversRoutes`).
+- **A proof comes from two places:** `loginFinish` with `purpose: proof`, and
+  `POST /api/v1/login` with it, for a user of version 1.
+  It lasts `proofTTL`, five minutes, is spent by its first use and is held to
+  the user, not to the address.
   A sign-in started (`pendingLogin`) holds its name, address,
-  lockout keys and purpose, and `login` refuses a takeover from another address.
-  The pending second step takes that shape, the address included.
-- **The lockout** (`internal/store/lockout.go`,
-  `authLimiter` and `storeLimiter` in `auth.go`):
-  ten failures in a minute lock a key for five minutes,
-  per address and per name.
-  `login` counts a wrong password and clears both on success (`openSession`'s
-  keys); `loginStart` counts every start at once,
-  and `loginFinish` clears it on success (`cleared`,
-  which lifts a lockout its own start set).
+  lockout keys and purpose; the pending second step takes that shape.
+- **The lockout** (`internal/store/lockout.go`): ten failures within a fixed
+  minute lock a key for five minutes, per address and per name.
+  `login` counts a wrong password and clears both on success;
+  `loginStart` counts every start at once, and a success clears it (`cleared`).
   Hence D62.
-- **Sign-ins started and proofs are in memory** (`opaqueLogins`,
-  at most `maxTracked`): "a restart ends them, and the client starts again".
-- **Sessions** last `SessionLifetime`, 30 days,
-  moved on use at most hourly (`touch`).
-  A token's row (`tokens`) holds its kind, its key (`parent_id`, migration 0025)
-  and nothing of how it was signed in.
-- **Making a key** (`postToken`,
-  `users_api.go`) takes any token of the user or of a manager (`targetUser`),
-  a key's included, and checks nothing of how it was made.
-- **One's own password change** (`putUser`) takes a proof or `current_password`,
-  but not from a holder of `users`, who changes its own password with neither;
-  that stays as it is, outside this plan.
-- **Roles:**
-  `Fixed` (owner, integration) makes `UpdateRole` and `SetRoleDisabled` refuse;
-  `PUT /api/v1/roles/{key}/disabled` with `roles.disable` is the model for a
-  flag of its own.
+- **Sign-ins started and proofs are in memory** (`opaqueLogins`):
+  a restart ends them.
+- **Sessions** last `SessionLifetime`, 30 days, moved on use at most hourly.
+  A token's row holds nothing of how its holder signed in.
+- **Keys.**
+  `postToken` asks a session for the password and lets an API key used directly
+  make keys freely (KeyLife.D21-A);
+  `rekeyToken` asks every bearer.
+  Tokens are written by `insertToken`, `addKeySession` and `RekeyToken`
+  (`tokens.go`), and `MASSIMO_API_TOKEN`'s by `bootstrap.go`;
+  the command line's by `AddToken` (`cmd/massimo/user.go`).
+  Sessions are ended by `RevokeSessions`;
+  nothing ends all but one, and revoking a key takes its heirs.
+- **One's own password change** (`putUser`) takes a proof, in the body or in
+  the header, or `current_password`; else it asks.
+- **Roles:** `Fixed` (owner, integration) makes `UpdateRole` and
+  `SetRoleDisabled` refuse;
+  `PUT /api/v1/roles/{key}/disabled` is the model for a flag of its own.
 - **Sealed secrets** (`internal/store/secret.go`): `sealSecret(aad, plain)`,
-  AES-256-GCM under a key derived from `opaque.key`;
-  `openSecret` reports one that does not open as lost.
-- **The store** is at migration 0025;
-  AP LooseEnds and AP PasswordRules may take the next numbers.
-  An additive migration keeps `min_reader` (`docs/store.md`, "Migrations"): D74.
+  AES-256-GCM under a key derived from `opaque.key`.
+- **Restore by scope** (`internal/store/restore.go`): every table has its place
+  in `scopeTables` (`TestEveryTableInAScope`), and every sealed column is in
+  `sealedColumns`, with a column of its row as additional data.
+  A scope is replaced whole, so a backup from before this plan, restored with
+  the users' scope, leaves nobody with a factor.
+- **The store** is at migration 0200, 0.19's first; **0201** is the next free.
+  An additive migration keeps `min_reader`, 24 today
+  (`docs/store.md`, "Migrations"); D74 raises it to 201,
+  and every migration after it keeps that and brings a down part.
+  The store tests' `additiveMigration` expects 24.
+  AP Apartments' branch uses 03xx.
+- **FIPS.**
+  Under `GODEBUG=fips140=only` Go 1.26 panics in `hmac.New(sha1.New, …)` and in
+  `sha1.Sum`; `fips140.WithoutEnforcement` lifts that for the goroutine,
+  and goroutines it starts, while its function runs, and does nothing
+  elsewhere; `fips140.Enforced` says whether the mode is on.
+  The common-password check probes for it today (`internal/password/common.go`,
+  `CommonUnavailable`) and is off there, with a field of `/api/v1/system`
+  (`common_passwords_unavailable`), warnings of `serve` and `massimo user`
+  and a notice of System info.
+  No release has that: it came after 0.18.
 - **The page:**
-  `signIn` in `login.js`, a plain script, runs the OPAQUE start and finish,
-  the version-1 takeover with `upgradePassword`,
-  and the proof (`currentPassword`).
-  The card (`src/signin/Card.tsx`,
-  its state in `store.ts`) draws uncontrolled forms in one place of one height
-  (UiParts D224).
-  `serverSkew` is a plain `let` of `header.js`, which parts already read
-  (`header/clock.ts`, `software/store.ts`).
-- **No library is needed to show an SVG:**
-  the page's policy has `img-src 'self' data:` (`ui.go`),
-  so a `data:image/svg+xml` in an `<img>` needs no `innerHTML`.
-- **`/api/v1/system`** (`system_api.go`) gives `now` and `time_zone`,
-  nothing of the sync; `golang.org/x/sys` is a dependency already.
-- **`third_party/`** keeps a module with `LICENSE`,
-  `MASSIMO.md` and its `go.mod`, replaced in the root's `go.mod`,
-  as `bytemare-ksf` is.
-- **Notifications** (`internal/notify`) know Cube and device kinds and `update`;
-  none of sign-in.
-- **The app** (`Bridge.keep`) makes its key with the page's session through
-  `ServerApi.createKey`;
-  a refusal other than 401 is shown with the server's words (`err_server`).
-  A session of the code step is marked, so `login.keep()` goes on working;
+  `signIn` in `login.js` runs the OPAQUE start and finish, the version-1
+  takeover and the proof; its callers are the card (`src/signin/Card.tsx`),
+  the first owner's form (`Owner.tsx`), the password dialog
+  (`src/shared/passwordask.tsx`, twice) and `currentPassword`, from
+  `src/profile/send.ts` and `src/admin/sendUsers.ts`.
+  The card checks after every answer that it is still the same opening,
+  and ends a session that comes late.
+- **Refusals carry codes** (`internal/server/errcodes*.go`, `TestErrorCodes`),
+  each with the page's text in six languages.
+- **No library is needed to show an SVG:** the page's policy has
+  `img-src 'self' data:`.
+- **`/api/v1/system`** gives nothing of the clock's sync;
+  `golang.org/x/sys` is a dependency already.
+- **`third_party/`** keeps a module with `LICENSE`, `MASSIMO.md` and its
+  `go.mod`, replaced in the root's; `make credits` lists it.
+- **Notifications** have no kind of sign-in; receiving one needs the
+  `notifications` capability.
+  A user sees their own `login_failed` lines in the log.
+- **The app** makes its key with the page's session (`ServerApi.createKey`),
+  which the code step marks, so `login.keep()` goes on working;
   a refusal reads as the server words it.
   `app/` needs no change.
-- **The command line** (`cmd/massimo/user.go`) works on the store directly;
-  `user list` shows each user's role, state, password and tokens.
+- **AP Apartments** (its own branch) adds a flag to the roles, a way to set a
+  password by invitation and names up to 254 characters, which the
+  `otpauth://` label and the QR code must hold.
 
 ## Implementation Plan
 
-Each block moves its documents with its code,
-and ends with the gate of `GUIDELINES/shared/GATE_WORKFLOW.md`.
-Block 1 starts once AP LooseEnds and AP PasswordRules are merged (D31).
-Blocks 3 to 5 ship routes the page uses from Block 6 on:
-no release is cut between Block 3 and Block 7.
-Every block's Go gate is the contract's:
-`make ui`, then `MASSIMO_ENV_FILE=/dev/null go test ./...`, each exit 0;
-`make race` for the touched packages; `gofmt -l .` empty;
-`go vet ./...` for linux, windows and darwin, exit 0.
+The order is Block 9, then 1 to 8, each block's pull request stacked on the one
+before; the merges are the owner's.
+Each block moves its documents with its code.
+No release is cut between Block 3 and Block 7:
+Blocks 3 to 5 ship routes the page uses from Block 6 on.
+
+Every block's local gate: `make ui`; the new and touched tests, Go and UI,
+under `nice -n 10`, with `MASSIMO_ENV_FILE=/dev/null`; `gofmt -l .` empty;
+`go vet ./...` for linux, windows and darwin; `make ui-check` where
+`internal/server/ui/src/` changed; `GUIDELINES/shared/tools/check`.
+The whole suites, the race run and the cross builds are CI's.
 Each new test is seen failing before its change.
+A refusal added has its error code and its texts; a write route added has its
+row in `askRoutes` and in the table of `docs/api-v1.md`.
+A UI test uses the kit, imports nothing from another test file and copies no
+helper; a new name of a kit is listed in its index.
+
+### Block 9: FipsException
+
+Built first.
+
+- **Goal:**
+  the common-password check runs under `GODEBUG=fips140=only`, and System info
+  says that SHA-1 is used there, for what and why (D80, D81).
+- **Changes:**
+  - `internal/password/common.go`: `digest` hashes inside
+    `fips140.WithoutEnforcement`, the closure holding the hash alone,
+    under a comment for a security reviewer: a lookup in a public list,
+    no security function.
+    `CommonUnavailable`, `sha1Probe` and `CommonWanted` go;
+    `CommonOn` says what the switch left.
+  - `cmd/massimo/serve.go`, `user.go`: the warnings go.
+  - `internal/server/system_api.go`: `common_passwords_unavailable` goes;
+    `fips_only` (`fips140.Enforced()`), absent where false.
+    `server.go`: `/healthz` takes `CommonOn`.
+  - `src/sysinfo/SysInfo.tsx`: the notice of the unchecked list and its badge
+    go; where `fips_only`, a notice naming the use and why.
+    The texts in six languages.
+- **Tests:**
+  `password_test.go` and `users_api_test.go`, their child processes under
+  `fips140=only`: a common password refused, `fips_only` true, absent
+  otherwise; `test_system_info.py`: the notice, and none without the field.
+- **Documents:**
+  `README.md`, `docs/api-v1.md`, `docs/api-v1-openapi.yaml`, `api.d.ts`,
+  `docs/ui.md`: "SHA-1 under `fips140=only`" said once in full, the rest
+  pointing there.
+- **CHANGELOG:**
+  `CHANGELOG.d/Added/claude-fips-sha1-notice.md`:
+  "- Under `GODEBUG=fips140=only`, System info says that SHA-1 is used all the
+  same, to look passwords up in the list of common ones."
+  The list's own bullet, not yet released, stays as it is.
+- **Commit:**
+  `feat(api): The common passwords are checked under fips140=only too`
+- **Verification:**
+  the local gate.
 
 ### Block 1: Store
 
 - **Goal:**
   the store keeps a user's factor, its recovery codes,
-  a role's flag and a token's mark, behind one migration.
+  a role's flag and a token's mark, behind migration 0201.
 - **Changes:**
-  - `internal/store/migrations/00NN_second_factor.sql` (the next free number):
+  - `internal/store/migrations/0201_second_factor.sql` and its down part;
+    `min_reader` 201 (D74-A); `store.sql` written again
+    (`TestStoreSQL -update`).
     `user_factors` (uuid, `user_id` unique, cascade on delete, `kind` `'totp'`,
-    `secret` sealed with the user's uuid as additional data, `last_step`,
-    `failures`, `created_at`, `version`, `origin`); `recovery_codes` (`user_id`,
-    `mac`, `used_at`); `roles.second_factor` and `tokens.factor`,
-    integers defaulting to 0.
-    `min_reader` by D74, with `00NN_second_factor.down.sql`.
+    `secret` and `recovery_key` sealed with the row's uuid as additional data,
+    `last_step`, `failures`, `created_at`, `version`, `origin`);
+    `recovery_codes` (`user_id`, `mac`, `used_at`); `roles.second_factor` and
+    `tokens.factor`, integers defaulting to 0.
   - `internal/store/factors.go` (new): `Factor`,
-    `SetFactor` (with ten new recovery codes, answered once),
-    `DropFactor` (with the user's sessions where asked),
-    `UseStep` (true once per step, the step above `last_step`,
-    in its transaction), `FactorFailed` and the count of D75, `UseRecovery`,
-    `RenewRecovery`, `RecoveryLeft`.
-  - `internal/store/secret.go`:
-    the recovery codes' MAC key, derived as the seal key is.
-  - `roles.go`:
-    `Role.SecondFactor`, `SetRoleSecondFactor`, the owner's row allowed,
-    the integration's refused.
-  - `tokens.go`:
-    `Token.Factor`; `AddToken` takes it; `AddKeySession` copies the key's;
-    `RevokeTokensExcept` for the enrolment's "end the others".
-  - `users.go`:
-    `User.HasFactor` read with the user.
+    `SetFactor` (with ten new recovery codes, answered once, their MACs under
+    the factor's own key, D65-B), `DropFactor` (with the user's sessions where
+    asked), `UseStep` (true once per step, the step above `last_step`,
+    in its transaction), `FactorFailed` and D75's count of 30,
+    `UseRecovery`, `RenewRecovery`, `RecoveryLeft`.
+  - `restore.go`: the two tables in the users' scope (`scopeTables`), the two
+    columns in `sealedColumns`.
+  - `roles.go`: `Role.SecondFactor`, `SetRoleSecondFactor`,
+    the owner's row allowed, the integration's refused.
+  - `tokens.go`, `bootstrap.go`: `Token.Factor`, taken by every insert of a
+    token; a key's session copies its key's;
+    a way to end a user's sessions and keys but the calling one, for the
+    enrolment's "end the others".
+  - `users.go`: `User.HasFactor` read with the user.
 - **Tests:**
-  `internal/store/factors_test.go`: a factor set, read,
-  its secret sealed and lost with another `opaque.key`;
-  a step used once and an older one refused; ten codes, each once,
-  a wrong one counted; renewed codes replace the old;
+  `factors_test.go`: a factor set and read, its secret sealed and lost with
+  another `opaque.key`; a step used once and an older one refused;
+  ten codes, each once, a wrong one counted, the thirtieth wrong in a row
+  closing the factor to codes; renewed codes replace the old;
   the factor gone with the user.
   `roles_test.go`: the flag on owner, refused on integration.
   `tokens_test.go`: a key's session takes its mark.
-  The migration's up and down (`TestRaisingMigrationsHaveDownParts` under
-  D74-A).
+  `restore_test.go`: a factor restored with the backup's key and with this
+  server's, its recovery codes good both ways.
+  The migration up and down; `additiveMigration` and
+  `TestRaisingMigrationsHaveDownParts` for the new `min_reader`.
 - **Documents:**
-  `docs/store.md` (the schema, "Migrations", section 6 "The second factor").
+  `docs/store.md` (the schema, "Migrations", the restore's scopes,
+  "The second factor").
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-store.md`:
   "- The store keeps each user's second factor, its recovery codes,
-  a role's requirement of one and which sessions passed it (migration 00NN)."
-  Under D74-A also `Changed`: a binary before it opens the store after
-  `massimo store downgrade`.
+  a role's requirement of one and which sessions passed it."
+  `CHANGELOG.d/Changed/claude-second-factor-min-reader.md`:
+  "- A binary from before this release opens the store only after
+  `massimo store downgrade`, which drops the second factors."
 - **Commit:**
   `feat(store): A user's second factor, its recovery codes and a role's flag`
 - **Verification:**
-  the Go gate; `make race` for `internal/store`; `make cross`, exit 0.
+  the local gate.
 
 ### Block 2: Codes
 
@@ -391,6 +519,10 @@ Each new test is seen failing before its change.
     `Groups` (the base32 secret in fours), `URI` (D68), `QR(uri)`,
     a `data:image/svg+xml` of `<rect>`s at level M and the smallest version that
     holds it.
+    The HMAC of `Code` runs inside `fips140.WithoutEnforcement`, the closure
+    holding it alone, under a comment for a security reviewer (D76-A).
+  - `SysInfo.tsx`'s notice of `fips_only` (Block 9) names the codes beside the
+    lookup, in six languages; `docs/ui.md` and Block 9's section of the docs.
   - `internal/server/clock_linux.go`, `clock_other.go`:
     `unix.Adjtimex` with no change, synchronised unless `STA_UNSYNC`;
     `system_api.go`: `clock_synced`, absent off Linux.
@@ -398,10 +530,11 @@ Each new test is seen failing before its change.
   `internal/totp/totp_test.go`:
   RFC 6238 Appendix B's SHA-1 rows (eight digits through the digits' parameter),
   six-digit codes, the window's edges, a step not taken twice; `qr_test.go`:
-  a known link's module matrix and the SVG's size; `system_api_test.go`:
-  `clock_synced` on Linux.
+  a known link's module matrix and the SVG's size, and a name of 254
+  characters held; a child process under `fips140=only` computes the RFC's
+  codes; `system_api_test.go`: `clock_synced` on Linux.
 - **Documents:**
-  `docs/api-v1.md` and the OpenAPI file (`/api/v1/system`),
+  `docs/api-v1.md` and `docs/api-v1-openapi.yaml` (`/api/v1/system`),
   `internal/server/ui/src/api.d.ts` by `make api-types`.
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-clock.md`:
@@ -411,7 +544,7 @@ Each new test is seen failing before its change.
   `build(third_party): rsc.io/qr's encoder, vendored`,
   `feat(api): The system's answer says whether the clock is synchronised`
 - **Verification:**
-  the Go gate; `make cross` (the vendored code on armv6 and 386), exit 0;
+  the local gate; `make cross-check` (the vendored code on every platform);
   `go run ./tools/apitypes -check`, `TestOpenAPICoversRoutes`.
 
 ### Block 3: SecondStep
@@ -424,7 +557,9 @@ Each new test is seen failing before its change.
     `openSessionFrom` takes the kind (D60);
     for a password with a factor it keeps a pending step and answers
     `{"second": "totp", "pending", "expires_at", "recovery_left"}`,
-    the lockout's counts left standing (D62).
+    the lockout's counts left standing (D62) and no password marked on a
+    session yet (`asks.go`).
+    `login` with `purpose: proof` answers the pending step too.
   - `opaque_api.go`:
     `pendingSecond` beside `pendingLogin` (user, address, its keys,
     the start's `locked`, purpose, `extra`, tries);
@@ -433,10 +568,12 @@ Each new test is seen failing before its change.
     `POST /api/v1/login/second` with `pending` and `code` or `recovery`:
     the address checked, the step used once,
     a wrong one counted against the name and the address and in D75's count,
-    the session marked (D61) and the `upgrade` proof (D66), or the proof;
-    then `cleared`.
+    the session marked (D61), its password noted (`s.marks`) and the
+    `upgrade` proof (D66), or the proof; then `cleared`.
+    After D75's 30 wrong codes in a row it takes a recovery code alone.
   - `users_api.go`:
-    `current_password` takes `code` for a user with a factor.
+    `current_password` takes `code` for a user with a factor;
+    a proof, in the body or in `X-Massimo-Password-Proof`, had its code.
   - `oidc.go`:
     the provider's session marked.
   - `systemlog.go` and `internal/notify`: the lines and the kind of D72.
@@ -447,10 +584,12 @@ Each new test is seen failing before its change.
   five minutes passed; a recovery code once; a wrong code counted,
   the password's success clearing nothing; the proof through the step;
   `current_password` without a code;
-  a provider's and a key's session without a step; the notification sent.
+  a provider's and a key's session without a step; the notification sent;
+  the proof by `login` with `purpose: proof`; an asked change refused until the
+  second step; the thirtieth wrong code in a row.
 - **Documents:**
   `docs/api-v1.md` ("Authentication", the sign-in routes, the lockout),
-  the OpenAPI file, `api.d.ts`, `docs/store.md` (section 6, "The lockout").
+  the OpenAPI file, `api.d.ts`, `docs/store.md` ("The lockout").
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-step.md`:
   "- A password sign-in by a user with a second factor asks for its code or a
@@ -458,8 +597,8 @@ Each new test is seen failing before its change.
 - **Commit:**
   `feat(api): A password sign-in asks for the second factor's code`
 - **Verification:**
-  the Go gate; `make race` for `internal/server`, exit 0;
-  `go run ./tools/apitypes -check`, `TestOpenAPICoversRoutes`.
+  the local gate; `go run ./tools/apitypes -check`,
+  `TestOpenAPICoversRoutes`.
 
 ### Block 4: Enrolment
 
@@ -468,15 +607,17 @@ Each new test is seen failing before its change.
 - **Changes:**
   - `second_api.go`, under `/api/v1/users/{name}/second-factor`: `GET` (kind,
     since, recovery codes left); `POST`,
-    oneself with a proof or `current_password` (D67):
+    oneself, asked for the password by `asks()` (D78-B):
     a secret kept in memory for ten minutes, answered with its groups,
     the link and the QR; `PUT` with that and a first code: the factor stored,
     the ten codes answered once,
     `end_others` ending the user's other sessions and keys,
     the calling session marked; `DELETE`,
     oneself with a code or a recovery code,
-    or by a holder of `users` who outranks the user, ending its sessions,
+    or by a holder of `users` who outranks the user, from a session alone,
+    asked for the password, ending the user's sessions (D79-A),
     one's own refused (D71); `POST …/recovery` with a code: ten new codes.
+  - `asks.go`: the routes' rows in `askRoutes`.
   - `users_api.go`, `login_api.go`:
     `second_factor` in a user's view and in `/me`.
   - `cmd/massimo/user.go`:
@@ -485,7 +626,8 @@ Each new test is seen failing before its change.
   `second_api_test.go`: each route by self, manager, a lower role,
   the open server; enrolment without the password, with a wrong first code,
   after ten minutes; the codes once; the others ended;
-  the reset's push and log line.
+  the reset's push and log line; a reset by an API key, one that manages users
+  too, refused; a session asked and not asked within five minutes.
   `cmd/massimo/user_test.go`: `totp off` and `list`.
 - **Documents:**
   `docs/api-v1.md` (Users, a section "The second factor"), the OpenAPI file,
@@ -498,24 +640,27 @@ Each new test is seen failing before its change.
   `feat(api): A user turns a second factor on and off`,
   `feat(cli): massimo user totp <name> off`
 - **Verification:**
-  the Go gate; `make race` for `internal/server`; `make cross`, exit 0;
-  `go run ./tools/apitypes -check`, `TestOpenAPICoversRoutes`.
+  the local gate; `go run ./tools/apitypes -check`,
+  `TestOpenAPICoversRoutes`, `TestAskTableCoversRoutes`.
 
 ### Block 5: Keys
 
 - **Goal:**
-  a key is made only by a token that passed the second factor (D23, D70).
+  a key is made, or given a new secret, only by a token that passed the
+  second factor (D23, D70, D77-A).
 - **Changes:**
   - `users_api.go`, `postToken`:
     `403` with "sign in with your second factor to make a key" for an unmarked
     token where its user has a factor or its role requires one;
     the key made marked.
-  - `cmd/massimo/user.go` and the owner of `MASSIMO_API_TOKEN` (`auth.go`):
-    their keys marked.
+    `rekeyToken`: the same refusal, and the key marked by its new secret.
+  - `cmd/massimo/user.go` and `MASSIMO_API_TOKEN`'s key
+    (`internal/store/bootstrap.go`): their keys marked.
 - **Tests:**
   `users_api_test.go`: a key by a marked session,
   by a session from before the enrolment, by a key,
-  by a manager for another user, by a user without a factor.
+  by a manager for another user, by a user without a factor;
+  a rekey by each, a key rekeying itself among them.
   The app: none in `app/`; `docs/app.md` says the refusal.
 - **Documents:**
   `docs/api-v1.md` (Tokens), the OpenAPI file, `docs/app.md` (`login.keep()`).
@@ -526,7 +671,7 @@ Each new test is seen failing before its change.
 - **Commit:**
   `feat(api): A key is made only by a session that passed the second factor`
 - **Verification:**
-  the Go gate; `make race` for `internal/server`, exit 0.
+  the local gate.
 
 ### Block 6: CodeStep
 
@@ -541,7 +686,10 @@ Each new test is seen failing before its change.
     six digits), "Use a recovery code" (a text field), Back to the password,
     in the forms' one place; the server's refusals, the tries left,
     five minutes passed; the notice where `serverSkew` passes 30 s.
-  - The proof in My profile goes through the same step.
+  - Every caller of `signIn` takes the step: the card, the first owner's form,
+    the password dialog (`src/shared/passwordask.tsx`, KeyLife.D27-A) and
+    `currentPassword` from My profile and Users.
+    The card's checks of its opening hold for the step's answer too.
   - The texts in six languages, FR, IT, NL and PL machine-translated and marked.
 - **Tests:**
   `tools/ui-test/test_second_factor.py` (new): the step after the password,
@@ -549,7 +697,8 @@ Each new test is seen failing before its change.
   the step for a proof;
   the code computed by the test from the secret (Python's `hmac`, `base64`);
   the guard's region of the card;
-  the card's measures at 390 px in six languages.
+  the card's measures at 390 px in six languages;
+  the step in the password dialog.
 - **Documents:**
   `docs/ui.md` (the sign-in).
 - **CHANGELOG:**
@@ -558,9 +707,10 @@ Each new test is seen failing before its change.
 - **Commit:**
   `feat(ui): The sign-in card asks for the second factor's code`
 - **Verification:**
-  `make ui-check`, exit 0; `make ui-test` for the new file and `test_login.py`,
-  `test_opaque.py`, `test_ways.py`, `test_parts_guard.py`, four cases;
-  the whole UI suite in two cases; screenshots at 390 and 1100 px.
+  the local gate, with the new file, `test_login.py`, `test_opaque.py`,
+  `test_ways.py`, `test_parts_guard.py`, `test_password_ask.py`,
+  `test_failed_sign_ins.py`, `test_sign_in_resend.py` and
+  `test_key_proof.py`; screenshots at 390 and 1100 px.
 
 ### Block 7: Profile
 
@@ -569,14 +719,15 @@ Each new test is seen failing before its change.
   a manager resets it in Users.
 - **Changes:**
   - `src/profile/` (a part `Factor.tsx`, `send.ts`, `store.ts`): Turn on,
-    the password asked; the QR as an `<img>` with its alt text,
+    the password asked where D78-B asks; the QR as an `<img>` with its alt
+    text,
     the secret in fours copyable, the link; the first code;
     the ten codes shown once with Copy and "I have kept them";
     "End my other sessions and keys"; Turn off and New recovery codes,
     each with a code; the codes left.
   - `src/admin/Users.tsx`, `sendUsers.ts`: the factor's badge,
     Reset in the panel, which asks first and says the sessions end.
-  - System info: `rsc.io/qr` shows among the credits (AP PasswordRules' Block 5).
+  - System info: `rsc.io/qr` shows among the credits (`make credits`).
   - The texts in six languages, marked as in Block 6.
 - **Tests:**
   `test_second_factor.py`: enrolment end to end, a wrong first code,
@@ -590,8 +741,9 @@ Each new test is seen failing before its change.
 - **Commit:**
   `feat(ui): My profile turns a second factor on and off, Users resets it`
 - **Verification:**
-  as Block 6's, with `test_users.py`, `test_system_info.py`,
-  `test_personal_updates.py`.
+  the local gate, with `test_second_factor.py`, `test_users.py`,
+  `test_system_info.py`, `test_personal_updates.py`;
+  screenshots at 390 and 1100 px.
 
 ### Block 8: RoleRequired
 
@@ -600,7 +752,8 @@ Each new test is seen failing before its change.
 - **Changes:**
   - `roles_api.go`:
     `PUT /api/v1/roles/{key}/second-factor` (D69);
-    the flag in the role's view and in `/me`'s role.
+    the flag in the role's view and in `/me`'s role;
+    its row in `askRoutes`: turned off asks, turned on does not.
   - `login_api.go`, `second_api.go`:
     a password sign-in by a user of such a role without a factor answers
     `{"second": "enrol", "pending", "secret", "uri", "qr"}`;
@@ -619,14 +772,14 @@ Each new test is seen failing before its change.
     a notice where the role requires a factor and the user has none.
   - The texts in six languages, marked as in Block 6.
 - **Tests:**
-  `internal/server/roles_api_test.go` and `second_test.go`:
+  `internal/server/second_test.go`:
   the flag by each role, the owner's by an owner alone;
   the enrolment inside the sign-in, a wrong first code, five minutes passed;
   a provider's user; `test_second_factor.py`: the card's enrolment;
   `test_admin_updates.py`: the switch.
 - **Documents:**
   `docs/api-v1.md` (Roles, the sign-in), the OpenAPI file, `api.d.ts`,
-  `docs/ui.md` (the sign-in, Roles), `docs/store.md` (section 6).
+  `docs/ui.md` (the sign-in, Roles), `docs/store.md` ("The second factor").
 - **CHANGELOG:**
   `CHANGELOG.d/Added/claude-second-factor-roles.md`:
   "- A role can require a second factor;
@@ -635,41 +788,47 @@ Each new test is seen failing before its change.
   `feat(api): A role can require a second factor`,
   `feat(ui): A user whose role requires a second factor sets it up at the sign-in`
 - **Verification:**
-  the Go gate and `make race` for `internal/server`; `make ui-check`;
-  as Block 6's UI runs, with `test_admin_updates.py`;
-  at the end the whole UI suite in all four cases and `make cross`, each exit 0.
+  the local gate, with `test_second_factor.py` and `test_admin_updates.py`;
+  CI's whole run green on the last pull request.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.0`
+The plan: `chore(aps): +SecondFactor v1.1`
 
 Block 1:
 
 ```text
 feat(store): A user's second factor, its recovery codes and a role's flag
 
-AP SecondFactor v1.0, Block 1, SecondFactor D25, D61, D65 and D74: the
-store had no place for a second factor. Migration 00NN adds a user's
-factor, its secret sealed under opaque.key with the user's uuid as
-additional data, the last step used and the count of wrong codes; ten
-single-use recovery codes, kept as HMAC-SHA-256 under a key derived
-from opaque.key; a role's flag that requires a factor; and a token's
-mark that it passed one, which a key's session takes from its key.
-Nothing reads them yet.
+AP SecondFactor v1.1, Block 1, SecondFactor D25, D61, D65-B, D74-A and
+D75-C: the store had no place for a second factor. Migration 0201 adds a
+user's factor, its secret and the key of its recovery codes sealed under
+opaque.key with the row's uuid as additional data, the last step used
+and the count of wrong codes; ten single-use recovery codes, kept as
+HMAC-SHA-256; a role's flag that requires a factor; and a token's mark
+that it passed one, which a key's session takes from its key. It raises
+min_reader, so that no older binary signs a user in with the password
+alone. Nothing reads them yet.
 
 Key changes:
-- internal/store/migrations/00NN_second_factor.sql and its down part
+- internal/store/migrations/0201_second_factor.sql and its down part
 - internal/store/factors.go (new): the factor, the step used once, the
   recovery codes
-- internal/store/secret.go, roles.go, tokens.go, users.go: the MAC key,
-  the role's flag, the token's mark
-- internal/store/factors_test.go (new), roles_test.go, tokens_test.go
+- internal/store/restore.go: the tables' scope and the sealed columns
+- internal/store/roles.go, tokens.go, bootstrap.go, users.go: the
+  role's flag, the token's mark
 - docs/store.md: the schema, the migration, "The second factor"
-- CHANGELOG.d/Added/claude-second-factor-store.md: the bullet
 
-Assisted-by: claude-code:claude-opus-5-5
+Assisted-by: claude-code:claude-sonnet-5-5
 ```
 
 ## Change History
 
 - v1.0 (2026-11-24): first revision.
+- v1.1 (2026-12-10): the owner's D73-A, D74-A, D75-C (30 in a row, in place
+  of A's 100), D76-A, D77-A, D78-B, D79-A, D80-A and D81-A, run by `EXEC++`;
+  Block 9, the common-password check under `fips140=only`, built first;
+  D65-B and the other amendments decided in the writing;
+  the Analysis and the blocks brought to main as it stands
+  (migration 0201, AP KeyLife's asks, restore by scope);
+  folds in "NOTE SecondFactor v1.0: next version".

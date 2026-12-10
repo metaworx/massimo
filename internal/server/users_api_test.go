@@ -5,6 +5,7 @@ package server
 
 import (
 	"context"
+	"crypto/fips140"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1674,10 +1675,14 @@ func TestUsersPasswordRule(t *testing.T) {
 	if _, ok, _ := st.User(ctx, "anna"); ok {
 		t.Fatal("a refused POST added the user")
 	}
-	// Both say that the list is on, and System info nothing of a server
-	// that cannot check.
-	if got := said(t, ts, "/api/v1/system", "common_passwords_unavailable"); got != nil {
-		t.Errorf("GET /api/v1/system: common_passwords_unavailable %v, want none", got)
+	// Both say that the list is on, and System info says fips_only only
+	// in a process under GODEBUG=fips140=only.
+	var fips any
+	if fips140.Enforced() {
+		fips = true
+	}
+	if got := said(t, ts, "/api/v1/system", "fips_only"); got != fips {
+		t.Errorf("GET /api/v1/system: fips_only %v, want %v", got, fips)
 	}
 	for _, path := range []string{"/healthz", "/api/v1/system"} {
 		if got := commonSaid(t, ts, path); got != true {
@@ -1759,15 +1764,14 @@ func said(t *testing.T, ts *httptest.Server, path, key string) any {
 	return v[key]
 }
 
-// TestUsersPasswordRuleWithoutSHA1 runs this test again in a process of
-// its own under GODEBUG=fips140=only, where the server cannot ask the
-// list: a common password is taken, /healthz still says that the list is
-// on, so that the page checks, and GET /api/v1/system says besides that
-// the server cannot, and why. With the switch off there too, both say
-// that the list is off, and nothing of why.
-func TestUsersPasswordRuleWithoutSHA1(t *testing.T) {
+// TestUsersPasswordRuleUnderFIPSOnly runs this test again in a process
+// of its own under GODEBUG=fips140=only: the server refuses a common
+// password there too, /healthz says that the list is on, and GET
+// /api/v1/system says fips_only besides, which System info explains.
+// With the switch off, both say that the list is off.
+func TestUsersPasswordRuleUnderFIPSOnly(t *testing.T) {
 	t.Parallel()
-	const child = "MASSIMO_TEST_WITHOUT_SHA1"
+	const child = "MASSIMO_TEST_FIPS_ONLY"
 	if os.Getenv(child) == "" {
 		// The armv6 job runs the test binary under QEMU, which cannot
 		// start a copy of it by itself.
@@ -1776,29 +1780,29 @@ func TestUsersPasswordRuleWithoutSHA1(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), testkit.Scale(time.Minute))
 		defer cancel()
-		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUsersPasswordRuleWithoutSHA1$", "-test.v")
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUsersPasswordRuleUnderFIPSOnly$", "-test.v")
 		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
 		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "--- PASS: TestUsersPasswordRuleWithoutSHA1") {
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestUsersPasswordRuleUnderFIPSOnly") {
 			t.Fatalf("under fips140=only: %v\n%s", err, out)
 		}
 		return
 	}
 	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
-	if code, text := callAPI(t, ts, "POST", "/api/v1/users", "secret", `{"name":"anna","password":"password1"}`); code != 201 {
-		t.Fatalf("POST, a common password the server cannot check: %d %s", code, text)
+	code, text := callAPI(t, ts, "POST", "/api/v1/users", "secret", `{"name":"anna","password":"password1"}`)
+	if code != 400 || !strings.Contains(text, "password: a common password") {
+		t.Fatalf("POST, a common password: %d %s", code, text)
 	}
 	for _, path := range []string{"/healthz", "/api/v1/system"} {
 		if got := commonSaid(t, ts, path); got != true {
-			t.Errorf("GET %s: common_passwords %v, want true: the switch left the list on", path, got)
+			t.Errorf("GET %s: common_passwords %v, want true", path, got)
 		}
 	}
-	why, _ := said(t, ts, "/api/v1/system", "common_passwords_unavailable").(string)
-	if why == "" || why != password.CommonUnavailable().Error() {
-		t.Errorf("GET /api/v1/system: common_passwords_unavailable %q, want %q", why, password.CommonUnavailable())
+	if got := said(t, ts, "/api/v1/system", "fips_only"); got != true {
+		t.Errorf("GET /api/v1/system: fips_only %v, want true", got)
 	}
-	if got := said(t, ts, "/healthz", "common_passwords_unavailable"); got != nil {
-		t.Errorf("GET /healthz: common_passwords_unavailable %v, want it left to System info", got)
+	if got := said(t, ts, "/healthz", "fips_only"); got != nil {
+		t.Errorf("GET /healthz: fips_only %v, want it left to System info", got)
 	}
 	// This process runs this test alone, so the switch is its own.
 	password.UseCommon(false)
@@ -1806,9 +1810,6 @@ func TestUsersPasswordRuleWithoutSHA1(t *testing.T) {
 		if got := commonSaid(t, ts, path); got != false {
 			t.Errorf("off, GET %s: common_passwords %v, want false", path, got)
 		}
-	}
-	if got := said(t, ts, "/api/v1/system", "common_passwords_unavailable"); got != nil {
-		t.Errorf("off, GET /api/v1/system: common_passwords_unavailable %v, want none", got)
 	}
 }
 

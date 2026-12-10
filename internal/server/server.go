@@ -1577,9 +1577,8 @@ func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
-			// whether the switch leaves the list of common passwords on, which the page's check follows, also where
-			// the server cannot ask it (password.CommonWanted)
-			"common_passwords": password.CommonWanted()}
+			// whether the list of common passwords is on, which the page's check follows
+			"common_passwords": password.CommonOn()}
 		if s.opts.Store != nil {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)

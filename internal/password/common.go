@@ -7,15 +7,15 @@ package password
 // most often in Have I Been Pwned's Pwned Passwords, but those known to
 // be shorter than MinLength, each the first bytes of its SHA-1, sorted
 // (tools/pwnedtop; third_party/pwned-passwords/). A hash hides nothing
-// here: it is the form Pwned Passwords gives, not a secret.
+// here: it is the form Pwned Passwords gives, not a secret. SHA-1 is
+// used for this lookup also under GODEBUG=fips140=only (digest).
 
 import (
 	"bytes"
+	"crypto/fips140"
 	"crypto/sha1"
 	_ "embed" // the list
-	"io"
 	"sort"
-	"sync"
 	"sync/atomic"
 )
 
@@ -41,49 +41,38 @@ func Common() []byte { return common }
 // where nothing sets it.
 func UseCommon(on bool) { commonOff.Store(!on) }
 
-// CommonOn reports whether Check refuses a common password: the list
-// not turned off, and SHA-1, which it is looked up by, to be had.
-func CommonOn() bool { return CommonWanted() && CommonUnavailable() == nil }
-
-// CommonWanted reports whether the switch leaves the list on, whether or
-// not this process can ask it (CommonUnavailable): what the server tells
-// the page, whose own check needs nothing of the server's SHA-1.
-func CommonWanted() bool { return !commonOff.Load() }
-
-// CommonUnavailable returns why the list cannot be asked, as under
-// GODEBUG=fips140=only, which refuses SHA-1; nil where it can. It is
-// probed once.
-func CommonUnavailable() error { return sha1Probe() }
-
-// sha1Probe hashes once and keeps the answer.
-var sha1Probe = sync.OnceValue(func() error {
-	_, err := digest("probe")
-	return err
-})
+// CommonOn reports whether Check refuses a common password: whether the
+// switch (UseCommon) leaves the list on.
+func CommonOn() bool { return !commonOff.Load() }
 
 // isCommon reports whether pw is on the list, as typed or lower-cased
-// (D3-A). Where its SHA-1 cannot be had, it is not.
+// (D3-A).
 func isCommon(pw string) bool {
 	for _, s := range []string{pw, fold(pw)} {
-		sum, err := digest(s)
-		if err != nil {
-			return false
-		}
-		if listed(sum[:cut]) {
+		if listed(digest(s)[:cut]) {
 			return true
 		}
 	}
 	return false
 }
 
-// digest is the SHA-1 of s's bytes. It writes to a hash of its own,
-// whose error is returned, where sha1.Sum would panic.
-func digest(s string) ([]byte, error) {
-	h := sha1.New()
-	if _, err := io.WriteString(h, s); err != nil {
-		return nil, err
-	}
-	return h.Sum(nil), nil
+// digest is the SHA-1 of s's bytes, for the lookup in the list alone.
+//
+// For a security reviewer: this is a deliberate exception to Go's strict
+// FIPS 140-3 mode (GODEBUG=fips140=only), which refuses SHA-1 (AP
+// SecondFactor, D80-A). The hash only matches a new password against a
+// public list of common ones, built from the SHA-1 edition of Pwned
+// Passwords: it holds no passwords, so it can be matched by SHA-1 alone
+// (the NTLM edition is no FIPS hash either). It is no security function:
+// nothing is protected, signed, derived or stored with it, and the result
+// is compared and dropped. Without it the server would accept common
+// passwords in that mode. The function given to fips140.WithoutEnforcement
+// holds the hash call and nothing else.
+func digest(s string) []byte {
+	b := []byte(s)
+	var sum [sha1.Size]byte
+	fips140.WithoutEnforcement(func() { sum = sha1.Sum(b) })
+	return sum[:]
 }
 
 // listed reports whether the list holds the entry e, of cut bytes.

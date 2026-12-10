@@ -5,6 +5,7 @@ package password
 
 import (
 	"bytes"
+	"crypto/fips140"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -234,38 +235,45 @@ func TestHashes(t *testing.T) {
 		if h.Why == "" {
 			t.Fatalf("%q: a hash has a why", h.Text)
 		}
-		got, err := digest(h.Text)
-		if err != nil || hex.EncodeToString(got) != h.SHA1 {
-			t.Errorf("%s: digest(%q) = %x, %v, want %s", h.Why, h.Text, got, err, h.SHA1)
+		if got := digest(h.Text); hex.EncodeToString(got) != h.SHA1 {
+			t.Errorf("%s: digest(%q) = %x, want %s", h.Why, h.Text, got, h.SHA1)
 		}
 	}
 }
 
-// TestCommonWithoutSHA1 runs this test again in a process of its own
-// under GODEBUG=fips140=only, where SHA-1 is not to be had: the list is
-// then reported off, with the reason, and a common password is taken,
-// with no panic.
-func TestCommonWithoutSHA1(t *testing.T) {
-	const child = "MASSIMO_TEST_WITHOUT_SHA1"
+// TestCommonUnderFIPSOnly runs this test again in a process of its own
+// under GODEBUG=fips140=only, where Go refuses SHA-1 but for the lookup's
+// own hash (digest): the list is on and a common password is refused,
+// with no panic, and enforcement is on again afterwards.
+func TestCommonUnderFIPSOnly(t *testing.T) {
+	const child = "MASSIMO_TEST_FIPS_ONLY"
 	if os.Getenv(child) == "" {
 		// The armv6 job runs the test binary under QEMU, which cannot
 		// start a copy of it by itself.
 		if testing.Short() {
 			t.Skip("runs the test binary")
 		}
-		cmd := exec.Command(os.Args[0], "-test.run=^TestCommonWithoutSHA1$", "-test.v")
+		cmd := exec.Command(os.Args[0], "-test.run=^TestCommonUnderFIPSOnly$", "-test.v")
 		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
 		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "--- PASS: TestCommonWithoutSHA1") {
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestCommonUnderFIPSOnly") {
 			t.Fatalf("under fips140=only: %v\n%s", err, out)
 		}
 		return
 	}
-	if CommonOn() || CommonUnavailable() == nil {
-		t.Errorf("CommonOn %v, CommonUnavailable %v, want false and why", CommonOn(), CommonUnavailable())
+	if !fips140.Enforced() {
+		t.Fatal("fips140=only is not enforced")
 	}
-	if err := Check("password1"); err != nil {
-		t.Errorf("Check(password1) = %v, want it taken", err)
+	if !CommonOn() {
+		t.Error("CommonOn false, want the list on")
+	}
+	for _, pw := range []string{"password1", "PassWord1"} {
+		if err := Check(pw); !errors.Is(err, ErrCommon) {
+			t.Errorf("Check(%s) = %v, want %v", pw, err, ErrCommon)
+		}
+	}
+	if !fips140.Enforced() {
+		t.Error("enforcement is off after a lookup")
 	}
 }
 

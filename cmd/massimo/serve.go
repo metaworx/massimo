@@ -204,8 +204,6 @@ func runServe(args []string) error {
 			by = "-common-passwords"
 		}
 		logger.Warn("common passwords are not refused: the list is off", "by", by)
-	} else if err := password.CommonUnavailable(); err != nil {
-		logger.Warn("common passwords are not refused: the list cannot be asked", "error", err)
 	}
 	// Given, the flag or the variable decides; otherwise the store's
 	// setting, once serve has opened it (serve.Announce.Auto).

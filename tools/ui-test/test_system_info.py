@@ -342,22 +342,37 @@ def test_system_info_common_passwords(page, case):
     show_view(page, "tiles")
 
 
-def test_system_info_server_cannot_check(page, case):
-    """A server that cannot check a password against the common ones, as
-    under GODEBUG=fips140=only, with the list left on: a line that says so,
-    why, and that the browser still does, and the page's badge; nothing
+def test_system_info_fips_sha1(page, case):
+    """A server under GODEBUG=fips140=only (fips_only): a notice for a
+    security reviewer, naming the mode, the SHA-1 it uses all the same and
+    for what, with no badge; none without the field, and none where the
+    list of common passwords is off, which leaves nothing to hash; nothing
     overflowing. Fails on the page before: no word of it."""
-    box = dict(BOX, common_passwords=True, common_passwords_unavailable="crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode")
+    box = dict(BOX, common_passwords=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
-    show_view(page, "info")
-    assert wait_until(page, "!!document.getElementById('info-common')", 5), "the server cannot check: the warning"
-    said = page.locator("#info-common").inner_text().strip()
-    assert said == page.evaluate("t('sysinfo.commonUnchecked', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
-    assert "GODEBUG=fips140=only" in said, "naming why"
-    assert page.locator("#info-page .section-badges").inner_text().strip() == page.evaluate("t('sysinfo.commonUncheckedBadge')"), "the page's badge"
-    assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
-    page.unroute("**/api/v1/system")
-    show_view(page, "tiles")
+    try:
+        show_view(page, "info")
+        assert wait_until(page, "document.getElementById('info-install').textContent !== '–'", 5), "System Info filled"
+        frames(page)
+        assert page.locator("#info-fips").count() == 0, "no fips_only: no notice"
+        show_view(page, "tiles")
+        box["fips_only"] = True
+        show_view(page, "info")
+        assert wait_until(page, "!!document.getElementById('info-fips')", 5), "fips_only: the notice"
+        said = page.locator("#info-fips").inner_text().strip()
+        assert said == page.evaluate("t('sysinfo.fipsSha1', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
+        assert "GODEBUG=fips140=only" in said and "SHA-1" in said, "naming the mode and the hash"
+        assert page.locator("#info-common").count() == 0, "the list on: no warning of it"
+        assert page.locator("#info-page .section-badges .flag").count() == 0, "an explanation, no badge"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
+        show_view(page, "tiles")
+        box["common_passwords"] = False
+        show_view(page, "info")
+        assert wait_until(page, "!!document.getElementById('info-common')", 5), "the list off: its warning"
+        assert page.locator("#info-fips").count() == 0, "the list off: SHA-1 not used"
+    finally:
+        page.unroute("**/api/v1/system")
+        show_view(page, "tiles")
 
 
 CREDITS = "**/ui/credits.json"

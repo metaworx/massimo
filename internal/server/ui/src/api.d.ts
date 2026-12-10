@@ -1281,18 +1281,17 @@ export interface SystemInfo {
   /** The build version with the Go details, as /healthz has it */
   version: string;
   /**
-   * Whether a new password that is one of the commonest is to be refused, as
-   * /healthz has it; System info warns where it is false.
+   * Whether a new password that is one of the commonest is refused, as /healthz
+   * has it; System info warns where it is false.
    */
   common_passwords: boolean;
   /**
-   * Why the server itself cannot check a password against the common ones
-   * although common_passwords is true, SHA-1 being refused
-   * (GODEBUG=fips140=only): the web UI still checks, the users' API takes such
-   * a password. Absent where the server checks, or the list is turned off.
-   * System info warns where it is there.
+   * true where the server runs in Go's strict FIPS 140-3 mode
+   * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
+   * is used all the same, to look new passwords up in the list of common ones
+   * (README, SHA-1 under fips140=only).
    */
-  common_passwords_unavailable?: string;
+  fips_only?: boolean;
   /**
    * When the server process started.
    * @format date-time

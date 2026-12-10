@@ -1363,11 +1363,6 @@ is to be refused (see "Users"):
 `false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off;
 the web UI's check follows it.
-It stays `true` where the server itself cannot check,
-SHA-1, which the list is looked up by,
-being refused (`GODEBUG=fips140=only`):
-the web UI still checks, the start's log warns,
-and `GET /api/v1/system` says why.
 `tls`, with TLS, describes the certificate served:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
@@ -1772,9 +1767,8 @@ Such a password is `400` with `password: a common password`,
 unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
 turned that list off (`common_passwords` of `/healthz`);
 `massimo user` follows the variable.
-A server under `GODEBUG=fips140=only` cannot check and takes it
-(`common_passwords_unavailable` of `GET /api/v1/system`);
-the web UI still refuses it.
+It is refused under `GODEBUG=fips140=only` too
+([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
 The server serves the list at `GET /ui/common-passwords.bin`, without a key:
 the first 5 bytes of each one's SHA-1, sorted, with nothing between them.
 The length is checked first, then the list, then the names.
@@ -6449,7 +6443,7 @@ the caller's address as the server sees it,
 the client a trusted proxy names (`serve -trusted-proxies`),
 that proxy, where the request came through one,
 whether common passwords are refused,
-and why the server cannot check them where it cannot.
+and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
 
 ```json
 {
@@ -6496,11 +6490,10 @@ the units of `massimo install` or others;
 `common_passwords` is as `/healthz` has it:
 `false` where the list of common passwords is turned off,
 which System Info warns of.
-`common_passwords_unavailable`, absent but where the list is on
-and the server cannot check it, is why, as Go says it:
-under `GODEBUG=fips140=only`,
-`crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode`.
-The web UI still checks there, and System Info warns of it too.
+`fips_only` is `true` where the server runs under `GODEBUG=fips140=only`,
+absent otherwise:
+System Info then says that SHA-1 is used all the same, for what and why
+([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
