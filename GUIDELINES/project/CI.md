@@ -1,4 +1,4 @@
-# Massimo — CI Conventions (v1.86.0)
+# Massimo — CI Conventions (v1.87.0)
 What CI does in this project, for whoever has to change it.
 `/AGENTS.md` names this file as the canonical owner of CI conventions,
 so a rule that lives only in a workflow YAML — a version pin,
@@ -366,7 +366,12 @@ It runs nothing again, since a known result is known (D70-B):
 while a commit holds the same code,
 no path differing but those of `[ci] untested` and `[ci] site`,
 and reads ci.yml's push runs on each, a tag's among them,
-the latest attempt of each, so that a failed job re-run green counts.
+the jobs the latest attempt lists, so that a failed job re-run green counts
+(a re-run lists every job of the run, the jobs it leaves alone copied).
+An earlier attempt is read only for a failure of a name the latest one shares;
+a name of an earlier attempt alone,
+such as the raw name of a matrix job cancelled before it started,
+is left out (AP LatestAttempt, D1-A).
 A run's code jobs are all but What to test, Guidelines, Site, Code result,
 All tests passed, Deploy site and the called Build and Release.
 A run still going is waited for, up to an hour (D74-A).
@@ -486,7 +491,8 @@ Code result takes such a job for no verdict on the code (`packaging/code-result.
 from the same `UNRUN_JOBS`),
 so that a change to documents after such a push is not red for it;
 it reads every attempt's jobs,
-and a failure in an earlier attempt that no runner's later run passed is red.
+and a failure in an earlier attempt that no runner's later run passed is red,
+where the latest attempt lists that job's name.
 A tag is not spared: its release needs both jobs,
 and a job no runner took fails All tests passed there,
 in its first attempt as before.
