@@ -549,6 +549,19 @@
       ]
     },
     {
+      "name": "rsc.io/qr",
+      "licence": "BSD-3-Clause",
+      "kind": "module",
+      "path": "third_party/rsc-qr",
+      "files": [
+        {
+          "name": "LICENSE",
+          "licence": "BSD-3-Clause",
+          "text": "Copyright (c) 2009 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google Inc. nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
+        }
+      ]
+    },
+    {
       "name": "eff_large_wordlist",
       "version": "2016-07-19",
       "licence": "CC-BY-4.0",
@@ -623,20 +636,6 @@
           "name": "NOTICE",
           "notice": true,
           "text": "Pwned Passwords: the notice of Massimo's list of common passwords\n\nPwned Passwords, by Have I Been Pwned (https://haveibeenpwned.com)\n\nThe list: internal/password/common.bin, the passwords seen most often in\nPwned Passwords, which a new password of Massimo's is held to. It was\nmade from the range API, https://api.pwnedpasswords.com/range/, every\nrange read once by tools/pwnedtop.\n\n  Date of the scan:              2026-12-09\n  Ranges read:                   1,048,576, all there are\n  Entries seen:                  2,069,122,312\n  Entries kept (N):              10,000\n  Bytes of each SHA-1 kept:      5\n  Count of the 10,000th:         67,455\n  Size of common.bin:            50,000 bytes\n  SHA-256 of common.bin:\n    1250efdb1039c45c1cdb2c69023eb88ce783f4d3e608309d9caa0fe15a276f07\n\nLeft out: the passwords known to be shorter than 8 characters, which the\nrule refuses for their length. They were known from a list in clear\ntext, read at the scan and not part of Massimo, each of its short lines\nas written and lower-cased:\nPasswords/Common-Credentials/xato-net-10-million-passwords-1000000.txt\nof SecLists, https://github.com/danielmiessler/SecLists (MIT),\n  SHA-256 424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51\n  Its lines:                     1,000,000\n  Of them shorter than 8:        511,616\n  Entries of the scan left out:  525,953\n\nChanged: of each password's SHA-1 the first 5 bytes alone, without the\ncounts, sorted by those bytes, with nothing between them.\n\nThe terms are quoted in LICENSE beside this file. They allow Pwned\nPasswords \"for any lawful purpose, including within commercial products\nand for the benefit of third parties\" and ask for no attribution, which\nis given here all the same.\n\nOne clause they leave unsettled. Under \"interfere with or disrupt the\nintegrity of the performance of our Services in any way, including:\",\nthe same Terms of Use forbid\n\n  \"modifying, reproducing, revising, transmitting, distributing, reverse\n  engineering or altering our Services or HIBP Data, including\n  redistributing your API Key or other login details, or its\n  configuration, to any other party\"\n\nand the sentence on Pwned Passwords lifts \"the third-party, resale and\nPermitted Purpose restrictions\" by name, and not this one. Massimo reads\nit as a clause about interfering with the service, which a list of cut\nhashes inside a program does not do. A literal reader could hold it\nagainst any redistribution.\n"
-        }
-      ]
-    },
-    {
-      "name": "rsc.io/qr",
-      "version": "v0.2.0",
-      "licence": "BSD-3-Clause",
-      "kind": "vendored",
-      "path": "third_party/rsc-qr",
-      "files": [
-        {
-          "name": "LICENSE",
-          "licence": "BSD-3-Clause",
-          "text": "Copyright (c) 2009 The Go Authors. All rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are\nmet:\n\n   * Redistributions of source code must retain the above copyright\nnotice, this list of conditions and the following disclaimer.\n   * Redistributions in binary form must reproduce the above\ncopyright notice, this list of conditions and the following disclaimer\nin the documentation and/or other materials provided with the\ndistribution.\n   * Neither the name of Google Inc. nor the names of its\ncontributors may be used to endorse or promote products derived from\nthis software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
         }
       ]
     },

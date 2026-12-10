@@ -94,6 +94,19 @@ func (e *engine) event(ev Event) {
 		if p.on(KindServerBackupFailed) {
 			e.send(Notification{Kind: KindServerBackupFailed, Values: ev.Values})
 		}
+	case KindSecondFactor:
+		// An event of one user's alone: one that names none tells nobody. A
+		// wrong code is told once per half hour, so that someone guessing
+		// does not ring without end; every other event each time.
+		if ev.User == e.user.ID && p.on(KindSecondFactor) {
+			n := Notification{Kind: KindSecondFactor, Values: ev.Values}
+			if what, _ := ev.Values["event"].(string); what == "wrong_code" {
+				e.sendDue(n, KindSecondFactor+"|"+what)
+			} else {
+				n.Time, n.URL = e.s.o.Clock.Now(), "/"
+				e.s.o.Deliver(e.user.ID, n)
+			}
+		}
 	case "update":
 		v, _ := ev.Values["version"].(string)
 		if v != "" && v != e.version {

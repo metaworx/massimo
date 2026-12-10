@@ -40,6 +40,7 @@ export const KINDS: [string, Rule][] = [
   ["cube_found", { on: false }],
   ["update", { on: false }],
   ["server_backup_failed", { on: true }],
+  ["second_factor", { on: true }],
 ];
 
 /** NEEDS are the kinds told only to a holder of a capability, and offered to them alone (notifyNeeds of internal/server/serverbackups.go). */

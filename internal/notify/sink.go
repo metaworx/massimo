@@ -166,7 +166,9 @@ func (s *Sink) take(ctx context.Context, it item) {
 	switch {
 	case it.ev != nil:
 		for _, e := range s.users() {
-			e.event(*it.ev)
+			if it.ev.User == 0 || e.user.ID == it.ev.User {
+				e.event(*it.ev)
+			}
 		}
 	case it.fire != nil:
 		if e := s.engines[it.fire.user]; e != nil {

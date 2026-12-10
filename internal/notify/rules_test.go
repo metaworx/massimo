@@ -131,7 +131,7 @@ func TestParsePrefs(t *testing.T) {
 			t.Errorf("%s accepted", bad)
 		}
 	}
-	if got := Kinds(); len(got) != 12 || got[0] != KindBatteryLow {
+	if got := Kinds(); len(got) != 13 || got[0] != KindBatteryLow {
 		t.Errorf("kinds %v", got)
 	}
 }
@@ -439,5 +439,39 @@ func TestBatteryLevels(t *testing.T) {
 	}
 	if !Defaults()[KindBatteryWeak].On {
 		t.Fatal("battery_weak off by default")
+	}
+}
+
+// second_factor goes to the user the event names and to no other, on by
+// default and off where turned off (AP SecondFactor, D72-A): a wrong code
+// once per half hour, a recovery code used each time.
+func TestSecondFactor(t *testing.T) {
+	h := newHarness(t, user(1, `{}`), user(2, `{}`), user(3, `{"second_factor": {"on": false}}`))
+	tell := func(user int64, what string) {
+		h.push(Event{Kind: KindSecondFactor, User: user, Values: map[string]any{"event": what}})
+	}
+	tell(1, "wrong_code")
+	got := h.take()
+	if len(got) != 1 || got[0].user != 1 || got[0].n.Kind != KindSecondFactor || got[0].n.Values["event"] != "wrong_code" || got[0].n.URL != "/" || got[0].n.Time.IsZero() {
+		t.Fatalf("a wrong code of user 1: %+v", got)
+	}
+	tell(1, "wrong_code")
+	if k := h.kinds(); k != "" {
+		t.Errorf("a wrong code again at once: %q", k)
+	}
+	tell(1, "recovery_used")
+	tell(1, "recovery_used")
+	if got := h.take(); len(got) != 2 {
+		t.Errorf("two recovery codes used: %+v", got)
+	}
+	h.advance(30 * time.Minute)
+	tell(1, "wrong_code")
+	if got := h.take(); len(got) != 1 {
+		t.Errorf("a wrong code half an hour later: %+v", got)
+	}
+	tell(3, "wrong_code")
+	tell(0, "wrong_code")
+	if k := h.kinds(); k != "" {
+		t.Errorf("turned off, or about nobody: %q", k)
 	}
 }

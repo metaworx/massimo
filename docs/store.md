@@ -2293,6 +2293,16 @@ migration 0201).
   and only a newer one is taken (`UseStep`, one statement),
   so that a code that was read over a shoulder or sent twice at once passes
   nowhere again, also after a restart.
+- **Asked after a password.**
+  A password sign-in by a user with a factor, by OPAQUE or of version 1,
+  for a session or for a proof of the password,
+  keeps a pending step in the server's memory and gives nothing yet
+  (`internal/server/second_api.go`; docs/api-v1.md, "The second step"):
+  it lasts five minutes, is held to the address, takes three codes
+  and gives one session or proof, and a restart ends it.
+  The server judges one code at a time,
+  from the lockout's check to the failure's count.
+  A sign-in through a provider or by a key asks nothing.
 - **A code is judged against the factor that was read**:
   `UseStep`, `UseRecovery` and `FactorFailed` name it by its uuid,
   so that where it was reset and set again in between,
@@ -2408,6 +2418,13 @@ the client can tell from the start's answer alone whether its password was right
 so a start never finished is a guess all the same.
 The finish that proves the password clears the counters as a password sign-in does,
 and lifts a lockout that its own start set.
+For a user with a second factor neither does:
+the right password counts once, a password sign-in's as a start's,
+and each wrong code counts, so that the right passwords between them wipe
+nothing and the codes cannot be guessed without end (AP SecondFactor, D62-A).
+The code that passes clears the counters,
+and lifts a lockout that its own password set;
+that lockout does not hold up its own three codes, any other does.
 And the hashes are bounded besides.
 At most one a core, four at the most, run at once, and eight more wait;
 a check, a user add or a password change beyond them

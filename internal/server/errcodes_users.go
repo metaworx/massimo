@@ -75,6 +75,20 @@ var (
 	codeOidcUserGone        = errorCode("oidc_user_gone", "the user is gone; sign in again")
 )
 
+// The second factor after a password (second_api.go; AP SecondFactor,
+// Block 3): the pending step that is gone; a wrong code of it, with how
+// many it still takes; one's own password change without the code, or
+// with a wrong one; a factor closed to codes after too many wrong ones;
+// and one whose secret does not open, which is reset only (D83-A).
+var (
+	codeSecondNotStarted  = errorCode("second_not_started", "no sign-in is waiting for this code, or it took too long; sign in again")
+	codeSecondWrong       = errorCode("second_wrong", "wrong code (tries left: %d)", "tries")
+	codeSecondCodeNeeded  = errorCode("second_code_needed", "this user has a second factor: give its code beside current_password, in code")
+	codeSecondCodeWrong   = errorCode("second_code_wrong", "code is wrong")
+	codeSecondCodesClosed = errorCode("second_codes_closed", "too many wrong codes in a row: use a recovery code")
+	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
+)
+
 // The first owner, made on an open server (users_api.go, opaque_api.go).
 var (
 	codeFirstOwnerNotLocal       = errorCode("first_owner_not_local", "the first owner is created from the local network, or on the box with massimo user add")

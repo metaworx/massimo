@@ -53,6 +53,7 @@
 //	GET  /api/v1/config                              the settings in effect, as massimo config shows, secrets as set
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
+//	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
@@ -410,7 +411,8 @@ type Options struct {
 	// variable reaches it, and every server serve builds asks.
 	asksOff bool
 	// askClock is the clock of the password's marks and of the proofs the
-	// asks redeem (asks.go), for the tests; nil is the real one.
+	// asks redeem (asks.go), and of the second factor's pending steps and
+	// codes (second_api.go), for the tests; nil is the real one.
 	askClock func() time.Time
 	// proofClock is the clock of the phone's signatures: the windows taken,
 	// the phone's time judged and the refusals' minute (keyproof.go), for
@@ -465,7 +467,8 @@ type Server struct {
 	// (integrations_api.go).
 	integrationRequests requestLimit
 	integFound          foundIntegrations // integrations_found.go
-	logins              opaqueLogins      // the sign-ins by OPAQUE started, and the proofs given
+	logins              opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
+	factorMu            sync.Mutex        // one code of a second factor judged at a time (second_api.go)
 	marks               passwordMarks     // when a password was last entered on each session (asks.go)
 	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
 	tickets             *ticketStore
@@ -1653,6 +1656,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login", "none", s.login)
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
+	api("POST /api/v1/login/second", "none", s.loginSecond)
 	api("GET /api/v1/login/providers", "none", s.loginProviders)
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
