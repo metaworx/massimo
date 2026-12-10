@@ -7,6 +7,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /** Logger writes the adapter's warnings to the phone's log; never a key, a token or a session. */
 fun interface Logger {
@@ -104,11 +105,15 @@ class Checks {
  * itself, made from the key a new one was made from (D31-A) or from a key
  * revoked, is forgotten without a logout and goes into no `unended`
  * (D100-A). A login just kept bound has the password's session it was
- * kept with traded for one of its key ([trade], D165-A), and till a
- * session of the key replaces it, that session is noted in [left]'s store
- * as owed the trade ([owe], D166-A): any session put or forgotten in its
- * place clears the note. What was checked is [checks]', which outlive the
- * activity.
+ * kept with traded for one of its key ([trade], D165-A). Any session held
+ * beside a login kept bound that is not one of its key, the password's it
+ * was kept with or one put later, by a sign-in at the card or a key typed
+ * there, is noted in [left]'s store as owed the trade (D166-A, D168-A),
+ * which the next opening makes ([owed]): noted as it is put, and settled
+ * by its check and at the opening by the key it was made from, so that a
+ * session held from before the note is noted too; a session forgotten
+ * takes the note with it, and a key that can make none waives it
+ * ([waive]). What was checked is [checks]', which outlive the activity.
  * Once [stopped] (the list's Exit, AP MobileApp D91-A), a check asks and
  * writes nothing more, not even one asked for just before: the requests of
  * every method end at [ServerApi]'s gate as a broken connection (D134-A),
@@ -173,7 +178,9 @@ class Sessions(
     /**
      * put keeps [token] for [s] (`setToken`, `login.fingerprint`), null
      * forgetting it; what was checked of the one before holds no more, nor
-     * its record as held. The
+     * its record as held, nor what it was owed, and [token] is noted as owed
+     * the trade where it is none of the key's of a login kept bound (D168-A),
+     * [keyId] 0 counting as none. The
      * token goes first, so that a check of the one before that answers
      * meanwhile records and revokes nothing (check records only for the token still
      * held), and the one before is read and replaced in one step, so that
@@ -209,8 +216,9 @@ class Sessions(
             if (keyId > 0 && token != null) made[s.id] = keyId else made.remove(s.id)
             // in the same step as the swap, so that no check's record of the one replaced outlives it
             if (replaced) runCatching { left?.unhold(s.id) }
-            // D166-A: what the one held was owed goes with it, a session of the key or any other put in its place
-            if (old != token) runCatching { left?.untrade(s.id, 0) }
+            // D166-A: what the one held was owed goes with it; D168-A: the one put in its place is owed the trade anew
+            // where it is none of the key's of a login kept bound
+            if (old != token) runCatching { left?.untrade(s.id, if (token == null) 0 else owing(logins.get(s.id), keyId)) }
             old to was
         }
         if (url == null || token == null || old == null || old == token || was?.kind == KIND_KEY) return null
@@ -270,8 +278,8 @@ class Sessions(
      * password's session stays held as it is, the login stays kept, and the
      * note stays, so that the next opening tries again; but where the key
      * can make no session, the server refusing it or the phone having lost
-     * the key it is bound to, the note is cleared, since trying again would
-     * ask for the fingerprint in vain.
+     * the key it is bound to, the note is waived ([waive]), since trying
+     * again would ask for the fingerprint in vain.
      */
     fun trade(s: Server, url: String, key: String, keyId: Long, hold: Boolean): String? {
         if (stopped()) return null
@@ -280,7 +288,7 @@ class Sessions(
         val session = try {
             api.loginKey(url, s.fp, key)
         } catch (e: Exception) {
-            if (e is ServerApi.Refused || e is BindGone) runCatching { left?.untrade(s.id, 0) }
+            if (e is ServerApi.Refused || e is BindGone) waive(s, keyId)
             // D134-A: after the list's Exit nothing is logged as failed
             if (e !is ServerApi.StoppedIO) log.warn("trade: the session of ${s.id} was not traded at ${where(url)}: ${if (e is IOException) what(e) else e.javaClass.simpleName}")
             return null
@@ -295,12 +303,62 @@ class Sessions(
     /**
      * owe notes that the session held for [s] is owed a trade for one of the
      * key [keyId], a login's just kept bound (D166-A): written to the store
-     * beside the session's record as held, never to the page; cleared by any
-     * session put or forgotten in its place, and so read by a tap's
-     * [Opening], which trades it. Nothing once [stopped] (D134-A).
+     * beside the session's record as held, never to the page; judged anew
+     * for any session put in its place and cleared by one forgotten ([put],
+     * D168-A), and so read by a tap's [Opening], which trades it ([owed]).
+     * Nothing once [stopped] (D134-A).
      */
     fun owe(s: Server, keyId: Long) {
         if (!stopped()) runCatching { left?.untrade(s.id, keyId) }
+    }
+
+    /**
+     * waive notes that the key [keyId] of the login kept bound for [s] can
+     * make no session in place of the one held, the server refusing it or
+     * the phone no longer opening it or giving its signing key (D166-A):
+     * the session is owed nothing, and no check or opening notes it owed
+     * again (D168-A), so that no prompt is asked in vain, till another
+     * session is put in its place or it is forgotten. Nothing once
+     * [stopped] (D134-A).
+     */
+    fun waive(s: Server, keyId: Long) {
+        if (!stopped()) runCatching { left?.untrade(s.id, -keyId.coerceAtLeast(0)) }
+    }
+
+    /**
+     * owed reports whether the session held for [s] is owed a trade for one
+     * of the key of [kept], the login kept there, as a tap and Open at start
+     * ask (Opening.TRADE; D166-A, D168-A): as noted, once the note is settled
+     * by what is known of the key the session was made from (its check, its
+     * making, its record as held; none known counts as none), so that a
+     * session held from before the note, which no put of this version
+     * judged, is noted too. Nothing for no session held, or once [stopped]
+     * (D134-A).
+     */
+    fun owed(s: Server, kept: KeptLogin?): Boolean {
+        if (kept == null || stopped()) return false
+        synchronized(checked) {
+            if (held(s) == null) return false
+            settle(s, kept, madeFrom(s))
+        }
+        val note = runCatching { left?.untraded(s.id) }.getOrNull() ?: 0
+        return note > 0 && note == kept.keyId
+    }
+
+    // owing is what a session held beside [kept], the login kept at its server, made from the key [keyId] (0 for a
+    // password's, a key the page holds, or none known), is owed (D168-A): the id of the login's key where it is bound and
+    // the session none of its key's, else 0, for a login kept unbound or at a server that cannot bind, and for none
+    private fun owing(kept: KeptLogin?, keyId: Long): Long =
+        if (kept != null && kept.bound && kept.keyId > 0 && keyId != kept.keyId) kept.keyId else 0
+
+    // settle sets the note of the session held for [s] as [owing] says for [kept] and [keyId], where it does not name
+    // the login's key already, owed or waived, which stays as it is; a session of the key, or one beside no login kept
+    // bound, clears it, a waiver too. Run under the lock of what was checked, as put's step, so that no put comes between
+    // the read and the write.
+    private fun settle(s: Server, kept: KeptLogin?, keyId: Long) {
+        val owe = owing(kept, keyId)
+        val note = runCatching { left?.untraded(s.id) }.getOrNull() ?: return
+        if (owe == 0L || abs(note) != owe) runCatching { left?.untrade(s.id, owe) }
     }
 
     /** user is the user the last check found for the session held for [s], null where none is held or none was checked. */
@@ -335,7 +393,9 @@ class Sessions(
      * ([KeysLeft]), and a login kept for that user without its key's id
      * (kept before contract version 3) takes the id of the key the session
      * was made from, so that Turn off revokes it with a session. A session
-     * found is recorded as the server's `held`, a key the page holds not.
+     * found is recorded as the server's `held`, a key the page holds not;
+     * what either is owed the trade is settled by the key it was made from
+     * (D168-A).
      */
     fun check(s: Server, url: String): String? = look(s, url).user
 
@@ -372,6 +432,9 @@ class Sessions(
                 val c = Checked(me.user, me.tokenId, me.kind, me.createdAt, me.keyId.takeIf { it > 0 } ?: made[s.id] ?: 0, code)
                 checked[s.id] = c
                 if (c.kind == KIND_SESSION && c.id > 0) runCatching { left?.hold(s.id, HeldSession(c.user, c.id, c.createdAt, c.code, c.keyId)) }
+                // D168-A: the key the server says the session was made from settles what it is owed, a key the page holds
+                // and one held from before the note included
+                settle(s, logins.get(s.id), c.keyId)
                 true
             }
             // D131-A: the check of a session replaced meanwhile asks nothing more with

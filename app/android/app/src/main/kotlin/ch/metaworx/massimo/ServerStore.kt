@@ -122,7 +122,8 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * its sessions left valid there (version 5); [held] the session the app
  * holds there, once a check learnt its id, kept in the file alone, as is
  * [untraded], the id of the key of a login kept bound that owes the session
- * held a trade for one of its own (AP MobileApp, D166-A), 0 for none.
+ * held a trade for one of its own (AP MobileApp, D166-A, D168-A), its
+ * negative where that key can make none in its place (waived), 0 for none.
  */
 data class Server(
     val id: String,
@@ -180,7 +181,7 @@ data class Server(
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
         held?.let { put("held", it.fileJson()) }
-        if (untraded > 0) put("untraded", untraded)
+        if (untraded != 0L) put("untraded", untraded)
     }
 
     /** codes are the revoke codes that wait to be posted at the server: its keys' and sessions' left, not taken (D112-A). */
@@ -509,16 +510,17 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     /**
      * untrade notes at the server [id] that the session the app holds there
      * is owed a trade for one of the key [keyId], a login's kept bound
-     * (AP MobileApp, D166-A): the password's session that login was kept
-     * with, till a session of the key replaces it; 0 clears the note, as
-     * any session put or forgotten there does ([Sessions]). Nothing for a
-     * server not kept.
+     * (AP MobileApp, D166-A, D168-A): a session not of that key, till one of
+     * the key replaces it; the key's id negative waives it, the key making
+     * none in its place; 0 clears the note. [Sessions] sets it as each
+     * session comes to be held, is checked or opened, and clears it as one
+     * is forgotten. Nothing for a server not kept.
      */
     @Synchronized
     fun untrade(id: String, keyId: Long) {
         val at = servers.indexOfFirst { it.id == id }
-        if (at < 0 || servers[at].untraded == keyId.coerceAtLeast(0)) return
-        servers[at] = servers[at].copy(untraded = keyId.coerceAtLeast(0))
+        if (at < 0 || servers[at].untraded == keyId) return
+        servers[at] = servers[at].copy(untraded = keyId)
         write()
     }
 
@@ -579,7 +581,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     unrevoked = keysLeft(o.optJSONArray("unrevoked")),
                     unended = sessionsLeft(o.optJSONArray("unended")),
                     held = heldOf(o.optJSONObject("held")),
-                    untraded = o.optLong("untraded").coerceAtLeast(0),
+                    untraded = o.optLong("untraded"),
                 )
             }.filter { it.id.isNotEmpty() }.let(::oneAtStart).toMutableList()
         } catch (e: JSONException) {

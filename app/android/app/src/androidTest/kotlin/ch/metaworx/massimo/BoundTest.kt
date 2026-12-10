@@ -29,8 +29,9 @@ import java.security.PrivateKey
  * revoked; and the phone's clock, which the signer is given an offset of
  * here, is corrected from the server's Date. A login kept bound, at the
  * sign-in or by Store login, holds a session of its key, the password's
- * signed out (D165-A); a password's session owed that trade is traded at
- * the next tap, behind the login's prompt (D166-A).
+ * signed out (D165-A); a password's session signed in at the card beside
+ * it is owed that trade (D168-A), which the next tap makes, behind the
+ * login's prompt (D166-A).
  */
 @RunWith(AndroidJUnit4::class)
 class BoundTest : EmulatorTest() {
@@ -138,10 +139,11 @@ class BoundTest : EmulatorTest() {
     }
 
     @Test
-    fun aSessionOwedATradeIsTradedAtTheNextTapBehindTheLoginsPrompt() {
-        // D166-A: a password's session held beside a login kept bound, owed the trade that failed after the keeping, noted
-        // here as that failure notes it: a tap asks for the fingerprint, whatever the ask; cancelled, the card opens and the
-        // session stays owed; passed, the page opens with a session of the key and the password's is signed out
+    fun aPasswordsSignInAtTheCardBesideABoundLoginIsTradedAtTheNextTap() {
+        // D168-A: the prompt cancelled, the password's sign-in at the card without keeping a login holds an unbound session
+        // beside the login kept bound, noted as owed the trade as the page hands it in; then, as D166-A has it, a tap asks
+        // for the fingerprint, whatever the ask; cancelled, the card opens and the session stays owed; passed, the page
+        // opens with a session of the key and the password's is signed out
         val t = Rig.a
         val h = Host(t)
         val id = add(t, A)
@@ -152,8 +154,8 @@ class BoundTest : EmulatorTest() {
         cardWithFingerprint(t)
         signIn(t, A, keep = false)
         val password = page.run("return await massimo.token();", "the password's session") as? String ?: return fail("the app holds no session")
+        Wait.until("the password's session owed the trade") { process.servers.get(id)?.untraded == key }
         toList()
-        process.servers.untrade(id, key)
         tap(id)
         Prompt.cancel(Prompt.login(A))
         cardWithFingerprint(t)

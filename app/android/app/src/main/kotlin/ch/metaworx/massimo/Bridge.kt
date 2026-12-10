@@ -584,16 +584,13 @@ class Bridge(
     }
 
     // owed reports whether the session held for [s] is owed a trade for one
-    // of the key of [kept], the login kept there (ServerStore.untrade, D166-A):
-    // the note read anew from the store, for the key of the login kept now.
-    private fun owed(s: Server, kept: KeptLogin?): Boolean {
-        val keyId = servers.get(s.id)?.untraded ?: 0L
-        return kept != null && keyId > 0 && keyId == kept.keyId
-    }
+    // of the key of [kept], the login kept there (Sessions.owed, D166-A,
+    // D168-A): the note settled and read anew, for the key of the login kept now.
+    private fun owed(s: Server, kept: KeptLogin?): Boolean = sessions.owed(s, kept)
 
     /**
      * owes reports whether Open at start, which is no tap, finds the session
-     * held for [s] owed a trade (Opening.TRADE, AP MobileApp D166-A) at
+     * held for [s] owed a trade (Opening.TRADE, AP MobileApp D166-A, D168-A) at
      * [url], the address it opens: then it has [retrade] make it before the
      * page opens, as a tap does. Read off the main thread.
      */
@@ -612,8 +609,8 @@ class Bridge(
      * thread, as a tap's opening by fingerprint does. Where the trade fails
      * again, the page opens with the session held before, still owed, so that
      * the next opening tries again, unless the key can make none (refused,
-     * or gone from the phone), whose note is cleared, since the prompt would
-     * be asked in vain. A prompt cancelled or failed opens the page at its
+     * or gone from the phone), whose note is waived (Sessions.waive), since
+     * the prompt would be asked in vain. A prompt cancelled or failed opens the page at its
      * card, the session withheld for that opening, as each prompt of a tap's
      * does, and still owed. None of them ends the session or turns the login
      * off, the rules of the opening by fingerprint judging a dead key when no
@@ -628,7 +625,7 @@ class Bridge(
                     when (r) {
                         is AppKey.Result.Opened ->
                             runCatching { sessions.trade(s, base, r.secret.key, r.secret.id.takeIf { it > 0 } ?: kept.keyId, hold = true) }
-                        is AppKey.Result.Gone -> sessions.owe(s, 0) // the login opens no more: asked in vain
+                        is AppKey.Result.Gone -> sessions.waive(s, kept.keyId) // the login opens no more: asked in vain
                         else -> {}
                     }
                     main.post { go(r is AppKey.Result.Dismissed) }
