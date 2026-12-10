@@ -1,4 +1,4 @@
-# AP SecondFactor v1.4: TOTP as a second factor
+# AP SecondFactor v1.5: TOTP as a second factor
 
 ## TL;DR
 
@@ -21,7 +21,11 @@ for a user who turned it on in My profile or whose role requires it.
 - turning it on drops the proofs of the password given before (D86-A)
 - turning one's own off, and new recovery codes: a session with the password,
   then the code (D90-A)
+- turning it on also forgets the password entered on the other sessions
+  (D87-A); a wrong code at turn-off or renewal sends no push (D89-A)
 - reset: Users' panel, `massimo user totp <name> off`; log and push
+- a reset in Users is pushed to the sessions it ends (D88-A, answer pending)
+- "End my other sessions and keys" starts off (D91-A, answer pending)
 - clock: the card warns past 30 s; `/api/v1/system` says if synchronised
 - migration 0201 raises `min_reader`: no older binary opens the store
 - `GODEBUG=fips140=only` → SHA-1 allowed for the codes and the common-password
@@ -362,6 +366,40 @@ the owner has been asked and may change it:
   The box's reset stays.
   Not chosen: B, wrong codes there count toward the lockout only, not the 30;
   cost: a leaked key can guess codes and turn the factor off.
+
+### Decided at v1.5
+
+D87 and D89 were asked with Block 4 and D90 with its security review.
+All three went to main as built, as recommended,
+with the owner's merge of #643 and #644:
+
+- **D87-A.
+  Turning the factor on also forgets that a password was entered on the user's
+  other sessions**, so that none of them gives access on a password typed before
+  the factor was there.
+  Not chosen: B, only the proofs are dropped (D86-A);
+  cost: another open session keeps that access for up to five minutes.
+- **D89-A.
+  A wrong code at turning off or at new recovery codes sends no push.**
+  It counts toward the lockout, and the existing message would say
+  that someone entered the password.
+  Not chosen: B, a push with a text of its own.
+- **D90-A** is as v1.4 records it.
+
+Built as recommended in Block 7, the owner's answer pending:
+
+- **D88-A.
+  A reset in Users is pushed to the user's sessions too.**
+  The reset ends them, and with them what they subscribed to push,
+  so their subscriptions are read before it and sent the notification once it
+  has happened.
+  Not chosen: B, the log line and the API keys' subscriptions only.
+  The box's reset sends none either way.
+- **D91-A.
+  "End my other sessions and keys" starts switched off**,
+  since switched on it ends API keys that are in use.
+  Not chosen: B, it starts on, so that whoever has a session or a key already
+  loses it unless the user says otherwise.
 
 ### What stays as it is
 
@@ -817,8 +855,10 @@ Built first.
     text,
     the secret in fours copyable, the link; the first code;
     the ten codes shown once with Copy and "I have kept them";
-    "End my other sessions and keys"; Turn off and New recovery codes,
-    each with a code; the codes left.
+    "End my other sessions and keys", off at first (D91-A);
+    Turn off and New recovery codes, each with a code; the codes left.
+  - `second_api.go`, `push_api.go`, `internal/push`:
+    a reset pushed to the sessions it ends (D88-A).
   - `src/admin/Users.tsx`, `sendUsers.ts`: the factor's badge,
     Reset in the panel, which asks first and says the sessions end.
   - System info: `rsc.io/qr` shows among the credits (`make credits`).
@@ -887,7 +927,7 @@ Built first.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.4`
+The plan: `chore(aps): +SecondFactor v1.5`
 
 Block 1:
 
@@ -935,3 +975,6 @@ Assisted-by: claude-code:claude-sonnet-5-5
   D86-A, built as recommended in Block 4.
 - v1.4 (2026-12-10): D90-A from the security review of Blocks 4 and 5,
   built as recommended in Block 4.
+- v1.5 (2026-12-10): D87-A, D89-A and D90-A went to main as built with
+  #643 and #644; D88-A and D91-A, built as recommended in Block 7,
+  the owner's answer pending.
