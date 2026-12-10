@@ -272,33 +272,33 @@ trap cleanup EXIT INT TERM
 # The page's parts first (make ui): the server embeds the bundle.
 (cd "$root" && go -C tools/uibundle run . && go build -o "$work/massimo" ./cmd/massimo)
 
-# start_set n: set n's fake Cube and its two servers, in $work/set<n>.
+# start_set n: set n's fake Cube and its two servers, in $work/set<n>,
+# the second server's directory its down/, each program's log and PID
+# kept in $work/set<n> (workdir_start of workdir.sh).
 start_set() {
 	d="$work/set$1"
 	cube="127.0.0.1:$((cube_port + $1))"
 	disc="127.0.0.1:$((discovery_port + $1))"
 	mkdir -p "$d/down"
-	cd "$d"
-	env -i PATH="$PATH" HOME="$HOME" "$work/massimo" fakecube -greeting "$here/greeting.txt" \
+	workdir_start "$d" "$d/fakecube.log" "$work/massimo" fakecube -greeting "$here/greeting.txt" \
 		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 -clock \
-		-pair 0a010d,0abcde,TEQ0000001 > fakecube.log 2>&1 &
+		-pair 0a010d,0abcde,TEQ0000001
 	pids="$pids $!"
-	echo "$!" > fakecube.pid
-	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
+	echo "$!" > "$d/fakecube.pid"
+	workdir_start "$d" "$d/serve.log" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" serve -proxy off -poll 0 \
 		-listen "127.0.0.1:$((api_port + 2 * $1))" -update-status "$d/no-update-status.json" \
-		-discover-target "$disc" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > serve.log 2>&1 &
+		-discover-target "$disc" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false
 	pids="$pids $!"
-	echo "$!" > serve.pid
-	cd "$d/down"
-	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
+	echo "$!" > "$d/serve.pid"
+	workdir_start "$d/down" "$d/serve-down.log" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000200_ADDRESS="127.0.0.1:9" MASSIMO_CUBE_KEQ0000200_NAME="Cellar Cube" \
 		"$work/massimo" serve -proxy off -poll 0 \
 		-listen "127.0.0.1:$((down_port + 2 * $1))" -update-status "$d/no-update-status.json" \
-		-discover-target "127.0.0.1:9" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > ../serve-down.log 2>&1 &
+		-discover-target "127.0.0.1:9" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false
 	pids="$pids $!"
-	echo "$!" > ../serve-down.pid
+	echo "$!" > "$d/serve-down.pid"
 }
 
 # START_SECONDS is how long a program of a set may take to start while it

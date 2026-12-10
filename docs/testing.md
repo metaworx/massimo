@@ -57,6 +57,19 @@ the packages' tests), which a niceness does not reach.
 Nice inside WSL does not reach Windows,
 which schedules the whole virtual machine.
 
+CI on a branch needs no pull request:
+`gh workflow run ci.yml --ref <branch>` starts the suites on the branch's head,
+`-f only='go ui'` runs the groups of jobs it names and
+`-f skip='android macos windows'` all but the groups it names
+(the words are in `GUIDELINES/project/CI.md`, section 2, "The manual run"),
+and `gh run watch <id> --exit-status` follows it, the id from
+`gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId'`.
+Its checks are named "Guidelines (manual run)" and "All tests passed (manual run)",
+and it builds, releases and records nothing.
+The branch's own `ci.yml` must hold the trigger, which a merge of `main` or of
+`maint/0.18` brings once they have it; the Actions page's Run button needs it in
+`main`'s too.
+
 A radio write costs duty cycle:
 the plans on hardware send nothing to a real Cube without the owner's go,
 as the contract says ("The Cube").
@@ -306,6 +319,7 @@ a port another program takes, the tests running beside it.
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
+| Scripts | `workdir_start <dir> <log> [NAME=value…] <program> [<arg>…]` of `tools/workdir/workdir.sh` | a script that starts a program in the background and stops it later, never with a `&` of its own around a subshell or a function: in `<dir>`, with a clean environment, its output in `<log>`, and `$!` the program's own PID, so that its `kill` stops the program | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
 | Scripts | `workdir_until <pid> <seconds> <command>` of `tools/workdir/workdir.sh` | a suite's script that waits for a program it started to say it listens, or to answer: as long as the program runs, for two minutes at most, one that has exited failing at once | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
 | Go | `awayWait` | a wait for the Cube client to see a fake that closed: the kit's wait, a poll on its way ending with the connection | "Parallel tests" |
 | Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting, within `awayWait` | "Parallel tests" |

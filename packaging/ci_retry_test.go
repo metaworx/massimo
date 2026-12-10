@@ -63,13 +63,13 @@ func ciVerdict(t *testing.T, script, needs, unrun string) bool {
 
 // TestCIVerdict: All tests passed's verdict lets a caller through that
 // the report named unrun, abandoned, cancelled or failed among the needs,
-// on a pull request and a push to main (D5-A, D16-A); never one the
+// on a pull request, a manual run and a push to main (D5-A, D16-A, AP BranchCI); never one the
 // report did not name, as on a tag, where it gives no unrun; and never a
 // job that failed.
 func TestCIVerdict(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
-	if !strings.Contains(ci, "UNRUN: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && steps.report.outputs.unrun || '' }}\n") {
-		t.Error("ci.yml's verdict does not take unrun from the report on a pull request and a push to main alone")
+	if !strings.Contains(ci, "UNRUN: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') && steps.report.outputs.unrun || '' }}\n") {
+		t.Error("ci.yml's verdict does not take unrun from the report on a pull request, a manual run and a push to main alone")
 	}
 	script := stepScript(t, "ci.yml", "Every test job passed or was skipped")
 	for _, tc := range []struct {
@@ -706,6 +706,12 @@ func TestCodeResultUnrun(t *testing.T) {
 			"The code passed in run"},
 		{"another job no runner took", []ciJob{vet(1), notRun(4, 1, "Race", "cancelled")}, 1,
 			"Race (cancelled before a runner took it)"},
+		// Skipped or cancelled unstarted, the verdict job and Guidelines show
+		// their name expressions (AP BranchCI): no code job, so no verdict.
+		{"raw verdict and Guidelines names", []ciJob{vet(1),
+			notRun(4, 1, "github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed'", "cancelled"), notRun(5, 1, "(github.event_name == 'workflow_dispatch') && 'Guidelines (manual run)' || 'Guidelines'", "cancelled"),
+			ran(14, 2, "All tests passed", "success", 20), ran(15, 2, "Guidelines", "success", 20)}, 0,
+			"The code passed in run"},
 	} {
 		code, out := runCodeResult(t, tc.jobs)
 		if code != tc.code {
@@ -777,16 +783,7 @@ func newNightlyRepo(t *testing.T) *nightlyRepo {
 	}
 	home := t.TempDir()
 	r := &nightlyRepo{dir: filepath.Join(home, "repo"), bin: filepath.Join(home, "bin"), commits: map[string]string{}}
-	// No configuration of the machine's: its commits and tags may be
-	// signed with a key the test cannot reach.
-	r.env = []string{"HOME=" + home, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
-		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid",
-		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "HOME=") {
-			r.env = append(r.env, kv)
-		}
-	}
+	r.env = scratchGitEnv(home)
 	for _, d := range []string{r.dir, r.bin} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
@@ -809,6 +806,22 @@ func newNightlyRepo(t *testing.T) *nightlyRepo {
 		}
 	}
 	return r
+}
+
+// scratchGitEnv is the environment for git in a scratch repository under
+// home: no configuration of the machine's, whose commits and tags may be
+// signed with a key the test cannot reach, and no GIT_ variable of the
+// run's own.
+func scratchGitEnv(home string) []string {
+	env := []string{"HOME=" + home, "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_CONFIG_NOSYSTEM=1",
+		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=test@example.invalid",
+		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=test@example.invalid"}
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_") && !strings.HasPrefix(kv, "HOME=") {
+			env = append(env, kv)
+		}
+	}
+	return env
 }
 
 // git runs git in the repository and returns its output.
