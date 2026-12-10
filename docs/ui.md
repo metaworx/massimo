@@ -1137,7 +1137,10 @@ Every room has a tile:
   settings for their boost time, then the room returns to its mode),
   locks or unlocks the buttons on the room's thermostats,
   deletes a room that has no devices,
-  and with **Repair…** opens the room's repairs under the tile (Repairs, below).
+  and with **Repair…** opens the room's repairs under the tile (Repairs, below);
+  a room with devices but no RT or WT has no menu,
+  except while its master is warned of:
+  then it shows the menu with **Repair…** alone.
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
