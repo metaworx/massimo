@@ -25,7 +25,7 @@ this document is the source of truth for *why*.
 
 | Platform | Files |
 |----------|-------|
-| GitHub Actions | `.github/workflows/ci.yml` (a push to `main`, to a maintenance branch `maint/<x.y>` or of a version tag, a pull request), `.github/workflows/build.yml` (the release's build, called by ci.yml beside its tests and by nightly.yml), `.github/workflows/release.yml` (signing and publishing, called by ci.yml once its tests have passed and the build is done, and by nightly.yml), `.github/workflows/nightly.yml` (the nightly build, daily at 02:30 UTC and by hand on `main`), `.github/workflows/platforms.yml` (the Windows service and macOS LaunchDaemon jobs, called by ci.yml beside its tests and by nightly.yml before its build), `.github/workflows/retry.yml` (a macOS or Windows job no runner took, run again in a tag's run of ci.yml and in a nightly run, once that run has ended), `.github/workflows/publish.yml` (called by release.yml, or run by hand for a tag), `.github/workflows/caches.yml` (CodeQL's overlay databases of older commits deleted from the Actions caches, every hour), `.github/workflows/ui-soak.yml` (the UI suite, each test three times in a shuffled order, daily at 00:20 UTC, by hand and on a pull request that changes the soak; it gates nothing) |
+| GitHub Actions | `.github/workflows/ci.yml` (a push to `main`, to a maintenance branch `maint/<x.y>` or of a version tag, a pull request, a manual run), `.github/workflows/build.yml` (the release's build, called by ci.yml beside its tests and by nightly.yml), `.github/workflows/release.yml` (signing and publishing, called by ci.yml once its tests have passed and the build is done, and by nightly.yml), `.github/workflows/nightly.yml` (the nightly build, daily at 02:30 UTC and by hand on `main`), `.github/workflows/platforms.yml` (the Windows service and macOS LaunchDaemon jobs, called by ci.yml beside its tests and by nightly.yml before its build), `.github/workflows/retry.yml` (a macOS or Windows job no runner took, run again in a tag's run of ci.yml and in a nightly run, once that run has ended), `.github/workflows/publish.yml` (called by release.yml, or run by hand for a tag), `.github/workflows/caches.yml` (CodeQL's overlay databases of older commits deleted from the Actions caches, every hour), `.github/workflows/ui-soak.yml` (the UI suite, each test three times in a shuffled order, daily at 00:20 UTC, by hand and on a pull request that changes the soak; it gates nothing) |
 
 There is no other platform.
 
@@ -134,7 +134,9 @@ flowchart TD
 **The manual run.**
 A branch that is not ready for a pull request gets CI by hand:
 `gh workflow run ci.yml --ref <branch>`,
-and `gh run watch` follows the run it started.
+and `gh run watch <id> --exit-status` follows the run it started,
+the id being that of the branch's newest manual run:
+`gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId'`.
 The branch may be any whose `ci.yml` has the trigger (below),
 and no pull request is needed.
 The run has no base to compare with and no record to read,
@@ -161,6 +163,9 @@ less what the two inputs leave out.
   must not stand in for the pull request's own result, green or red,
   so its two jobs are named "Guidelines (manual run)" and "All tests passed (manual run)",
   and a check of the old names is not satisfied by them.
+  A job that was skipped or cancelled before it started shows the text of its name expression,
+  never the plain name, so it satisfies no required check either;
+  Code result (`packaging/code-result.sh`) knows that text and leaves such a job out.
 - **The Guidelines range.**
   A manual run reads the commit messages of the branch's own commits,
   from the closest of `origin/main` and `origin/maint/*` to `HEAD`:
@@ -176,14 +181,19 @@ less what the two inputs leave out.
   Nothing is built, released or deployed (Fuzz, Build, Release and Deploy site
   name `github.event_name == 'push'`, which a test holds),
   no Tested status is written (that record is a pull request's and a push's),
-  and the caches are saved by pushes to `main` alone.
+  and the jobs' own caches (`packaging/go-cache.sh`, the Gradle cache)
+  are saved by pushes to `main` alone;
+  setup-go's own cache, still on in some jobs, saves into the ref's own scope, as on a pull request.
   A macOS or Windows job no runner took counts as not run, as on a pull request.
 - **When GitHub offers it.**
-  The Run button of the Actions page and `gh workflow run` by name
-  need the trigger in the default branch's `ci.yml`,
-  while the run itself uses the `ci.yml` of the ref it runs.
-  A branch has the trigger once it holds this file's change,
-  by a merge of `main` or of `maint/0.18`.
+  A run uses the `ci.yml` of the ref it runs,
+  and `gh workflow run ci.yml --ref <branch>` is accepted for any branch
+  whose own `ci.yml` has the trigger, before `main` has it
+  (shown by a run of the branch that built it).
+  Only the Run button of the Actions page needs the trigger
+  in the default branch's `ci.yml`.
+  A branch has the trigger once it holds `ci.yml`'s change,
+  by a merge of `main` or of `maint/0.18` that has it.
 
 Each commit runs the workflow once:
 a push to a pull request's branch runs it as the pull request's,

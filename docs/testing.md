@@ -62,11 +62,13 @@ CI on a branch needs no pull request:
 `-f only='go ui'` runs the groups of jobs it names and
 `-f skip='android macos windows'` all but the groups it names
 (the words are in `GUIDELINES/project/CI.md`, section 2, "The manual run"),
-and `gh run watch` follows the run it started.
+and `gh run watch <id> --exit-status` follows it, the id from
+`gh run list --workflow ci.yml --branch <branch> --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId'`.
 Its checks are named "Guidelines (manual run)" and "All tests passed (manual run)",
 and it builds, releases and records nothing.
-The branch's `ci.yml` must hold the trigger, which a merge of `main` or of
-`maint/0.18` brings.
+The branch's own `ci.yml` must hold the trigger, which a merge of `main` or of
+`maint/0.18` brings once they have it; the Actions page's Run button needs it in
+`main`'s too.
 
 A radio write costs duty cycle:
 the plans on hardware send nothing to a real Cube without the owner's go,
