@@ -19,10 +19,9 @@ so each test starts from nothing and takes away what it made
 (test_server_backups.clean)."""
 import json
 
-from conftest import api_call
+from conftest import api_call, backups_cleaned
 from helpers import (OWNER_PASSWORD, PROOF_HEADER, answer_ask, named_buttons, safe_route, scaled_ms, show_view, start_pushed, unhold, wait_held,
-                     wait_until)
-from test_server_backups import BACKUPS, CARD, KEYS, TARGETS, clean, data_dir, text
+                     wait_until, BACKUPS_API, BACKUPS_CARD, BACKUP_KEYS_API, BACKUP_TARGETS_API, data_path, page_text)
 
 DIALOG = "dialog.sb-restore-dialog"
 PLAN = "**/api/v1/server-backups/*/restore/plan"
@@ -41,18 +40,18 @@ def made_backup(case):
     which may come meanwhile (run.sh has the server make up none it
     missed), prunes nothing of the test's: the target's default keeps the
     newest of each day alone."""
-    clean()
-    made = api_call("POST", KEYS, {"label": "restore", "make": "classic"})
-    api_call("POST", f"{KEYS}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})
-    api_call("POST", TARGETS, {"name": "Here", "kind": "local", "config": {"path": data_dir(f"sb-restore-{case.width}-{case.lang}")},
+    backups_cleaned()
+    made = api_call("POST", BACKUP_KEYS_API, {"label": "restore", "make": "classic"})
+    api_call("POST", f"{BACKUP_KEYS_API}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})
+    api_call("POST", BACKUP_TARGETS_API, {"name": "Here", "kind": "local", "config": {"path": data_path(f"sb-restore-{case.width}-{case.lang}")},
                                "retention": {"last": 50}})
-    return api_call("POST", BACKUPS, {})["backup"]["uuid"], made["key_file"]
+    return api_call("POST", BACKUPS_API, {})["backup"]["uuid"], made["key_file"]
 
 
 def other_key():
     """The key file of a classic key the server no longer has, which opens no backup of it."""
-    made = api_call("POST", KEYS, {"label": "other", "make": "classic"})
-    api_call("DELETE", f"{KEYS}/{made['key']['uuid']}")
+    made = api_call("POST", BACKUP_KEYS_API, {"label": "other", "make": "classic"})
+    api_call("DELETE", f"{BACKUP_KEYS_API}/{made['key']['uuid']}")
     return made["key_file"]
 
 
@@ -60,7 +59,7 @@ def open_dialog(page, uuid, button=".sb-restore"):
     """Maintenance shown, the backup's fold opened and Restore… (or
     another item of its menu ⋯, Block 13) chosen: the dialog."""
     show_view(page, "maint")
-    page.locator(CARD).scroll_into_view_if_needed()
+    page.locator(BACKUPS_CARD).scroll_into_view_if_needed()
     fold = page.locator(f".sb-backup[data-uuid='{uuid}']")
     fold.wait_for(timeout=scaled_ms(10))
     if fold.get_attribute("open") is None:
@@ -104,16 +103,16 @@ def test_dialog_plans_the_restore(page, case, watch):
     uuid, key_file = made_backup(case)
     wrong = other_key()
     restart = api_call("GET", "api/v1/restart") or {}
-    plan = api_call("POST", f"{BACKUPS}/{uuid}/restore/plan", {"key_file": key_file})
+    plan = api_call("POST", f"{BACKUPS_API}/{uuid}/restore/plan", {"key_file": key_file})
     try:
         dialog = open_dialog(page, uuid)
         when = page.locator(f".sb-backup[data-uuid='{uuid}'] > summary .panel-name").inner_text()
-        assert dialog.locator("h3").inner_text() == text(page, "serverbackup.restore.title", when=when), "named by the backup's time"
+        assert dialog.locator("h3").inner_text() == page_text(page, "serverbackup.restore.title", when=when), "named by the backup's time"
         assert focused(page) == "sb-restore-key", "the key's box takes the focus"
         assert page.locator("#sb-restore-open").is_disabled(), "no key, nothing to open"
         page.fill("#sb-restore-key", wrong)
         page.locator("#sb-restore-open").click()
-        prefix = text(page, "serverbackup.restore.openFailed", error="")
+        prefix = page_text(page, "serverbackup.restore.openFailed", error="")
         assert wait_until(page, f"document.querySelector('#sb-restore-msg').textContent.startsWith({prefix!r})", 15), \
             page.locator("#sb-restore-msg").inner_text()
         assert page.locator("#sb-restore-msg").inner_text() != prefix, "with the server's reason"
@@ -121,7 +120,7 @@ def test_dialog_plans_the_restore(page, case, watch):
         page.set_input_files("#sb-restore-keyfile-input", files=[{"name": "restore-key.txt", "mimeType": "text/plain", "buffer": key_file.encode()}])
         line = page.locator(".sb-restore-keyfile")
         line.wait_for()
-        assert text(page, "serverbackup.restore.keyFrom", name="restore-key.txt") in line.inner_text(), "the file named"
+        assert page_text(page, "serverbackup.restore.keyFrom", name="restore-key.txt") in line.inner_text(), "the file named"
         assert page.locator("#sb-restore-key").count() == 0, "its text not shown"
         page.locator("#sb-restore-open").click()
         page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(15))
@@ -144,8 +143,8 @@ def test_dialog_plans_the_restore(page, case, watch):
             else:
                 assert got == want, f"{s}: {got!r}, want {want!r}"
         cube = page.locator(".sb-restore-scope:has(#sb-restore-scope-cube-KEQ0000100)")
-        assert cube.locator("label.switch").inner_text().strip() == text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")
-        assert cube.locator(".sb-restore-line").inner_text() == text(page, "serverbackup.restore.cubeLive"), "this server has it"
+        assert cube.locator("label.switch").inner_text().strip() == page_text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")
+        assert cube.locator(".sb-restore-line").inner_text() == page_text(page, "serverbackup.restore.cubeLive"), "this server has it"
         if not restart.get("available"):
             assert page.locator("#sb-restore-no-restart").is_visible(), "the server cannot restart itself, and says so"
             assert page.locator("#sb-restore-scope-users").is_disabled(), "users and sign-in off without a restart"
@@ -159,8 +158,8 @@ def test_dialog_plans_the_restore(page, case, watch):
         confirm = page.locator(".sb-restore-confirm")
         confirm.wait_for(timeout=scaled_ms(15))
         assert "sb-restore-h" in focused(page), "the confirmation's heading takes the focus"
-        assert confirm.locator(".sb-restore-what li").all_inner_texts() == [text(page, "serverbackup.restore.scope.settings")], "what it replaces"
-        assert text(page, "serverbackup.restore.backupFirst") in confirm.inner_text(), "a backup taken first"
+        assert confirm.locator(".sb-restore-what li").all_inner_texts() == [page_text(page, "serverbackup.restore.scope.settings")], "what it replaces"
+        assert page_text(page, "serverbackup.restore.backupFirst") in confirm.inner_text(), "a backup taken first"
         assert page.evaluate("document.documentElement.scrollWidth") <= case.width, "no horizontal scroll"
         assert dialog.evaluate("(d) => d.scrollWidth <= d.clientWidth"), "nothing wider than the dialog"
         confirm.locator(".form-cancel").click()
@@ -180,7 +179,7 @@ def test_dialog_plans_the_restore(page, case, watch):
         assert page.locator("#sb-restore-key").input_value() == "", "after a sign-out, the key is gone"
         page.keyboard.press("Escape")
     finally:
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -194,10 +193,10 @@ def test_check_with_the_key(page, case, watch):
     try:
         dialog = open_dialog(page, uuid, ".sb-check-key")
         when = page.locator(f".sb-backup[data-uuid='{uuid}'] > summary .panel-name").inner_text()
-        assert dialog.locator("h3").inner_text() == text(page, "serverbackup.checkKey.title", when=when), "named by the backup's time"
+        assert dialog.locator("h3").inner_text() == page_text(page, "serverbackup.checkKey.title", when=when), "named by the backup's time"
         page.fill("#sb-restore-key", wrong)
         page.locator("#sb-restore-open").click()
-        prefix = text(page, "serverbackup.checkKey.failed", error="")
+        prefix = page_text(page, "serverbackup.checkKey.failed", error="")
         assert wait_until(page, f"document.querySelector('#sb-restore-msg').textContent.startsWith({prefix!r})", 15), \
             page.locator("#sb-restore-msg").inner_text()
         page.fill("#sb-restore-key", key_file)
@@ -205,16 +204,16 @@ def test_check_with_the_key(page, case, watch):
         verdict = page.locator(".sb-check-verdict")
         verdict.wait_for(timeout=scaled_ms(15))
         assert verdict.get_attribute("data-ok") == "true", "the store is whole"
-        assert verdict.locator("h4").inner_text() == text(page, "serverbackup.checkKey.ok")
+        assert verdict.locator("h4").inner_text() == page_text(page, "serverbackup.checkKey.ok")
         assert "sb-restore-h" in focused(page), "the verdict takes the focus"
-        assert text(page, "serverbackup.checkKey.thisBox") in verdict.inner_text(), "this box made it"
+        assert page_text(page, "serverbackup.checkKey.thisBox") in verdict.inner_text(), "this box made it"
         assert "massimo.db" in verdict.locator(".sb-check-files").inner_text(), "the files it holds"
         named_buttons(page, "the check's verdict")
         verdict.locator("button.primary").click()
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5), "Close closes it"
         assert "sb-backup-menu-sum" in focused(page), "the focus back on the menu ⋯ it was chosen from"
     finally:
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -286,21 +285,21 @@ def test_restore_refused_with_its_list(page, case, watch):
         page.locator("#sb-restore-open").click()
         page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
         made = page.locator(".sb-restore-made").inner_text()
-        assert text(page, "serverbackup.restore.otherBox") in made and text(page, "serverbackup.restore.migrated") in made, made
+        assert page_text(page, "serverbackup.restore.otherBox") in made and page_text(page, "serverbackup.restore.migrated") in made, made
         assert page.locator("#sb-restore-no-restart").count() == 0, "the server can restart itself"
         assert page.locator("#sb-restore-identity").is_enabled(), "another box's identity offered"
         warn = page.locator(".sb-restore-scope:has(#sb-restore-identity) .warn-text").inner_text()
-        assert warn == text(page, "serverbackup.restore.identityWarn"), "with its warning"
-        assert page.locator("#sb-restore-answers").inner_text() == text(page, "serverbackup.restore.answers"), "that box still answers"
+        assert warn == page_text(page, "serverbackup.restore.identityWarn"), "with its warning"
+        assert page.locator("#sb-restore-answers").inner_text() == page_text(page, "serverbackup.restore.answers"), "that box still answers"
         assert page.locator("#sb-restore-env").is_disabled(), "the env file off"
         assert page.locator("#sb-restore-env-off").inner_text() == first_plan(uuid)["env_refused"], "with why"
         assert page.locator("#sb-restore-tls").is_enabled(), "the TLS files offered"
         tls = page.locator(".sb-restore-scope:has(#sb-restore-tls) label.switch").inner_text().strip()
-        assert tls == text(page, "serverbackup.restore.tls", n=2), tls
+        assert tls == page_text(page, "serverbackup.restore.tls", n=2), tls
         attic = page.locator(".sb-restore-scope:has(#sb-restore-scope-cube-KEQ0000300) .sb-restore-line").inner_text()
-        assert attic == text(page, "serverbackup.restore.cubeNew"), "a Cube this server has not"
+        assert attic == page_text(page, "serverbackup.restore.cubeNew"), "a Cube this server has not"
         users = page.locator(".sb-restore-scope:has(#sb-restore-scope-users) .sb-restore-line").inner_text()
-        assert users == text(page, "serverbackup.restore.count", restored="3", removed="1"), users
+        assert users == page_text(page, "serverbackup.restore.count", restored="3", removed="1"), users
         assert page.locator(".sb-restore-refused").count() == 0, "nothing refused"
         assert sent[0] == {"key_file": "AGE-SECRET-KEY-1PLACEHOLDER", "scopes": []}, f"the first plan, every scope: {sent}"
 
@@ -309,17 +308,17 @@ def test_restore_refused_with_its_list(page, case, watch):
         confirm = page.locator(".sb-restore-confirm")
         confirm.wait_for(timeout=scaled_ms(10))
         assert sent[-1]["scopes"] == ["cube:KEQ0000100"], f"the choice planned: {sent[-1]}"
-        assert confirm.locator(".sb-restore-what li").all_inner_texts() == [text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")]
-        assert text(page, "serverbackup.restore.restarts") in confirm.inner_text(), "the server then restarts"
+        assert confirm.locator(".sb-restore-what li").all_inner_texts() == [page_text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")]
+        assert page_text(page, "serverbackup.restore.restarts") in confirm.inner_text(), "the server then restarts"
         named_buttons(page, "the restore's confirmation")
         page.locator("#sb-restore-run").click()
         refused = page.locator(".sb-restore-refused")
         refused.wait_for(timeout=scaled_ms(10))
         assert page.locator(".sb-restore-choose").count() == 1, "back to the choice"
-        said = text(page, "serverbackup.restore.refused", error=text(page, "err.server_restore_missing"))
+        said = page_text(page, "serverbackup.restore.refused", error=page_text(page, "err.server_restore_missing"))
         assert refused.locator("p.bad").inner_text() == said, f"the refusal in the page's language: {refused.inner_text()}"
         rows = refused.locator(".sb-restore-missing li").all_inner_texts()
-        assert rows == [text(page, "serverbackup.restore.missingRow", name="olga", table="users", by="cube_users")], rows
+        assert rows == [page_text(page, "serverbackup.restore.missingRow", name="olga", table="users", by="cube_users")], rows
         assert posts == [{"key_file": "AGE-SECRET-KEY-1PLACEHOLDER", "scopes": ["cube:KEQ0000100"], "take_identity": False, "env": False, "tls": False}], posts
         assert page.locator("#sb-restore-scope-cube-KEQ0000100").is_checked(), "the choice kept"
         tick(page, "sb-restore-scope-settings")
@@ -329,7 +328,7 @@ def test_restore_refused_with_its_list(page, case, watch):
     finally:
         page.unroute(RESTORE)
         page.unroute(PLAN)
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -349,16 +348,16 @@ def test_refusals_in_the_page_language(page, case):
         page.fill("#sb-restore-key", "AGE-SECRET-KEY-1PLACEHOLDER")
         page.locator("#sb-restore-open").click()
         page.locator(".sb-restore-choose").wait_for(timeout=scaled_ms(10))
-        reason = text(page, "err.permission_denied", path=path, detail=denied)
+        reason = page_text(page, "err.permission_denied", path=path, detail=denied)
         said = page.locator("#sb-restore-env-off").inner_text()
-        assert said == text(page, "err.server_restore_unwritable", path=path, reason=reason), f"why the env file is off: {said}"
+        assert said == page_text(page, "err.server_restore_unwritable", path=path, reason=reason), f"why the env file is off: {said}"
         said = page.locator(".sb-restore-refused p.bad").inner_text()
-        assert said == text(page, "serverbackup.restore.refusedAll", error=text(page, "err.server_restore_no_owner")), f"the refusal: {said}"
+        assert said == page_text(page, "serverbackup.restore.refusedAll", error=page_text(page, "err.server_restore_no_owner")), f"the refusal: {said}"
         page.keyboard.press("Escape")
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5)
     finally:
         page.unroute(PLAN)
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -406,10 +405,10 @@ def test_restore_restarts_and_offers_the_cube_restore(page, case, watch):
         assert "sb-restore-h" in focused(page), "the outcome's heading takes the focus"
         assert posts and posts[0]["scopes"] == ["settings", "cube:KEQ0000100"], posts
         assert done.locator(".sb-restore-what li").all_inner_texts() == [
-            text(page, "serverbackup.restore.scope.settings"), text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")]
+            page_text(page, "serverbackup.restore.scope.settings"), page_text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100")]
         assert page.evaluate("tn('serverbackup.restore.secretsLost', 2)") in done.inner_text(), "the secrets to enter again"
         assert done.locator(".sb-restore-gap").is_visible(), "the writes in neither"
-        restarting = text(page, "restart.restarting")
+        restarting = page_text(page, "restart.restarting")
         back = page.evaluate("t('restart.back', {time: fmtInstant(new Date(Date.parse('2099-01-02T03:04:05Z')))})")
         assert wait_until(page, f"['{restarting}', {json.dumps(back)}].includes(document.querySelector('#sb-restore-restart')?.textContent)", 5), \
             "the page follows the restart"
@@ -418,7 +417,7 @@ def test_restore_restarts_and_offers_the_cube_restore(page, case, watch):
         assert calls["after"] >= 2, calls
         link = page.locator(".sb-cube-restore[data-serial='KEQ0000100']")
         link.wait_for()
-        want = text(page, "serverbackup.restore.cubeLink", cube=text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100"))
+        want = page_text(page, "serverbackup.restore.cubeLink", cube=page_text(page, "serverbackup.restore.cube", name="Fake Cube", serial="KEQ0000100"))
         assert link.inner_text() == want, link.inner_text()
         named_buttons(page, "the restore's outcome")
         assert is_open(page), "the dialog stays until it is closed"
@@ -431,7 +430,7 @@ def test_restore_restarts_and_offers_the_cube_restore(page, case, watch):
         page.unroute(RESTORE)
         page.unroute("**/healthz")
         page.unroute(PLAN)
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -465,12 +464,12 @@ def test_choice_off_while_its_plan_runs(page, case):
         confirm = page.locator(".sb-restore-confirm")
         confirm.wait_for(timeout=scaled_ms(10))
         assert sent[-1]["scopes"] == ["settings"], sent
-        assert confirm.locator(".sb-restore-what li").all_inner_texts() == [text(page, "serverbackup.restore.scope.settings")], "the choice planned"
+        assert confirm.locator(".sb-restore-what li").all_inner_texts() == [page_text(page, "serverbackup.restore.scope.settings")], "the choice planned"
         page.keyboard.press("Escape")
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5)
     finally:
         unhold(page, PLAN, held)
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -508,10 +507,10 @@ def test_restore_away_while_it_runs(page, case):
             "restored_at": "2026-11-27T10:00:05Z", "scopes": ["settings"], "serials": [], "report": {}, "files": [], "cubes": []}))
         assert wait_until(page, f"!document.querySelector('{DIALOG} .sb-restore-step')", 10), "ended away: the dialog closed"
         show_view(page, "maint")
-        want = text(page, "serverbackup.restore.doneSaid", what=text(page, "serverbackup.restore.scope.settings")) + " " + \
-            text(page, "serverbackup.restore.restartBlocked", blocked=blocked)
+        want = page_text(page, "serverbackup.restore.doneSaid", what=page_text(page, "serverbackup.restore.scope.settings")) + " " + \
+            page_text(page, "serverbackup.restore.restartBlocked", blocked=blocked)
         assert wait_until(page, f"document.querySelector('#sb-restored')?.textContent === {json.dumps(want)}", 10), \
-            page.locator(f"{CARD} .sb-status").inner_text()
+            page.locator(f"{BACKUPS_CARD} .sb-status").inner_text()
         assert not is_open(page), "the dialog closed"
         assert len(posts) == 1, posts
         show_view(page, "tiles")
@@ -521,7 +520,7 @@ def test_restore_away_while_it_runs(page, case):
     finally:
         unhold(page, RESTORE, held)
         page.unroute(PLAN)
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")
 
 
@@ -558,11 +557,11 @@ def test_restore_asks_for_the_password(page, case, watch):
         done.wait_for(timeout=scaled_ms(10))
         assert [proved for _, proved in posts] == [False, True], f"the restore sent once more, the last with the proof: {posts}"
         assert posts[0][0] == posts[1][0], f"with the same body: {posts}"
-        assert done.locator(".sb-restore-what li").all_inner_texts() == [text(page, "serverbackup.restore.scope.settings")], "its outcome"
+        assert done.locator(".sb-restore-what li").all_inner_texts() == [page_text(page, "serverbackup.restore.scope.settings")], "its outcome"
         done.locator("button.primary").click()
         assert wait_until(page, f"!document.querySelector('{DIALOG}').open", 5), "Close closes it"
     finally:
         page.unroute(RESTORE)
         page.unroute(PLAN)
-        clean()
+        backups_cleaned()
     show_view(page, "tiles")

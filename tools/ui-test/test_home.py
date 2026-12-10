@@ -43,6 +43,7 @@ def test_a_cube_not_connected_says_why_rooms_are_empty(context, case, watch, gua
     if TOKEN:
         context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     page = context.new_page()
+    # not own_page: the page is made in the context fixture the second server's case shares, not in a context of its own
     guard.page = page
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(DOWN_URL)

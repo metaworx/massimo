@@ -16,8 +16,8 @@ import urllib.request
 import pytest
 
 from conftest import URL, api_call, api_open
-from helpers import (answered, api_reads, frames, named_buttons, own_id, owner_page, safe_route, scroll_width, settled, sign_out, taken, undo,
-                     wait_started, wait_until, sign_in)
+from helpers import (answered, api_reads, frames, named_buttons, own_id, safe_route, scroll_width, settled, sign_out, wait_started, wait_until,
+                     sign_in, remove_user, own_page, request_taken)
 
 PASSWORD = "quiet-harbour-attempt"
 
@@ -45,11 +45,6 @@ def made_user(role="viewer"):
     name = "fsi-" + own_id()[:16]
     api_call("POST", "api/v1/users", {"name": name, "role": role, "password": PASSWORD})
     return name
-
-
-def removed(name):
-    """The user made_user made, removed."""
-    undo(f"the user {name}", lambda: api_call("DELETE", f"api/v1/users/{name}"))
 
 
 def password_sign_in(name, password):
@@ -131,9 +126,7 @@ def test_the_notice_lists_ones_attempts(new_context, case, watch, guard):
     name = made_user()
     try:
         fail_sign_ins(name, 2)
-        page = new_context().new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, PASSWORD)
         listed = api_call("GET", "api/v1/me", token=page.evaluate("state.token"))["failed_sign_ins"]
@@ -162,7 +155,7 @@ def test_the_notice_lists_ones_attempts(new_context, case, watch, guard):
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out"
         assert wait_until(page, HIDDEN, 5) and page.evaluate(LINE_IDS) == [], "nothing of the notice left"
     finally:
-        removed(name)
+        remove_user(name)
 
 
 def test_that_was_me_settles_one(new_context, case, watch, guard):
@@ -177,7 +170,7 @@ def test_that_was_me_settles_one(new_context, case, watch, guard):
         token = session_of(name)
         ids = open_ids(token)
         assert len(ids) == 7, f"seven attempts open: {ids}"
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         lists(page, ids[:5], "seven open")
         assert older(page) == page.evaluate("tn('signins.older', 2)"), f"two older counted: {older(page)!r}"
         mine(page, ids[0]).click()
@@ -196,7 +189,7 @@ def test_that_was_me_settles_one(new_context, case, watch, guard):
         assert older(page) == "", "none older left"
         assert open_ids(token) == ids[2:], "the others open"
     finally:
-        removed(name)
+        remove_user(name)
 
 
 @pytest.mark.parametrize("role", ["viewer", "guest"])
@@ -211,13 +204,13 @@ def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, w
         fail_sign_ins(name, 2)
         token = session_of(name)
         ids = open_ids(token)
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         page.context.add_init_script(WATCH_NOTICE)
         saved = []
         page.on("request", lambda r: saved.append(r.url) if r.method == "PUT" and r.url.endswith("/signins.hidden") else None)
         lists(page, ids, "two open")
         if role == "viewer":
-            with taken(page, lambda r: r.request.method == "PUT" and r.url.endswith("/signins.hidden")):
+            with request_taken(page, "/signins.hidden", "PUT"):
                 page.locator(HIDE).click()
             assert api_call("GET", "api/v1/me/preferences/signins.hidden", token=token) == {"all": ids[0]}, "kept as the preference"
         else:
@@ -237,7 +230,7 @@ def test_hide_hides_those_shown_and_a_newer_one_shows_alone(new_context, case, w
         lists(page, [newer], "loaded anew")
         assert len(saved) == (1 if role == "viewer" else 0), f"the preference written by who has preferences alone: {saved}"
     finally:
-        removed(name)
+        remove_user(name)
 
 
 def test_a_hide_not_kept_is_said(new_context, case, watch, guard):
@@ -247,7 +240,7 @@ def test_a_hide_not_kept_is_said(new_context, case, watch, guard):
     try:
         fail_sign_ins(name)
         token = session_of(name)
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         lists(page, open_ids(token), "one open")
 
         def disk_full(route):
@@ -263,7 +256,7 @@ def test_a_hide_not_kept_is_said(new_context, case, watch, guard):
         assert ok, f"the failed save said: {got!r}, not {said!r}"
         assert page.evaluate(HIDDEN), "hidden on this page all the same"
     finally:
-        removed(name)
+        remove_user(name)
 
 
 def test_no_notice_without_attempts(new_context, case, watch, guard):
@@ -272,14 +265,14 @@ def test_no_notice_without_attempts(new_context, case, watch, guard):
     name = made_user()
     try:
         token = session_of(name)
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         page.context.add_init_script(WATCH_NOTICE)
         loaded_anew(page)
         assert page.evaluate("state.me.user.name") == name, "signed in as the user"
         assert page.evaluate(HIDDEN) and page.evaluate(LINE_IDS) == [], "no notice"
         assert not page.evaluate("!!window.__noticeShown"), "at no moment"
     finally:
-        removed(name)
+        remove_user(name)
 
 
 def test_change_password_opens_my_profile(new_context, case, watch, guard):
@@ -289,7 +282,7 @@ def test_change_password_opens_my_profile(new_context, case, watch, guard):
     try:
         fail_sign_ins(name)
         token = session_of(name)
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         page.locator("#failed-sign-ins-password").click()
         assert wait_until(page, "document.activeElement?.id === 'me-current'", 5), \
             f"the focus in the current password, not on {page.evaluate('document.activeElement?.id')!r}"
@@ -298,4 +291,4 @@ def test_change_password_opens_my_profile(new_context, case, watch, guard):
             "My profile's Change password open"
         assert page.evaluate("location.hash") == "#profile", "at the card's address"
     finally:
-        removed(name)
+        remove_user(name)

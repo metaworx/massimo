@@ -10,12 +10,7 @@ case puts the setting back."""
 import json
 
 from conftest import api_call
-from helpers import fixed_read, named_buttons, scroll_width, show_view, wait_until
-from test_limits import saved
-
-
-def announce_setting():
-    return (api_call("GET", "api/v1/settings") or {}).get("announce") or {}
+from helpers import fixed_read, named_buttons, scroll_width, show_view, wait_until, saved_line, setting
 
 
 def test_announce_choice(page, case):
@@ -37,12 +32,12 @@ def test_announce_choice(page, case):
         before, empty = page.locator("#announce-text").inner_text(), page.evaluate(height)
         assert empty > 0, "the empty line keeps its place"
         sel.select_option("on")
-        said = saved(page, page.evaluate("t('maint.announceOn')"))
+        said = saved_line(page, page.evaluate("t('maint.announceOn')"))
         assert wait_until(page, "document.querySelector('#announce-msg').textContent === %s" % json.dumps(said), 5), "the change says it saved On"
         assert "ok" in (page.locator("#announce-msg").get_attribute("class") or ""), "saved"
         assert page.evaluate(height) == empty, f"the line as high as while empty: {page.evaluate(height)}, {empty}"
-        assert announce_setting().get("value") == "on", "on stored"
-        assert announce_setting().get("in_effect") == "off", "in effect only at the next start"
+        assert setting("announce").get("value") == "on", "on stored"
+        assert setting("announce").get("in_effect") == "off", "in effect only at the next start"
         after = page.locator("#announce-text").inner_text()
         assert after != before, "the hint says the change waits for the restart"
         named_buttons(page, "System settings → Maintenance")

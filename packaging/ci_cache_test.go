@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -250,9 +251,23 @@ func runGoCache(t *testing.T, event, ref string, env []string, args ...string) m
 
 // runCacheScript runs the cache script with the arguments in dir, as
 // CI's step does in the checkout, with GitHub's environment for the
-// event and ref given, and returns its outputs. No GIT_ variable of the
-// caller's reaches it: a hook's GIT_DIR would point its git elsewhere.
+// event and ref given, and returns its outputs.
 func runCacheScript(t *testing.T, dir, script, event, ref string, env []string, args ...string) map[string]string {
+	t.Helper()
+	outputs, log, err := runWithOutputs(t, dir, script, append([]string{"RUNNER_OS=Linux", "RUNNER_ARCH=X64",
+		"GITHUB_EVENT_NAME=" + event, "GITHUB_REF=" + ref}, env...), args...)
+	if err != nil {
+		t.Fatalf("%s %v: %v\n%s", filepath.Base(script), args, err, log)
+	}
+	return outputs
+}
+
+// runWithOutputs runs a script of CI's with the arguments in dir, as its
+// step does in the checkout, with env over this process's environment,
+// and returns what it wrote to GITHUB_OUTPUT, its log and how it ended.
+// No GIT_ variable of the caller's reaches it: a hook's GIT_DIR would
+// point its git elsewhere.
+func runWithOutputs(t *testing.T, dir, script string, env []string, args ...string) (map[string]string, string, error) {
 	t.Helper()
 	bash := scriptShell(t)
 	out := filepath.Join(t.TempDir(), "outputs")
@@ -263,11 +278,8 @@ func runCacheScript(t *testing.T, dir, script, event, ref string, env []string, 
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
-	cmd.Env = append(append(cmd.Env, "GITHUB_OUTPUT="+out, "RUNNER_OS=Linux", "RUNNER_ARCH=X64",
-		"GITHUB_EVENT_NAME="+event, "GITHUB_REF="+ref), env...)
-	if got, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%s %v: %v\n%s", filepath.Base(script), args, err, got)
-	}
+	cmd.Env = append(append(cmd.Env, "GITHUB_OUTPUT="+out), env...)
+	log, runErr := cmd.CombinedOutput()
 	b, err := os.ReadFile(out)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -286,7 +298,7 @@ func runCacheScript(t *testing.T, dir, script, event, ref string, env []string, 
 			outputs[name] = v
 		}
 	}
-	return outputs
+	return outputs, string(log), runErr
 }
 
 // TestGoCache: a heavy Go job's cache key is its own, the Go version's,
@@ -385,18 +397,30 @@ func TestGoCacheJobs(t *testing.T) {
 	}
 }
 
-// TestArmv6JobRunsBoth: the armv6 job runs every package's tests on the
-// ARM runner without QEMU, and then the short run under QEMU as the
-// Raspberry Pi 1's core, whatever the first did (AP SteadyTests, Block
-// 23), so that neither the whole nor the Pi 1's check is lost.
+// TestArmv6JobRunsBoth: the armv6 job tries a 32-bit ARM program on the
+// machine it got, before it installs QEMU, whose emulator must not run it
+// for the machine. Where the machine runs it, every package's tests run on
+// it without QEMU, and then the short run under QEMU as the Raspberry Pi
+// 1's core, whatever the first did (AP SteadyTests, Block 23), so that
+// neither the whole nor the Pi 1's check is lost; where it does not, every
+// package's tests run under QEMU as that core (Block 27).
 func TestArmv6JobRunsBoth(t *testing.T) {
 	job := workflowJob(t, readWorkflow(t, "ci.yml"), "armv6")
-	wants(t, "ci.yml's job armv6", job,
-		"    runs-on: ubuntu-24.04-arm\n",
-		"          make test-armv6 QEMU_ARM= TESTFLAGS=-json | packaging/go-test-report.sh \"make test-armv6\"\n",
-		"        if: ${{ !cancelled() }}\n        run: |\n          set -o pipefail\n          make test-armv6-qemu TESTFLAGS=-json | ")
-	if native, qemu := strings.Index(job, "make test-armv6 QEMU_ARM="), strings.Index(job, "make test-armv6-qemu"); native < 0 || qemu < native {
-		t.Error("the armv6 job does not run the short run under QEMU after the whole")
+	wants(t, "ci.yml's job armv6", job, "    runs-on: ubuntu-24.04-arm\n")
+	// The steps, in their order, each with its condition.
+	last := 0
+	for _, step := range []string{
+		"        id: arm32\n        run: packaging/arm32-probe.sh\n",
+		"        if: steps.arm32.outputs.run == 'native'\n        run: |\n          set -o pipefail\n          make test-armv6 QEMU_ARM= TESTFLAGS=-json | packaging/go-test-report.sh ",
+		"        if: ${{ !cancelled() }}\n        run: |\n          sudo apt-get update -qq\n          sudo apt-get install -y -qq --no-install-recommends qemu-user\n",
+		"        if: steps.arm32.outputs.run == 'qemu'\n        run: |\n          set -o pipefail\n          make test-armv6 TESTFLAGS=-json | packaging/go-test-report.sh ",
+		"        if: ${{ !cancelled() && steps.arm32.outputs.run == 'native' }}\n        run: |\n          set -o pipefail\n          make test-armv6-qemu TESTFLAGS=-json | packaging/go-test-report.sh ",
+	} {
+		i := strings.Index(job[last:], step)
+		if i < 0 {
+			t.Fatalf("ci.yml's job armv6 lacks this step, or has it before the one it follows:\n%s", step)
+		}
+		last += i + len(step)
 	}
 	mk, err := os.ReadFile("../Makefile")
 	if err != nil {
@@ -406,6 +430,70 @@ func TestArmv6JobRunsBoth(t *testing.T) {
 		"QEMU_ARM ?= qemu-arm -cpu arm1176\n",
 		"\t$(if $(QEMU_ARM),MASSIMO_TEST_SCALE=4) $(ARMV6_TEST) $(if $(QEMU_ARM),-exec '$(QEMU_ARM)') ./...\n",
 		"\tMASSIMO_TEST_SCALE=4 $(ARMV6_TEST) -exec '$(or $(QEMU_ARM),qemu-arm -cpu arm1176)' $(ARMV6_QEMU_PKGS)\n")
+}
+
+// fakeProbeGo is go as arm32-probe.sh calls it, a build for 32-bit ARM:
+// it writes the file FAKE_PROBE names as the program built, and fails
+// where it names none, as a build that fails does.
+const fakeProbeGo = `#!/usr/bin/env bash
+set -euo pipefail
+[ "$1 $2 $GOOS/$GOARCH/$GOARM/$CGO_ENABLED" = "build -o linux/arm/6/0" ] || { echo "not the build for 32-bit ARM: go $*" >&2; exit 2; }
+[ -n "$FAKE_PROBE" ] || { echo "main.go:3:1: syntax error" >&2; exit 1; }
+install -m 0755 "$FAKE_PROBE" "$3"
+`
+
+// TestArm32Probe: arm32-probe.sh answers native where the program it built
+// for 32-bit ARM runs, and qemu where the machine cannot run it ("exec
+// format error"), and says so in the log and in the summary. A program
+// that fails otherwise and a build that fails end the step, with no
+// answer (AP SteadyTests, Block 27).
+func TestArm32Probe(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the probe is for CI's Linux runner")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(fakeProbeGo), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name    string
+		program string // what the build writes; "" where it fails
+		run     string // the output run; "" where the step fails
+		says    string
+	}{
+		{"it runs", "#!/bin/sh\nexit 0\n", "native", "This machine runs 32-bit ARM programs"},
+		// An ELF file for no machine, which the kernel refuses as a
+		// machine without 32-bit refuses a program for 32-bit ARM.
+		{"exec format error", "\x7fELF" + strings.Repeat("\x00", 60), "qemu", "This machine runs no 32-bit ARM programs"},
+		{"it fails otherwise", "#!/bin/sh\necho Illegal instruction >&2\nexit 132\n", "", "(exit 132): Illegal instruction"},
+		{"the build fails", "", "", "syntax error"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			program, summary := "", filepath.Join(dir, "summary")
+			if c.program != "" {
+				program = filepath.Join(dir, "program")
+				if err := os.WriteFile(program, []byte(c.program), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			outputs, log, err := runWithOutputs(t, "..", "packaging/arm32-probe.sh", []string{
+				"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"FAKE_PROBE=" + program, "GITHUB_STEP_SUMMARY=" + summary})
+			if (err == nil) != (c.run != "") || outputs["run"] != c.run {
+				t.Errorf("run=%q, ended %v, want run=%q\n%s", outputs["run"], err, c.run, log)
+			}
+			wants(t, "the log", log, c.says)
+			if c.run == "" {
+				return
+			}
+			b, err := os.ReadFile(summary)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wants(t, "the summary", string(b), c.says)
+		})
+	}
 }
 
 // TestAppGradleCache: an Android job's Gradle cache key is its own, the

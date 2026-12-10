@@ -9,25 +9,10 @@ what the Cube has.
 Every write is held at its route and then answered with a stub, so
 nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
-from helpers import assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until
+from helpers import (assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until, answer_all, first_tile,
+                     days_ahead, config_tab)
 
-TILE = ".room:has(.mode-auto:not(.hidden))"
 OK = '{"ok": true, "devices": []}'
-
-
-def answer(held, body="{}"):
-    """Answers the held writes with a stub."""
-    for route in held:
-        route.fulfill(status=200, content_type="application/json", body=body)
-    held.clear()
-
-
-def first_tile(page):
-    """The first tile with a thermostat; its selector for page.evaluate."""
-    tile = page.locator(TILE).first
-    tile.wait_for()
-    rid = tile.get_attribute("data-id")
-    return tile, '.room[data-id="%s"]' % rid
 
 
 def test_a_mode_click_sends_once(page, case):
@@ -46,7 +31,7 @@ def test_a_mode_click_sends_once(page, case):
         tile.locator(".mode-auto").click(force=True)
         page.wait_for_timeout(300)
         assert len(sent) == 1, f"one PUT for two clicks: {sent}"
-        answer(held)
+        answer_all(held)
         assert wait_until(page, "!document.querySelector(%r).disabled" % (sel + " .mode-auto"), 5), "AUTO is back once answered"
         assert busy_state(page, sel + " .mode-auto") == [False, False, None], "AUTO stops turning"
         assert not page.locator(sel + " .mode-manual").is_disabled(), "MANU is back"
@@ -68,22 +53,13 @@ def test_a_stepper_value_stays_with_save_turning(page, case):
         assert tile.locator(".pending-row").is_visible(), "the value waits, shown, until the answer"
         assert tile.locator(".pending-cancel").is_disabled() and tile.locator(".step-minus").is_disabled(), "Cancel and the stepper are off"
         assert sent[0]["mode"] == "manual", f"the stepper sends manual: {sent}"
-        answer(held)
+        answer_all(held)
         assert wait_until(page, "document.querySelector(%r).classList.contains('hidden')" % (sel + " .pending-row"), 5), \
             "the value goes once answered"
         page.wait_for_timeout(2500)  # the stepper's own timer would have sent by now
         assert len(sent) == 1, f"one PUT: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
-
-
-def open_tab(tile, tab):
-    """The tile's configuration, on a tab."""
-    if not tile.locator(".config-body").count():
-        tile.locator(".tile-cog").click()
-    tile.locator(".config-body").wait_for()
-    tile.locator(".config-tabs [role=tab][data-tab=%s]" % tab).click()
-    tile.locator(".config-body form").first.wait_for()
 
 
 def test_configuration_send_is_off_until_a_change(page, case):
@@ -93,7 +69,7 @@ def test_configuration_send_is_off_until_a_change(page, case):
     the Cube took the value nothing differs again."""
     tile, sel = first_tile(page)
     send = tile.locator(".config-body form button[type=submit]").first
-    open_tab(tile, "room")
+    config_tab(tile, "room")
     assert send.is_disabled(), "the Room tab's Send is off with the name as it is"
     name = tile.locator(".config-body input[type=text]").first
     was_name = name.input_value()
@@ -101,7 +77,7 @@ def test_configuration_send_is_off_until_a_change(page, case):
     assert send.is_enabled(), "a changed name turns Send on"
     name.fill(was_name)
     assert send.is_disabled(), "the name put back turns Send off"
-    open_tab(tile, "temps")
+    config_tab(tile, "temps")
     assert send.is_disabled(), "the Temperatures tab's Send is off while nothing differs"
     comfort = tile.locator(".config-body input[type=number]").first
     was = comfort.input_value()
@@ -125,7 +101,7 @@ def test_configuration_send_is_off_until_a_change(page, case):
         page.wait_for_timeout(300)
         assert len(sent) == 1, f"one PUT for two clicks: {sent}"
         assert list(sent[0].keys()) == ["comfort_temp"], f"the changed field alone is sent: {sent}"
-        answer(held, OK)
+        answer_all(held, OK)
         assert wait_until(page, "(() => { const b = document.querySelector(%r); return b && !b.classList.contains('busy'); })()"
                           % (sel + " .config-body form button[type=submit]"), 5), "Send stops turning once answered"
         assert send.is_disabled(), "once the Cube took the value, nothing differs"
@@ -149,7 +125,7 @@ def test_week_programme_send_is_off_until_a_point_changes(page, case):
     """The week programme's Send is off until a switch point changes, and
     off again after Reset all."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     send = tile.locator(".config-body form button[type=submit]")
     assert send.is_disabled(), "Send is off with the programme as loaded"
     temp = tile.locator(".prog-point input[type=number]").first
@@ -169,7 +145,7 @@ def test_a_redraw_of_the_rooms_keeps_a_click_in_the_configuration(page, case):
     the focus as it is, so that the click counts; the tile is the one it
     was, also once the configuration is closed."""
     tile, sel = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     send = tile.locator(".config-body form button[type=submit]")
     temp = tile.locator(".prog-point input[type=number]").first
     was = float(temp.input_value())
@@ -191,7 +167,7 @@ def test_copy_send_is_off_until_a_room_is_ticked(page, case):
     """Copy's Send is off until a room to copy to is ticked, and again
     once it is unticked."""
     tile, _ = first_tile(page)
-    open_tab(tile, "copy")
+    config_tab(tile, "copy")
     send = tile.locator(".config-body form button[type=submit]")
     assert send.is_disabled(), "Send is off with no room ticked"
     room = tile.locator(".choices").first.locator(".choices-list .switch").first
@@ -222,7 +198,7 @@ def test_house_send_turns_and_needs_a_room(page, case):
         page.wait_for_timeout(300)
         assert len(sent) == 1, f"one PUT at a time, the second click sending nothing: {sent}"
         def answered_all():
-            answer(held)
+            answer_all(held)
             return busy_state(page, "#house-panel button[type=submit]")[1]
 
         settled(page, answered_all, lambda busy: busy is False)
@@ -267,7 +243,7 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
         for n in range(1, len(ticked) + 1):
             assert wait_held(page, held), f"room {n} of {len(ticked)} is sent"
             assert len(bodies) == n, f"one room after another: {bodies}"
-            answer(held)
+            answer_all(held)
         assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5), "every room answered"
         page.wait_for_timeout(300)
     finally:
@@ -277,15 +253,6 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
     result = page.locator("#house-panel .tile-result").inner_text()
     assert len(result.strip().splitlines()) == len(ticked), f"each room's outcome: {result!r}"
     page.locator("#house-panel .form-cancel").click()
-
-
-def tomorrow_at(page, hhmm):
-    """Tomorrow at a time, as a date and time field holds it."""
-    return page.evaluate("""(hhmm) => {
-      const d = new Date(), p = (n) => String(n).padStart(2, "0");
-      const w = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
-      return w.getFullYear() + "-" + p(w.getMonth() + 1) + "-" + p(w.getDate()) + "T" + hhmm;
-    }""", hhmm)
 
 
 def one_room_ticked(page):
@@ -303,10 +270,10 @@ def send_held(page):
     try:
         page.locator("#house-panel button[type=submit]").click()
         wait_held(page, held, seconds=3)
-        answer(held)
+        answer_all(held)
         wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5)
         page.wait_for_timeout(300)
-        answer(held)
+        answer_all(held)
     finally:
         unhold(page, "**/rooms/*/setpoint", held)
     return sent
@@ -321,7 +288,7 @@ def test_house_sends_with_a_hidden_date_off_its_step(page, case):
     page.locator("#house-panel").wait_for(state="visible")
     one_room_ticked(page)
     page.locator("#house-panel input[name=house-duration][value=until]").check()
-    page.locator("#house-until").fill(tomorrow_at(page, "18:15"))
+    page.locator("#house-until").fill(days_ahead(page, 1, "18:15"))
     page.locator("#house-panel input[name=house-duration][value=permanent]").check()
     setpoint = page.evaluate("roomState(state.rooms.find(roomThermostat)).setpoint")
     sent = send_held(page)
@@ -339,7 +306,7 @@ def test_house_sends_with_a_hidden_temperature_off_its_step(page, case):
     one_room_ticked(page)
     page.locator("#house-temp").fill("21.3")
     page.locator("#house-panel input[name=house-duration][value=until]").check()
-    page.locator("#house-until").fill(tomorrow_at(page, "18:15"))
+    page.locator("#house-until").fill(days_ahead(page, 1, "18:15"))
     page.locator("#house-panel input[name=house-mode][value=auto]").check()
     sent = send_held(page)
     assert sent == [{"mode": "auto"}], f"AUTO sent, the hidden fields no hindrance: {sent}"
@@ -362,7 +329,7 @@ def test_house_refuses_a_past_end(page, case):
     assert limit.is_visible() and limit.inner_text().strip() == page.evaluate("t('house.untilPast')"), f"why: {limit.inner_text()!r}"
     assert until.get_attribute("aria-describedby") == "house-until-limit", "the field described by why"
     assert page.evaluate("document.activeElement === document.getElementById('house-until')"), "the focus on the field"
-    until.fill(tomorrow_at(page, "18:00"))
+    until.fill(days_ahead(page, 1, "18:00"))
     assert until.get_attribute("aria-invalid") is None and not limit.is_visible(), "a later end clears the mark"
     page.locator("#house-panel .form-cancel").click()
 
@@ -379,7 +346,7 @@ def test_boost_from_the_room_menu(page, case):
         assert wait_held(page, held), "the setpoint PUT is sent"
         assert sent == [{"mode": "boost"}], f"the body names the boost alone: {sent}"
         assert tile.locator(".tile-head > details.menu").get_attribute("open") is None, "the menu closes"
-        answer(held)
+        answer_all(held)
         assert wait_until(page, "!document.querySelector(%r).disabled" % (sel + " .mode-auto"), 5), "the tile's buttons are back"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)

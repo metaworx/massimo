@@ -11,13 +11,10 @@ A device with it in the Cubes' problems is listed under its Cube, the
 alarm clock in the header's pill."""
 import json
 
-from helpers import CUBES, configured_only, look_ms, open_details, reads_of, settled, wait_until
-from test_cube_problems import restored, summary_icons
+from helpers import CUBES, ROOMS_ANY, configured_only, cube_problem_icons, cubes_restored, look_ms, open_details, reads_of, settled, wait_until
 
 # The alarm clock of a device's clock off (index.html).
 ICON = "use[href='#icon-clock']"
-# The page's read of the chosen Cube's rooms (fetchRooms of app.js).
-ROOMS = "**/rooms?devices=all"
 # A badge's own words, its first text, without its age after them.
 OWN_WORDS = "[...f.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()).textContent"
 
@@ -98,7 +95,7 @@ def test_device_clock_sign(page, case, reads):
         told(page, reads, dev["rf"], {"level": "unknown", "why": "batteries", "since": "2026-12-09T08:00:00Z"})
         no_clock(page, row)
     finally:
-        reads.clear(ROOMS)
+        reads.clear(ROOMS_ANY)
         page.evaluate("loadRooms()")
 
 
@@ -118,8 +115,8 @@ def test_device_clock_cube_problems(page, case):
         reads.cube("KEQ0000100", problems=[CLOCKED])
         page.evaluate("loadCubes()")
         assert wait_until(page, "!!document.querySelector(%s)" % json.dumps("#cube-problems .problems-sum " + ICON), 5), \
-            f"the alarm clock in the pill ({summary_icons(page)})"
-        assert "#icon-clock" in summary_icons(page)[1:], f"among the pill's icons ({summary_icons(page)})"
+            f"the alarm clock in the pill ({cube_problem_icons(page)})"
+        assert "#icon-clock" in cube_problem_icons(page)[1:], f"among the pill's icons ({cube_problem_icons(page)})"
         page.locator("#cube-problems .problems-sum").click()
         sub = page.locator("#cube-problems .problems-list .problem-subs .problem-entry").first
         assert sub.locator(".problem-name").inner_text() == "Kitchen › Radiator", "the device under its Cube"
@@ -128,4 +125,4 @@ def test_device_clock_cube_problems(page, case):
         assert text == want, f"its red badge says {text!r}, want {want!r}"
         page.keyboard.press("Escape")
     finally:
-        restored(page)
+        cubes_restored(page)
