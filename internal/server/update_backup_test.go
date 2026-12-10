@@ -141,7 +141,7 @@ func updateLines(t *testing.T, st *store.Store) []store.Event {
 // GET says an update takes one.
 func TestUpdateTakesABackupFirst(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addBackupKey(t, st)
 	var seen []store.ServerBackup
 	var b backupBox
@@ -182,7 +182,7 @@ func TestUpdateTakesABackupFirst(t *testing.T) {
 // history says it was asked so.
 func TestUpdateStopsWhereItsBackupFails(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addBackupKey(t, st)
 	blockLocal(t, st)
 	b := newBackupBox(t, st, nil)
@@ -255,7 +255,7 @@ func TestUpdateStopsWhereItsBackupFails(t *testing.T) {
 // the refusal of the backup alone.
 func TestUpdateBackupWithoutALocalTarget(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addBackupKey(t, st)
 	if _, err := st.AddServerBackupTarget(t.Context(), store.ServerBackupTarget{Name: "local", Kind: serverbackup.KindLocal,
 		Config: map[string]string{"path": "backups"}, Takes: string(serverbackup.TakesEvery)}, 0); err != nil {
@@ -313,7 +313,7 @@ func TestUpdateBackupError(t *testing.T) {
 // no_key, and GET says so.
 func TestUpdateWithoutAKeyGoesOn(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	b := newBackupBox(t, st, nil)
 	if v, _ := b.state(t); v == nil || v.State != backupNoKey {
 		t.Fatalf("the state: %+v", v)
@@ -336,7 +336,7 @@ func TestUpdateWithoutAKeyGoesOn(t *testing.T) {
 // night's try; Install now takes one as Update does.
 func TestNightAndInstallNowTakeABackup(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addBackupKey(t, st)
 	night := newNightBox(t, st, &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 	if n := night.tick(t, nightAt(3, 0)); n != 1 {
@@ -348,7 +348,7 @@ func TestNightAndInstallNowTakeABackup(t *testing.T) {
 		t.Fatalf("the night's backup %+v, history %+v", bs, list)
 	}
 
-	failing := testStore(t, "")
+	failing := storekit.Open(t, "")
 	addBackupKey(t, failing)
 	blockLocal(t, failing)
 	stopped := newNightBox(t, failing, &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
@@ -381,7 +381,7 @@ func TestNightAndInstallNowTakeABackup(t *testing.T) {
 // refused.
 func TestUpdateBackupRoute(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	b := newBackupBox(t, st, nil)
 	const to = `{"to": "v0.1.0-alpha.10"}`
 	code, body := callAPI(t, b.ts, "POST", "/api/v1/update/backup", b.anna, to)
@@ -430,7 +430,7 @@ func TestUpdateBackupRoute(t *testing.T) {
 	if code, body := callAPI(t, b.ts, "POST", "/api/v1/update/backup", viewer, to); code != 403 {
 		t.Fatalf("a viewer: %d %s", code, body)
 	}
-	blocked := testStore(t, "")
+	blocked := storekit.Open(t, "")
 	addBackupKey(t, blocked)
 	blockLocal(t, blocked)
 	f := newBackupBox(t, blocked, nil)
@@ -446,7 +446,7 @@ func TestUpdateBackupRoute(t *testing.T) {
 // pin when the next update takes one.
 func TestUpdateStartsInTheBackground(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	addBackupKey(t, st)
 	b := newBackupBox(t, st, nil)
 	b.s.sb.busy <- struct{}{} // a backup job runs: the update's waits for it

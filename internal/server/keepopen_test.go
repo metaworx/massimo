@@ -349,7 +349,7 @@ func TestIntegrationLeavesAnOpenServerOpen(t *testing.T) {
 		t.Fatalf("the request: %d %s", rec.Code, rec.Body.String())
 	}
 	var req struct{ ID, Code string }
-	decodeInto(t, rec.Body.String(), &req)
+	testkit.DecodeInto(t, rec.Body.String(), &req)
 	if rec := sendFrom(s, "POST", "/api/v1/integrations/"+req.ID+"/approve", lan, "", `{"max_caps":["read"]}`); rec.Code != 200 {
 		t.Fatalf("the approval: %d %s", rec.Code, rec.Body.String())
 	}
@@ -366,7 +366,7 @@ func TestIntegrationLeavesAnOpenServerOpen(t *testing.T) {
 	// network, refused from beyond it (D40-A).
 	rec = sendFrom(s, "GET", "/api/v1/integrations/requests/"+req.ID+"?code="+req.Code, lan, "", "")
 	var got struct{ Key string }
-	if decodeInto(t, rec.Body.String(), &got); rec.Code != 200 || got.Key == "" {
+	if testkit.DecodeInto(t, rec.Body.String(), &got); rec.Code != 200 || got.Key == "" {
 		t.Fatalf("the key collected: %d %s", rec.Code, rec.Body.String())
 	}
 	if code, me, text := meFrom(t, s, lan, got.Key); code != 200 || me.Mode != "open" || me.Integration != nil {

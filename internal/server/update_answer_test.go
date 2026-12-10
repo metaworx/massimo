@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // answerBox is a box with automatic updates at night that runs
@@ -33,7 +34,7 @@ type answerBox struct {
 func newAnswerBox(t *testing.T, f *fakeFinder) answerBox {
 	t.Helper()
 	dir := t.TempDir()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	b := answerBox{st: st, request: filepath.Join(dir, "update-request")}
 	b.s = New(Options{Store: st, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Update: UpdateOptions{
 		Version: "v0.1.0-alpha.9", Channel: "alpha", Request: b.request, Status: filepath.Join(dir, "status.json"), Finder: f,

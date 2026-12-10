@@ -190,7 +190,7 @@ func TestRepairRelink(t *testing.T) {
 		t.Fatalf("preview's lines:\n%s\nwant\n%s", strings.Join(shown, "\n"), strings.Join(want, "\n"))
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("the preview sent %v", lineStrings(got))
+		t.Fatalf("the preview sent %v", cubewatch.Strings(got))
 	}
 	code, out := do(t, ts, "POST", path+"?plan="+p.Plan, "")
 	if code != 200 || out["ok"] != true || out["confirmation"] != "pending" {
@@ -281,7 +281,7 @@ func TestRepairRelinkRefusesADisagreeingRoom(t *testing.T) {
 	sent := received.Mark()
 	nothingOf(t, ts, "/api/v1/cubes/KEQ0000100/rooms/1/repair/relink", "0d0e0f")
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -301,7 +301,7 @@ func TestRepairNeedsItsPlan(t *testing.T) {
 		t.Fatalf("with another plan: %d %v", code, out)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -325,7 +325,7 @@ func TestRepairRefusedForTheSlots(t *testing.T) {
 		t.Fatalf("run: %d %v", code, out)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -435,7 +435,7 @@ func TestRepairResendConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, lineStrings(ls)...)
+		want = append(want, cubewatch.Strings(ls)...)
 	}
 	temps, err := cube.CmdSetTemperatures(direct(copyNew), cube.TemperatureSettings{Comfort: 22, Eco: 15, Max: 30.5, Min: 4.5,
 		Offset: own.TempOffset, WindowOpen: 5, WindowOpenMinutes: own.WindowOpenMins})
@@ -473,7 +473,7 @@ func TestRepairResendOnATie(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, lineStrings(ls)...)
+		want = append(want, cubewatch.Strings(ls)...)
 	}
 	temps, err := cube.CmdSetTemperatures(direct(copyNew), cube.TemperatureSettings{Comfort: 22, Eco: 15, Max: 30.5, Min: 4.5,
 		Offset: own.TempOffset, WindowOpen: 5, WindowOpenMinutes: own.WindowOpenMins})
@@ -513,7 +513,7 @@ func TestRepairResendRefused(t *testing.T) {
 	checkNothing(t, ts, "/api/v1/cubes/KEQ0000100/devices/0a0b0c/repair/config", "repair_no_valid_thermostat", `{"room": 1, "dead": 2}`)
 	checkNothing(t, ts, "/api/v1/cubes/KEQ0000100/devices/0a010d/repair/config", "repair_no_other_thermostat", `{"room": 6}`)
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -791,7 +791,7 @@ func TestRepairPreviewsSendNothing(t *testing.T) {
 		}
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("the previews sent %v", lineStrings(got))
+		t.Fatalf("the previews sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -825,7 +825,7 @@ func TestRepairNeedsRepair(t *testing.T) {
 		}
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -849,7 +849,7 @@ func TestRepairUnlinkRelink(t *testing.T) {
 		t.Fatalf("preview's cost: %s", body)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("the preview sent %v", lineStrings(got))
+		t.Fatalf("the preview sent %v", cubewatch.Strings(got))
 	}
 	code, out := do(t, ts, "POST", path+"?plan="+p.Plan, "")
 	if code != 200 || out["ok"] != true || out["confirmation"] != "pending" {

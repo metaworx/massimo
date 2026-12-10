@@ -17,8 +17,6 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
-
 // withError returns the greeting with the error flag set on rf's L entry.
 func withError(t *testing.T, greeting []cube.Message, rf cube.RFAddress) []cube.Message {
 	t.Helper()
@@ -27,18 +25,11 @@ func withError(t *testing.T, greeting []cube.Message, rf cube.RFAddress) []cube.
 
 func setup(t *testing.T, opts Options, patch ...func([]cube.Message) []cube.Message) (*fakecube.Server, *Queue, context.CancelFunc) {
 	t.Helper()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	for _, p := range patch {
 		greeting = p(greeting)
 	}
-	srv := &fakecube.Server{Greeting: greeting}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting))
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
@@ -48,7 +39,7 @@ func setup(t *testing.T, opts Options, patch ...func([]cube.Message) []cube.Mess
 	}
 	q := NewQueue(c, opts)
 	go q.Run(ctx)
-	t.Cleanup(func() { cancel(); srv.Close() })
+	t.Cleanup(cancel)
 	return srv, q, cancel
 }
 
@@ -61,7 +52,7 @@ func TestQueueResetsErrorStateAndSendsCommand(t *testing.T) {
 	if res.Err != nil || res.Discarded {
 		t.Fatalf("result %+v", res)
 	}
-	got := strs(lines.Since(0, cubewatch.Except('l'))...)
+	got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l')))
 	if len(got) != 2 || got[0] != "r:01,CgEN" || got[1] != m.String() {
 		t.Fatalf("sent %v", got)
 	}
@@ -85,7 +76,7 @@ func TestQueueWakeupAndOrdering(t *testing.T) {
 	if r := low.Wait(ctx); r.Err != nil {
 		t.Fatal(r.Err)
 	}
-	got := strs(lines.Since(0, cubewatch.Except('l'))...)
+	got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l')))
 	// The low-priority command is in flight when the high-priority one
 	// arrives, so order is: wakeup, r:, s:, then f:.
 	want := []string{"z:1e,G,03", "r:01,CgEI", prog[0].String(), "f:"}
@@ -112,7 +103,7 @@ func TestQueueWakesTheTarget(t *testing.T) {
 	if r := q.Enqueue(Command{Target: 0x0a0108, RoomID: 3, Wakeup: true, WakeTarget: true, Lines: []cube.Message{m}}).Wait(ctx); r.Err != nil {
 		t.Fatal(r.Err)
 	}
-	if got, want := strs(lines.Since(from, cubewatch.Except('l'))...), []string{"z:1e,G,03", "z:1e,D,0a0108", m.String()}; strings.Join(got, " ") != strings.Join(want, " ") {
+	if got, want := cubewatch.Strings(lines.Since(from, cubewatch.Except('l'))), []string{"z:1e,G,03", "z:1e,D,0a0108", m.String()}; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
 	logs.Has(t, 0, "the device woken up", testkit.Msg("device woken up", "device", "0a0108", "command", "z:1e,D,0a0108", "reply", "A:"))
@@ -120,7 +111,7 @@ func TestQueueWakesTheTarget(t *testing.T) {
 	if r := q.Enqueue(Command{Target: 0x0a0108, WakeTarget: true, Lines: []cube.Message{m}}).Wait(ctx); r.Err != nil {
 		t.Fatal(r.Err)
 	}
-	if got, want := strs(lines.Since(from, cubewatch.Except('l'))...), []string{"z:1e,D,0a0108", m.String()}; strings.Join(got, " ") != strings.Join(want, " ") {
+	if got, want := cubewatch.Strings(lines.Since(from, cubewatch.Except('l'))), []string{"z:1e,D,0a0108", m.String()}; strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
 }
@@ -183,7 +174,7 @@ func TestQueueRetriesAfterDiscard(t *testing.T) {
 	}
 	// s: discarded, then r: and a second s:, discarded again.
 	want := []string{m.String(), "r:01,CgEI", m.String()}
-	got := strs(lines.Since(0, cubewatch.Except('l'))...)
+	got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l')))
 	if len(got) != len(want) {
 		t.Fatalf("sent %v", got)
 	}

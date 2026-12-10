@@ -43,15 +43,6 @@ func roomConfigWrite(t *testing.T) Command {
 	return Command{Key: "config:room:3", Target: 0x0a0108, RoomID: 3, Wakeup: true, Lines: lines}
 }
 
-// strs is the wire form of lines.
-func strs(lines ...cube.Message) []string {
-	var out []string
-	for _, l := range lines {
-		out = append(out, l.String())
-	}
-	return out
-}
-
 // A room configuration write resets a flagged thermostat that is not its
 // Target before its first radio line, once for its two lines, and logs
 // the reset with the device; a flagged device the command does not
@@ -65,7 +56,7 @@ func TestQueueResetsAFlaggedAddressee(t *testing.T) {
 	if res := q.Enqueue(cmd).Wait(context.Background()); res.Err != nil || res.Retried {
 		t.Fatalf("result %+v", res)
 	}
-	sameSent(t, lines, append([]string{"z:1e,G,03", "r:01,CgEJ"}, strs(cmd.Lines...)...))
+	sameSent(t, lines, append([]string{"z:1e,G,03", "r:01,CgEJ"}, cubewatch.Strings(cmd.Lines)...))
 	logs.Has(t, 0, "the reset of 0a0109", testkit.Msg("communication error reset before a command", "device", "0a0109", "room", "3"))
 }
 
@@ -77,7 +68,7 @@ func TestQueueLeavesAnAddresseesLinkErrorAlone(t *testing.T) {
 	if res := q.Enqueue(cmd).Wait(context.Background()); res.Err != nil {
 		t.Fatal(res.Err)
 	}
-	sameSent(t, lines, append([]string{"z:1e,G,03"}, strs(cmd.Lines...)...))
+	sameSent(t, lines, append([]string{"z:1e,G,03"}, cubewatch.Strings(cmd.Lines)...))
 }
 
 // A direct line the Cube discards is retried once, after its flagged
@@ -118,7 +109,7 @@ func TestQueueResetsAnAddresseeOnce(t *testing.T) {
 	if res := q.Enqueue(Command{Target: 0x0a0109, Lines: lines}).Wait(context.Background()); res.Err != nil {
 		t.Fatal(res.Err)
 	}
-	sameSent(t, sent, append([]string{"r:01,CgEJ"}, strs(lines...)...))
+	sameSent(t, sent, append([]string{"r:01,CgEJ"}, cubewatch.Strings(lines)...))
 
 	srv, q, _ = setup(t, Options{}, room3(t, flagged))
 	sent = cubewatch.Lines(srv)
@@ -126,7 +117,7 @@ func TestQueueResetsAnAddresseeOnce(t *testing.T) {
 	if res := q.Enqueue(Command{Lines: append([]cube.Message{own}, lines...)}).Wait(context.Background()); res.Err != nil {
 		t.Fatal(res.Err)
 	}
-	sameSent(t, sent, append([]string{"r:01,CgEJ"}, strs(lines...)...))
+	sameSent(t, sent, append([]string{"r:01,CgEJ"}, cubewatch.Strings(lines)...))
 
 	logger, logs := testkit.LogWatch(nil)
 	srv, q, _ = setup(t, Options{Logger: logger}, room3(t, flagged))

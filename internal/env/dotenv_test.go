@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf16"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 func TestLoadDotEnv(t *testing.T) {
@@ -149,16 +151,6 @@ func TestReloadFile(t *testing.T) {
 	}
 }
 
-// settingsFile writes text to a settings file of the test's own.
-func settingsFile(t *testing.T, text string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), ".env")
-	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 // read is what a read of a settings file left of the names a test asks
 // for: their values and sources, the names it changed and its notes.
 type read struct {
@@ -248,7 +240,7 @@ func TestFirstLineWins(t *testing.T) {
 		{"three lines", d + "='placeholder-secret-a'\n" + d + "=placeholder-secret-b\n\nexport " + d + "=placeholder-secret-c\n",
 			"placeholder-secret-a", "1, 2 and 4", []int{1, 2, 4}},
 	} {
-		start, again, changed := readThrice(t, settingsFile(t, c.text), d)
+		start, again, changed := readThrice(t, testkit.SettingsFile(t, c.text), d)
 		source := "file, lines " + c.lines + ": the first wins"
 		note := Note{Lines: c.numbers, Name: d, Text: d + " is given on lines " + c.lines + "; the first wins"}
 		if start.values[d] != c.value || start.sources[d] != source || !slices.EqualFunc(start.notes, []Note{note}, sameNote) {
@@ -261,7 +253,7 @@ func TestFirstLineWins(t *testing.T) {
 
 	// The start's later line no longer makes the variable the
 	// environment's, which no reload would change.
-	p := settingsFile(t, d+"=placeholder-secret-3\n"+d+"=placeholder-secret-4\n")
+	p := testkit.SettingsFile(t, d+"=placeholder-secret-3\n"+d+"=placeholder-secret-4\n")
 	clean(t, d)
 	if _, err := LoadFile(p); err != nil {
 		t.Fatal(err)
@@ -273,7 +265,7 @@ func TestFirstLineWins(t *testing.T) {
 	}
 
 	// A reload of a file that no longer names it unsets it.
-	p = settingsFile(t, d+"=placeholder-secret-3\n"+d+"=placeholder-secret-4\n")
+	p = testkit.SettingsFile(t, d+"=placeholder-secret-3\n"+d+"=placeholder-secret-4\n")
 	clean(t, d)
 	if _, err := LoadFile(p); err != nil {
 		t.Fatal(err)
@@ -287,7 +279,7 @@ func TestFirstLineWins(t *testing.T) {
 	// The process environment still wins over every line, and says so.
 	clean(t, d)
 	t.Setenv(d, "from-the-environment")
-	p = settingsFile(t, d+"=placeholder-secret-a\n"+d+"=placeholder-secret-b\n")
+	p = testkit.SettingsFile(t, d+"=placeholder-secret-a\n"+d+"=placeholder-secret-b\n")
 	atStart, err := LoadFile(p)
 	if err != nil {
 		t.Fatal(err)
@@ -308,7 +300,7 @@ func TestTwoCasesTwoNames(t *testing.T) {
 	}
 	const d = "MASSIMO_TEST_W"
 	lower := strings.ToLower(d)
-	start, again, changed := readThrice(t, settingsFile(t, d+"=\n"+lower+"=placeholder-secret-2\n"), d, lower)
+	start, again, changed := readThrice(t, testkit.SettingsFile(t, d+"=\n"+lower+"=placeholder-secret-2\n"), d, lower)
 	if v, set := os.LookupEnv(lower); !set || v != "placeholder-secret-2" || start.values[d] != "" ||
 		start.sources[d] != "file" || start.sources[lower] != "file" || start.notes != nil {
 		t.Errorf("the start set %s to %q (%v), %s to %q, sources %q, notes %v",
@@ -326,7 +318,7 @@ func TestTwoCasesTwoNames(t *testing.T) {
 // StartConfiguration, D53-A).
 func TestKnownNameInAnotherCase(t *testing.T) {
 	const lower, cube = "massimo_listen", "MASSIMO_CUBE_keq0000000_ADDRESS"
-	p := settingsFile(t, lower+"=:1\n"+cube+"=192.0.2.5\n")
+	p := testkit.SettingsFile(t, lower+"=:1\n"+cube+"=192.0.2.5\n")
 	start, again, changed := readThrice(t, p, "MASSIMO_LISTEN", lower, cube)
 	vars, lenient, err := ReadFileLenient(p)
 	want := []Note{{Lines: []int{1}, Name: "MASSIMO_LISTEN", Text: "line 1 sets MASSIMO_LISTEN in another case, ignored: names are upper case"}}
@@ -353,7 +345,7 @@ func TestByteOrderMark(t *testing.T) {
 		{"before a comment without =", "\xef\xbb\xbf# Settings of massimo serve, read by the service with -env (see README.md\n" + b + "=1\n"},
 		{"before a comment in another script", "\xef\xbb\xbf# Réglages\r\n" + b + "=1\r\n"},
 	} {
-		start, again, changed := readThrice(t, settingsFile(t, c.text), b)
+		start, again, changed := readThrice(t, testkit.SettingsFile(t, c.text), b)
 		if start.values[b] != "1" || start.sources[b] != "file" || start.notes != nil {
 			t.Errorf("%s: %q from %q, notes %v", c.what, start.values[b], start.sources[b], start.notes)
 		}
@@ -398,7 +390,7 @@ func TestUTF16Refused(t *testing.T) {
 		for _, w := range units {
 			text = c.order.AppendUint16(text, w)
 		}
-		p := settingsFile(t, string(text))
+		p := testkit.SettingsFile(t, string(text))
 		want := p + c.at + ": UTF-16 text, save it as UTF-8"
 		changed, reloadNotes, reloadErr := ReloadFile(p)
 		startNotes, loadErr := LoadFile(p)
@@ -427,7 +419,7 @@ func TestUTF16Refused(t *testing.T) {
 // variable's name given twice is named (AP StartConfiguration, Block 2).
 func TestDuplicateOfNoVariableName(t *testing.T) {
 	const n, wrapped = "MASSIMO_TEST_W", "placeholder-secret+wrapped/1"
-	p := settingsFile(t, n+"=1\n"+wrapped+"==\n"+n+"=2\n"+wrapped+"==\n")
+	p := testkit.SettingsFile(t, n+"=1\n"+wrapped+"==\n"+n+"=2\n"+wrapped+"==\n")
 	start, again, changed := readThrice(t, p, n, wrapped)
 	want := []Note{
 		{Lines: []int{1, 3}, Name: n, Text: n + " is given on lines 1 and 3; the first wins"},
@@ -456,7 +448,7 @@ func TestDuplicateOfNoVariableName(t *testing.T) {
 // changed. The notes come in the order of the lines they name first.
 func TestLineWithoutName(t *testing.T) {
 	const n = "MASSIMO_TEST_N"
-	p := settingsFile(t, n+"=1\n=placeholder-secret-1\n"+n+"=2\n  export = 'placeholder-secret-2'\n")
+	p := testkit.SettingsFile(t, n+"=1\n=placeholder-secret-1\n"+n+"=2\n  export = 'placeholder-secret-2'\n")
 	start, again, changed := readThrice(t, p, n)
 	want := []Note{
 		{Lines: []int{1, 3}, Name: n, Text: n + " is given on lines 1 and 3; the first wins"},
@@ -524,7 +516,7 @@ func TestEnvFileLineIgnored(t *testing.T) {
 func TestReadFile(t *testing.T) {
 	const r = "MASSIMO_TEST_R"
 	clean(t, r, FileVar)
-	p := settingsFile(t, "\xEF\xBB\xBF# head\n"+r+"=\"first\"\n"+r+"=second\n=x\n"+FileVar+"=/elsewhere.env\n")
+	p := testkit.SettingsFile(t, "\xEF\xBB\xBF# head\n"+r+"=\"first\"\n"+r+"=second\n=x\n"+FileVar+"=/elsewhere.env\n")
 	vars, notes, err := ReadFile(p)
 	if err != nil {
 		t.Fatal(err)
@@ -548,7 +540,7 @@ func TestReadFile(t *testing.T) {
 	if _, _, err := ReadFile(filepath.Join(t.TempDir(), "none.env")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a missing file: %v", err)
 	}
-	u16 := settingsFile(t, "\xFF\xFE"+string([]byte{'R', 0, '=', 0, '1', 0}))
+	u16 := testkit.SettingsFile(t, "\xFF\xFE"+string([]byte{'R', 0, '=', 0, '1', 0}))
 	if _, _, err := ReadFile(u16); !errors.Is(err, ErrUTF16) || err.Error() != u16+": UTF-16 text, save it as UTF-8" {
 		t.Errorf("UTF-16: %v", err)
 	}
@@ -561,7 +553,7 @@ func TestReadFile(t *testing.T) {
 func TestReadFileLenient(t *testing.T) {
 	const l = "MASSIMO_TEST_L"
 	clean(t, l)
-	p := settingsFile(t, "\xEF\xBB\xBF"+l+"=first\nplaceholder-secret\n"+l+"=second\n")
+	p := testkit.SettingsFile(t, "\xEF\xBB\xBF"+l+"=first\nplaceholder-secret\n"+l+"=second\n")
 	if _, _, err := ReadFile(p); err == nil || err.Error() != p+":2: expected KEY=VALUE" {
 		t.Errorf("ReadFile: %v", err)
 	}
@@ -578,11 +570,11 @@ func TestReadFileLenient(t *testing.T) {
 		t.Errorf("%s set", l)
 	}
 
-	u16 := settingsFile(t, "not a setting\n"+string([]byte{'R', 0, '=', 0, '1', 0, '\n', 0}))
+	u16 := testkit.SettingsFile(t, "not a setting\n"+string([]byte{'R', 0, '=', 0, '1', 0, '\n', 0}))
 	if _, _, err := ReadFileLenient(u16); !errors.Is(err, ErrUTF16) || err.Error() != u16+":2: UTF-16 text, save it as UTF-8" {
 		t.Errorf("UTF-16 after a line that is not KEY=VALUE: %v", err)
 	}
-	long := settingsFile(t, l+"=1\n"+strings.Repeat("x", bufio.MaxScanTokenSize+1)+"\n")
+	long := testkit.SettingsFile(t, l+"=1\n"+strings.Repeat("x", bufio.MaxScanTokenSize+1)+"\n")
 	if _, _, err := ReadFileLenient(long); !errors.Is(err, bufio.ErrTooLong) || !strings.HasPrefix(err.Error(), long+":2: ") {
 		t.Errorf("a line too long: %v", err)
 	}

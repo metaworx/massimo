@@ -12,6 +12,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // POST /api/v1/login/key makes a session from the key that calls (AP
@@ -158,7 +159,7 @@ func TestLoginKey(t *testing.T) {
 // on a server without users.
 func TestLoginKeyModes(t *testing.T) {
 	t.Parallel()
-	open := startServer(t, withOptions(Options{Store: testStore(t, t.TempDir())})).ts
+	open := startServer(t, withOptions(Options{Store: storekit.Open(t, t.TempDir())})).ts
 	if code, text := callAPI(t, open, "POST", "/api/v1/login/key", "", ""); code != 409 {
 		t.Fatalf("open server: %d %s", code, text)
 	}
@@ -295,7 +296,7 @@ func TestDeleteMyToken(t *testing.T) {
 
 	// Without a token of a user: an open server, the one token of a
 	// server without users.
-	open := startServer(t, withOptions(Options{Store: testStore(t, t.TempDir())})).ts
+	open := startServer(t, withOptions(Options{Store: storekit.Open(t, t.TempDir())})).ts
 	if code, text := callAPI(t, open, "DELETE", "/api/v1/me/token", "", ""); code != 400 {
 		t.Fatalf("an open server: %d %s", code, text)
 	}

@@ -14,6 +14,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/roomorder"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 const (
@@ -251,19 +252,12 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		radB  cube.RFAddress = 0x0a0203
 	)
 	snap := roomsSnapshot(t, wallT)
-	strs := func(ms []cube.Message) []string {
-		var out []string
-		for _, m := range ms {
-			out = append(out, m.String())
-		}
-		return out
-	}
 	room := func(to, rf cube.RFAddress, typ cube.DeviceType, add bool) string {
 		return cube.CmdLinkPartner(cube.Target{RFAddress: to, RoomID: 1, Room: true}, add, rf, typ).String()
 	}
 	unlink, _, ok := RemoveCommands(snap, radA, cube.DeviceRadiatorThermostat, nil)
-	if want := []string{room(radB, radA, cube.DeviceRadiatorThermostat, false)}; !ok || !slices.Equal(strs(unlink.Lines), want) {
-		t.Fatalf("the removal's unlink: %v %v, want %v", strs(unlink.Lines), ok, want)
+	if want := []string{room(radB, radA, cube.DeviceRadiatorThermostat, false)}; !ok || !slices.Equal(cubewatch.Strings(unlink.Lines), want) {
+		t.Fatalf("the removal's unlink: %v %v, want %v", cubewatch.Strings(unlink.Lines), ok, want)
 	}
 	cmds := RelinkCommands(snap, 1, nil)
 	if len(cmds) != 3 {
@@ -274,7 +268,7 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		typ cube.DeviceType
 		to  cube.RFAddress
 	}{{wallT, cube.DeviceWallThermostat, radA}, {radA, cube.DeviceRadiatorThermostat, radB}, {radB, cube.DeviceRadiatorThermostat, radA}} {
-		if got := strs(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
+		if got := cubewatch.Strings(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
 			t.Errorf("the re-link of %s: %v, want first %s", c.rf, got, room(c.to, c.rf, c.typ, true))
 		}
 	}
@@ -282,7 +276,7 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		cube.CmdLinkPartner(cube.Target{RFAddress: radA}, true, wallT, cube.DeviceWallThermostat).String(),
 		cube.CmdLinkPartner(cube.Target{RFAddress: radA}, true, radB, cube.DeviceRadiatorThermostat).String(),
 		cube.CmdSetGroup(radA, 1, false).String()}
-	if got := strs(cmds[1].Lines); !slices.Equal(got, want) {
+	if got := cubewatch.Strings(cmds[1].Lines); !slices.Equal(got, want) {
 		t.Fatalf("the re-link of %s:\n%v\nwant\n%v", radA, got, want)
 	}
 	// Unlink all and re-link: each member's unlink first, then the
@@ -297,10 +291,10 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		typ cube.DeviceType
 		to  cube.RFAddress
 	}{{wallT, cube.DeviceWallThermostat, radA}, {radA, cube.DeviceRadiatorThermostat, radB}, {radB, cube.DeviceRadiatorThermostat, radA}} {
-		if got := strs(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, false) {
+		if got := cubewatch.Strings(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, false) {
 			t.Errorf("the unlink of %s: %v, want first %s", c.rf, got, room(c.to, c.rf, c.typ, false))
 		}
-		if got := strs(cmds[3+i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
+		if got := cubewatch.Strings(cmds[3+i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
 			t.Errorf("the re-link of %s after the unlinks: %v, want first %s", c.rf, got, room(c.to, c.rf, c.typ, true))
 		}
 	}
@@ -344,7 +338,7 @@ func inRoom(t *testing.T, rf cube.RFAddress, room uint8) *cubelan.Snapshot {
 func TestMoveCommandsNameTheCLinesRoom(t *testing.T) {
 	const moved cube.RFAddress = 0x0a0204
 	unlink := func(snap *cubelan.Snapshot) []string {
-		return lineStrings(linkLines(snap, RoomMaster(snap, 2), moved, cube.DeviceRadiatorThermostat, 2, RoomMembers(snap, 2, nil), false, true))
+		return cubewatch.Strings(linkLines(snap, RoomMaster(snap, 2), moved, cube.DeviceRadiatorThermostat, 2, RoomMembers(snap, 2, nil), false, true))
 	}
 	for _, c := range []struct {
 		name          string
@@ -368,7 +362,7 @@ func TestMoveCommandsNameTheCLinesRoom(t *testing.T) {
 			if c.from != 0 {
 				want = append(want, unlink(snap)...)
 			}
-			if got := lineStrings(out.Lines); !slices.Equal(got, want) {
+			if got := cubewatch.Strings(out.Lines); !slices.Equal(got, want) {
 				t.Fatalf("out:\n%v\nwant\n%v", got, want)
 			}
 			if len(out.Lines) > 0 && (out.Wakeup != c.wakeRoom || out.WakeTarget != c.own || out.RoomID != c.from) {
@@ -382,15 +376,6 @@ func TestMoveCommandsNameTheCLinesRoom(t *testing.T) {
 			}
 		})
 	}
-}
-
-// lineStrings is lines as they go to the Cube.
-func lineStrings(lines []cube.Message) []string {
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		out[i] = l.String()
-	}
-	return out
 }
 
 // The masters a write that changes rooms' members leaves (the owner,

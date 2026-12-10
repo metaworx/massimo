@@ -17,6 +17,8 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -187,12 +189,7 @@ func TestRestoreRemovedCube(t *testing.T) {
 	}
 	defer other.Close()
 	greeting := recorded(t)
-	second := &fakecube.Server{Greeting: greeting}
-	addr2, err := second.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer second.Close()
+	_, addr2 := cubewatch.Start(t, cubewatch.WithGreeting(greeting))
 	_, port, _ := net.SplitHostPort(addr2)
 	p, _ := strconv.Atoi(port)
 	rg := startServer(t, stored(), withOptions(Options{DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{other.Addr()}, DiscoveryWait: 200 * time.Millisecond, CubePort: p}))
@@ -286,12 +283,7 @@ func TestAddFoundCube(t *testing.T) {
 	}
 	defer other.Close()
 	greeting := recorded(t)
-	second := &fakecube.Server{Greeting: greeting}
-	addr2, err := second.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer second.Close()
+	_, addr2 := cubewatch.Start(t, cubewatch.WithGreeting(greeting))
 	_, port, _ := net.SplitHostPort(addr2)
 	p, _ := strconv.Atoi(port)
 	r := startServer(t, stored(), withOptions(Options{DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{other.Addr()}, DiscoveryWait: 200 * time.Millisecond, CubePort: p}))
@@ -392,16 +384,11 @@ func TestRemovedCubeIsListedAsFound(t *testing.T) {
 		}
 		defer disc.Close()
 		greeting := recorded(t)
-		fc := &fakecube.Server{Greeting: greeting}
-		addr, err := fc.Start("127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer fc.Close()
+		_, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting))
 		_, port, _ := net.SplitHostPort(addr)
 		p, _ := strconv.Atoi(port)
 		opts := Options{DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{disc.Addr()}, DiscoveryWait: 200 * time.Millisecond, CubePort: p}
-		st := testStore(t, "")
+		st := storekit.Open(t, "")
 		r := startServer(t, onStore(st), withOptions(opts), withCubes(configuredCubes(t, st)...))
 		ts := r.ts
 		if code, _ := postDiscovery(t, ts); code != 200 {
@@ -432,13 +419,8 @@ func TestRemovedCubeIsListedAsFound(t *testing.T) {
 
 	t.Run("plain address", func(t *testing.T) {
 		greeting := recorded(t)
-		fc := &fakecube.Server{Greeting: greeting}
-		addr, err := fc.Start("127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer fc.Close()
-		st := testStore(t, "")
+		_, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting))
+		st := storekit.Open(t, "")
 		plain := store.FileCube{Values: map[string]store.FileValue{store.FieldAddress: {Variable: "MASSIMO_CUBE_ADDRESS", Value: addr}}}
 		r := startServer(t, onStore(st), withOptions(Options{FileCubes: map[string]store.FileCube{"": plain},
 			DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{testkit.ListenPacket(t).LocalAddr().String()}}),

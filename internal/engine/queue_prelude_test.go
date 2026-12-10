@@ -51,7 +51,7 @@ func TestQueueSendsThePreludesResets(t *testing.T) {
 			for _, rf := range c.want {
 				want = append(want, cube.CmdResetError(rf).String())
 			}
-			sameSent(t, lines, append(want, strs(c.cmd.Lines...)...))
+			sameSent(t, lines, append(want, cubewatch.Strings(c.cmd.Lines)...))
 		})
 	}
 }

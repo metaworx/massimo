@@ -68,10 +68,10 @@ func TestListenPacket(t *testing.T) {
 	}
 }
 
-// bindRecorder is a recorder that records a skip too: its Skipf ends the
+// bindRecorder is a failRecorder that records a skip too: its Skipf ends the
 // goroutine it runs in, as the real one does.
 type bindRecorder struct {
-	recorder
+	failRecorder
 	skipped string
 }
 
@@ -106,7 +106,7 @@ func TestBindOrSkip(t *testing.T) {
 		{"a port taken", inUse, false, true},
 		{"no error", nil, false, false},
 	} {
-		r := &bindRecorder{recorder: recorder{TB: t}}
+		r := &bindRecorder{failRecorder: failRecorder{TB: t}}
 		done := make(chan struct{})
 		go func() {
 			defer close(done)

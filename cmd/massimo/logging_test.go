@@ -20,6 +20,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // resetLogLevel clears MASSIMO_LOG_LEVEL for the test, and puts the
@@ -129,7 +130,7 @@ func TestServeRefusesAnUnknownLogLevel(t *testing.T) {
 func TestServeLogLevelFlagWins(t *testing.T) {
 	t.Parallel()
 	proxyAddr := freeAddr(t)
-	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + startFakeCube(t), env.LogLevel + "=error"}, "-log-level", "debug", "-proxy", proxyAddr)
+	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t), env.LogLevel + "=error"}, "-log-level", "debug", "-proxy", proxyAddr)
 	s.log.Await(t, 0, "cube proxy listening", testkit.Msg("cube proxy listening"), serveWait)
 	conn, err := net.DialTimeout("tcp", proxyAddr, 5*time.Second)
 	if err != nil {
@@ -291,7 +292,7 @@ func TestServeLogFile(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "serve.log")
 	os.WriteFile(path, []byte("time=2026-11-10T10:00:00Z level=INFO msg=\"api listening\"\n"), 0o644)
-	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + startFakeCube(t)}, "-log", path, "-proxy", "off", "-sighup", "reload")
+	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t)}, "-log", path, "-proxy", "off", "-sighup", "reload")
 	if r, _ := s.log.Await(t, 0, "the start's rotation", testkit.Msg("log rotated"), serveWait); r.Attrs["reason"] != "format" || r.Attrs["previous"] != "serve.log.1" {
 		t.Errorf("the start's rotation: %v", r)
 	}

@@ -75,7 +75,7 @@ func TestHeldRequestNotHeld(t *testing.T) {
 	refuse := httpServer(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no key", http.StatusUnauthorized)
 	})
-	f := run(t, func(tb testing.TB) { HoldRequest(tb, refuse, http.MethodPut, "/x", nil, "abcdef", 3).Held() })
+	f := FailureOf(t, func(tb testing.TB) { HoldRequest(tb, refuse, http.MethodPut, "/x", nil, "abcdef", 3).Held() })
 	if want := "the server answered 401 Unauthorized before it read the request's body"; !strings.HasPrefix(f, want) {
 		t.Errorf("failed %q, want it to begin %q", f, want)
 	}
@@ -83,7 +83,7 @@ func TestHeldRequestNotHeld(t *testing.T) {
 	release := make(chan struct{})
 	silent := httpServer(t, func(w http.ResponseWriter, r *http.Request) { <-release })
 	t.Cleanup(func() { close(release) }) // before the server's Close, which waits for the handler
-	f = run(t, func(tb testing.TB) {
+	f = FailureOf(t, func(tb testing.TB) {
 		HoldRequest(tb, silent, http.MethodPut, "/x", nil, "abcdef", 3).Held(For(20 * time.Millisecond))
 	})
 	if want := "the server did not hold the request, no 100 Continue: timed out after "; !strings.HasPrefix(f, want) {
@@ -100,7 +100,7 @@ func TestHeldRequestNoAnswer(t *testing.T) {
 		panic(http.ErrAbortHandler) // closes the connection without an answer
 	})
 	var moments *Moments
-	f := run(t, func(tb testing.TB) {
+	f := FailureOf(t, func(tb testing.TB) {
 		req := HoldRequest(tb, addr, http.MethodPut, "/x", nil, "abcdef", 3)
 		moments = req.m
 		req.Held()

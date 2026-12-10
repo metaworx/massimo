@@ -5,16 +5,9 @@ package serve
 
 import (
 	"context"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/tls"
-	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
-	"math/big"
 	"net"
 	"net/http"
 	"os"
@@ -26,31 +19,12 @@ import (
 
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/server"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
-
-// testPair writes a self-signed certificate for localhost into dir.
-func testPair(t *testing.T, dir string) (certPath, keyPath, fingerprint string) {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "localhost"}, DNSNames: []string{"localhost"},
-		NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
-	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyDER, _ := x509.MarshalECPrivateKey(key)
-	certPath, keyPath = filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
-	os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
-	os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}), 0o600)
-	return certPath, keyPath, certs.Fingerprint(der)
-}
 
 func TestTLSSource(t *testing.T) {
 	t.Parallel()
-	certPath, keyPath, _ := testPair(t, t.TempDir())
+	certPath, keyPath, _ := testkit.CertPair(t, t.TempDir())
 	if src, err := tlsSource(TLS{}, "", "", nil); err != nil || src != nil {
 		t.Fatalf("off: %v %v", src, err)
 	}
@@ -100,7 +74,7 @@ func TestTLSSource(t *testing.T) {
 // takes no data directory, and writes nothing beside the hook it reads.
 func TestCheckTLS(t *testing.T) {
 	t.Parallel()
-	certPath, keyPath, _ := testPair(t, t.TempDir())
+	certPath, keyPath, _ := testkit.CertPair(t, t.TempDir())
 	dir := t.TempDir()
 	hook := filepath.Join(dir, "hook.sh")
 	os.WriteFile(hook, []byte("#!/bin/sh\n"), 0o755)
@@ -146,8 +120,8 @@ func TestCheckTLS(t *testing.T) {
 // a reload says each by a code (cmd/massimo).
 func TestCheckTLSPair(t *testing.T) {
 	t.Parallel()
-	certPath, keyPath, _ := testPair(t, t.TempDir())
-	_, otherKey, _ := testPair(t, t.TempDir())
+	certPath, keyPath, _ := testkit.CertPair(t, t.TempDir())
+	_, otherKey, _ := testkit.CertPair(t, t.TempDir())
 	bad := filepath.Join(t.TempDir(), "bad.pem")
 	if err := os.WriteFile(bad, []byte("no PEM\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -172,7 +146,7 @@ func TestCheckTLSPair(t *testing.T) {
 // /healthz over https.
 func TestServeTLS(t *testing.T) {
 	t.Parallel()
-	certPath, keyPath, fp := testPair(t, t.TempDir())
+	certPath, keyPath, der := testkit.CertPair(t, t.TempDir())
 	src, err := tlsSource(TLS{Mode: "files", Cert: certPath, Key: keyPath}, "", "", quietLog())
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +174,7 @@ func TestServeTLS(t *testing.T) {
 			Fingerprint string `json:"fingerprint"`
 		} `json:"tls"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || !h.OK || h.TLS.Source != "files" || h.TLS.Fingerprint != fp {
+	if err := json.NewDecoder(resp.Body).Decode(&h); err != nil || !h.OK || h.TLS.Source != "files" || h.TLS.Fingerprint != certs.Fingerprint(der) {
 		t.Fatalf("healthz over TLS: %v %+v", err, h)
 	}
 	if got := resp.Header.Get("Strict-Transport-Security"); got != "max-age=604800" {

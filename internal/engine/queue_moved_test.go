@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
@@ -20,22 +19,8 @@ import (
 // new address since (SetAddress wakes its dial loop), which would open a
 // second connection to the Cube.
 func TestMovedReconnectKeepsTheNewConnection(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old := &fakecube.Server{Greeting: greeting}
-	oldAddr, err := old.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer old.Close()
-	moved := &fakecube.Server{Greeting: greeting}
-	newAddr, err := moved.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer moved.Close()
+	_, oldAddr := cubewatch.Start(t)
+	moved, newAddr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := cubelan.New(cubelan.Options{Addr: oldAddr})

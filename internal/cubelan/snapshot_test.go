@@ -7,17 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // A snapshot built from a greeting's lines holds what a connection
 // holds, and gives the same lines back.
 func TestSnapshotOf(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	s, err := SnapshotOf(greeting, time.Now())
 	if err != nil {
 		t.Fatal(err)

@@ -55,15 +55,6 @@ func (f *rebootFake) none(t *testing.T) {
 	}
 }
 
-func decodeReboot(t *testing.T, text string) rebootView {
-	t.Helper()
-	var v rebootView
-	if err := json.Unmarshal([]byte(text), &v); err != nil {
-		t.Fatalf("%v: %s", err, text)
-	}
-	return v
-}
-
 // rebootAnswer is the answer to POST /api/v1/reboot.
 type rebootAnswer struct {
 	OK bool      `json:"ok"`
@@ -91,7 +82,7 @@ func TestRebootRoutes(t *testing.T) {
 	manager := userToken(t, s.opts.Store, "manager1", store.RoleManager)
 	path := "/api/v1/reboot"
 	code, text := callAPI(t, ts, "GET", path, "secret", "")
-	if v := decodeReboot(t, text); code != 200 || !v.Available || v.By != "systemd" || v.Blocked != "" || v.At != nil {
+	if v := testkit.DecodeJSON[rebootView](t, text); code != 200 || !v.Available || v.By != "systemd" || v.Blocked != "" || v.At != nil {
 		t.Fatalf("GET as owner: %d %s", code, text)
 	}
 	for _, m := range []string{"GET", "POST", "DELETE"} {
@@ -126,7 +117,7 @@ func TestRebootRoutes(t *testing.T) {
 	}
 	f.none(t)
 	code, text = callAPI(t, ts, "GET", path, "secret", "")
-	if v := decodeReboot(t, text); code != 200 || v.Available || v.Blocked != rebootBegun || v.At == nil || !v.Begun {
+	if v := testkit.DecodeJSON[rebootView](t, text); code != 200 || v.Available || v.Blocked != rebootBegun || v.At == nil || !v.Begun {
 		t.Fatalf("GET after the reboot began: %d %s", code, text)
 	}
 	if code, text := callAPI(t, ts, "DELETE", path, "secret", ""); code != 409 || errorOf(text) != rebootBegun || !refusalHas(t, text, "reboot_begun", "null") {
@@ -173,7 +164,7 @@ func TestRebootDelayAndTakeBack(t *testing.T) {
 		}
 		testkit.Between(t, "the reboot's time for "+strconv.Quote(c.body), answer.At, sent, answered, c.want)
 		code, text = callAPI(t, ts, "GET", path, "secret", "")
-		if v := decodeReboot(t, text); code != 200 || v.Available || v.Blocked != rebootWaiting || v.At == nil || !v.At.Equal(answer.At) || v.Begun {
+		if v := testkit.DecodeJSON[rebootView](t, text); code != 200 || v.Available || v.Blocked != rebootWaiting || v.At == nil || !v.At.Equal(answer.At) || v.Begun {
 			t.Fatalf("GET while it waits: %d %s", code, text)
 		}
 		if code, text := callAPI(t, ts, "POST", path, "secret", `{"delay": 0}`); code != 409 || errorOf(text) != rebootWaiting || !refusalHas(t, text, "reboot_waiting", "null") {
@@ -191,7 +182,7 @@ func TestRebootDelayAndTakeBack(t *testing.T) {
 			t.Fatalf("audit %+v", rows)
 		}
 		code, text = callAPI(t, ts, "GET", path, "secret", "")
-		if v := decodeReboot(t, text); code != 200 || !v.Available || v.At != nil {
+		if v := testkit.DecodeJSON[rebootView](t, text); code != 200 || !v.Available || v.At != nil {
 			t.Fatalf("GET after taking it back: %d %s", code, text)
 		}
 	}
@@ -227,7 +218,7 @@ func TestRebootBlocked(t *testing.T) {
 		opts.Reboot, opts.Update = o, update
 		ts := startServer(t, withOptions(opts)).ts
 		code, text := callAPI(t, ts, "GET", path, "secret", "")
-		if v := decodeReboot(t, text); code != 200 || v.Available || v.Blocked != want || v.BlockedCode != wantCode {
+		if v := testkit.DecodeJSON[rebootView](t, text); code != 200 || v.Available || v.Blocked != want || v.BlockedCode != wantCode {
 			t.Fatalf("GET, want %q %s: %d %s", want, wantCode, code, text)
 		}
 		if code, text := callAPI(t, ts, "POST", path, "secret", `{"delay": 0}`); code != 409 || errorOf(text) != want || !refusalHas(t, text, wantCode, "null") {
@@ -275,7 +266,7 @@ func TestRebootBlocked(t *testing.T) {
 	var answer string
 	if !testkit.Within(5*time.Second, func() bool {
 		_, answer = callAPI(t, ts, "GET", path, "secret", "")
-		v := decodeReboot(t, answer)
+		v := testkit.DecodeJSON[rebootView](t, answer)
 		return v.Error == failing.err.Error() && v.Code == "reboot_failed" && reflect.DeepEqual(v.Params, map[string]any{"reason": failing.err.Error()}) &&
 			v.Available && v.At == nil
 	}) {
@@ -290,7 +281,7 @@ func TestRebootBlocked(t *testing.T) {
 	failing.called(t)
 	if !testkit.Within(5*time.Second, func() bool {
 		_, answer = callAPI(t, ts, "GET", path, "secret", "")
-		v := decodeReboot(t, answer)
+		v := testkit.DecodeJSON[rebootView](t, answer)
 		return v.Error == "the computer has not rebooted within 50ms; the reboot helper's log says why" && v.Code == "reboot_not_done" &&
 			reflect.DeepEqual(v.Params, map[string]any{"after": "50ms"}) && v.Available && !v.Begun
 	}) {
@@ -302,11 +293,11 @@ func TestRebootBlocked(t *testing.T) {
 	}
 	s.SetRebootAllowed(false)
 	_, text := callAPI(t, ts, "GET", path, "secret", "")
-	if v := decodeReboot(t, text); v.Available || v.Blocked != rebootSwitchedOff || v.At != nil || v.Error != "" {
+	if v := testkit.DecodeJSON[rebootView](t, text); v.Available || v.Blocked != rebootSwitchedOff || v.At != nil || v.Error != "" {
 		t.Fatalf("GET once switched off: %s", text)
 	}
 	s.SetRebootAllowed(true)
-	if _, text := callAPI(t, ts, "GET", path, "secret", ""); !decodeReboot(t, text).Available {
+	if _, text := callAPI(t, ts, "GET", path, "secret", ""); !testkit.DecodeJSON[rebootView](t, text).Available {
 		t.Fatalf("GET once switched on again: %s", text)
 	}
 	failing.none(t)
@@ -327,7 +318,7 @@ func TestRebootOpenServer(t *testing.T) {
 	ts := startServer(t, withOptions(opts)).ts
 	path := "/api/v1/reboot"
 	h := map[string]string{"X-Forwarded-For": "192.168.1.20"}
-	if code, text := sendWith(t, ts, "GET", path, "", h); code != 200 || decodeReboot(t, text).Available || decodeReboot(t, text).Blocked != openRebootRefused {
+	if code, text := sendWith(t, ts, "GET", path, "", h); code != 200 || testkit.DecodeJSON[rebootView](t, text).Available || testkit.DecodeJSON[rebootView](t, text).Blocked != openRebootRefused {
 		t.Fatalf("GET through the proxy: %d %s", code, text)
 	}
 	if code, text := sendWith(t, ts, "POST", path, "{}", h); code != 403 || errorOf(text) != openRebootRefused || !refusalHas(t, text, "reboot_open", "null") {

@@ -10,28 +10,12 @@ import (
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // The fake's refusal is the kernel's (Linux): a refused client's dial
 // times out, as against a Cube. These tests dial with a short timeout.
-
-// singleFake starts a fake Cube that serves one client at a time.
-func singleFake(t *testing.T) (*fakecube.Server, string) {
-	t.Helper()
-	g, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: g, SingleClient: true, HoldDead: time.Hour}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { srv.Close() })
-	return srv, addr
-}
 
 // quickDial dials with a timeout short enough for a test.
 func quickDial(ctx context.Context, addr string) (net.Conn, error) {
@@ -45,7 +29,7 @@ func quickDial(ctx context.Context, addr string) (net.Conn, error) {
 // the link is connected again.
 func TestAStaleCubeAfterTheHold(t *testing.T) {
 	t.Parallel()
-	srv, addr := singleFake(t)
+	srv, addr := cubewatch.Start(t, cubewatch.SingleClient(time.Hour))
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -91,7 +75,7 @@ func TestAStaleCubeAfterTheHold(t *testing.T) {
 // behind, is busy.
 func TestABusyCube(t *testing.T) {
 	t.Parallel()
-	srv, addr := singleFake(t)
+	srv, addr := cubewatch.Start(t, cubewatch.SingleClient(time.Hour))
 	other, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
