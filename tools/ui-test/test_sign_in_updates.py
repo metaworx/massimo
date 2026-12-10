@@ -11,9 +11,9 @@ import json
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from conftest import TOKEN, URL, api_call
-from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in, own_page
-from test_login import status_with
+from conftest import TOKEN, URL, api_call, status_with
+from helpers import (LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in, own_page,
+                     IN_FIELD)
 
 OPEN_SETUP = json.dumps({"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True})
 
@@ -334,7 +334,7 @@ def test_a_late_fingerprint_makes_no_token(new_context, case, watch, guard):
 
 
 WAY = "#login-ways .login-way[data-way='%s']"
-IN_FIELD = "!!document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)"
+
 KEPT = {"status": {"can": True, "user": "operator", "ask": "start", "plain": False}}
 
 

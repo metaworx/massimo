@@ -12,31 +12,18 @@ the fixture reads (ROOMS), since the fake Cube does not change its
 states. The server's own state events of a device kept, which an
 earlier test's write brings, draw the server's data until keep's read
 draws the told ones again, so a check of them waits, and a problem list
-is opened again where a redraw closed it (open_list; AP ToldData,
+is opened again where a redraw closed it (open_problem_list; AP ToldData,
 Block 4).
 """
 import json
 import re
 
-from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until,
-                     sign_icons)
-from test_new_batteries import Device
-from test_room_more import open_list
+from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until, Device,
+                     change_room, head_problem_icons, head_shows, open_problem_list, sign_icons)
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js), which
 # the fixture reads answers with what a test puts in.
 ROOMS = "**/rooms?devices=all"
-
-
-def change_room(room_id, fn):
-    """A change of the rooms read (reads.change) that applies fn to the
-    room room_id alone."""
-    def change(rooms):
-        for r in rooms or []:
-            if r.get("id") == room_id:
-                fn(r)
-        return rooms
-    return change
 
 
 def test_tiles_device_list_configuration(page, case):
@@ -59,23 +46,6 @@ def test_tiles_device_list_configuration(page, case):
     tile.locator(".config-tabs .close").click()
     assert tile.locator(".config-body").count() == 0, "configuration closes"
     assert scroll_width(page) <= case.width, "no horizontal scroll on the tiles"
-
-
-def head_icons(room):
-    """The icons of a tile head's problems, by their symbols."""
-    return sign_icons(room.locator(".tile-head .problems-sum"))
-
-
-def head_shows(room, want, what, tone=None):
-    """Waits until a tile head's problems show the icons want, the first
-    in tone where given (settled)."""
-    def look():
-        icons = head_icons(room)
-        first = room.locator(".tile-head .problems-sum svg").first.get_attribute("class", timeout=look_ms()) or "" if tone else ""
-        return icons, first
-    ok, got = settled(room.page, look, lambda g: (g[0] == want if not callable(want) else want(g[0])) and (tone is None or tone in g[1]))
-    assert ok, f"{what}: {got}"
-    return got[0]
 
 
 # Gives the open window contact the times of a window open for `ago`
@@ -148,13 +118,13 @@ def test_open_window(page, case, reads):
       return { rf: d.rf_address, window: d.window };
     }""")
     reads.device(w["rf"], window=w["window"])
-    assert head_icons(room) == ["#icon-window-sash-open"], "half a second before the warning"
+    assert head_problem_icons(room) == ["#icon-window-sash-open"], "half a second before the warning"
     assert wait_until(page, "document.querySelector('.room .tile-head .problems-sum use[href=\"#mark-sash-warn\"]') !== null", 3), \
         "the tile turns amber by the clock alone"
     summary = room.locator(".tile-head .problems-sum")
     assert OPEN[case.lang] in (summary.get_attribute("aria-label") or "").lower(), "named to a screen reader"
     assert page.locator(".room").first.locator(".problems").count() == 0, "nothing in the head of a room with closed windows"
-    open_list(room, """(d) => { const e = d.querySelectorAll('.problem-entry');
+    open_problem_list(room, """(d) => { const e = d.querySelectorAll('.problem-entry');
       return e.length === 1 && e[0].querySelector('.flag').innerText.startsWith(%s) && e[0].querySelectorAll('.flag .age').length === 1; }"""
               % json.dumps(OPEN[case.lang]), "the contact, open, with the opening's age")
     page.keyboard.press("Escape")
@@ -301,7 +271,7 @@ def test_problems_in_the_heads(page, case, reads):
     two = page.evaluate("state.rooms.find((r) => r.name === window.__room).devices.filter((d) => isThermostat(d)).length >= 2")
     icons = head_shows(room, lambda i: i[:2] == ["#icon-radio-small+#mark-corner-x", "#icon-battery"] and (not two or "#icon-shuffle" in i),
                        "radio with its cross, then battery, and the mixed modes where two differ, radio in red", tone="tone-bad")
-    open_list(room, """(d) => { const e = d.querySelector('.problem-entry'); return !!e && e.innerText.includes(t('badge.communicationError'))
+    open_problem_list(room, """(d) => { const e = d.querySelector('.problem-entry'); return !!e && e.innerText.includes(t('badge.communicationError'))
       && e.innerText.includes(t('badge.batteryWeak')); }""", "the device with its badges")
     entries = room.locator(".tile-head .problem-entry")
     first = entries.first.inner_text()
@@ -335,7 +305,7 @@ def test_problems_in_the_heads(page, case, reads):
     }""")
     if told["vwt"]:
         reads.device(told["vwt"], state={"error": True})
-    open_list(room, "(d) => d.querySelectorAll('.problem-entry').length === %d" % listed, "the virtual thermostat not listed")
+    open_problem_list(room, "(d) => d.querySelectorAll('.problem-entry').length === %d" % listed, "the virtual thermostat not listed")
     page.keyboard.press("Escape")
     room.locator(".room-name-btn").click()
 
@@ -368,7 +338,7 @@ def test_stale_and_expert(page, case, reads):
     tile = page.locator(".room").first
     tile.locator(".room-problems .problems-sum use[href='#icon-set-dial']").wait_for(state="attached")
     assert tile.locator(".tile-notices").is_hidden(), "no line on the tile: the room's commands are not refused"
-    open_list(tile, "(d) => d.querySelector('.problems-list').innerText.includes(%s)" % json.dumps(STALE[case.lang]),
+    open_problem_list(tile, "(d) => d.querySelector('.problems-list').innerText.includes(%s)" % json.dumps(STALE[case.lang]),
               "the pill lists the devices not seen for long")
     page.keyboard.press("Escape")
     assert tile.locator(".temp-val.stale").count() == 1, "stale measured temperature greyed"
@@ -619,11 +589,11 @@ def test_battery_levels(page, case, reads):
         assert ok, f"{level}, flag {flag}: the battery's icon {want}: {got}"
 
     battery_tone("weak", False, "tone-warn")
-    open_list(room, "(d) => !!d.querySelector('.problem-entry') && d.querySelector('.problem-entry').innerText.includes(t('badge.batteryWeak'))",
+    open_problem_list(room, "(d) => !!d.querySelector('.problem-entry') && d.querySelector('.problem-entry').innerText.includes(t('badge.batteryWeak'))",
               "weak's word")
     page.keyboard.press("Escape")
     battery_tone("low", True, "tone-bad")
-    open_list(room, "(d) => !!d.querySelector('.problem-entry') && d.querySelector('.problem-entry').innerText.includes(t('badge.batteryLow'))",
+    open_problem_list(room, "(d) => !!d.querySelector('.problem-entry') && d.querySelector('.problem-entry').innerText.includes(t('badge.batteryLow'))",
               "low's word")
     page.keyboard.press("Escape")
     battery_tone("ok", True, None)
@@ -696,7 +666,7 @@ def test_not_ready_line(page, case, reads):
     line.locator(".tile-notices-show").click()
     listed = tile.locator(".room-problems .problems-list")
     listed.wait_for(state="visible")
-    open_list(tile, """(d) => { const text = d.querySelector('.problems-list').innerText; return text.includes(%s) && text.includes(t('badge.notReported'))
+    open_problem_list(tile, """(d) => { const text = d.querySelector('.problems-list').innerText; return text.includes(%s) && text.includes(t('badge.notReported'))
       && d.querySelectorAll(":scope > summary use[href='#icon-paused']").length === 1; }""" % json.dumps(not_ready),
               "the room's own notice and the device not reported in the pill, the pause sign among its icons")
     page.keyboard.press("Escape")

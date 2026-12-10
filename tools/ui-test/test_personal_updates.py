@@ -13,12 +13,10 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, mark, open_main_menu, pause_clock, released, replaced, show_view, undo,
-                     wait_held, wait_rooms, wait_until, sign_in, expire, sign_off, own_page, request_taken)
-from test_admin_updates import menu_mark
-from test_notifications import FAKE_PUSH, reload_with
-from test_oidc import CLIENT_ID, SECRET, provider  # noqa: F401, the fixture
+from conftest import TOKEN, URL, api_call, forget_rules
+from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, mark, open_main_menu, pause_clock, released, replaced, show_view,
+                     wait_held, wait_rooms, wait_until, sign_in, expire, sign_off, FAKE_PUSH, OIDC_CLIENT_ID, OIDC_SECRET, STALE_ROW, WINDOW_ROW,
+                     flip_stale, menu_mark, notify_puts, notify_shown, reload_with, own_page, request_taken)
 
 
 NAME = "#profile-display-name"
@@ -155,7 +153,7 @@ def test_the_app_names_a_linked_account_by_its_provider(new_context, case, watch
     from every enabled provider, not by the provider's key."""
     key = f"app-{case.width}-{case.lang}"
     name = "App " + case.lang
-    api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
+    api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
     try:
         api_call("POST", "api/v1/users/owner/identities", {"provider": key, "email": provider.email})
         page = own_page(new_context, guard, watch, bridge={'kind': 'server', 'token': TOKEN})
@@ -382,15 +380,6 @@ def test_the_next_user_finds_no_scheme_being_edited(new_context, case, watch, gu
 
 # --- Notifications ---------------------------------------------------------
 
-WINDOW = "#notify-rules .notify-row[data-kind=window_open] input[type=number]"
-
-
-def notify_shown(page):
-    """Notifications shown, its rules and devices read."""
-    with request_taken(page, "/api/v1/me/push"):
-        show_view(page, "notify")
-    page.locator(WINDOW).wait_for()
-
 
 def test_a_rule_being_written_stays_when_shown_again(page, case):
     """A window's delay typed out of bounds, refused on its field and not
@@ -401,14 +390,14 @@ def test_a_rule_being_written_stays_when_shown_again(page, case):
     Nothing is sent."""
     reload_with(page, FAKE_PUSH)
     notify_shown(page)
-    box = page.locator(WINDOW)
+    box = page.locator(WINDOW_ROW)
     commit_field(box, "2000")
     row = page.locator("#notify-rules .notify-row[data-kind=window_open]")
     row.locator(".warn-text").wait_for(state="visible")
     label = page.locator("#notify-label")
     label.fill("Typed device name")
     box.focus()
-    sels = [WINDOW, "#notify-rules .notify-row[data-kind=frost] input[type=checkbox]", "#notify-label"]
+    sels = [WINDOW_ROW, "#notify-rules .notify-row[data-kind=frost] input[type=checkbox]", "#notify-label"]
     mark(page, sels)
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and "/api/v1/me/" in r.url else None)
@@ -418,7 +407,7 @@ def test_a_rule_being_written_stays_when_shown_again(page, case):
     assert replaced(page, sels) == [], f"the same elements after the read: {replaced(page, sels)}"
     assert box.input_value() == "2000", "the delay typed kept"
     assert box.get_attribute("aria-invalid") == "true" and row.locator(".warn-text").is_visible(), "still marked, the range before it"
-    assert page.evaluate("document.activeElement === document.querySelector(%r)" % WINDOW), "the focus where it was"
+    assert page.evaluate("document.activeElement === document.querySelector(%r)" % WINDOW_ROW), "the focus where it was"
     assert label.input_value() == "Typed device name", "the name typed kept"
     assert writes == [], f"nothing sent: {writes}"
     commit_field(box, "30")
@@ -468,33 +457,12 @@ def test_a_late_read_of_the_devices_reaches_nothing_of_the_next_user(new_context
         page.unroute("**/api/v1/me/push")
 
 
-STALE = "#notify-rules .notify-row[data-kind=device_stale] input[type=checkbox]"
-
-
-def notify_puts(page):
-    """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
-    puts = []
-    page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
-            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
-    return puts
-
-
-def forget_rules():
-    undo("the owner's notify preference", lambda: api_call("DELETE", "api/v1/me/preferences/notify"))
-
-
 def pause(page):
     """Playwright's clock paused at the page's now: the rule's second does
     not pass by itself. Under it the test drives the page by evaluate and
     by Python's own waits (wait_until), none of which waits on a timer or
     a frame of the page's (helpers.pause_clock, which says why seconds)."""
     pause_clock(page)
-
-
-def flip_stale(page):
-    """The device_stale rule's switch flipped, as a click does, without the
-    click's own waits for the page's frames."""
-    page.locator(STALE).evaluate("(i) => i.click()")
 
 
 def test_a_rule_changed_just_before_sign_out_is_sent_first(new_context, case, watch, guard):
@@ -542,7 +510,7 @@ def test_a_rule_changed_before_another_users_sign_in_is_dropped(new_context, cas
         page.clock.run_for(2000)  # the rule's second, and more, passes at once: a save wrongly resumed would have gone by now
         answered(page)  # and the PUT it sent, had there been one, has its answer
         assert puts == [], f"nothing sent: {puts}"
-        assert page.locator(STALE).is_checked() == held, "the operator's own rule shown"
+        assert page.locator(STALE_ROW).is_checked() == held, "the operator's own rule shown"
     finally:
         forget_rules()
 
@@ -555,7 +523,7 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
     sent is it."""
     notify_shown(page)
     try:
-        was = page.locator(STALE).is_checked()
+        was = page.locator(STALE_ROW).is_checked()
         held = []
         hold(page, "**/api/v1/me/preferences", "GET", held, [])
         puts = notify_puts(page)
@@ -566,7 +534,7 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
         for r in held:
             released(page, r)
         page.clock.run_for(100)  # the read's drawing, not the save
-        assert page.locator(STALE).is_checked() != was, "the change kept through the read"
+        assert page.locator(STALE_ROW).is_checked() != was, "the change kept through the read"
         assert puts == [], f"nothing sent before the second: {puts}"
         with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify")):
             page.clock.run_for(1000)
@@ -592,7 +560,7 @@ def test_the_rules_wait_for_their_first_read(new_context, case, watch, guard):
     try:
         show_view(page, "notify")
         assert wait_held(page, held), "the rules asked for"
-        page.locator(STALE).wait_for(state="attached")
+        page.locator(STALE_ROW).wait_for(state="attached")
         assert page.locator("#notify-rules input[type=checkbox]:not([disabled])").count() == 0, "every switch off"
         assert page.locator("#notify-rules input[type=number]:not([disabled])").count() == 0, "every value off"
         with request_taken(page, "/api/v1/me/preferences"):
@@ -600,8 +568,8 @@ def test_the_rules_wait_for_their_first_read(new_context, case, watch, guard):
                 r.fulfill(status=200, content_type="application/json", body=json.dumps(STORED))
         frames(page)
         frames(page)
-        assert page.locator(STALE).is_checked() and page.locator(STALE).is_enabled(), "the stored rule, on"
-        assert page.locator(WINDOW).input_value() == "45", "the stored delay"
+        assert page.locator(STALE_ROW).is_checked() and page.locator(STALE_ROW).is_enabled(), "the stored rule, on"
+        assert page.locator(WINDOW_ROW).input_value() == "45", "the stored delay"
         assert puts == [], f"nothing sent: {puts}"
     finally:
         page.unroute("**/api/v1/me/preferences")

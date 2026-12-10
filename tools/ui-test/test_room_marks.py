@@ -42,8 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all
-from test_room_more import open_list
+from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all, open_problem_list
 
 # The room of the id given, else the first with two reported
 # thermostats, else the first with one; with two given, a copy of its
@@ -2052,14 +2051,14 @@ def test_members_line_after_the_deadline(page, case, reads):
 def test_shows_off_of_a_write_not_confirmed(page, case, reads):
     """A device that has not shown a setpoint write says what it shows,
     OFF for 4.5 °C. Told to the rooms' read as well (Told), the list
-    opened again where a redraw closed it (open_list)."""
+    opened again where a redraw closed it (open_problem_list)."""
     told = Told(page, reads)
     rid, d = told.rid, told.room["devices"][0]
     tile = page.locator('.room[data-id="%s"]' % rid)
     told.set({d["rf"]: {"setpoint": 4.5, "mode": "manual", "confirmation": {"state": "unconfirmed", "fields": ["setpoint"]}}})
     flag = "not confirmed" if case.lang == "en" else "nicht bestätigt"
     want = "setpoint (shows OFF)" if case.lang == "en" else "Solltemperatur (zeigt OFF)"
-    open_list(tile, """(d) => [...d.querySelectorAll('.problem-flags .flag[title]')].some((f) => f.textContent.includes(%s)
+    open_problem_list(tile, """(d) => [...d.querySelectorAll('.problem-flags .flag[title]')].some((f) => f.textContent.includes(%s)
       && f.getAttribute('title').includes(%s))""" % (json.dumps(flag), json.dumps(want)), f"the flag {flag!r} says what it shows: {want!r}")
     page.keyboard.press("Escape")
 

@@ -15,7 +15,7 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
-                     wait_until, expire, sign_in, own_page, request_taken)
+                     wait_until, expire, sign_in, UNLISTED_DEVICE, unlisted_row, own_page, request_taken)
 
 SERIAL = "KEQ0000100"
 PANEL = ".cube-panel[data-serial='%s']" % SERIAL
@@ -262,9 +262,8 @@ def test_put_into_a_room_gives_its_first_field_the_focus_at_once(page, case):
     """Put into a room… of a device without a room gives the focus to the
     form's first field in the drawing that shows it. Fails on the page
     before, where an effect gave it a frame later."""
-    from test_sign_out_late import UNLISTED, unlisted_row
     row = unlisted_row(page)
-    sel = "#unlisted .device[data-rf='%s']" % UNLISTED["rf_address"]
+    sel = "#unlisted .device[data-rf='%s']" % UNLISTED_DEVICE["rf_address"]
     try:
         assert focus_in_turn(page, sel + " .put-open", sel + " form.pair-device-form :is(input, select)"), \
             "the form's first field takes the focus in the drawing that shows it"

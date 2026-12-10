@@ -1,4 +1,4 @@
-# Testing the web UI (v1.64.0)
+# Testing the web UI (v1.65.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -326,6 +326,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `sessions_of`:
   the ids of a user's live sessions at the server.
   ("The sign-in")
+- `DIALOG_OPEN`:
+  the page script that says the sign-in card is open.
+  ("The helpers the test files shared")
+- `LEAVING_DIALOG`:
+  the selector of the leaving dialog.
+  ("The helpers the test files shared")
 
 **helpers.py, the users and keys a test makes**
 
@@ -399,6 +405,310 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `AlertsStub`:
   the log's alerts and their settling answered.
   ("The log's open alerts answered")
+
+**helpers.py, the first owner's card**
+
+- `OPEN_SERVER`:
+  who is in on an open server that still asks for its first owner.
+  ("The helpers the test files shared")
+- `IN_FIELD`:
+  the page script that says whether the focus is in a field.
+  ("The helpers the test files shared")
+- `OWNER_APP`:
+  the login status of the app's bridge on a server that asks for the first owner.
+  ("The helpers the test files shared")
+- `buttons_wrapped`:
+  the first owner's buttons whose text takes more than one line.
+  ("The helpers the test files shared")
+- `requests_noted`:
+  the requests of a method to a path, as `own_page` noted them.
+  ("The helpers the test files shared")
+- `owner_card`:
+  the card open with the first owner's form.
+  ("The helpers the test files shared")
+- `card_turned`:
+  the card turned to the sign-in, the password's way and its form.
+  ("The helpers the test files shared")
+- `each_language`:
+  a check run with each of four languages chosen in the card.
+  ("The helpers the test files shared")
+- `dice_pressed`:
+  the dice beside the first owner's password pressed.
+  ("The helpers the test files shared")
+- `mismatch_said_once`:
+  a submit whose two passwords differ has said so once.
+  ("The helpers the test files shared")
+
+**helpers.py, the integrations the pages show**
+
+- `menu_mark`:
+  the tone of ☰'s mark, empty for none.
+  ("The helpers the test files shared")
+- `stub_integrations`:
+  the integrations' routes answered with a request and an integration.
+  ("The helpers the test files shared")
+- `ON_BEHALF_HEADER`:
+  the header an integration sends for the user it acts for.
+  ("The helpers the test files shared")
+- `GUARD_IG`:
+  the uuid of the guard's integration.
+  ("The helpers the test files shared")
+- `GUARD_REQ`:
+  the uuid of the guard's integration request.
+  ("The helpers the test files shared")
+- `IG_STUB`:
+  the guard's integration as the list gives it.
+  ("The helpers the test files shared")
+- `REQ_STUB`:
+  the guard's integration request as the list gives it.
+  ("The helpers the test files shared")
+- `IG_USER`:
+  the integration's user the guard's integration has.
+  ("The helpers the test files shared")
+- `INTEGRATION_UUID`:
+  the uuid of the integration the Users tests stub.
+  ("The helpers the test files shared")
+- `PHONE_USER`:
+  the name of an integration's user behind a phone.
+  ("The helpers the test files shared")
+- `INTEGRATION_USERS`:
+  the users an integration has, as the Users list gives them.
+  ("The helpers the test files shared")
+
+**helpers.py, a setting saved, a list's rows**
+
+- `saved_line`:
+  the line of a save, naming a value as its list names it.
+  ("The helpers the test files shared")
+- `row_top`:
+  the top of a list's row from the page's top.
+  ("The helpers the test files shared")
+- `settings_change`:
+  a match of `Stream.wait` for the change event of a PUT of the settings.
+  ("The helpers the test files shared")
+
+**helpers.py, the log's open alerts' route**
+
+- `alerts_route`:
+  the log's open alerts answered as the test says at each request.
+  ("The helpers the test files shared")
+
+**helpers.py, the reported devices of the batteries**
+
+- `Device`:
+  a reported thermostat of the rooms, its level and flag told by the test.
+  ("The helpers the test files shared")
+
+**helpers.py, the notifications' page**
+
+- `FAKE_PUSH`:
+  the init script that gives the page a push service.
+  ("The helpers the test files shared")
+- `reload_with`:
+  the page loaded again with an init script before its own.
+  ("The helpers the test files shared")
+- `WINDOW_ROW`:
+  the selector of the window rule's number field.
+  ("The helpers the test files shared")
+- `notify_shown`:
+  Notifications shown, its rules and devices read.
+  ("The helpers the test files shared")
+- `STALE_ROW`:
+  the selector of the device_stale rule's switch.
+  ("The helpers the test files shared")
+- `notify_puts`:
+  the page's PUTs of the notify preference from now on.
+  ("The helpers the test files shared")
+- `flip_stale`:
+  the device_stale rule's switch flipped without the click's waits.
+  ("The helpers the test files shared")
+
+**helpers.py, the OIDC provider**
+
+- `OIDC_CLIENT_ID`:
+  the client id the fake provider takes.
+  ("The helpers the test files shared")
+- `OIDC_SECRET`:
+  the client secret the fake provider takes.
+  ("The helpers the test files shared")
+- `FakeProvider`:
+  an OIDC provider that signs in whoever comes.
+  ("The helpers the test files shared")
+
+**helpers.py, the password's eye and reopened card**
+
+- `EYE_STATE`:
+  the page script that reads an eye and its field's state.
+  ("The helpers the test files shared")
+- `eye_of`:
+  the eye of a password field.
+  ("The helpers the test files shared")
+- `say_reveal`:
+  `/healthz` answers `password_reveal` as the server's setting would.
+  ("The helpers the test files shared")
+- `reopen`:
+  the sign-in card closed and opened anew, as a later refusal opens it.
+  ("The helpers the test files shared")
+
+**helpers.py, the password's rule**
+
+- `PASSWORD_CASES`:
+  the path of the password rule's test cases.
+  ("The helpers the test files shared")
+- `WATCH_LINE`:
+  the page script that watches the line under a field.
+  ("The helpers the test files shared")
+- `SAME_LINE`:
+  the page script that says two fields share one line.
+  ("The helpers the test files shared")
+- `rule_line`:
+  what the line under a password field shows.
+  ("The helpers the test files shared")
+- `STUB_REGISTER`:
+  the page script that stubs the password's registration.
+  ("The helpers the test files shared")
+- `REAL_REGISTER`:
+  the page script that puts the real registration back.
+  ("The helpers the test files shared")
+- `user_writes`:
+  the requests other than GET the page sends to the users from now on.
+  ("The helpers the test files shared")
+
+**helpers.py, the reboot and restart pages**
+
+- `REBOOT_AVAILABLE`:
+  the answer for a reboot that is available.
+  ("The helpers the test files shared")
+- `iso_in`:
+  the time some seconds from now, as the server writes it.
+  ("The helpers the test files shared")
+- `RebootStub`:
+  the reboot's route: a GET answered, a POST or a DELETE kept.
+  ("The helpers the test files shared")
+- `reboot_text`:
+  the text of the Reboot card.
+  ("The helpers the test files shared")
+- `RESTART_AVAILABLE`:
+  the answer for a restart that is available.
+  ("The helpers the test files shared")
+- `RESTART_BLOCKED`:
+  the answer for a server no service manager would start again.
+  ("The helpers the test files shared")
+- `stub_restart`:
+  `GET /api/v1/restart` answered (a text, or a function that gives one),
+  a POST counted and answered 202.
+  ("The helpers the test files shared")
+- `settings_read`:
+  a `settings_read` event at a level, as the stream brings it.
+  ("The helpers the test files shared")
+- `RESTART_UNPARSED`:
+  the answer for an environment file that does not parse.
+  ("The helpers the test files shared")
+
+**helpers.py, a room's problems on its tile head**
+
+- `open_problem_list`:
+  the tile head's problem list opened, again where a redraw closed it.
+  ("The helpers the test files shared")
+- `change_room`:
+  a change of the rooms read that applies a function to one room.
+  ("The helpers the test files shared")
+- `sign_icons`:
+  the icons of a problems' summary, each by its symbols.
+  ("The helpers the test files shared")
+- `cube_problem_icons`:
+  the icons of the Cube problems' pill, each by its symbols.
+  ("The helpers the test files shared")
+- `head_problem_icons`:
+  the icons of a tile head's problems, by their symbols.
+  ("The helpers the test files shared")
+- `head_shows`:
+  waits until a tile head's problems show the icons wanted.
+  ("The helpers the test files shared")
+
+**helpers.py, a room's tile and its configuration**
+
+- `first_tile`:
+  the first tile with a thermostat and its selector.
+  ("The helpers the test files shared")
+- `save_state`:
+  Save's state: off, primary, busy, the class of its sign.
+  ("The helpers the test files shared")
+- `wait_save`:
+  waits until Save is in a state.
+  ("The helpers the test files shared")
+- `in_tile`:
+  a selector in a room's tile.
+  ("The helpers the test files shared")
+- `first_thermostat_room`:
+  the first room with a thermostat, its id and name.
+  ("The helpers the test files shared")
+- `config_tab`:
+  a tile's configuration open on a tab, its first form.
+  ("The helpers the test files shared")
+
+**helpers.py, the server backups' page**
+
+- `BACKUPS_CARD`:
+  the selector of the server backups' card.
+  ("The helpers the test files shared")
+- `BACKUP_KEYS_API`:
+  the path of the server backups' keys.
+  ("The helpers the test files shared")
+- `BACKUP_TARGETS_API`:
+  the path of the server backups' targets.
+  ("The helpers the test files shared")
+- `BACKUPS_API`:
+  the path of the server backups.
+  ("The helpers the test files shared")
+- `BACKUPS_KEEP`:
+  the retention a target is made with.
+  ("The helpers the test files shared")
+- `data_path`:
+  a path in the set's data directory.
+  ("The helpers the test files shared")
+- `page_text`:
+  a text of the page's language, with its arguments.
+  ("The helpers the test files shared")
+- `maintenance_shown`:
+  Maintenance shown again, so that the card reads what the API changed.
+  ("The helpers the test files shared")
+
+**helpers.py, the sign-out's page of the next user**
+
+- `nothing_busy`:
+  nothing of the next user's page waits on the user's request before.
+  ("The helpers the test files shared")
+- `UNLISTED_DEVICE`:
+  a device without a room, as the list gives it.
+  ("The helpers the test files shared")
+- `unlisted_row`:
+  rooms with a device without a room, `GET …/devices` answered.
+  ("The helpers the test files shared")
+
+**helpers.py, the system information's texts**
+
+- `INFO_PENDING`:
+  the text of a system information being read, by language.
+  ("The helpers the test files shared")
+- `INFO_UNREAD`:
+  the text of a system information that could not be read, by language.
+  ("The helpers the test files shared")
+
+**helpers.py, a page long enough to scroll**
+
+- `long_page`:
+  a page made long enough to scroll several screens.
+  ("The helpers the test files shared")
+
+**helpers.py, the update's channel**
+
+- `channel_routes`:
+  the update's route and the update channel's setting stubbed.
+  ("The helpers the test files shared")
+- `unroute_channel`:
+  the routes `channel_routes` set, taken off.
+  ("The helpers the test files shared")
 
 **conftest.py, the cases and the run**
 
@@ -524,8 +834,60 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the House panel opened with AUTO.
 - `toast_gone`:
   waits until the page's toast is hidden.
-- `sign_icons`:
-  the icons of a problems' summary, each by its symbols.
+
+**conftest.py, the integrations the pages show**
+
+- `raw_call`:
+  a request without the test's token, the integration's own.
+  ("The helpers the test files shared")
+- `case_ended`:
+  the case's request refused or its integration revoked.
+  ("The helpers the test files shared")
+- `keys_only_page`:
+  a page of its own signed in with a key of a user made anew.
+  ("The helpers the test files shared")
+- `status_with`:
+  the status the server answers `GET /api/v1/me` with for a bearer.
+  ("The helpers the test files shared")
+
+**conftest.py, the notifications' page**
+
+- `forget_rules`:
+  the owner's stored notify preference deleted.
+  ("The helpers the test files shared")
+
+**conftest.py, the OIDC provider**
+
+- `provider`:
+  the fixture of a `FakeProvider` for the case, stopped at the test's end.
+  ("The helpers the test files shared")
+
+**conftest.py, the preferences on the server**
+
+- `server_ui`:
+  the owner's ui preference on the server.
+  ("The helpers the test files shared")
+- `wait_server`:
+  waits until the server's ui preference satisfies a check.
+  ("The helpers the test files shared")
+- `operator_key`:
+  an API key of the operator, for the test's own calls, and its id.
+  ("The helpers the test files shared")
+- `clear_user`:
+  a user's preferences removed by its own token.
+  ("The helpers the test files shared")
+
+**conftest.py, the server backups' page**
+
+- `backup_ids`:
+  the uuids of the server backups the server lists.
+  ("The helpers the test files shared")
+- `backups_cleaned`:
+  no server backup, target or key left on the server.
+  ("The helpers the test files shared")
+- `backup_key_made`:
+  a classic key made and confirmed through the API.
+  ("The helpers the test files shared")
 
 **helpers.py, the constants**
 
@@ -612,6 +974,24 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `AlertsStub.answer`, `AlertsStub.off`: the alerts' routes answered,
   and no more.
   ("The log's open alerts answered")
+- `Device.told`:
+  the device's level and flag told to the page's reads.
+  ("The helpers the test files shared")
+- `Device.open`:
+  the device's tile with its device list open.
+  ("The helpers the test files shared")
+- `Device.shows`:
+  waits until the row offers New batteries or not.
+  ("The helpers the test files shared")
+- `FakeProvider.close`:
+  the provider stopped.
+  ("The helpers the test files shared")
+- `RebootStub.handle`:
+  the route's handler.
+  ("The helpers the test files shared")
+- `RebootStub.close`:
+  the route taken off.
+  ("The helpers the test files shared")
 
 **conftest.py, the constants**
 
@@ -1294,6 +1674,47 @@ the server's and the test's, in order,
     the superset of the two each had; `me_route` and `FAKE_BRIDGE` came with `own_page`.
 
   A caller that needs more extends the helper with an option, and writes no copy.
+- **The helpers the test files shared** (AP TestHelpers v1.1, Block 6):
+  test files imported 173 names from one another,
+  so that running one test file imported the other test module with it,
+  its fixtures and its module-level state.
+  Every helper, constant and class so shared is in `helpers.py` now,
+  or in `conftest.py` where it calls the server's API (`api_call`, `URL`),
+  under a name of its own, the test files taking it from there.
+  The groups of the index are the families:
+  the first owner's card, the integrations the pages show,
+  the notifications' page, the OIDC provider,
+  the password's eye and its rule,
+  the preferences on the server, the server backups' page,
+  the reboot and restart pages, a room's problems on its tile head,
+  a room's tile and its configuration, and the small ones.
+  - Names that were too short for a kit got the page's or the test's word:
+    `sent` is `requests_noted`, `text`, `rule_words`, `said` and `t` are `page_text`,
+    `clean` is `backups_cleaned`,
+    `OPEN` of the first owner's card is `OPEN_SERVER` (the kit's `OPEN` is the page's words),
+    `CARD` and its kin are `BACKUPS_CARD`, `BACKUPS_API` and so on,
+    the two `TILE`, the two `AVAILABLE` and the `ROUTE` took the page's name.
+    A name that another test file defines for a thing of its own
+    (`first_room` of `test_pairing.py`) is not the kit's:
+    `cfg_room` of `test_unsaved.py` is `first_thermostat_room`,
+    and `head_icons` of `test_rooms.py` is `head_problem_icons`.
+  - Two constants were the kit's already:
+    `DIALOG_OPEN` of the first owner's tests and `DIALOG` of `test_unsaved.py`
+    are the sign-in card's and the leaving dialog's
+    (`DIALOG_OPEN`, `LEAVING_DIALOG`, once private to `helpers.py`).
+  - `provider`, the OIDC fixture, is `conftest.py`'s,
+    where pytest finds it by name for every file that asks for it,
+    and `FakeProvider` and its constants are `helpers.py`'s.
+  - Merged into one:
+    `open_tab` and `config_tab` are `config_tab(tile, tab)`,
+    `restart_route` of `test_maint_updates.py` and the inline restart handlers are `stub_restart`
+    (its answer may be a function that gives one at each read),
+    `summary_icons` is `cube_problem_icons` and `head_icons` of `test_confirm.py` is `head_problem_icons`,
+    both on `sign_icons`, and `push_read` is `request_taken`.
+  - A helper that only one file uses stays in that file.
+  The list of imports from another test file, `cross_imports.txt`, is empty,
+  and the guard fails a new one.
+
 - **The page's reads all answered** (`answered(page, held=…)`, AP SteadyTests,
   Block 4): the one wait for a page that has read all it reads now,
   before a test counts what an action read ("one read",

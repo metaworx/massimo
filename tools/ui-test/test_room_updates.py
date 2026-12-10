@@ -30,19 +30,14 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import answered, boxes, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead, open_house
+from helpers import (answered, boxes, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead, open_house,
+                     UNLISTED_DEVICE, first_thermostat_room, in_tile)
 from helpers import settled as looked_until
 
 
 def held(page):
     """The poll's timer stopped, so that only the test's data come."""
     page.evaluate("clearInterval(state.pollTimer); state.pollTimer = null")
-
-
-def first_room(page):
-    """The first room with a thermostat: its id and its tile's selector."""
-    rid = page.evaluate("state.rooms.find(roomThermostat).id")
-    return rid, '.room[data-id="%s"]' % rid
 
 
 def state_event(page, rid):
@@ -87,7 +82,8 @@ def refused(page):
 def test_more_menu_stays_open(page, case):
     """More, opened, stays open through a state event of its room."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.locator(tile + " .more-sum").click()
     assert page.evaluate("(s) => document.querySelector(s).open", tile + " .more-menu"), "More opens"
     state_event(page, rid)
@@ -98,7 +94,8 @@ def test_more_menu_stays_open(page, case):
 def test_room_menu_stays_open(page, case):
     """The tile's ⋯ menu, opened, stays open through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.locator(tile + " .tile-head > details.menu > summary").click()
     state_event(page, rid)
     assert page.evaluate("(s) => document.querySelector(s).open", tile + " .tile-head > details.menu"), "⋯ is still open"
@@ -125,7 +122,8 @@ def test_problem_list_stays_open(page, case):
 def test_focus_on_plus_stays(page, case):
     """The focus on the stepper's + stays through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.locator(tile + " .step-plus").focus()
     state_event(page, rid)
     assert "step-plus" in active(page), f"the focus on +: {active(page)}"
@@ -134,7 +132,8 @@ def test_focus_on_plus_stays(page, case):
 def test_focus_on_plus_stays_after_enter(page, case, refused):
     """Enter on + steps the setpoint and leaves the focus on +."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.locator(tile + " .step-plus").focus()
     page.keyboard.press("Enter")
     page.wait_for_timeout(50)
@@ -146,7 +145,8 @@ def test_focus_on_plus_stays_after_enter(page, case, refused):
 def test_text_selection_stays(page, case):
     """The room's name selected stays selected through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.evaluate("""(s) => {
       const r = document.createRange();
       r.selectNodeContents(document.querySelector(s));
@@ -163,7 +163,8 @@ def test_text_selection_stays(page, case):
 def test_failed_result_stays(page, case):
     """The result line of a write that failed stays through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.evaluate("(rid) => showTileResult(rid, 'The write failed', false)", rid)
     state_event(page, rid)
     text = page.evaluate("(s) => { const p = document.querySelector(s); return p.classList.contains('hidden') ? '' : p.textContent; }",
@@ -186,7 +187,8 @@ def test_holiday_temperature_stays(page, case):
     """A temperature typed into the holiday form, the field not left,
     stays through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     temp = open_holiday(page, tile)
     state_event(page, rid)
     value = temp.input_value()
@@ -198,7 +200,8 @@ def test_holiday_focus_stays(page, case):
     """The focus in the holiday form's temperature stays through a state
     event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     open_holiday(page, tile)
     state_event(page, rid)
     focus = active(page)
@@ -210,7 +213,7 @@ def test_holiday_stays_through_a_reload(page, case):
     """The holiday form's temperature typed, and its focus, stay through a
     reload of the rooms."""
     held(page)
-    _, tile = first_room(page)
+    tile = in_tile(first_thermostat_room(page))
     temp = open_holiday(page, tile)
     rooms_loaded(page)
     value, focus = temp.input_value(), active(page)
@@ -227,7 +230,8 @@ def open_devices(page, tile):
 def test_device_list_stays_open(page, case):
     """The tile's device list, opened, stays open through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     open_devices(page, tile)
     state_event(page, rid)
     assert page.locator(tile + " .devices").is_visible(), "the device list is still open"
@@ -238,7 +242,8 @@ def test_focus_on_lock_stays(page, case):
     """The focus on a device's Lock in the list stays through a state
     event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     open_devices(page, tile)
     page.locator(tile + " .devices .device-lock").first.focus()
     state_event(page, rid)
@@ -285,7 +290,8 @@ def test_config_name_stays_while_focused(page, case):
     """A name typed in the configuration, the focus in it, stays with the
     focus through a state event."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     config_name(page, tile)
     state_event(page, rid)
     value = page.evaluate("(s) => document.querySelector(s).value", tile + " .config-area input[type=text]")
@@ -297,7 +303,8 @@ def test_config_name_stays_while_focused(page, case):
 def test_config_name_stays_once_left(page, case):
     """The same name stays once the focus has left the configuration."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     config_name(page, tile)
     state_event(page, rid)
     page.locator(tile + " .room-name-btn").focus()
@@ -328,7 +335,8 @@ def test_click_on_plus_through_a_state_event(page, case, refused):
     """A click on + counts with a state event between its press and its
     release."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     assert pressed(page, rid, tile, lambda: state_event(page, rid)), "the click stepped the setpoint"
 
 
@@ -336,7 +344,8 @@ def test_click_on_plus_through_a_reload(page, case, refused):
     """A click on + counts with the rooms loaded again between its press
     and its release."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     assert pressed(page, rid, tile, lambda: page.evaluate("loadRooms()")), "the click stepped the setpoint"
 
 
@@ -344,7 +353,8 @@ def test_click_on_plus_from_the_configuration(page, case, refused):
     """A click on the tile's + from its configuration counts, a state
     event having come while the focus was in the configuration."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.locator(tile + " .tile-cog").click()
     name = page.locator(tile + " .config-area input[type=text]").first
     name.wait_for()
@@ -395,7 +405,8 @@ def test_config_is_the_same_once_the_focus_left(page, case, tab):
     programme's focus is on a day), after a state event, a reload of the
     rooms and the focus leaving it; the tab stays shown."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     open_config(page, tile, tab)
     # the week programme draws itself again at its own change, which the
     # focus leaving a typed field makes: a day's button holds the focus there
@@ -429,7 +440,8 @@ def test_config_says_a_name_stored_meanwhile(page, case, reads):
     theirs; the device's name the head of its form shows follows a state
     event while the focus is in its form."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     open_config(page, tile, "room")
     name = page.locator(tile + " .config-body form input[type=text]").first
     name.fill("Typed name")
@@ -465,7 +477,8 @@ def test_config_says_a_name_stored_meanwhile(page, case, reads):
 def test_tile_is_the_same_element(page, case):
     """The tile is the element it was after a state event and a reload."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.evaluate("(s) => { document.querySelector(s).__mark = true; }", tile)
     state_event(page, rid)
     rooms_loaded(page)
@@ -475,7 +488,8 @@ def test_tile_is_the_same_element(page, case):
 def test_new_setpoint_is_shown(page, case):
     """A setpoint a state event brings is shown."""
     held(page)
-    rid, tile = first_room(page)
+    room = first_thermostat_room(page)
+    rid, tile = room["id"], in_tile(room)
     page.evaluate("""(rid) => {
       const r = state.rooms.find((x) => x.id === rid);
       const d = JSON.parse(JSON.stringify(r.devices.find(isThermostat)));
@@ -684,7 +698,7 @@ def test_tomorrow_morning_across_a_change_of_the_clocks(page, case, now, local, 
     page.locator("#house-panel input[name=house-duration][value=until]").check()
     house_end = page.locator("#house-until").input_value()
     page.locator("#house-panel .form-cancel").click()
-    _, tile = first_room(page)
+    tile = in_tile(first_thermostat_room(page))
     page.locator(tile + " .more-sum").click()
     page.locator(tile + " .menu-holiday").click()
     holiday_end = page.locator(tile + " .vacation-until").input_value()
@@ -862,8 +876,7 @@ def test_house_lowest_and_highest_leave_out_a_stale_temperature(page, case, read
 
 # A device without a room, as GET …/devices gives one (the fake Cube has
 # none), at every load of the rooms.
-UNLISTED_DEVICE = {"rf_address": "0a0f01", "type": "radiator_thermostat", "name": "", "room_id": 0, "serial": "MEQ0000901",
-                   "unlisted": True, "reported": False}
+
 
 
 def test_a_put_stays_with_its_cube_through_a_change_of_cube(page, case, reads):

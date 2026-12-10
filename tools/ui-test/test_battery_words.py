@@ -8,8 +8,7 @@ inside the list and the window at 390 px too, where they wrap in the
 list's 240 px as a long badge does; in the log, the level's line with
 the level before in a short word, and the device's flag as the battery
 warning; in the notification settings and a notification's toast."""
-from helpers import isolate_log, look_ms, open_details, scroll_width, settled, show_view, wait_log_live, wait_until
-from test_new_batteries import Device
+from helpers import isolate_log, look_ms, open_details, scroll_width, settled, show_view, wait_log_live, wait_until, Device
 
 WORDS = {
     "en": {

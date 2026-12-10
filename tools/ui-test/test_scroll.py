@@ -19,8 +19,7 @@ test has sent a command, the fake answering every command with 49 of its
 server reconnects for the budget, two minutes after the last write, and
 the greeting says all 50 free, at a moment no test chooses."""
 from conftest import clear_preferences
-from helpers import frames, scroll_settled, wait_rooms, wait_until, own_page
-from test_send import first_tile, open_tab
+from helpers import frames, scroll_settled, wait_rooms, wait_until, own_page, first_tile, config_tab
 
 
 def quiet_header(page):
@@ -276,7 +275,7 @@ def test_a_jump_down_stays_where_it_went(page, case):
     took the jumps past its end, which the browser cut to it (500 → 488
     on a CI runner, 2026-11-20)."""
     tile, _ = first_tile(page)
-    open_tab(tile, "program")
+    config_tab(tile, "program")
     moved = []
     for want in range(150, 1001, 25):
         page.evaluate("window.scrollTo(0, 0)")

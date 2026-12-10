@@ -5,16 +5,14 @@ token, as the operator run.sh creates (password op-password). A page error
 fails the test (the guard); the console is not watched, since the
 page's first requests without a token are refused on purpose."""
 import json
-import urllib.error
 
 import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
-from conftest import TOKEN, URL, api_call, server_holds_settings
+from conftest import TOKEN, URL, api_call, server_holds_settings, operator_key, status_with
 from helpers import (safe_route, OPERATOR_PASSWORD, ApiReads, answered, assert_login_card_centred, assert_login_row, css_hidden, frames, hold,
                      named_buttons, open_main_menu, open_personal_page, pause_clock, released, scaled_ms, scroll_settled, settled, show_view,
-                     sign_out, taken, undo, wait_held, wait_rooms, wait_until, sign_in, sessions_of, own_page)
-from test_preferences import operator_key
+                     sign_out, taken, undo, wait_held, wait_rooms, wait_until, sign_in, sessions_of, own_page, DIALOG_OPEN)
 
 
 def test_sign_in_and_out(new_context, case, watch, guard):
@@ -388,7 +386,7 @@ def test_sign_in_is_busy_until_answered(new_context, case, watch, guard):
 
 
 WRONG = {"en": "Wrong name or password.", "de": "Falscher Name oder falsches Passwort."}
-DIALOG_OPEN = "document.getElementById('login-dialog').open"
+
 
 
 def test_a_wrong_password_in_the_pages_language(new_context, case, watch, guard):
@@ -681,15 +679,6 @@ def test_a_late_key_refusal_writes_nothing(new_context, case, watch, guard):
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
     sign_out(page)
     assert wait_until(page, DIALOG_OPEN, 5), "signed out at the end"
-
-
-def status_with(token):
-    """The status the server answers GET /api/v1/me with, token its bearer."""
-    try:
-        api_call("GET", "api/v1/me", token=token)
-    except urllib.error.HTTPError as e:
-        return e.code
-    return 200
 
 
 def test_a_late_password_answer_makes_no_token(new_context, case, watch, guard):

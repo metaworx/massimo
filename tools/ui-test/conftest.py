@@ -137,8 +137,9 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults,  # noqa: E402
-                     reads_of, report_to, scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until)
+from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults, reads_of, report_to,
+                     scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until, BACKUPS_API, BACKUP_KEYS_API, BACKUP_TARGETS_API,
+                     FakeProvider, remove_user, settled, own_page)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -840,7 +841,7 @@ def live_sessions():
 
 @pytest.fixture(autouse=True)
 def ended_sessions():
-    """A test's sign-in, in a context of its own (new_context, owner_page)
+    """A test's sign-in, in a context of its own (new_context, own_page)
     or in its page, leaves its session on the server where the context
     closes without a sign-out, for whichever test the worker runs next:
     after every test the sessions it made are ended (DELETE
@@ -1070,3 +1071,125 @@ def pytest_runtest_call(item):
     if guard is not None:
         guard.verify()
     return result
+
+
+# --- the integrations the pages show ---------------------------------------------
+
+def raw_call(method, path, body=None, headers=None):
+    """A request without the test token: the integration's own."""
+    data = json.dumps(body).encode() if body is not None else None
+    h = dict(headers or {})
+    if data is not None:
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(URL.rstrip("/") + "/" + path.lstrip("/"), method=method, headers=h, data=data)
+    with api_open(req) as resp:
+        text = resp.read()
+        return resp.status, json.loads(text) if text else None
+
+
+def case_ended(uuid):
+    """The case's request refused, or its integration revoked."""
+    for i in api_call("GET", "api/v1/integrations"):
+        if i["uuid"] != uuid:
+            continue
+        if i["state"] == "pending":
+            api_call("POST", f"api/v1/integrations/{uuid}/refuse")
+        elif i["state"] == "active":
+            api_call("DELETE", f"api/v1/integrations/{uuid}")
+
+
+def keys_only_page(new_context, guard, watch, name):
+    """A page of its own signed in with a key of name, an operator made
+    anew with keys only, no password (POST /api/v1/users without one): the
+    owner of the suite's token has one (OWNER_PASSWORD; AP KeyLife v1.3,
+    D41-A). The test removes the user (remove_user)."""
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": "operator"})
+    key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["token"]
+    return own_page(new_context, guard, watch, token=key, ready="started")
+
+
+
+def status_with(token):
+    """The status the server answers GET /api/v1/me with, token its bearer."""
+    try:
+        api_call("GET", "api/v1/me", token=token)
+    except urllib.error.HTTPError as e:
+        return e.code
+    return 200
+
+
+# --- the notifications' page -----------------------------------------------------
+
+def forget_rules():
+    """The owner's stored notify preference deleted, so that a test starts from none."""
+    undo("the owner's notify preference", lambda: api_call("DELETE", "api/v1/me/preferences/notify"))
+
+
+# --- the OIDC provider -----------------------------------------------------------
+
+@pytest.fixture
+def provider(case):
+    """A FakeProvider whose e-mail is the case's, stopped at the test's end."""
+    email = f"oidc-{case.width}-{case.lang}@example.com"
+    p = FakeProvider(email)
+    yield p
+    p.close()
+
+
+# --- the preferences on the server -----------------------------------------------
+
+def server_ui():
+    """The owner's ui preference on the server, None when there is none."""
+    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
+
+
+def wait_server(page, check, seconds=5):
+    """Waits until the server's ui satisfies check, the page's writes
+    being debounced by a second, for seconds (scaled), and returns it as
+    last read."""
+    _, ui = settled(page, server_ui, lambda ui: ui is not None and check(ui), seconds)
+    return ui
+
+
+def operator_key():
+    """An API key of the operator run.sh creates, for the test's own
+    calls, and its id: the operator's password is of auth_version 2, which
+    signs in by OPAQUE in the browser and not by POST /api/v1/login."""
+    key = api_call("POST", "api/v1/users/operator/tokens", {"label": "ui-test preferences"})
+    return key["token"], key["id"]
+
+
+def clear_user(token):
+    """A user's preferences removed, by its own token."""
+    for key in ("ui", "schemes"):
+        api_call("DELETE", "api/v1/me/preferences/" + key, token=token)
+
+
+# --- the server backups' page ----------------------------------------------------
+
+def backup_ids():
+    """The uuids of the server backups the server lists."""
+    return {b["uuid"] for b in (api_call("GET", BACKUPS_API) or {}).get("backups") or []}
+
+
+def backups_cleaned():
+    """No server backup, no target and no key on the server: every copy
+    deleted, its file with it, so that a backup goes with its last, then
+    the targets, then the keys."""
+    for b in (api_call("GET", BACKUPS_API) or {}).get("backups") or []:
+        for c in b.get("copies") or []:
+            try:
+                api_call("DELETE", f"{BACKUPS_API}/{b['uuid']}/copies/{c['target']}")
+            except urllib.error.HTTPError:
+                pass  # gone with the target meanwhile
+    for tg in api_call("GET", BACKUP_TARGETS_API) or []:
+        api_call("DELETE", f"{BACKUP_TARGETS_API}/{tg['uuid']}")
+    for k in api_call("GET", BACKUP_KEYS_API) or []:
+        api_call("DELETE", f"{BACKUP_KEYS_API}/{k['uuid']}")
+
+
+def backup_key_made():
+    """A classic key made and confirmed through the API, as the owner."""
+    made = api_call("POST", BACKUP_KEYS_API, {"label": "test", "make": "classic"})
+    api_call("POST", f"{BACKUP_KEYS_API}/{made['key']['uuid']}/confirm", {"last_six": made["identity"][-6:]})

@@ -16,7 +16,7 @@ and the page's read of its body, then two frames for what a part draws
 and sends after it) and asserts that
 nothing of it is drawn, said, sent or started: a toast, a line, a next
 request, a countdown; and that nothing of the next user's page waits on
-it: no control busy, turning or off (nothing_waits).
+it: no control busy, turning or off (nothing_busy).
 
 The other rows of the design's table cannot reach the next user and
 have no test here: a room's configuration's lines and data (state.ui is
@@ -31,8 +31,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import choose_cube, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, own_page
-from test_unsaved import at, cfg_room, cfg_tab
+from helpers import (choose_cube, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, config_tab, first_thermostat_room,
+                     in_tile, nothing_busy, unlisted_row, own_page)
 
 SERIAL = "KEQ0000100"
 WAYS = ("sign-out", "expired")
@@ -41,20 +41,10 @@ WAYS = ("sign-out", "expired")
 def let_go(page, held, body):
     """The held request answered with body, waited for until the page has
     taken that very answer (released) and two frames drawn, then nothing
-    of the next user's page waiting on it (nothing_waits)."""
+    of the next user's page waiting on it (nothing_busy)."""
     released(page, held[0], status=200, content_type="application/json", body=json.dumps(body))
     frames(page)
-    nothing_waits(page)
-
-
-def nothing_waits(page):
-    """Nothing of the next user's page waits on a request of the user
-    before: no control busy, turning or off for it (aria-busy, the class
-    busy), and the header's search for Cubes free to run."""
-    left = page.evaluate("() => [...document.querySelectorAll('[aria-busy=true], button.busy')].map((e) => e.id || e.className)")
-    assert not left, f"nothing of the next user's page busy: {left}"
-    search = page.evaluate("() => { const e = document.querySelector(\"#cube-menu button[data-value='__discover']\"); return e ? e.disabled : false; }")
-    assert not search, "the next user's search for Cubes can run"
+    nothing_busy(page)
 
 
 def requests_of(page, method, end):
@@ -199,20 +189,6 @@ def test_the_cubes_save(new_context, case, watch, guard, way):
         assert page.evaluate(f"document.getElementById('{line}').classList.contains('hidden')"), f"#{line} says nothing"
 
 
-UNLISTED = {"rf_address": "0a0f01", "type": "radiator_thermostat", "name": "", "room_id": 0, "serial": "MEQ0000901",
-            "unlisted": True, "reported": False}
-
-
-def unlisted_row(page):
-    """Rooms with a device without a room, GET …/devices answered with the
-    server's answer and it at every load."""
-    reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED])
-    page.evaluate("loadRooms()")
-    row = page.locator("#unlisted .device[data-rf='0a0f01']")
-    row.wait_for(state="visible")
-    return row
-
-
 LINES = "['message', 'unlisted-msg'].map((id) => { const el = document.getElementById(id); return el.classList.contains('hidden') ? '' : el.textContent; })"
 
 
@@ -270,15 +246,15 @@ def test_the_copy_to_rooms(new_context, case, watch, guard, way):
     writes the second room no more. Fails on the page before: it went on
     to write the second room under the next user's key."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
-    room = cfg_room(page)
-    cfg_tab(page, room, "copy")
-    choices = page.locator(at(room, ".config-body .choices"))
+    room = first_thermostat_room(page)
+    config_tab(page.locator(in_tile(room)), "copy")
+    choices = page.locator(in_tile(room, ".config-body .choices"))
     switches = choices.first.locator(".switch")
     switches.nth(0).click()
     switches.nth(1).click()
     held, sent = [], []
     hold(page, "**/api/v1/cubes/*/rooms/*/config", "PUT", held, sent)
-    page.locator(at(room, ".config-body form button[type=submit]")).click()
+    page.locator(in_tile(room, ".config-body form button[type=submit]")).click()
     assert wait_held(page, held), "the first room's write is on its way"
     sign_off(page, way)
     let_go(page, held, {"ok": True, "devices": []})
@@ -325,9 +301,9 @@ def test_the_device_settings_then_its_name(new_context, case, watch, guard, way)
     Fails on the page before: the name went out after it under the next
     user's key."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
-    room = cfg_room(page)
-    cfg_tab(page, room, "devices")
-    device = page.locator(at(room, ".config-body .cfg-device")).first
+    room = first_thermostat_room(page)
+    config_tab(page.locator(in_tile(room)), "devices")
+    device = page.locator(in_tile(room, ".config-body .cfg-device")).first
     offset = device.locator("input[name=temp_offset]")
     offset.fill("1" if offset.input_value() not in ("1", "1.0") else "1.5")
     device.locator("input[name=name]").fill("Renamed late")

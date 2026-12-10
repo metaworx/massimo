@@ -4,17 +4,10 @@
 the bottom right of every page once it is a screen down, and the
 header's ↑ left of ☰ while the header is compacted; each
 takes the page back to its top."""
-from helpers import boxes, scrolled_to, show_view, wait_until
+from helpers import boxes, scrolled_to, show_view, wait_until, long_page
 
 PAGES = {"tiles": "rooms", "log": "logview", "me": "me", "cube": "cube-page", "system": "system", "maint": "maint-page", "info": "info-page"}
 SHOWN = "!document.getElementById('to-top').classList.contains('hidden')"
-
-
-def long_page(page, section):
-    """A page made long enough to scroll several screens, whatever it holds
-    on the test's server."""
-    page.evaluate("""(id) => { const d = document.createElement('div');
-      d.className = 'test-spacer'; d.style.height = '3000px'; document.getElementById(id).appendChild(d); }""", section)
 
 
 def test_to_top_on_every_page(page, case):

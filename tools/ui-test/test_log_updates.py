@@ -17,7 +17,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import LOG_ALERT_A as ALERT_A, sign_in, expire, sign_off, own_page, has_focus
+from helpers import LOG_ALERT_A as ALERT_A, sign_in, expire, sign_off, alerts_route, has_focus, own_page
 from helpers import LOG_ALERT_B as ALERT_B
 from helpers import LOG_CMD as CMD
 from helpers import LOG_CMD_DETAIL as DETAIL
@@ -29,7 +29,6 @@ from helpers import (OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, rele
 from helpers import log_event as ev
 from helpers import log_lines as lines
 from helpers import stub_log_command as stub_command
-from test_log_alerts import alerts_route
 
 def open_log(page, n=20, hash_="#log"):
     """The log shown with the test's lines alone; the stub."""
@@ -398,7 +397,7 @@ NOTHING_LEFT = """() => MassimoParts.log.state.lines.every((l) => l.id < 990000 
 
 
 def owner_log(new_context, guard, watch, hash_="#log"):
-    """The owner's page of its own (owner_page), the log shown by hash_
+    """The owner's page of its own (own_page), the log shown by hash_
     with the search typed into."""
     page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "log")

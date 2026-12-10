@@ -10,8 +10,7 @@ case puts the setting back."""
 import json
 
 from conftest import api_call
-from helpers import fixed_read, named_buttons, scroll_width, show_view, wait_until, setting
-from test_limits import saved
+from helpers import fixed_read, named_buttons, scroll_width, show_view, wait_until, saved_line, setting
 
 
 def test_announce_choice(page, case):
@@ -33,7 +32,7 @@ def test_announce_choice(page, case):
         before, empty = page.locator("#announce-text").inner_text(), page.evaluate(height)
         assert empty > 0, "the empty line keeps its place"
         sel.select_option("on")
-        said = saved(page, page.evaluate("t('maint.announceOn')"))
+        said = saved_line(page, page.evaluate("t('maint.announceOn')"))
         assert wait_until(page, "document.querySelector('#announce-msg').textContent === %s" % json.dumps(said), 5), "the change says it saved On"
         assert "ok" in (page.locator("#announce-msg").get_attribute("class") or ""), "saved"
         assert page.evaluate(height) == empty, f"the line as high as while empty: {page.evaluate(height)}, {empty}"

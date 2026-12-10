@@ -14,10 +14,9 @@ import urllib.error
 
 import pytest
 
-from conftest import URL, address_failures, api_call, fresh_session, password_proof
+from conftest import URL, address_failures, api_call, fresh_session, password_proof, keys_only_page
 from helpers import (ASK_OPEN, OWNER_PASSWORD, answer_ask, named_buttons, proofs_of, scroll_width, show_view, wait_rooms, wait_until, remove_user,
                      revoke_keys, own_page)
-from test_users import keys_only_page
 
 KEY_TOKENS = "/users/operator/tokens/"
 

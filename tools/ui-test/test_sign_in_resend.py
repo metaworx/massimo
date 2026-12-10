@@ -31,18 +31,17 @@ from datetime import datetime, timezone
 
 import pytest
 
-from conftest import URL, api_call, clear_preferences, server_holds_settings, token_user
+from conftest import (URL, api_call, clear_preferences, server_holds_settings, token_user, clear_user, forget_rules, operator_key, server_ui,
+                      wait_server)
 from helpers import (safe_route, OPERATOR_PASSWORD, commit_field, frames, held_timers, open_cube_panel, open_personal_page, pause_clock,
                      sent_requests, settled, show_view, sign_out, start_pushed, started_again, stream_tickets, wait_held, wait_rooms, wait_until,
-                     sign_in, expire, sessions_of, own_page)
-from test_personal_updates import STALE, flip_stale, forget_rules, notify_puts, notify_shown
-from test_preferences import clear_user, operator_key, server_ui, wait_server
+                     sign_in, expire, sessions_of, own_page, STALE_ROW, flip_stale, notify_puts, notify_shown, save_state, wait_save, DIALOG_OPEN)
 
 NOT_SENT = {"en": "not sent, since you were signed out: do it again once signed in",
             "de": "nicht gesendet, da Sie abgemeldet waren: tun Sie es angemeldet noch einmal"}
 SERIAL = "KEQ0000100"
 CUBE_PATH = "**/api/v1/cubes/" + SERIAL
-DIALOG_OPEN = "document.getElementById('login-dialog').open"
+
 
 
 class Refusal:
@@ -173,7 +172,6 @@ def test_cube_save_after_the_sign_in(page, case, watch):
     """Cube settings' Save that meets a 401 is a failed save: the cross
     on Save, the draft kept, the region's line saying why, also after the
     sign-in, and nothing sent again; the next Save sends it once."""
-    from test_unsaved import save_state, wait_save
     watch.expected.append(("/cubes/" + SERIAL, 401))
     refusal = Refusal(page, CUBE_PATH, "PUT", answer=ok)
     _, form = open_cube_panel(page)
@@ -604,7 +602,7 @@ def hold_changes(page):
     the sign-in card opens and holds both pushes (holdPushes of login.js).
     It answers the rule's state as flipped."""
     notify_shown(page)
-    flipped = not page.locator(STALE).is_checked()
+    flipped = not page.locator(STALE_ROW).is_checked()
     pause_clock(page)
     try:
         flip_stale(page)
@@ -807,7 +805,7 @@ def test_a_kept_change_gives_way(new_context, case, watch, guard, how, why):
                                       page.evaluate("(on) => t(on ? 'kept.on' : 'kept.off')", flipped), why)
             assert sorted(lines) == sorted([["setting", "poll", "dropped", poll_line], ["rule", "device_stale", "dropped", rule_line]]), f"the notice: {lines}"
             assert page.evaluate("state.settings.poll === 10 && !prefsSync.timer"), "the old poll neither shown nor waiting to be sent"
-            assert page.locator(STALE).is_checked() is not flipped and not puts, f"nor the old rule: {puts}"
+            assert page.locator(STALE_ROW).is_checked() is not flipped and not puts, f"nor the old rule: {puts}"
             assert (server_ui() or {}).get("poll") == 10, "the server's poll as it was"
             page.reload()
             assert wait_until(page, "state.eventsOpen", 10), "the reloaded page has started"
