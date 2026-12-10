@@ -2341,7 +2341,7 @@ Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
 `fips_only`), a notice in the same place, for a security reviewer,
 says that, as an exception to that mode, the server uses SHA-1
 for the codes of authenticator apps, which compute them with HMAC-SHA-1,
-and to check new passwords against the list of common ones,
+and to check new passwords against the list of common ones (if enabled),
 a public list made of SHA-1 hashes, where SHA-1 protects nothing
 ([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
 It has no badge, and is shown with the list off too, for the codes.
