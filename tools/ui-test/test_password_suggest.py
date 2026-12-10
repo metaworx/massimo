@@ -36,9 +36,8 @@ import pytest
 
 from conftest import TOKEN, URL, api_call
 from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width, show_view,
-                     toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until)
+                     toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in)
 from test_first_owner import OPEN, mismatch_said_once, owner_card, start_page, stub_creation
-from test_login import sign_in
 from test_password_eye import STATE, eye_of, fresh_page, reopen, say_reveal
 from test_password_rule import REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, line, words
 from test_users import keys_only_page, remove_user

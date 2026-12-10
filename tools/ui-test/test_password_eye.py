@@ -22,10 +22,9 @@ first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
-from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until
+from helpers import (OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in)
 from test_connect import server_page
 from test_first_owner import OPEN, owner_card, start_page
-from test_login import sign_in
 
 SHOW = {"en": "Show password", "de": "Passwort zeigen"}
 HIDE = {"en": "Hide password", "de": "Passwort verbergen"}
@@ -153,6 +152,7 @@ def test_the_sign_in_password_eye(new_context, case, watch, guard):
     assert page.locator("#login-token").evaluate("(el) => !el.closest('.pw-box')"), "an API key's field has no eye"
     eye = eye_of(page, "login-password")
     # hidden again at the submit: a wrong password refused, the card stays
+    # inline, not sign_in: the eye is clicked between the fill and the submit, the card's own
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill("wrong-pass")
     eye.click()
@@ -166,6 +166,7 @@ def test_the_sign_in_password_eye(new_context, case, watch, guard):
     reopen(page)
     hidden(state(page, "login-password"), case, "at the next opening")
     # the sign-in still goes through, the password as typed
+    # inline, not sign_in: the eye is clicked between the fill and the submit, the card's own
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     eye.click()

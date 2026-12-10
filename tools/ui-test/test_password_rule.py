@@ -26,9 +26,8 @@ import os
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until
+from helpers import (OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until, sign_in)
 from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
-from test_login import sign_in
 from test_password_eye import fresh_page
 from test_users import keys_only_page, remove_user
 

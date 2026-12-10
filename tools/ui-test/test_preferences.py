@@ -11,7 +11,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until
+from helpers import (OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in)
 
 
 def server_ui():
@@ -81,11 +81,7 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     writes = []
     page.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
     page.goto(URL)
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog"
-    page.locator("#login-user").fill("guest1")
-    page.locator("#login-password").fill("visit-pass")
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "guest1", "visit-pass")
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
@@ -123,11 +119,7 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
         guard.page = page
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
-        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog"
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
         show_view(page, "prefs")
         page.locator("input[data-device-only=clock]").check(force=True)
@@ -139,10 +131,7 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
         assert page.evaluate("localStorage.getItem('massimo.schemes')") is None, "the operator's schemes are forgotten"
         assert json.loads(page.evaluate("localStorage.getItem('massimo.device')") or "{}") == {"clock": "browser"}, \
             "what is kept for this device stays"
-        page.locator("#login-ways .login-way[data-way='key']").click()
-        page.locator("#login-token").fill(TOKEN)
-        page.locator("#login-key-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, key=True)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow it"
         page.wait_for_timeout(2000)  # the page's writes, a second after a change
         owner = api_call("GET", "api/v1/me/preferences") or {}

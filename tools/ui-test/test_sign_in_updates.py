@@ -12,7 +12,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
-from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until
+from helpers import (LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in)
 from test_connect import server_page
 from test_login import status_with
 
@@ -111,6 +111,7 @@ def test_the_card_keeps_what_is_typed(new_context, case, watch, guard):
     forward guard: the plain card passed it, drawn again by nothing but an
     opening."""
     page = open_card(new_context, guard, watch)
+    # inline, not sign_in: the card under test, its elements the same and its fields as typed through a change of language
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill("wrong")
     page.locator("#login-form button[type=submit]").click()
@@ -137,7 +138,7 @@ def test_the_card_keeps_what_is_typed(new_context, case, watch, guard):
     assert page.evaluate("document.activeElement.id") == "login-password", "the focus stays in the password"
     assert page.locator("#login-error").inner_text() == said, "the refusal stays said"
     assert page.locator("#login-ways .login-way[data-way='password']").get_attribute("aria-pressed") == "true", "the way stays chosen"
-    page.locator("#login-form button[type=submit]").click()
+    page.locator("#login-form button[type=submit]").click()  # inline: the same card, its fields as they were typed
     wait_rooms(page)
 
 
@@ -148,10 +149,7 @@ def test_the_fields_are_emptied_at_an_opening_and_after_a_success(new_context, c
     at the next opening. A forward guard of the opening's: the plain card
     emptied the fields there too."""
     page = open_card(new_context, guard, watch)
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert page.evaluate("!document.getElementById('login-dialog').open"), "signed in"
     assert wait_until(page, "document.getElementById('login-password').value === ''", 5), "the password emptied after the sign-in"
     assert page.locator("#login-user").input_value() == "operator", "the name kept until the next opening"
@@ -250,9 +248,7 @@ def test_the_fingerprint_keeps_the_card_working(new_context, case, watch, guard)
         fp.wait_for(state="visible")
         held = []
         safe_route(page, "**/api/v1/login/start", lambda route: held.append(route))
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill("wrong")
-        page.locator("#login-form button[type=submit]").click()
+        sign_in(page, "operator", "wrong", wait=None)  # its start is held: the fingerprint off meanwhile is what is checked
         assert wait_held(page, held), "the password's start, held"
         assert fp.evaluate("(b) => b.disabled"), "the fingerprint off while the password signs in"
         with page.expect_response(lambda r: r.url.endswith("/api/v1/login/start")):
@@ -298,10 +294,7 @@ def test_a_late_fingerprint_makes_no_token(new_context, case, watch, guard):
         page.locator("#login-dialog[open]").wait_for()
         fp = page.locator("#login-way-fp")
         fp.wait_for(state="visible")
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
         assert page.evaluate("state.me.token.kind") == "session", "in with the password"
 
         # a refusal let go in a later opening

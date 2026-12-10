@@ -17,11 +17,11 @@ import pytest
 
 from conftest import TOKEN, URL, api_call
 from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
-                     scaled_ms, sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_rooms, wait_until)
+                     scaled_ms, sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire,
+                     sign_out_asked, sign_off)
 from test_log_alerts import alerts_route
-from test_login import sign_in
 from test_oidc import provider  # noqa: F401, the fixture
-from test_unsaved import DIALOG, expire
+from test_unsaved import DIALOG
 
 OP = ".user-panel[data-name='operator']"
 
@@ -582,15 +582,6 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
 
 # --- the rework after the second reading -----------------------------------
 
-def out(page):
-    """Sign out, through the leaving dialog where a form has changes."""
-    sign_out(page)
-    assert wait_until(page, "document.getElementById('login-dialog').open || !!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), \
-        "signed out or asked first"
-    if page.evaluate("!!document.querySelector(%s)?.open" % json.dumps(DIALOG)):
-        page.locator(DIALOG + " .dialog-go").click()
-
-
 def menu_mark(page):
     """☰'s mark's tone, "" for none."""
     return page.evaluate("(() => { const m = document.querySelector('#nav-menu > summary .mark-sign'); "
@@ -1147,7 +1138,7 @@ def test_sign_out_forgets_the_integrations(new_context, case, watch, guard):
     request, nothing typed and no counts."""
     page = owner_page(new_context, guard, watch, URL, TOKEN)
     integrations_typed(page, case)
-    out(page)
+    sign_out_asked(page)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     integrations_gone(page)
 
@@ -1178,15 +1169,6 @@ def test_another_user_after_a_401_finds_no_backups(new_context, case, watch, gua
         drop_backup(bid)
 
 
-def across(page, how):
-    """The session ended as how says: a sign-out, or expired with another user's sign-in."""
-    if how == "sign-out":
-        out(page)
-    else:
-        expire(page)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
-
-
 @pytest.mark.parametrize("how", ["sign-out", "expired"])
 def test_a_late_list_of_integrations_reaches_nothing_of_the_next_user(new_context, case, watch, guard, how):
     """B3: the integrations' list read again and held while the session
@@ -1202,7 +1184,7 @@ def test_a_late_list_of_integrations_reaches_nothing_of_the_next_user(new_contex
         show_view(page, "tiles")
         show_view(page, "system")
         assert wait_held(page, lists), "the list asked for"
-        across(page, how)
+        sign_off(page, how)
         for r in lists:
             released(page, r, fallback=True)  # to the stub's answer, which holds the first user's integrations
         frames(page)
@@ -1223,7 +1205,7 @@ def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, 
         hold(page, "**/restore/plan*", "POST", plans, [])
         first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
         assert wait_held(page, plans), "the plan asked for"
-        across(page, how)
+        sign_off(page, how)
         for r in plans:
             released(page, r)
         frames(page)

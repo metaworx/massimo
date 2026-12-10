@@ -11,9 +11,9 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call, server_holds_settings
-from helpers import (safe_route, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_row, css_hidden, frames, hold, named_buttons, open_main_menu,
+from helpers import (safe_route, OPERATOR_PASSWORD, ApiReads, answered, assert_login_card_centred, assert_login_row, css_hidden, frames, hold, named_buttons, open_main_menu,
                      open_personal_page, pause_clock, released, scaled_ms, scroll_settled, settled, show_view, sign_out, taken, undo, wait_held, wait_rooms,
-                     wait_until)
+                     wait_until, sign_in, sessions_of)
 from test_connect import server_page
 from test_preferences import operator_key
 
@@ -45,9 +45,7 @@ def test_sign_in_and_out(new_context, case, watch, guard):
     vw = page.viewport_size["width"]
     assert box["x"] >= 0 and box["x"] + box["width"] <= vw, "the card fits the page's width"
     assert_login_card_centred(page, "the sign-in card")
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill("wrong")
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", "wrong", wait=None)  # a refusal: the two submits that follow it send one sign-in
     assert wait_until(page, "!document.getElementById('login-error').classList.contains('hidden')", 5), "a wrong password is refused in the dialog"
     assert page.evaluate("document.getElementById('login-dialog').open"), "the dialog stays open"
     logins = []
@@ -58,9 +56,7 @@ def test_sign_in_and_out(new_context, case, watch, guard):
     # A wrong password: a start by OPAQUE that it does not open, then the
     # password sign-in, while the server takes that.
     assert len(logins) == 2, f"two submits send one sign-in, not {logins}"
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "signed in as the operator"
     assert page.evaluate("document.body.classList.contains('no-users-admin') && document.body.classList.contains('no-rename')"), \
         "the missing capabilities are on the body"
@@ -94,26 +90,12 @@ def test_sign_in_and_out(new_context, case, watch, guard):
     assert_login_card_centred(page, "the card after Sign out")
     for sel in ("#cube-menu", ".top-line > .nav", ".pile", "main"):
         assert not page.locator(sel).first.is_visible(), f"{sel} is hidden while signed out"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert page.locator("#cube-menu").is_visible() and page.locator(".top-line > .nav").is_visible(), "signed in, the header is back"
     assert page.evaluate("!!state.pollTimer"), "the poll runs again"
 
 
 SIGN_OUT = {"en": "Sign out", "de": "Abmelden"}
-
-
-def sign_in(page, user, password):
-    """The dialog's sign-in, once the dialog is open; the tiles shown."""
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
-    page.locator("#login-user").fill(user)
-    page.locator("#login-password").fill(password)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-    assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
-    page.wait_for_timeout(1000)  # a second start would have asked by now
 
 
 def test_sign_in_starts_the_page_once(new_context, case, watch, guard):
@@ -129,9 +111,11 @@ def test_sign_in_starts_the_page_once(new_context, case, watch, guard):
     page.on("response", lambda r: mes.append(r.url) if r.request.method == "GET" and r.url.endswith("/api/v1/me") and r.ok else None)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
+    answered(page)  # every read of the start answered and none begun within the quiet time: a second start would have asked by now
     assert (len(tickets), len(mes)) == (1, 1), f"one start after the sign-in at the page's start: {len(tickets)} ticket(s), {len(mes)} /me"
     sign_out(page)
     sign_in(page, "operator", OPERATOR_PASSWORD)
+    answered(page)  # as above, after Log out
     assert (len(tickets), len(mes)) == (2, 2), f"one start after the sign-in after Log out: {len(tickets)} ticket(s), {len(mes)} /me"
     sign_out(page)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out at the end"
@@ -175,13 +159,9 @@ def test_the_card_closes_once_who_is_in_is_read(new_context, case, watch, guard,
         hold(page, "**/api/v1/me", "GET", held, sent)
         try:
             if way == "key":
-                page.locator("#login-ways .login-way[data-way='key']").click()
-                page.locator("#login-token").fill(TOKEN)
-                page.locator("#login-key-form button[type=submit]").click()
+                sign_in(page, key=True, wait=None)  # the card stays while who is in is read: no wait of the sign-in's
             else:
-                page.locator("#login-user").fill("operator" if way == "start" else name)
-                page.locator("#login-password").fill(OPERATOR_PASSWORD if way == "start" else "admin-pass-1")
-                page.locator("#login-form button[type=submit]").click()
+                sign_in(page, "operator" if way == "start" else name, OPERATOR_PASSWORD if way == "start" else "admin-pass-1", wait=None)
             assert wait_held(page, held), "a read of who is in, held"
             frames(page)
             assert page.evaluate(DIALOG_OPEN), "the card stays while who is in is read"
@@ -231,11 +211,7 @@ def test_no_poll_behind_the_sign_in_card(new_context, case, watch, guard):
     try:
         every = page.evaluate("state.settings.poll") * 1000
         page.clock.run_for(2 * every + 1000)
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
-        assert wait_until(page, "state.eventsOpen", 10), "the page started"
+        sign_in(page, "operator", OPERATOR_PASSWORD)
         counts = (count("/api/v1/cubes"), count("/api/v1/log/alerts"))
         assert counts == (1, 1), f"the Cubes and the alerts read once, by the start, none behind the card: {counts}"
         with page.expect_request(lambda r: r.method == "GET" and r.url.split("?")[0].endswith("/api/v1/cubes")):
@@ -288,9 +264,7 @@ def test_sign_in_ways(new_context, case, watch, guard):
     # The card opened on the API key's form, as where the server was seen
     # open, puts the focus into its field: in with the key, then out.
     key.click()
-    page.locator("#login-token").fill(TOKEN)
-    page.locator("#login-key-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, key=True)
     page.evaluate("() => { sawOpen = true; }")
     sign_out(page)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "Forget key brings the card back"
@@ -331,11 +305,6 @@ def test_a_dead_session_is_dropped(new_context, case, watch, guard):
     assert len(sent) == n and n <= 3, f"no request sends it again: {n} at the refusal, {len(sent)} after"
 
 
-def sessions_of(user):
-    """The ids of the user's live sessions at the server."""
-    return {t["id"] for t in api_call("GET", f"api/v1/users/{user}/tokens") or [] if t.get("kind") == "session"}
-
-
 def test_a_replaced_session_ends(new_context, case, watch, guard):
     """A sign-in that replaces the session the page holds, the card opened
     on a running page as the open server's banner or ☰ open it: the session
@@ -361,10 +330,7 @@ def test_a_replaced_session_ends(new_context, case, watch, guard):
     sign_out(page)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out"
     logouts.clear()
-    page.locator("#login-ways .login-way[data-way='key']").click()
-    page.locator("#login-token").fill(TOKEN)
-    page.locator("#login-key-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, key=True)
     assert page.evaluate("state.me.token.kind") == "api", "in with the key"
     page.evaluate("() => { askLogin(); }")
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -424,6 +390,7 @@ def test_sign_in_is_busy_until_answered(new_context, case, watch, guard):
     safe_route(page, "**/api/v1/login/start", handle)
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
+    # inline, not sign_in: the card under test, its Sign in turning while the start is held
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
@@ -459,10 +426,7 @@ def test_a_wrong_password_in_the_pages_language(new_context, case, watch, guard)
     guard.page = page
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
-    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill("wrong")
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", "wrong", wait=None)  # a refusal: the card stays, nothing to wait for but what it says
     assert wait_until(page, "!document.getElementById('login-error').classList.contains('hidden')", 5), "a wrong password is refused"
     said = page.locator("#login-error").inner_text()
     assert said == WRONG[case.lang], f"said in the page's language: {said!r}"
@@ -486,6 +450,7 @@ def test_a_keys_second_enter_signs_in_once(new_context, case, watch, guard):
     sign_in(page, "operator", OPERATOR_PASSWORD)
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
+    # inline, not sign_in: the card under test, the key's form submitted twice (requestSubmit) with who is in held
     page.locator("#login-ways .login-way[data-way='key']").click()
     page.locator("#login-token").fill(TOKEN)
     held, mes, tickets = [], [], []
@@ -545,13 +510,6 @@ def key_refused(page, case, what):
     assert page.evaluate("document.activeElement && document.activeElement.id") == "login-token", f"{what}: the focus in the key's field"
 
 
-def send_key(page, key):
-    """The API key's way chosen and key sent."""
-    page.locator("#login-ways .login-way[data-way='key']").click()
-    page.locator("#login-token").fill(key)
-    page.locator("#login-key-form button[type=submit]").click()
-
-
 def read_with(key):
     """A response of GET /api/v1/me read with key as its bearer."""
     return lambda r: r.request.method == "GET" and r.url.split("?")[0].endswith("/api/v1/me") and r.request.headers.get("authorization") == "Bearer " + key
@@ -580,13 +538,10 @@ def test_a_refused_key_is_said(new_context, case, watch, guard):
     word (AP LooseEnds, D43)."""
     page = new_page(new_context, guard, watch)
     page.goto(URL)
-    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill("wrong")
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", "wrong", wait=None)  # a refusal, which the card says
     assert wait_until(page, "!document.getElementById('login-error').classList.contains('hidden')", 5), "a wrong password refused"
     refused = colour(page, "#login-error")
-    send_key(page, WRONG_KEY)
+    sign_in(page, key=WRONG_KEY, wait=None)
     key_refused(page, case, "a wrong key at the start")
     assert colour(page, "#login-key-error") == refused, f"in the password's refusal's colour: {colour(page, '#login-key-error')} vs {refused}"
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [None, None], "no token left of the refused key"
@@ -594,10 +549,7 @@ def test_a_refused_key_is_said(new_context, case, watch, guard):
     page.on("request", lambda r: mes.append(r.url) if r.method == "GET" and r.url.split("?")[0].endswith("/api/v1/me") else None)
     page.on("request", lambda r: tickets.append(r.url) if r.method == "POST" and r.url.endswith("/events/ticket") else None)
     reads = ApiReads(page)
-    page.locator("#login-token").fill(TOKEN)
-    page.locator("#login-key-form button[type=submit]").click()
-    wait_rooms(page)
-    assert wait_until(page, "state.eventsOpen", 10), "the page started"
+    sign_in(page, key=True)
     assert reads.answered(), f"the page's reads answered: {reads.open}"
     assert page.evaluate("state.me.token.kind") == "api", "in with the right key"
     assert (len(tickets), len(mes)) == (1, 1), f"signed in once: {len(tickets)} ticket(s), {len(mes)} reads of /api/v1/me"
@@ -637,7 +589,7 @@ def test_a_keys_other_answers_are_said(new_context, case, watch, guard, answer):
     safe_route(page, "**/api/v1/me", me)
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
-    send_key(page, key)
+    sign_in(page, key=key, wait=None)
     assert wait_until(page, f"{KEY_ERROR} || document.getElementById('login-ways').querySelector('[data-way=key]').getAttribute('aria-pressed') !== 'true'", 5), \
         "the key's sign-in ended"
     on_the_keys_way(page, answer)
@@ -667,7 +619,7 @@ def test_a_refused_key_leaves_the_session(new_context, case, watch, guard):
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
     with taken(page, read_with(WRONG_KEY)):
-        send_key(page, WRONG_KEY)
+        sign_in(page, key=WRONG_KEY, wait=None)
     frames(page)
     assert page.evaluate("[state.token, localStorage.getItem('massimo.token')]") == [old, old], "the session is still the page's token"
     assert tid in sessions_of("operator"), "and still live at the server"
@@ -689,14 +641,12 @@ def test_the_app_keeps_no_refused_key(new_context, case, watch, guard):
     page = server_page(new_context, guard, watch, {"status": {"can": False, "user": "", "ask": "start", "plain": False}})
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in card in the app"
     with taken(page, read_with(WRONG_KEY)):
-        send_key(page, WRONG_KEY)
+        sign_in(page, key=WRONG_KEY, wait=None)
     frames(page)
     assert page.evaluate("window.__fakeBridge.calls.filter((c) => c[0] === 'setToken' && c[1]).length") == 0, "the refused key never handed to it"
     assert page.evaluate("window.__fakeBridge.token") is None, "the bridge keeps no token"
     key_refused(page, case, "a wrong key in the app")
-    page.locator("#login-token").fill(TOKEN)
-    page.locator("#login-key-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, key=True)
     assert page.evaluate("window.__fakeBridge.token") == TOKEN, "the right key kept"
 
 
@@ -714,7 +664,7 @@ def test_a_late_key_answer_makes_no_token(new_context, case, watch, guard):
                else route.continue_())
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
-    send_key(page, TOKEN)
+    sign_in(page, key=TOKEN, wait=None)
     assert wait_held(page, held), "the key's read, held"
     page.locator("#login-ways .login-way[data-way='password']").click()
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -745,7 +695,7 @@ def test_a_late_key_refusal_writes_nothing(new_context, case, watch, guard):
                else route.continue_())
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
-    send_key(page, WRONG_KEY)
+    sign_in(page, key=WRONG_KEY, wait=None)
     assert wait_held(page, held), "the wrong key's read, held"
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
     # the dialog's close event, which ends its opening, comes in a task of its own
@@ -793,11 +743,9 @@ def test_a_late_password_answer_makes_no_token(new_context, case, watch, guard):
     safe_route(page, "**/api/v1/login/finish", lambda route: held.append(route) if route.request.method == "POST" and not held else route.continue_())
     page.goto(URL)
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in dialog opens"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # its finish is held: nothing of the sign-in's to wait for
     assert wait_held(page, held, 10), "the password's finish, held"
-    send_key(page, TOKEN)
+    sign_in(page, key=TOKEN, wait=None)
     wait_rooms(page)
     assert page.evaluate("state.me.token.kind") == "api", "in with the key"
     logout = None
@@ -839,9 +787,7 @@ def test_a_late_password_refusal_writes_nothing(new_context, case, watch, guard)
     safe_route(page, "**/api/v1/login/start", lambda route: held.append(route) if not held else route.continue_())
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill("wrong")
-    page.locator(SUBMIT).click()
+    sign_in(page, "operator", "wrong", wait=None)  # its start is held: nothing of the sign-in's to wait for
     assert wait_held(page, held), "the wrong password's start, held"
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
     # the dialog's close event, which ends its opening, comes in a task of its own
@@ -880,9 +826,7 @@ def test_a_password_answer_after_a_sign_out_does_nothing(new_context, case, watc
     safe_route(page, "**/api/v1/login/finish", lambda route: held.append(route) if route.request.method == "POST" and not held else route.continue_())
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator(SUBMIT).click()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # its finish is held: nothing of the sign-in's to wait for
     assert wait_held(page, held, 10), "the password's finish, held"
     page.evaluate("() => { logout(); }")  # not awaited: its start waits for the card
     assert wait_until(page, "state.token === null && state.me === null", 5), "signed out behind the card"
@@ -931,9 +875,10 @@ def test_an_answer_after_another_way_set_its_token_makes_none(new_context, case,
     safe_route(page, "**/api/v1/me", me)
     page.evaluate("() => { askLogin(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "the sign-in opens on the running page"
-    send_key(page, TOKEN)
+    sign_in(page, key=TOKEN, wait=None)
     assert wait_held(page, keys), "the key's read, held"
     page.locator("#login-ways .login-way[data-way='password']").click()
+    # inline, not sign_in: the check of who signed in is held (stage) between the fill and the submit
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     stage["settle"] = True
@@ -1001,6 +946,7 @@ def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, 
     page.locator("#login-ways .login-way[data-way='key']").click()
     page.locator("#login-token").fill("typed-key")
     page.locator("#login-ways .login-way[data-way='password']").click()
+    # inline, not sign_in: the card under test, what it keeps of what was typed (the key's field, the shown password)
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill("wrong")
     page.locator("#login-form button[type=submit]").click()
@@ -1013,7 +959,7 @@ def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, 
     eye.click()
     assert page.locator("#login-password").get_attribute("type") == "text", "the password shown"
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    stage["hold"] = True
+    stage["hold"] = True  # inline, not sign_in: the read after the sign-in is held, the card's fields checked meanwhile
     page.locator("#login-form button[type=submit]").click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "signed in, the card closed"
     assert wait_held(page, held), "the page's first read after the sign-in, held"
@@ -1032,7 +978,7 @@ def test_the_card_empties_its_secrets_after_a_sign_in(new_context, case, watch, 
     assert wait_until(page, DIALOG_OPEN, 5), "the card after Sign out"
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    stage["hold"] = True
+    stage["hold"] = True  # inline, as above: the read after the sign-in is held
     page.locator("#login-form button[type=submit]").click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "signed in again"
     assert wait_held(page, held), "the read after it, held"

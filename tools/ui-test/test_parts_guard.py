@@ -908,7 +908,7 @@ def sign_in_card(page):
     answered(page)
 
 
-def sign_in_key(page):
+def key_way_chosen(page):
     """The card's API key's way chosen."""
     page.locator("#login-ways .login-way[data-way='key']").click()
     page.locator("#login-token").wait_for(state="visible")
@@ -1166,7 +1166,7 @@ REGIONS = (
     # drew it again but at an opening.
     Region("sign-in", ("#login-dialog",), (
         View("the sign-in's card, a name and a password typed", sign_in_card),
-        View("its API key's way chosen, a key typed", sign_in_key, "#login-token"),
+        View("its API key's way chosen, a key typed", key_way_chosen, "#login-token"),
         View("its ☰ open", sign_in_menu, "#login-lang"),
     ), sources=("askLogin()", "renderLoginProviders()", "applyLanguage()")),
     # ↑, the way back to the top a screen down (ui/src/chrome/ToTop.tsx,

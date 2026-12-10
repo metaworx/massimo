@@ -2359,6 +2359,98 @@ def wait_rooms(page, selector=".room", state="visible"):
     wait_started(page, api_reads(page), selector=selector, state=state)
 
 
+# --- the sign-in ------------------------------------------------------------
+
+# The sign-in card is open, and the leaving dialog the page asks first.
+_DIALOG_OPEN = "document.getElementById('login-dialog').open"
+_LEAVING = "#leaving dialog.forms-dialog"
+
+_SIGN_IN_WAITS = ("rooms", "started", None)
+
+
+def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
+    """The sign-in card's sign-in, the one way a test signs in: the card
+    open first (it is waited for), then the password way with user and
+    password, or the API key's way with key (key=True: the owner's key of
+    the suite, UI_TEST_TOKEN; a string: that key). The stream's tickets
+    are taken before the submit (stream_tickets), and wait says what the
+    test waits for after it:
+
+    "rooms" (the default): the card closed, the page's start over
+    (started_again: a ticket asked for after the submit and the stream
+    open, which the page asks last, once who is in and the settings are
+    read and applied) and the room tiles drawn (wait_rooms): the page a
+    test goes on from, as the page fixture's after its goto.
+
+    "started": the card closed and the page's start over, no tiles: for a
+    page the sign-in leaves on another view (the log, Notifications), where
+    no tile is shown.
+
+    None: the submit only, nothing waited for: a refusal, the card under
+    test (its keep slider, its focus), or a wait of the caller's own, as
+    started_again(page, seen, before=1) where a ticket refused before is
+    asked again, with the seen of stream_tickets taken before the call.
+
+    There is no fixed pause after it: a test that counts what the start
+    asks (one ticket, one read of who is in) waits for the quiet it checks
+    with settled, held_stream or answered. A new way to sign in extends
+    this helper, and no test signs in with a card of its own."""
+    assert wait in _SIGN_IN_WAITS, f"sign_in: wait is one of {_SIGN_IN_WAITS}, not {wait!r}"
+    assert (user is not None) != (key is not None), "sign_in: the password way (user, password) or the key's way (key)"
+    assert wait_until(page, _DIALOG_OPEN, 10), "the sign-in asked for"
+    seen = stream_tickets(page)
+    if user is not None:
+        page.locator("#login-user").fill(user)
+        page.locator("#login-password").fill(password)
+        page.locator("#login-form button[type=submit]").click()
+    else:
+        page.locator("#login-ways .login-way[data-way='key']").click()
+        page.locator("#login-token").fill(os.environ.get("UI_TEST_TOKEN", "") if key is True else key)
+        page.locator("#login-key-form button[type=submit]").click()
+    if wait is None:
+        return
+    assert wait_until(page, f"!({_DIALOG_OPEN})", 10), "the sign-in closed"
+    assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page is shown"
+    started_again(page, seen, seconds=START_SECONDS)
+    if wait == "rooms":
+        wait_rooms(page)
+
+
+def expire(page):
+    """The session taken as expired: a token the server does not know, and
+    a request that meets its 401, which asks for a sign-in."""
+    page.evaluate("() => { setToken('expired-session'); loadMe(); }")
+    assert wait_until(page, _DIALOG_OPEN, 5), "the sign-in asked for"
+
+
+def sign_out_asked(page):
+    """Sign out, through the leaving dialog where a form has changes."""
+    sign_out(page)
+    assert wait_until(page, "%s || !!document.querySelector(%s)?.open" % (_DIALOG_OPEN, json.dumps(_LEAVING)), 5), \
+        "signed out or asked first"
+    if page.evaluate("!!document.querySelector(%s)?.open" % json.dumps(_LEAVING)):
+        page.locator(_LEAVING + " .dialog-go").click()
+
+
+def sign_off(page, how):
+    """The session ended as how says, then the operator in (sign_in, the
+    tiles shown): "sign-out", through the leaving dialog where it asks
+    (sign_out_asked), or anything else, the session taken as expired
+    (expire), the operator signed in after it."""
+    if how == "sign-out":
+        sign_out_asked(page)
+    else:
+        expire(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    assert page.evaluate("state.me.user.name") == "operator", "the operator is in"
+
+
+def sessions_of(user):
+    """The ids of the user's live sessions at the server."""
+    from conftest import api_call  # conftest imports this file
+    return {t["id"] for t in api_call("GET", f"api/v1/users/{user}/tokens") or [] if t.get("kind") == "session"}
+
+
 # --- the password asked again ---------------------------------------------
 
 # The header of a proof of the password (docs/api-v1.md, "The password

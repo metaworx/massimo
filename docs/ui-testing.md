@@ -1,4 +1,4 @@
-# Testing the web UI (v1.62.0)
+# Testing the web UI (v1.63.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -301,6 +301,25 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `wait_rooms`:
   waits until the page shows its room tiles.
   ("The page's start")
+
+**helpers.py, the sign-in**
+
+- `sign_in`:
+  the card's sign-in by password or key, the one way a test signs in,
+  with the wait the test needs after it.
+  ("The sign-in")
+- `expire`:
+  the session taken as expired, the sign-in asked for.
+  ("The sign-in")
+- `sign_out_asked`:
+  sign out, through the leaving dialog where a form has changes.
+  ("The sign-in")
+- `sign_off`:
+  the session ended by a sign-out or as expired, then the operator signed in.
+  ("The sign-in")
+- `sessions_of`:
+  the ids of a user's live sessions at the server.
+  ("The sign-in")
 
 **helpers.py, the password asked again**
 
@@ -1131,7 +1150,54 @@ the server's and the test's, in order,
   with the settings' read after the sign-in held back 1.5 s,
   its same-page cases failed three runs of three so,
   and with `started_again` all four passed three of three (1100-en, 2026-12-10).
-  `test_sign_in_resend.py`'s `back` and `signed_in_again` take it.
+  `sign_in` takes it ("The sign-in").
+- **The sign-in** (`sign_in`, `expire`, `sign_out_asked`, `sign_off`,
+  `sessions_of`, AP TestHelpers v1.1, Block 4):
+  one helper signs in, where six had grown
+  (`test_login.py` and `test_sign_in_resend.py` had their own)
+  and about forty tests filled the card by hand.
+  `sign_in(page, user, password)` takes the card's password way,
+  `sign_in(page, key=True)` its API key's way
+  (`key=True` is the suite's owner key, a string another key).
+  It waits for the card open first,
+  takes the stream's tickets (`stream_tickets`) before the submit,
+  and waits after it as `wait` says:
+  - `"rooms"`, the default: the card closed,
+    the page's start over (`started_again`) and the room tiles (`wait_rooms`),
+    the page a test goes on from;
+  - `"started"`: the card closed and the start over, without the tiles,
+    for a page the sign-in leaves on another view (the log, Notifications);
+  - `None`: the submit alone, for a sign-in that is refused,
+    one whose request the test holds,
+    or a wait of the test's own,
+    as `started_again(page, seen, before + 1)` where a ticket refused before
+    is asked again (`test_stream_ticket_waits_for_the_sign_in`).
+
+  A test of the card itself (the keep slider, the eye, the busy state,
+  what a refusal keeps) fills and submits by hand
+  and says why in a comment.
+  A new way to sign in extends `sign_in`, and no test fills the card
+  for a sign-in of its own.
+  There is no fixed pause after it.
+  The old one waited a second after the stream opened (`wait_for_timeout(1000)`),
+  so that a second start would have asked by then,
+  and stood in for the wait that `state.eventsOpen` could not give
+  on a page whose session ended while it ran.
+  A test that counted on that second waits for what it checks:
+  `test_sign_in_starts_the_page_once` for `answered`,
+  the reads of the start answered and none begun,
+  `test_a_rule_changed_just_before_sign_out_is_sent_first`
+  and `test_a_rule_changed_before_another_users_sign_in_is_dropped`
+  for the rule's second passing at once (`page.clock.run_for`)
+  and the answer of a PUT, had there been one,
+  `test_integrations.py` and `test_unsaved.py` for `started_again`,
+  whose ticket the page asks last, and for `answered`.
+  `expire` asks for the sign-in with a session the server does not know,
+  `sign_out_asked` signs out through the leaving dialog where it asks,
+  `sign_off(page, how)` ends the session as `how` says,
+  `"sign-out"` or any other, expired,
+  and signs the operator in, the tiles shown,
+  `sessions_of(user)` reads a user's live sessions from the server.
 - **The page's reads all answered** (`answered(page, held=…)`, AP SteadyTests,
   Block 4): the one wait for a page that has read all it reads now,
   before a test counts what an action read ("one read",
