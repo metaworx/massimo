@@ -28,8 +28,15 @@ import (
 // is mirrored into it before the request's answer.
 func checkMasters(t *testing.T, r *rig, want map[uint8]cube.RFAddress) {
 	t.Helper()
+	checkMastersOf(t, r.rt.client.Snapshot().Metadata(), want)
+}
+
+// checkMastersOf fails the test where md names another master for a room
+// of want's than want does, or lacks one of the rooms.
+func checkMastersOf(t *testing.T, md *cube.Metadata, want map[uint8]cube.RFAddress) {
+	t.Helper()
 	seen := 0
-	for _, room := range r.rt.client.Snapshot().Metadata().Rooms {
+	for _, room := range md.Rooms {
 		w, ok := want[room.ID]
 		if !ok {
 			continue

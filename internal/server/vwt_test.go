@@ -356,18 +356,24 @@ func TestVirtualWallThermostatCommands(t *testing.T) {
 	_ = s
 }
 
+// withSecondWall pairs a second wall thermostat, 0a0299 of serial
+// NEQ0000299, a copy of the greeting's 0a0201 in no room: its C line goes
+// in before the L line, which a greeting ends on.
+func withSecondWall(t *testing.T, lines []cube.Message) []cube.Message {
+	t.Helper()
+	p, err := fakecube.PairingFrom(lines, 0x0a0201, 0x0a0299, "NEQ0000299", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := append([]cube.Message(nil), lines[:len(lines)-1]...)
+	return append(out, p.Config, lines[len(lines)-1])
+}
+
 // A room takes one wall thermostat: adding or moving a second into it is
 // refused before anything is sent, as the original software refuses it.
 func TestSecondWallThermostatRefused(t *testing.T) {
 	t.Parallel()
-	r := startServer(t, storedRooms(), changeGreeting(func(lines []cube.Message) []cube.Message {
-		p, err := fakecube.PairingFrom(lines, 0x0a0201, 0x0a0299, "NEQ0000299", 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out := append([]cube.Message(nil), lines[:len(lines)-1]...)
-		return append(out, p.Config, lines[len(lines)-1])
-	}), quiet())
+	r := startServer(t, storedRooms(), changeGreeting(func(lines []cube.Message) []cube.Message { return withSecondWall(t, lines) }), quiet())
 	fc, ts := r.fc, r.ts
 	received := cubewatch.Lines(fc)
 	before := received.Mark()

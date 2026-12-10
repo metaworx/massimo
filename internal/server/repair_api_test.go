@@ -570,15 +570,22 @@ func TestRepairPlace(t *testing.T) {
 	})
 }
 
+// listedEntry is the first entry of the metadata md that lists rf, false
+// where it lists none.
+func listedEntry(md *cube.Metadata, rf cube.RFAddress) (cube.DeviceMeta, bool) {
+	for _, d := range md.Devices {
+		if d.RFAddress == rf {
+			return d, true
+		}
+	}
+	return cube.DeviceMeta{}, false
+}
+
 // listedRoom is the room the server's metadata lists rf in, false where
 // it does not list it.
 func listedRoom(s *Server, rf cube.RFAddress) (uint8, bool) {
-	for _, d := range s.cubes["keq0000100"].client.Snapshot().Metadata().Devices {
-		if d.RFAddress == rf {
-			return d.RoomID, true
-		}
-	}
-	return 0, false
+	d, ok := listedEntry(s.cubes["keq0000100"].client.Snapshot().Metadata(), rf)
+	return d.RoomID, ok
 }
 
 // A device is listed where its C line has it, metadata only: moved in
