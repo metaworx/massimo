@@ -1,4 +1,4 @@
-# AP TestHelpers v1.0: Helpers extended, not copied
+# AP TestHelpers v1.1: Helpers extended, not copied
 
 ## TL;DR
 
@@ -6,19 +6,16 @@ The owner's rule written down and checked:
 a test helper is extended towards the general case, not copied,
 unless thorough reasons speak against it.
 Then today's copies merged into the kits, the sign-in first.
+Decided: D1-C, D2-A, D3-A, D4-A; D5 open.
 
-- rule → flaky-test fixes only → every helper: shared guidelines,
-  Massimo's contract (D2)
-- the kits' helpers → Go's waits listed, the UI's not
-  → every helper listed, checked against the kits
-- a copy → unseen → guards fail a pull request adding one;
-  today's listed with a reason, the lists only shrink (D2)
-- sign-in → `sign_in`, `send_key`, two in the resend tests, 38 inline
-  → one `sign_in` in the kit: password or key, any page,
-  the page's start as its wait, no fixed second (D1)
-- other copies → 9 UI groups, 108 names imported between test files,
+- rule → flaky-test fixes only → every helper, shared and Massimo's (D2)
+- the kits' helpers → partly listed → all listed, checked
+- a copy → unseen → guards fail it; today's listed with a reason (D2)
+- sign-in → six helpers, 38 inline → one `sign_in` in the kit:
+  password or key, any page, the page's start as its wait (D1)
+- other copies → 9 UI groups, 108 shared test-file names,
   7 fake-Cube starters, about 10 Go copies → into the kits (D3)
-- branch → `maint/0.18`, merged up (D4)
+- branch → `maint/0.18`, merged up, merged once green (D4)
 
 ### Blocks
 
@@ -52,60 +49,49 @@ its own.
 D107 to D109 were not answered; they move here as D1 to D3,
 their options and letters kept.
 
-### Open decisions
+### What is decided
 
-- **D1. The sign-in helpers** (was SteadyTests.D107)
-  - **C (recommended).** One `sign_in` in `helpers.py`:
-    a password or a key, any page, the page's start as its wait
-    (`stream_tickets`, `started_again`), no fixed pause.
-    Every copy goes; the tests that leaned on the pause get a wait of
-    their own.
-    One wait to fix where today a fix reaches one of six helpers,
-    and a sign-in after `expire` waits for what it should.
-  - **A.** Only `sign_in` gets the new wait:
-    its 62 calls are right, the five other helpers and 38 inline
-    sign-ins stay as they are.
-  - **B.** Leave them: after `expire`, `sign_in`'s waits pass on the old
-    page, and the fixed second stays in about 60 calls.
-- **D2. The rule** (was SteadyTests.D108)
-  - **A (recommended).** The owner's rule in the shared guidelines and in
-    Massimo, a new helper states why no helper of the kit could be extended,
-    and guards fail a pull request that adds a copy.
-    A rule nothing checks has not held: these copies grew beside
-    "No test file copies a helper of the kit".
-    Costs a list to keep per guard, and the shared rule reaches the 15
-    other projects that pin the guidelines at their next pin move.
-  - **B.** The rule written in the same places, no guard:
-    the next copy is found by the next sweep, if one is made.
-- **D3. The copies there are** (was SteadyTests.D109)
-  - **A (recommended).** Merged into the kits step by step,
-    the sign-in first (Blocks 4 to 7):
-    one fix reaches every caller, and the guards' lists shrink to the
-    cases with a reason.
-    Costs four pull requests of test code, each touching many files.
-  - **B.** Only the word-for-word copies go:
-    the near-copies and the 108 shared test-file names stay,
-    listed, and drift apart as before.
-  - **C.** Leave them, listed in the guards with "before AP TestHelpers":
-    the guards stop new copies, the old ones stay.
-- **D4. The branch**
-  - **A (recommended).** `maint/0.18`, merged up into `main` after each
-    merge: AP SteadyTests fixes the tests there,
-    and a kit changed on `main` alone would break each of its later fixes
-    at the upward merge.
-    Costs per block a pull request into `maint/0.18`, an upward merge
-    that adds `main`'s own lines to the lists, and a pull request into
-    `main` for the tests only `main` has (0.19's): two merges for the owner.
-    AP SteadyTests' open pull requests will conflict with the changed calls.
-  - **B.** `main` alone: one pull request per block,
-    but 0.18's tests keep the old helpers and the old wait,
-    and every upward merge of a test fix is reworked.
+The owner, 2026-12-10, at v1.0's gate:
+"D3-A, one PR with four commits. push them one-by-one after CI is green",
+"also tell CommonPasswords session your change so they can merge it into
+their open PR, if required", "also tell other sessions with active edits
+once you're done", "merge PRs once green", "EXEC++ rest as recommended".
 
-What changes under the other options:
-D1-A leaves Block 4 a change of `sign_in`'s wait alone, D1-B drops it;
-D2-B drops Block 3; D3-B keeps in Blocks 5 to 7 only the word-for-word
-copies and drops Block 6, D3-C drops Blocks 5 to 7;
-D4-B puts every pull request, and the plan's own commits, on `main`.
+- **D1-C. The sign-in helpers** (was SteadyTests.D107):
+  one `sign_in` in `helpers.py`, a password or a key, any page,
+  the page's start as its wait (`stream_tickets`, `started_again`),
+  no fixed pause; every copy goes, and the tests that leaned on the pause
+  get a wait of their own.
+- **D2-A. The rule** (was SteadyTests.D108):
+  in the shared guidelines and in Massimo; a new helper states why no
+  helper of the kit could be extended; guards fail a pull request that
+  adds a copy.
+- **D3-A. The copies there are** (was SteadyTests.D109):
+  merged into the kits step by step, the sign-in first (Blocks 4 to 7).
+- **D4-A. The branch:** `maint/0.18`, merged up into `main` after each
+  merge; what only `main` holds follows on `main`.
+- **The run:** the session merges each pull request once its CI is green;
+  session "CommonPasswords" is told of each change that lands,
+  so that it can merge it into its open pull request where it needs to;
+  the other sessions with edits open are told once the run is done.
+
+### What is still open
+
+The owner then asked: "or would multiple PRs be better?"
+
+- **D5. How Blocks 4 to 7 are sent**
+  - **A (recommended).** Three pull requests:
+    Block 7 (Go) on its own, beside the others;
+    Blocks 4, 5 and 6 one after another, each from `maint/0.18` once the
+    one before is merged.
+    Each lands as soon as it is green, a failure holds back only its block,
+    and the sessions that must merge it into their work get smaller
+    changes sooner.
+    Costs three upward merges instead of one, made by the session.
+  - **B.** One pull request, four commits, each pushed once CI is green on
+    the one before (the owner's first word):
+    one merge, but the request stays open over four CI rounds and a soak,
+    and the conflicts with other sessions' work pile up meanwhile.
 
 ## Analysis
 
@@ -240,16 +226,22 @@ for them alone.
 Each block is built by a Sonnet sub-agent in a worktree of its own and
 read by an Opus sub-agent before it is committed (owner, 2026-12-10);
 the session checks the diff and the proof.
-Each Massimo block is one pull request into `maint/0.18`,
-merged by the owner; after each merge the session merges `maint/0.18` up
-into `main`, adding in that merge what only `main` holds to the kits'
-list and to the guards' lists, and the block's part for `main`'s own
-test files follows as a pull request into `main`.
+Blocks 1 and 3 run side by side, then Block 2, then Blocks 4 to 7 as D5
+says.
+Each Massimo pull request goes into `maint/0.18`
+and is merged by the session once its CI is green (owner, 2026-12-10);
+after each merge the session merges `maint/0.18` up into `main`,
+adding in that merge what only `main` holds to the kits' list and to the
+guards' lists, and the block's part for `main`'s own test files follows
+as a pull request into `main`, merged once green.
 A block's branch merges `origin/maint/0.18` before its pull request:
 AP SteadyTests' pull requests change the same tests.
+Session "CommonPasswords" is told of each change that lands,
+so that it can merge it into its open pull request where it needs to.
 Once Blocks 2 and 3 are merged, session "Fix flaky tests" is told once:
 its new helpers then need a line in the kits' list,
 and a copy fails the guards.
+Once the run is done, every session with edits open is told what moved.
 
 Verification is what compiles and lints, and the guards themselves
 (seconds); the suites are CI's:
@@ -411,3 +403,7 @@ CI's Go jobs.
 - v1.0 (2026-12-10): first revision, from AP SteadyTests' D110-A
   (owner, 2026-12-10); D1 to D3 are SteadyTests.D107 to D109,
   D4 new.
+- v1.1 (2026-12-10): by `EXEC++` with D1-C, D2-A, D3-A, D4-A;
+  the session merges each pull request once green, and tells session
+  "CommonPasswords" and the others; D5 open, one pull request for
+  Blocks 4 to 7 or three.
