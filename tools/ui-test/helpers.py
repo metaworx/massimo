@@ -2494,6 +2494,12 @@ def remove_user(name):
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
+def remove_role(key):
+    """A role the test made, gone again once no user has it; none is fine (a 404)."""
+    from conftest import api_call  # conftest imports this file
+    undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key))
+
+
 def revoke_keys(label, *, exact=False):
     """The operator's API keys whose label starts with label (with exact,
     whose label is label) revoked, so that the four cases leave the server

@@ -7,7 +7,8 @@
  * What System settings → Roles and Capabilities for every role read and
  * send, line for line as roles.js did: the roles with every capability
  * and whether it is disabled for every role (GET /api/v1/roles), a
- * role's change, its disabling and its removal (PUT, PUT …/disabled,
+ * role's change, its disabling, its requirement of a second factor and its
+ * removal (PUT, PUT …/disabled, PUT …/second-factor,
  * DELETE …/roles/{key}), a new role (POST), and a capability switched off
  * or on for every role but the owner (PUT /api/v1/capabilities/{key}). A
  * change reads the roles again and says how it went under the roles; a
@@ -22,6 +23,7 @@ import { sharedReader } from "../shared/burst";
 import { capLabel } from "../model/cap";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
+import { loadUsers } from "./sendUsers";
 import { roleFormKey, roleUI, roles, said } from "./store";
 import { can } from "../shared/me";
 
@@ -95,6 +97,18 @@ export function saveRole(r: Role, body: Record<string, unknown>): Promise<boolea
 export function disableRole(r: Role): Promise<boolean> {
   return run(r.key, () => api("PUT", rolePath(r.key, "/disabled"), { disabled: !r.disabled }),
     t(r.disabled ? "roles.enabledNow" : "roles.disabledNow", { role: r.key }));
+}
+
+/**
+ * setRoleFactor requires a second factor of a role's users, or no longer
+ * (PUT …/second-factor), and reads the users again, whose list marks who
+ * is without a required one.
+ */
+export async function setRoleFactor(r: Role, required: boolean): Promise<boolean> {
+  const ok = await run(r.key, () => api("PUT", rolePath(r.key, "/second-factor"), { required }),
+    t(required ? "roles.factorRequired" : "roles.factorNotRequired", { role: r.key }));
+  if (ok) void loadUsers();
+  return ok;
 }
 
 /** removeRole removes a created role nobody has (DELETE). */

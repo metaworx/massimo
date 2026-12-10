@@ -94,7 +94,13 @@ type secondAnswer struct {
 	Proof        string    `json:"proof"`
 	Upgrade      string    `json:"upgrade"`
 	Code         string    `json:"code"`
-	Params       struct {
+	// What a sign-in that sets a factor up shows, and gives once.
+	Secret        string   `json:"secret"`
+	URI           string   `json:"uri"`
+	QR            string   `json:"qr"`
+	RecoveryCodes []string `json:"recovery_codes"`
+	Ended         []int64  `json:"ended"`
+	Params        struct {
 		Tries int `json:"tries"`
 	} `json:"params"`
 }
@@ -885,5 +891,409 @@ func TestSecondStepAudit(t *testing.T) {
 		if strings.Contains(text, secret) || strings.Contains(log, secret) {
 			t.Errorf("%s is kept", what)
 		}
+	}
+}
+
+// requiring adds a user of version 1 without a factor whose role requires
+// one.
+func (r secondRig) requiring(t *testing.T, name, role string) store.User {
+	t.Helper()
+	u := r.withPassword(t, name, role)
+	if err := r.st.SetRoleSecondFactor(t.Context(), role, true, 0); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// wantSetup fails the test unless a is the pending step that sets a factor
+// up: the secret three ways, and neither a session nor a proof.
+func wantSetup(t *testing.T, what string, a secondAnswer) {
+	t.Helper()
+	if a.status != 200 || a.Second != "enrol" || a.Pending == "" || a.ExpiresAt.IsZero() || a.Secret == "" ||
+		!strings.HasPrefix(a.URI, "otpauth://totp/Massimo:") || !strings.HasPrefix(a.QR, "data:image/svg+xml") ||
+		a.Token != "" || a.Proof != "" || a.Upgrade != "" || a.RecoveryCodes != nil || strings.Contains(a.text, "capabilities") {
+		t.Fatalf("%s: want the setup step alone, got %d %s", what, a.status, a.text)
+	}
+}
+
+// setupFor is signInAs that must answer the setup step.
+func setupFor(t *testing.T, ts *httptest.Server, name string) secondAnswer {
+	t.Helper()
+	a := signInAs(t, ts, name, "")
+	wantSetup(t, "the sign-in of "+name, a)
+	return a
+}
+
+// A password sign-in by a user whose role requires a factor, and who has
+// none, sets one up before it gets a session (D26-B): the secret, then its
+// first code, which stores the factor and answers the session, marked,
+// with the ten recovery codes. A wrong first code stores nothing.
+func TestSetUpAtSignIn(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	u := r.requiring(t, "anna", store.RoleOperator)
+	step := setupFor(t, r.ts, "anna")
+	if !step.ExpiresAt.Equal(r.clock.now().Add(5 * time.Minute)) {
+		t.Errorf("the step ends %v", step.ExpiresAt)
+	}
+	if n := sessionsOf(t, r.st, u.ID); n != 0 {
+		t.Fatalf("%d sessions before the code", n)
+	}
+	if code, _ := callAPI(t, r.ts, "GET", "/api/v1/me", step.Pending, ""); code != 401 {
+		t.Errorf("the pending token as a bearer: %d", code)
+	}
+	wrong := "000000"
+	for _, o := range []int64{-1, 0, 1} {
+		if r.codeFrom(t, step.Secret, o) == wrong {
+			wrong = "111111"
+		}
+	}
+	// more wrong ones than a code step takes: there is nothing to guess
+	for range secondTries + 1 {
+		wantRefused(t, "a wrong first code", answerSecond(t, r.ts, step.Pending, "code", wrong), 403, "second_code_wrong")
+	}
+	if a := answerSecond(t, r.ts, step.Pending, "recovery", "abcde-fghij"); a.status != 400 {
+		t.Errorf("a recovery code, where there is none yet: %d %s", a.status, a.text)
+	}
+	if hasFactor(t, r.st, "anna") || sessionsOf(t, r.st, u.ID) != 0 {
+		t.Fatal("a factor or a session after wrong codes")
+	}
+
+	code := r.codeFrom(t, step.Secret, 0)
+	a := answerSecond(t, r.ts, step.Pending, "code", code)
+	if a.status != 200 || a.Token == "" || len(a.RecoveryCodes) != store.RecoveryCodeCount || a.Ended != nil || !strings.Contains(a.text, `"capabilities"`) {
+		t.Fatalf("the first code: %d %s", a.status, a.text)
+	}
+	if !hasFactor(t, r.st, "anna") || !sessionToken(t, r.st, a.Token).Factor || sessionsOf(t, r.st, u.ID) != 1 {
+		t.Error("want the factor and one session, marked")
+	}
+	var me meView
+	if status := getJSON(t, r.ts, a.Token, "/api/v1/me", &me); status != 200 || me.PasswordUntil == nil || me.Role == nil || !me.Role.SecondFactor {
+		t.Errorf("/me: %d %+v %+v", status, me.PasswordUntil, me.Role)
+	}
+	wantRefused(t, "the step again", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 1)), 401, "second_not_started")
+
+	// the next sign-in asks for a code, and the first one is used
+	next := pendingFor(t, r.ts, "anna", "")
+	wantRefused(t, "the setup's code again", answerSecond(t, r.ts, next.Pending, "code", code), 401, "second_wrong")
+	r.clock.step(30 * time.Second)
+	if a := answerSecond(t, r.ts, next.Pending, "code", r.codeFrom(t, step.Secret, 0)); a.status != 200 || a.RecoveryCodes != nil {
+		t.Errorf("the next code: %d %s", a.status, a.text)
+	}
+}
+
+// The setup step waits five minutes, as a code's does.
+func TestSetUpAtSignInExpires(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "anna", store.RoleOperator)
+	step := setupFor(t, r.ts, "anna")
+	r.clock.step(secondTTL)
+	wantRefused(t, "after five minutes", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 401, "second_not_started")
+	if hasFactor(t, r.st, "anna") {
+		t.Error("a factor from a step that ended")
+	}
+}
+
+// With end_others the sessions and keys the user had end as the factor is
+// stored, the new session not among them (D23-A); without it they stay,
+// and stay unmarked.
+func TestSetUpAtSignInEndsOthers(t *testing.T) {
+	t.Parallel()
+	for _, end := range []bool{false, true} {
+		t.Run(fmt.Sprint(end), func(t *testing.T) {
+			t.Parallel()
+			r := newSecondRig(t)
+			u := r.withPassword(t, "anna", store.RoleOperator)
+			old := signedInSession(t, r, "anna")
+			key := userKeyOf(t, r.st, "anna")
+			if err := r.st.SetRoleSecondFactor(t.Context(), store.RoleOperator, true, 0); err != nil {
+				t.Fatal(err)
+			}
+			// the running session stays (D69-A)
+			if code, text := callAPI(t, r.ts, "GET", "/api/v1/me", old, ""); code != 200 {
+				t.Fatalf("a running session: %d %s", code, text)
+			}
+			step := setupFor(t, r.ts, "anna")
+			body, _ := json.Marshal(map[string]any{"pending": step.Pending, "code": r.codeFrom(t, step.Secret, 0), "end_others": end})
+			a := readSecond(callAPI(t, r.ts, "POST", "/api/v1/login/second", "", string(body)))
+			if a.status != 200 || a.Token == "" {
+				t.Fatalf("the code: %d %s", a.status, a.text)
+			}
+			want, left := 200, 2
+			if end {
+				want, left = 401, 1
+			}
+			for what, bearer := range map[string]string{"session": old, "key": key} {
+				if code, _ := callAPI(t, r.ts, "GET", "/api/v1/me", bearer, ""); code != want {
+					t.Errorf("the old %s: %d, want %d", what, code, want)
+				}
+			}
+			if n := sessionsOf(t, r.st, u.ID); n != left {
+				t.Errorf("%d sessions, want %d", n, left)
+			}
+			if end != (len(a.Ended) == 2) {
+				t.Errorf("ended: %v", a.Ended)
+			}
+			if !end {
+				var me meView
+				if getJSON(t, r.ts, old, "/api/v1/me", &me); me.PasswordUntil != nil {
+					t.Error("the old session still has its password noted")
+				}
+			}
+		})
+	}
+}
+
+// The sign-in by OPAQUE ends in the same step; a password of version 1
+// taken over from a start comes with the proof to upgrade it with.
+func TestSetUpAtSignInOpaqueAndUpgrade(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	rec := opaqueRecord(t, r.ts, "secret", "anna", secondPassword)
+	if code, body := callAPI(t, r.ts, "POST", "/api/v1/users", "secret", `{"name":"anna","role":"operator","record":"`+rec+`","ksf":"`+store.OpaqueKSF+`"}`); code != 201 {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	r.requiring(t, "bert", store.RoleOperator)
+	_, status, body := opaqueSignIn(t, r.ts, "anna", secondPassword, "")
+	wantSetup(t, "the finish", readSecond(status, body))
+
+	c := opaqueClient(t)
+	ke1, err := c.GenerateKE1([]byte(secondPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, text := callAPI(t, r.ts, "POST", "/api/v1/login/start", "", `{"user":"bert","ke1":"`+opaqueB64.EncodeToString(ke1.Serialize())+`"}`)
+	var s loginStarted
+	if json.Unmarshal([]byte(text), &s); code != 200 {
+		t.Fatalf("start: %d %s", code, text)
+	}
+	step := signInAs(t, r.ts, "bert", `,"login":"`+s.Login+`"`)
+	wantSetup(t, "the takeover", step)
+	a := answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0))
+	if a.status != 200 || a.Token == "" || a.Upgrade == "" || len(a.RecoveryCodes) == 0 {
+		t.Fatalf("the code: %d %s", a.status, a.text)
+	}
+}
+
+// A setup step is overtaken as a code step is: a factor stored meanwhile,
+// by another sign-in, or the password set anew, ends it.
+func TestSetUpAtSignInOvertaken(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "anna", store.RoleOperator)
+	first, second := setupFor(t, r.ts, "anna"), setupFor(t, r.ts, "anna")
+	if a := answerSecond(t, r.ts, first.Pending, "code", r.codeFrom(t, first.Secret, 0)); a.status != 200 {
+		t.Fatalf("the first: %d %s", a.status, a.text)
+	}
+	wantRefused(t, "the other step", answerSecond(t, r.ts, second.Pending, "code", r.codeFrom(t, second.Secret, 0)), 401, "second_not_started")
+
+	r.withPassword(t, "bert", store.RoleOperator)
+	step := setupFor(t, r.ts, "bert")
+	if err := r.st.SetPassword(t.Context(), "bert", "placeholder-pass-9", 0); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, "after a new password", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 401, "second_not_started")
+	if hasFactor(t, r.st, "bert") {
+		t.Error("a factor from a step overtaken")
+	}
+}
+
+// The password asked again on a running session sets nothing up: it gives
+// its proof as before (D92-A). A provider's sign-in and a key's are not
+// asked either (D23-A).
+func TestSetUpOnlyAtASignIn(t *testing.T) {
+	t.Parallel()
+	f := newFakeIdP(t)
+	r := newSecondRig(t)
+	u := r.requiring(t, "anna", store.RoleOperator)
+	a := signInAs(t, r.ts, "anna", `,"purpose":"proof"`)
+	if a.status != 200 || a.Proof == "" || a.Second != "" {
+		t.Errorf("the proof: %d %s", a.status, a.text)
+	}
+	if _, err := r.st.AddProvider(t.Context(), store.AuthProvider{Key: "cloud", Issuer: f.srv.URL, ClientID: fakeClientID, ClientSecret: f.secret, Enabled: true}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.st.AddSubjectIdentity(t.Context(), u.ID, "cloud", "sub-1", 0); err != nil {
+		t.Fatal(err)
+	}
+	if status, out := finish(t, r.ts, f.signIn(t, r.ts, "cloud", nil)); status != 200 || out["token"] == nil {
+		t.Errorf("the provider's sign-in: %d %v", status, out)
+	}
+	if got := readSecond(callAPI(t, r.ts, "POST", "/api/v1/login/key", userKeyOf(t, r.st, "anna"), "")); got.status != 200 || got.Token == "" {
+		t.Errorf("by a key: %d %s", got.status, got.text)
+	}
+}
+
+// A user who may no longer sign in when the first code comes, here a
+// guest whose time ran out since the password, gets no factor: its
+// recovery codes would be seen by nobody.
+func TestSetUpAtSignInUserEnded(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "gina", store.RoleGuest)
+	end := func(u *store.User) error { u.ExpiresAt = time.Now().Add(time.Minute); return nil }
+	if _, err := r.st.UpdateUser(t.Context(), "gina", end, 0); err != nil {
+		t.Fatal(err)
+	}
+	step := setupFor(t, r.ts, "gina")
+	r.clock.step(2 * time.Minute)
+	wantRefused(t, "after the guest's end", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 403, "user_account_expired")
+	if hasFactor(t, r.st, "gina") {
+		t.Error("a factor for a user that may not sign in")
+	}
+}
+
+// Where no session can be made once the factor is stored, the answer says
+// that the factor is on, and the next sign-in asks for its code.
+func TestSetUpAtSignInNoSession(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "anna", store.RoleOperator)
+	step := setupFor(t, r.ts, "anna")
+	db := storekit.Raw(t, r.st)
+	if _, err := db.Exec(`CREATE TRIGGER no_session BEFORE INSERT ON tokens BEGIN SELECT RAISE(ABORT, 'no session in this test'); END`); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, "the code", answerSecond(t, r.ts, step.Pending, "code", r.codeFrom(t, step.Secret, 0)), 500, "second_on_no_session")
+	if !hasFactor(t, r.st, "anna") {
+		t.Fatal("the answer says the factor is on, and it is not")
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_session`); err != nil {
+		t.Fatal(err)
+	}
+	if a := signInAs(t, r.ts, "anna", ""); a.status != 200 || a.Second != "totp" {
+		t.Errorf("the next sign-in: %d %s", a.status, a.text)
+	}
+}
+
+// The factor set up at a sign-in is in the log and told, as one turned on
+// in My profile is.
+func TestSetUpAtSignInAudit(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	r.requiring(t, "anna", store.RoleOperator)
+	step := setupFor(t, r.ts, "anna")
+	code := r.codeFrom(t, step.Secret, 0)
+	a := answerSecond(t, r.ts, step.Pending, "code", code)
+	if a.status != 200 {
+		t.Fatalf("the code: %d %s", a.status, a.text)
+	}
+	lines := changeSummaries(t, r.rig, "second_factor.on", "user:anna")
+	if len(lines) != 1 {
+		t.Fatalf("%d change lines", len(lines))
+	}
+	// The sign-in keeps its row, and the factor has one beside it, by the user.
+	testkit.Eventually(t, "one row of the sign-in and one of the factor", func() bool {
+		signIn, on := 0, 0
+		for _, row := range auditRows(t, r.ts, "secret", "?limit=100") {
+			switch {
+			case row.Action == "login" && row.Result == store.ResultOK && detailOf(t, row)["path"] == "/api/v1/login/second":
+				signIn++
+			case row.Action == "second_factor.on" && row.Target == "user:anna" && row.EffectiveUser != nil && row.EffectiveUser.Name == "anna":
+				on++
+			}
+		}
+		return signIn == 1 && on == 1
+	})
+	got := jsonOf(lines[0])
+	for _, secret := range []string{step.Pending, code, strings.ReplaceAll(step.Secret, " ", ""), a.RecoveryCodes[0]} {
+		if strings.Contains(got, secret) {
+			t.Errorf("a secret in the line: %s", got)
+		}
+	}
+}
+
+// A role's requirement is set by whoever holds roles, the owner's by an
+// owner alone, the integration's by nobody; turning it off asks for the
+// password and turning it on does not. The roles, a user's view and /me
+// say it.
+func TestRoleSecondFactor(t *testing.T) {
+	t.Parallel()
+	r := newSecondRig(t)
+	ctx := t.Context()
+	if _, err := r.st.AddRole(ctx, store.Role{Key: "keeper", Capabilities: []string{"read", "roles", "users"}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	r.withPassword(t, "olga", store.RoleOwner)
+	r.withPassword(t, "karl", "keeper")
+	r.withPassword(t, "opal", store.RoleOperator)
+	r.withPassword(t, "otto", store.RoleOperator)
+	r.withSecond(t, "fred", store.RoleOperator)
+	if _, err := r.st.AddUser(ctx, store.User{Name: "keys", Role: store.RoleOperator}, "", 0); err != nil {
+		t.Fatal(err)
+	}
+	owner, keeper, plain := signedInSession(t, r, "olga"), signedInSession(t, r, "karl"), signedInSession(t, r, "opal")
+	r.clock.step(passwordFresh)
+
+	set := func(what, bearer, key, body string, status int, code string) {
+		t.Helper()
+		got, text := callAPI(t, r.ts, "PUT", "/api/v1/roles/"+key+"/second-factor", bearer, body)
+		if got != status || code != "" && answerCode(text) != code {
+			t.Errorf("%s: %d %s, want %d %q", what, got, text, status, code)
+		}
+	}
+	required := func(key string) bool {
+		t.Helper()
+		role, ok, err := r.st.Role(ctx, key)
+		if err != nil || !ok {
+			t.Fatalf("role %s: %v %v", key, ok, err)
+		}
+		return role.SecondFactor
+	}
+
+	set("without roles", plain, "operator", `{"required":true}`, 403, "")
+	set("no body", keeper, "operator", `{}`, 400, "")
+	set("no such role", keeper, "nobody", `{"required":true}`, 404, "role_not_found")
+	set("the integration's", owner, "integration", `{"required":true}`, 403, "role_immutable")
+	set("the owner's, by another", keeper, "owner", `{"required":true}`, 403, "role_second_owner_only")
+	set("the owner's off, by another", keeper, "owner", `{"required":false}`, 403, "role_second_owner_only")
+	if required("owner") || required("integration") || required("operator") {
+		t.Fatal("a refused change was made")
+	}
+	set("on, unasked", keeper, "operator", `{"required":true}`, 200, "")
+	set("the owner's, by an owner", owner, "owner", `{"required":true}`, 200, "")
+	if !required("operator") || !required("owner") {
+		t.Fatal("not stored")
+	}
+
+	var list struct {
+		Roles []roleView `json:"roles"`
+	}
+	getJSON(t, r.ts, "secret", "/api/v1/roles", &list)
+	for _, ro := range list.Roles {
+		switch ro.Key {
+		case "operator":
+			// opal and otto; fred has one, keys signs in by no password
+			if !ro.SecondFactor || ro.WithoutSecondFactor != 2 {
+				t.Errorf("operator: %+v", ro)
+			}
+		case "keeper":
+			if ro.SecondFactor || ro.WithoutSecondFactor != 1 {
+				t.Errorf("keeper: %+v", ro)
+			}
+		}
+	}
+	var seen userView
+	if getJSON(t, r.ts, "secret", "/api/v1/users/otto", &seen); !seen.SecondFactorRequired || seen.SecondFactor {
+		t.Errorf("otto: %+v", seen)
+	}
+	var me meView
+	if getJSON(t, r.ts, plain, "/api/v1/me", &me); me.Role == nil || !me.Role.SecondFactor || !me.User.SecondFactorRequired {
+		t.Errorf("/me: %+v %+v", me.Role, me.User)
+	}
+
+	set("off, a session past 5 minutes", keeper, "operator", `{"required":false}`, 403, "password_needed")
+	if !required("operator") {
+		t.Fatal("turned off unasked")
+	}
+	// the password entered again, as the dialog's proof
+	proof := signInAs(t, r.ts, "karl", `,"purpose":"proof"`).Proof
+	resp, text := callWith(t, r.ts, "PUT", "/api/v1/roles/operator/second-factor", keeper, `{"required":false}`, map[string]string{ProofHeader: proof})
+	if resp.StatusCode != 200 || !strings.Contains(text, `"second_factor": false`) || required("operator") {
+		t.Errorf("off with the password: %d %s", resp.StatusCode, text)
+	}
+	if lines := changeSummaries(t, r.rig, "role.second_factor", "role:operator"); len(lines) == 0 {
+		t.Error("no change line")
 	}
 }

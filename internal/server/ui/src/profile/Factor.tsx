@@ -10,7 +10,7 @@
  * password asked first, D78-B), shows it as a QR code, as text to type
  * and as a link, and takes the app's first code, with the choice to end
  * the user's other sessions and keys; the ten recovery codes then come,
- * once, until the user says they are kept. On, it says since when and how
+ * once, until the user says they are kept (both shared/factor.tsx). On, it says since when and how
  * many recovery codes are left, and gives new codes or turns the factor
  * off, each for a code. Both take the password first (D90-A), whose
  * dialog takes a code too, so the code typed here is then used up: the
@@ -23,7 +23,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondFactor, SecondFactorSecret, User } from "../api";
 import type { Outcome } from "../shared/action";
 import { Notice, ResultLine } from "../shared/badge";
-import { Copy } from "../shared/copy";
+import { RecoveryCodes, Secret } from "../shared/factor";
 import { Switch } from "../shared/field";
 import { Fold } from "../shared/fold";
 import { useLang } from "../shared/lang";
@@ -111,7 +111,7 @@ function CodeEntry({ submit, send, onCancel, recovery, only, children }: {
   );
 }
 
-/** Enrol shows a new secret, as a QR code, as text and as a link, and takes the app's first code. */
+/** Enrol shows a new secret (shared/factor.tsx) and takes the app's first code. */
 function Enrol({ secret, send, onCancel }: { secret: SecondFactorSecret; send: (code: string, endOthers: boolean) => Promise<void>; onCancel: () => void }) {
   const [endOthers, setEndOthers] = useState(false);
   const top = useRef<HTMLParagraphElement>(null);
@@ -121,40 +121,12 @@ function Enrol({ secret, send, onCancel }: { secret: SecondFactorSecret; send: (
   }, []);
   return (
     <div class="factor-enrol">
-      <p ref={top} tabIndex={-1}>{t("factor.scan")}</p>
-      <img class="factor-qr" src={secret.qr} alt={t("factor.qrAlt")} />
-      <p class="small">{t("factor.manual")}</p>
-      <p><Copy id="me-factor-secret" text={secret.secret} value={secret.secret.replace(/ /g, "")} label={t("factor.secret")} icon cls="mono factor-secret" /></p>
-      <p class="small"><a class="factor-link" href={secret.uri}>{t("factor.openApp")}</a></p>
+      <Secret secret={secret} id="me-factor-secret" top={top} />
       <p>{t("factor.firstCode")}</p>
       <CodeEntry submit={t("factor.turnOn")} onCancel={onCancel} send={(p) => send(p.code || "", endOthers)}>
         <Switch id="me-factor-end-others" name="end_others" label={t("factor.endOthers")} checked={endOthers} onChange={setEndOthers} />
         <p class="muted small">{t("factor.endOthersHint")}</p>
       </CodeEntry>
-    </div>
-  );
-}
-
-/** Codes are the recovery codes, shown this once, with Copy, until the user says they are kept. */
-function Codes({ codes, endFailed, done }: { codes: string[]; endFailed: boolean; done: () => void }) {
-  const top = useRef<HTMLParagraphElement>(null);
-  useLayoutEffect(() => {
-    top.current?.focus();
-  }, []);
-  return (
-    <div class="factor-codes">
-      <p ref={top} tabIndex={-1}>{t("factor.keepText")}</p>
-      {endFailed && <Notice cls="small factor-end-failed" role="alert" text={t("factor.endFailed")} />}
-      <ul class="factor-code-list mono">{codes.map((c) => <li key={c}>{c}</li>)}</ul>
-      <div class="actions">
-        <span class="actions-right">
-          <button type="button" class="factor-copy" onClick={async (ev) => {
-            const el = ev.currentTarget;
-            copied(el, await copyText(codes.join("\n")));
-          }}>{t("factor.copy")}</button>
-          <button type="button" class="primary factor-kept" onClick={done}>{t("factor.kept")}</button>
-        </span>
-      </div>
     </div>
   );
 }
@@ -239,7 +211,7 @@ export function Factor({ u }: { u: User }) {
 
   let body: ComponentChildren = null;
   if (step.at === "enrol") body = <Enrol secret={step.secret} send={confirm} onCancel={view} />;
-  else if (step.at === "codes") body = <Codes codes={step.codes} endFailed={step.endFailed} done={view} />;
+  else if (step.at === "codes") body = <RecoveryCodes codes={step.codes} endFailed={step.endFailed} done={view} />;
   else if (step.at === "off" || step.at === "renew") {
     const off = step.at === "off";
     body = (

@@ -21,19 +21,19 @@
  * form in the same dialog (shared/second.tsx; AP SecondFactor v1.4,
  * Block 6). The dialog asks for a code alone too (askCode), for a sign-in
  * that has no place of its own for it: the current password of one's own
- * change. One dialog at a time: a second ask waits for the first.
+ * change, and the first owner's where its role requires a factor to be set
+ * up (Block 8). One dialog at a time: a second ask waits for the first.
  */
 
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { SecondStep } from "../api";
 import { loadIdentities, userPath } from "./account";
 import { Modal } from "./dialog";
 import { FormFooter } from "./field";
 import { useLang } from "./lang";
 import { NewPassword, newPasswordProblem, PasswordField, useListWait } from "./password";
 import { mounter } from "./region";
-import { CodeForm, type CodeWait, codeWait, type Passed } from "./second";
+import { type CodeWait, codeWait, type Passed, type Step, StepForm } from "./second";
 
 /** The params of a refusal password_needed: the user asked, and its way. */
 export interface AskParams {
@@ -109,7 +109,7 @@ export function askPassword(params: AskParams | null): Promise<AskAnswer | null>
  * what the code gave, null for Cancel (MassimoParts.askCode, which signIn
  * of login.js calls where its caller asks nowhere else).
  */
-export function askCode(step: SecondStep): Promise<Passed | null> {
+export function askCode(step: Step): Promise<Passed | null> {
   const { wait, answer } = codeWait(step);
   show({ user: "", way: "code", wait }).then(wait.left); // Cancel, Escape, a sign-out
   // the step passed or ended while its dialog shows: the dialog goes
@@ -146,7 +146,7 @@ function failedText(e: unknown): string {
  * calls with it. A form that is gone (its dialog cancelled or closed)
  * leaves the step, and asks no more for one that comes after.
  */
-function useCodeHere(): { wait: CodeWait | null; gone: () => boolean; ask: (step: SecondStep) => Promise<Passed | null> } {
+function useCodeHere(): { wait: CodeWait | null; gone: () => boolean; ask: (step: Step) => Promise<Passed | null> } {
   const [wait, setWait] = useState<CodeWait | null>(null);
   const open = useRef<CodeWait | null>(null);
   const gone = useRef(false);
@@ -173,11 +173,11 @@ function useCodeHere(): { wait: CodeWait | null; gone: () => boolean; ask: (step
   };
 }
 
-/** Code is the code's form in the dialog, Cancel the dialog's. */
+/** Code is the second step's form in the dialog, Cancel the dialog's. */
 function Code({ wait, onCancel }: { wait: CodeWait; onCancel: () => void }) {
   return (
     <div class="password-ask-form">
-      <CodeForm key={wait.id} wait={wait} id="password-ask-code" submit={t("passwordAsk.send")} cancel={t("action.cancel")} onCancel={onCancel} />
+      <StepForm key={wait.id} wait={wait} id="password-ask-code" submit={t("passwordAsk.send")} cancel={t("action.cancel")} onCancel={onCancel} />
     </div>
   );
 }
@@ -346,7 +346,7 @@ function PasswordAsk() {
   const a = asking.value;
   const first = a?.way === "first";
   return (
-    <Modal shown={!!a} title={t(a?.wait ? "second.title" : first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" onClose={() => a?.done(null)}>
+    <Modal shown={!!a} title={t(a?.wait ? (a.wait.step.second === "enrol" ? "second.setupTitle" : "second.title") : first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" held={!!a?.wait?.sending.value} onClose={() => a?.done(null)}>
       {a && (a.wait ? <Code key={a.id} wait={a.wait} onCancel={() => a.done(null)} />
         : first ? <FirstPassword key={a.id} a={a} />
         : a.way === "provider" ? <WithProvider key={a.id} a={a} />

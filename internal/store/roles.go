@@ -70,9 +70,12 @@ type Role struct {
 	SecondFactor bool
 	Capabilities []string // sorted; empty for owner, which has every one
 	Users        int      // users with this role, removed ones not counted
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
-	Version      int64
+	// WithoutFactor counts those of them that sign in by a password and
+	// have no second factor.
+	WithoutFactor int
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	Version       int64
 }
 
 // normalCaps sorts a set and drops repeats and blanks.
@@ -92,13 +95,15 @@ func normalCaps(list []string) []string {
 
 const roleColumns = `r.id, r.uuid, r.key, r.name, r.builtin, r.disabled, r.created_at, r.updated_at, r.version,
 	coalesce((SELECT group_concat(c.capability) FROM role_capabilities c WHERE c.role_id = r.id), ''),
-	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL), r.second_factor`
+	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL), r.second_factor,
+	(SELECT count(*) FROM users u WHERE u.role_id = r.id AND u.deleted_at IS NULL AND (u.password_hash <> '' OR u.opaque_record IS NOT NULL)
+		AND NOT EXISTS (SELECT 1 FROM user_factors f WHERE f.user_id = u.id))`
 
 func scanRole(row scanner) (Role, error) {
 	var r Role
 	var created, updated sql.NullString
 	var caps string
-	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users, &r.SecondFactor); err != nil {
+	if err := row.Scan(&r.ID, &r.UUID, &r.Key, &r.Name, &r.Builtin, &r.Disabled, &created, &updated, &r.Version, &caps, &r.Users, &r.SecondFactor, &r.WithoutFactor); err != nil {
 		return Role{}, err
 	}
 	r.CreatedAt, r.UpdatedAt = parseTime(created), parseTime(updated)

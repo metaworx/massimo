@@ -87,6 +87,7 @@ var (
 	codeSecondCodeWrong   = errorCode("second_code_wrong", "code is wrong")
 	codeSecondCodesClosed = errorCode("second_codes_closed", "too many wrong codes in a row: use a recovery code")
 	codeSecondFactorLost  = errorCode("second_factor_lost", "this user's second factor cannot be read: it has to be reset, by an administrator or with massimo on the server")
+	codeSecondOnNoSession = errorCode("second_on_no_session", "your second factor is on, but the sign-in failed: sign in again with a code of your app, then make new recovery codes in My profile")
 )
 
 // A second factor turned on, off and reset (second_api.go; AP
@@ -132,6 +133,7 @@ var (
 	codeRoleBeyondIntegration      = errorCode("role_beyond_integration", "the role %s lies beyond the maximum of its integration", "role")
 	codeRoleIntegrationOnly        = errorCode("role_integration_only", "the role integration is an integration's and its users' alone")
 	codeRoleOwnerOnly              = errorCode("role_owner_only", "only an owner gives the role owner")
+	codeRoleSecondOwnerOnly        = errorCode("role_second_owner_only", "only an owner sets whether the role owner requires a second factor")
 	codeCapabilityRequiredToGive   = errorCode("capability_required_to_give", "capability %q required to give the role %s", "capability", "role")
 	codeCapabilityRequiredToCreate = errorCode("capability_required_to_create", "capability %q required to create a user with the role %s", "capability", "role")
 	codePasswordProofWrong         = errorCode("password_proof_wrong", "proof is wrong, used or too old: sign in again to prove the current password")

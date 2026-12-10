@@ -136,6 +136,7 @@ var actions = map[string]string{
 	"PUT /api/v1/roles/{key}":                                    "role.update",
 	"DELETE /api/v1/roles/{key}":                                 "role.remove",
 	"PUT /api/v1/roles/{key}/disabled":                           "role.disable",
+	"PUT /api/v1/roles/{key}/second-factor":                      "role.second_factor",
 	"PUT /api/v1/capabilities/{key}":                             "capability.disable",
 	"PUT /api/v1/me/preferences/{key}":                           "preference.set",
 	"DELETE /api/v1/me/preferences/{key}":                        "preference.delete",
@@ -205,7 +206,7 @@ var changeLines = map[string]string{
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
-	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change",
+	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "role.second_factor": "change", "capability.disable": "change",
 	// a secret asked for changes nothing until its first code
 	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change",
 	// the server's backups: a job writes its own server_backup lines
@@ -605,6 +606,28 @@ func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []st
 		}
 		s.log.Info("token revoked", line...)
 	}
+}
+
+// auditBeside writes a row of its own, and its change line, for a change
+// a request made beside what its own row says, by the user u: a second
+// factor set up by a sign-in. The row has the request's address, time and
+// target, and in detail the cause, which is the request's action.
+func (s *Server) auditBeside(r *http.Request, action string, u store.User) {
+	st := s.opts.Store
+	a := auditOf(r)
+	if st == nil || a == nil {
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"cause": a.action})
+	e := store.AuditEntry{Time: a.started, Remote: s.clientIP(r), Action: action, Target: a.target, Detail: raw, Result: store.ResultOK,
+		EffectiveUserID: u.ID, RealUserID: u.ID}
+	// The request's context may be over; the row is written anyway.
+	if _, err := st.Audit(context.WithoutCancel(r.Context()), e); err != nil {
+		s.log.Error("api: audit row not written", "action", action, "error", err)
+	}
+	line := *a
+	line.action, line.p, line.subject = action, &principal{mode: modeUsers, user: u}, userSubject(u)
+	s.logChange(&line)
 }
 
 // logChange writes the change line of a request that changed something:

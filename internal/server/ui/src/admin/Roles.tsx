@@ -13,7 +13,10 @@
  * Disable and its Remove, which asks in place of the actions; the form
  * that adds a role; and the switch per capability that disables it for
  * every role but the owner, saved at once and off while its request
- * runs. The owner has every capability and cannot be changed.
+ * runs. The owner has every capability and cannot be changed. Each panel
+ * but the integration's has the switch that requires a second factor of
+ * the role's users, saved at once, the owner's an owner's alone, with how
+ * many of them still have none (AP SecondFactor v1.5, Block 8).
  */
 
 import { useLayoutEffect, useState } from "preact/hooks";
@@ -27,11 +30,12 @@ import { FormFooter, Meanwhile, Switch, TextField, useDraft } from "../shared/fi
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
-import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability } from "./sendRoles";
+import { createRole, disableRole, removeRole, rolesMsg, saveRole, setCapability, setRoleFactor } from "./sendRoles";
 import { adding, roleFormKey, roleUI, roles, said } from "./store";
 import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
+import { ownerOf } from "../shared/me";
 
 /** openRole shows a role's settings and puts the focus into them, from any page: System settings shown, the role's panel open. */
 function openRole(key: string): void {
@@ -114,6 +118,28 @@ function RoleForm({ r }: { r: Role }) {
   );
 }
 
+/**
+ * RoleFactor is a role's requirement of a second factor, saved at once
+ * (useSetAtOnce): on, a user of the role without one sets it up at the next
+ * sign-in. Turning it off asks for the password (api()). The owner's is off
+ * for anyone but an owner. Under it, how many of the role's users who sign
+ * in by a password have no factor.
+ */
+function RoleFactor({ r }: { r: Role }) {
+  useLook();
+  const on = useSetAtOnce(r.second_factor);
+  const may = r.key !== "owner" || ownerOf();
+  return (
+    <div class="role-factor">
+      <Switch row={false} id={"role-" + r.key + "-factor"} cls="role-factor-switch" label={t("roles.secondFactor")} checked={on.value} disabled={!may}
+        onChange={(v) => on.set(v, (now) => setRoleFactor(r, now))} />
+      <p class="muted small">{t("roles.secondFactorHint")}</p>
+      {!may && <p class="muted small role-factor-owner">{t("roles.factorOwnerOnly")}</p>}
+      {r.without_second_factor > 0 && <p class="small role-factor-missing">{tn("roles.factorMissing", r.without_second_factor)}</p>}
+    </div>
+  );
+}
+
 /** RolePanel is a role's panel: its head with its name, its key and its badges, built in, disabled and how many users have it; its form. */
 function RolePanel({ r }: { r: Role }) {
   useLook();
@@ -125,6 +151,7 @@ function RolePanel({ r }: { r: Role }) {
   return (
     <Fold cls="panel role-panel" open={ui.open} onToggle={(o) => { ui.open = o; }} data={{ key: r.key }}
       summary={<FoldHead name={roleLabel(r.key, r.name)} mono={r.key} badges={badges} />}>
+      {r.key !== "integration" && <RoleFactor r={r} />}
       <RoleForm r={r} />
     </Fold>
   );

@@ -1,4 +1,4 @@
-# AP SecondFactor v1.5: TOTP as a second factor
+# AP SecondFactor v1.6: TOTP as a second factor
 
 ## TL;DR
 
@@ -14,6 +14,8 @@ for a user who turned it on in My profile or whose role requires it.
 - enrolment in My profile after the password: QR (SVG), secret in fours, link,
   first code, ten recovery codes shown once
 - role's flag → enrolment inside the sign-in
+- only a sign-in that makes a session asks for that enrolment,
+  not the password asked again (D92-A, answer pending)
 - wrong code → lockout, as a wrong password; each code once, ±1 step;
   30 wrong in a row → recovery codes only
 - `opaque.key` lost → no code and no recovery code: reset only (D83-A)
@@ -400,6 +402,21 @@ Built as recommended in Block 7, the owner's answer pending:
   since switched on it ends API keys that are in use.
   Not chosen: B, it starts on, so that whoever has a session or a key already
   loses it unless the user says otherwise.
+
+### Decided at v1.6
+
+Built as recommended in Block 8, the owner's answer pending:
+
+- **D92-A.
+  Only a password sign-in that makes a session asks a user to set the factor
+  up.**
+  The password asked again on a running session works as before,
+  and a session that was running when the role started to require a factor
+  stays, for up to 30 days; My profile and Users say that the factor is
+  missing.
+  Not chosen: B, the password's dialog makes the user set the factor up first,
+  before it gives its proof;
+  cost: the setup then interrupts whatever change asked for the password.
 
 ### What stays as it is
 
@@ -903,7 +920,8 @@ Built first.
     in each role's panel, saved at once, on the owner's only for an owner,
     with the role's users still without one.
   - `src/profile/`:
-    a notice where the role requires a factor and the user has none.
+    a notice where the role requires a factor and the user has none;
+    `src/admin/Users.tsx`: a badge for the same (D69).
   - The texts in six languages, marked as in Block 6.
 - **Tests:**
   `internal/server/second_test.go`:
@@ -927,7 +945,7 @@ Built first.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SecondFactor v1.5`
+The plan: `chore(aps): +SecondFactor v1.6`
 
 Block 1:
 
@@ -978,3 +996,5 @@ Assisted-by: claude-code:claude-sonnet-5-5
 - v1.5 (2026-12-10): D87-A, D89-A and D90-A went to main as built with
   #643 and #644; D88-A and D91-A, built as recommended in Block 7,
   the owner's answer pending.
+- v1.6 (2026-12-10): D92-A, built as recommended in Block 8,
+  the owner's answer pending; Users' badge named in Block 8.

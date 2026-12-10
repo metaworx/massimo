@@ -2324,6 +2324,10 @@ migration 0201).
   whose fixed window a patient guesser stays under.
 - **A role may require one** (`roles.second_factor`),
   the owner's too; the integration's role cannot.
+  A user of such a role who has none sets it up inside the next password
+  sign-in, before a session is made
+  (docs/api-v1.md, "Setting a factor up at the sign-in");
+  the sessions running when the requirement is switched on stay.
 - **A token says that it passed** (`tokens.factor`):
   a session made after the second step or marked since,
   a key made by a token that has the mark,
@@ -3397,7 +3401,8 @@ work (AP StoreUsers v1.0).
   `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE /api/v1/users/{name}`,
   `GET`/`POST /api/v1/users/{name}/tokens`,
   `DELETE /api/v1/users/{name}/tokens/{id}`; `GET`/`POST /api/v1/roles`,
-  `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/disabled`;
+  `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/disabled`,
+  `PUT /api/v1/roles/{key}/second-factor`;
   `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}`;
   `GET /api/v1/audit?before=&limit=&user=`; `GET /api/v1/commands/{id}` and
   `Idempotency-Key` on every write route.

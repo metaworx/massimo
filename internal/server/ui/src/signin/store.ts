@@ -32,12 +32,12 @@
  * D13, D41-A).
  */
 
-import type { LoginProvider, SecondStep } from "../api";
+import type { LoginProvider } from "../api";
 import { live } from "../shared/live";
 import type { Outcome } from "../shared/action";
 import { firstOwnerOf, me } from "../shared/me";
 import { keptOpen, takeAsker } from "../shared/owner";
-import { type CodeWait, codeWait, type Passed } from "../shared/second";
+import { type CodeWait, codeWait, type Passed, type Step } from "../shared/second";
 import { session, stillSession } from "../shared/session";
 
 /** A way to sign in, by the button's data-way: the name and the password, or an API key. */
@@ -130,7 +130,7 @@ function dropCode(): void {
  * place, and answers what its code gave, null where Back was pressed or
  * the card was closed or opened anew (shared/second.tsx codeWait).
  */
-export function askCodeHere(step: SecondStep): Promise<Passed | null> {
+export function askCodeHere(step: Step): Promise<Passed | null> {
   dropCode();
   const { wait, answer } = codeWait(step);
   card.code = wait;

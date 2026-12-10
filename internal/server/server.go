@@ -63,7 +63,7 @@
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
 //	POST /api/v1/users/{name}/register               a registration by OPAQUE, its first step (opaque_api.go)
 //	GET|POST|PUT|DELETE /api/v1/users/{name}/second-factor, POST …/recovery    the second factor (second_api.go)
-//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled   the roles and their sets (roles_api.go)
+//	GET|POST /api/v1/roles, /roles/{key}, /roles/{key}/disabled, /roles/{key}/second-factor   the roles and their sets (roles_api.go)
 //	GET|PUT /api/v1/capabilities, /capabilities/{key}              the capabilities, disabled or not
 //	GET  /api/v1/audit                               every request that changed something (audit.go)
 //	GET  /api/v1/commands/{id}                       a write request with its steps on the queue (commands.go)
@@ -1732,6 +1732,7 @@ func (s *Server) routes() {
 	api("PUT /api/v1/roles/{key}", "roles", s.putRole)
 	api("DELETE /api/v1/roles/{key}", "roles", s.deleteRole)
 	api("PUT /api/v1/roles/{key}/disabled", "roles.disable", s.putRoleDisabled)
+	api("PUT /api/v1/roles/{key}/second-factor", "roles", s.putRoleSecondFactor)
 	api("GET /api/v1/capabilities", "capabilities", s.listCapabilities)
 	api("PUT /api/v1/capabilities/{key}", "capabilities", s.putCapability)
 	api("POST /api/v1/cubes", "cubes", s.postCube)

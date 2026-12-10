@@ -7,16 +7,18 @@ recovery code, in the password form's place, Back returning to it; the
 password's dialog asks for it after the password, and My profile's
 current password in a dialog of its own. My profile turns it on, with a
 QR code and a first code, gives its recovery codes once, renews them and
-turns it off. The tests compute the codes from the user's secret
+turns it off. A role that requires it has the sign-in of a user without
+one set it up first; Roles has the switch, and My profile and Users say
+where it is missing. The tests compute the codes from the user's secret
 (totp_code)."""
 import email.utils
 import json
 import time
 
 from conftest import api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, assert_login_card_centred, each_language, factor_user, frames, grant_clipboard, hold,
-                     named_buttons, own_page, released, remove_user, reopen, safe_route, scroll_width, sessions_of, settled, show_view,
-                     sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, OWNER_PASSWORD, answer_ask, assert_login_card_centred, each_language, factor_user,
+                     frames, grant_clipboard, hold, named_buttons, own_page, released, remove_role, remove_user, reopen, safe_route, scroll_width,
+                     sessions_of, settled, show_view, sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
 SECOND = "**/api/v1/login/second"
 SUBMIT = "#login-second button[type=submit]"
@@ -552,3 +554,197 @@ def test_a_secret_that_took_too_long_starts_again(new_context, case, watch, guar
         page.locator("#me-factor-on").wait_for()
     finally:
         remove_user(name)
+
+
+def role_key(case, what):
+    """A role's key of this test and case."""
+    return f"sf{what}{case.width}{case.lang}"
+
+
+def role_with_user(key, name, required):
+    """A role made anew with read alone and a user of it with a password
+    and no second factor, the role requiring one where required says so.
+    The test removes both, the user first."""
+    remove_user(name)
+    remove_role(key)
+    api_call("POST", "api/v1/roles", {"key": key, "capabilities": ["read"]})
+    api_call("POST", "api/v1/users", {"name": name, "role": key, "password": FACTOR_PASSWORD})
+    if required:
+        require(key, True)
+
+
+def require(key, required):
+    api_call("PUT", f"api/v1/roles/{key}/second-factor", {"required": required})
+
+
+def at_the_setup(page, name):
+    """name's password given at the card, the setup of the factor shown; its
+    new secret."""
+    sign_in(page, name, FACTOR_PASSWORD, wait=None)
+    page.locator(".factor-qr").wait_for()
+    return page.locator("#login-code-secret").inner_text()
+
+
+def test_the_sign_in_sets_it_up(new_context, case, watch, guard):
+    """A user whose role requires a factor and who has none: after the
+    password the card says so and shows a new secret; Back returns to the
+    password with nothing set up. A wrong first code is said and the field
+    emptied; the right one shows the ten recovery codes, the card staying
+    until they are kept, which signs in."""
+    key, name = role_key(case, "in"), user_name(case, "setup")
+    try:
+        role_with_user(key, name, True)
+        watch.expected += [("/api/v1/login/second", 403)]
+        page = own_page(new_context, guard, watch, ready="card")
+        at_the_setup(page, name)
+        says(page, "#login-title", "second.setupTitle")
+        says(page, "#login-second .second-why", "second.setupText")
+        assert not page.locator("#login-password").is_visible() and not page.locator("#login-ways").is_visible(), "in the password's place"
+        assert not sessions_of(name), "no session before the factor is set up"
+        assert wait_until(page, "document.querySelector('.factor-qr').naturalWidth > 0", 5), "the QR code drawn"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        named_buttons(page, "setting up a factor at the sign-in")
+        page.locator("#login-second .second-cancel").click()
+        back_at_the_password(page)
+        says(page, "#login-title", "login.title")
+        assert not factor_of(name)["enabled"], "nothing is set up"
+
+        page.locator("#login-form button[type=submit]").click()
+        page.locator(".factor-qr").wait_for()
+        secret = page.locator("#login-code-secret").inner_text()
+        field = page.locator("#login-code")
+        field.fill(wrong_totp(secret))
+        page.locator(SUBMIT).click()
+        says(page, "#login-second .second-error", "factor.wrongCode")
+        assert field.input_value() == "", "the field emptied"
+
+        field.fill(totp_code(secret))
+        page.locator(SUBMIT).click()
+        codes_shown(page)
+        assert factor_of(name)["enabled"], "it is on"
+        assert page.evaluate(DIALOG_OPEN), "the card stays while the codes are shown"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the codes"
+        page.locator(".factor-kept").click()
+        signed_in(page, name)
+        assert len(sessions_of(name)) == 1, "one session"
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
+def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, watch, guard):
+    """While the first code is on its way Back is off, since the server
+    then stores the factor and gives its recovery codes once: they are
+    shown when the answer comes."""
+    key, name = role_key(case, "way"), user_name(case, "way")
+    try:
+        role_with_user(key, name, True)
+        page = own_page(new_context, guard, watch, ready="card")
+        secret = at_the_setup(page, name)
+        page.locator("#login-code").fill(totp_code(secret))
+        held, sent = [], []
+        hold(page, SECOND, "POST", held, sent)
+        try:
+            page.locator(SUBMIT).click()
+            assert wait_held(page, held), "the first code on its way"
+            assert page.locator("#login-second .second-cancel").is_disabled(), "no Back meanwhile"
+            assert released(page, held.pop()).status == 200, "the server took the code"
+        finally:
+            unhold(page, SECOND, held)
+        codes_shown(page)
+        page.locator(".factor-kept").click()
+        signed_in(page, name)
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
+def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard):
+    """Where the server stored the factor and made no session, the card
+    returns to the password and says that the factor is on."""
+    key, name = role_key(case, "no"), user_name(case, "nosession")
+    try:
+        role_with_user(key, name, True)
+        watch.expected += [("/api/v1/login/second", 500)]
+        page = own_page(new_context, guard, watch, ready="card")
+        secret = at_the_setup(page, name)
+        safe_route(page, SECOND, lambda route: route.fulfill(status=500, content_type="application/json",
+                                                             body='{"error":"test","code":"second_on_no_session"}'))
+        page.locator("#login-code").fill(totp_code(secret))
+        page.locator(SUBMIT).click()
+        back_at_the_password(page)
+        says(page, "#login-error", "err.second_on_no_session")
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
+def test_my_profile_says_it_is_missing(new_context, case, watch, guard):
+    """A user signed in before the role required a factor stays in; My
+    profile then says that one is required and missing, until it is on."""
+    key, name = role_key(case, "me"), user_name(case, "missing")
+    try:
+        role_with_user(key, name, False)
+        page = own_page(new_context, guard, watch, ready="card")
+        sign_in(page, name, FACTOR_PASSWORD)
+        show_view(page, "profile")
+        page.locator("#me-factor-title").wait_for()
+        assert not page.locator("#me-factor-required").count(), "nothing said while not required"
+        require(key, True)
+        show_view(page, "tiles")
+        show_view(page, "profile")  # My profile reads the user again
+        says(page, "#me-factor-required", "factor.required")
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+        page.locator("#me-factor-title").click()
+        page.locator("#me-factor-on").click()
+        page.locator(".factor-qr").wait_for()
+        page.locator("#me-factor-code").fill(totp_code(page.locator("#me-factor-secret").inner_text()))
+        page.locator(SEND).click()
+        codes_shown(page)
+        page.locator("#me-factor-required").wait_for(state="detached")
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
+def test_roles_has_the_switch(page, case, watch):
+    """A role's panel switches the requirement on at once and says how many
+    of its users have no factor yet; Users marks such a user. Switching it
+    off asks for the password."""
+    key, name = role_key(case, "sw"), user_name(case, "switch")
+    panel = f".role-panel[data-key='{key}']"
+    try:
+        role_with_user(key, name, False)
+        watch.expected += [("/second-factor", 403)]  # switching it off, before the password
+        show_view(page, "system")
+        role = page.locator(panel)
+        role.wait_for()
+        role.locator("> summary").click()
+        switch = role.locator(".role-factor-switch")
+        assert not switch.locator("input").is_checked(), "not required at first"
+        switch.click()
+        assert wait_until(page, "document.getElementById('roles-msg').classList.contains('ok')", 5), "stored at once"
+        assert stored_requirement(key), "required"
+        says(page, panel + " .role-factor-missing", "roles.factorMissing.one", {"n": 1})
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+
+        user = page.locator(f".user-panel[data-name='{name}'] > summary")
+        want = page.evaluate("t('users.secondFactorMissing')")
+        assert wait_until(page, f"document.querySelector(\".user-panel[data-name='{name}'] > summary\")?.textContent.includes({json.dumps(want)})", 10), \
+            f"Users marks the user: {user.inner_text()!r}"
+
+        switch.click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        assert wait_until(page, f"!document.querySelector(\".role-panel[data-key='{key}'] .role-factor-switch input\").disabled", 5)
+        assert not stored_requirement(key), "no longer required"
+        assert not switch.locator("input").is_checked(), "shown so"
+
+        integration = page.locator(".role-panel[data-key='integration']")
+        assert not integration.count() or not integration.locator(".role-factor").count(), "the integration's role has no such switch"
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
+def stored_requirement(key):
+    return next(r for r in api_call("GET", "api/v1/roles")["roles"] if r["key"] == key)["second_factor"]
