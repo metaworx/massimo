@@ -847,6 +847,48 @@ the server's and the test's, in order,
   A constant is not counted: a test file's `ROOMS` or `STALE` is another thing
   than the kit's of the same name.
   `go test ./tools/ui-test/idioms` runs it alone.
+- **A helper taken from a test file, or copied** (`cross_imports.txt`, `copies.txt`,
+  AP TestHelpers v1.1, Block 3): the same test refuses two more ways
+  of sharing a helper that is not the kit's.
+  A test file that imports a name, a helper, a constant or a class,
+  from another test file (`from test_x import a, b`,
+  in brackets or continued, at any indentation, inside a function too)
+  is counted per importing file, each name as often as it is imported,
+  against `cross_imports.txt`, a file and its count a line:
+  running one test file then imports another test module with it,
+  its fixtures and its module-level state.
+  And two functions of two different Python files of the suite, test files and kit alike,
+  that are no tests are a copy:
+  with the docstring and the comments dropped and the blanks reduced,
+  two bodies are a copy, whatever the names, if they are equal;
+  or if they have four lines or more each
+  and are 90 % alike over their lines
+  (twice the longest common subsequence over the sum of the lines);
+  or, where the lines are not alike, if they have 60 characters or more each
+  and are 90 % alike over their characters, the lines joined,
+  which finds a short helper that changed a name or a status.
+  A copy is listed in `copies.txt`, a line a pair,
+  `function file function file  reason`, in either order, the reason after two blanks;
+  a pair that is not listed fails the test,
+  and so does a listed pair that is no copy any longer,
+  until its line is taken out in the same commit.
+  A name alone proves nothing
+  (on `maint/0.18`, 41 names are defined in more than one Python file of the suite,
+  most of them unrelated),
+  so it is checked against the kit only, as above.
+  Both lists start with what the suite had when the guard came
+  (224 names imported in 40 files, 26 pairs: 2026-12-10);
+  a line of `copies.txt` names the block of AP TestHelpers that removes its pair,
+  or says why it is only alike;
+  they only fall.
+  The imports are counted in the kit's files too, which take none from a test file.
+  A new line is not added to get past the test:
+  the writer extends the helper that exists,
+  or moves it to `helpers.py` or `conftest.py` under a name of its own and documents it here;
+  a pair that only looks alike, its bodies sharing a frame,
+  is listed with the reason why it is another thing.
+  The failure names the rule and where the kits are listed:
+  `docs/testing.md`, "The authors' rule" and "The kit", and this section.
 - **The page's state written** (`state_writes.txt`, AP SteadyTests, Block 6):
   the same test counts per test file the writes of the page's state in its page scripts,
   against a list of its own that falls as the others do:
