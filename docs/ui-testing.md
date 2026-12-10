@@ -2052,8 +2052,7 @@ the server's and the test's, in order,
   so it is checked against the kit only, as above.
   Both lists start with what the suite had when the guard came
   (224 names imported in 40 files, 26 pairs: 2026-12-10);
-  a line of `copies.txt` names the block of AP TestHelpers that removes its pair,
-  or says why it is only alike;
+  a line of `copies.txt` says why its pair is only alike;
   they only fall.
   The imports are counted in the kit's files too, which take none from a test file.
   A new line is not added to get past the test:
