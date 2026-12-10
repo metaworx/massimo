@@ -17,9 +17,8 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import OPERATOR_PASSWORD, frames, show_view, wait_until
+from helpers import (OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in)
 from test_first_owner import OPEN, owner_card, start_page, stub_creation
-from test_login import sign_in
 from test_password_eye import fresh_page
 from test_password_rule import CASES, line, words, writes
 from test_users import remove_user

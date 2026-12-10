@@ -16,7 +16,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -229,40 +228,6 @@ func logText(e event) string {
 	return s[:cut] + "…"
 }
 
-// failureOf runs f with a test that records its failure instead of
-// failing, in a goroutine of its own, and returns the failure, "" for
-// none: for a test of what a helper's failure says.
-func failureOf(t *testing.T, f func(tb testing.TB)) string {
-	t.Helper()
-	r := &failRecorder{TB: t}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		f(r)
-	}()
-	<-done
-	return r.failed
-}
-
-// failRecorder is a test that records its failure instead of failing:
-// its Fatalf ends the goroutine it runs in, as the real one does.
-type failRecorder struct {
-	testing.TB
-	failed string
-}
-
-func (r *failRecorder) Helper() {}
-
-func (r *failRecorder) Fatalf(format string, args ...any) {
-	r.failed = fmt.Sprintf(format, args...)
-	goruntime.Goexit()
-}
-
-func (r *failRecorder) Fatal(args ...any) {
-	r.failed = fmt.Sprint(args...)
-	goruntime.Goexit()
-}
-
 // The log's cursor, on the fake Cube's log from the store and from the
 // ring: a line kept before the mark is behind it, the newest of them at
 // any level too; a wait takes the first line after its cursor that
@@ -344,7 +309,7 @@ func TestLogCursor(t *testing.T) {
 			// A million lines on: no line the test does not write itself
 			// can reach it.
 			beyond := logCursor{ts: r.ts, at: end.at + 1_000_000}
-			failed := failureOf(t, func(tb testing.TB) { logAfter(tb, beyond, "a line beyond the newest", nil) })
+			failed := testkit.FailureOf(t, func(tb testing.TB) { logAfter(tb, beyond, "a line beyond the newest", nil) })
 			if !strings.Contains(failed, ": 409 ") || !strings.Contains(failed, "is beyond the log's newest line") {
 				t.Fatalf("a cursor beyond the newest line: %q", failed)
 			}

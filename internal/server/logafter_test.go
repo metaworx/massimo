@@ -24,6 +24,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // The two log routes, of the fake Cube and of every Cube.
@@ -342,7 +343,7 @@ func TestLogAfterAnswers(t *testing.T) {
 		{"store", false, func(*testing.T) []startOpt { return []startOpt{stored()} }},
 		{"ring", true, func(*testing.T) []startOpt { return nil }},
 		{"ring beside a store", true, func(t *testing.T) []startOpt {
-			return []startOpt{editOptions(func(o *Options) { o.Store = testStore(t, "") })} // and no row of the Cube
+			return []startOpt{editOptions(func(o *Options) { o.Store = storekit.Open(t, "") })} // and no row of the Cube
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -68,6 +68,6 @@ func TestZeroEntryIsNoDevice(t *testing.T) {
 		}
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent to the Cube: %v", lineStrings(got))
+		t.Fatalf("sent to the Cube: %v", cubewatch.Strings(got))
 	}
 }

@@ -13,7 +13,7 @@ has users, whose operator signs in after the turn; the kinds of target are
 the server's own."""
 import json
 
-from helpers import OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_rooms, wait_until
+from helpers import (OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until, sign_in)
 from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page
 
 KEY = "# created: 2026-11-20T02:30:00Z\n# public key: age1placeholder\nAGE-SECRET-KEY-1NOTAREALKEY\n"
@@ -155,11 +155,7 @@ def test_start_from_a_file(new_context, case, watch, guard):
     assert "NOTAREALKEY" not in stored, "the key in no storage of the browser"
     page.unroute("**/api/v1/me")
     page.unroute("**/healthz")
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-    assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
+    sign_in(page, "operator", OPERATOR_PASSWORD)  # signed in, the page started
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "as the one who signed in"
 
 

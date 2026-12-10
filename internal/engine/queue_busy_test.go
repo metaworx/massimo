@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
@@ -19,16 +18,7 @@ import (
 // reply waits for it and is sent then, instead of failing with
 // cubelan.ErrBusy (AP SendTurn).
 func TestQueueCommandWaitsForAPollInFlight(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: 5 * time.Second})

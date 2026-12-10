@@ -4,20 +4,15 @@
 package cubewatch
 
 import (
-	"fmt"
 	"net"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
-
-const fixture = "../../protocol/cube/testdata/cube-fw0113-greeting.txt"
 
 // client is a raw connection to a fake Cube that has read its greeting.
 type client struct {
@@ -59,36 +54,11 @@ func (c *client) send(m cube.Message) cube.Message {
 	return c.read()
 }
 
-// startFake starts a fake Cube with the recorded greeting.
-func startFake(t *testing.T) (*fakecube.Server, string) {
-	t.Helper()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
-	return fc, addr
-}
-
-// strs is the lines as the Cube received them.
-func strs(lines []cube.Message) []string {
-	var out []string
-	for _, m := range lines {
-		out = append(out, m.String())
-	}
-	return out
-}
-
 // The watch holds the lines received before it was made and each after,
 // as Received does, so that its cursor is an index into Received too;
 // the filters pick the lines by type.
 func TestLines(t *testing.T) {
-	fc, addr := startFake(t)
+	fc, addr := Start(t)
 	c := dial(t, addr)
 	c.send(cube.CmdList)
 	w := Lines(fc)
@@ -107,13 +77,13 @@ func TestLines(t *testing.T) {
 	if got, next := w.Await(t, m, "the s: line", Type('s')); got.String() != set.String() || next != 5 {
 		t.Fatalf("got %s, next %d", got, next)
 	}
-	if got := strs(w.Since(0, nil)); !slices.Equal(got, strs(fc.Received())) {
-		t.Fatalf("the watch %q, Received %q", got, strs(fc.Received()))
+	if got := Strings(w.Since(0, nil)); !slices.Equal(got, Strings(fc.Received())) {
+		t.Fatalf("the watch %q, Received %q", got, Strings(fc.Received()))
 	}
-	if got := strs(w.Since(m, Except('l'))); !slices.Equal(got, []string{"c:0a0101", "f:", set.String()}) {
+	if got := Strings(w.Since(m, Except('l'))); !slices.Equal(got, []string{"c:0a0101", "f:", set.String()}) {
 		t.Errorf("without the polls: %q", got)
 	}
-	if got := strs(w.Since(m, Except('l', 'f'))); !slices.Equal(got, []string{"c:0a0101", set.String()}) {
+	if got := Strings(w.Since(m, Except('l', 'f'))); !slices.Equal(got, []string{"c:0a0101", set.String()}) {
 		t.Errorf("without the polls and NTP reads: %q", got)
 	}
 	if n := w.Count(0, Type('l', 'f')); n != 3 {
@@ -128,34 +98,37 @@ func TestLines(t *testing.T) {
 
 // A failure shows the lines as the Cube received them.
 func TestLinesFailureShowsTheLines(t *testing.T) {
-	fc, addr := startFake(t)
+	fc, addr := Start(t)
 	w := Lines(fc)
 	c := dial(t, addr)
 	c.send(cube.CmdList)
 	w.Await(t, 0, "the poll", Type('l'))
-	// A test that records its failure instead of failing.
-	failed := ""
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		w.Await(recorder{TB: t, failed: &failed}, 0, "an s: line", Type('s'), testkit.For(time.Millisecond))
-	}()
-	<-done
+	failed := testkit.FailureOf(t, func(tb testing.TB) {
+		w.Await(tb, 0, "an s: line", Type('s'), testkit.For(time.Millisecond))
+	})
 	if !strings.HasSuffix(failed, "waiting for an s: line; 1 since the mark:\n\t1 l:") {
 		t.Errorf("failure %q", failed)
 	}
 }
 
-// recorder is a test that records its failure instead of failing; its
-// Fatalf ends the goroutine it runs in, as the real one does.
-type recorder struct {
-	testing.TB
-	failed *string
-}
-
-func (r recorder) Helper() {}
-
-func (r recorder) Fatalf(format string, args ...any) {
-	*r.failed = fmt.Sprintf(format, args...)
-	runtime.Goexit()
+// Start serves the recorded greeting at the address it returns, Strings
+// words lines as the Cube received them, and WithFlags changes the state
+// byte of one device's entry and leaves the lines it was given.
+func TestStartAndHelpers(t *testing.T) {
+	t.Parallel()
+	g := Greeting(t)
+	fc, addr := Start(t, SingleClient(time.Minute))
+	if !fc.SingleClient || dial(t, addr) == nil {
+		t.Fatal("no single-client fake")
+	}
+	if got := Strings(nil); got != nil {
+		t.Fatalf("strings of no lines: %#v", got)
+	}
+	changed := WithFlags(t, g, 0x0a010d, func(b byte) byte { return b ^ 0xff })
+	if len(changed) != len(g) || slices.Equal(Strings(changed), Strings(g)) {
+		t.Fatal("WithFlags changed nothing, or the lines' count")
+	}
+	if !slices.Equal(Strings(g), Strings(Greeting(t))) {
+		t.Fatal("WithFlags changed the lines it was given")
+	}
 }

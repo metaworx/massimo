@@ -438,7 +438,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				body := `{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789abcdef0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
 				code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "", body)
 				var req struct{ ID, Code string }
-				decodeInto(t, text, &req)
+				testkit.DecodeInto(t, text, &req)
 				if code != 201 {
 					t.Fatalf("request: %d %s", code, text)
 				}
@@ -447,7 +447,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				}
 				code, text = callAPI(t, ts, "GET", "/api/v1/integrations/requests/"+req.ID+"?code="+req.Code, "", "")
 				var got struct{ Key string }
-				decodeInto(t, text, &got)
+				testkit.DecodeInto(t, text, &got)
 				if code != 200 || got.Key == "" {
 					t.Fatalf("collect: %d %s", code, text)
 				}
@@ -476,7 +476,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				Name      string         `json:"name"`
 				OpenSetup *openSetupView `json:"open_setup"`
 			}
-			decodeInto(t, text, &answer)
+			testkit.DecodeInto(t, text, &answer)
 			root, _, _ := st.User(ctx, "root")
 			_, owner, err := st.AddToken(ctx, root.ID, store.TokenAPI, "test", time.Time{})
 			if err != nil {

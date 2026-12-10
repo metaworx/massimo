@@ -126,7 +126,7 @@ func TestQueueHoldsAWakeupLine(t *testing.T) {
 				t.Fatalf("holds %+v, want one for the %s", h, tc.name)
 			}
 			// the duty cycle's reconnect, which reads the budget again, its q: left out
-			if got := strs(lines.Since(0, cubewatch.Except('l', 'q'))...); strings.Join(got, " ") != m.String()+" "+wake.String() {
+			if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l', 'q'))); strings.Join(got, " ") != m.String()+" "+wake.String() {
 				t.Fatalf("sent %v, want %v and %v", got, m, wake)
 			}
 		})
@@ -218,7 +218,7 @@ func TestQueueHoldsARadioCommandAsARadiogram(t *testing.T) {
 				t.Fatalf("did not hold: %s", d)
 			}
 			// the duty cycle's reconnect, which reads the budget again, its q: left out
-			if got := strs(lines.Since(0, cubewatch.Except('l', 'q'))...); strings.Join(got, " ") != strings.Join(want, " ") {
+			if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l', 'q'))); strings.Join(got, " ") != strings.Join(want, " ") {
 				t.Fatalf("sent %v, want %v", got, want)
 			}
 		})

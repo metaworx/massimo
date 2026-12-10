@@ -20,16 +20,7 @@ import (
 // out of the queue: the n: is never sent, so no inclusion runs on the
 // Cube that the client counts as ended.
 func TestTimedOutPairingIsWithdrawn(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting, Duty: 100}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
+	srv, addr := cubewatch.Start(t, func(fc *fakecube.Server) { fc.Duty = 100 })
 	lines := cubewatch.Lines(srv)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

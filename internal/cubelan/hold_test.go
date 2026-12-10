@@ -26,7 +26,7 @@ import (
 // Debug included, and of its events.
 func heldClient(t *testing.T, opts Options) (*Client, *fakecube.Server, *testkit.Watch[testkit.Record], *testkit.Watch[Event]) {
 	t.Helper()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -236,7 +236,7 @@ func TestAMovedCubeEndsAHold(t *testing.T) {
 	srv.SetSilent(true)
 	defer srv.SetSilent(false)
 	testkit.Eventually(t, "the loss", c.Held)
-	srv2, addr2 := startFake(t)
+	srv2, addr2 := cubewatch.Start(t)
 	c.SetAddress(addr2)
 	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(5*time.Second))
 	defer cancel()
@@ -253,7 +253,7 @@ func TestAMovedCubeEndsAHold(t *testing.T) {
 // a poll, whose answer resumes it.
 func TestUnansweredKeepaliveProbesBeginAHold(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

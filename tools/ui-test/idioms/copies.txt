@@ -14,8 +14,6 @@
 # its own (docs/testing.md, "The authors' rule" and "The kit";
 # docs/ui-testing.md, section 1); a pair that only looks alike and has
 # its reason may be added.
-across test_admin_updates.py across test_personal_updates.py  before AP TestHelpers, Block 4 (a session ended across a sign-in: across, sign_off)
-across test_admin_updates.py sign_off test_log_updates.py  before AP TestHelpers, Block 4 (a session ended across a sign-in: across, sign_off)
 answer test_send.py answer_all test_room_marks.py  before AP TestHelpers, Block 5 (the held writes answered: answer, answer_all)
 announce_setting test_announce_setting.py limit test_limits.py  before AP TestHelpers, Block 5 (a setting as GET /api/v1/settings gives it)
 announce_setting test_announce_setting.py setting test_cube_intervals.py  before AP TestHelpers, Block 5 (a setting as GET /api/v1/settings gives it)
@@ -34,7 +32,6 @@ remove_user test_admin_updates.py remove_user test_users.py  before AP TestHelpe
 remove_user test_admin_updates.py removed test_failed_sign_ins.py  before AP TestHelpers, Block 5 (remove_user)
 remove_user test_users.py removed test_failed_sign_ins.py  before AP TestHelpers, Block 5 (remove_user)
 revoke test_admin_updates.py revoke_keys test_users.py  before AP TestHelpers, Block 5 (revoke, revoke_keys)
-sessions_of test_login.py sessions_of test_sign_in_resend.py  before AP TestHelpers, Block 4 (what ends a session: sessions_of)
 stub_creation test_first_owner.py stub_creation test_ways.py  before AP TestHelpers, Block 5 (stub_creation)
 toast_gone test_connect.py log_shown test_log.py  only alike: the toast hidden against the log's view shown, two elements and two waits of one shape, wait_until of a class
 toast_gone test_connect.py toast_hidden test_first_owner.py  before AP TestHelpers, Block 5 (a copy that the plan does not name)

@@ -13,6 +13,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // resetsOn is the start of the automatic resets' tests: the Cube a row
@@ -130,7 +131,7 @@ func TestAutoResetHold(t *testing.T) {
 // device's next report reads the log and resets it.
 func TestAutoResetWaitsForTheStoresRow(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	clock := testkit.NewClock(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
 	// A store without a row for the Cube: the runtime has no store ID.
 	r := startServer(t, withOptions(Options{Store: st, PollInterval: 50 * time.Millisecond, clock: kitClock{clock}}))

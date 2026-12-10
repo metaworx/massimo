@@ -28,39 +28,30 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
-func b64(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 // RFC 8291's Appendix A: its keys, salt and message give its body, byte
 // for byte, and the subscriber's side reads the message back.
 func TestRFC8291Vector(t *testing.T) {
-	asPriv, err := ecdh.P256().NewPrivateKey(b64(t, "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"))
+	asPriv, err := ecdh.P256().NewPrivateKey(testkit.DecodeBase64URL(t, "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := base64.RawURLEncoding.EncodeToString(asPriv.PublicKey().Bytes()); got != "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8" {
 		t.Fatalf("the application server's public key: %s", got)
 	}
-	uaPriv, err := ecdh.P256().NewPrivateKey(b64(t, "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"))
+	uaPriv, err := ecdh.P256().NewPrivateKey(testkit.DecodeBase64URL(t, "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	sub := Subscription{
 		Endpoint: "https://push.example.net/push/JzLQ3raZJfFBR0aqvOMsLrt54w4rJUsV",
-		P256dh:   b64(t, "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"),
-		Auth:     b64(t, "BTBZMqHH6r4Tts7J_aSIgg"),
+		P256dh:   testkit.DecodeBase64URL(t, "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"),
+		Auth:     testkit.DecodeBase64URL(t, "BTBZMqHH6r4Tts7J_aSIgg"),
 	}
 	if !bytes.Equal(uaPriv.PublicKey().Bytes(), sub.P256dh) {
 		t.Fatal("the user agent's keys do not match")
 	}
 	plaintext := []byte("When I grow up, I want to be a watermelon")
-	body, err := encrypt(sub, plaintext, asPriv, b64(t, "DGv6ra1nlYgDCS1FRnbzlw"))
+	body, err := encrypt(sub, plaintext, asPriv, testkit.DecodeBase64URL(t, "DGv6ra1nlYgDCS1FRnbzlw"))
 	if err != nil {
 		t.Fatal(err)
 	}

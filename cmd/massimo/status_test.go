@@ -9,15 +9,13 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
 func TestStatusFromSnapshot(t *testing.T) {
 	t.Parallel()
-	lines, err := fakecube.LoadGreeting("../../internal/protocol/cube/testdata/cube-fw0113-greeting.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	lines := cubewatch.Greeting(t)
 	snap, err := cubelan.SnapshotFromLines(lines)
 	if err != nil {
 		t.Fatal(err)

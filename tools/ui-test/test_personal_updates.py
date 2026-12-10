@@ -15,13 +15,11 @@ import os
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, released, replaced, show_view, taken, undo,
-                     wait_held, wait_rooms, wait_until)
-from test_admin_updates import menu_mark, out
-from test_login import sign_in
+from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, released, replaced, show_view, taken,
+                     undo, wait_held, wait_rooms, wait_until, sign_in, expire, sign_off)
+from test_admin_updates import menu_mark
 from test_notifications import FAKE_PUSH, reload_with
 from test_oidc import CLIENT_ID, SECRET, provider  # noqa: F401, the fixture
-from test_unsaved import expire
 
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
 
@@ -121,17 +119,6 @@ def typed(page):
     page.locator("#me-again").fill("secret-of-the-first")
 
 
-def across(page, how):
-    """The session ended as how says: a sign-out, through the leaving
-    dialog where it asks, or expired with another user's sign-in."""
-    if how == "sign-out":
-        out(page)
-    else:
-        expire(page)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
-    assert page.evaluate("state.me.user.name") == "operator", "the operator is in"
-
-
 def nothing_of_the_first(page):
     """No field of the page holds what the first user typed, and no form of it is left with changes."""
     frames(page)
@@ -147,7 +134,7 @@ def test_the_next_user_finds_nothing_typed_in_my_profile(new_context, case, watc
     profile or anywhere."""
     page = owner_page(new_context, guard, watch, URL, TOKEN)
     typed(page)
-    across(page, how)
+    sign_off(page, how)
     nothing_of_the_first(page)
     profile_shown(page, "operator")
     nothing_of_the_first(page)
@@ -164,7 +151,7 @@ def test_a_late_read_of_my_profile_reaches_nothing_of_the_next_user(new_context,
     try:
         show_view(page, "profile")
         assert wait_held(page, held), "the user asked for"
-        across(page, how)
+        sign_off(page, how)
         for r in held:
             released(page, r)
         frames(page)
@@ -406,7 +393,7 @@ def test_the_next_user_finds_no_scheme_being_edited(new_context, case, watch, gu
     page = owner_page(new_context, guard, watch, URL, TOKEN)
     open_editor(page)
     page.locator("#scheme-light-bg").fill("#112233")
-    across(page, how)
+    sign_off(page, how)
     frames(page)
     assert not page.evaluate("!!themeState.draft"), "no draft left"
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()") != "#112233", "the page not in the draft's colours"
@@ -477,7 +464,7 @@ def test_the_next_user_finds_no_device_name_typed(new_context, case, watch, guar
     notify_shown(page)
     label = page.locator("#notify-label")
     label.fill("Typed by the first")
-    across(page, how)
+    sign_off(page, how)
     notify_shown(page)
     assert label.input_value() == "", "the name typed is gone"
     nothing_of_the_first(page)
@@ -498,7 +485,7 @@ def test_a_late_read_of_the_devices_reaches_nothing_of_the_next_user(new_context
     try:
         show_view(page, "notify")
         assert wait_held(page, held), "the devices asked for"
-        across(page, how)
+        sign_off(page, how)
         with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/push")):
             for r in held:
                 r.fulfill(status=200, content_type="application/json", body=json.dumps(OWNERS_DEVICE))
@@ -555,7 +542,9 @@ def test_a_rule_changed_just_before_sign_out_is_sent_first(new_context, case, wa
         assert len(puts) == 1 and puts[0][0] == "Bearer " + TOKEN, f"one PUT, under the owner's token: {[p[0][:12] for p in puts]}"
         assert puts[0][1]["device_stale"]["on"] is True, f"the change itself: {puts[0][1]}"
         page.clock.resume()
-        sign_in(page, "operator", OPERATOR_PASSWORD)  # waits a second after the stream opens: a save left waiting would have gone by then
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        page.clock.run_for(2000)  # the rule's second, and more, passes at once: a save left waiting would have gone by now
+        answered(page)  # and the PUT it sent, had there been one, has its answer
         assert len(puts) == 1, f"no PUT for the operator: {len(puts)}"
     finally:
         forget_rules()
@@ -578,6 +567,8 @@ def test_a_rule_changed_before_another_users_sign_in_is_dropped(new_context, cas
         with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/preferences")) as prefs:
             notify_shown(page)
         held = ((prefs.value.json() or {}).get("notify") or {}).get("device_stale", {}).get("on", False)
+        page.clock.run_for(2000)  # the rule's second, and more, passes at once: a save wrongly resumed would have gone by now
+        answered(page)  # and the PUT it sent, had there been one, has its answer
         assert puts == [], f"nothing sent: {puts}"
         assert page.locator(STALE).is_checked() == held, "the operator's own rule shown"
     finally:

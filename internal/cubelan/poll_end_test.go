@@ -38,7 +38,7 @@ const pollEndBound = pollEndReply / 2
 // ends.
 func pollWaitingFake(t *testing.T, ctx context.Context) (*fakecube.Server, *Client) {
 	t.Helper()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	c := New(Options{Addr: addr, PollInterval: 50 * time.Millisecond, ReplyTimeout: pollEndReply, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
 	testkit.Ready(t, c)
@@ -124,7 +124,7 @@ func (b breakable) Write(p []byte) (int, error) {
 // logged, since the loss says how (AP SteadyTests, Block 42).
 func TestAFailedPollWriteIsLogged(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	var broken atomic.Bool
 	dial := func(ctx context.Context, a string) (net.Conn, error) {
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", a)

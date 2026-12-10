@@ -165,7 +165,7 @@ func TestKeyProofVector(t *testing.T) {
 	for _, c := range v.Cases {
 		edges[(c.Time-keyProofTolerance)%keyProofWindow] = true
 		// The time and the correction are not signed.
-		q := keyProof{t: c.Time + 7, d: c.Offset - 3, w: c.Window, sig: mustDecode(t, c.Signature)}
+		q := keyProof{t: c.Time + 7, d: c.Offset - 3, w: c.Window, sig: testkit.DecodeBase64URL(t, c.Signature)}
 		if !keyProofValid(pub, c.Purpose, &q, c.KeyID) {
 			t.Errorf("%s: the signature depends on the time or the correction", c.Purpose)
 		}
@@ -179,16 +179,6 @@ func TestKeyProofVector(t *testing.T) {
 	if strings.Contains(string(b), "PRIVATE") || strings.Contains(string(b), "\"d\"") {
 		t.Error("the vector holds a private key")
 	}
-}
-
-// mustDecode reads a signature of the vector.
-func mustDecode(t *testing.T, s string) []byte {
-	t.Helper()
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
 }
 
 // The header reads only as t, w and s, and d if it is there, each once; anything else is no

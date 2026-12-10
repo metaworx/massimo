@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // On Windows, where PowerShell 5.1's > writes UTF-16, a -settings file
@@ -40,7 +41,7 @@ func TestInstallWindowsRefusesSettingsFirst(t *testing.T) {
 				os.MkdirAll(filepath.Dir(p.Env), 0o700)
 				os.WriteFile(p.Env, []byte("MASSIMO_API_TOKEN=mine\r\n"), 0o600)
 			}
-			before := tree(t, dir)
+			before := testkit.FileTree(t, dir)
 			rec := &recorder{}
 			var out bytes.Buffer
 			err := InstallWindows(Options{Settings: f.path, DryRun: true, Out: &out, Run: rec.run})
@@ -51,7 +52,7 @@ func TestInstallWindowsRefusesSettingsFirst(t *testing.T) {
 			if out.Len() != 0 || len(rec.cmds) != 0 {
 				t.Errorf("%s: before the refusal said %q, ran %q", what, out.String(), rec.cmds)
 			}
-			if after := tree(t, dir); !maps.Equal(after, before) {
+			if after := testkit.FileTree(t, dir); !maps.Equal(after, before) {
 				t.Errorf("%s: written before the refusal: %q, before %q", what, after, before)
 			}
 		}
@@ -119,14 +120,14 @@ func TestInstallWindowsRefusesTLSOverAFileItCannotRead(t *testing.T) {
 		if readErr == nil {
 			t.Fatalf("%s: the file read", u.what)
 		}
-		before := tree(t, dir)
+		before := testkit.FileTree(t, dir)
 		rec := &recorder{}
 		var out bytes.Buffer
 		err := InstallWindows(Options{TLS: "self-signed", DryRun: true, Out: &out, Run: rec.run})
 		if want := "-tls: " + readErr.Error() + "; nothing was written"; err == nil || err.Error() != want {
 			t.Errorf("%s: %v, want %s", u.what, err, want)
 		}
-		if after := tree(t, dir); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
+		if after := testkit.FileTree(t, dir); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
 			t.Errorf("%s: before the refusal wrote, said %q, ran %q", u.what, out.String(), rec.cmds)
 		}
 	}
@@ -140,7 +141,7 @@ func TestInstallWindowsRefusesTLSOverAFileItCannotRead(t *testing.T) {
 // above; the service manager's connection is the test's, which sees
 // what was said by then (connectManager).
 func TestInstallWindowsChecksTheValues(t *testing.T) {
-	settings := settingsFile(t, "MASSIMO_API_TOKEN=t\r\nMASSIMO_LOG_LEVEL=bad\r\nMASSIMO_HSTS=bad\r\n")
+	settings := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\r\nMASSIMO_LOG_LEVEL=bad\r\nMASSIMO_HSTS=bad\r\n")
 	want := "-settings: " + settings + ": serve's start refuses:\n" + `  MASSIMO_HSTS "bad": refused` + "\n" + `  MASSIMO_LOG_LEVEL "bad": refused` + "\nnothing was written"
 	for _, kept := range []bool{false, true} {
 		dir := t.TempDir()
@@ -151,14 +152,14 @@ func TestInstallWindowsChecksTheValues(t *testing.T) {
 			os.MkdirAll(filepath.Dir(p.Env), 0o700)
 			os.WriteFile(p.Env, []byte("MASSIMO_API_TOKEN=mine\r\n"), 0o600)
 		}
-		before := tree(t, dir)
+		before := testkit.FileTree(t, dir)
 		rec := &recorder{}
 		var out bytes.Buffer
 		err := InstallWindows(Options{Settings: settings, DryRun: true, Out: &out, Run: rec.run, StartChecks: (&fakeChecks{}).run})
 		if err == nil || err.Error() != want {
 			t.Errorf("kept %v: %v, want %s", kept, err, want)
 		}
-		if after := tree(t, dir); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
+		if after := testkit.FileTree(t, dir); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
 			t.Errorf("kept %v: before the refusal wrote, said %q, ran %q", kept, out.String(), rec.cmds)
 		}
 	}
@@ -196,7 +197,7 @@ func TestInstallWindowsLeavesARelativePath(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ProgramFiles", dir)
 	t.Setenv("ProgramData", dir)
-	settings := settingsFile(t, "MASSIMO_API_TOKEN=t\r\nMASSIMO_TLS_CERT=bad\r\nMASSIMO_HSTS=bad\r\n")
+	settings := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\r\nMASSIMO_TLS_CERT=bad\r\nMASSIMO_HSTS=bad\r\n")
 	var out bytes.Buffer
 	err := InstallWindows(Options{Settings: settings, DryRun: true, Out: &out, Run: (&recorder{}).run, StartChecks: (&fakeChecks{}).run})
 	if want := "-settings: " + settings + ": serve's start refuses:\n" + `  MASSIMO_HSTS "bad": refused` + "\nnothing was written"; err == nil || err.Error() != want {
@@ -234,14 +235,14 @@ func TestInstallWindowsRefusesARelativeHook(t *testing.T) {
 		dir := t.TempDir()
 		t.Setenv("ProgramFiles", dir)
 		t.Setenv("ProgramData", dir)
-		before := tree(t, dir)
+		before := testkit.FileTree(t, dir)
 		rec := &recorder{}
 		var out bytes.Buffer
 		err := InstallWindows(Options{TLS: "acme", TLSNames: "massimo.example.net", ACMEDNSHook: hook, DryRun: true, Out: &out, Run: rec.run})
 		if want := fmt.Sprintf("-acme-dns-hook %q: give the hook's absolute path", hook); err == nil || err.Error() != want {
 			t.Errorf("%s: %v, want %s", hook, err, want)
 		}
-		if after := tree(t, dir); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 || asked != 0 {
+		if after := testkit.FileTree(t, dir); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 || asked != 0 {
 			t.Errorf("%s: before the refusal wrote, said %q, ran %q, asked the service manager %d times", hook, out.String(), rec.cmds, asked)
 		}
 	}

@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // The service manager's stop ends serve as SIGTERM does on Unix
@@ -39,16 +39,7 @@ func TestServiceStopClosesTheStore(t *testing.T) {
 	defer func(old *serviceRun) { theService = old }(theService)
 	theService = newServiceRun()
 
-	greeting, err := fakecube.LoadGreeting("../../internal/protocol/cube/testdata/cube-fw0113-greeting.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	cubeAddr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer fc.Close()
+	fc, cubeAddr := cubewatch.Start(t)
 	t.Setenv(env.Address, cubeAddr)
 	addr := freeAddr(t)
 	served := make(chan error, 1)

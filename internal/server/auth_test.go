@@ -16,6 +16,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 func TestAuthLimiter(t *testing.T) {
@@ -533,7 +534,7 @@ func TestStoreLimiterWritesOnlyAfterFailures(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	st := testStore(t, dir)
+	st := storekit.Open(t, dir)
 	ctx := context.Background()
 	key := store.LockoutAddr("192.0.2.10")
 	l := newLimiter(Options{Store: st, AuthFailures: 3}, quiet)

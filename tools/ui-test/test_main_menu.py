@@ -16,9 +16,8 @@ entries (AP ServerLimits, D16-A)."""
 import json
 
 from conftest import URL
-from helpers import (safe_route, OPERATOR_PASSWORD, VIEWER, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, scaled_ms, show_view,
-                     wait_bubble_foot, wait_until)
-from test_login import sign_in
+from helpers import (safe_route, OPERATOR_PASSWORD, VIEWER, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, scaled_ms,
+                     show_view, wait_bubble_foot, wait_until, sign_in)
 
 ORDER = ["#menu-log", "hr", "#menu-cube", "#menu-system", "#menu-maint", "#menu-info", "hr", "#menu-me", "#menu-app-sep", "#menu-app-settings",
          "#menu-server-settings", "#menu-servers", "#menu-out-sep", "#menu-logout", "#menu-owner"]

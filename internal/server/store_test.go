@@ -13,13 +13,6 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
-// testStore opens a store in a temporary directory, or in dir: a copy of
-// the migrated template where dir has no store yet (storekit.Open).
-func testStore(t *testing.T, dir string) *store.Store {
-	t.Helper()
-	return storekit.Open(t, dir)
-}
-
 // The stale threshold is the server's, not the process's.
 func TestStaleAfterPerServer(t *testing.T) {
 	t.Parallel()
@@ -45,7 +38,7 @@ func TestFoundCubeSurvivesRestart(t *testing.T) {
 	}
 	defer other.Close()
 	dir := t.TempDir()
-	st := testStore(t, dir)
+	st := storekit.Open(t, dir)
 	first := startServer(t, discovering(Options{Store: st, DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{other.Addr()}}))
 	ts := first.ts
 	if code, out := postDiscovery(t, ts); code != 200 || len(out["found"].([]any)) != 1 {
@@ -60,7 +53,7 @@ func TestFoundCubeSurvivesRestart(t *testing.T) {
 
 	// The restarted server lists it once a run has heard it, and that
 	// run sends no cube_found.
-	st = testStore(t, dir)
+	st = storekit.Open(t, dir)
 	ts = startServer(t, discovering(Options{Store: st, DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{other.Addr()}})).ts
 	var cubes []map[string]any
 	if getJSON(t, ts, "", "/api/v1/cubes", &cubes) != 200 || len(cubes) != 1 {

@@ -67,7 +67,7 @@ func TestWakeupRefused(t *testing.T) {
 		}
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -93,7 +93,7 @@ func TestWakeupWaitsForTheHolds(t *testing.T) {
 	}()
 	r.queueHeld()
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent within the hold: %v", lineStrings(got))
+		t.Fatalf("sent within the hold: %v", cubewatch.Strings(got))
 	}
 	release()
 	testkit.Eventually(t, "the wakeup's answer", func() bool { return len(answered) == 1 })

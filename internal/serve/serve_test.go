@@ -28,6 +28,7 @@ import (
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // TestMain keeps the look for servers beside each discovery run off the
@@ -101,7 +102,7 @@ var never = time.Duration(0)
 // closed and the data directory holds massimo.db.
 func TestOpenRunsAgainstFakeCube(t *testing.T) {
 	clearCubeEnv(t)
-	t.Setenv("MASSIMO_CUBE_KEQ0000100_ADDRESS", startFakeCube(t))
+	t.Setenv("MASSIMO_CUBE_KEQ0000100_ADDRESS", cubewatch.Address(t))
 	data := t.TempDir()
 	logger, logs := testkit.FailureLog(t, nil)
 	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", DataDir: data, Version: "massimo test", Proxies: []string{"off"},
@@ -153,7 +154,7 @@ func TestOpenWithoutStore(t *testing.T) {
 	t.Parallel()
 	noCubeEnv(t)
 	data := t.TempDir()
-	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: startFakeCube(t), DataDir: data, Proxies: []string{"off"},
+	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: cubewatch.Address(t), DataDir: data, Proxies: []string{"off"},
 		RefreshInterval: &never, DiscoverInterval: &never, Logger: serverLog(t)})
 	if err != nil {
 		t.Fatal(err)
@@ -273,7 +274,7 @@ func TestOpenIntervals(t *testing.T) {
 	t.Parallel()
 	noCubeEnv(t)
 	data := t.TempDir()
-	st := testStore(t, data)
+	st := storekit.Open(t, data)
 	ctx := context.Background()
 	for k, v := range map[string]string{store.PollIntervalKey: "5m", store.RefreshIntervalKey: "12h", store.DutyWaitKey: "15m"} {
 		if err := st.SetSetting(ctx, k, v); err != nil {
@@ -317,20 +318,11 @@ func TestOpenIntervals(t *testing.T) {
 func TestOpenPollNever(t *testing.T) {
 	t.Parallel()
 	noCubeEnv(t)
-	greeting, err := fakecube.LoadGreeting(greetingFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	cubeAddr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
+	fc, cubeAddr := cubewatch.Start(t)
 	lines := cubewatch.Lines(fc)
 	ctx := context.Background()
 	data := t.TempDir()
-	st := testStore(t, data)
+	st := storekit.Open(t, data)
 	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: cubeAddr, Source: store.SourceUI}); err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +507,7 @@ func TestOpenDiscoveryListen(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer responder.Close()
-	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: startFakeCube(t), DataDir: t.TempDir(), Proxies: []string{"off"},
+	inst, err := Open(context.Background(), Config{Listen: "127.0.0.1:0", Addr: cubewatch.Address(t), DataDir: t.TempDir(), Proxies: []string{"off"},
 		RefreshInterval: &never, DiscoverInterval: &never, DiscoveryTargets: []string{responder.Addr()}, DiscoveryListen: held.LocalAddr().String(),
 		discoveryWait: testkit.Scale(200 * time.Millisecond), Logger: serverLog(t)})
 	if err != nil {
@@ -540,7 +532,7 @@ func TestOpenDiscoveryListen(t *testing.T) {
 // value that is none of them is auto, with a line in the log.
 func TestAnnounceSetting(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, t.TempDir())
+	st := storekit.Open(t, t.TempDir())
 	ctx := context.Background()
 	logger, logs := testkit.FailureLog(t, nil)
 	for _, c := range []struct {
@@ -571,7 +563,7 @@ func TestRunAnnouncesBySetting(t *testing.T) {
 	clearCubeEnv(t)
 	got, _ := fakeAnnounce(t, nil)
 	dir := t.TempDir()
-	st := testStore(t, dir)
+	st := storekit.Open(t, dir)
 	if err := st.SetSetting(context.Background(), store.AnnounceKey, "on"); err != nil {
 		t.Fatal(err)
 	}
@@ -627,8 +619,8 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 	noCubeEnv(t)
 	ctx := context.Background()
 	data := t.TempDir()
-	st := testStore(t, data)
-	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: startFakeCube(t), Source: store.SourceUI}); err != nil {
+	st := storekit.Open(t, data)
+	if _, err := st.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Configured: true, Address: cubewatch.Address(t), Source: store.SourceUI}); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
@@ -679,7 +671,7 @@ func TestStopTakesThePendingBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	st = testStore(t, data)
+	st = storekit.Open(t, data)
 	row, _, _ := st.Cube(ctx, "KEQ0000100")
 	list, err := st.Backups(ctx, row.ID)
 	if err != nil || len(list) != 2 || list[0].Reason != store.ReasonAuto || list[1].Reason != store.ReasonManual {

@@ -28,11 +28,11 @@ func TestReady(t *testing.T) {
 	t.Parallel()
 	g := &greeter{ready: make(chan struct{})}
 	close(g.ready)
-	if failed := run(t, func(tb testing.TB) { Ready(tb, g) }); failed != "" {
+	if failed := FailureOf(t, func(tb testing.TB) { Ready(tb, g) }); failed != "" {
 		t.Errorf("a greeted client: failure %q", failed)
 	}
 	never := &greeter{ready: make(chan struct{}), lost: true}
-	failed := run(t, func(tb testing.TB) { Ready(tb, never, For(time.Millisecond)) })
+	failed := FailureOf(t, func(tb testing.TB) { Ready(tb, never, For(time.Millisecond)) })
 	old := TimedOut(Scale(time.Millisecond)) + " waiting for the client's first greeting"
 	if want := old + " from 127.0.0.1:62910: connected false, lost true"; failed != want {
 		t.Errorf("failure %q, want %q", failed, want)

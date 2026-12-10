@@ -27,20 +27,12 @@ const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
 
 func connect(t *testing.T) (*fakecube.Server, *cubelan.Client, context.Context) {
 	t.Helper()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
 	testkit.Ready(t, c)
-	t.Cleanup(func() { cancel(); srv.Close() })
+	t.Cleanup(cancel)
 	return srv, c, ctx
 }
 
@@ -236,17 +228,9 @@ func withEmptyRoom(t *testing.T, greeting []cube.Message) []cube.Message {
 }
 
 func TestPlanKeepsEmptyRooms(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: withEmptyRoom(t, greeting)}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(withEmptyRoom(t, cubewatch.Greeting(t))))
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(func() { cancel(); srv.Close() })
+	t.Cleanup(cancel)
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
 	testkit.Ready(t, c)
@@ -292,18 +276,13 @@ func withUnlistedDevice(greeting []cube.Message) []cube.Message {
 func TestPlanLeavesUnlistedDevicesAlone(t *testing.T) {
 	_, c, _, f := take(t)
 	_ = c
-	greeting, _ := fakecube.LoadGreeting(fixture)
-	srv := &fakecube.Server{Greeting: withUnlistedDevice(greeting)}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(withUnlistedDevice(cubewatch.Greeting(t))))
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(func() { cancel(); srv.Close() })
+	t.Cleanup(cancel)
 	c2 := cubelan.New(cubelan.Options{Addr: addr})
 	go c2.Run(ctx)
 	testkit.Ready(t, c2)
-	f, err = Take(c2.Snapshot(), nil, "test", time.Now(), nil)
+	f, err := Take(c2.Snapshot(), nil, "test", time.Now(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,14 +334,9 @@ func withLiveState(t *testing.T, greeting []cube.Message, rf cube.RFAddress, set
 }
 
 func TestBackupStateAndRestoreState(t *testing.T) {
-	greeting, _ := fakecube.LoadGreeting(fixture)
-	srv := &fakecube.Server{Greeting: withLiveState(t, greeting, 0x0a010d, 20)}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(withLiveState(t, cubewatch.Greeting(t), 0x0a010d, 20)))
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(func() { cancel(); srv.Close() })
+	t.Cleanup(cancel)
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
 	testkit.Ready(t, c)

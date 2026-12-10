@@ -14,6 +14,7 @@ import (
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // The re-send of an unconfirmed room command (AP RadioHealth v1.3,
@@ -107,7 +108,7 @@ func TestUnconfirmedRoomCommandResent(t *testing.T) {
 	r.setRoom2("22")
 	r.waitOutcome("not_confirmed", 1)
 	resent := r.waitOutcome("resent", 1)
-	write := setpointLine(t, 0x0a0204, 2, 22, cube.ModeManual)
+	write := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 22, cube.ModeManual, cube.Until{})
 	if got := r.radioSince(sent); !slices.Equal(got, []string{reset, write, reset, write}) {
 		t.Fatalf("the lines: %v, want the write and its re-send, each after %s", got, reset)
 	}
@@ -162,7 +163,7 @@ func TestUnconfirmedRoomCommandResent(t *testing.T) {
 	n := r.lines.Mark()
 	r.setRoom2("21")
 	r.waitOutcome("resent", 2)
-	write = setpointLine(t, 0x0a0204, 2, 21, cube.ModeManual)
+	write = cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 21, cube.ModeManual, cube.Until{})
 	if got := r.radioSince(n); !slices.Equal(got, []string{reset, write, reset, write}) {
 		t.Fatalf("a day later: %v", got)
 	}
@@ -194,7 +195,7 @@ func TestUnconfirmedRoomCommandResentBehindTheHold(t *testing.T) {
 	if ok.Level != "info" || ok.Summary["target"] != "room:2" || ok.Summary["confirmed"] != float64(3) {
 		t.Fatalf("the Info: %+v", ok)
 	}
-	write := setpointLine(t, 0x0a0204, 2, 22, cube.ModeManual)
+	write := cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 22, cube.ModeManual, cube.Until{})
 	if got := r.radioSince(sent); !slices.Equal(got, []string{write, write}) {
 		t.Fatalf("the lines: %v", got)
 	}
@@ -326,7 +327,7 @@ func TestUnconfirmedRoomCommandNotResent(t *testing.T) {
 		if ev := r.waitOutcome("not_resent", 1); ev.Summary["why"] != whySuperseded {
 			t.Fatalf("not re-sent: %+v", ev)
 		}
-		want := []string{setpointLine(t, 0x0a0204, 2, 22, cube.ModeManual), setpointLine(t, 0x0a0204, 2, 23, cube.ModeManual)}
+		want := []string{cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 22, cube.ModeManual, cube.Until{}), cubewatch.SetTemperature(t, cube.Target{RFAddress: 0x0a0204, RoomID: 2, Room: true}, 23, cube.ModeManual, cube.Until{})}
 		if got := r.radioSince(sent); !slices.Equal(got, want) {
 			t.Fatalf("sent: %v", got)
 		}

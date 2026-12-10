@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // On Windows a name in two cases is one variable, and so one name to
@@ -19,7 +21,7 @@ import (
 func TestNameInTwoCases(t *testing.T) {
 	const d = "MASSIMO_TEST_W"
 	lower := strings.ToLower(d)
-	start, again, changed := readThrice(t, settingsFile(t, d+"=\n"+lower+"=placeholder-secret-2\n"), d)
+	start, again, changed := readThrice(t, testkit.SettingsFile(t, d+"=\n"+lower+"=placeholder-secret-2\n"), d)
 	note := Note{Lines: []int{1, 2}, Name: d, Text: d + " is given on lines 1 and 2; the first wins"}
 	if start.values[d] != "" || start.sources[d] != "file, lines 1 and 2: the first wins" || !slices.EqualFunc(start.notes, []Note{note}, sameNote) {
 		t.Errorf("the start took %q, its source %q, notes %v; want the first line's, empty, and %v", start.values[d], start.sources[d], start.notes, note)
@@ -36,7 +38,7 @@ func TestNameInTwoCases(t *testing.T) {
 		{"a new value in lower case", lower + "=placeholder-secret-6\n", lower + "=placeholder-secret-7\n", "placeholder-secret-7", "file", []string{d}},
 		{"dropped after a start in lower", lower + "=placeholder-secret-4\n", "# " + d + " taken out\n", "", "environment", []string{d}},
 	} {
-		p := settingsFile(t, c.start)
+		p := testkit.SettingsFile(t, c.start)
 		clean(t, d)
 		if _, err := LoadFile(p); err != nil {
 			t.Fatal(err)

@@ -209,7 +209,7 @@ func TestRestoreCommand(t *testing.T) {
 func TestCommandsAtStart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	st := testStore(t, dir)
+	st := storekit.Open(t, dir)
 	if _, err := st.AddCommand(t.Context(), store.Command{Action: "setpoint"}); err != nil {
 		t.Fatal(err)
 	}

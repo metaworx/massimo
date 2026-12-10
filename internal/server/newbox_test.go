@@ -19,6 +19,7 @@ import (
 	"go.metaworx.ch/massimo/internal/serverbackup"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // oldBoxPassword is the password of the old box's owner.
@@ -41,7 +42,7 @@ func oldBoxBackup(t *testing.T) (file string, keyFile string) {
 func boxBackup(t *testing.T, users func(*store.Store)) (file string, keyFile string) {
 	t.Helper()
 	ctx := t.Context()
-	old := testStore(t, "")
+	old := storekit.Open(t, "")
 	users(old)
 	if _, err := old.AddCube(ctx, store.Cube{Serial: "KEQ0000100", Name: "Upstairs", Configured: true, Source: store.SourceEnv}); err != nil {
 		t.Fatal(err)
@@ -62,7 +63,7 @@ func boxBackup(t *testing.T, users func(*store.Store)) (file string, keyFile str
 // integration and may start from a backup.
 func openBoxOptions(t *testing.T, dir string) Options {
 	t.Helper()
-	return Options{Store: testStore(t, dir), DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{"127.0.0.1:9"}, DiscoveryWait: 20 * time.Millisecond}
+	return Options{Store: storekit.Open(t, dir), DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{"127.0.0.1:9"}, DiscoveryWait: 20 * time.Millisecond}
 }
 
 // lanCall sends a request as a client of the local network that is not

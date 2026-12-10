@@ -38,9 +38,9 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll, held_stream,
-                     held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until)
-from test_login import sign_in
+from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
+                     held_stream, held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until,
+                     sign_in, expire)
 
 pytestmark = pytest.mark.clock
 
@@ -1318,13 +1318,6 @@ def test_sign_out_with_a_key_says_forget_key(page, case):
     form.locator(".form-reset").click()
 
 
-def expire(page):
-    """The session taken as expired: a token the server does not know, and
-    a request that meets its 401, which asks for a sign-in."""
-    page.evaluate("() => { setToken('expired-session'); loadMe(); }")
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in asked for"
-
-
 def test_sign_in_after_a_401_keeps_drafts_for_the_same_user(new_context, case, watch, guard):
     """A 401 asks for a sign-in and asks nothing about the drafts: the same
     user signed in again finds them, another user does not."""
@@ -1337,7 +1330,7 @@ def test_sign_in_after_a_401_keeps_drafts_for_the_same_user(new_context, case, w
     room = vwt_room(page)
     unsaved(page, room)
     expire(page)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
+    sign_in(page, "operator", OPERATOR_PASSWORD)  # the page's start is over (started_again): who is in and the settings read and applied, before its ticket
     assert page.evaluate("MassimoParts.leaving.changes()"), "the same user: the drafts kept"
     expire(page)
     sign_in(page, "guest1", "visit-pass")
