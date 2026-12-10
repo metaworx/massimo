@@ -6,10 +6,10 @@ package server
 // GET /api/v1/system: what System settings → System Info shows about the
 // server and the computer it runs on, beside what /healthz tells anyone
 // (the version, the start, the certificate): how it was installed, the
-// operating system, the server's clock and zone, the host's full name, the
-// interfaces the server listens on, the Cube proxies' listeners, the
-// caller's address as the server sees it, and the proxy in front of it
-// (proxied.go).
+// operating system, the server's clock, whether it is synchronised, and
+// zone, the host's full name, the interfaces the server listens on, the
+// Cube proxies' listeners, the caller's address as the server sees it,
+// and the proxy in front of it (proxied.go).
 
 import (
 	"bufio"
@@ -52,6 +52,9 @@ type systemView struct {
 	// (timeZoneName).
 	Now      time.Time `json:"now"`
 	TimeZone string    `json:"time_zone,omitempty"`
+	// ClockSynced says whether a time service keeps the clock, on Linux
+	// (clockSynced); absent where that is not known.
+	ClockSynced *bool `json:"clock_synced,omitempty"`
 	// FQDN is the host's full name, as hostname -f gives it (fullName).
 	FQDN string `json:"fqdn,omitempty"`
 	// Interfaces are those the API or a Cube proxy listens on
@@ -69,7 +72,7 @@ type systemView struct {
 	CommonPasswords bool `json:"common_passwords"`
 	// FIPSOnly says that the server runs in Go's strict FIPS 140-3 mode
 	// (GODEBUG=fips140=only), absent otherwise: System info then names the
-	// SHA-1 used all the same, and why (password's digest).
+	// SHA-1 used all the same, and why (totp's mac, password's digest).
 	FIPSOnly bool `json:"fips_only,omitempty"`
 }
 
@@ -105,6 +108,7 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	}
 	v.Now = time.Now()
 	v.TimeZone = timeZoneName(os.Getenv("TZ"), localtimePath)
+	v.ClockSynced = clockSynced()
 	listeners := s.listeners()
 	if ifs, err := hostInterfaces(); err == nil {
 		v.Interfaces = listenedInterfaces(ifs, listeners)

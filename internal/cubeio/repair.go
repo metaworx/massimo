@@ -180,6 +180,35 @@ func MasterValid(snap *cubelan.Snapshot, room uint8, skip view.Hidden) bool {
 	return false
 }
 
+// RoomEmpty reports whether room holds no radiator or wall thermostat by
+// either side (AP FakeGroup v1.2, Block 7): no device's C line, config's
+// (snap.Config where config is nil), places one in it, and the room
+// list md names none in it, the hidden devices counted on both sides.
+// Such a room's master is 000000 by the owner's rule (2026-12-08), as
+// SettleMasters writes it, which the consistency check and the master
+// repair hold it to. A room whose list still names an RT or WT whose C
+// line places it elsewhere, or in no room, is not empty: that device's
+// own finding and the place repair concern it, and clearing the room's
+// master would undo the state the place repair restores.
+func RoomEmpty(snap *cubelan.Snapshot, md *cube.Metadata, room uint8, config func(cube.RFAddress) *cube.DeviceConfig) bool {
+	if config == nil {
+		config = snap.Config
+	}
+	for _, rf := range snap.Devices() {
+		if c := config(rf); c != nil && c.RoomID == room && c.Type.IsThermostat() {
+			return false
+		}
+	}
+	if md != nil {
+		for _, d := range md.Devices {
+			if d.RoomID == room && d.Type.IsThermostat() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // Temperatures are the settings of a 0x11 that a room's thermostats
 // share: comfort, eco, maximum, minimum and window-open temperatures.
 // The offset is each device's own; the window-open minutes, which a wall

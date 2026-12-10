@@ -241,6 +241,11 @@ export interface UserChange {
   /** Required when a user sets its own password, unless proof is given */
   current_password?: string;
   /**
+   * With current_password, for a user with a second factor: the code of the
+   * authenticator app
+   */
+  code?: string;
+  /**
    * A password of auth_version 2 in place of password: the registration record,
    * base64url
    */
@@ -346,6 +351,33 @@ export interface LoginFinish {
   ke3: string;
   /** Names the session under the user's tokens; the User-Agent when absent */
   label?: string;
+}
+
+/**
+ * A password that matched, of a user with a second factor, waiting for its
+ * code.
+ */
+export interface SecondStep {
+  /** The factor's kind */
+  second: "totp";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+  /** The recovery codes not used yet */
+  recovery_left: number;
+}
+
+/** The pending step and either code or recovery. */
+export interface LoginSecond {
+  pending: string;
+  /** The six digits of the authenticator app */
+  code?: string;
+  /** One of the recovery codes */
+  recovery?: string;
 }
 
 export interface Provider {
@@ -1288,8 +1320,8 @@ export interface SystemInfo {
   /**
    * true where the server runs in Go's strict FIPS 140-3 mode
    * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
-   * is used all the same, to look new passwords up in the list of common ones
-   * (README, SHA-1 under fips140=only).
+   * is used all the same, for the codes of authenticator apps and to look new
+   * passwords up in the list of common ones (README, SHA-1 under fips140=only).
    */
   fips_only?: boolean;
   /**
@@ -1318,6 +1350,11 @@ export interface SystemInfo {
    * @format date-time
    */
   now: string;
+  /**
+   * Whether a time service keeps the server's clock synchronised, as the kernel
+   * says; on Linux, absent elsewhere and where the system does not say.
+   */
+  clock_synced?: boolean;
   /**
    * The server's zone: TZ, else what /etc/localtime links to, else its
    * abbreviation.

@@ -5,11 +5,16 @@ package store
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"os"
 	"strings"
 	"testing"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // The client secrets sealed (AP Oidc v1.1, Block 9; AP SealedSecrets
@@ -200,5 +205,50 @@ func TestSealedSettings(t *testing.T) {
 	raw, _, _ = s.Setting(ctx, VAPIDKey)
 	if opened, _, err := s.SecretSetting(ctx, VAPIDKey); !strings.HasPrefix(string(raw), `"v2:`) || string(opened) != `{"private":"old"}` || err != nil {
 		t.Fatalf("sealed at the open: %s %s %v", raw, opened, err)
+	}
+}
+
+// A secret is sealed and opened under GODEBUG=fips140=only too, where Go
+// refuses AES-GCM with a nonce of the caller's: the second factor, which
+// works there (AP SecondFactor, D76-A), keeps its secret sealed.
+func TestSealUnderFIPSOnly(t *testing.T) {
+	t.Parallel()
+	if !testkit.UnderFIPSOnly(t) {
+		return
+	}
+	s := open(t, t.TempDir())
+	kept, err := s.sealSecret("a row's uuid", "s3cret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain, lost := s.openSecret("a row's uuid", kept); lost || plain != "s3cret" {
+		t.Fatalf("opened %q, lost %v", plain, lost)
+	}
+	if _, lost := s.openSecret("another row's", kept); !lost {
+		t.Fatal("a box opened with another row's additional data")
+	}
+}
+
+// A box as the releases so far wrote it, the 12-byte nonce before the
+// ciphertext and its tag, under a fixed key, still opens.
+func TestOpenBoxOfBefore(t *testing.T) {
+	t.Parallel()
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nonce := make([]byte, gcm.NonceSize())
+	nonce[0] = 7
+	box := base64.RawStdEncoding.EncodeToString(gcm.Seal(nonce, nonce, []byte("s3cret"), []byte("aad")))
+	if plain, err := openBox(key, "aad", box); err != nil || plain != "s3cret" {
+		t.Fatalf("opened %q %v", plain, err)
 	}
 }

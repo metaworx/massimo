@@ -5,7 +5,8 @@
 // "Notifications"): the title and the body of a notification the server
 // sent, in the language of the lookup given, from the keys
 // notify.<kind>.title and notify.<kind>.body; a device_error's body
-// names its flags instead (notifyBody). The page's toast (notify.js)
+// names its flags instead, and a second_factor's body is its event's
+// (notifyBody). The page's toast (notify.js)
 // and the service worker (sw.js), which has no i18n.js, share it.
 "use strict";
 
@@ -27,6 +28,7 @@ function notifyText(n, t, num) {
     below: typeof v.below_c === "number" ? num(v.below_c, 1) : "",
     version: v.version || "",
     address: v.address || "",
+    left: v.left === undefined ? "" : String(v.left),
   };
   const kind = String((n && n.kind) || "");
   const title = t("notify." + kind + ".title", params);
@@ -39,8 +41,16 @@ function notifyText(n, t, num) {
 // notifyBody is a notification's body. A device_error's names its flags
 // (D180-B): the communication error (byte 5's 0x08), with the radiogram
 // that failed where the server gives it, the link error (byte 6's 0x40),
-// or both; one that names neither keeps the kind's own body.
+// or both; one that names neither keeps the kind's own body. A
+// second_factor's says what happened, by its value event
+// (notify.second_factor.<event>), an event the tables do not know keeping
+// the kind's own body.
 function notifyBody(kind, v, t, params) {
+  if (kind === "second_factor" && v.event) {
+    const key = "notify.second_factor." + v.event;
+    const body = t(key, params);
+    if (body !== key) return body;
+  }
   if (kind === "device_error" && (v.error || v.link_error)) {
     let body;
     if (v.error && v.link_error) body = t("notify.device_error.both", params);

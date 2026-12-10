@@ -76,13 +76,57 @@ type passwordProof struct {
 	expires time.Time
 }
 
-// opaqueLogins are the sign-ins started and the proofs given, in memory,
-// at most maxTracked of each: a restart ends them, and the client
-// starts again.
+// opaqueLogins are the sign-ins started, those waiting for their second
+// factor and the proofs given, in memory, at most maxTracked of each: a
+// restart ends them, and the client starts again.
 type opaqueLogins struct {
 	mu      sync.Mutex
 	pending map[string]*pendingLogin
+	seconds map[string]*pendingSecond // second_api.go
 	proofs  map[string]passwordProof
+}
+
+// addSecond keeps a pending second step under a new identifier; false
+// when maxTracked are waiting.
+func (o *opaqueLogins) addSecond(p *pendingSecond, now time.Time) (string, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.seconds) >= maxTracked {
+		for k, q := range o.seconds {
+			if !now.Before(q.expires) {
+				delete(o.seconds, k)
+			}
+		}
+		if len(o.seconds) >= maxTracked {
+			return "", false
+		}
+	}
+	if o.seconds == nil {
+		o.seconds = map[string]*pendingSecond{}
+	}
+	id := randomID()
+	o.seconds[id] = p
+	return id, true
+}
+
+// second is the pending second step of an identifier, which stays until
+// endSecond; false when there is none, or it has ended.
+func (o *opaqueLogins) second(id string, now time.Time) (*pendingSecond, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	p, ok := o.seconds[id]
+	if ok && !now.Before(p.expires) {
+		delete(o.seconds, id)
+		return nil, false
+	}
+	return p, ok
+}
+
+// endSecond spends a pending second step.
+func (o *opaqueLogins) endSecond(id string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	delete(o.seconds, id)
 }
 
 // randomID is a random identifier of a sign-in or a proof.
@@ -228,14 +272,7 @@ func (s *Server) loginStart(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	var locked []string
-	if s.limiter.fail(ctx, userKey) {
-		locked = append(locked, userKey)
-	}
-	if s.limiter.fail(ctx, addrKey) {
-		locked = append(locked, addrKey)
-		s.logLockout(ip, "logins")
-	}
+	locked := s.countFailure(ctx, userKey, addrKey, ip)
 	now := time.Now()
 	end := now.Add(loginTTL)
 	id, ok := s.logins.add(&pendingLogin{name: name, ip: ip, addrKey: addrKey, userKey: userKey, locked: locked, purpose: req.Purpose, start: start, expires: end}, now)
@@ -258,8 +295,9 @@ type loginFinishRequest struct {
 
 // loginFinish handles POST /api/v1/login/finish: the client's KE3 for a
 // sign-in started. A match is a session, or with the purpose proof a
-// proof of the password; anything else is a wrong password, which the
-// start has counted already.
+// proof of the password, and for a user with a second factor the pending
+// step that gives either (second_api.go); anything else is a wrong
+// password, which the start has counted already.
 func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -296,14 +334,21 @@ func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	if p.purpose != purposeProof {
-		if err := s.openSession(w, r, u, req.Label, nil); err != nil {
-			return err
-		}
-		s.cleared(ctx, p)
-		return nil
+	in := signIn{by: byPassword, label: req.Label, attempt: p, counted: true}
+	if p.purpose == purposeProof {
+		return s.givePasswordProof(w, r, u, in)
 	}
-	s.cleared(ctx, p)
+	return s.openSessionFrom(w, r, u, in)
+}
+
+// givePasswordProof answers a password sign-in with the purpose proof: a
+// proof of the password, its attempt's failures cleared, and for a user
+// with a second factor the pending step first.
+func (s *Server) givePasswordProof(w http.ResponseWriter, r *http.Request, u store.User, in signIn) error {
+	if in.needsSecond(u) {
+		return s.askSecond(w, r, u, in)
+	}
+	s.cleared(r.Context(), in.attempt)
 	proof, end := s.logins.issueProof(u.ID, s.askNow())
 	if proof == "" {
 		return passwordBusy(store.ErrBusy)

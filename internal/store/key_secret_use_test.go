@@ -95,7 +95,7 @@ func TestRekeyCountsAsUse(t *testing.T) {
 	alive("its session near the key's idle end", sessionSecret, true)
 
 	rekeyed := clock
-	got, newSecret, err := s.RekeyToken(ctx, key.ID, true)
+	got, newSecret, err := s.RekeyToken(ctx, key.ID, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

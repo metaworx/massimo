@@ -14,7 +14,10 @@ package server
 // does not list; a device the metadata lists that the Cube has no C line
 // for, whatever its device list says (D194-A); a type that differs; a room whose master in the metadata, the address of its
 // M entry, is no device of the Cube, a device of another room or no
-// thermostat, where the room has a thermostat at all. Then, within each
+// thermostat, where the room has a thermostat at all, or where it has no
+// RT or WT by its C lines and the metadata alike, hidden devices
+// counted (cubeio.RoomEmpty), and a master other than 000000 (AP
+// FakeGroup v1.2, Block 7). Then, within each
 // room, the thermostats by their C lines (D162-A, third tier): a member
 // with a day of its week programme, or a comfort, eco, maximum, minimum
 // or window-open temperature, that differs from the room's, as the one
@@ -200,8 +203,11 @@ func (rt *runtime) followedRooms(snap *cubelan.Snapshot) map[uint8]bool {
 // thermostats of each room with each other, the devices in hidden and
 // room 255 left out, and the members of the rooms in busy. It reads each
 // device's configuration once, so that a line applied meanwhile cannot
-// take one away halfway. kept holds the keys of the members' findings
-// that were not judged (memberMismatches), which stay as they are.
+// take one away halfway. A room without a thermostat by its C lines has
+// its master looked at only where it is empty (cubeio.RoomEmpty): where
+// the metadata still holds an RT or WT in it, that device's own finding
+// concerns it. kept holds the keys of the members' findings that were
+// not judged (memberMismatches), which stay as they are.
 func findMismatches(snap *cubelan.Snapshot, md *cube.Metadata, hidden view.Hidden, busy map[uint8]bool) (out []view.Mismatch, kept map[string]bool) {
 	names := map[uint8]string{}
 	for _, r := range md.Rooms {
@@ -253,8 +259,18 @@ func findMismatches(snap *cubelan.Snapshot, md *cube.Metadata, hidden view.Hidde
 			members[c.RoomID] = append(members[c.RoomID], rf)
 		}
 	}
+	config := func(rf cube.RFAddress) *cube.DeviceConfig { return cfgs[rf] }
 	for _, r := range md.Rooms {
-		if r.ID == cube.HiddenRoom || hiddenRooms[r.ID] || len(members[r.ID]) == 0 {
+		if r.ID == cube.HiddenRoom || hiddenRooms[r.ID] {
+			continue
+		}
+		if len(members[r.ID]) == 0 {
+			// An empty room is held to 000000 (FakeGroup v1.2, Block 7).
+			if r.RFAddress != 0 && cubeio.RoomEmpty(snap, md, r.ID, config) {
+				if m, ok := masterMismatch(cfgs, r, names, listed); ok {
+					out = append(out, m)
+				}
+			}
 			continue
 		}
 		if m, ok := masterMismatch(cfgs, r, names, listed); ok {

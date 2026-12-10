@@ -9,8 +9,9 @@ import json
 import re
 from urllib.parse import parse_qs, urlparse
 
-from helpers import REPAIR_BUDGET, RepairStub, boxes, focus_in_turn, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
+from helpers import REPAIR_BUDGET, RepairStub, boxes, change_room, focus_in_turn, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
 
+ROOMS = "**/rooms?devices=all"
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
 RELINK = {"action": "relink", "plan": "plan-relink", "radiograms": 9, "duty_cost_pct": 11.25, "slots": 12, "held_slots": 3,
@@ -474,3 +475,44 @@ def test_repair_refusals_in_the_page_language(page, case, watch):
         stub.close()
         page.unroute(place_run, routed)
 
+
+def test_menu_of_a_room_without_thermostats(page, case, reads):
+    """A room with devices but no RT or WT, a window sensor or eco button
+    alone, hides its ⋯ menu; while its master is warned of (a master
+    finding, as the server sends it; AP FakeGroup v1.2, Block 7, D50-A)
+    the menu shows with Wake up and Repair… alone, and Repair… opens the room's repairs."""
+    stub = RepairStub(page, {"master": "room 1's master is a thermostat of the room already"})
+    try:
+        room_id, thermostats = page.evaluate("""() => {
+          const r = state.rooms.find((r) => r.devices.some((d) => !isThermostat(d)));
+          return [r.id, r.devices.filter(isThermostat).map((d) => d.rf_address)];
+        }""")
+
+        def only_sensors(room):
+            room["devices"] = [d for d in room["devices"] if d.get("rf_address") not in thermostats]
+            room["mismatches"] = []
+
+        def master(room):
+            only_sensors(room)
+            room["mismatches"] = [{"finding": "master", "device": "0a0101", "room": room["id"], "reason": "no_device", "since": "2026-12-10T08:00:00Z"}]
+
+        tile = page.locator(".room[data-id='%d']" % room_id)
+        menu = tile.locator(".tile-head .menu", has=page.locator(".menu-repair"))
+        reads.change(ROOMS, change_room(room_id, only_sensors))
+        page.evaluate("loadRooms()")
+        menu.wait_for(state="hidden")  # without a master finding the menu stays hidden
+        reads.clear(ROOMS)
+        reads.change(ROOMS, change_room(room_id, master))
+        page.evaluate("loadRooms()")
+        menu.wait_for(state="visible")
+        menu.locator("summary").click()
+        for hidden in ("menu-boost", "menu-lock", "menu-unlock", "menu-delete"):
+            assert menu.locator("." + hidden).is_hidden(), hidden + " stays hidden in a room without RT or WT"
+        assert menu.locator(".menu-wakeup").is_visible(), "Wake up is shown (D52-B)"
+        repair = menu.locator(".menu-repair")
+        assert repair.is_visible(), "Repair… is shown"
+        repair.click()
+        tile.locator(".repair-box:not(.hidden)").wait_for(state="visible")
+    finally:
+        reads.clear(ROOMS)
+        stub.close()

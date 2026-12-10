@@ -11,7 +11,9 @@
 // typed, probed before they are added, in a card shown while the list is
 // empty or from the ☰; the fingerprint sheet of a self-signed
 // certificate; a server's settings with Open at start, its session, its
-// certificate, its login by fingerprint with Store login, and the keys and
+// certificate, its login by fingerprint with Store login, which asks for
+// the password in the page's dialog where the server asks for it first,
+// and the keys and
 // sessions of the phone's left valid there, and the row's sign-in icon
 // that opens its sign-in card; the app's
 // own settings, its appearance; a server's settings or App settings open at
@@ -1048,18 +1050,39 @@ async function showInProfile(id, keyId, btn) {
 // at a server (keep, contract version 7; AP MobileApp, Block 19), at the
 // address the probe found: the app makes a key of the session's user with
 // it and asks for the fingerprint once, as a server's page's sign-in that
-// keeps the login does; a prompt not passed revokes the key again. The
-// list read again shows the login kept; the toast says how it went, and a
-// failure is said in the settings.
+// keeps the login does; a prompt not passed revokes the key again. Where
+// the server asks for the password first, no password having been entered
+// on the session in the last 5 minutes (403 password_needed, AP KeyLife
+// v1.3, D30-A), the page asks for it in its dialog (askPassword) and keeps
+// again with its proof, once (AP MobileApp, D162-A); Cancel, and a way the
+// dialog cannot answer at once, keep nothing, the refusal said in plain
+// words, as a server's page's askedAgain ends (app.js). The list read again
+// shows the login kept; the toast says how it went, and a failure is said
+// in the settings.
 async function storeLogin(id, btn, msg) {
   const s = serverById(id);
   const p = conn.probes[id] || {};
   if (!s || !(p.state === "lan" || p.state === "remote")) return;
+  const url = p.url;
   let kept;
   try {
-    kept = await whileBusy(btn, () => conn.bridge.keep(id, p.url));
+    kept = await whileBusy(btn, async () => {
+      try {
+        return await conn.bridge.keep(id, url);
+      } catch (e) {
+        if (!asksPassword(e)) throw e;
+        const proof = await askPassword(id, url, e.params);
+        if (!proof) throw storeAsked(e, s);
+        try {
+          return await conn.bridge.keep(id, url, proof);
+        } catch (again) {
+          // asked again, or the proof did not stand: the refusal in plain words, once
+          throw asksPassword(again) || (again && again.code === "password_proof_wrong") ? storeAsked(again, s) : again;
+        }
+      }
+    });
   } catch (e) {
-    showResult(msg, t("login.keepError", { error: e.message }), false);
+    showResult(msg, e.said || t("login.keepError", { error: e.message }), false);
     return;
   }
   if (kept === undefined) return; // a second tap while the first runs
@@ -1067,6 +1090,153 @@ async function storeLogin(id, btn, msg) {
   renderServers();
   if (kept === true) say(t("connect.storeLoginDone", { name: shownName(s) }));
   else say(t("login.keepFailed"), { bad: true });
+}
+
+// --- the password asked again (AP MobileApp, D162-A) ----------------------
+
+// asksPassword reports whether a refusal the bridge passed on is the
+// server's ask for the password (403 password_needed, its code and params
+// on the Error, contract version 7), which the page answers where its
+// bridge carries a proof's messages (proofStart, proofFinish).
+function asksPassword(e) {
+  return !!e && e.code === "password_needed" && can("proofStart") && can("proofFinish");
+}
+
+// storeAsked is the Error Store login ends with where the password was not
+// given, or the server asked again: the refusal in plain words, the user's
+// name in them (e.said), never the server's own text.
+function storeAsked(e, s) {
+  const p = (e && e.params) || {};
+  const user = typeof p.user === "string" && p.user ? p.user : s.session || "";
+  const err = new Error(t("connect.storeLoginAsked", { user }));
+  err.said = err.message;
+  return err;
+}
+
+// ASK_TEXTS are the dialog's words by the refusal's way, a server's page's
+// (src/shared/passwordask.tsx): password, the user's password; provider, a
+// sign-in through a provider, which the app's WebView cannot make, so the
+// words of a server's page in the app, to sign out and in again; none, who
+// can give the user a password. The server's first password (first) is not
+// set here: the page cannot answer it at once.
+const ASK_TEXTS = { password: "passwordAsk.text", provider: "passwordAsk.providerApp", none: "passwordAsk.noneText" };
+
+// askPassword asks for the password of a refusal password_needed's user,
+// params' user, in the page's dialog, as a server's page asks in its own
+// (src/shared/passwordask.tsx), its words and its classes the same, by the
+// refusal's way (ASK_TEXTS), and resolves to the proof of the password for
+// the server id at url (makeProof), or null: Cancel, Close, Escape and
+// Back, and at once for a way it has no words for. A failure is said in the
+// dialog, the field emptied. While it shows, the page has its history
+// entry, and Back closes it as Cancel does (onPopState).
+function askPassword(id, url, params) {
+  const p = params || {};
+  const user = typeof p.user === "string" ? p.user : "";
+  const way = typeof p.way === "string" ? p.way : "password";
+  if (!user || !Object.prototype.hasOwnProperty.call(ASK_TEXTS, way)) return Promise.resolve(null);
+  const dlg = $("password-ask");
+  const form = $("password-ask-form");
+  const field = $("password-ask-input");
+  const send = $("password-ask-send");
+  // Cancel, or Close where nothing can be given (none), as a server's page says it
+  const cancel = $(way === "none" ? "password-ask-close" : "password-ask-cancel");
+  const error = $("password-ask-error");
+  const typed = way === "password";
+  $("password-ask-text").textContent = t(ASK_TEXTS[way], { user });
+  $("password-ask-user").value = user;
+  $("password-ask-field").classList.toggle("hidden", !typed);
+  send.classList.toggle("hidden", !typed);
+  $("password-ask-cancel").classList.toggle("hidden", way === "none");
+  $("password-ask-close").classList.toggle("hidden", way !== "none");
+  field.value = "";
+  error.textContent = "";
+  setOff(send, true);
+  return new Promise((resolve) => {
+    let proof = null;
+    field.oninput = () => setOff(send, !field.value);
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const password = field.value;
+      if (!typed || !password) return;
+      let made;
+      try {
+        made = await whileBusy(send, () => makeProof(id, url, user, password));
+      } catch (e) {
+        if (!dlg.open) return;
+        error.textContent = askFailed(e);
+        field.value = "";
+        setOff(send, true);
+        field.focus();
+        return;
+      }
+      if (!made) return; // a second Confirm while the first runs
+      proof = made;
+      if (dlg.open) dlg.close();
+    };
+    cancel.onclick = () => dlg.close();
+    dlg.onclose = () => {
+      field.oninput = null;
+      form.onsubmit = null;
+      cancel.onclick = null;
+      dlg.onclose = null;
+      field.value = "";
+      resolve(proof);
+      syncBack();
+    };
+    dlg.showModal();
+    (typed ? field : cancel).focus();
+    syncBack(); // Back closes the dialog as its Cancel does (onPopState)
+  });
+}
+
+// makeProof makes a proof of user's password for the server id at url, as
+// a server's page's sign-in with the purpose proof does (login.js signIn):
+// the OPAQUE client runs here, so the password stays in the page, and the
+// bridge carries its two messages (proofStart, proofFinish; D162-A). A
+// password the client cannot open the server's answer with ends the
+// server's sign-in at once (NO_KE3), so that the address is free again,
+// and is said wrong, or, where the server still takes the password sign-in
+// (v1), of the old kind, which the app does not send: a server's page signs
+// in with it and makes it of the new kind.
+async function makeProof(id, url, user, password) {
+  const opaque = await opaqueModule();
+  const start = opaque.client.startLogin({ password });
+  const started = await conn.bridge.proofStart(id, url, user, start.startLoginRequest);
+  const done = opaque.client.finishLogin({
+    clientLoginState: start.clientLoginState,
+    loginResponse: started.ke2,
+    password,
+    keyStretching: keyStretching(started.ksf),
+  });
+  if (done) return conn.bridge.proofFinish(id, url, started.login, done.finishLoginRequest);
+  try {
+    await conn.bridge.proofFinish(id, url, started.login, NO_KE3);
+  } catch (e) {
+    // refused as a wrong password, as it is meant to be
+  }
+  const err = new Error(t(started.v1 ? "connect.passwordAskOld" : "passwordAsk.wrongOrOld"));
+  err.said = err.message;
+  throw err;
+}
+
+// askFailed is a failure's line in the dialog, as a server's page says it
+// (passwordask.tsx failedText): the page's own words (e.said), a wrong
+// password as the sign-in says it, else the failure, a refusal of the
+// server's in the page's words (refusalSaid).
+function askFailed(e) {
+  if (e && e.said) return e.said;
+  if (e && e.code === "login_wrong") return t("login.wrong");
+  return t("passwordAsk.failed", { error: refusalSaid(e) });
+}
+
+// refusalSaid is a refusal the bridge passed on in the page's words: its
+// code's text where the texts have one (err.<code>, as app.js' refusalText
+// says a refusal on a server's page), else the bridge's words.
+function refusalSaid(e) {
+  const code = e && typeof e.code === "string" ? e.code : "";
+  const key = "err." + code;
+  if (code && t(key) !== key) return t(key, e.params || {});
+  return (e && e.message) || "";
 }
 
 // signOut signs the app out of a server, at the address the probe chose
@@ -1734,7 +1904,7 @@ function counts(name) {
 
 // anyOpen reports whether a menu or a panel is open, which Back closes.
 function anyOpen() {
-  return $("servers-menu").open || $("fp-dialog").open || conn.panels.some(counts);
+  return $("servers-menu").open || $("fp-dialog").open || $("password-ask").open || conn.panels.some(counts);
 }
 
 // syncBack brings the page's own history entry up to date (back): one
@@ -1797,6 +1967,7 @@ function keepHash() {
 // onPopState takes Back (the app's Back, history.back() in a browser):
 // the end of a take-back of the page's own, or Back, which closes the
 // fingerprint sheet first, as its Cancel does (askTrust resolves false),
+// and the password's dialog so (askPassword resolves null),
 // then the open menu, then the panel opened last (closeTop), a server's
 // settings with changes asking first; the entry is there again where
 // something is still open.
@@ -1810,6 +1981,7 @@ function onPopState() {
   back.entry = false;
   keepHash();
   if ($("fp-dialog").open) $("fp-dialog").close();
+  else if ($("password-ask").open) $("password-ask").close();
   else closeTop();
   syncBack();
 }

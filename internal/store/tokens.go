@@ -41,6 +41,8 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -152,6 +154,12 @@ type Token struct {
 	// until one is. They sit on the key's row, never a session's.
 	RefusedFrom string
 	RefusedAt   time.Time
+	// Factor says that the token passed a second factor (factor,
+	// migration 0201; AP SecondFactor, D61-A): a session made so
+	// (AddSession) or marked since (MarkTokenFactor), a key made with it
+	// (KeyOptions.Factor), the settings file's key, and a session made
+	// from a key, which copies its key's when it is made.
+	Factor bool
 
 	// SettingsKey, IdleEndsAt, EndsAt and Ended are the token's life under
 	// the rule alive at the check that read it (lifeRule.apply): Tokens,
@@ -236,7 +244,7 @@ func NewSecret() (string, error) {
 // liveTokenColumns are them with a session's list of addresses its key
 // k's, joined as tokenJoins joins it (AP KeyLife v1.3, D44-A).
 const (
-	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash, t.manages_users`
+	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash, t.manages_users, t.factor`
 	tokenColumns     = tokenColumnsBase + `, t.allowed_from, t.bind_key, t.refused_from, t.refused_at`
 	liveTokenColumns = tokenColumnsBase + `, CASE WHEN t.parent_id IS NULL THEN t.allowed_from ELSE k.allowed_from END, CASE WHEN t.parent_id IS NULL THEN t.bind_key ELSE k.bind_key END, t.refused_from, t.refused_at`
 )
@@ -368,7 +376,7 @@ func scanToken(row scanner) (Token, error) {
 	var created, expires, used, deleted, secretAt, allowed, bind, refusedFrom, refusedAt sql.NullString
 	var parent, madeBy sql.NullInt64
 	if err := row.Scan(&t.ID, &t.UUID, &t.UserID, &t.Kind, &t.Label, &created, &expires, &used, &t.LastUsedFrom, &deleted, &t.Version, &parent, &madeBy,
-		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &t.ManagesUsers, &allowed, &bind, &refusedFrom, &refusedAt); err != nil {
+		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &t.ManagesUsers, &t.Factor, &allowed, &bind, &refusedFrom, &refusedAt); err != nil {
 		return Token{}, err
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.DeletedAt = parseTime(created), parseTime(expires), parseTime(used), parseTime(deleted)
@@ -473,6 +481,10 @@ type KeyOptions struct {
 	// bound key holds no list and no switch (D156-C): AllowedFrom or
 	// ManagesUsers beside it is ErrBindWithList.
 	BindKey string
+	// Factor marks the token as having passed a second factor (AP
+	// SecondFactor, D61-A): the caller's to say, of the sign-in or of the
+	// token that makes this one.
+	Factor bool
 }
 
 // AddKey creates an API key for a user with opts, its end date the one
@@ -492,6 +504,35 @@ func (s *Store) AddKey(ctx context.Context, userID int64, opts KeyOptions) (Toke
 	}
 	t, err := s.addTokenHash(ctx, userID, TokenAPI, HashToken(secret), revokeHashOf(secret), opts.Expires, opts, false)
 	return t, secret, err
+}
+
+// AddSession creates a session of a sign-in for a user, as AddToken does,
+// marked as having passed a second factor where factor is true (AP
+// SecondFactor, D61-A).
+func (s *Store) AddSession(ctx context.Context, userID int64, label string, expires time.Time, factor bool) (Token, string, error) {
+	secret, err := NewSecret()
+	if err != nil {
+		return Token{}, "", err
+	}
+	t, err := s.addTokenHash(ctx, userID, TokenSession, HashToken(secret), revokeHashOf(secret), expires, KeyOptions{Label: label, Factor: factor}, false)
+	return t, secret, err
+}
+
+// MarkTokenFactor marks a token not revoked as having passed a second
+// factor (AP SecondFactor, D61-A): the session that enrolled one.
+// ErrNoToken where there is no such token.
+func (s *Store) MarkTokenFactor(ctx context.Context, id int64) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET factor = 1, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`, s.nodeID, id)
+	if err != nil {
+		return fmt.Errorf("store: token %d: %w", id, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%w: %d", ErrNoToken, id)
+	}
+	return nil
 }
 
 // endPassed reports whether the end date end, as the store keeps it, is
@@ -518,9 +559,10 @@ func (s *Store) AddTokenHash(ctx context.Context, userID int64, kind, label, has
 }
 
 // addTokenHash is AddTokenHash, with the hash of the token's revoke code,
-// "" for none, its label, the key that made it, 0 for none, and its
-// exclusion from the idle limit in opts (KeyOptions; the last two a key's
-// alone), and addToken's ofIntegration. A maker that is no live API key
+// "" for none, its label, the key that made it, 0 for none, its exclusion
+// from the idle limit and its second factor's mark in opts (KeyOptions;
+// the maker and the exclusion a key's alone), and addToken's
+// ofIntegration. A maker that is no live API key
 // under the rule alive is ErrNoToken, and nothing is made: the check and
 // the insert are one statement, so that a request whose bearer was let in
 // before its revoke, and makes its key after it, leaves no live key
@@ -577,10 +619,10 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 	if bind != "" && (allowed != nil || manages) {
 		return 0, ErrBindWithList
 	}
-	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, nullText(bind), madeBy, madeBy, TokenAPI,
+	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, nullText(bind), opts.Factor, madeBy, madeBy, TokenAPI,
 		makerHash, makerHash}, r.args()...)
-	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users, bind_key)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
+	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users, bind_key, factor)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("store: add token: %w", err)
 	}
@@ -788,12 +830,17 @@ func (s *Store) revokeToken(ctx context.Context, tx *sql.Tx, id int64) ([]int64,
 // file's key, by the hash Bootstrap last applied, is passed over, and so
 // are the keys it made: whoever made it, it goes with no other key's
 // revoke nor its maker's user's removal, as the API revokes it neither
-// (MobileApp.D86-A, D89-A). It returns those it revoked, oldest first,
-// [] for none.
-func (s *Store) revokeHeirs(ctx context.Context, tx *sql.Tx, roots string, args []any, now string) ([]int64, error) {
+// (MobileApp.D86-A, D89-A). The tokens spare names are passed over the
+// same way (RevokeOtherTokens). It returns those it revoked, oldest
+// first, [] for none.
+func (s *Store) revokeHeirs(ctx context.Context, tx *sql.Tx, roots string, args []any, now string, spare ...int64) ([]int64, error) {
 	file := s.settingsHash()
-	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE heirs(id) AS (SELECT id FROM tokens WHERE made_by IN (`+roots+`) AND hash <> ?
-		UNION SELECT t.id FROM tokens t JOIN heirs h ON t.made_by = h.id WHERE t.hash <> ?)
+	spared := "0" // no token has the id 0
+	for _, id := range spare {
+		spared += ", " + strconv.FormatInt(id, 10)
+	}
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE heirs(id) AS (SELECT id FROM tokens WHERE made_by IN (`+roots+`) AND hash <> ? AND id NOT IN (`+spared+`)
+		UNION SELECT t.id FROM tokens t JOIN heirs h ON t.made_by = h.id WHERE t.hash <> ? AND t.id NOT IN (`+spared+`))
 		SELECT t.id FROM tokens t JOIN heirs h ON h.id = t.id WHERE t.deleted_at IS NULL ORDER BY t.id`, append(args, file, file)...)
 	if err != nil {
 		return nil, fmt.Errorf("heirs: %w", err)
@@ -919,9 +966,12 @@ func revokeSessionsOf(ctx context.Context, tx execer, keyID int64, now, node str
 // is false and the key, as the transaction reads it, is kept from the
 // idle limit (AP KeyLife, D10-A: kept says the caller manages the key's
 // user), so that a key kept by another request after the caller's read
-// is judged. A refusal changes nothing. Who may give a key a new secret
-// is the caller's question (the server's).
-func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, string, error) {
+// is judged. factor says that the token asking for the new secret is
+// marked as having passed the second factor, which the key's mark then
+// follows, whatever it was: the new secret is that caller's (AP
+// SecondFactor, D61-A, D77-A). A refusal changes nothing. Who may give a
+// key a new secret is the caller's question (the server's).
+func (s *Store) RekeyToken(ctx context.Context, id int64, kept, factor bool) (Token, string, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, "", err
 	}
@@ -971,8 +1021,8 @@ func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, str
 	// the new secret's has replaced it.
 	// secret_at with it: the new secret counts as a use for the idle
 	// limit, the last use and its address kept (AP KeyLife, D12-A, D16-A).
-	res, err := tx.ExecContext(ctx, `UPDATE tokens SET hash = ?, revoke_hash = ?, secret_at = ?, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`,
-		HashToken(secret), revokeHashOf(secret), now, s.nodeID, id)
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET hash = ?, revoke_hash = ?, secret_at = ?, factor = ?, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`,
+		HashToken(secret), revokeHashOf(secret), now, factor, s.nodeID, id)
 	if err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
 	}
@@ -995,7 +1045,7 @@ func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, str
 	// The key as the transaction left it, from the row it read: no read
 	// after the commit, whose failure would answer an error for a key
 	// whose new secret nobody then knows.
-	t.hash, t.Version, t.RevokeKept = HashToken(secret), t.Version+1, true
+	t.hash, t.Version, t.RevokeKept, t.Factor = HashToken(secret), t.Version+1, true, factor
 	t.SecretAt = parseTime(sql.NullString{String: now, Valid: true})
 	r.apply(&t)
 	return t, secret, nil
@@ -1046,8 +1096,9 @@ func (s *Store) addKeySession(ctx context.Context, keyID int64, hash, label stri
 	}
 	defer tx.Rollback()
 	var userID int64
-	err = tx.QueryRowContext(ctx, `SELECT t.user_id`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive,
-		append([]any{keyID, TokenAPI, hash, hash}, r.args()...)...).Scan(&userID)
+	var factor bool
+	err = tx.QueryRowContext(ctx, `SELECT t.user_id, t.factor`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive,
+		append([]any{keyID, TokenAPI, hash, hash}, r.args()...)...).Scan(&userID, &factor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Token{}, "", fmt.Errorf("%w: key %d", ErrNoToken, keyID)
 	}
@@ -1061,8 +1112,8 @@ func (s *Store) addKeySession(ctx context.Context, keyID int64, hash, label stri
 	if err := revokeSessionsOf(ctx, tx, keyID, now, s.nodeID); err != nil {
 		return Token{}, "", fmt.Errorf("store: session of key %d: %w", keyID, err)
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, parent_id, revoke_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		newUUID(), userID, TokenSession, HashToken(secret), label, now, nullTime(expires), s.nodeID, keyID, revokeHashOf(secret))
+	res, err := tx.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, parent_id, revoke_hash, factor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		newUUID(), userID, TokenSession, HashToken(secret), label, now, nullTime(expires), s.nodeID, keyID, revokeHashOf(secret), factor)
 	if err != nil {
 		return Token{}, "", fmt.Errorf("store: session of key %d: %w", keyID, err)
 	}
@@ -1080,13 +1131,91 @@ func (s *Store) RevokeSessions(ctx context.Context, userID int64) error {
 	if err := s.writable(); err != nil {
 		return err
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE user_id = ? AND kind = ? AND deleted_at IS NULL`, s.nowText(), s.nodeID, userID, TokenSession); err != nil {
+	return s.revokeSessions(ctx, s.db, userID)
+}
+
+// revokeSessions is RevokeSessions in q, the database or a transaction.
+func (s *Store) revokeSessions(ctx context.Context, q execer, userID int64) error {
+	if _, err := q.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE user_id = ? AND kind = ? AND deleted_at IS NULL`, s.nowText(), s.nodeID, userID, TokenSession); err != nil {
 		return fmt.Errorf("store: sessions of %d: %w", userID, err)
 	}
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE user_id = ? AND kind = ? AND deleted_at IS NOT NULL)`, userID, TokenSession); err != nil {
+	if _, err := q.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE user_id = ? AND kind = ? AND deleted_at IS NOT NULL)`, userID, TokenSession); err != nil {
 		return fmt.Errorf("store: sessions of %d: %w", userID, err)
 	}
 	return nil
+}
+
+// RevokeOtherTokens ends every session and API key of a user but the
+// token keep, the calling one, in one transaction, for the enrolment's
+// "end the others" (AP SecondFactor, D23-A). Where keep is a session made
+// from a key, the key is kept with it, since the session lives only while
+// it does. The settings file's key stays too, as no revoke ends it
+// (revokeHeirs). The keys the ended ones made, and theirs, of any user,
+// end with them (AP KeyLife, D5-A), the kept ones passed over; what each
+// ended token subscribed to push goes with it. It returns the ids it
+// ended, ascending. ErrNoToken, and nothing ended, where keep is no token
+// of the user that is not revoked.
+func (s *Store) RevokeOtherTokens(ctx context.Context, userID, keep int64) ([]int64, error) {
+	if err := s.writable(); err != nil {
+		return nil, err
+	}
+	failed := func(err error) ([]int64, error) {
+		return nil, fmt.Errorf("store: other tokens of user %d: %w", userID, err)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return failed(err)
+	}
+	defer tx.Rollback()
+	var parent sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT parent_id FROM tokens WHERE id = ? AND user_id = ? AND deleted_at IS NULL`, keep, userID).Scan(&parent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("%w: %d is no token of user %d", ErrNoToken, keep, userID)
+	}
+	if err != nil {
+		return failed(err)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM tokens WHERE user_id = ? AND deleted_at IS NULL AND id NOT IN (?, ?) AND hash <> ? ORDER BY id`,
+		userID, keep, parent.Int64, s.settingsHash())
+	if err != nil {
+		return failed(err)
+	}
+	var ended []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return failed(err)
+		}
+		ended = append(ended, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return failed(err)
+	}
+	now := s.nowText()
+	roots, args := []string{}, []any{}
+	for _, id := range ended {
+		if _, err := tx.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE id = ?`, now, s.nodeID, id); err != nil {
+			return failed(err)
+		}
+		if err := removePushSubscriptions(ctx, tx, 0, id); err != nil {
+			return failed(err)
+		}
+		roots, args = append(roots, "?"), append(args, id)
+	}
+	if len(ended) > 0 {
+		heirs, err := s.revokeHeirs(ctx, tx, strings.Join(roots, ", "), args, now, keep, parent.Int64)
+		if err != nil {
+			return failed(err)
+		}
+		ended = append(ended, heirs...)
+		slices.Sort(ended)
+	}
+	if err := tx.Commit(); err != nil {
+		return failed(err)
+	}
+	return ended, nil
 }
 
 // TokenLife is what SetTokenLife changes of an API key's life; a nil

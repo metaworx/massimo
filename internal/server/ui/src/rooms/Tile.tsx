@@ -136,13 +136,16 @@ function NotReadyLine({ room, tile }: { room: PageRoom; tile: () => HTMLElement 
  * of a room with devices (AP ClockWakeup v1.1, Block 2), and Repair…,
  * which opens the room's repairs under the tile (RepairBox); the last two
  * for a role with repair. A room with devices but no thermostat has
- * nothing to offer, so its menu is hidden.
+ * nothing to offer, so its menu is hidden, unless its master is warned of
+ * (a master finding): then it shows Wake up and Repair…, which offers the
+ * master's repair (AP FakeGroup v1.2, Block 7, D50-A and D52-B).
  */
 function RoomMenu({ room, ui, tile }: { room: PageRoom; ui: RoomUI; tile: () => HTMLElement | null }) {
   const thermostats = room.devices.filter(isThermostat).length;
   const off = !!ui.sending;
+  const master = (room.mismatches || []).some((m) => m.finding === "master");
   return (
-    <Dropdown cls={(thermostats === 0 && room.devices.length > 0) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯">
+    <Dropdown cls={(thermostats === 0 && room.devices.length > 0 && !master) ? "hidden" : undefined} label={t("room.actions")} title={t("room.actionsTitle")} summary="⋯">
       <MenuItem cls={"menu-boost needs-setpoint" + hid(!thermostats)} label={t("room.boost")} busy={ui.sending === "boost"} disabled={off} onClick={() => {
         // A boost opens the valves by the thermostats' boost settings for
         // their boost time; they then return to the mode they had.

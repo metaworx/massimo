@@ -167,8 +167,10 @@ func TestServerBackupsMigration(t *testing.T) {
 	if v, mr := old.SchemaVersion(); v != 103 || mr != 24 {
 		t.Fatalf("a binary for 26 reads version %d, min_reader %d", v, mr)
 	}
-	if _, _, off, err := old.Effective(ctx, RoleManager, []string{"read", "backup.retry"}); err != nil || off {
-		t.Fatalf("a binary for 26 reads the manager: %v %v", off, err)
+	// In SQL, since this binary's reads of a role need later columns.
+	var enabled int
+	if err := old.db.QueryRowContext(ctx, `SELECT count(*) FROM roles WHERE key = ? AND disabled = 0`, RoleManager).Scan(&enabled); err != nil || enabled != 1 {
+		t.Fatalf("a binary for 26 reads the manager: %d %v", enabled, err)
 	}
 	old.Close()
 

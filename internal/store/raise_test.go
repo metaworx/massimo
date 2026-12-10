@@ -450,7 +450,7 @@ func TestRaiseOfAFilledStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v, mr := s.SchemaVersion(); v != SchemaVersion() || mr != raiseVersion {
+	if v, mr := s.SchemaVersion(); v != SchemaVersion() || mr != binaryMinReader(t) {
 		t.Fatalf("schema %d min_reader %d", v, mr)
 	}
 	if _, err := os.Stat(Path(dir) + ".before-24"); err != nil {

@@ -161,6 +161,10 @@ those that are not an integration's, disabled ones included:
   a request without it is `403` with the message `capability "pair" required`.
   A disabled user, a guest past its end date or a disabled role is `403` too,
   with the reason.
+  A user with a second factor gets a session by a password only after its code
+  ("The second step").
+  A sign-in through a provider, an API key, a session made from one
+  and the command line on the box ask for no code.
 - **Open**, a store without regular users, the state before the first owner:
   every request from the local network may do everything,
   as the original software can on the LAN.
@@ -524,11 +528,17 @@ the command line on the box asks nothing either.
   the one `POST /api/v1/login/start` with `"purpose": "proof"` answers,
   or for a user still of version 1 `POST /api/v1/login` with it,
   good once, for its user alone, for 5 minutes.
+  A user with a second factor gets it from `POST /api/v1/login/second`,
+  after the code ("The second step");
+  a session is likewise taken as having had a password entered only after it.
   It is spent at the ask, even where the write then fails; one that is wrong,
   used, too old or another user's is `403 password_proof_wrong`.
   `PUT /api/v1/users/{own}` takes its body's `proof` or a right
   `current_password` as the ask's proof as well,
-  and the header's proof in place of `current_password`;
+  and the header's proof in place of `current_password`.
+  A user with a second factor gives its code beside `current_password`,
+  in `code` (`403 second_code_needed`, `second_code_wrong`),
+  judged and counted as at the sign-in ("The second step");
   a wrong `current_password` counts as a failed sign-in towards the lockout,
   of the address and of the user (`429 address_locked_out`, `user_locked_out`).
 - **The refusal** is `403` with the code `password_needed` and the params `user`,
@@ -1039,7 +1049,7 @@ whose `error` names the link that refused:
 | `repair_none_flagged` | 409 | – | no device of the Cube has a communication error |
 | `repair_room_none_flagged` | 409 | `room` | no device of the room has a communication error |
 | `repair_master_valid` | 409 | `room`, `device` | the room's master, `device`, is a thermostat of the room |
-| `repair_master_none` | 409 | `room` | the room has no thermostat to name as its master |
+| `repair_master_none` | 409 | `room` | the room has no thermostat to name as its master: its master is 000000 already, or the room list still has a radiator or wall thermostat there whose C line names another room or none |
 | `repair_room_disagrees` | 409 | `room`, `devices` | the Cube and its list disagree on these devices of the room |
 | `repair_link_too_few` | 409 | `room` | the room has fewer than two devices to link |
 | `repair_device_no_room` | 409 | `device` | the Cube has the device in no room |
@@ -1083,6 +1093,12 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `login_wrong` | 401 | – | a wrong name or password |
 | `login_not_started` | 401 | – | no sign-in by OPAQUE was started under `login`, or it took too long |
 | `login_integration_key` | 403 | – | a registered integration's key asks for a session |
+| `second_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
+| `second_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
+| `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
+| `second_code_wrong` | 403 | – | the `code` beside `current_password` is wrong |
+| `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
+| `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
 | `password_busy` | 503 | – | the store runs as many password checks as it takes; `Retry-After` is 5 |
 | `oidc_code_unknown` | 401 | – | no sign-in through a provider under the code, or it took too long |
 | `oidc_user_gone` | 401 | – | the user of the sign-in through a provider was removed since |
@@ -1434,6 +1450,10 @@ a proof of the password, good once for five minutes,
 for the header `X-Massimo-Password-Proof` of a change that asks for it (Authentication,
 "The password asked again"; AP KeyLife v1.3, D31-A),
 its failures counted and cleared as a sign-in's; any other `purpose` is `400`.
+For a user with a second factor both the sign-in and the proof are answered by
+the pending step instead ("The second step", below),
+and the right password counts once toward the lockout, as a wrong one does,
+until the code clears it.
 
 `POST /api/v1/logout` revokes the session that makes the call, `{"ok": true}`.
 An API key answers `400`; a key is revoked under the user's tokens,
@@ -1641,6 +1661,66 @@ an unknown login, one finished already or one past its minute, `401` too.
 `{"proof": "…", "expires_at": "…"}` in place of a session:
 a proof of the password, good once for five minutes,
 for one's own password change.
+For a user with a second factor the finish answers the pending step instead,
+for a session as for a proof, and clears nothing the start counted.
+
+### The second step: POST /api/v1/login/second
+
+A user with a second factor, a code of an authenticator app (docs/store.md
+section 6, "The second factor"), signs in by password in two steps
+(AP SecondFactor v1.2).
+Where the password matches, `POST /api/v1/login` and
+`POST /api/v1/login/finish`, with the purpose proof as without, answer no
+session and no proof, but a pending step:
+
+```json
+{"second": "totp", "pending": "…", "expires_at": "…", "recovery_left": 10}
+```
+
+`second` is the factor's kind; `recovery_left` the recovery codes not used yet.
+`pending` is no token: it is good for this route alone.
+
+`POST /api/v1/login/second` takes `pending` with either `code`,
+the six digits the app shows (spaces are left out),
+or `recovery`, one of the recovery codes, however it is typed;
+both or neither is `400`.
+It needs no token, and answers what the password asked for:
+the session of `POST /api/v1/login`
+(with `upgrade` where the sign-in took over a start for a user still of
+version 1), or `{"proof": "…", "expires_at": "…"}`.
+
+- The pending step lasts **5 minutes**, is held to the address the password
+  came from and gives **one** session or proof.
+  It takes **3 codes**: the third wrong one spends it.
+- A **code** is taken for the time step of now, the one before or the one
+  after (30 seconds each), and **once**: the same code, or an older one,
+  is wrong after it.
+- A **wrong** code or recovery code is `401 second_wrong` with `tries`,
+  how many the pending step still takes.
+  It counts as a failed sign-in toward the lockout of the address and of the
+  name (`429 address_locked_out`, `user_locked_out`),
+  is a `login_failed` line of the log with `"step": "code"`,
+  and the user is told ("Notifications", `second_factor`),
+  since whoever gave it knows the password.
+  A right password clears no failure while a second step waits;
+  the code that passes clears them.
+- After **30 wrong codes in a row** the factor takes a recovery code alone,
+  until one passes or the factor is reset:
+  `code` is then `403 second_codes_closed`, not judged and not counted.
+- A pending step that is unknown, used, spent, too old,
+  asked for from another address, or whose user, password or factor changed
+  since, is `401 second_not_started`: sign in again.
+  A restart of the server ends every pending step.
+  With the password sign-in switched off meanwhile it is
+  `403 login_password_off`.
+- A factor whose secret the server cannot read (`opaque.key` lost) is
+  **reset only**: the password is answered `403 second_factor_lost`,
+  and no code or recovery code is taken.
+
+One's own password change by `current_password` takes `code` beside it
+("The password asked again").
+Its audit action is `login`, or `login.failed` for a wrong code;
+neither the pending step nor a code is kept.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -1826,7 +1906,9 @@ and so is an `expires_at` that reads as the zero time (`0001-01-01T00:00:00Z`),
 here and at `POST`, rather than clearing the end.
 A user changes its own `display_name` and,
 with `current_password` or a `proof` from the sign-in by OPAQUE,
-its own `password` or `record`; a user with keys only (`has_password` false),
+its own `password` or `record` (a user with a second factor gives its `code`
+beside `current_password`; a proof had it already);
+a user with keys only (`has_password` false),
 and a holder of `users`, set it without, and are asked for the password then,
 the body's `proof` or a right `current_password` being the ask's proof too,
 but while the server has never had a password or a provider's account (Authentication,
@@ -2841,7 +2923,7 @@ keep the default:
 {"cube_offline": {"on": true, "after_min": 10}, "window_open": {"on": true, "after_min": 30},
  "frost": {"on": true, "below_c": 8}, "battery_low": {"on": true}, "battery_weak": {"on": true}, "device_error": {"on": true},
  "device_stale": {"on": false}, "paired": {"on": false}, "cube_found": {"on": false}, "update": {"on": false},
- "server_backup_failed": {"on": true}}
+ "server_backup_failed": {"on": true}, "second_factor": {"on": true}}
 ```
 
 | Kind | Told when | Default |
@@ -2858,6 +2940,7 @@ keep the default:
 | `cube_found` | discovery found a Cube that is not configured | off |
 | `update` | the server's own check, after its start and every six hours, or `GET /api/v1/update` saw a newer release; once per release | off |
 | `server_backup_failed` | a backup of the server, or its copy to a target, still failed after its three retries ("Server backups"); told only to a user who holds `backup.retry` beside `notifications`, and never through an integration (Delivery, below) | on |
+| `second_factor` | a wrong code was given after the user's right password (once per half hour), a recovery code of the user's was used, or 30 wrong codes in a row closed the factor to codes ("The second step"); told to that user alone | on |
 
 `after_min` is 1 to 1440, `below_c` −10 to 20.
 A `PUT` of a document the rules cannot read (an unknown kind,
@@ -2884,7 +2967,10 @@ for `cube_offline`, `cube_online` and `window_open`; `values` are the kind's:
 `error` and `link_error` (`device_error`), `actual_c` and `below_c` (`frost`),
 `type` (`paired`), `address` (`cube_found`, whose `cube` is the one found),
 `version` (`update`), `step`, `target` and `backup` (`server_backup_failed`:
-`make` or `copy`, the target's name, the backup's uuid).
+`make` or `copy`, the target's name, the backup's uuid),
+`event` (`second_factor`: `wrong_code`, `recovery_used` or `codes_closed`),
+with `address`, the client's, for the first two,
+and `left`, the recovery codes left, for `recovery_used`.
 A `device_error` names the flags set then:
 `error` the communication error, with `failed_radiogram`,
 the type of the radiogram that failed, where the device gives it
@@ -3089,7 +3175,8 @@ and `result` how it went: `ok` for a 2xx, `refused` for a `401`, `403` or `429`,
 `failed` otherwise.
 `detail` keeps the method, the path, the status, the milliseconds,
 the body's size and, when it is JSON of at most 4 KB, the body with `password`,
-`current_password`, `token` and `code` replaced by `…`,
+`current_password`, `token`, `code` and `recovery` replaced by `…`
+(and the `pending` of the second step),
 and the error of a failed answer.
 A request refused for a known user (a capability it lacks,
 a disabled user or role) is a row with who was refused, without its body.
@@ -4249,7 +4336,7 @@ a list of what it found, absent where nothing:
 | `unlisted` | a C line in a room (`cube_room`) for a device the room list does not have, which can block the room's commands |
 | `no_config` | a device the room list has in `list_room`, that the Cube has no C line for, whatever its device list says: one it no longer holds, as a Cube sends a C line for every device it has |
 | `type` | the C line's type (`cube_type`) and the room list's (`list_type`) differ |
-| `master` | the room's master in the room list, the address of its entry (`device`), is none at all, 000000 (`why` `none`, no `device`), no device of the Cube (`no_device`), a device of another room (`other_room`, that room in `cube_room`) or no thermostat (`not_thermostat`); a room without a thermostat is not looked at |
+| `master` | the room's master in the room list, the address of its entry (`device`), is none at all, 000000 (`why` `none`, no `device`), no device of the Cube (`no_device`), a device of another room (`other_room`, that room in `cube_room`) or no thermostat (`not_thermostat`). A room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, is held to 000000: any other master is a finding by the same reasons. A room whose C lines place no thermostat in it while the room list still has one there is not looked at: that device has its own finding (`room` or `no_config`) |
 | `programme`, `temperatures` | a thermostat of the room, by its C line, with a day of its week programme, or a comfort, eco, maximum, minimum or window-open temperature, that differs from the room's, as the copy (`PUT …/devices/{rf}`) and the configuration's repair decide it (RoomMajority.D9): each day and the temperatures what more than half of the room's thermostats share, else what the first of the room's order has (the master where it is a thermostat of the room, else the wall thermostat, else the first radiator thermostat), one the Cube holds no valid state for passed over; so a thermostat fresh from its copy is none. While a thermostat of the room has not reported since the Cube's restart, its entry neither valid nor initialized (`reported` false and not `out_of_date`), every finding of the room's thermostats stays as it was, neither found nor cleared, so that a restart of the Cube clears nothing and warns of nothing again as they report one by one; then one the Cube marks out of date (`out_of_date`) is passed over and its finding stays as it was, as do those of a room with fewer than two thermostats with a valid state, which has no reference; the others are judged. The window-open minutes, which a wall thermostat does not keep, are not compared |
 
 Each finding has its `device` (the device concerned, a room's master for
@@ -5656,7 +5743,7 @@ A room is its members by their C lines, the Cube's own idea of it.
 |---|---|---|
 | `…/cubes/{sn}/repair/reset` | one `r:01,<rf>` per device of the Cube whose error flag (byte 5's 0x08, the communication error) is set, the hidden ones left out; nothing where none is | none: `r:` is the Cube's bookkeeping |
 | `…/cubes/{sn}/rooms/{id}/repair/reset` | the same for the devices whose C line names the room | none |
-| `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; nothing where it is one, or the room has none | none: metadata only |
+| `…/cubes/{sn}/rooms/{id}/repair/master` | the metadata, with the room's wall thermostat as its master, else its first radiator thermostat, one the Cube holds no valid state for passed over while another is not (the room's order without its master, RoomMajority.D9, in place of DeviceUnPairingFix.D167), where the metadata's master is no thermostat whose C line names the room; in a room with no radiator or wall thermostat, by its C lines and by the room list alike, the hidden devices counted, none (000000) where the master is another, as a move that empties a room writes it. Nothing where the master is a thermostat of the room, or where the room has no thermostat by its C lines and its master is 000000 already or the room list still has a radiator or wall thermostat there (place it first) | none: metadata only |
 | `…/cubes/{sn}/rooms/{id}/repair/relink` | for each member that takes part in links (thermostats and window contacts), a command of its own after a wakeup of the room: one 0x20 add link partner radiogram with the room flag naming it, to the room's addressee (the first of the room's order, RoomMajority.D9: the master where it is a thermostat of the room and not the member, else its wall thermostat, else its first radiator thermostat, one the Cube holds no valid state for passed over), one to each window contact among its partners, one to the member for each partner, then 0x22, its group; the first resets the room's other flagged members. Nothing is unlinked. Nothing to send where the room's list and its C lines disagree (place or list the devices first) or fewer than two members take part in links | a few radiograms per member: a room of a radiator, a wall thermostat and a window contact is 14, about 17.5 % |
 | `…/cubes/{sn}/rooms/{id}/repair/unlink-relink` | "unlink all and re-link" (D163-B), with `structure` as well as `repair`, its preview too: for each member that takes part in links, a command of its own after a wakeup of the room, the 0x21 remove link partner radiograms of a move's unlink half without its 0x23 (one with the room flag naming it to the room's addressee, one to each window contact among its partners, one to the member for each partner), the room's flagged members reset in the first; then the re-link of every member, as above, whose 0x22 sets each group again. **Not yet run on hardware**: its preview says so (`untested`, a note), and a run that stops halfway, at a discarded radiogram or a lost connection, leaves the room's devices without their partners until it is run again. Nothing to send as the re-link | about twice a re-link's: 25 radiograms, about 31 %, for the room above; a room of five members far more, which the duty-cycle refusal may stop before it starts |
 | `…/cubes/{sn}/devices/{rf}/repair/config` | after a wakeup of the room, the days of the room's week programme that differ from the device's (0x10), then 0x11 with the room's temperatures (comfort, eco, maximum, minimum, window open), the device's own offset and window-open minutes kept; its C line read again. The room's are those the report of members that differ names (`programme`, `temperatures`; RoomMajority.D9, the copy's one rule), by the C lines of every thermostat of the room, the device's included: each day and the temperatures what more than half of them share, else what the first of the room's order has, one the Cube holds no valid state for passed over. Nothing to send where the room has no other thermostat the Cube holds a valid state for (`nothing` says how many it passed over), the device has the room's configuration already, or the Cube and its list have it in different rooms | one or two radiograms per day, one 0x11 |
@@ -6437,8 +6524,8 @@ but the route answers all the same.
 What System settings → System Info shows (capability `read`):
 the version, the start and the certificate, as `/healthz` has them,
 and what `/healthz` does not tell anyone:
-how the server was installed, the computer it runs on, its clock,
-its full name, the interfaces it listens on,
+how the server was installed, the computer it runs on, its clock
+and whether that is synchronised, its full name, the interfaces it listens on,
 the caller's address as the server sees it,
 the client a trusted proxy names (`serve -trusted-proxies`),
 that proxy, where the request came through one,
@@ -6458,6 +6545,7 @@ and whether it runs under `GODEBUG=fips140=only` (`fips_only`).
   "client_ip": "192.168.1.20",
   "now": "2026-11-13T09:53:10.25+01:00",
   "time_zone": "Europe/Zurich",
+  "clock_synced": true,
   "fqdn": "massimo.example.net",
   "interfaces": [
     {"name": "eth0", "mac": "02:00:00:00:00:01", "addresses": [{"ip": "192.168.1.8", "api": true}, {"ip": "192.168.1.31"}]}
@@ -6497,6 +6585,10 @@ System Info then says that SHA-1 is used all the same, for what and why
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
+`clock_synced` says whether a time service, such as NTP,
+keeps that clock synchronised, as the Linux kernel reports it (`adjtimex`);
+it is absent on other systems, and where the system refuses to say,
+as a container may.
 `fqdn` is the host's full name as `hostname -f` gives it, `/etc/hosts` first,
 `hostname` where there is none.
 `interfaces` are those the API or a Cube proxy listens on:

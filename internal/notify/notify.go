@@ -38,6 +38,10 @@ const (
 	// target, that failed and whose retries failed too; for a holder of
 	// backup.retry alone (internal/server, notifyNeeds).
 	KindServerBackupFailed = "server_backup_failed"
+	// KindSecondFactor is something that happened to the user's own second
+	// factor, which its value event names (internal/server, second_api.go):
+	// told to that user alone (Event.User).
+	KindSecondFactor = "second_factor"
 )
 
 // PrefKey is the preference that holds a user's choices.
@@ -82,6 +86,8 @@ func Defaults() Prefs {
 		KindUpdate:      {On: false},
 		// a backup is worth a look as soon as its retries are spent
 		KindServerBackupFailed: {On: true},
+		// a wrong code after the right password says the password is known
+		KindSecondFactor: {On: true},
 	}
 }
 
@@ -176,8 +182,12 @@ type Notification struct {
 // one of its own (cube_found, update).
 type Event struct {
 	// Kind is the server's event kind: connected, disconnected, state,
-	// battery, paired, cube_found or update; others are ignored.
+	// battery, paired, cube_found, update, server_backup_failed or
+	// second_factor; others are ignored.
 	Kind string
+	// User is the one user the event is about, who alone is told; 0 for an
+	// event of every user's rules.
+	User int64
 	// Cube is the serial of the Cube the event is of.
 	Cube string
 	// The device, for a device's events.

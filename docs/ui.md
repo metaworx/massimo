@@ -1194,7 +1194,10 @@ Every room has a tile:
   locks or unlocks the buttons on the room's thermostats,
   deletes a room that has no devices,
   with **Wake up** wakes the room's devices up (Repairs, below),
-  and with **Repair…** opens the room's repairs under the tile (Repairs, below).
+  and with **Repair…** opens the room's repairs under the tile (Repairs, below);
+  a room with devices but no RT or WT has no menu,
+  except while its master is warned of:
+  then the menu shows **Wake up** and **Repair…** alone.
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
@@ -1483,6 +1486,8 @@ every box is closed and forgotten with what it held.
   **Name the room's master**,
   where the Cube's list names no thermostat of the room, the wall thermostat,
   else the first radiator thermostat, one the Cube has no state for passed over,
+  and none (000000) in a room with no radiator or wall thermostat,
+  by the Cube and by its list,
   in the list only; **Re-link the room**,
   each device's links and room sent again, adding only;
   **Unlink all and re-link**, with `structure` as well,
@@ -2340,11 +2345,11 @@ and the page's row carries an amber badge, **common passwords accepted**.
 Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
 `fips_only`), a notice in the same place, for a security reviewer,
 says that, as an exception to that mode, the server uses SHA-1
-to check new passwords against the list of common ones,
-and why: the list is public and made of SHA-1 hashes,
-so SHA-1 protects nothing there
+for the codes of authenticator apps, which compute them with HMAC-SHA-1,
+and to check new passwords against the list of common ones,
+a public list made of SHA-1 hashes, where SHA-1 protects nothing
 ([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
-It has no badge, and is not shown while the list is off.
+It has no badge, and is shown with the list off too, for the codes.
 The page is a table of the server's version and what it was built with,
 when it started, as the server's clock read it, to the second in its zone,
 then how long ago, the server's time in its own zone, ticking,
@@ -3768,6 +3773,8 @@ a line with the offset, ahead or behind (AP MobileApp, Block 22; D161-C),
 or **Store login** where the app holds a session there and keeps no login,
 which keeps one made with that session after one prompt,
 off while the server does not answer, its title saying why,
+asking for the password first in the dialog of a server's page
+where the server asks for it (AP MobileApp, D162-A),
 a line for each key of the phone's still valid there with **Show in My profile**,
 which checks the server first and opens its page at My profile with the key marked,
 or says it does not answer,
@@ -5141,9 +5148,10 @@ which the sign-in needs and which the browser does not offer
 (`ui/vendor/README.md` says which version, its licence and how to update it;
 `ui/vendor/opaque.LICENSE-3RD-PARTY` the licence texts of the Rust crates in it,
 which the credits carry and the page does not serve).
-`login.js` imports it when a sign-in first needs it, not with the page,
+`components.js` imports it when a sign-in first needs it, not with the page,
+for `login.js` and for the connect page's password ask (AP MobileApp, D162-A),
 and the page's `Content-Security-Policy` allows WebAssembly to compile
-(`'wasm-unsafe-eval'`) for it;
+(`'wasm-unsafe-eval'`) for it, the connect page's too;
 `go test ./internal/server` checks the file's SHA-256.
 Nor is the Preact the bundle holds, which `go test ./internal/server`
 checks the same way (`third_party/preact/README.md`).

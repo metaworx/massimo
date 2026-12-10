@@ -12,11 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // testCase is one case of testdata/cases.json (the package comment).
@@ -246,23 +247,8 @@ func TestHashes(t *testing.T) {
 // own hash (digest): the list is on and a common password is refused,
 // with no panic, and enforcement is on again afterwards.
 func TestCommonUnderFIPSOnly(t *testing.T) {
-	const child = "MASSIMO_TEST_FIPS_ONLY"
-	if os.Getenv(child) == "" {
-		// The armv6 job runs the test binary under QEMU, which cannot
-		// start a copy of it by itself.
-		if testing.Short() {
-			t.Skip("runs the test binary")
-		}
-		cmd := exec.Command(os.Args[0], "-test.run=^TestCommonUnderFIPSOnly$", "-test.v")
-		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
-		out, err := cmd.CombinedOutput()
-		if err != nil || !strings.Contains(string(out), "--- PASS: TestCommonUnderFIPSOnly") {
-			t.Fatalf("under fips140=only: %v\n%s", err, out)
-		}
+	if !testkit.UnderFIPSOnly(t) {
 		return
-	}
-	if !fips140.Enforced() {
-		t.Fatal("fips140=only is not enforced")
 	}
 	if !CommonOn() {
 		t.Error("CommonOn false, want the list on")

@@ -80,6 +80,13 @@ They have three tabs, **Connection**, **Login** and **Info**,
   the next time the app reaches the server.
 - **Store login**, where you signed in without the login by fingerprint,
   keeps it now: the phone asks for your fingerprint once.
+  Where you signed in more than 5 minutes ago,
+  or the app left the screen since,
+  the server asks for your password first:
+  the app asks for it, as the server's page does, then for your fingerprint.
+  Cancel keeps nothing, and the line under the button says so.
+  Where you sign in through a provider,
+  sign out and in again on the server's page, then store the login.
 - **Bound to this phone**, **Kept before binding:
   the next sign-in binds it** or **This server cannot bind the login**,
   under the kept login (below, "The login is bound to the phone").

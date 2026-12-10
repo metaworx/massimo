@@ -606,37 +606,10 @@ async function finishSignIn(ask, me) {
 }
 
 // --- the sign-in by OPAQUE (docs/api-v1.md, "The sign-in by OPAQUE") ----
-
-// opaqueLoad is the vendored OPAQUE client (ui/vendor/opaque.js,
-// @serenity-kit/opaque), imported when a sign-in or a password first
-// needs it rather than with the page.
-let opaqueLoad = null;
-
-function opaqueModule() {
-  if (!opaqueLoad) {
-    opaqueLoad = import("./vendor/opaque.js").then(async (m) => {
-      await m.ready;
-      return m;
-    });
-    opaqueLoad.catch(() => {
-      opaqueLoad = null;
-    });
-  }
-  return opaqueLoad;
-}
-
-// keyStretching is the argon2id a record asks for, "m=19456,t=2,p=1" as
-// the server sends it, in the client's terms.
-function keyStretching(ksf) {
-  const m = /^m=(\d+),t=(\d+),p=(\d+)$/.exec(ksf || "");
-  if (!m) throw new Error("the server's key stretching " + JSON.stringify(ksf));
-  return { "argon2id-custom": { memory: Number(m[1]), iterations: Number(m[2]), parallelism: Number(m[3]) } };
-}
-
-// NO_KE3 ends a sign-in whose answer the password did not open: a KE3 the
-// server refuses as a wrong password, so that it lets the address go at
-// once rather than after the start's minute.
-const NO_KE3 = "A".repeat(86);
+//
+// The client's loading (opaqueModule), its key stretching (keyStretching)
+// and NO_KE3 are components.js', which the connect page's password ask
+// shares (AP MobileApp, D162-A).
 
 // signIn signs in, without a token and without the dialog's retry, and
 // returns the session, or with the purpose "proof" a proof of the

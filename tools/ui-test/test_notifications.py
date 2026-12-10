@@ -107,7 +107,7 @@ def test_rules_kept_on_the_server(page, case):
     field holds a value inside, and the page reads them back."""
     show_view(page, "notify")
     rows = page.locator("#notify-rules .notify-row")
-    assert rows.count() == 12, "a row per kind, a server backup that failed among them: the owner holds backup.retry"
+    assert rows.count() == 13, "a row per kind, a server backup that failed among them: the owner holds backup.retry"
     assert rule_row(page, "battery_weak").locator("input[type=checkbox]").is_checked(), \
         "a weak battery is on by default (AP LegacyLogs v1.0, D152-A)"
     win = rule_row(page, "window_open")
@@ -326,7 +326,7 @@ def test_notifications_without_preferences(page, case):
     try:
         stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
-        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
+        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 12", 5), "every kind but one"
         assert page.locator("#notify-none").is_hidden() and page.locator("#notify-body").is_visible()
         assert page.evaluate("document.body.classList.contains('no-sync')"), "the settings stay in the browser"
         stale = rule_row(page, "device_stale")
@@ -347,7 +347,7 @@ def test_server_backup_failed_for_backup_retry_alone(page, case):
     try:
         stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
-        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
+        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 12", 5), "every kind but one"
         assert rule_row(page, "server_backup_failed").count() == 0, "not offered without backup.retry"
     finally:
         page.unroute("**/api/v1/me")

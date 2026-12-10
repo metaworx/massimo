@@ -26,6 +26,7 @@
     <string name="err_plain">Qui non è cifrato: l\'app invia l\'accesso conservato solo in HTTPS o nella rete di casa.</string>
     <string name="err_no_biometric">Registra prima un\'impronta digitale sul telefono: l\'accesso con impronta ne ha bisogno.</string>
     <string name="err_no_session">Accesso non effettuato: accedi prima con la password.</string>
+    <string name="err_password_needed">Il server chiede prima di nuovo la password.</string>
     <string name="err_no_login">Per questo server non è conservato alcun accesso.</string>
     <string name="err_login_changed">Il server non è quello per cui l\'accesso era conservato: l\'app lo ha dimenticato. Accedi con la password.</string>
     <string name="err_key_invalidated">Il telefono non apre più l\'accesso conservato (una nuova impronta, o il blocco schermo è cambiato): l\'app lo ha dimenticato. Accedi con la password.</string>

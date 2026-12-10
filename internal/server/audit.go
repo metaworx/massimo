@@ -52,6 +52,7 @@ var actions = map[string]string{
 	"POST /api/v1/login":                                         "login",
 	"POST /api/v1/login/start":                                   "login.start",
 	"POST /api/v1/login/finish":                                  "login",
+	"POST /api/v1/login/second":                                  "login",
 	"POST /api/v1/login/oidc/{key}":                              "login.start",
 	"POST /api/v1/login/oidc/finish":                             "login",
 	"POST /api/v1/login/key":                                     "login.key",
@@ -229,7 +230,11 @@ var noCommand = map[string]bool{"login": true, "login.start": true, "login.key":
 // key made, shown once, and its last six characters typed back; a
 // recipient pasted, which may be a secret key pasted by mistake.
 var secretFields = []string{"password", "current_password", "token", "record", "proof", "login", "ke1", "ke3", "client_secret", "code",
-	"secret", "identity", "key_file", "last_six", "recipient"}
+	"secret", "identity", "key_file", "last_six", "recipient", "recovery"}
+
+// routeSecrets are the body fields that are secret on one route alone,
+// beside secretFields: pending is elsewhere a list or a count.
+var routeSecrets = map[string][]string{"POST /api/v1/login/second": {"pending"}}
 
 // auditInfo is one audited request on its way through the wrapper.
 type auditInfo struct {
@@ -424,8 +429,9 @@ func resultOf(status int) string {
 // redacted is the body as the row keeps it: the JSON with the secret
 // fields replaced wherever they sit, in an object within the body as at
 // its top, a refused body's as an accepted one's (secretKeys), when it is
-// JSON and short; nothing otherwise.
-func redacted(body []byte) json.RawMessage {
+// JSON and short; nothing otherwise. also names further fields that are
+// secret here (routeSecrets).
+func redacted(body []byte, also ...string) json.RawMessage {
 	if len(body) == 0 || len(body) > maxAuditBody || !json.Valid(body) {
 		return nil
 	}
@@ -435,7 +441,11 @@ func redacted(body []byte) json.RawMessage {
 	if dec.Decode(&v) != nil {
 		return nil
 	}
-	out, err := json.Marshal(redactValue(v, secretKeys()))
+	keys := secretKeys()
+	for _, k := range also {
+		keys[k] = true
+	}
+	out, err := json.Marshal(redactValue(v, keys))
 	if err != nil {
 		return nil
 	}
@@ -496,7 +506,7 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	detail := map[string]any{"method": a.method, "path": a.path, "status": status, "ms": time.Since(a.started).Milliseconds()}
 	if a.bodyLen > 0 {
 		detail["bytes"] = a.bodyLen
-		if body := redacted(a.body); body != nil {
+		if body := redacted(a.body, routeSecrets[a.pattern]...); body != nil {
 			detail["body"] = body
 		}
 	}
@@ -590,7 +600,7 @@ func (s *Server) logChange(a *auditInfo) {
 	if a.target != "" {
 		summary["target"] = a.target
 	}
-	if body := redacted(a.body); body != nil {
+	if body := redacted(a.body, routeSecrets[a.pattern]...); body != nil {
 		var set map[string]any
 		if json.Unmarshal(body, &set) == nil && len(set) > 0 {
 			summary["set"] = set

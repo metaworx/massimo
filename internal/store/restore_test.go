@@ -48,6 +48,9 @@ func newRestoreBox(t *testing.T) restoreBox {
 	if _, b.bobKey, err = s.AddToken(ctx, bob.ID, "api", "bob's key", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.SetFactor(ctx, bob.ID, testSecret, 0); err != nil {
+		t.Fatal(err)
+	}
 	session, _, err := s.AddToken(ctx, bob.ID, "session", "bob's browser", time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +147,7 @@ func TestEveryTableInAScope(t *testing.T) {
 	t.Parallel()
 	b := newRestoreBox(t)
 	ctx := context.Background()
-	for _, tb := range []string{"users", "tokens", "cubes", "rooms", "backups", "commands", "audit", "integrations", "auth_providers", "server_backup_targets"} {
+	for _, tb := range []string{"users", "user_factors", "recovery_codes", "tokens", "cubes", "rooms", "backups", "commands", "audit", "integrations", "auth_providers", "server_backup_targets"} {
 		if rows(t, b.s, tb) == 0 {
 			t.Errorf("the box has no %s, so their places are not checked", tb)
 		}
@@ -565,5 +568,76 @@ func TestRestoreSearchesNoPairs(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Fatal("no statement of the restore seen")
+	}
+}
+
+// A factor comes back with the users and sign-in, its secret and the key
+// of its recovery codes sealed again where this server keeps its own
+// opaque.key (AP SecondFactor, D65-B), so that the recovery codes are
+// good either way; the role's flag and a key's mark come with them.
+func TestRestoreFactor(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, takeKey := range map[string]bool{"the backup's opaque.key": true, "this server's opaque.key": false} {
+		t.Run(name, func(t *testing.T) {
+			from := open(t, t.TempDir())
+			if _, err := from.AddUser(ctx, User{Name: "root", Role: RoleOwner}, "", 0); err != nil {
+				t.Fatal(err)
+			}
+			anna, codes := withFactor(t, from, "anna", 41)
+			if ok, _ := useRecovery(t, from, anna.ID, codes[0]); !ok {
+				t.Fatal("a code before the backup")
+			}
+			if err := from.SetRoleSecondFactor(ctx, RoleOperator, true, 0); err != nil {
+				t.Fatal(err)
+			}
+			_, key, err := from.AddKey(ctx, anna.ID, KeyOptions{Label: "anna's", Factor: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := backupDir(t, from)
+
+			to := open(t, t.TempDir())
+			// a factor of this box's, which the backup lacks, goes
+			withFactor(t, to, "carl", 0)
+			if _, err := to.AddUser(ctx, User{Name: "here", Role: RoleOwner}, "", 0); err != nil {
+				t.Fatal(err)
+			}
+			rep, err := to.Restore(ctx, RestoreSelection{Scopes: []string{ScopeUsers}, Source: dir, OpaqueKey: takeKey})
+			if err != nil || rep.Lost != 0 {
+				t.Fatalf("%v %+v", err, rep)
+			}
+			keys := ""
+			if takeKey {
+				keys = dir
+			}
+			to = reopen(t, to, keys)
+			u, ok, err := to.User(ctx, "anna")
+			if err != nil || !ok || !u.HasFactor {
+				t.Fatalf("anna %+v %v %v", u, ok, err)
+			}
+			f, ok, err := to.Factor(ctx, u.ID)
+			if err != nil || !ok || f.SecretLost || string(f.Secret) != string(testSecret) || f.LastStep != 41 {
+				t.Fatalf("factor %+v %v %v", f, ok, err)
+			}
+			if ok, _ := useRecovery(t, to, u.ID, codes[0]); ok {
+				t.Error("a used code taken again")
+			}
+			if ok, _ := useRecovery(t, to, u.ID, codes[1]); !ok {
+				t.Error("a recovery code refused after the restore")
+			}
+			if n, _ := to.RecoveryLeft(ctx, u.ID); n != 8 {
+				t.Errorf("%d codes left, want 8", n)
+			}
+			if n, m := rows(t, to, "user_factors"), rows(t, to, "recovery_codes"); n != 1 || m != 10 {
+				t.Errorf("%d factors, %d codes", n, m)
+			}
+			if r, _, _ := to.Role(ctx, RoleOperator); !r.SecondFactor {
+				t.Error("the role's flag")
+			}
+			if tok, ok, _ := to.TokenByHash(ctx, HashToken(key)); !ok || !tok.Factor {
+				t.Errorf("the key's mark %+v %v", tok, ok)
+			}
+		})
 	}
 }

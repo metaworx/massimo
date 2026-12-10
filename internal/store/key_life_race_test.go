@@ -109,13 +109,13 @@ func TestRekeyKeptOnTheRow(t *testing.T) {
 	if _, err := s.SetTokenLife(ctx, key.ID, TokenLife{IdleExempt: &yes}); err != nil {
 		t.Fatal(err)
 	}
-	if _, got, err := s.RekeyToken(ctx, key.ID, false); !errors.Is(err, ErrKeyKept) || got != "" {
+	if _, got, err := s.RekeyToken(ctx, key.ID, false, false); !errors.Is(err, ErrKeyKept) || got != "" {
 		t.Fatalf("a key kept meanwhile, kept false: %q %v, want ErrKeyKept", got, err)
 	}
 	if _, ok, err := s.TokenByHash(ctx, HashToken(secret)); err != nil || !ok {
 		t.Fatalf("the refused key's secret: %v %v, want it to live", ok, err)
 	}
-	if _, got, err := s.RekeyToken(ctx, key.ID, true); err != nil || got == "" {
+	if _, got, err := s.RekeyToken(ctx, key.ID, true, false); err != nil || got == "" {
 		t.Fatalf("the kept key, kept true: %q %v", got, err)
 	}
 }
