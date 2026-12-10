@@ -14,6 +14,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/roomorder"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 const (
@@ -216,6 +217,60 @@ func TestRoomOrder(t *testing.T) {
 	}
 }
 
+// A room is empty where neither its C lines nor the room list place an
+// RT or WT in it (AP FakeGroup v1.2, Block 7): room 3 of the rooms
+// fixture, its window contact alone, and room 2 once its RTs are in no
+// room by both sides; not room 2 while one side still has them there,
+// nor room 3 while one side has an RT of room 2 there.
+func TestRoomEmpty(t *testing.T) {
+	snap := roomsSnapshot(t)
+	md := snap.Metadata()
+	// configIn gives the devices of moved C lines naming their rooms there.
+	configIn := func(moved map[cube.RFAddress]uint8) func(cube.RFAddress) *cube.DeviceConfig {
+		return func(rf cube.RFAddress) *cube.DeviceConfig {
+			c := snap.Config(rf)
+			if room, ok := moved[rf]; ok && c != nil {
+				cp := *c
+				cp.RoomID = room
+				return &cp
+			}
+			return c
+		}
+	}
+	// listedIn is the room list with the devices of moved in their rooms there.
+	listedIn := func(moved map[cube.RFAddress]uint8) *cube.Metadata {
+		cp := *md
+		cp.Devices = slices.Clone(md.Devices)
+		for i, d := range cp.Devices {
+			if room, ok := moved[d.RFAddress]; ok {
+				cp.Devices[i].RoomID = room
+			}
+		}
+		return &cp
+	}
+	out := map[cube.RFAddress]uint8{0x0a0204: 0, 0x0a0205: 0, 0x0a0206: 0}
+	in3 := map[cube.RFAddress]uint8{0x0a0204: 3}
+	for _, c := range []struct {
+		name   string
+		md     *cube.Metadata
+		config func(cube.RFAddress) *cube.DeviceConfig
+		room   uint8
+		want   bool
+	}{
+		{"a window contact alone", md, nil, 3, true},
+		{"a WT and two RTs", md, nil, 1, false},
+		{"its RTs in no room by both sides", listedIn(out), configIn(out), 2, true},
+		{"its RTs in no room by their C lines, listed in it", md, configIn(out), 2, false},
+		{"its RTs listed in no room, in it by their C lines", listedIn(out), nil, 2, false},
+		{"an RT in it by its C line alone", md, configIn(in3), 3, false},
+		{"an RT listed in it alone", listedIn(in3), nil, 3, false},
+	} {
+		if got := RoomEmpty(snap, c.md, c.room, c.config); got != c.want {
+			t.Errorf("%s: room %d empty %v, want %v", c.name, c.room, got, c.want)
+		}
+	}
+}
+
 // A move's link half into a room whose wall thermostat, its master, is
 // dead names the room's first radiator thermostat in its radiogram with
 // the room flag (RoomMajority.D9): a dead addressee would not pass it on.
@@ -251,19 +306,12 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		radB  cube.RFAddress = 0x0a0203
 	)
 	snap := roomsSnapshot(t, wallT)
-	strs := func(ms []cube.Message) []string {
-		var out []string
-		for _, m := range ms {
-			out = append(out, m.String())
-		}
-		return out
-	}
 	room := func(to, rf cube.RFAddress, typ cube.DeviceType, add bool) string {
 		return cube.CmdLinkPartner(cube.Target{RFAddress: to, RoomID: 1, Room: true}, add, rf, typ).String()
 	}
 	unlink, _, ok := RemoveCommands(snap, radA, cube.DeviceRadiatorThermostat, nil)
-	if want := []string{room(radB, radA, cube.DeviceRadiatorThermostat, false)}; !ok || !slices.Equal(strs(unlink.Lines), want) {
-		t.Fatalf("the removal's unlink: %v %v, want %v", strs(unlink.Lines), ok, want)
+	if want := []string{room(radB, radA, cube.DeviceRadiatorThermostat, false)}; !ok || !slices.Equal(cubewatch.Strings(unlink.Lines), want) {
+		t.Fatalf("the removal's unlink: %v %v, want %v", cubewatch.Strings(unlink.Lines), ok, want)
 	}
 	cmds := RelinkCommands(snap, 1, nil)
 	if len(cmds) != 3 {
@@ -274,7 +322,7 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		typ cube.DeviceType
 		to  cube.RFAddress
 	}{{wallT, cube.DeviceWallThermostat, radA}, {radA, cube.DeviceRadiatorThermostat, radB}, {radB, cube.DeviceRadiatorThermostat, radA}} {
-		if got := strs(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
+		if got := cubewatch.Strings(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
 			t.Errorf("the re-link of %s: %v, want first %s", c.rf, got, room(c.to, c.rf, c.typ, true))
 		}
 	}
@@ -282,7 +330,7 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		cube.CmdLinkPartner(cube.Target{RFAddress: radA}, true, wallT, cube.DeviceWallThermostat).String(),
 		cube.CmdLinkPartner(cube.Target{RFAddress: radA}, true, radB, cube.DeviceRadiatorThermostat).String(),
 		cube.CmdSetGroup(radA, 1, false).String()}
-	if got := strs(cmds[1].Lines); !slices.Equal(got, want) {
+	if got := cubewatch.Strings(cmds[1].Lines); !slices.Equal(got, want) {
 		t.Fatalf("the re-link of %s:\n%v\nwant\n%v", radA, got, want)
 	}
 	// Unlink all and re-link: each member's unlink first, then the
@@ -297,10 +345,10 @@ func TestUnlinkAndRelinkPassOverTheDead(t *testing.T) {
 		typ cube.DeviceType
 		to  cube.RFAddress
 	}{{wallT, cube.DeviceWallThermostat, radA}, {radA, cube.DeviceRadiatorThermostat, radB}, {radB, cube.DeviceRadiatorThermostat, radA}} {
-		if got := strs(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, false) {
+		if got := cubewatch.Strings(cmds[i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, false) {
 			t.Errorf("the unlink of %s: %v, want first %s", c.rf, got, room(c.to, c.rf, c.typ, false))
 		}
-		if got := strs(cmds[3+i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
+		if got := cubewatch.Strings(cmds[3+i].Lines); len(got) == 0 || got[0] != room(c.to, c.rf, c.typ, true) {
 			t.Errorf("the re-link of %s after the unlinks: %v, want first %s", c.rf, got, room(c.to, c.rf, c.typ, true))
 		}
 	}
@@ -344,7 +392,7 @@ func inRoom(t *testing.T, rf cube.RFAddress, room uint8) *cubelan.Snapshot {
 func TestMoveCommandsNameTheCLinesRoom(t *testing.T) {
 	const moved cube.RFAddress = 0x0a0204
 	unlink := func(snap *cubelan.Snapshot) []string {
-		return lineStrings(linkLines(snap, RoomMaster(snap, 2), moved, cube.DeviceRadiatorThermostat, 2, RoomMembers(snap, 2, nil), false, true))
+		return cubewatch.Strings(linkLines(snap, RoomMaster(snap, 2), moved, cube.DeviceRadiatorThermostat, 2, RoomMembers(snap, 2, nil), false, true))
 	}
 	for _, c := range []struct {
 		name          string
@@ -368,7 +416,7 @@ func TestMoveCommandsNameTheCLinesRoom(t *testing.T) {
 			if c.from != 0 {
 				want = append(want, unlink(snap)...)
 			}
-			if got := lineStrings(out.Lines); !slices.Equal(got, want) {
+			if got := cubewatch.Strings(out.Lines); !slices.Equal(got, want) {
 				t.Fatalf("out:\n%v\nwant\n%v", got, want)
 			}
 			if len(out.Lines) > 0 && (out.Wakeup != c.wakeRoom || out.WakeTarget != c.own || out.RoomID != c.from) {
@@ -382,15 +430,6 @@ func TestMoveCommandsNameTheCLinesRoom(t *testing.T) {
 			}
 		})
 	}
-}
-
-// lineStrings is lines as they go to the Cube.
-func lineStrings(lines []cube.Message) []string {
-	out := make([]string, len(lines))
-	for i, l := range lines {
-		out[i] = l.String()
-	}
-	return out
 }
 
 // The masters a write that changes rooms' members leaves (the owner,

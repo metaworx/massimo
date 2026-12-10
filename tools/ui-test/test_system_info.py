@@ -16,10 +16,8 @@ import time
 
 import pytest
 
-from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until
-from test_login import sign_in
-from test_sign_out_late import nothing_waits
+from helpers import (OPERATOR_PASSWORD, frames, hold, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
+                     sign_in, INFO_PENDING, INFO_UNREAD, nothing_busy, own_page)
 
 OTHER = {"en": "Other: by hand, a container or another supervisor",
          "de": "Andere: von Hand, ein Container oder ein anderer Supervisor"}
@@ -156,10 +154,6 @@ def test_system_details_behind_a_proxy(page, case):
     show_view(page, "tiles")
 
 
-PENDING = {"en": "being read…", "de": "wird gelesen…"}
-UNREAD = {"en": "could not be read", "de": "konnte nicht gelesen werden"}
-
-
 def run_reads(page, asked, n, seconds=5):
     """The page's clock moved on, one reading's pace (2 s) at a time,
     until asked has n entries, for seconds (scaled)."""
@@ -193,7 +187,7 @@ def test_proxy_certificate_followed(page, case):
     safe_route(page, "**/api/v1/system", answer)
     try:
         show_view(page, "info")
-        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % PENDING[case.lang], 5), \
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % INFO_PENDING[case.lang], 5), \
             "being read… first"
         assert run_reads(page, asked, 3), f"asked for again ({len(asked)})"
         assert wait_until(page, "document.getElementById('info-tls').textContent.includes('Example CA')", 5), \
@@ -213,7 +207,7 @@ def test_proxy_certificate_followed(page, case):
         safe_route(page, "**/api/v1/system", lambda route: (asked.append(1), route.fulfill(status=200, content_type="application/json", body=json.dumps(box))))
         show_view(page, "info")
         assert run_reads(page, asked, 16, 20), f"the first read and 15 tries ({len(asked)})"
-        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % UNREAD[case.lang], 5), \
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % INFO_UNREAD[case.lang], 5), \
             "could not be read after the last try"
         page.clock.run_for(4000)
         assert len(asked) == 16, f"no more asking after the last try ({len(asked)})"
@@ -348,22 +342,43 @@ def test_system_info_common_passwords(page, case):
     show_view(page, "tiles")
 
 
-def test_system_info_server_cannot_check(page, case):
-    """A server that cannot check a password against the common ones, as
-    under GODEBUG=fips140=only, with the list left on: a line that says so,
-    why, and that the browser still does, and the page's badge; nothing
-    overflowing. Fails on the page before: no word of it."""
-    box = dict(BOX, common_passwords=True, common_passwords_unavailable="crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode")
+FIPS_CODES = {"en": "authenticator", "de": "Authenticator"}
+
+
+def test_system_info_fips_sha1(page, case):
+    """A server under GODEBUG=fips140=only (fips_only): a notice for a
+    security reviewer, naming the mode, the SHA-1 it uses all the same and
+    for what, the authenticator codes and the lookup of common passwords,
+    with no badge; none without the field, and still there where the list
+    of common passwords is off, since the codes use SHA-1 anyway; nothing
+    overflowing. Fails on the page before: no word of the codes, and no
+    notice with the list off."""
+    box = dict(BOX, common_passwords=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
-    show_view(page, "info")
-    assert wait_until(page, "!!document.getElementById('info-common')", 5), "the server cannot check: the warning"
-    said = page.locator("#info-common").inner_text().strip()
-    assert said == page.evaluate("t('sysinfo.commonUnchecked', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
-    assert "GODEBUG=fips140=only" in said, "naming why"
-    assert page.locator("#info-page .section-badges").inner_text().strip() == page.evaluate("t('sysinfo.commonUncheckedBadge')"), "the page's badge"
-    assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
-    page.unroute("**/api/v1/system")
-    show_view(page, "tiles")
+    try:
+        show_view(page, "info")
+        assert wait_until(page, "document.getElementById('info-install').textContent !== '–'", 5), "System Info filled"
+        frames(page)
+        assert page.locator("#info-fips").count() == 0, "no fips_only: no notice"
+        show_view(page, "tiles")
+        box["fips_only"] = True
+        show_view(page, "info")
+        assert wait_until(page, "!!document.getElementById('info-fips')", 5), "fips_only: the notice"
+        said = page.locator("#info-fips").inner_text().strip()
+        assert said == page.evaluate("t('sysinfo.fipsSha1', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
+        assert "GODEBUG=fips140=only" in said and "SHA-1" in said, "naming the mode and the hash"
+        assert FIPS_CODES[case.lang] in said, f"naming the authenticator codes: {said!r}"
+        assert page.locator("#info-common").count() == 0, "the list on: no warning of it"
+        assert page.locator("#info-page .section-badges .flag").count() == 0, "an explanation, no badge"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
+        show_view(page, "tiles")
+        box["common_passwords"] = False
+        show_view(page, "info")
+        assert wait_until(page, "!!document.getElementById('info-common')", 5), "the list off: its warning"
+        assert page.locator("#info-fips").inner_text().strip() == said, "the list off: the codes use SHA-1 still"
+    finally:
+        page.unroute("**/api/v1/system")
+        show_view(page, "tiles")
 
 
 CREDITS = "**/ui/credits.json"
@@ -602,7 +617,7 @@ def test_credits_answer_after_sign_out(new_context, case, watch, guard):
     changes nothing, and the fetch under way stays the next user's (the
     fold opened again starts none beside it); its answer draws the list.
     Only the session's number tells the two answers apart here."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held, sent = [], []
     hold(page, CREDITS, "GET", held, sent)
     show_view(page, "info")
@@ -622,5 +637,5 @@ def test_credits_answer_after_sign_out(new_context, case, watch, guard):
     assert len(sent) == 2, f"the operator's fetch still under way, none beside it: {sent}"
     released(page, held[1])
     entry(page, "Massimo").wait_for()
-    nothing_waits(page)
+    nothing_busy(page)
     show_view(page, "tiles")

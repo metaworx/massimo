@@ -39,15 +39,17 @@ class CodesTest : EmulatorTest() {
         tap(id)
         signIn(t, A, keep = true)
         val token = token()
-        val session = h.sessionId(token)
         toList()
+        // the bound key's session, which the keeping holds since D165-A: read with the phone's signature
+        val key = server(id).optLong("login_key")
+        val session = h.sessionId(token, (Rig.app.applicationContext as MassimoApp).keyProof.header(BindKey.alias(id), t.url, key))
         val mark = h.mark()
         // the process's end, as a swipe from the recent apps: the memory gone, the record left
         (Rig.app.applicationContext as MassimoApp).exit()
         // the start opens the server, the first added, at start (D43-A), which posts its codes
         relaunch()
         h.revokedByCode(mark, session)
-        assertEquals("the session still valid at the server", 401, h.status(token))
+        assertFalse("the session still valid at the server", h.listed(session))
     }
 
     @Test

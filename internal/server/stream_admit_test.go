@@ -195,7 +195,7 @@ func TestStreamEndsAtANewSecret(t *testing.T) {
 	later := ticketFor(t, ts, old, "KEQ0000100")
 	stays := openStream(t, ts, other)
 	r.keepAlive("before the new secret: by the header, by a ticket, another key's", []eventStream{byBearer, byTicket, stays}, nil)
-	_, secret, err := st.RekeyToken(t.Context(), key.ID, true)
+	_, secret, err := st.RekeyToken(t.Context(), key.ID, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}

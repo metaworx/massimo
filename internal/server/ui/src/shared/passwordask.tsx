@@ -159,14 +159,16 @@ function FirstPassword({ a }: { a: Asking }) {
   const submit = async (ev: Event) => {
     ev.preventDefault();
     if (busy) return;
-    if (!setPw.current && listWait.waits(ev, () => newRef.current?.value || "")) return;
-    const problem = setPw.current ? null : newPasswordProblem(password, again, [a.user]);
-    if (problem) {
-      setError(problem.rule || problem.again ? "" : problem.text);
+    // what the form refuses of what is typed, said before it waits for the list of common passwords
+    const refuses = () => {
+      const problem = newPasswordProblem(password, again, [a.user]);
+      setError(!problem || problem.rule || problem.again ? "" : problem.text);
+      if (!problem) return false;
       if (problem.rule) setRefused((r) => r + 1);
       (problem.again ? againRef : newRef).current?.focus();
-      return;
-    }
+      return true;
+    };
+    if (!setPw.current && listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
     setBusy(true);
     try {
       if (!setPw.current) {

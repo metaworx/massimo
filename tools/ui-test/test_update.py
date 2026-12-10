@@ -9,7 +9,8 @@ import json
 
 import pytest
 
-from helpers import VIEWER, frames, hold, safe_route, scaled_ms, show_view, unhold, update_json, wait_held, wait_until
+from helpers import (VIEWER, frames, hold, safe_route, scaled_ms, show_view, unhold, update_json, wait_held, wait_until, channel_routes,
+                     unroute_channel)
 
 # The update's routes: its state, its check and the request to update.
 UPDATE = "**/api/v1/update*"
@@ -119,42 +120,6 @@ def test_version_line_from_the_source(page):
     assert wait_until(page, "document.getElementById('update-text').textContent.includes(%s)" % json.dumps(failed), 5), \
         "the line says the index could not be read: %r" % text.text_content()
     page.unroute("**/api/v1/update*")
-
-
-def channel_routes(page, manager=None, variable=None, suite=None):
-    """Stubs GET /api/v1/update and the setting update.channel, the build's
-    flavour alpha and no channel stored; variable is the channel
-    MASSIMO_UPDATE_CHANNEL sets, suite the one apt follows. Returns the
-    bodies of the settings PUTs."""
-    state = {"stored": None}
-    puts = []
-
-    def effect():
-        return variable or state["stored"] or suite or "alpha"
-
-    def update(route):
-        route.fulfill(status=200, content_type="application/json",
-                      body=update_json("up-to-date", "v0.0.1-test", False, manager, effect(), suite))
-
-    def settings(route):
-        if route.request.method == "PUT":
-            body = json.loads(route.request.post_data)
-            puts.append(body)
-            state["stored"] = body.get("update.channel")
-            route.fulfill(status=200, content_type="application/json", body="{}")
-            return
-        view = {"value": state["stored"] or "alpha", "default": "alpha", "set": state["stored"] is not None,
-                "in_effect": effect(), "applies": "now"}
-        route.fulfill(status=200, content_type="application/json", body=json.dumps({"update.channel": view}))
-
-    safe_route(page, "**/api/v1/update*", update)
-    safe_route(page, "**/api/v1/settings", settings)
-    return puts
-
-
-def unroute_channel(page):
-    page.unroute("**/api/v1/update*")
-    page.unroute("**/api/v1/settings")
 
 
 def test_channel_is_chosen(page):

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -43,7 +44,7 @@ func historyServer(t *testing.T, st *store.Store, manager string) (*Server, *htt
 // waiting; the next start with its version completes it.
 func TestUpdateHistoryStartedThenReached(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, ts, _ := historyServer(t, st, "")
 	token := userToken(t, st, "anna", store.RoleOwner)
 	if code, body := callAPI(t, ts, "POST", "/api/v1/update", token, "{}"); code != 202 {
@@ -66,7 +67,7 @@ func TestUpdateHistoryStartedThenReached(t *testing.T) {
 // setting names one, and the setting where it does.
 func TestUpdateHistoryOutsideChannel(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s := New(Options{Store: st, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Update: UpdateOptions{
 		Version: "v0.1.0-beta.2", Flavour: "alpha", Manager: "apt", Suite: func() string { return "beta" }, Finder: &fakeFinder{},
 	}})
@@ -91,7 +92,7 @@ func TestUpdateHistoryOutsideChannel(t *testing.T) {
 // still answering, does not end it.
 func TestUpdateHistoryOutcomeAtRead(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, ts, status := historyServer(t, st, "apt")
 	token := userToken(t, st, "anna", store.RoleOwner)
 	write := func(us update.Status) {
@@ -134,7 +135,7 @@ func TestUpdateHistoryOutcomeAtRead(t *testing.T) {
 // through the box's package manager.
 func TestUpdateHistoryOutside(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, _, _ := historyServer(t, st, "apt")
 	s.noteVersionStart(t.Context(), "v0.1.0-alpha.9", "v0.1.0-alpha.10", nil)
 	list := s.updateHistory(t.Context())
@@ -151,7 +152,7 @@ func TestUpdateHistoryOutside(t *testing.T) {
 // version came from outside.
 func TestUpdateHistoryOtherVersion(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, _, _ := historyServer(t, st, "apt")
 	ctx := t.Context()
 	started := time.Now()
@@ -183,7 +184,7 @@ func TestUpdateHistoryOtherVersion(t *testing.T) {
 // for, or an older one, stays open.
 func TestUpdateHistorySecondStart(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, ts, status := historyServer(t, st, "apt")
 	token := userToken(t, st, "anna", store.RoleOwner)
 	ctx := t.Context()
@@ -227,7 +228,7 @@ func TestUpdateHistorySecondStart(t *testing.T) {
 // adds nothing.
 func TestUpdateHistoryUnchangedStart(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, _, _ := historyServer(t, st, "apt")
 	s.noteVersionStart(t.Context(), "", "v0.1.0-alpha.9", nil)
 	s.noteVersionStart(t.Context(), "v0.1.0-alpha.9", "v0.1.0-alpha.9", nil)
@@ -239,7 +240,7 @@ func TestUpdateHistoryUnchangedStart(t *testing.T) {
 // The row keeps the newest ten.
 func TestUpdateHistoryKeepsTen(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, _, _ := historyServer(t, st, "")
 	for i := 1; i <= 11; i++ {
 		s.noteUpdateStart(t.Context(), time.Now(), 0, fmt.Sprintf("v1.0.%d", i-1), fmt.Sprintf("v1.0.%d", i), "stable", nil, false, updateBackupTaken{})
@@ -256,7 +257,7 @@ func TestUpdateHistoryKeepsTen(t *testing.T) {
 // old one; an older status is not this update's.
 func TestUpdateHistoryHelperOutcome(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, _, _ := historyServer(t, st, "")
 	ctx := t.Context()
 	started := time.Now().Add(-time.Minute)
@@ -304,7 +305,7 @@ func TestUpdateHistoryAtStart(t *testing.T) {
 // list before the first update.
 func TestUpdateHistoryInTheAnswer(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s, ts, _ := historyServer(t, st, "apt")
 	token := userToken(t, st, "anna", store.RoleOwner)
 	var out struct {

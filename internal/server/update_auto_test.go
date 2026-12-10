@@ -23,6 +23,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -161,7 +162,7 @@ func (b nightBox) tick(t *testing.T, now time.Time) int {
 // restart of the server; the next night again.
 func TestNightInstall(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	f := &fakeFinder{tag: "v0.1.0-alpha.10"}
 	b := newNightBox(t, st, f, nil)
 	if n := b.tick(t, nightAt(2, 59)); n != 0 {
@@ -198,7 +199,7 @@ func TestNightInstall(t *testing.T) {
 // update is due.
 func TestNightInTheAnswer(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	f := &fakeFinder{tag: "v0.1.0-alpha.10"}
 	b := newNightBox(t, st, f, nil)
 	v, _ := b.s.updateRelease(t.Context(), false)
@@ -263,7 +264,7 @@ func TestNightWaitsForTheRadio(t *testing.T) {
 	for name, busy := range reasons {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			b := newNightBox(t, testStore(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
+			b := newNightBox(t, storekit.Open(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 			rt := b.s.runtimes()[0]
 			quiet := busy(rt)
 			why := b.s.radioBusy()
@@ -320,7 +321,7 @@ func TestNightWaitsForTheSettingsFile(t *testing.T) {
 	postponed := testkit.Msg(postponedLine, "kind", "update_postponed", "version", "v0.1.0-alpha.10", "why", settingsRefused, "window", "03:00-05:00")
 	t.Run("until the window closes", func(t *testing.T) {
 		t.Parallel()
-		st := testStore(t, "")
+		st := storekit.Open(t, "")
 		b := newNightBox(t, st, &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 		ts := httptest.NewServer(b.s.Handler())
 		t.Cleanup(ts.Close)
@@ -370,7 +371,7 @@ func TestNightWaitsForTheSettingsFile(t *testing.T) {
 	})
 	t.Run("fixed inside the window", func(t *testing.T) {
 		t.Parallel()
-		b := newNightBox(t, testStore(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
+		b := newNightBox(t, storekit.Open(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 		b.s.SetRefused(refused)
 		if n := b.tick(t, nightAt(3, 0)); n != 0 {
 			t.Fatalf("%d starts while refused", n)
@@ -385,7 +386,7 @@ func TestNightWaitsForTheSettingsFile(t *testing.T) {
 	})
 	t.Run("and a busy radio", func(t *testing.T) {
 		t.Parallel()
-		b := newNightBox(t, testStore(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
+		b := newNightBox(t, storekit.Open(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 		rt := b.s.runtimes()[0]
 		tk := rt.queue.Enqueue(engine.Command{Key: "night-test", Lines: []cube.Message{{Type: 's', Data: "AAAAAAAAAAA="}}})
 		withdraw := func() { rt.queue.Withdraw(tk, errors.New("the test is done with it")) }
@@ -423,7 +424,7 @@ func TestNightWaitsForTheSettingsFile(t *testing.T) {
 // A command without a radio line in the queue leaves the radio quiet.
 func TestRadioBusyPlainCommand(t *testing.T) {
 	t.Parallel()
-	b := newNightBox(t, testStore(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
+	b := newNightBox(t, storekit.Open(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 	rt := b.s.runtimes()[0]
 	tk := rt.queue.Enqueue(engine.Command{Key: "night-test", Lines: []cube.Message{{Type: 'l'}}})
 	t.Cleanup(func() { rt.queue.Withdraw(tk, errors.New("the test is done with it")) })
@@ -454,7 +455,7 @@ func TestNightRespectsWhatHoldsBack(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			b := newNightBox(t, testStore(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
+			b := newNightBox(t, storekit.Open(t, ""), &fakeFinder{tag: "v0.1.0-alpha.10"}, nil)
 			prep(b)
 			for _, at := range []time.Time{nightAt(3, 0), nightAt(3, 30), nightAt(4, 59)} {
 				if n := b.tick(t, at); n != 0 {
@@ -472,7 +473,7 @@ func TestNightRespectsWhatHoldsBack(t *testing.T) {
 // after a restart, and a try the next night.
 func TestNightFailedStart(t *testing.T) {
 	t.Parallel()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	f := &fakeFinder{tag: "v0.1.0-alpha.10"}
 	b := newNightBox(t, st, f, errors.New("access denied"))
 	if n := b.tick(t, nightAt(3, 0)); n != 1 {
@@ -499,7 +500,7 @@ func TestNightFailedStart(t *testing.T) {
 func TestNightChecksAfresh(t *testing.T) {
 	t.Parallel()
 	f := &fakeFinder{tag: "v0.1.0-alpha.9"}
-	b := newNightBox(t, testStore(t, ""), f, nil)
+	b := newNightBox(t, storekit.Open(t, ""), f, nil)
 	b.tick(t, nightAt(2, 0)) // the loop's own first check
 	checks := f.calls
 	b.tick(t, nightAt(3, 0))

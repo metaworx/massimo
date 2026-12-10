@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 24
+-- min_reader: 201
 --
 -- How a device life was replaced (AP Apartments v1.2, Block 2a, D24;
 -- docs/store.md section 5): a replacement ends the predecessor's life,
@@ -15,7 +15,7 @@
 -- The second number of AP Apartments' block, after 0300_devices.
 --
 -- Additive: it adds a column with a default, and drops nothing. A binary
--- for 24 to 300 reads the file and ignores the column, which none of its
+-- for 201 to 300 reads the file and ignores the column, which none of its
 -- routes asks; a life it ends has none, as before. A raise of min_reader
 -- would make every rollback a downgrade and keep nothing out.
 ALTER TABLE devices ADD COLUMN replaced_as TEXT NOT NULL DEFAULT '';

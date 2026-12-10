@@ -1,0 +1,15 @@
+# The test helpers the Go tests have in two places (helpers_test.go; AP
+# TestHelpers v1.1, Block 3): a pair a line, as file.go:function
+# file.go:function reason, in either order, the reason after two blanks.
+# A pair is a copy (a function of a test file or of the kit's own files
+# whose body, comments and blanks apart, another package's function has
+# word for word, two statements or more) or a test helper that takes the
+# name of an exported function of internal/testkit, its first letter folded,
+# with the same parameter and result types.
+# A line goes out in the commit that removes the pair, and a line no pair
+# needs fails the test: the list only falls. A new pair is not added but
+# avoided, by extending the helper that exists or by moving it to
+# internal/testkit under a name of its own (docs/testing.md, "The authors'
+# rule" and "The kit"); a pair that stays has its reason here.
+internal/cubelan/client_test.go:kind internal/proxy/proxy_test.go:ofKind  stays: two packages' own Event types (cubelan.Event with an EventKind, proxy.Event with a string), which the kit cannot name without importing them
+internal/store/template_test.go:open internal/testkit/storekit/storekit.go:Open  stays: the store's own test cannot import storekit (storekit imports the store); its helper copies the template the same way

@@ -44,6 +44,7 @@ import { serverEvent as serverBackupsEvent, signedOut as serverBackupsSignedOut 
 import { serverEvent as sysinfoEvent, signedOut as sysinfoSignedOut } from "./sysinfo";
 import type { ServerEvent } from "./model/event";
 import type { SoftwarePart } from "./software";
+import { sharedReader } from "./shared/burst";
 import { forgetForms } from "./shared/forms";
 import { apiDurationLabel } from "./shared/duration";
 import { languageChanged } from "./shared/lang";
@@ -104,6 +105,8 @@ export interface MassimoParts {
   session(): number;
   /** Whether the number a plain load took is still the session's: an answer after a sign-out does nothing (UiParts D212). */
   stillSession(n: number): boolean;
+  /** The reader of what more than one plain load asks for, so that none asks while its read is on the way (shared/burst.ts): app.js' devices' configurations and Cubes' daylight-saving rules, providers.js' providers. */
+  sharedReader: typeof sharedReader;
   /**
    * A server's event of the stream (app.js connectEvents): Software update, Maintenance, Server backups and System info read
    * again what it says has changed while their page is shown, and a
@@ -179,6 +182,7 @@ register("serverEvent", (ev: ServerEvent) => {
 });
 register("session", session);
 register("stillSession", stillSession);
+register("sharedReader", sharedReader);
 register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped
   closePopups();

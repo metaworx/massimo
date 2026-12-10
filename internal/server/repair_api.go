@@ -617,7 +617,13 @@ func resetAction(rt *runtime, name string, devices []cube.RFAddress, key string)
 // its wall thermostat, else its first radiator thermostat, a dead one
 // passed over (cubeio.MasterCandidate, RoomMajority.D9, in place of
 // D167), where the metadata's master is no thermostat of the room
-// (item 3).
+// (item 3). An empty room, with no RT or WT by its C lines and the
+// metadata alike, hidden devices counted (cubeio.RoomEmpty), gets none,
+// 000000, where it names another master (AP FakeGroup v1.2, Block 7),
+// the metadata alone, as a move that empties a room writes it. A room
+// without a thermostat by its C lines that is at 000000 already, or
+// whose metadata still holds an RT or WT, has nothing to name: the
+// placement repairs the latter first.
 func (s *Server) buildMaster(r *http.Request, rt *runtime) (*repairAction, error) {
 	room, md, err := s.visibleRoom(rt, r)
 	if err != nil {
@@ -629,7 +635,10 @@ func (s *Server) buildMaster(r *http.Request, rt *runtime) (*repairAction, error
 	}
 	next, ok := cubeio.MasterCandidate(snap, room.ID, hidden)
 	if !ok {
-		return nil, refuse(http.StatusConflict, codeRepairMasterNone, room.ID)
+		if room.RFAddress == 0 || !cubeio.RoomEmpty(snap, md, room.ID, nil) {
+			return nil, refuse(http.StatusConflict, codeRepairMasterNone, room.ID)
+		}
+		next = 0 // an empty room's master: none
 	}
 	cp := *md
 	cp.Rooms = append([]cube.RoomMeta(nil), md.Rooms...)
@@ -790,10 +799,10 @@ func (s *Server) buildResend(r *http.Request, rt *runtime) (*repairAction, error
 // buildPlace places a device in the room the metadata lists it in, where
 // its C line names another room or none: a move from its C line's room,
 // cubeio.MoveCommands, or the placement's link half alone from none
-// (item 3). The metadata stays as it is; the room's settings are not
-// copied (item 2 re-sends them). A thermostat's run holds the room's
-// state before its steps, as an add does (hold; AP RoomMajority,
-// D15-A): a placed device brings its state as an added one.
+// (item 3), planned by planDeviceMove. The metadata stays as it is; the
+// room's settings are not copied (item 2 re-sends them). A thermostat's
+// run holds the room's state before its steps, as an add does (hold; AP
+// RoomMajority, D15-A): a placed device brings its state as an added one.
 func (s *Server) buildPlace(r *http.Request, rt *runtime) (*repairAction, error) {
 	c, listed, md, err := s.repairDevice(r, rt)
 	if err != nil {
@@ -813,25 +822,17 @@ func (s *Server) buildPlace(r *http.Request, rt *runtime) (*repairAction, error)
 	if _, ok := rt.hidden().Room(md, to); !ok {
 		return nil, refuse(http.StatusNotFound, codeRoomUnknown, to)
 	}
-	if other, ok := secondWall(md, c.RFAddress, to); ok && c.Type == cube.DeviceWallThermostat {
-		return nil, refuse(http.StatusConflict, codeRoomWallTaken, to, other.String())
+	// The plan half edits a copy that is never written: the repair leaves
+	// the metadata as it is.
+	cp := *md
+	cp.Devices = append([]cube.DeviceMeta(nil), md.Devices...)
+	m, err := planDeviceMove(rt.client.Snapshot(), rt.hidden(), &cp, c, c.RoomID, to, nil)
+	if err != nil {
+		return nil, err
 	}
-	var members []cube.DeviceMeta
-	for _, d := range md.Devices {
-		if d.RoomID == to {
-			members = append(members, d)
-		}
-	}
-	out, in := cubeio.MoveCommands(rt.client.Snapshot(), c.RFAddress, c.Type, c.RoomID, to, members, rt.hidden())
-	a := &repairAction{name: "move", device: c.RFAddress, rooms: []uint8{c.RoomID, to}, reread: []cube.RFAddress{c.RFAddress}, structure: true,
+	a := &repairAction{name: "move", device: c.RFAddress, reread: []cube.RFAddress{c.RFAddress}, structure: true,
 		details: map[string]any{"from": c.RoomID, "to": to}}
-	if c.Type.IsThermostat() {
-		a.hold = to
-	}
-	if len(out.Lines) > 0 { // its C line names a room
-		a.steps = append(a.steps, repairCmd{what: fmt.Sprintf("unlink %s from room %d", c.RFAddress, c.RoomID), cmd: out})
-	}
-	a.steps = append(a.steps, repairCmd{what: fmt.Sprintf("link %s into room %d", c.RFAddress, to), cmd: in})
+	m.addSteps(a)
 	return a, nil
 }
 

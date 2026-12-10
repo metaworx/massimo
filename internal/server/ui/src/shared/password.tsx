@@ -25,8 +25,9 @@
  * does: 8 to 64 code points, as typed, none of the commonest passwords
  * (AP CommonPasswords: the server's list, ui/common-passwords.bin,
  * commonPasswords, fetched at the first key in a new password's field,
- * where /healthz says the server refuses them, commonOn; a submit waits
- * for it and, where it is not had, asks the user, useListWait, D13-C),
+ * where /healthz says the server refuses them, commonOn; a submit the
+ * form does not refuse without it (D14-B) waits for it and, where it is
+ * not had, asks the user, useListWait, D13-C),
  * and no word of its context, the
  * user's names and the server's (D50-A; passwordRefusal, which gives it
  * the server's, serverNames); and the line under the field of a new
@@ -48,6 +49,7 @@ import { Copy } from "./copy";
 import { Field } from "./field";
 import { Icon } from "./icon";
 import { useLang } from "./lang";
+import { page } from "./pages";
 import { session, stillSession } from "./session";
 import { sha1 } from "./sha1";
 import { ListError, type SuggestKind, suggestPassword } from "./suggest";
@@ -196,6 +198,11 @@ function focusSubmit(form: HTMLFormElement): void {
   form.querySelector<HTMLElement>('[type="submit"]')?.focus();
 }
 
+/** keepFocus gives the form's submit button the focus where the form's question has it, about to go; a focus elsewhere stays. */
+function keepFocus(form: HTMLFormElement): void {
+  if (form.querySelector(".pw-ask")?.contains(document.activeElement)) focusSubmit(form);
+}
+
 /**
  * ListQuestion is the question a form asks where the new password could
  * not be checked against the common ones (AP CommonPasswords, D13-C):
@@ -238,54 +245,91 @@ function ListQuestion({ trying, retry, use, cancel }: { trying: boolean; retry: 
   );
 }
 
+/** submitForm submits the form as its button does; a browser without requestSubmit (an older Safari) is sent the event its handler hears. */
+function submitForm(form: HTMLFormElement): void {
+  if (form.requestSubmit) form.requestSubmit();
+  else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+}
+
+/** watchLeaving calls left as a fold or a dialog the form is in closes, or, for a form in no dialog, as another page of the app is shown, and returns what ends the watch. A dialog stays before the user whatever page is behind it. */
+function watchLeaving(form: HTMLFormElement, left: () => void): () => void {
+  const watch = new MutationObserver((records) => {
+    if (toggled(records)) left();
+  });
+  for (let d = form.closest("details, dialog"); d; d = d.parentElement?.closest("details, dialog") ?? null) {
+    watch.observe(d, { attributes: true, attributeFilter: ["open"], attributeOldValue: true });
+  }
+  const on = page.peek();
+  const unsubscribe = form.closest("dialog") ? undefined : page.subscribe((now) => {
+    if (now !== on) left();
+  });
+  return () => {
+    watch.disconnect();
+    unsubscribe?.();
+  };
+}
+
 /**
  * useListWait holds a form's submit until the new password can be checked
- * against the common ones (AccessEnds.D27-A; AP CommonPasswords, D13-C):
- * waits is asked in the submit's handler, with the new password as its
- * field holds it, and where it answers true the handler returns, having
- * sent nothing. Once the list has come, the form is submitted again, and
- * the handler then checks the password. Where it has not come within
- * LIST_WAIT, or its fetch failed, or /healthz has not said whether such
- * passwords are refused, the form asks, in question, which the caller
- * draws by its buttons: Try again fetches anew and does as above, as a
- * submit while it asks does; Use it anyway submits the form, whose
- * handler checks what there is, the length and the names; Cancel leaves
- * the form as typed. What was missing coming while it asks does as a Try
- * again that got it. Nothing is submitted, and nothing asked, where the
- * password changed meanwhile, the form is gone or hidden, or the session
- * ended; a second submit while one waits does nothing, but one of a
- * password changed since is held in its place. Where the server has the
- * list turned off, nothing waits and nothing is asked.
+ * against the common ones (AccessEnds.D27-A; AP CommonPasswords, D13-C),
+ * and only a submit the form would send (D14-B): stops is asked in the
+ * submit's handler, with the new password as its field holds it and with
+ * refuses, the form's own checks of what is typed, which say what is
+ * wrong and answer true; where stops answers true the handler returns,
+ * having sent nothing. refuses is asked first, at every submit: a form it
+ * refuses waits for nothing and asks nothing, and a submit waited for or
+ * asked about before is taken back, the focus, where the question still
+ * has it, going to the submit button. Else, once the list has come, the
+ * form is submitted again, and refuses then checks the password against
+ * it too. Where it has not come within LIST_WAIT, or its fetch failed, or
+ * /healthz has not said whether such passwords are refused, the form
+ * asks, in question, which the caller draws by its buttons: Try again
+ * submits the form, which fetches anew and does as above, as every submit
+ * while it asks does; Use it anyway submits the form, whose handler
+ * checks what there is, the length and the names; Cancel leaves the form
+ * as typed. What was missing coming while it asks does as a Try again
+ * that got it. Nothing is submitted, and nothing asked, where the
+ * password changed meanwhile, the form is gone or hidden, a fold or a
+ * dialog it is in closed, another page of the app was shown (a form in no
+ * dialog), or the session ended; a second submit while one
+ * waits does nothing, but one of a password changed since is held in its
+ * place. Where the server has the list turned off, nothing waits and
+ * nothing is asked.
  */
-export function useListWait(): { waits: (ev: Event, password: () => string) => boolean; question: ComponentChildren } {
+export function useListWait(): { stops: (ev: Event, password: () => string, refuses: () => boolean) => boolean; question: ComponentChildren } {
   const [asked, setAsked] = useState<HeldSubmit | null>(null);
   const [trying, setTrying] = useState(false);
   // the submit waited for or asked about, and whether its wait runs
   const latest = useRef<HeldSubmit | null>(null);
   const waiting = useRef(false);
   const again = useRef(false);
+  // ends the watch for the form of that submit being closed or left (watchLeaving)
+  const unwatch = useRef<(() => void) | null>(null);
+  useEffect(() => () => unwatch.current?.(), []);
   const drop = () => {
+    unwatch.current?.();
     latest.current = null;
     waiting.current = false;
     setAsked(null);
     setTrying(false);
   };
+  // submitted again, to be sent without waiting
   const send = (form: HTMLFormElement) => {
     again.current = true;
-    // a browser without requestSubmit (an older Safari) is sent the event its handler hears
-    if (form.requestSubmit) form.requestSubmit();
-    else form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+    submitForm(form);
     again.current = false; // where the browser's own check of the form stopped it
   };
   // what the check needs has come: the question gone, the form submitted again
   const proceed = (h: HeldSubmit) => {
-    if (h.form.querySelector(".pw-ask")?.contains(document.activeElement)) focusSubmit(h.form);
+    keepFocus(h.form);
     drop();
     send(h.form);
   };
   const wait = (h: HeldSubmit) => {
     latest.current = h;
     waiting.current = true;
+    unwatch.current?.();
+    unwatch.current = watchLeaving(h.form, drop);
     void canCheck().then((can) => {
       if (latest.current !== h) return; // taken back meanwhile
       waiting.current = false;
@@ -323,11 +367,16 @@ export function useListWait(): { waits: (ev: Event, password: () => string) => b
     asked.form.addEventListener("input", typed);
     return () => asked.form.removeEventListener("input", typed);
   });
-  const waits = (ev: Event, password: () => string) => {
-    if (again.current) {
-      again.current = false;
-      return false;
+  const stops = (ev: Event, password: () => string, refuses: () => boolean) => {
+    const resent = again.current;
+    again.current = false;
+    if (refuses()) {
+      // a refusal that gave no field the focus leaves it on the question that goes (its Try again)
+      keepFocus(ev.currentTarget as HTMLFormElement);
+      if (latest.current) drop();
+      return true;
     }
+    if (resent) return false;
     const typed = password();
     // a second submit while one waits does nothing; one of a password changed since takes its place
     if (waiting.current && latest.current?.typed === typed) return true;
@@ -343,7 +392,11 @@ export function useListWait(): { waits: (ev: Event, password: () => string) => b
   const question = asked && !come && (
     <ListQuestion
       trying={trying}
-      retry={() => retry({ ...asked })}
+      retry={() => {
+        // by a submit, so that a form changed since says what it refuses now
+        if (stands(asked)) submitForm(asked.form);
+        else drop();
+      }}
       use={() => {
         const still = stands(asked);
         focusSubmit(asked.form);
@@ -356,7 +409,7 @@ export function useListWait(): { waits: (ev: Event, password: () => string) => b
       }}
     />
   );
-  return { waits, question };
+  return { stops, question };
 }
 
 /** A refusal of the rule, in the answers of internal/password's testdata/cases.json; a password it takes is answered "" ("ok" there). */

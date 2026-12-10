@@ -18,19 +18,9 @@ import (
 	"go.metaworx.ch/massimo/internal/view"
 )
 
-const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
-
 func connect(t *testing.T) (*fakecube.Server, Writer, context.Context) {
 	t.Helper()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
@@ -203,16 +193,7 @@ func (o *observed) Finished(engine.Command, engine.Result) {}
 // The re-read after a write is a step of the writer's request, as every
 // command of the writer is, so that a failed re-read shows there.
 func TestRereadIsAStepOfTheRequest(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	obs := &observed{}

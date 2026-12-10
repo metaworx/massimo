@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // fakeChecks stands in for serve's start's checks (Options.StartChecks,
@@ -65,16 +67,6 @@ func keep(t *testing.T, root, text string) {
 	}
 }
 
-// settingsFile writes text as a -settings file and returns its path.
-func settingsFile(t *testing.T, text string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), ".env")
-	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 // A -settings file whose values serve's start refuses is refused with
 // every refusal, one a line, in the start's order, and the word that
 // nothing was written, before the install writes, runs or says anything: by a hand
@@ -82,7 +74,7 @@ func settingsFile(t *testing.T, text string) string {
 // too, and where a settings file is kept and it would not be copied (AP
 // StartConfiguration, D42-B, D52-A).
 func TestInstallRefusesValuesTheStartRefuses(t *testing.T) {
-	settings := settingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_LOG_LEVEL=bad\nMASSIMO_HSTS=bad\n")
+	settings := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_LOG_LEVEL=bad\nMASSIMO_HSTS=bad\n")
 	want := "-settings: " + settings + ": serve's start refuses:\n" + `  MASSIMO_HSTS "bad": refused` + "\n" + `  MASSIMO_LOG_LEVEL "bad": refused` + "\nnothing was written"
 	for _, k := range installKinds {
 		for _, c := range []struct{ dry, kept bool }{{false, false}, {true, false}, {false, true}} {
@@ -92,14 +84,14 @@ func TestInstallRefusesValuesTheStartRefuses(t *testing.T) {
 			if c.kept {
 				keep(t, root, "MASSIMO_API_TOKEN=mine\n")
 			}
-			before := tree(t, root)
+			before := testkit.FileTree(t, root)
 			o.Settings, o.DryRun, o.StartChecks = settings, c.dry, (&fakeChecks{}).run
 			err := install(o)
 			what := fmt.Sprintf("%s, dry run %v, kept %v", k.what, c.dry, c.kept)
 			if err == nil || err.Error() != want {
 				t.Errorf("%s: %v, want %s", what, err, want)
 			}
-			if after := tree(t, root); !maps.Equal(after, before) {
+			if after := testkit.FileTree(t, root); !maps.Equal(after, before) {
 				t.Errorf("%s: written before the refusal: %q, before %q", what, after, before)
 			}
 			if out.Len() != 0 || len(rec.cmds) != 0 {
@@ -116,7 +108,7 @@ func TestInstallRefusesValuesTheStartRefuses(t *testing.T) {
 // on a packaged box and by one on macOS, without -settings and with one
 // that is not copied over the kept file.
 func TestInstallWarnsOfAKeptFileTheStartRefuses(t *testing.T) {
-	good := settingsFile(t, "MASSIMO_API_TOKEN=u\n")
+	good := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=u\n")
 	const warning = "warning: " + EnvPath + `: the next start refuses: MASSIMO_HSTS "bad": refused` + "\n" +
 		"warning: " + EnvPath + `: the next start refuses: MASSIMO_SIGHUP "bad": refused` + "\n"
 	for _, k := range installKinds {
@@ -148,7 +140,7 @@ func TestInstallWarnsOfAKeptFileTheStartRefuses(t *testing.T) {
 // file or of a kept one, and the start's checks read none; elsewhere it
 // is refused.
 func TestInstallDarwinFixesTheProcessFormat(t *testing.T) {
-	settings := settingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_LOG_PROCESS_FORMAT=bad\n")
+	settings := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_LOG_PROCESS_FORMAT=bad\n")
 	for _, k := range installKinds {
 		for _, kept := range []bool{false, true} {
 			var out bytes.Buffer
@@ -191,7 +183,7 @@ func TestInstallChecksTheValuesTheNextStartReads(t *testing.T) {
 		o.Root, o.Binary, o.Out, o.Run, o.StartChecks = root, bin, &bytes.Buffer{}, (&recorder{}).run, checks.run
 		return checks, Install(o)
 	}
-	tlsHTTP := settingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS_HTTP=bad\n")
+	tlsHTTP := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS_HTTP=bad\n")
 	if _, err := check(Options{Settings: tlsHTTP, TLS: "off"}); err != nil {
 		t.Errorf("-tls off over MASSIMO_TLS_HTTP: %v", err)
 	}
@@ -203,7 +195,7 @@ func TestInstallChecksTheValuesTheNextStartReads(t *testing.T) {
 	cert, key := filepath.Join(src, "c.pem"), filepath.Join(src, "k.pem")
 	os.WriteFile(cert, []byte("CERT"), 0o644)
 	os.WriteFile(key, []byte("KEY"), 0o600)
-	checks, err := check(Options{Settings: settingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS=self-signed\n"), TLSCert: cert, TLSKey: key})
+	checks, err := check(Options{Settings: testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS=self-signed\n"), TLSCert: cert, TLSKey: key})
 	if err != nil || len(checks.seen) == 0 {
 		t.Fatalf("-tls-cert and -tls-key: %v, checked %d times", err, len(checks.seen))
 	}
@@ -219,7 +211,7 @@ func TestInstallChecksTheValuesTheNextStartReads(t *testing.T) {
 			{"a relative path", "keys/bad", StateDir + "/keys/bad"},
 		} {
 			root, o, install := k.opts(t, &recorder{}, &bytes.Buffer{})
-			o.Settings, o.StartChecks = settingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS_KEY="+c.value+"\n"), (&fakeChecks{}).run
+			o.Settings, o.StartChecks = testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS_KEY="+c.value+"\n"), (&fakeChecks{}).run
 			err := install(o)
 			if want := fmt.Sprintf("%s %q: refused", tlsKeyVar, filepath.Join(root, c.at)); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s, %s: %v, want %s", k.what, c.what, err, want)
@@ -259,7 +251,7 @@ func TestServiceWorkingDirectories(t *testing.T) {
 // point: -tls acme's names, -tls-cert and -tls-key's pair; beside a
 // -settings file one refusal names both, with every refusal of either.
 func TestInstallRefusesTLSOptionsTheStartRefuses(t *testing.T) {
-	settings := settingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_HSTS=bad\n")
+	settings := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_HSTS=bad\n")
 	for _, k := range installKinds {
 		for _, c := range []struct{ settings, want string }{
 			{"", "-tls acme: serve's start refuses:\n" + `  MASSIMO_TLS_NAMES "bad": refused` + "\nnothing was written"},
@@ -268,12 +260,12 @@ func TestInstallRefusesTLSOptionsTheStartRefuses(t *testing.T) {
 			var out bytes.Buffer
 			rec := &recorder{}
 			root, o, install := k.opts(t, rec, &out)
-			before := tree(t, root)
+			before := testkit.FileTree(t, root)
 			o.Settings, o.TLS, o.TLSNames, o.StartChecks = c.settings, "acme", "bad", (&fakeChecks{}).run
 			if err := install(o); err == nil || err.Error() != c.want {
 				t.Errorf("%s, -settings %q: %v, want %s", k.what, c.settings, err, c.want)
 			}
-			if after := tree(t, root); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
+			if after := testkit.FileTree(t, root); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
 				t.Errorf("%s, -settings %q: before the refusal wrote, said %q, ran %q", k.what, c.settings, out.String(), rec.cmds)
 			}
 		}
@@ -302,13 +294,13 @@ func TestInstallRefusesARelativeHook(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			before := tree(t, root)
+			before := testkit.FileTree(t, root)
 			o.TLS, o.TLSNames, o.ACMEDNSHook = "acme", "massimo.example.net", hook
 			want := fmt.Sprintf("-acme-dns-hook %q: give the hook's absolute path", hook)
 			if err := install(o); err == nil || err.Error() != want {
 				t.Errorf("%s, %s: %v, want %s", k.what, hook, err, want)
 			}
-			if after := tree(t, root); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
+			if after := testkit.FileTree(t, root); !maps.Equal(after, before) || out.Len() != 0 || len(rec.cmds) != 0 {
 				t.Errorf("%s, %s: before the refusal wrote, said %q, ran %q", k.what, hook, out.String(), rec.cmds)
 			}
 		}

@@ -34,14 +34,11 @@ import os
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width, show_view,
-                     toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until)
-from test_first_owner import OPEN, mismatch_said_once, owner_card, start_page, stub_creation
-from test_login import sign_in
-from test_password_eye import STATE, eye_of, fresh_page, reopen, say_reveal
-from test_password_rule import REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, line, words
-from test_users import keys_only_page, remove_user
+from conftest import URL, api_call, keys_only_page
+from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
+                     show_view, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation,
+                     EYE_STATE, OPEN_SERVER, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, eye_of, mismatch_said_once, owner_card, reopen,
+                     rule_line, say_reveal, page_text)
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "words-en.txt")
 I18N = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "i18n")
@@ -138,7 +135,7 @@ def says_next(page, field, kind, what):
     """The dice labelled, aria-label and title, by what its next press
     gives: five words or twenty characters."""
     dice = dice_of(page, field)
-    want = words(page, NEXT[kind])
+    want = page_text(page, NEXT[kind])
     got = [dice.get_attribute("aria-label"), dice.get_attribute("title")]
     assert got == [want, want], f"{field}: {what}: the dice says {kind} next: {got}"
 
@@ -313,7 +310,7 @@ def shown_line(page, field, value):
     s = page.evaluate(SHOWN_LINE, [field, worst(page, value)])
     assert s is not None and s["copy"] is not None, f"{field}: the shown line, with the suggestion's copy: {s}"
     c, i = s["copy"], s["icon"]
-    name = words(page, "password.copyName")
+    name = page_text(page, "password.copyName")
     assert s["text"] == value and c["words"] == value, f"{field}: the shown line holds the field's value whole: {s['text']!r}, {value!r}"
     assert s["hidden"] is None and s["translate"] == "no", f"{field}: the line not aria-hidden, not translated: {s}"
     assert c["role"] == "button" and c["tabindex"] == "0" and c["copyable"] and c["name"] == name and c["title"] == name, \
@@ -370,9 +367,9 @@ def check_suggest(page, case, field, again, console):
     if again:
         assert value(page, again) == v, f"{again}: filled alike"
         assert page.locator(f"#{again}-shown").count() == 0, f"{again}: no line under the second field"
-    s = page.evaluate(STATE, field)
+    s = page.evaluate(EYE_STATE, field)
     assert s["type"] == "text", f"{field}: the suggestion shown: {s}"
-    assert line(page, field)["text"] == words(page, SUGGESTED), f"{field}: the rule's line says it was suggested: {line(page, field)}"
+    assert rule_line(page, field)["text"] == page_text(page, SUGGESTED), f"{field}: the rule's line says it was suggested: {rule_line(page, field)}"
     assert page.evaluate("(p) => window.MassimoParts.passwordProblem(p, [])", v) == "", f"{field}: the rule takes it"
     assert page.evaluate("document.activeElement && document.activeElement.classList.contains('pw-dice')"), f"{field}: the focus on the dice"
     says_next(page, field, "chars", "after five words")
@@ -410,8 +407,8 @@ def edited(page, field):
     page.locator("#" + field).press("End")
     page.locator("#" + field).press_sequentially("x")
     frames(page)
-    assert page.evaluate(STATE, field)["type"] == "password", f"{field}: edited, a password's field again"
-    assert line(page, field)["text"] == words(page, "password.fine"), f"{field}: the rule's line"
+    assert page.evaluate(EYE_STATE, field)["type"] == "password", f"{field}: edited, a password's field again"
+    assert rule_line(page, field)["text"] == page_text(page, "password.fine"), f"{field}: the rule's line"
     assert copy_of(page, field).count() == 0 and icon_of(page, field).count() == 0, f"{field}: edited, no copy in the shown line"
     shown = shown_state(page, field)
     assert shown is not None and shown["text"] == "", f"{field}: edited, no password in the shown line, its place kept: {shown}"
@@ -424,13 +421,13 @@ def reset_ends(page, field, reset):
     copy gone, and the next press gives five words again, a new start (AP
     AccessEnds, D50-A)."""
     press(page, field)
-    if dice_of(page, field).get_attribute("aria-label") != words(page, NEXT["chars"]):
+    if dice_of(page, field).get_attribute("aria-label") != page_text(page, NEXT["chars"]):
         press(page, field)  # so that, but for the Reset, the next press would give twenty characters
     says_next(page, field, "chars", "before Reset")
-    assert page.evaluate(STATE, field)["type"] == "text"
+    assert page.evaluate(EYE_STATE, field)["type"] == "text"
     page.locator(reset).click()
     frames(page)
-    s = page.evaluate(STATE, field)
+    s = page.evaluate(EYE_STATE, field)
     assert s["value"] == "" and s["type"] == "password" and s.get("pressed", "false") == "false", f"{field}: Reset ends the suggestion: {s}"
     assert copy_of(page, field).count() == 0 and page.locator(f"#{field}-shown").count() == 0, f"{field}: Reset: no line, no copy"
     no_row(page, field)
@@ -444,7 +441,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     Again changed, keeps the suggestion in
     the field, a password's field again, and empties the shown line, its
     place kept; a suggestion creates the owner."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     console = watch_console(page)
     owner_card(page)
     page.locator("#setup-user").fill("owner")
@@ -453,7 +450,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     page.locator("#setup-again").fill(kept + "x")
     page.locator("#setup-form button[type=submit]").click()
     mismatch_said_once(page, "setup-again", "#setup-msg", "the passwords differ")
-    assert value(page, "setup-password") == kept and page.evaluate(STATE, "setup-password")["type"] == "password", \
+    assert value(page, "setup-password") == kept and page.evaluate(EYE_STATE, "setup-password")["type"] == "password", \
         "refused: the suggestion kept in the field, a password's field again"
     shown = shown_state(page, "setup-password")
     assert shown is not None and shown["text"] == "", f"refused: the shown line empty, its place kept: {shown}"
@@ -473,7 +470,7 @@ def test_the_shown_line_ends_as_the_card_closes(new_context, case, watch, guard)
     again, from the open server's banner, shows no line until the next
     press. Fails on the page before: the closed card's line held the
     suggestion until the card's next opening."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     v = press(page, "setup-password")
     page.locator("#setup-skip").click()
@@ -507,7 +504,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
         check_suggest(page, case, "me-new", "me-again", console)
         edited(page, "me-new")
         v = press(page, "me-new")
-        if dice_of(page, "me-new").get_attribute("aria-label") != words(page, NEXT["chars"]):
+        if dice_of(page, "me-new").get_attribute("aria-label") != page_text(page, NEXT["chars"]):
             v = press(page, "me-new", v)  # so that, but for the save, the next press would give twenty characters
         says_next(page, "me-new", "chars", "before the save")
         put = []
@@ -523,7 +520,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
             page.locator("#me-password-form button[type=submit]").click()
             assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
             assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
-            assert page.evaluate(STATE, "me-new")["type"] == "password", "hidden at the submit"
+            assert page.evaluate(EYE_STATE, "me-new")["type"] == "password", "hidden at the submit"
             assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
             says_next(page, "me-new", "words", "after the save, a new start")
         finally:
@@ -536,7 +533,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
 def test_my_profiles_change_password(new_context, case, watch, guard):
     """My profile of the operator: Change password, the current one apart;
     the dice fills the new one twice and leaves the current one alone."""
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     console = watch_console(page)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
@@ -582,7 +579,7 @@ def test_the_users_forms(page, case):
         toggle_fold(page, ".user-panel[data-name='%s']" % name)
         page.locator("#" + field).wait_for(state="visible")
         assert page.locator(f"#{field}-shown").count() == 0, "the panel closed and opened: the shown line gone with the new start"
-        assert page.evaluate(STATE, field)["type"] == "password", "and the suggestion hidden"
+        assert page.evaluate(EYE_STATE, field)["type"] == "password", "and the suggestion hidden"
         says_next(page, field, "words", "the panel closed and opened, a new start")
     finally:
         remove_user(name)
@@ -596,7 +593,7 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     key leaves the turn, AP AccessEnds, D50-A). With the eye on, a
     password shown by it stays shown after an edit of a suggestion, and
     the eye pressed on a suggestion hides it."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     say_reveal(page, False)
     page.reload()
     owner_card(page)
@@ -604,25 +601,25 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     frames(page)
     assert page.locator(".pw-eye").count() == 0, "no eye"
     shown = press(page, "setup-password")
-    assert page.evaluate(STATE, "setup-password")["type"] == "text", "the suggestion shown, without the eye"
+    assert page.evaluate(EYE_STATE, "setup-password")["type"] == "text", "the suggestion shown, without the eye"
     shown_line(page, "setup-password", shown)
     edited(page, "setup-password")
     after = press(page, "setup-password")
     assert is_chars(after), f"the press after a key gives the kind the dice named, twenty characters: {after!r}"
-    on = start_page(new_context, guard, watch, OPEN)
+    on = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(on)
     eye_of(on, "setup-password").click()
     press(on, "setup-password")
-    edited_on = on.evaluate(STATE, "setup-password")
+    edited_on = on.evaluate(EYE_STATE, "setup-password")
     assert edited_on["type"] == "text" and edited_on["pressed"] == "true", f"shown by the eye and suggested: {edited_on}"
     on.locator("#setup-password").press_sequentially("x")
     frames(on)
-    s = on.evaluate(STATE, "setup-password")
+    s = on.evaluate(EYE_STATE, "setup-password")
     assert s["type"] == "text" and s["pressed"] == "true", f"edited: as the eye had it, shown: {s}"
     eye_of(on, "setup-password").click()
     press(on, "setup-password")
     eye_of(on, "setup-password").click()
-    s = on.evaluate(STATE, "setup-password")
+    s = on.evaluate(EYE_STATE, "setup-password")
     assert s["type"] == "password" and s["pressed"] == "false", f"the eye pressed on a suggestion hides it: {s}"
     frames(on)
     assert shown_state(on, "setup-password")["text"] == "", "and the shown line with it"
@@ -710,7 +707,7 @@ def test_the_dice_names_its_next_kind_in_every_language(new_context, case, watch
     giving the kind its label named. Fails on the page before: Suggest a
     password."""
     for lang, said in DICE_SAYS.items():
-        page = start_page(new_context, guard, watch, OPEN, init=lang_init(lang))
+        page = own_page(new_context, guard, watch, OPEN_SERVER, init=lang_init(lang))
         owner_card(page)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
         frames(page)
@@ -751,11 +748,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
     the word list not had did."""
     for lang in ("en", "de", "fr", "it", "nl", "pl"):
         texts = texts_of(lang)
-        ctx = new_context()
-        ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-        ctx.add_init_script(lang_init(lang))
-        page = ctx.new_page()
-        guard.page = page
+        page = own_page(new_context, guard, watch, token=True, init=lang_init(lang))
         safe_route(page, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
         page.goto(URL)
         wait_rooms(page)
@@ -770,7 +763,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         assert r["text"] == texts["password.noList"], f"{lang}: in its words: {r}"
         assert r["height"] <= r["lineHeight"] + 0.5 and abs(r["place"] - r["lineHeight"]) <= 0.5, \
             f"{lang}: the line and its place one line tall at 390 px: {r}"
-        ctx.close()
+        page.context.close()
 
 
 def copied_here(page, sel, v, what, clipboard=True):
@@ -778,7 +771,7 @@ def copied_here(page, sel, v, what, clipboard=True):
     so: "Copied" above it, in the page's bubble, and in the bubble's
     status region #bubble-status, the focus on it still; with clipboard,
     the browser's clipboard holds v."""
-    where = wait_bubble_at(page, sel, words(page, "copy.done"))
+    where = wait_bubble_at(page, sel, page_text(page, "copy.done"))
     assert where in ("above", "below"), f"{what}: Copied shows at it: {where}"
     assert wait_until(page, BUBBLE_STATUS + " === t('copy.done')", 3), f"{what}: said in the status region"
     assert page.evaluate(FOCUSED, sel), f"{what}: the focus stays on it"
@@ -800,7 +793,7 @@ def test_copy(page, case):
     open_fold(page, "#me-password")
     v = press(page, "me-new", "")
     line, icon = "#me-new-shown .pw-copy", "#me-new-shown .copy-icon"
-    name = words(page, "password.copyName")
+    name = page_text(page, "password.copyName")
     assert page.locator(line).get_attribute("aria-label") == name and page.locator(icon).get_attribute("aria-label") == name, "named"
     # the clipboard and the status region emptied, the bubble taken away, so that each copy is seen anew
     clear = """() => {
@@ -844,13 +837,13 @@ def test_copy(page, case):
         finally:
             page.evaluate("""() => Object.defineProperty(navigator, "clipboard", { value: window.__clip, configurable: true })""")
         assert page.evaluate("navigator.clipboard.readText()") == v, "the fallback copies"
-        assert value(page, "me-new") == v and page.evaluate(STATE, "me-new")["type"] == "text", "the suggestion still shown"
+        assert value(page, "me-new") == v and page.evaluate(EYE_STATE, "me-new")["type"] == "text", "the suggestion still shown"
         # copied, then the dice pressed while Copied still shows: the new suggestion, which nobody copied, is not marked so:
         # the bubble, held, goes with the element it was shown at
         for what, sel in (("the line", line), ("its icon", icon)):
             page.evaluate(clear)
             page.locator(sel).click()
-            where = wait_bubble_at(page, sel, words(page, "copy.done"))
+            where = wait_bubble_at(page, sel, page_text(page, "copy.done"))
             assert where in ("above", "below"), f"{what}: Copied shows at it: {where}"
             n = press(page, "me-new", value(page, "me-new"))
             shown = bubble(page)
@@ -954,7 +947,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     suggestion that comes after the card opened anew fills nothing. Fails
     on the page before: the second press gave words, and the press after a
     failed fetch asked for words again."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     held = []
     safe_route(page, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(page)
@@ -977,7 +970,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     assert five_words(w) and w != v, f"the list kept: the next press of words fills: {w!r}"
     assert fetched(page) == 1, "fetched once"
     # a fetch that fails, on a page of its own
-    failing = start_page(new_context, guard, watch, OPEN)
+    failing = own_page(new_context, guard, watch, OPEN_SERVER)
     safe_route(failing, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
     owner_card(failing)
     dice_of(failing, "setup-password").click()
@@ -993,7 +986,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     assert wait_until(failing, "document.getElementById('setup-password').value.split('-').length >= 5", 5), "the press after fetches it again"
     assert fetched(failing) == 2, f"fetched again: {fetched(failing)}"
     # a suggestion that comes after the card opened anew: nothing filled, no shown line
-    late = start_page(new_context, guard, watch, OPEN)
+    late = own_page(new_context, guard, watch, OPEN_SERVER)
     held = []
     safe_route(late, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(late)
@@ -1031,7 +1024,7 @@ def test_a_late_suggestion_does_not_overwrite_a_later_press(new_context, case, w
     """Words pressed while the list loads, then a second tap, which gives
     twenty characters at once: the characters fill, the words that come
     later do not replace them, and the dice says five words next."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     held = held_list(page)
     owner_card(page)
     dice_of(page, "setup-password").click()
@@ -1047,14 +1040,14 @@ def test_a_late_suggestion_does_not_overwrite_a_later_press(new_context, case, w
 def test_a_late_suggestion_does_not_overwrite_a_typed_password(new_context, case, watch, guard):
     """Words pressed while the list loads, then a password typed by hand:
     the suggestion that comes later does not replace it."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     held = held_list(page)
     owner_card(page)
     dice_of(page, "setup-password").click()
     page.locator("#setup-password").press_sequentially("typed-by-hand")
     let_list_go(page, held)
     assert value(page, "setup-password") == "typed-by-hand" and value(page, "setup-again") == "", "what was typed stays"
-    assert page.evaluate(STATE, "setup-password")["type"] == "password", "a password's field"
+    assert page.evaluate(EYE_STATE, "setup-password")["type"] == "password", "a password's field"
 
 
 def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
@@ -1085,7 +1078,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
         let_list_go(page, held)
         left = [value(page, "me-new"), value(page, "me-again")]
         assert left[0] in ("", "saved-by-hand") and left[1] in ("", "saved-by-hand"), f"nothing filled after the save: {left}"
-        assert page.evaluate(STATE, "me-new")["type"] == "password", "a password's field"
+        assert page.evaluate(EYE_STATE, "me-new")["type"] == "password", "a password's field"
     finally:
         page.evaluate(REAL_REGISTER)
         page.unroute("**/api/v1/users/owner")
@@ -1101,7 +1094,7 @@ def test_a_list_of_another_form_is_refused(new_context, case, watch, guard):
     with open(LIST, encoding="utf-8") as f:
         good = f.read()
     for what, body in (("CRLF", good.replace("\n", "\r\n")), ("a word twice", good.replace("zoom\n", "abacus\n"))):
-        page = start_page(new_context, guard, watch, OPEN)
+        page = own_page(new_context, guard, watch, OPEN_SERVER)
         safe_route(page, "**/ui/words-en.txt", (lambda b: lambda route: route.fulfill(status=200, content_type="text/plain", body=b))(body))
         owner_card(page)
         dice_of(page, "setup-password").click()
@@ -1129,7 +1122,7 @@ def reset_after_a_press(page, field, again, reset):
     assert value(page, field) == "", f"{field}: emptied by Reset"
     let_list_go(page, held)
     assert value(page, field) == "" and (not again or value(page, again) == ""), f"{field}: nothing filled after the Reset"
-    assert page.evaluate(STATE, field)["type"] == "password", f"{field}: a password's field"
+    assert page.evaluate(EYE_STATE, field)["type"] == "password", f"{field}: a password's field"
     assert page.locator(f"#{field}-shown").count() == 0, f"{field}: no shown line after the Reset"
     says_next(page, field, "words", "after the Reset")
 
@@ -1164,7 +1157,7 @@ def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case):
 def test_a_late_suggestion_does_not_overwrite_again(new_context, case, watch, guard):
     """Words pressed while the list loads, then a password typed into
     Again: the suggestion that comes later fills neither field."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     held = held_list(page)
     owner_card(page)
     dice_of(page, "setup-password").click()
@@ -1190,7 +1183,7 @@ def test_the_shown_line_stays_while_one_types(new_context, case, watch, guard):
     the line that showed the suggestion keeps its place, empty, its copy
     gone, no row comes, and nothing under the field, nor the field in the
     centred card, moves."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     press(page, "setup-password")
     before = page.evaluate(PLACES, "setup-password")

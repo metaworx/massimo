@@ -24,23 +24,6 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
-
-func startFake(t *testing.T) (*fakecube.Server, string) {
-	t.Helper()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { srv.Close() })
-	return srv, addr
-}
-
 // events is the watch of a client's events: made before its Run, it
 // sees each one, and the test reads Events no more.
 func events(t *testing.T, c *Client) *testkit.Watch[Event] {
@@ -116,7 +99,7 @@ func changedUntil(t *testing.T, c *Client, what string, cond func() bool) {
 
 func TestClientGreetingAndSnapshot(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -139,7 +122,7 @@ func TestClientGreetingAndSnapshot(t *testing.T) {
 
 	// The snapshot can be rendered back into the same lines.
 	lines := s.Lines()
-	orig, _ := fakecube.LoadGreeting(fixture)
+	orig := cubewatch.Greeting(t)
 	if len(lines) != len(orig) {
 		t.Fatalf("lines: got %d want %d", len(lines), len(orig))
 	}
@@ -152,7 +135,7 @@ func TestClientGreetingAndSnapshot(t *testing.T) {
 
 func TestClientSendAndPoll(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr, PollInterval: 50 * time.Millisecond})
@@ -181,7 +164,7 @@ func TestClientSendAndPoll(t *testing.T) {
 
 func TestClientReconnects(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	var mu sync.Mutex
 	current := addr
 	dial := func(ctx context.Context, _ string) (net.Conn, error) {
@@ -200,13 +183,7 @@ func TestClientReconnects(t *testing.T) {
 
 	// Kill the server side; the client must notice and reconnect to the
 	// replacement server.
-	greeting, _ := fakecube.LoadGreeting(fixture)
-	srv2 := &fakecube.Server{Greeting: greeting}
-	addr2, err := srv2.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv2.Close()
+	srv2, addr2 := cubewatch.Start(t)
 	mu.Lock()
 	current = addr2
 	mu.Unlock()
@@ -220,7 +197,7 @@ func TestClientReconnects(t *testing.T) {
 
 func TestReconnectRefreshesTheSnapshot(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -269,7 +246,7 @@ func TestReconnectRefreshesTheSnapshot(t *testing.T) {
 
 func TestConnectedFollowsTheConnection(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -291,7 +268,7 @@ func TestConnectedFollowsTheConnection(t *testing.T) {
 
 func TestClientWaitsForItsAddress(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Every dial is recorded: one without an address would go to
@@ -334,7 +311,7 @@ func TestClientWaitsForItsAddress(t *testing.T) {
 // other devices stay.
 func TestForgetDevice(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -407,7 +384,7 @@ func TestForgetDevice(t *testing.T) {
 // case (AP Logging v1.1, Block 1).
 func TestForgetDeviceCarriesLastView(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -481,7 +458,7 @@ func TestForgetDeviceCarriesLastView(t *testing.T) {
 // reader is slow to apply it, so that a read right after sees the reply.
 func TestSendReturnsWithTheReplyApplied(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -556,16 +533,7 @@ func TestApplyLocalAnswersNoSend(t *testing.T) {
 // its own and not a late A of the deletion.
 func TestSendWaitsForEveryAOfADelete(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := &fakecube.Server{Greeting: greeting, ReplyGap: 100 * time.Millisecond}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
+	_, addr := cubewatch.Start(t, func(fc *fakecube.Server) { fc.ReplyGap = 100 * time.Millisecond })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -586,7 +554,7 @@ func TestSendWaitsForEveryAOfADelete(t *testing.T) {
 // held for it (fakecube's Pause).
 func goneFake(t *testing.T) (*fakecube.Server, string) {
 	t.Helper()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	srv.Pause()
 	return srv, addr
 }
@@ -597,7 +565,7 @@ func goneFake(t *testing.T) (*fakecube.Server, string) {
 // the test waits for the connection.
 func TestSetAddressCutsTheBackoffShort(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	_, gone := goneFake(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -641,10 +609,7 @@ func TestReconnectWhileDisconnected(t *testing.T) {
 // device it describes is still there when the greeting ends.
 func TestGreetingCLineAnsweringASend(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	server, client := net.Pipe()
 	defer server.Close()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -735,7 +700,7 @@ var (
 // loss is reported again.
 func TestALostCubeIsReportedOnce(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -778,7 +743,7 @@ func TestALostCubeIsReportedOnce(t *testing.T) {
 // a deliberate Reconnect is none.
 func TestLostFromALossToTheNextGreeting(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond})
@@ -842,7 +807,7 @@ func TestLostFromALossToTheNextGreeting(t *testing.T) {
 // state: the client's dials to a paused fake fail without a change.
 func TestLostSinceFromALossToTheNextGreeting(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond})
@@ -881,7 +846,7 @@ func TestLostSinceFromALossToTheNextGreeting(t *testing.T) {
 // 30 s, and connected again once it answers.
 func TestSilentCubeIsLostAfterTwoPolls(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -925,7 +890,7 @@ func (h holdLost) Handle(_ context.Context, r slog.Record) error {
 // it, both follow (AP LostOrder).
 func TestLostAfterItsWarning(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	h := holdLost{once: new(sync.Once), held: make(chan struct{}), release: make(chan struct{})}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -967,7 +932,7 @@ func TestLostAfterItsWarning(t *testing.T) {
 // channel and Lost has not, and Lost closes the next one after it.
 func TestChangedAtTheGreetingTheLossAndTheReturn(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	var dials atomic.Int64
 	dial := func(ctx context.Context, a string) (net.Conn, error) {
 		dials.Add(1)
@@ -1034,7 +999,7 @@ func TestChangedAtTheGreetingTheLossAndTheReturn(t *testing.T) {
 // seen and nothing else changes it.
 func TestChangedTwiceThroughAReconnect(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1095,7 +1060,7 @@ func TestChangedTwiceThroughAReconnect(t *testing.T) {
 // reads the channel, or returns, before the greeting has swapped it.
 func TestReconnectAtAGreetingWaitsForTheNext(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr, Backoff: 10 * time.Millisecond})
@@ -1213,7 +1178,7 @@ type lateGreeting struct {
 // fake.
 func newLateGreeting(t *testing.T, atClose func(*Client), later func() error) *lateGreeting {
 	t.Helper()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	lg := &lateGreeting{srv: srv, held: make(chan struct{})}
 	dial := func(ctx context.Context, a string) (net.Conn, error) {
 		if lg.holding.Load() {
@@ -1554,7 +1519,7 @@ func TestAGreetingAsTheSessionEndsAfterALossLeavesItLost(t *testing.T) {
 // lines, as it handled the greeting's, without a change.
 func TestChangedStaysOpenWhileNothingChanges(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr, PollInterval: 20 * time.Millisecond})
@@ -1578,7 +1543,7 @@ func TestChangedStaysOpenWhileNothingChanges(t *testing.T) {
 // answers, keeps the connection.
 func TestOneMissedPollKeepsTheConnection(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1606,7 +1571,7 @@ func TestOneMissedPollKeepsTheConnection(t *testing.T) {
 // ends they do.
 func TestSilentCubeWhilePairingIsKept(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -1693,7 +1658,7 @@ func TestAReminderWhileTheCubeStaysDown(t *testing.T) {
 // other: reported once, and its end once.
 func TestAFailedReconnectIsALoss(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	var refuse atomic.Bool
 	dial := func(ctx context.Context, a string) (net.Conn, error) {
 		if refuse.Load() {

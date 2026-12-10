@@ -294,11 +294,15 @@ class MainActivity : AppCompatActivity() {
     // openAtStart opens the server marked "Open at start" at the address
     // it answers at, the LAN one first (Addresses.pick), in place of the
     // list; the list where it answers at neither, as a changed certificate
-    // does not. The window shows the app's background while it asks.
+    // does not. The window shows the app's background while it asks. A
+    // session held there owed a trade for one of the kept login's key is
+    // traded first, behind the login's prompt, as a tap does (Bridge.retrade,
+    // AP MobileApp D166-A); its prompt cancelled, the page opens at its card.
     private fun openAtStart(s: Server) {
         val fp = s.fp.ifEmpty { null }
         io.execute {
             val url = Addresses.pick(s, { u -> prober.probe(listOf(u), fp).first() })
+            val owed = url != null && runCatching { bridge.owes(s, url) }.getOrDefault(false)
             main.post {
                 if (isFinishing || isDestroyed) return@post
                 val origin = url?.let(Origins::of)
@@ -306,9 +310,14 @@ class MainActivity : AppCompatActivity() {
                     web.loadUrl(Origins.CONNECT_URL)
                     return@post
                 }
-                bridge.opened = Bridge.Opened(s.id, origin, url)
-                openServer(url)
-                bridge.postCodes(s.id, url)
+                val open = { withheld: Boolean ->
+                    if (!isFinishing && !isDestroyed) {
+                        bridge.opened = Bridge.Opened(s.id, origin, url, withheld)
+                        openServer(url)
+                        bridge.postCodes(s.id, url)
+                    }
+                }
+                if (owed) bridge.retrade(s, url, open) else open(false)
             }
         }
     }

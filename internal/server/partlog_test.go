@@ -16,6 +16,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // partSources are the sources of the parts a runtime starts.
@@ -53,12 +54,7 @@ func checkPartLines(t *testing.T, r *rig, fc *fakecube.Server, rt *runtime, prox
 // lines carry it once it has.
 func TestPartLinesOfThePlainCube(t *testing.T) {
 	t.Parallel()
-	fc := &fakecube.Server{Greeting: recorded(t)}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
+	fc, addr := cubewatch.Start(t, cubewatch.WithGreeting(recorded(t)))
 	ports := &testkit.Ports{}
 	proxyAddr := ports.Hold(t)
 	r := startServer(t, withLog(slog.LevelDebug), withOptions(Options{Proxy: []ProxyListener{{CubeAddr: addr, Addr: proxyAddr}}}), listenOn(ports),

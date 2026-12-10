@@ -6,14 +6,15 @@ package server
 // GET /api/v1/system: what System settings → System Info shows about the
 // server and the computer it runs on, beside what /healthz tells anyone
 // (the version, the start, the certificate): how it was installed, the
-// operating system, the server's clock and zone, the host's full name, the
-// interfaces the server listens on, the Cube proxies' listeners, the
-// caller's address as the server sees it, and the proxy in front of it
-// (proxied.go).
+// operating system, the server's clock, whether it is synchronised, and
+// zone, the host's full name, the interfaces the server listens on, the
+// Cube proxies' listeners, the caller's address as the server sees it,
+// and the proxy in front of it (proxied.go).
 
 import (
 	"bufio"
 	"context"
+	"crypto/fips140"
 	"net"
 	"net/http"
 	"os"
@@ -51,6 +52,9 @@ type systemView struct {
 	// (timeZoneName).
 	Now      time.Time `json:"now"`
 	TimeZone string    `json:"time_zone,omitempty"`
+	// ClockSynced says whether a time service keeps the clock, on Linux
+	// (clockSynced); absent where that is not known.
+	ClockSynced *bool `json:"clock_synced,omitempty"`
 	// FQDN is the host's full name, as hostname -f gives it (fullName).
 	FQDN string `json:"fqdn,omitempty"`
 	// Interfaces are those the API or a Cube proxy listens on
@@ -64,13 +68,12 @@ type systemView struct {
 	// says so (proxied.go).
 	Proxy *proxyView `json:"proxy,omitempty"`
 	// CommonPasswords says whether a new password that is one of the
-	// commonest is to be refused, as the switch says
-	// (password.CommonWanted).
+	// commonest is refused, as the switch says (password.CommonOn).
 	CommonPasswords bool `json:"common_passwords"`
-	// CommonPasswordsUnavailable is why the server itself cannot ask the
-	// list where the switch left it on (password.CommonUnavailable): the
-	// page still checks, the server does not.
-	CommonPasswordsUnavailable string `json:"common_passwords_unavailable,omitempty"`
+	// FIPSOnly says that the server runs in Go's strict FIPS 140-3 mode
+	// (GODEBUG=fips140=only), absent otherwise: System info then names the
+	// SHA-1 used all the same, and why (totp's mac, password's digest).
+	FIPSOnly bool `json:"fips_only,omitempty"`
 }
 
 // interfaceView is a network interface the server listens on: its name,
@@ -91,10 +94,7 @@ type addressView struct {
 func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	v := systemView{Version: s.opts.Version, StartedAt: s.started, Install: s.opts.Install,
 		OS: goruntime.GOOS, OSName: osName(osReleasePath), Arch: goruntime.GOARCH, ClientIP: s.clientIP(r),
-		CommonPasswords: password.CommonWanted()}
-	if err := password.CommonUnavailable(); err != nil && v.CommonPasswords {
-		v.CommonPasswordsUnavailable = err.Error()
-	}
+		CommonPasswords: password.CommonOn(), FIPSOnly: fips140.Enforced()}
 	if v.Install == "" {
 		v.Install = InstallOther
 	}
@@ -108,6 +108,7 @@ func (s *Server) getSystem(w http.ResponseWriter, r *http.Request) error {
 	}
 	v.Now = time.Now()
 	v.TimeZone = timeZoneName(os.Getenv("TZ"), localtimePath)
+	v.ClockSynced = clockSynced()
 	listeners := s.listeners()
 	if ifs, err := hostInterfaces(); err == nil {
 		v.Interfaces = listenedInterfaces(ifs, listeners)

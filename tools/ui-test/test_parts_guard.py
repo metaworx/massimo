@@ -54,10 +54,9 @@ from typing import Callable
 
 import pytest
 
-from test_to_top import long_page
-from test_users import INTEGRATION_USERS
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines, open_main_menu,
-                     reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until)
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines,
+                     open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, GUARD_IG,
+                     IG_STUB, IG_USER, INTEGRATION_USERS, REQ_STUB, long_page, open_house)
 
 # The cases the guard runs in (D176-D); in the others its tests are
 # deselected at collection (D9-A).
@@ -143,12 +142,6 @@ def rooms_holiday_and_devices(page):
     tile(page).locator(".vacation-panel").wait_for(state="visible")
     tile(page, 1).locator(".tile-info").click()
     tile(page, 1).locator(".devices .device").first.wait_for(state="visible")
-
-
-def expert(page):
-    """Expert mode on for this page alone: the setting in the page's
-    state, not setSetting, which would store it on the server."""
-    page.evaluate("() => { state.settings.expert = true; applySettings(); }")
 
 
 def rooms_virtual(page):
@@ -262,8 +255,7 @@ def rooms_repair_device(page):
 
 def house_panel(page):
     on_rooms(page)
-    page.locator("#house-auto").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    open_house(page)
 
 
 def cube_choice(page):
@@ -598,16 +590,6 @@ PROVIDER_STUB = {"key": "guard", "name": "Guard", "issuer": "https://issuer.exam
                  "secret_lost": False, "scopes": "openid email profile", "auto_create": True, "auto_role": "viewer", "auto_domains": ["example.org"],
                  "groups_claim": "", "allowed_groups": [], "enabled": False, "callback": "api/v1/login/oidc/callback",
                  "created_at": "2026-11-15T10:00:00Z", "updated_at": "2026-11-15T10:00:00Z"}
-GUARD_IG = "01a1e000-0000-7000-8000-00000000a001"
-GUARD_REQ = "01a1e000-0000-7000-8000-00000000a002"
-IG_STUB = {"uuid": GUARD_IG, "kind": "homeassistant", "name": "Guard home", "reported_name": "Guard home", "state": "active",
-           "instance_id": "a1" * 16, "url": "http://192.0.2.30:8123", "version": "2026.11.1", "max_caps": ["read", "setpoint"],
-           "key_issued_at": "2026-11-15T10:00:00Z", "created_at": "2026-11-15T10:00:00Z", "seen": True}
-REQ_STUB = {"uuid": GUARD_REQ, "kind": "homeassistant", "name": "Guard request", "reported_name": "Guard request", "state": "pending",
-            "instance_id": "a2" * 16, "request_code": "GRD-123", "request_remote": "192.0.2.31", "created_at": "2026-11-15T10:00:00Z",
-            "request_expires": "2099-01-01T00:00:00Z"}
-IG_USER = {"id": "b" * 32, "name": "Guard user", "display": "Guard home › Guard user", "user": GUARD_IG + ":" + "b" * 32,
-           "own_user": GUARD_IG + ":" + "b" * 32, "linked": False, "last_level": "control", "last_used_at": "2026-11-15T10:00:00Z"}
 FOUND_IG = {"found": [{"kind": "homeassistant", "name": "Guard LAN", "instance_id": "a3" * 16, "address": "192.0.2.32"}], "looks": True}
 
 
@@ -908,7 +890,7 @@ def sign_in_card(page):
     answered(page)
 
 
-def sign_in_key(page):
+def key_way_chosen(page):
     """The card's API key's way chosen."""
     page.locator("#login-ways .login-way[data-way='key']").click()
     page.locator("#login-token").wait_for(state="visible")
@@ -1166,7 +1148,7 @@ REGIONS = (
     # drew it again but at an opening.
     Region("sign-in", ("#login-dialog",), (
         View("the sign-in's card, a name and a password typed", sign_in_card),
-        View("its API key's way chosen, a key typed", sign_in_key, "#login-token"),
+        View("its API key's way chosen, a key typed", key_way_chosen, "#login-token"),
         View("its ☰ open", sign_in_menu, "#login-lang"),
     ), sources=("askLogin()", "renderLoginProviders()", "applyLanguage()")),
     # ↑, the way back to the top a screen down (ui/src/chrome/ToTop.tsx,

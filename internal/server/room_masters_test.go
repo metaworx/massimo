@@ -21,15 +21,33 @@ import (
 // tests run over the rooms fixture: room 1 with the WT 0a0201, its
 // master, and the RTs 0a0202 and 0a0203; room 2 with the RTs 0a0204, its
 // master, 0a0205 and 0a0206; room 3 with the window sensor 0a0207, its
-// master.
+// master, which the consistency check finds, room 3 having no RT or WT
+// (AP FakeGroup v1.2, Block 7): a test that finds no master finding and
+// moves no RT into room 3 gives it 000000 (roomThreeAtNone).
+
+// roomThreeAtNone gives room 3, its window sensor alone, master 000000,
+// as the consistency check holds a room with no RT or WT.
+func roomThreeAtNone(t *testing.T) startOpt {
+	return changeGreeting(func(lines []cube.Message) []cube.Message {
+		withRoomMaster(t, lines, 3, 0)
+		return lines
+	})
+}
 
 // checkMasters fails the test where the metadata the server holds names
 // another master for a room of want's than want does. A metadata write
 // is mirrored into it before the request's answer.
 func checkMasters(t *testing.T, r *rig, want map[uint8]cube.RFAddress) {
 	t.Helper()
+	checkMastersOf(t, r.rt.client.Snapshot().Metadata(), want)
+}
+
+// checkMastersOf fails the test where md names another master for a room
+// of want's than want does, or lacks one of the rooms.
+func checkMastersOf(t *testing.T, md *cube.Metadata, want map[uint8]cube.RFAddress) {
+	t.Helper()
 	seen := 0
-	for _, room := range r.rt.client.Snapshot().Metadata().Rooms {
+	for _, room := range md.Rooms {
 		w, ok := want[room.ID]
 		if !ok {
 			continue
@@ -90,8 +108,10 @@ func TestMoveSettlesTheMasters(t *testing.T) {
 			withRoomMaster(t, lines, 3, 0)
 			return lines
 		}, 0x0a0204, 3, map[uint8]cube.RFAddress{2: 0, 3: 0x0a0204}},
-		{"into a room whose WT is its master", nil, 0x0a0204, 1,
-			map[uint8]cube.RFAddress{1: 0x0a0201, 2: 0x0a0205}},
+		{"into a room whose WT is its master", func(t *testing.T, lines []cube.Message) []cube.Message {
+			withRoomMaster(t, lines, 3, 0) // room 3 left alone, at 000000 (roomThreeAtNone)
+			return lines
+		}, 0x0a0204, 1, map[uint8]cube.RFAddress{1: 0x0a0201, 2: 0x0a0205}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -158,7 +178,7 @@ func TestRemoveSettlesTheMaster(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			opts := []startOpt{rooms()}
+			opts := []startOpt{rooms(), roomThreeAtNone(t)}
 			if c.change != nil {
 				opts = append(opts, changeGreeting(func(lines []cube.Message) []cube.Message { return c.change(t, lines) }))
 			}

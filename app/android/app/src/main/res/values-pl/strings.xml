@@ -12,6 +12,8 @@
     <string name="err_no_address">Serwer potrzebuje adresu w sieci lokalnej albo adresu z zewnątrz.</string>
     <string name="err_bad_address">To nie jest adres serwera: %1$s</string>
     <string name="err_open_url">Ten adres nie należy do serwera.</string>
+    <string name="err_take_saved">Zapisany serwer znów odpowiada pod jednym ze swoich adresów: nie ma czego przejmować.</string>
+    <string name="err_take_gone">Pod adresami serwera nie odpowiada teraz żaden serwer z tym identyfikatorem. Sprawdź ponownie, a potem spróbuj jeszcze raz.</string>
     <string name="err_bad_fp">To nie jest odcisk SHA-256.</string>
     <string name="err_storage">Telefon nie mógł zachować logowania: %1$s</string>
     <string name="login_title">Zaloguj do %1$s</string>
@@ -24,6 +26,7 @@
     <string name="err_plain">Tutaj bez szyfrowania: aplikacja wysyła zapisane logowanie tylko przez HTTPS lub w sieci domowej.</string>
     <string name="err_no_biometric">Najpierw zarejestruj odcisk palca w telefonie: logowanie odciskiem go wymaga.</string>
     <string name="err_no_session">Nie zalogowano: najpierw zaloguj się hasłem.</string>
+    <string name="err_password_needed">Serwer najpierw ponownie prosi o hasło.</string>
     <string name="err_no_login">Dla tego serwera nie zapisano logowania.</string>
     <string name="err_login_changed">To nie jest serwer, dla którego zapisano logowanie: aplikacja je zapomniała. Zaloguj się hasłem.</string>
     <string name="err_key_invalidated">Telefon nie otwiera już zapisanego logowania (nowy odcisk palca lub zmieniona blokada ekranu): aplikacja je zapomniała. Zaloguj się hasłem.</string>

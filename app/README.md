@@ -34,9 +34,12 @@ repository and Maven Central; the JVM tests add JUnit and org.json.
 The web UI's files are copied into the app's assets under `ui/` at build
 time from `internal/server/ui/` (the task `bundleUi<Variant>`), never a
 second copy in git:
-everything but `index.html`, `partials/`, the parts (`src/` and the
-`parts.js` that `make ui` bundles from it) and `vendor/`,
+everything but `index.html`, `partials/` and the parts (`src/` and the
+`parts.js` that `make ui` bundles from it),
 which are the server's page and served by the server.
+`vendor/`, the OPAQUE client with its licences (but its `README.md`), comes along:
+the connect page makes the proof of the password Store login may ask for with it
+(AP MobileApp, D162-A).
 The connect page is plain HTML and JavaScript and needs no `make ui`.
 `-Pmassimo.ui=<dir>` takes them from another checkout,
 for a page that is not merged yet.
@@ -57,7 +60,7 @@ What the shell is, by class (`android/app/src/main/kotlin/ch/metaworx/massimo/`)
 | `Addresses` | the address a server opens at without the page, the LAN one first: the server opened at start, and Sign out of all |
 | `AppSettings` | the app's own settings, the appearance, in a JSON file of the app's own; `res/values/themes.xml` and `res/values-night/themes.xml` set `android:isLightTheme` for day and night, which the WebView's `prefers-color-scheme` follows |
 | `LoginStore`, `LoginKey`, `AppKey` | the login by fingerprint: an API key of the user's per server, sealed in software under the app key, 256 random bits, which one Keystore key that requires the prompt for every use seals (from Android 11 a strong biometric or the screen lock, before it the strong biometric alone), the server's id, node, pinned fingerprint and the user bound into the seal, and the key's id in clear beside it, for Turn off with a session; a prompt opens the app key for one step, Forget all's included, and the step drops it; a login kept before the app key under a Keystore key of its own |
-| `ServerApi` | the adapter's own requests at an address of the server's, over the probe's trust: the user (`GET /api/v1/me`), the key (`POST /api/v1/users/{name}/tokens`), the session from it (`POST /api/v1/login/key`), the revoke, a key's own with the key alone (`DELETE /api/v1/me/token`, at a server older than the route by its user and id), the logout; the kept key never over plain HTTP outside the private ranges |
+| `ServerApi` | the adapter's own requests at an address of the server's, over the probe's trust: the user (`GET /api/v1/me`), the key (`POST /api/v1/users/{name}/tokens`, with the password's proof where the page made one), the two messages of that proof the connect page makes by OPAQUE (`POST /api/v1/login/start` and `/finish`, D162-A), the session from it (`POST /api/v1/login/key`), the revoke, a key's own with the key alone (`DELETE /api/v1/me/token`, at a server older than the route by its user and id), the logout; the kept key never over plain HTTP outside the private ranges |
 | `Biometric` | the prompt, with the key's cipher for a login, without one for the cover; one the stopped activity cannot show is answered at once as dismissed |
 | `Prober` | `GET <url>healthz` of each address in parallel, within four seconds; a certificate the system does not trust for the host counts only where its fingerprint is the one given, and is otherwise reported with its fingerprint, nothing read; the certificate's subject, issuer, names and validity with it (`CertDetails`) |
 | `Discovery` | `NsdManager` browsing `_massimo._tcp`, each server resolved into a `found` event; its calls into the system, NsdManager's and the multicast lock's, on a thread of the activity's (`Discovery.worker`) that takes them in the order asked, a stop after its start and the lock let go last, as the network callback's are, so that the main thread never waits for them (AP MobileApp, D121-A); a search that cannot start, or whose call into the system throws, ends the page's `discover` with the error |

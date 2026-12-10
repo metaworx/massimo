@@ -17,10 +17,12 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Bridge is the native side of `window.massimo` (docs/app.md, contract
- * version 8): it takes the messages of the page's script (res/raw/bridge.js),
+ * version 9): it takes the messages of the page's script (res/raw/bridge.js),
  * checks who sent each by its origin, and answers it. The connect page gets
  * the calls of the server list, the sessions the app holds, the app's
- * settings and version, Store login and Exit; a server's page only its own
+ * settings and version, Store login with the two messages of the password's
+ * proof it may ask for (D162-A), Exit and the take-on of another server
+ * at a server's addresses ([TakeOn], version 9); a server's page only its own
  * session, its login by fingerprint, the phone's signature of a bound login
  * (`proof`, version 8) and the ways back to the list, to its settings there and to the app's.
  * The login's key never reaches a page: the
@@ -126,6 +128,9 @@ class Bridge(
     private var connect: Reply? = null
 
     private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
+
+    // the take-on of another server at a server's addresses (contract version 9; AP MobileApp, D164-C)
+    private val takeOn = TakeOn(servers, sessions, prober::probe, ::forgetLogin)
 
     // The prompt of the app key's steps, on the main thread, its answer on
     // io; where io takes nothing more, the activity having gone, the app
@@ -301,6 +306,20 @@ class Bridge(
                     }
                 }
             }
+            // takes on the server that answers at the server's addresses with another node, once the user has typed its id
+            // (contract version 9; AP MobileApp, D164-C): what was bound to the old node goes as a node changed by save takes
+            // it, and a removed server's codes of the new node are taken back as save takes them (D117-A); the certificate
+            // stays, one that changed too trusted by its own step
+            "takeNode" -> {
+                val id = string(args, 0)
+                val node = string(args, 1)
+                background(answer) {
+                    val taken = takeOn.take(id, node)
+                    runCatching { codes.adopt(taken) }.onFailure { e -> log.warn("takeNode: the removed server's revoke codes were not taken back: ${e.javaClass.simpleName}") }
+                    main.post { host.privacy() }
+                    json(servers.get(taken.id) ?: taken)
+                }
+            }
             "trust" -> {
                 val id = string(args, 0)
                 val fp = string(args, 1)
@@ -398,9 +417,12 @@ class Bridge(
                 val resync = args.opt(0) == true
                 background(answer) { proofOf(o, resync) }
             }
+            // true (within version 9, D165-A): the page takes a session made from the key kept bound in place of the password's,
+            // which login.keep then answers; a page that does not say so is answered true and keeps the password's
             "login.keep" -> {
                 val o = now ?: throw bad()
-                keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), o.url, answer)
+                val trade = if (args.opt(0) == true) Trade.PAGE else Trade.NONE
+                keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), o.url, answer, trade)
             }
             // turns off the login kept before binding, as the card's keep switch left off asks after a password sign-in
             // (D155-C): its key ended by its revoke code, left noted where the server did not take it; the page's session stays.
@@ -453,12 +475,37 @@ class Bridge(
                 host.exit()
             }
             // Store login in a server's settings (contract version 7): the session held there kept as a login, at the
-            // address the probe found, one of the server's own, without a fragment
+            // address the probe found, one of the server's own, without a fragment; its third argument, optional, the
+            // proof of the password the page made where the server asked for it (AP MobileApp, D162-A), within version 7
+            // on 0.18 and 9 on 0.19, with no new number: the connect page and this bridge ship in the same APK, and the
+            // page tests for proofStart
             "keep" -> {
                 val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
                 val url = string(args, 1)
                 if (s.opening(url) != url) throw BridgeException(R.string.err_open_url)
-                keep(s, url, answer)
+                val proof = args.opt(2) as? String ?: ""
+                if (proof.length > MAX_TOKEN) throw bad()
+                keep(s, url, answer, Trade.APP, proof)
+            }
+            // the proof of the password Store login asks for (D162-A), as a server's page makes it: OPAQUE runs in the
+            // connect page, so the password stays there, and the bridge carries its two messages to the server at the
+            // address the probe found, never over plain HTTP outside the private ranges, where no login is kept
+            "proofStart" -> {
+                val (s, url) = proofAt(args)
+                val user = string(args, 2)
+                val ke1 = string(args, 3)
+                if (user.isEmpty() || user.length > MAX_TOKEN || ke1.isEmpty() || ke1.length > MAX_TOKEN) throw bad()
+                relay(answer) {
+                    val r = api.proofStart(url, s.fp, user, ke1)
+                    JSONObject().put("login", r.login).put("ke2", r.ke2).put("ksf", r.ksf).put("v1", r.v1)
+                }
+            }
+            "proofFinish" -> {
+                val (s, url) = proofAt(args)
+                val login = string(args, 2)
+                val ke3 = string(args, 3)
+                if (login.isEmpty() || login.length > MAX_TOKEN || ke3.isEmpty() || ke3.length > MAX_TOKEN) throw bad()
+                relay(answer) { api.proofFinish(url, s.fp, login, ke3) }
             }
             else -> throw bad()
         }
@@ -528,9 +575,10 @@ class Bridge(
                 try {
                     val kept = logins.get(s.id)
                     kept?.let { bindGone(s, it) } // D153-C
-                    rule = Opening.of(s.ask, logins.get(s.id) != null, sessions.where(s))
+                    val now = logins.get(s.id)
+                    rule = Opening.of(s.ask, now != null, sessions.where(s), owed(s, now))
                     // D155-C: a login kept before binding, at a server that can bind, opens the card at its first use
-                    rebind = rule != Opening.OPEN && rule != Opening.ASK && !Origins.plainOutside(base) &&
+                    rebind = rule == Opening.LOGIN && !Origins.plainOutside(base) &&
                         logins.get(s.id)?.let { !it.bound } == true && bindable(s, base)
                 } catch (e: Exception) {
                     answer.fail(e)
@@ -550,12 +598,70 @@ class Bridge(
             when {
                 rule == Opening.OPEN -> go(false)
                 rule == Opening.ASK -> biometric.unlock(texts.get(R.string.login_title, s.name)) { passed -> go(!passed) }
+                // D166-A: no key over plain HTTP outside the home network (D36-A): the page opens with the session, still owed
+                rule == Opening.TRADE -> if (Origins.plainOutside(base)) go(false) else retrade(s, base, go)
                 Origins.plainOutside(base) -> go(true)
                 rebind -> go(true) // the card asks for the password once, then keeps a bound login (D155-C)
                 else -> fingerprint(s, base, answer) { session -> go(session == null) }
             }
         } catch (e: Exception) {
             answer.fail(e)
+        }
+    }
+
+    // owed reports whether the session held for [s] is owed a trade for one
+    // of the key of [kept], the login kept there (ServerStore.untrade, D166-A):
+    // the note read anew from the store, for the key of the login kept now.
+    private fun owed(s: Server, kept: KeptLogin?): Boolean {
+        val keyId = servers.get(s.id)?.untraded ?: 0L
+        return kept != null && keyId > 0 && keyId == kept.keyId
+    }
+
+    /**
+     * owes reports whether Open at start, which is no tap, finds the session
+     * held for [s] owed a trade (Opening.TRADE, AP MobileApp D166-A) at
+     * [url], the address it opens: then it has [retrade] make it before the
+     * page opens, as a tap does. Read off the main thread.
+     */
+    fun owes(s: Server, url: String): Boolean {
+        val kept = logins.get(s.id)
+        return !Origins.plainOutside(url) && Opening.of(s.ask, kept != null, sessions.where(s), owed(s, kept)) == Opening.TRADE
+    }
+
+    /**
+     * retrade makes a session of the kept login's key in place of the one
+     * held for [s], owed that trade (Opening.TRADE; AP MobileApp, D166-A):
+     * the login's prompt asked once, whatever the server's ask, the key
+     * opened behind it, and the session made at [base] and held, the one
+     * before ended ahead of the new one's check (Sessions.trade, which clears
+     * the note); then [go] opens the page with the session held, on the main
+     * thread, as a tap's opening by fingerprint does. Where the trade fails
+     * again, the page opens with the session held before, still owed, so that
+     * the next opening tries again, unless the key can make none (refused,
+     * or gone from the phone), whose note is cleared, since the prompt would
+     * be asked in vain. A prompt cancelled or failed opens the page at its
+     * card, the session withheld for that opening, as each prompt of a tap's
+     * does, and still owed. None of them ends the session or turns the login
+     * off, the rules of the opening by fingerprint judging a dead key when no
+     * session is held (D142-A, D153-C).
+     */
+    fun retrade(s: Server, base: String, go: (Boolean) -> Unit) {
+        val kept = logins.get(s.id)
+        if (kept == null || !Revoker.matches(s, kept)) return go(false)
+        onIo {
+            try {
+                appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
+                    when (r) {
+                        is AppKey.Result.Opened ->
+                            runCatching { sessions.trade(s, base, r.secret.key, r.secret.id.takeIf { it > 0 } ?: kept.keyId, hold = true) }
+                        is AppKey.Result.Gone -> sessions.owe(s, 0) // the login opens no more: asked in vain
+                        else -> {}
+                    }
+                    main.post { go(r is AppKey.Result.Dismissed) }
+                }
+            } catch (e: Exception) {
+                main.post { go(false) }
+            }
         }
     }
 
@@ -631,14 +737,52 @@ class Bridge(
         }
     }
 
+    // proofAt is the server and the address of a proof's message (proofStart,
+    // proofFinish; D162-A): the server's own address, the one the probe
+    // found, never one of plain HTTP outside the private ranges.
+    private fun proofAt(args: JSONArray): Pair<Server, String> {
+        val s = servers.get(string(args, 0)) ?: throw BridgeException(R.string.err_no_server)
+        val url = string(args, 1)
+        if (s.opening(url) != url) throw BridgeException(R.string.err_open_url)
+        if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
+        return s to url
+    }
+
+    // relay sends a proof's message in the background (D162-A): a refusal of
+    // the server's rejects with its words, its code and its params, which the
+    // page reads (login_wrong, a wrong password), any other failure with the
+    // server's words.
+    private fun relay(answer: Answer, work: () -> Any?) = background(answer) {
+        try {
+            work()
+        } catch (e: ServerApi.Refused) {
+            throw BridgeException(R.string.err_server, reason(e), code = e.code)
+        } catch (e: ServerApi.Failed) {
+            throw BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params)
+        } catch (e: IOException) {
+            throw BridgeException(R.string.err_server, reason(e))
+        }
+    }
+
     // keep keeps the login by fingerprint for the session held at [s], at
     // [url], the address the page was opened at (login.keep, the page just
     // signed in) or the one the connect page's probe found (keep, Store
     // login): the user's name from the session, a key of the user's made
-    // with it, then the prompt, which opens the app key, or makes it the
+    // with it, with [proof], a proof of the password, where the page made one
+    // (D162-A), then the prompt, which opens the app key, or makes it the
     // first time, to seal the key under, its revoke code beside its id
     // (D112-A); a prompt not passed revokes the key again and resolves false.
-    private fun keep(s: Server, url: String, answer: Answer) {
+    // A server that asks for the password first (403 password_needed, AP
+    // KeyLife v1.3, D30-A) is said in plain words, the refusal's code and
+    // params handed to the page, which asks for the password and keeps again
+    // with its proof (D162-A), sent beside the key's bind_key and bind_proof
+    // where the server can bind.
+    // A login kept bound then has the password's session traded for one of its
+    // key, as [trade] says (D165-A): where that fails the login stays kept, the
+    // password's session held, and the answer is true; the session is noted
+    // as owed the trade, which the next opening makes (D166-A), as it is for
+    // a page that takes none.
+    private fun keep(s: Server, url: String, answer: Answer, trade: Trade, proof: String = "") {
         if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
         if (!biometric.canStrong()) throw BridgeException(R.string.err_no_biometric)
         val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
@@ -658,16 +802,22 @@ class Bridge(
                     val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(bindKeys.make(alias))
                     proofs.proof.forgetKey(alias)
                     try {
-                        api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL), spki, alias)
+                        api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL), spki, alias, proof)
                     } catch (e: Exception) {
                         runCatching { bindKeys.delete(alias) } // the pair of a key never made
                         throw e
                     }
                 } else {
-                    api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL))
+                    api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL), proof = proof)
                 }
             } catch (e: ServerApi.Refused) {
                 answer.fail(BridgeException(R.string.err_no_session))
+                return@execute
+            } catch (e: ServerApi.Failed) {
+                // the refusal's code and params handed on (password_needed, password_proof_wrong), its words plain
+                // where it asks for the password, never the server's raw text there
+                val text = if (e.code == ServerApi.PASSWORD_NEEDED) BridgeException(R.string.err_password_needed, code = e.code, params = e.params) else null
+                answer.fail(text ?: BridgeException(R.string.err_server, reason(e), code = e.code, params = e.params))
                 return@execute
             } catch (e: IOException) {
                 answer.fail(BridgeException(R.string.err_server, why(e)))
@@ -692,7 +842,14 @@ class Bridge(
                             if (old != null) endOldKey(s, url, old, key.id) // D155-C: the login kept before is ended
                             keeper.move(s.id, SessionKeeper.memoryFor(s.ask, true))
                             main.post { host.privacy() }
-                            answer.ok(true)
+                            // D165-A: the password's session traded for one of the key just kept bound; null where it failed,
+                            // and for a page that takes none, the session then owed the trade, for the next opening (D166-A)
+                            val traded = when {
+                                !bind -> null
+                                trade == Trade.NONE -> null.also { sessions.owe(s, key.id) }
+                                else -> sessions.trade(s, url, key.token, key.id, hold = trade == Trade.APP)
+                            }
+                            answer.ok(if (trade == Trade.PAGE && traded != null) traded else true)
                         } catch (e: Exception) {
                             answer.fail(BridgeException(R.string.err_storage, reason(e)))
                         }
@@ -713,6 +870,18 @@ class Bridge(
             }
         }
     }
+
+    /**
+     * Trade is who takes the session made from a key just kept bound, in place
+     * of the password's (AP MobileApp, D165-A): the app itself, at Store login,
+     * where no page holds the session; the page, whose login.keep(true) is
+     * answered the session for its setToken, which ends the password's once
+     * the page holds the new one, so that no request of the page's meets a
+     * session ended under it; or nobody, for a page that does not take one,
+     * which keeps the password's session, owed the trade the next opening
+     * makes (D166-A).
+     */
+    private enum class Trade { APP, PAGE, NONE }
 
     // forget turns a server's login off (Turn off, AP MobileApp F6), at
     // url, the address the probe chose: the key revoked with the session the
@@ -937,7 +1106,12 @@ class Bridge(
     private inner class Answer(private val id: Long, private val reply: Reply) {
         fun ok(value: Any?) = post(JSONObject().put("id", id).put("result", value ?: JSONObject.NULL))
 
-        fun fail(e: Throwable) = post(JSONObject().put("id", id).put("error", message(e)))
+        // a refusal of the server's passed on carries its code and params beside the words (within version 7 on 0.18 and 9 on 0.19, D162-A)
+        fun fail(e: Throwable) = post(
+            JSONObject().put("id", id).put("error", message(e)).apply {
+                if (e is BridgeException && e.code.isNotEmpty()) put("code", e.code).put("params", e.params ?: JSONObject())
+            },
+        )
 
         private fun post(o: JSONObject) {
             val s = o.toString()

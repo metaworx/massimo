@@ -324,7 +324,9 @@ func (s *Server) loginMode(ctx context.Context) error {
 // version 1 is answered a proof, upgrade, for its record. With the
 // purpose proof it answers {"proof", "expires_at"}, a proof of the
 // password for the asks (asks.go; AP KeyLife, D31-A), and makes no
-// session, its failures counted and cleared as a sign-in's.
+// session, its failures counted and cleared as a sign-in's. For a user
+// with a second factor either is answered by the pending step
+// (second_api.go).
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -391,50 +393,72 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	if err != nil || !ok {
 		return fail(http.StatusInternalServerError, "user %s: %v", name, err)
 	}
-	if req.Purpose == purposeProof {
-		if started == nil {
-			s.limiter.succeed(ctx, userKey)
-			s.limiter.succeed(ctx, addrKey)
-		} else {
-			s.cleared(ctx, started)
-		}
-		proof, end := s.logins.issueProof(u.ID, s.askNow())
-		if proof == "" {
-			return passwordBusy(store.ErrBusy)
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"proof": proof, "expires_at": end})
-		return nil
-	}
+	in := signIn{by: byPassword, label: req.Label, attempt: started, counted: true}
 	if started == nil {
-		return s.openSession(w, r, u, req.Label, nil, userKey, addrKey)
+		in.attempt, in.counted = &pendingLogin{name: name, ip: ip, addrKey: addrKey, userKey: userKey}, false
 	}
-	var extra map[string]any
-	if u.AuthVersion == 1 {
-		if proof, _ := s.logins.issueProof(u.ID, time.Now()); proof != "" {
-			extra = map[string]any{"upgrade": proof}
-		}
+	// What this request asks for, whatever a start it takes over asked: a
+	// second step gives it.
+	in.attempt.purpose = req.Purpose
+	if req.Purpose == purposeProof {
+		return s.givePasswordProof(w, r, u, in)
 	}
-	if err := s.openSession(w, r, u, req.Label, extra); err != nil {
-		return err
-	}
-	s.cleared(ctx, started)
-	return nil
+	in.upgrade = started != nil && u.AuthVersion == 1
+	return s.openSessionFrom(w, r, u, in)
 }
 
-// openSession answers a sign-in whose password matched: a user that may
-// sign in gets a session, with the extra fields, and the counters of the
-// keys are cleared. An integration's user gets none, by whatever it
-// signed in (noWayIn).
-func (s *Server) openSession(w http.ResponseWriter, r *http.Request, u store.User, label string, extra map[string]any, keys ...string) error {
-	return s.openSessionFrom(w, r, u, store.Token{}, label, extra, keys...)
+// signInBy is how the user of a new session signed in (AP SecondFactor,
+// D60-A).
+type signInBy int
+
+const (
+	// byPassword is a password that matched, by OPAQUE or of version 1:
+	// the one that asks a user's second factor, and the zero value, so
+	// that a sign-in that says nothing asks for it.
+	byPassword signInBy = iota
+	// bySecondFactor is the password and then the second factor.
+	bySecondFactor
+	// byProvider is a sign-in provider's, whose own factor stands (D23-A).
+	byProvider
+	// byKey is an API key's (POST /api/v1/login/key).
+	byKey
+)
+
+// signIn is a sign-in that has matched, on its way to a session or a
+// proof of the password.
+type signIn struct {
+	by signInBy
+	// key is the API key of byKey, the request's bearer as it was let in.
+	key   store.Token
+	label string
+	// extra are further fields of the session's answer.
+	extra map[string]any
+	// attempt is a password's: its lockout keys, whose failures the
+	// success clears; nil for any other sign-in.
+	attempt *pendingLogin
+	// counted says the attempt is counted as a failure already, as a
+	// start by OPAQUE is.
+	counted bool
+	// upgrade has the session come with a proof to upgrade the password of
+	// a user of version 1 with.
+	upgrade bool
 }
 
-// openSessionFrom is openSession for a session made from the API key
-// key, the request's bearer as it was let in, which then names the key
-// and ends the key's earlier session; one of ID 0 for a sign-in. The
-// session is made only while the key still holds the secret the request
-// was let in with (store.AddKeySessionAs; AP KeyLife, Block 5).
-func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store.User, key store.Token, label string, extra map[string]any, keys ...string) error {
+// needsSecond reports whether the sign-in of u gives nothing until the
+// second step (second_api.go).
+func (in signIn) needsSecond(u store.User) bool { return in.by == byPassword && u.HasFactor }
+
+// openSessionFrom answers a sign-in that matched: a user that may sign in
+// gets a session, and the failures of a password's attempt are cleared.
+// A password sign-in by a user with a second factor gets the pending step
+// instead, no session and nothing cleared (D22-A). An integration's user
+// gets none, by whatever it signed in (noWayIn). A session of a key names
+// the key and ends the key's earlier session; it is made only while the
+// key still holds the secret the request was let in with
+// (store.AddKeySessionAs; AP KeyLife, Block 5). A session is marked as
+// having passed a second factor after the second step and through a
+// provider, and a key's takes its key's mark (D61-A).
+func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store.User, in signIn) error {
 	ctx := r.Context()
 	st := s.opts.Store
 	ip := s.clientIP(r)
@@ -447,20 +471,24 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	case u.Expired(now):
 		return refuse(http.StatusForbidden, codeUserAccountExpired, u.Name)
 	}
-	label = strings.TrimSpace(label)
+	label := strings.TrimSpace(in.label)
 	if label == "" {
 		label = r.UserAgent()
 	}
 	if len(label) > maxLabel {
 		label = label[:maxLabel]
 	}
+	if in.needsSecond(u) {
+		in.label = label
+		return s.askSecond(w, r, u, in)
+	}
 	var tok store.Token
 	var secret string
 	var err error
-	if key.ID != 0 {
-		tok, secret, err = st.AddKeySessionAs(ctx, key, label, now.Add(SessionLifetime))
+	if in.by == byKey {
+		tok, secret, err = st.AddKeySessionAs(ctx, in.key, label, now.Add(SessionLifetime))
 	} else {
-		tok, secret, err = st.AddToken(ctx, u.ID, store.TokenSession, label, now.Add(SessionLifetime))
+		tok, secret, err = st.AddSession(ctx, u.ID, label, now.Add(SessionLifetime), in.by == bySecondFactor || in.by == byProvider)
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		return refuse(http.StatusUnauthorized, codeTokenWrong) // the key was revoked, or given a new secret, meanwhile: errBadToken's words
@@ -468,22 +496,28 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	if key.ID == 0 {
-		// A sign-in by a password, OPAQUE's included, or by a provider is
-		// a password entered on the session; a key's session starts
-		// unmarked (asks.go; AP KeyLife, D29-A).
+	if in.by != byKey {
+		// A sign-in by a password, after its second factor where it has
+		// one, or by a provider is a password entered on the session; a
+		// key's session starts unmarked (asks.go; AP KeyLife, D29-A).
 		s.marks.mark(tok.ID, s.askNow())
 	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		s.log.Warn("api: session not touched", "error", err)
+	}
+	extra := in.extra
+	if in.upgrade && u.AuthVersion == 1 {
+		if proof, _ := s.logins.issueProof(u.ID, s.askNow()); proof != "" {
+			extra = map[string]any{"upgrade": proof}
+		}
 	}
 	if err := st.NoteLogin(ctx, u.ID); err != nil {
 		s.log.Warn("api: login not noted", "error", err)
 	} else if again, ok, err := st.User(ctx, u.Name); err == nil && ok {
 		u = again
 	}
-	for _, k := range keys {
-		s.limiter.succeed(ctx, k)
+	if in.attempt != nil {
+		s.cleared(ctx, in.attempt)
 	}
 	s.logSignIn("login", u.Name, u.ID, ip)
 	me, err := s.meOf(r, &principal{mode: modeUsers, user: u, token: tok})
@@ -534,7 +568,7 @@ func (s *Server) loginKey(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
 	}
-	return s.openSessionFrom(w, r, p.user, p.token, req.Label, nil)
+	return s.openSessionFrom(w, r, p.user, signIn{by: byKey, key: p.token, label: req.Label})
 }
 
 // logout handles POST /api/v1/logout: the session that made the call

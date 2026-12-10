@@ -1047,5 +1047,5 @@ func (s *Server) oidcFinish(w http.ResponseWriter, r *http.Request) error {
 		return refuse(http.StatusUnauthorized, codeOidcUserGone)
 	}
 	auditTarget(r, "user:"+u.Name)
-	return s.openSession(w, r, u, req.Label, map[string]any{"provider": proven.provider})
+	return s.openSessionFrom(w, r, u, signIn{by: byProvider, label: req.Label, extra: map[string]any{"provider": proven.provider}})
 }

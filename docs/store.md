@@ -368,7 +368,8 @@ CREATE TABLE roles (
     created_at TEXT    NOT NULL,
     updated_at TEXT    NOT NULL,
     updated_by INTEGER REFERENCES users (id),
-    created_by INTEGER REFERENCES users (id)
+    created_by INTEGER REFERENCES users (id),
+    second_factor INTEGER NOT NULL DEFAULT 0  -- migration 0201: 1 for a role that requires a second factor
 );
 -- migration 0024: the key unique among the roles not removed (UNIQUE (key) before)
 CREATE UNIQUE INDEX roles_key ON roles (key) WHERE deleted_at IS NULL;
@@ -404,6 +405,27 @@ CREATE TABLE users (
 -- migration 0024: the name unique among the users not removed (UNIQUE (name) before)
 CREATE UNIQUE INDEX users_name ON users (name) WHERE deleted_at IS NULL;
 
+CREATE TABLE user_factors (                  -- migration 0201: a user's second factor, one at most
+    id           INTEGER PRIMARY KEY,
+    uuid         TEXT    NOT NULL UNIQUE,
+    user_id      INTEGER NOT NULL UNIQUE REFERENCES users (id) ON DELETE CASCADE,
+    kind         TEXT    NOT NULL CHECK (kind IN ('totp')),
+    secret       TEXT    NOT NULL,           -- the codes' secret, sealed, the row's uuid its additional data
+    recovery_key TEXT    NOT NULL,           -- 32 random bytes the recovery codes are kept under, sealed as secret
+    last_step    INTEGER NOT NULL DEFAULT 0, -- the newest time step a code was taken for
+    failures     INTEGER NOT NULL DEFAULT 0, -- wrong codes in a row; at 30 recovery codes alone
+    created_at   TEXT    NOT NULL,
+    version      INTEGER NOT NULL DEFAULT 1,
+    origin       TEXT    NOT NULL DEFAULT ''
+);
+
+CREATE TABLE recovery_codes (                -- migration 0201
+    user_id INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    mac     TEXT    NOT NULL,                -- HMAC-SHA-256 of the code under the factor's recovery_key, hex
+    used_at TEXT,                            -- NULL until the code is taken
+    PRIMARY KEY (user_id, mac)
+);
+
 CREATE TABLE tokens (
     id             INTEGER PRIMARY KEY,
     user_id        INTEGER NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -424,7 +446,8 @@ CREATE TABLE tokens (
     manages_users  INTEGER NOT NULL DEFAULT 0,   -- migration 0109: 1 for a key held to addresses that manages other users without the password
     bind_key       TEXT,                         -- migration 0200: the public key of the phone an API key is bound to, an SPKI in base64url, P-256; NULL for every other token
     refused_from   TEXT,                         -- migration 0200: the address of the key's last refused request, its session's included; NULL until one
-    refused_at     TEXT                          -- migration 0200: the time of that request, written at most once a minute per key
+    refused_at     TEXT,                         -- migration 0200: the time of that request, written at most once a minute per key
+    factor         INTEGER NOT NULL DEFAULT 0    -- migration 0201: 1 for a token that passed a second factor
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -1510,24 +1533,41 @@ so a rollback to one loosens every bound key until a binary of 200 runs again
 Its down part, `0200_token_bind.down.sql`, drops the three columns,
 taking the file back to 109;
 it loses which keys were bound and each key's last refusal, and only that.
+`0201_second_factor.sql`, the second of 0.19's block,
+after 0200 (AP SecondFactor v1.1, Block 1, D74-A),
+adds the tables `user_factors` and `recovery_codes`,
+`roles.second_factor` and `tokens.factor`, the last two defaulted to 0,
+and is the second migration that raises `min_reader`, to 201 (section 6,
+"The second factor").
+It only adds, but a binary from before it reads none of it
+and would sign a user who has a second factor in with the password alone,
+so no such binary opens the file:
+the store copies it to `massimo.db.before-201` first,
+a binary for 200 or earlier refuses it naming `massimo store downgrade`,
+and the rollback of `massimo update` runs that itself.
+Every migration after it keeps `min_reader` 201 and brings a down part.
+Its down part, `0201_second_factor.down.sql`,
+drops the two tables and the two columns, taking the file back to 200;
+it loses every second factor and its recovery codes,
+which roles require one and which tokens passed one, and only that.
 `0300_devices.sql`, the first of AP Apartments' block,
-after 0200 (AP Apartments v1.1, Block 1),
+after 0201 (AP Apartments v1.1, Block 1),
 adds the `devices` table and `log.room_id` and `log.device_id`,
-additively, keeping `min_reader` 24 (section 5, `devices`):
-a binary for 24 to 200 reads the file and ignores the table and the columns.
+additively, keeping `min_reader` 201 (section 5, `devices`):
+a binary for 201 reads the file and ignores the table and the columns.
 The devices are in restore scope `cubes` beside the rooms, the log's columns
 stay in `history`, which restores alone, and each foreign key is
 `ON DELETE SET NULL` ("Restore by scope", section 7), so a restore of one
 scope leaves the other side: a `cubes` restore of an older backup removes a
 newer life and clears the log rows that named it, their room left intact.
 The down part, `0300_devices.down.sql`, drops the table and the two columns,
-taking the file back to 200;
+taking the file back to 201;
 it loses the devices' lives and the room and life of every log row, and only that.
 `0301_devices_replaced.sql`, the second of AP Apartments' block,
 after 0300 (AP Apartments v1.2, Block 2a),
 adds `devices.replaced_as`, how a replacement ended a life,
-additively, keeping `min_reader` 24 (section 5, `devices`):
-a binary for 24 to 300 reads the file and ignores the column.
+additively, keeping `min_reader` 201 (section 5, `devices`):
+a binary for 201 to 300 reads the file and ignores the column.
 It is needed because a replaced device's return is told apart by it:
 a life a replacement ended while the device was hidden,
 or kept paired in room 0, from one whose device was removed from the Cube,
@@ -1538,7 +1578,7 @@ taking the file back to 300;
 it loses how each replaced life was replaced, and only that:
 a replaced device back then starts its life without the alert.
 The binary for 300 that reads the file then,
-as one for 24 to 300 reads a file of 301,
+as one for 201 to 300 reads a file of 301,
 offers the revival of a replaced life again, as Block 2 did:
 `replaces_id` stays, but that binary does not read it there,
 and a revival it takes leaves a live life that its successor's `replaces_id` still names.
@@ -2227,7 +2267,9 @@ so the key keeps its row:
 its id, label, making, last use, end date, exclusion, maker and heirs,
 and the new secret's code ends it and its heirs ("A token's revoke code");
 it writes `secret_at` with them, the new secret counting as a use
-for the idle limit (migration 0106; AP KeyLife, D12-A, D16-A).
+for the idle limit (migration 0106; AP KeyLife, D12-A, D16-A),
+and `factor`, the mark of the token that asked for the new secret
+("The second factor").
 The old hash is kept in a revoked row of its own,
 an API key of the key's user and label, made and revoked at that moment,
 with no maker:
@@ -2342,6 +2384,76 @@ System settings → Users shows the switch to a holder of `settings`,
 with how many users still have a hash,
 who cannot sign in once it is off until a password is set for them.
 
+### The second factor
+
+A user may have a second factor, a code of an authenticator app (TOTP),
+beside the password (AP SecondFactor; `internal/store/factors.go`,
+migration 0201).
+
+- **One a user**, in `user_factors`, of kind `totp`.
+  An integration's user has none, since it signs in by no password.
+  A user removed takes its factor and recovery codes with it.
+  Replacing a factor is dropping it first
+  (`SetFactor` refuses a user that has one).
+- **Sealed.**
+  `secret`, the secret of the codes, and `recovery_key`,
+  32 random bytes of the factor's own,
+  are sealed under `opaque.key` with the row's uuid as additional data,
+  as the other secrets of the store are (section 6,
+  "Sign-in through OpenID Connect").
+  With `opaque.key` lost neither opens:
+  no code and no recovery code can be judged,
+  and the factor is to be reset.
+- **A code passes once.**
+  `last_step` is the newest time step a code was taken for,
+  the enrolment's code included,
+  and only a newer one is taken (`UseStep`, one statement),
+  so that a code that was read over a shoulder or sent twice at once passes
+  nowhere again, also after a restart.
+- **Asked after a password.**
+  A password sign-in by a user with a factor, by OPAQUE or of version 1,
+  for a session or for a proof of the password,
+  keeps a pending step in the server's memory and gives nothing yet
+  (`internal/server/second_api.go`; docs/api-v1.md, "The second step"):
+  it lasts five minutes, is held to the address, takes three codes
+  and gives one session or proof, and a restart ends it.
+  The server judges one code at a time,
+  from the lockout's check to the failure's count.
+  A sign-in through a provider or by a key asks nothing.
+- **A code is judged against the factor that was read**:
+  `UseStep`, `UseRecovery` and `FactorFailed` name it by its uuid,
+  so that where it was reset and set again in between,
+  a code of the old one neither passes the new one nor counts against it.
+- **Ten recovery codes**, each of ten characters of base32 (50 bits),
+  shown once as `xxxxx-xxxxx` and taken once, however they are typed.
+  `recovery_codes` keeps each as its HMAC-SHA-256 under `recovery_key`:
+  a plain hash of 50 bits could be searched in a copy of `massimo.db`.
+  New codes replace all the old ones.
+  Because the key is the factor's own,
+  a restore that seals it again under another `opaque.key`
+  keeps the codes good.
+- **30 wrong codes in a row** (`failures`),
+  a wrong recovery code counting as one,
+  close the factor to codes:
+  it takes a recovery code alone until a right one or a reset.
+  A right code or recovery code sets the count to 0.
+  This is beside the lockout ("The lockout"),
+  whose fixed window a patient guesser stays under.
+- **A role may require one** (`roles.second_factor`),
+  the owner's too; the integration's role cannot.
+- **A token says that it passed** (`tokens.factor`):
+  a session made after the second step or marked since,
+  a key made by a token that has the mark,
+  and the settings file's key at every start;
+  a session made from a key copies its key's,
+  and a key given a new secret takes the mark of the token that asked for it,
+  or loses it.
+  The tokens of before have 0.
+- The enrolment may end the user's other sessions and keys (`RevokeOtherTokens`):
+  all but the calling one,
+  the key a calling session was made from, and the settings file's key,
+  with the keys the ended ones made.
+
 ### The commands
 
 `massimo user add <name> -role owner|operator|viewer|integration` (asks for the
@@ -2423,6 +2535,13 @@ the client can tell from the start's answer alone whether its password was right
 so a start never finished is a guess all the same.
 The finish that proves the password clears the counters as a password sign-in does,
 and lifts a lockout that its own start set.
+For a user with a second factor neither does:
+the right password counts once, a password sign-in's as a start's,
+and each wrong code counts, so that the right passwords between them wipe
+nothing and the codes cannot be guessed without end (AP SecondFactor, D62-A).
+The code that passes clears the counters,
+and lifts a lockout that its own password set;
+that lockout does not hold up its own three codes, any other does.
 And the hashes are bounded besides.
 At most one a core, four at the most, run at once, and eight more wait;
 a check, a user add or a password change beyond them
@@ -3099,7 +3218,7 @@ a table added later is placed there, or a restore would leave it out.
 | Scope | Rows | File |
 |-------|------|------|
 | `settings` | the settings but `node.id` and `tenant.id`, the targets of the server's backups with their sealed secrets, their keys | – |
-| `users` | the users that are not an integration's, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
+| `users` | the users that are not an integration's, `user_factors`, `recovery_codes`, `roles`, `role_capabilities`, `capabilities_disabled`, `auth_providers`, the providers' identities, the users' API keys, preferences and push subscriptions on a key | `opaque.key` |
 | `integrations` | the integrations, their users, identities, keys and preferences | – |
 | `cubes`, `cube:<serial>` | each Cube by its serial, with its rooms and their devices, Cube backups and their files, and its commands | – |
 | `history` | `audit`, `log` (with its `room_id` and `device_id`, set to NULL where the rooms or devices are gone), the commands of no Cube | – |

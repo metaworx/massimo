@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // entry is an L line with one radiator thermostat entry for 0a010d:
@@ -22,10 +22,7 @@ func entry(setpoint float64, valve int, actualTenths int) cube.Message {
 
 func TestStateTimes(t *testing.T) {
 	t.Parallel()
-	lines, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	lines := cubewatch.Greeting(t)
 	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
 	s := newSnapshot()
 	for _, m := range lines {
@@ -92,10 +89,7 @@ func TestStateTimes(t *testing.T) {
 // observed_since, while a later L line carries its own time.
 func TestFirstDeviceListCarriesObservedSince(t *testing.T) {
 	t.Parallel()
-	lines, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	lines := cubewatch.Greeting(t)
 	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
 	s := newSnapshot()
 	s.beginGreeting()
@@ -147,10 +141,7 @@ func TestLastTemperatureKept(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
 	s := newSnapshot()
-	lines, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	lines := cubewatch.Greeting(t)
 	for _, m := range lines {
 		s.Apply(m, t0)
 	}

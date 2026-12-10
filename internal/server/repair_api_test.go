@@ -190,7 +190,7 @@ func TestRepairRelink(t *testing.T) {
 		t.Fatalf("preview's lines:\n%s\nwant\n%s", strings.Join(shown, "\n"), strings.Join(want, "\n"))
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("the preview sent %v", lineStrings(got))
+		t.Fatalf("the preview sent %v", cubewatch.Strings(got))
 	}
 	code, out := do(t, ts, "POST", path+"?plan="+p.Plan, "")
 	if code != 200 || out["ok"] != true || out["confirmation"] != "pending" {
@@ -281,7 +281,7 @@ func TestRepairRelinkRefusesADisagreeingRoom(t *testing.T) {
 	sent := received.Mark()
 	nothingOf(t, ts, "/api/v1/cubes/KEQ0000100/rooms/1/repair/relink", "0d0e0f")
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -301,7 +301,7 @@ func TestRepairNeedsItsPlan(t *testing.T) {
 		t.Fatalf("with another plan: %d %v", code, out)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -325,7 +325,7 @@ func TestRepairRefusedForTheSlots(t *testing.T) {
 		t.Fatalf("run: %d %v", code, out)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -435,7 +435,7 @@ func TestRepairResendConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, lineStrings(ls)...)
+		want = append(want, cubewatch.Strings(ls)...)
 	}
 	temps, err := cube.CmdSetTemperatures(direct(copyNew), cube.TemperatureSettings{Comfort: 22, Eco: 15, Max: 30.5, Min: 4.5,
 		Offset: own.TempOffset, WindowOpen: 5, WindowOpenMinutes: own.WindowOpenMins})
@@ -473,7 +473,7 @@ func TestRepairResendOnATie(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want = append(want, lineStrings(ls)...)
+		want = append(want, cubewatch.Strings(ls)...)
 	}
 	temps, err := cube.CmdSetTemperatures(direct(copyNew), cube.TemperatureSettings{Comfort: 22, Eco: 15, Max: 30.5, Min: 4.5,
 		Offset: own.TempOffset, WindowOpen: 5, WindowOpenMinutes: own.WindowOpenMins})
@@ -513,7 +513,7 @@ func TestRepairResendRefused(t *testing.T) {
 	checkNothing(t, ts, "/api/v1/cubes/KEQ0000100/devices/0a0b0c/repair/config", "repair_no_valid_thermostat", `{"room": 1, "dead": 2}`)
 	checkNothing(t, ts, "/api/v1/cubes/KEQ0000100/devices/0a010d/repair/config", "repair_no_other_thermostat", `{"room": 6}`)
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+		t.Fatalf("sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -570,15 +570,22 @@ func TestRepairPlace(t *testing.T) {
 	})
 }
 
+// listedEntry is the first entry of the metadata md that lists rf, false
+// where it lists none.
+func listedEntry(md *cube.Metadata, rf cube.RFAddress) (cube.DeviceMeta, bool) {
+	for _, d := range md.Devices {
+		if d.RFAddress == rf {
+			return d, true
+		}
+	}
+	return cube.DeviceMeta{}, false
+}
+
 // listedRoom is the room the server's metadata lists rf in, false where
 // it does not list it.
 func listedRoom(s *Server, rf cube.RFAddress) (uint8, bool) {
-	for _, d := range s.cubes["keq0000100"].client.Snapshot().Metadata().Devices {
-		if d.RFAddress == rf {
-			return d.RoomID, true
-		}
-	}
-	return 0, false
+	d, ok := listedEntry(s.cubes["keq0000100"].client.Snapshot().Metadata(), rf)
+	return d.RoomID, ok
 }
 
 // A device is listed where its C line has it, metadata only: moved in
@@ -771,6 +778,46 @@ func TestRepairMaster(t *testing.T) {
 	nothingOf(t, ts, "/api/v1/cubes/KEQ0000100/rooms/1/repair/master", "a thermostat of the room already")
 }
 
+// A room with no RT or WT, by its C lines and the room list alike, that
+// names a stale master gets 000000 (AP FakeGroup v1.2, Block 7): room 7,
+// empty, names room 1's radiator thermostat, as a room a move emptied
+// before Block 6 kept it. The run writes the room list alone; then the
+// room has nothing to name.
+func TestRepairMasterOfAnEmptyRoom(t *testing.T) {
+	t.Parallel()
+	rg := startServer(t, repairing(), withFake(func(fc *fakecube.Server) {
+		withMetadata(t, fc.Greeting, func(md *cube.Metadata) {
+			md.Rooms = append(md.Rooms, cube.RoomMeta{ID: 7, Name: "Empty", RFAddress: 0x0a010a})
+		})
+	}))
+	fc, ts, s := rg.fc, rg.ts, rg.s
+	const path = "/api/v1/cubes/KEQ0000100/rooms/7/repair/master"
+	received := cubewatch.Lines(fc)
+	sent := received.Mark()
+	p, code, out := runRepairOf(t, ts, path, "")
+	if p.Details["master"] != "0a010a" || p.Details["new_master"] != "000000" || p.Radiograms != 0 || !p.Metadata {
+		t.Fatalf("preview %+v", p)
+	}
+	if code != 200 {
+		t.Fatalf("run: %d %v", code, out)
+	}
+	got := received.Since(sent, cubewatch.Except('l'))
+	if len(got) == 0 {
+		t.Fatal("nothing sent")
+	}
+	for _, m := range got {
+		if m.Type != 'm' {
+			t.Fatalf("sent %s", m)
+		}
+	}
+	for _, r := range s.cubes["keq0000100"].client.Snapshot().Metadata().Rooms {
+		if r.ID == 7 && r.RFAddress != 0 {
+			t.Fatalf("room 7's master %s", r.RFAddress)
+		}
+	}
+	nothingOf(t, ts, path, "room 7 has no thermostat to name as its master")
+}
+
 // Every preview sends nothing to the Cube, whichever repair.
 func TestRepairPreviewsSendNothing(t *testing.T) {
 	t.Parallel()
@@ -791,7 +838,7 @@ func TestRepairPreviewsSendNothing(t *testing.T) {
 		}
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("the previews sent %v", lineStrings(got))
+		t.Fatalf("the previews sent %v", cubewatch.Strings(got))
 	}
 }
 
@@ -821,8 +868,8 @@ func TestRepairNeedsRepair(t *testing.T) {
 		if code != http.StatusForbidden || errorOf(text) != `capability "repair" required` {
 			t.Errorf("builder: %s %s: %d %s", r.method, r.path, code, text)
 		}
-		if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(lineStrings(got), woken) {
-			t.Fatalf("builder: %s %s sent %v", r.method, r.path, lineStrings(got))
+		if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(cubewatch.Strings(got), woken) {
+			t.Fatalf("builder: %s %s sent %v", r.method, r.path, cubewatch.Strings(got))
 		}
 		code, text = callAPI(t, ts, r.method, fillRoute(r.path)+"?plan=0", fixer, "")
 		needsStructure := strings.HasSuffix(r.path, "/unlink-relink")
@@ -840,8 +887,8 @@ func TestRepairNeedsRepair(t *testing.T) {
 	if wakeups != 2 {
 		t.Fatalf("%d wakeups under repair, want a room's and a device's", wakeups)
 	}
-	if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(lineStrings(got), woken) {
-		t.Fatalf("sent %v, want %v", lineStrings(got), woken)
+	if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(cubewatch.Strings(got), woken) {
+		t.Fatalf("sent %v, want %v", cubewatch.Strings(got), woken)
 	}
 }
 
@@ -865,7 +912,7 @@ func TestRepairUnlinkRelink(t *testing.T) {
 		t.Fatalf("preview's cost: %s", body)
 	}
 	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("the preview sent %v", lineStrings(got))
+		t.Fatalf("the preview sent %v", cubewatch.Strings(got))
 	}
 	code, out := do(t, ts, "POST", path+"?plan="+p.Plan, "")
 	if code != 200 || out["ok"] != true || out["confirmation"] != "pending" {

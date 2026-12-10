@@ -10,19 +10,16 @@ import (
 	"testing"
 	"time"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // -pair names a copy of a device of the greeting, joining after two
 // seconds unless a delay is given; anything else is refused.
 func TestParsePair(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting("../../internal/protocol/cube/testdata/cube-fw0113-greeting.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	p, err := parsePair(greeting, "0a010d,0abcde,TEQ0000001")
 	if err != nil || p.Device.RFAddress != 0x0abcde || p.Device.Serial != "TEQ0000001" || p.Device.Type != cube.DeviceRadiatorThermostat || p.Delay != 2*time.Second {
 		t.Fatalf("%+v %v", p, err)
@@ -43,10 +40,7 @@ func TestParsePair(t *testing.T) {
 // byte is refused.
 func TestFreeSlotsFlag(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting("../../internal/protocol/cube/testdata/cube-fw0113-greeting.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	for _, c := range []struct {
 		args         []string
 		hello, reply int
@@ -61,13 +55,7 @@ func TestFreeSlotsFlag(t *testing.T) {
 		if err := fs.Parse(c.args); err != nil {
 			t.Fatalf("%v: %v", c.args, err)
 		}
-		srv := &fakecube.Server{Greeting: greeting}
-		set(srv)
-		addr, err := srv.Start("127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { srv.Close() })
+		_, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting), set)
 		hello, reply := freeSlotsSaid(t, addr)
 		if hello != c.hello || reply != c.reply {
 			t.Errorf("%v: the H line says %d free, the S reply %d; want %d and %d", c.args, hello, reply, c.hello, c.reply)

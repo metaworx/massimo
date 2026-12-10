@@ -32,6 +32,7 @@ import (
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 	"go.metaworx.ch/massimo/internal/update"
 )
 
@@ -757,7 +758,7 @@ func (f finderFunc) Latest(ctx context.Context, channel string) (*update.Release
 // version of each update they tell.
 func selfCheckServer(t *testing.T, f ReleaseFinder, clock notify.Clock) (s *Server, told <-chan string) {
 	t.Helper()
-	s = New(Options{Store: testStore(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	s = New(Options{Store: storekit.Open(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Update: UpdateOptions{Version: "v0.1.0-alpha.9", Channel: "alpha", Finder: f}})
 	prefs := notify.Defaults()
 	prefs[notify.KindUpdate] = notify.Rule{On: true}
@@ -856,7 +857,7 @@ func TestUpdateSelfCheckNeedsStoreAndChannel(t *testing.T) {
 	if f.calls != 0 {
 		t.Fatalf("a server without a store checked %d times", f.calls)
 	}
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	s := New(Options{Store: st, Logger: discard, Update: UpdateOptions{Version: "v0.1.0-alpha.9", Finder: f}})
 	s.updateTick(t.Context(), now)
 	if f.calls != 0 {
@@ -920,7 +921,7 @@ func sourceServer(t *testing.T, f *fakeFinder, src *fakePackages) (*Server, *htt
 	t.Helper()
 	dir := t.TempDir()
 	status := filepath.Join(dir, "status.json")
-	s := New(Options{Store: testStore(t, ""), Token: "secret", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Update: UpdateOptions{
+	s := New(Options{Store: storekit.Open(t, ""), Token: "secret", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Update: UpdateOptions{
 		Version: "v0.1.0-alpha.9", Channel: "alpha", Manager: "apt", Request: filepath.Join(dir, "update-request"), Status: status,
 		Finder: f, Source: src.read,
 	}})
@@ -1056,7 +1057,7 @@ func TestUpdateWithoutSource(t *testing.T) {
 func TestUpdateSelfCheckSourceFailed(t *testing.T) {
 	t.Parallel()
 	src := &fakePackages{err: errors.New("no network")}
-	s := New(Options{Store: testStore(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	s := New(Options{Store: storekit.Open(t, ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Update: UpdateOptions{Version: "v0.1.0-alpha.9", Channel: "alpha", Manager: "apt", Finder: &fakeFinder{tag: "v0.1.0-alpha.10"}, Source: src.read}})
 	start := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
 	s.updateTick(t.Context(), start)

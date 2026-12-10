@@ -241,6 +241,11 @@ export interface UserChange {
   /** Required when a user sets its own password, unless proof is given */
   current_password?: string;
   /**
+   * With current_password, for a user with a second factor: the code of the
+   * authenticator app
+   */
+  code?: string;
+  /**
    * A password of auth_version 2 in place of password: the registration record,
    * base64url
    */
@@ -346,6 +351,33 @@ export interface LoginFinish {
   ke3: string;
   /** Names the session under the user's tokens; the User-Agent when absent */
   label?: string;
+}
+
+/**
+ * A password that matched, of a user with a second factor, waiting for its
+ * code.
+ */
+export interface SecondStep {
+  /** The factor's kind */
+  second: "totp";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+  /** The recovery codes not used yet */
+  recovery_left: number;
+}
+
+/** The pending step and either code or recovery. */
+export interface LoginSecond {
+  pending: string;
+  /** The six digits of the authenticator app */
+  code?: string;
+  /** One of the recovery codes */
+  recovery?: string;
 }
 
 export interface Provider {
@@ -1301,18 +1333,17 @@ export interface SystemInfo {
   /** The build version with the Go details, as /healthz has it */
   version: string;
   /**
-   * Whether a new password that is one of the commonest is to be refused, as
-   * /healthz has it; System info warns where it is false.
+   * Whether a new password that is one of the commonest is refused, as /healthz
+   * has it; System info warns where it is false.
    */
   common_passwords: boolean;
   /**
-   * Why the server itself cannot check a password against the common ones
-   * although common_passwords is true, SHA-1 being refused
-   * (GODEBUG=fips140=only): the web UI still checks, the users' API takes such
-   * a password. Absent where the server checks, or the list is turned off.
-   * System info warns where it is there.
+   * true where the server runs in Go's strict FIPS 140-3 mode
+   * (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1
+   * is used all the same, for the codes of authenticator apps and to look new
+   * passwords up in the list of common ones (README, SHA-1 under fips140=only).
    */
-  common_passwords_unavailable?: string;
+  fips_only?: boolean;
   /**
    * When the server process started.
    * @format date-time
@@ -1339,6 +1370,11 @@ export interface SystemInfo {
    * @format date-time
    */
   now: string;
+  /**
+   * Whether a time service keeps the server's clock synchronised, as the kernel
+   * says; on Linux, absent elsewhere and where the system does not say.
+   */
+  clock_synced?: boolean;
   /**
    * The server's zone: TZ, else what /etc/localtime links to, else its
    * abbreviation.
@@ -2028,7 +2064,14 @@ export interface Cube {
    * What setting the Cube's clock and its devices' (POST …/clock) is expected
    * to cost of its duty cycle, in points: about 8 per device it shows
    */
-  clock_estimate_pct?: number;
+  clock_estimate_pct: number;
+  /**
+   * The room the Cube's duty cycle leaves below the queue's limit, at which
+   * radio commands wait (95 %), in points, by the budget it last reported: what
+   * a client shows next to clock_estimate_pct, since POST …/clock does not
+   * wait for that room (AP ClockWakeup v1.2, D16-A)
+   */
+  clock_room_pct: number;
   /**
    * The Cube's visible devices with a problem (a communication or link error, a
    * battery level weak or low, or the battery flag where the server keeps no

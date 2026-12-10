@@ -426,12 +426,14 @@ func (b before) hold(rt *runtime, reached bool) {
 // and moves it to another room as the original software does, the
 // masters of the rooms it leaves and enters settled in the metadata
 // (cubeio.SettleMasters); withCopy says that the copy follows, which
-// needs configure. A thermostat's new room's state is read before the
-// links and held once they reached a member of the room (roomBefore).
-// It returns the placement, its room 0 when the room stayed.
+// needs configure. It checks the room's range and existence, plans the
+// move on a copy of md (planDeviceMove, which refuses a second wall
+// thermostat) and runs it (runDeviceMove): a thermostat's new room's
+// state is read before the links and held once they reached a member of
+// the room (roomBefore). It returns the placement, its room 0 when the
+// room stayed.
 func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, md *cube.Metadata, idx int, c *cube.DeviceConfig, name *string, roomID *int, withCopy bool) (placement, error) {
-	rf, cur := c.RFAddress, md.Devices[idx]
-	var at placement
+	cur := md.Devices[idx]
 	newRoom := cur.RoomID
 	if roomID != nil {
 		if *roomID < 1 || *roomID > 255 {
@@ -441,62 +443,14 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 		if _, ok := rt.hidden().Room(md, newRoom); !ok {
 			return placement{}, refuse(http.StatusNotFound, codeRoomUnknown, newRoom)
 		}
-		if other, ok := secondWall(md, rf, newRoom); ok && c.Type == cube.DeviceWallThermostat && newRoom != cur.RoomID {
-			return placement{}, refuse(http.StatusConflict, codeRoomWallTaken, newRoom, other.String())
-		}
-		if newRoom != cur.RoomID {
-			if withCopy {
-				if err := s.require(r, "configure"); err != nil {
-					return placement{}, err
-				}
-			}
-			var members []cube.DeviceMeta
-			for _, d := range md.Devices {
-				if d.RoomID == newRoom {
-					members = append(members, d)
-				}
-			}
-			var was before
-			if c.Type.IsThermostat() {
-				was = s.roomBefore(rt, newRoom, rf) // before the links
-				at.state, at.at = was.state(), was.at
-			}
-			watch := rt.beginStructure("move", rf, cur.RoomID, newRoom)
-			out, in := cubeio.MoveCommands(rt.client.Snapshot(), rf, c.Type, cur.RoomID, newRoom, members, rt.hidden())
-			for _, cmd := range []engine.Command{out, in} {
-				if len(cmd.Lines) == 0 {
-					continue // nothing to leave: no room, no group
-				}
-				res := rt.enqueue(ctx, cmd).Wait(ctx)
-				if cmd.Key == in.Key {
-					was.hold(rt, cubeio.Reached(cmd, res)) // the link half reached the room
-				}
-				if err := s.commandError(rt, res, 0); err != nil {
-					return placement{}, err
-				}
-			}
-			at.pending = rt.watchStructure(watch)
-		}
 	}
 	cp := *md
 	cp.Devices = append([]cube.DeviceMeta(nil), md.Devices...)
-	if name != nil {
-		cp.Devices[idx].Name = strings.TrimSpace(*name)
-	}
-	cp.Devices[idx].RoomID = newRoom
-	if newRoom != cur.RoomID {
-		cubeio.SettleMasters(&cp, cur.RoomID, newRoom) // the rooms left and entered
-	}
-	if err := s.writeMetadata(ctx, rt, &cp); err != nil {
+	m, err := planDeviceMove(rt.client.Snapshot(), rt.hidden(), &cp, c, cur.RoomID, newRoom, name)
+	if err != nil {
 		return placement{}, err
 	}
-	if newRoom == cur.RoomID {
-		return placement{}, nil
-	}
-	rt.writer().Reread(ctx, rf)
-	rt.afterWrite(rf) // the C line names the new room once the device acknowledged
-	at.room = newRoom
-	return at, nil
+	return s.runDeviceMove(ctx, r, rt, m, &cp, withCopy)
 }
 
 // copySettings gives a device just put into room the room's state from

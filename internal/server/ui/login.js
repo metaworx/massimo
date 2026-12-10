@@ -121,6 +121,22 @@ function setToken(token) {
   return answer;
 }
 
+// takeKeyed takes the session the app made from the login it has just kept
+// bound (login.keep(true)'s answer, within contract version 9; AP MobileApp,
+// D165-A) in place of the password's session the login was kept with. The
+// proof the page kept is dropped first (keyProofAgain, app.js), since it may
+// say the login is not bound, and setToken then hands the session to the
+// app, whose replace ends the password's at the server (D68-A): the page
+// holds the new session before the old one ends, so that a read still under
+// way with the old one, refused, is of an earlier sign-in (earlierSignIn,
+// app.js), sent again and opening no card. No write is under way meanwhile:
+// it comes inside the sign-in, before its card closes, the page signed out
+// behind it and its pushes held. It returns setToken's answer.
+async function takeKeyed(token) {
+  await keyProofAgain();
+  return setToken(token);
+}
+
 // endSession ends a session at the server that the page does not keep:
 // POST /api/v1/logout with it, not awaited and a refusal ignored; nothing
 // for no token, which would send the page's own. For a session setToken
@@ -525,7 +541,11 @@ function askLogin(on) {
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
     if (!owner) renderLoginProviders();
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
-    dlg.onclose = dismiss;
+    // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
+    // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
+    dlg.onclose = () => {
+      if (!dlg.open) dismiss();
+    };
     document.body.classList.add("signed-out");
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its
@@ -586,37 +606,10 @@ async function finishSignIn(ask, me) {
 }
 
 // --- the sign-in by OPAQUE (docs/api-v1.md, "The sign-in by OPAQUE") ----
-
-// opaqueLoad is the vendored OPAQUE client (ui/vendor/opaque.js,
-// @serenity-kit/opaque), imported when a sign-in or a password first
-// needs it rather than with the page.
-let opaqueLoad = null;
-
-function opaqueModule() {
-  if (!opaqueLoad) {
-    opaqueLoad = import("./vendor/opaque.js").then(async (m) => {
-      await m.ready;
-      return m;
-    });
-    opaqueLoad.catch(() => {
-      opaqueLoad = null;
-    });
-  }
-  return opaqueLoad;
-}
-
-// keyStretching is the argon2id a record asks for, "m=19456,t=2,p=1" as
-// the server sends it, in the client's terms.
-function keyStretching(ksf) {
-  const m = /^m=(\d+),t=(\d+),p=(\d+)$/.exec(ksf || "");
-  if (!m) throw new Error("the server's key stretching " + JSON.stringify(ksf));
-  return { "argon2id-custom": { memory: Number(m[1]), iterations: Number(m[2]), parallelism: Number(m[3]) } };
-}
-
-// NO_KE3 ends a sign-in whose answer the password did not open: a KE3 the
-// server refuses as a wrong password, so that it lets the address go at
-// once rather than after the start's minute.
-const NO_KE3 = "A".repeat(86);
+//
+// The client's loading (opaqueModule), its key stretching (keyStretching)
+// and NO_KE3 are components.js', which the connect page's password ask
+// shares (AP MobileApp, D162-A).
 
 // signIn signs in, without a token and without the dialog's retry, and
 // returns the session, or with the purpose "proof" a proof of the

@@ -2,14 +2,16 @@
 // Copyright (C) 2026 The Massimo Authors
 
 // The Massimo app's bridge, window.massimo (docs/app.md, contract
-// version 8). The Android shell injects this script at the document's
+// version 9). The Android shell injects this script at the document's
 // start into the connect page and into the page of the server it opened,
 // and calls it with the page's kind, "connect" or "server". The calls go as messages over the
 // channel the shell adds, window.massimoChannel, which answers each one;
 // the shell checks every message's origin, so this script only gives the
 // calls their shape: each returns a Promise, an error rejects with an
-// Error whose message the page shows, and an event the shell sends is a
-// "massimo" CustomEvent on window.
+// Error whose message the page shows, with the code and the params of the
+// server's refusal where the shell passes one on (within version 7, AP
+// MobileApp D162-A), and an event the shell sends is a "massimo"
+// CustomEvent on window.
 (function (kind) {
   "use strict";
   if (window.massimo) return;
@@ -31,8 +33,20 @@
     const p = pending.get(m.id);
     if (!p) return;
     pending.delete(m.id);
-    if (typeof m.error === "string") p.reject(new Error(m.error));
+    if (typeof m.error === "string") p.reject(refusal(m));
     else p.resolve(m.result === undefined ? null : m.result);
+  }
+
+  // refusal is the Error of a failed call: the words the page shows, and
+  // the code and the params of a refusal of the server's the shell passed
+  // on, which the page reads (password_needed, login_wrong; D162-A).
+  function refusal(m) {
+    const e = new Error(m.error);
+    if (typeof m.code === "string" && m.code) {
+      e.code = m.code;
+      e.params = m.params && typeof m.params === "object" ? m.params : {};
+    }
+    return e;
   }
 
   // open finds the channel, which the shell adds beside this script, and
@@ -60,7 +74,7 @@
     });
   }
 
-  const api = { version: 8 };
+  const api = { version: 9 };
   if (kind === "connect") {
     api.servers = () => call("servers");
     api.save = (server) => call("save", server);
@@ -78,13 +92,22 @@
     api.saveSettings = (s) => call("saveSettings", s || {});
     api.about = () => call("about");
     api.exit = () => call("exit");
-    api.keep = (id, url) => call("keep", id, url);
+    // keep's proof, and proofStart and proofFinish, the two messages of a
+    // proof of the password the page makes by OPAQUE, within version 7 on
+    // 0.18 and 9 on 0.19: the page and the shell ship together (AP MobileApp,
+    // D162-A)
+    api.keep = (id, url, proof) => call("keep", id, url, proof || "");
+    api.proofStart = (id, url, user, ke1) => call("proofStart", id, url, user, ke1);
+    api.proofFinish = (id, url, login, ke3) => call("proofFinish", id, url, login, ke3);
+    // the take-on of the server that answers at the server's addresses with another node, the server as saved (version 9)
+    api.takeNode = (id, node) => call("takeNode", id, node);
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);
     api.login = Object.freeze({
       status: () => call("login.status"),
-      keep: () => call("login.keep"),
+      // trade true: a login kept bound answers the session made from its key, for the page's setToken (within version 9, D165-A)
+      keep: (trade) => call("login.keep", trade === true),
       fingerprint: () => call("login.fingerprint"),
       off: () => call("login.off"),
     });

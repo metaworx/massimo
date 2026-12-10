@@ -12,6 +12,8 @@
     <string name="err_no_address">Un server ha bisogno di un indirizzo nella rete locale o di uno dall\'esterno.</string>
     <string name="err_bad_address">Non è l\'indirizzo di un server: %1$s</string>
     <string name="err_open_url">Questo indirizzo non è uno di quelli del server.</string>
+    <string name="err_take_saved">Il server salvato risponde di nuovo a uno dei suoi indirizzi: non c\'è nulla da rilevare.</string>
+    <string name="err_take_gone">Nessun server risponde ora agli indirizzi del server con questo ID. Controlla di nuovo, poi riprova.</string>
     <string name="err_bad_fp">Non è un\'impronta SHA-256.</string>
     <string name="err_storage">Il telefono non ha potuto conservare l\'accesso: %1$s</string>
     <string name="login_title">Accedi a %1$s</string>
@@ -24,6 +26,7 @@
     <string name="err_plain">Qui non è cifrato: l\'app invia l\'accesso conservato solo in HTTPS o nella rete di casa.</string>
     <string name="err_no_biometric">Registra prima un\'impronta digitale sul telefono: l\'accesso con impronta ne ha bisogno.</string>
     <string name="err_no_session">Accesso non effettuato: accedi prima con la password.</string>
+    <string name="err_password_needed">Il server chiede prima di nuovo la password.</string>
     <string name="err_no_login">Per questo server non è conservato alcun accesso.</string>
     <string name="err_login_changed">Il server non è quello per cui l\'accesso era conservato: l\'app lo ha dimenticato. Accedi con la password.</string>
     <string name="err_key_invalidated">Il telefono non apre più l\'accesso conservato (una nuova impronta, o il blocco schermo è cambiato): l\'app lo ha dimenticato. Accedi con la password.</string>

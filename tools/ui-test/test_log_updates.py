@@ -17,20 +17,18 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import LOG_ALERT_A as ALERT_A
+from helpers import LOG_ALERT_A as ALERT_A, sign_in, expire, sign_off, alerts_route, has_focus, own_page
 from helpers import LOG_ALERT_B as ALERT_B
 from helpers import LOG_CMD as CMD
 from helpers import LOG_CMD_DETAIL as DETAIL
 from helpers import LOG_CMD_LINE as CMD_LINE
 from helpers import LOG_FIRST as FIRST
 from helpers import LOG_TEXT_LINE as TEXT_LINE
-from helpers import OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, owner_page, released, replaced, safe_route, sent_requests, show_view, sign_out, undo, wait_until
+from helpers import (OPERATOR_PASSWORD, StubLog, frames, isolate_log, mark, released, replaced, safe_route, sent_requests, show_view, sign_out, undo,
+                     wait_until)
 from helpers import log_event as ev
 from helpers import log_lines as lines
 from helpers import stub_log_command as stub_command
-from test_log_alerts import alerts_route
-from test_login import sign_in
-from test_unsaved import expire
 
 def open_log(page, n=20, hash_="#log"):
     """The log shown with the test's lines alone; the stub."""
@@ -61,10 +59,6 @@ def row(n):
     return "#log-lines .log-line[data-id='%d']" % n
 
 
-def focused(page, sel):
-    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel)
-
-
 def test_a_commands_detail_and_its_focus_stay(page, case):
     """A command's detail opened by its button, the focus on the button:
     through a new line, every line drawn again, the rooms, the log loaded
@@ -76,7 +70,7 @@ def test_a_commands_detail_and_its_focus_stay(page, case):
     btn = page.locator(row(CMD_LINE) + " .log-cmd")
     btn.click()
     page.locator(row(CMD_LINE) + " .log-cmd-detail .log-cmd-head").wait_for()
-    assert focused(page, row(CMD_LINE) + " .log-cmd"), "the button keeps the focus as it opens the detail"
+    assert has_focus(page, row(CMD_LINE) + " .log-cmd"), "the button keeps the focus as it opens the detail"
     sels = [row(CMD_LINE), row(CMD_LINE) + " .log-cmd", row(CMD_LINE) + " .log-cmd-detail"]
     mark(page, sels)
     for what, call in ACTS:
@@ -84,7 +78,7 @@ def test_a_commands_detail_and_its_focus_stay(page, case):
         frames(page)
         assert replaced(page, sels) == [], f"{what}: the same line, button and detail ({replaced(page, sels)})"
         assert btn.get_attribute("aria-expanded") == "true", f"{what}: the detail open"
-        assert focused(page, row(CMD_LINE) + " .log-cmd"), f"{what}: the focus on its button"
+        assert has_focus(page, row(CMD_LINE) + " .log-cmd"), f"{what}: the focus on its button"
     btn.click()
     assert wait_until(page, "!document.querySelector(%s)" % json.dumps(row(CMD_LINE) + " .log-cmd-detail"), 5), "closed again"
     show_view(page, "tiles")
@@ -131,7 +125,7 @@ def test_mark_seen_keeps_the_focus_while_another_line_changes(page, case):
         page.evaluate("MassimoParts.log.loadAlerts()")
         assert wait_until(page, "document.querySelector(%s).classList.contains('log-alert-bad')" % json.dumps(row(ALERT_B)), 5), "the second line red"
         assert replaced(page, sels) == [], f"the first line and its Mark seen the same ({replaced(page, sels)})"
-        assert focused(page, row(ALERT_A) + " .log-mark"), "the focus on its Mark seen"
+        assert has_focus(page, row(ALERT_A) + " .log-mark"), "the focus on its Mark seen"
     finally:
         page.unroute("**/api/v1/log/alerts*")
         page.evaluate("MassimoParts.log.loadAlerts()")
@@ -179,7 +173,7 @@ def test_a_choices_options_stay(page, case):
         page.evaluate(call)
         frames(page)
         assert replaced(page, sels) == [], f"{what}: the same options ({replaced(page, sels)})"
-        assert focused(page, "#log-kind"), f"{what}: the focus on the choice"
+        assert has_focus(page, "#log-kind"), f"{what}: the focus on the choice"
     show_view(page, "tiles")
 
 
@@ -244,7 +238,6 @@ def test_a_live_line_keeps_its_element_when_a_load_brings_it(page, case):
         page.unroute("**/api/v1/log/alerts*")
         page.evaluate("MassimoParts.log.loadAlerts()")
     show_view(page, "tiles")
-
 
 
 # The box made small by a rule of the page's own style sheet (the policy
@@ -323,7 +316,7 @@ def test_a_line_shown_keeps_its_element_through_a_filter(page, case):
         page.evaluate("(t) => { const f = document.getElementById('log-filter'); f.value = t; f.dispatchEvent(new Event('input', { bubbles: true })); }", text)
         frames(page)
         assert replaced(page, [row(CMD_LINE), sel]) == [], f"the search {text!r}: the same line and button"
-        assert focused(page, sel), f"the search {text!r}: the focus on its button"
+        assert has_focus(page, sel), f"the search {text!r}: the focus on its button"
     page.evaluate("location.hash = '#log'")
     show_view(page, "tiles")
 
@@ -352,16 +345,6 @@ def test_mark_seen_hands_the_focus_on(page, case):
     show_view(page, "tiles")
 
 # --- a sign-out (step 2) ---------------------------------------------------
-
-def sign_off(page, how):
-    """The session ended as how says, then the operator in: a sign-out,
-    or the session taken as expired and the operator signed in after it."""
-    if how == "sign-out":
-        sign_out(page)
-    else:
-        expire(page)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
-
 
 class Held:
     """The first GET of pattern held until the test lets it go, with the
@@ -414,9 +397,9 @@ NOTHING_LEFT = """() => MassimoParts.log.state.lines.every((l) => l.id < 990000 
 
 
 def owner_log(new_context, guard, watch, hash_="#log"):
-    """The owner's page of its own (owner_page), the log shown by hash_
+    """The owner's page of its own (own_page), the log shown by hash_
     with the search typed into."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "log")
     if hash_ != "#log":
         page.evaluate("(h) => { location.hash = h; }", hash_)
@@ -472,7 +455,7 @@ def test_a_late_question_of_older_reaches_nothing_of_the_next(new_context, case,
     stub's lines count: the next user's own stream may bring a line of
     theirs meanwhile (an unconfirmed write an earlier test left on the
     worker's server), which is no line of the first user."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "log")
     StubLog(page, lines(200))
     page.evaluate("location.hash = '#log?range=all'")
@@ -494,7 +477,7 @@ def test_a_late_command_reaches_nothing_of_the_next(new_context, case, watch, gu
     """A command's detail asked for and held while the session ends: let
     go, it is kept nowhere, and no detail is open for the next user. The
     plain page kept it and the command open."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "log")
     StubLog(page, lines())
     page.evaluate("MassimoParts.log.load()")
@@ -510,7 +493,7 @@ def test_a_late_list_of_users_reaches_nothing_of_the_next(new_context, case, wat
     """The who choice's users asked for as the log opens, held while the
     session ends: let go, the list is kept nowhere, and the next user's log
     asks for its own. The plain page kept the first user's list for good."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     users = [{"name": "the-first-users-user", "display_name": "First"}]
     held = Held(page, "**/api/v1/users", lambda url: users)
     held.ask("the users", lambda: show_view(page, "log"))
@@ -525,7 +508,7 @@ def test_a_late_cubes_rooms_reach_nothing_of_the_next(new_context, case, watch, 
     """Under All Cubes a Cube's rooms asked for, held while the session
     ends: let go, they are kept nowhere. The plain page kept them in every
     Cube's rooms for the next user."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "log")
     page.evaluate("MassimoParts.log.state.cubeRooms.clear()")
     held = Held(page, "**/api/v1/cubes/*/rooms?devices=all")
@@ -540,7 +523,7 @@ def test_late_marks_reach_nothing_of_the_next(new_context, case, watch, guard, h
     """The first user's marks (its preferences) asked for and held while
     the session ends: let go, they are not the next user's. The plain page
     took them as the marks of whoever was in."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held = Held(page, "**/api/v1/me/preferences", lambda url: {"log.seen": {"all": 990999, "lines": []}})
     held.ask("the marks", lambda: page.evaluate("() => { MassimoParts.log.alerts.seenOf = null; window.__read = MassimoParts.log.loadAlerts(); }"))
     sign_off(page, how)
@@ -553,7 +536,7 @@ def test_late_problems_reach_nothing_of_the_next(new_context, case, watch, guard
     """The log's unseen problems asked for and held while the session ends:
     let go once the operator's own are in, they are not drawn, nor counted
     on ☰. The plain page drew them."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     late = {"level": "error", "alerts": [{"id": 990003, "kind": "restart", "level": "error", "time": "2026-11-20T08:00:03Z"}]}
     held = Held(page, "**/api/v1/log/alerts*", lambda url: late)
     held.ask("the problems", lambda: page.evaluate("() => { window.__read = MassimoParts.log.loadAlerts(); }"))
@@ -567,10 +550,7 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     session expires and the operator signs in again: nothing is forgotten,
     the held page is drawn, and the search holds what was typed, as on the
     plain page. A forward guard."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "log")
@@ -579,10 +559,8 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     held = Held(page, "**/api/v1/cubes/*/log?*", late_page)
     held.ask("the log's page", lambda: page.evaluate("() => { window.__read = MassimoParts.log.load(); }"))
     expire(page)
-    # signed in again in the dialog, the log still shown: sign_in waits for the tiles
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    # signed in again in the dialog, the log still shown: no wait for the tiles (wait=None), the test's own follows
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)
     assert wait_until(page, "!document.getElementById('login-dialog').open && MassimoParts.pages.shown() === 'log'", 10), "signed in again, the log shown"
     held.let_go("window.__read")
     assert page.locator("#log-filter").input_value() == "the-first", "the search as typed"
@@ -605,10 +583,7 @@ def test_a_log_shown_follows_a_change_of_who_is_in(new_context, case, watch, gua
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "admin-pass-1"})
     try:
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "admin-pass-1")
         assert not page.evaluate("hasCap('users')"), "a viewer may not list the users"
@@ -643,11 +618,7 @@ def test_a_log_shown_while_nobody_is_known_reads_the_users_once_who_is_in_is(new
     the log recorded the empty list for nobody and read the users no
     more (AP SteadyTests v1.17, Block 65, D74-A): a failed read of who is
     in is the way to nobody known that Block 64 left open."""
-    ctx = new_context()
-    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch, token=True)
     failed = []
 
     def fail(route):
@@ -689,10 +660,7 @@ def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, cas
     takes it (askLogin, no start waiting): the log shown again asks for
     the users for the owner, and the who choice is there. The
     plain page kept the operator's empty list until a reload."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     assert not page.evaluate("hasCap('users')"), "the operator may not list the users"
@@ -701,11 +669,11 @@ def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, cas
     assert page.locator("#log-user").is_hidden(), "no who choice"
     show_view(page, "tiles")
     page.evaluate("() => { askLogin(); }")
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in"
+    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in asked for"
     page.locator("#login-ways .login-way[data-way='key']").click()
     page.locator("#login-token").fill(TOKEN)
     with page.expect_response(lambda r: r.url.endswith("/api/v1/me")):
-        page.locator("#login-key-form button[type=submit]").click()
+        page.locator("#login-key-form button[type=submit]").click()  # inline, not sign_in: only the submit's /me answer is caught
     # who is in, not a capability: hasCap answers yes for nobody known (AP SteadyTests v1.14, Block 61), which the page
     # showed after a sign-in until its card closed only once who is in was read (v1.16, Block 64)
     assert wait_until(page, "whoIs(state.me) === 'user:owner'", 10), "the owner in"

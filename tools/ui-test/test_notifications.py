@@ -22,47 +22,9 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_rooms, wait_until
+from helpers import (commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_until, FAKE_PUSH, reload_with,
+                     page_text)
 
-# The fake push of a browser: a service worker container whose register
-# and ready give a registration with a pushManager, whose subscription
-# has a real P-256 key made by WebCrypto, as the server checks it; and
-# Notification's permission, granted when asked. What the page did is
-# kept on window for the test.
-FAKE_PUSH = """(() => {
-  const endpoint = "http://127.0.0.1:9/push/ui-test/" + Math.random().toString(36).slice(2);
-  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
-  let current = null;
-  let registered = false;
-  window.__push = { registered: "", messages: [], unsubscribed: false };
-  const reg = {
-    pushManager: {
-      getSubscription: async () => current,
-      subscribe: async (opts) => {
-        const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
-        const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
-        const auth = crypto.getRandomValues(new Uint8Array(16));
-        current = {
-          endpoint,
-          options: { applicationServerKey: opts.applicationServerKey.buffer },
-          toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: b64(raw), auth: b64(auth) } }),
-          unsubscribe: async () => { current = null; window.__push.unsubscribed = true; return true; },
-        };
-        return current;
-      },
-    },
-    active: { postMessage: (m) => window.__push.messages.push(m) },
-  };
-  const sw = new EventTarget();
-  sw.register = async (url) => { window.__push.registered = url; registered = true; return reg; };
-  sw.getRegistration = async () => (registered ? reg : undefined);
-  Object.defineProperty(sw, "ready", { get: () => Promise.resolve(reg) });
-  Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
-  const N = function () {};
-  N.permission = "default";
-  N.requestPermission = async () => (N.permission = "granted");
-  window.Notification = N;
-})();"""
 
 # A guest signed in, for a test that stubs /me: no capability
 # notifications, so no notifications.
@@ -80,21 +42,6 @@ def assert_axe(page, where):
         f"the page at its top, the header not compacted, before axe on {where}"
     results = Axe().run(page)
     assert results.violations_count == 0, f"axe on {where}:\n{results.generate_report()}"
-
-
-def t(page, key, params=None):
-    """The page's text of a key, in the case's language."""
-    return page.evaluate("([k, p]) => t(k, p)", [key, params or {}])
-
-
-def reload_with(page, script=None):
-    """The page loaded again, with an init script before its own; its
-    room tiles there, shown or not, as the address has it."""
-    if script:
-        page.context.add_init_script(script)
-    page.reload()
-    wait_rooms(page, state="attached")
-    assert wait_until(page, "state.eventsOpen", 10), "the event stream opens again"
 
 
 def remove_test_subscriptions():
@@ -134,7 +81,7 @@ def assert_refused(page, row, bounds):
     box = row.locator("input[type=number]")
     hint = row.locator(".warn-text")
     hint.wait_for(state="visible")
-    assert hint.inner_text() == t(page, "notify.range", bounds)
+    assert hint.inner_text() == page_text(page, "notify.range", **bounds)
     assert box.get_attribute("aria-invalid") == "true"
     assert box.get_attribute("aria-describedby") == hint.get_attribute("id")
 
@@ -160,7 +107,7 @@ def test_rules_kept_on_the_server(page, case):
     field holds a value inside, and the page reads them back."""
     show_view(page, "notify")
     rows = page.locator("#notify-rules .notify-row")
-    assert rows.count() == 12, "a row per kind, a server backup that failed among them: the owner holds backup.retry"
+    assert rows.count() == 13, "a row per kind, a server backup that failed among them: the owner holds backup.retry"
     assert rule_row(page, "battery_weak").locator("input[type=checkbox]").is_checked(), \
         "a weak battery is on by default (AP LegacyLogs v1.0, D152-A)"
     win = rule_row(page, "window_open")
@@ -220,32 +167,32 @@ def test_this_browser_on_and_off(page, case):
         reload_with(page, FAKE_PUSH)
         show_view(page, "notify")
         state = page.locator("#notify-device-state")
-        assert state.inner_text() == t(page, "notify.isOff")
-        assert page.locator("#notify-devices").inner_text() == t(page, "notify.noDevices")
+        assert state.inner_text() == page_text(page, "notify.isOff")
+        assert page.locator("#notify-devices").inner_text() == page_text(page, "notify.noDevices")
         assert_axe(page, "a browser not notified")
         label = f"ui-test {case.width}-{case.lang}"
         page.locator("#notify-label").fill(label)
         page.locator("#notify-on").click()
         page.locator("#notify-off").wait_for(state="visible")
-        assert state.inner_text() == t(page, "notify.isOn")
+        assert state.inner_text() == page_text(page, "notify.isOn")
         # Turn off shows only once the lists are read again, the read
         # that used to clear the line
         msg = page.locator("#notify-msg")
-        assert msg.is_visible() and msg.inner_text() == t(page, "notify.turnedOn"), "the outcome stays after the reload"
+        assert msg.is_visible() and msg.inner_text() == page_text(page, "notify.turnedOn"), "the outcome stays after the reload"
         assert page.evaluate("window.__push.registered") == "sw.js", "the worker beside the page"
         assert {"type": "lang", "lang": case.lang} in page.evaluate("window.__push.messages"), "the worker is told the language"
         subs = [s for s in api_call("GET", "api/v1/me/push") if "/push/ui-test/" in s["endpoint"]]
         assert len(subs) == 1 and subs[0]["label"] == label, subs
         device = page.locator(".notify-device", has_text=label)
-        assert device.locator(".flag").inner_text() == t(page, "notify.thisBrowser")
+        assert device.locator(".flag").inner_text() == page_text(page, "notify.thisBrowser")
         assert page.locator("#notify-label-row").is_hidden(), "the name is asked before turning on"
         assert_axe(page, "this browser notified")
 
         page.locator("#notify-off").click()
         page.locator("#notify-on").wait_for(state="visible")
-        assert state.inner_text() == t(page, "notify.isOff")
+        assert state.inner_text() == page_text(page, "notify.isOff")
         device.wait_for(state="detached")  # the lists read again
-        assert msg.is_visible() and msg.inner_text() == t(page, "notify.turnedOff"), "the outcome stays after the reload"
+        assert msg.is_visible() and msg.inner_text() == page_text(page, "notify.turnedOff"), "the outcome stays after the reload"
         assert page.evaluate("window.__push.unsubscribed"), "the browser's subscription ends"
         assert not [s for s in api_call("GET", "api/v1/me/push") if "/push/ui-test/" in s["endpoint"]], "and the server's"
     finally:
@@ -269,7 +216,7 @@ def test_another_device_removed(page, case):
         device = page.locator(".notify-device", has_text=label)
         device.wait_for(state="visible")
         assert device.locator(".flag").count() == 0, "not this browser"
-        assert t(page, "notify.added", {"when": ""}).strip() in device.inner_text()
+        assert page_text(page, "notify.added", **{"when": ""}).strip() in device.inner_text()
         device.locator("button").click()
         device.wait_for(state="detached")
         assert not [s for s in api_call("GET", "api/v1/me/push") if s["label"] == label]
@@ -293,8 +240,8 @@ def test_toast(page, case):
     with held_timers(page, "toast"):  # shown until its × is clicked, after axe, not until its 10 s are up
         page.evaluate(send, n)
         toast.wait_for(state="visible")
-        assert page.locator("#toast-title").inner_text() == t(page, "notify.window_open.title")
-        assert page.locator("#toast-body").inner_text() == t(page, "notify.window_open.body", {"where": "Window (Bath)", "minutes": "30"})
+        assert page.locator("#toast-title").inner_text() == page_text(page, "notify.window_open.title")
+        assert page.locator("#toast-body").inner_text() == page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": "30"})
         assert_axe(page, "the toast")
         page.locator("#toast-close").click()
         toast.wait_for(state="hidden")
@@ -316,21 +263,21 @@ def test_device_error_names_the_flag(page, case):
     where = {"where": "Radiator (Bath)"}
 
     def failed(radiogram):
-        return " " + t(page, "notify.device_error.radiogram", {"radiogram": radiogram})
+        return " " + page_text(page, "notify.device_error.radiogram", **{"radiogram": radiogram})
 
     control = {"code": 64, "name": "ControlMode"}
     toast = page.locator("#toast")
     for i, (values, want) in enumerate([
-        ({"error": True, "link_error": False, "failed_radiogram": control}, t(page, "notify.device_error.error", where) + failed("ControlMode (0x40)")),
-        ({"error": True, "link_error": False, "failed_radiogram": {"code": 246}}, t(page, "notify.device_error.error", where) + failed("0xf6")),
-        ({"error": False, "link_error": True}, t(page, "notify.device_error.link", where)),
-        ({"error": True, "link_error": True, "failed_radiogram": control}, t(page, "notify.device_error.both", where) + failed("ControlMode (0x40)")),
+        ({"error": True, "link_error": False, "failed_radiogram": control}, page_text(page, "notify.device_error.error", **where) + failed("ControlMode (0x40)")),
+        ({"error": True, "link_error": False, "failed_radiogram": {"code": 246}}, page_text(page, "notify.device_error.error", **where) + failed("0xf6")),
+        ({"error": False, "link_error": True}, page_text(page, "notify.device_error.link", **where)),
+        ({"error": True, "link_error": True, "failed_radiogram": control}, page_text(page, "notify.device_error.both", **where) + failed("ControlMode (0x40)")),
     ]):
         n = {"kind": "device_error", "cube": "KEQ0000100", "device": "0a0103", "serial": "MEQ0000003", "device_name": "Radiator",
              "room": 3, "room_name": "Bath", "values": values, "time": f"2026-11-09T07:0{i}:00Z", "url": "/"}
         page.evaluate(send, n)
         toast.wait_for(state="visible")
-        assert page.locator("#toast-title").inner_text() == t(page, "notify.device_error.title")
+        assert page.locator("#toast-title").inner_text() == page_text(page, "notify.device_error.title")
         assert page.locator("#toast-body").inner_text() == want, values
         page.locator("#toast-close").click()
         toast.wait_for(state="hidden")
@@ -345,7 +292,7 @@ def test_guest_has_none(page, case):
     show_view(page, "notify")
     none = page.locator("#notify-none")
     none.wait_for(state="visible")
-    assert none.inner_text() == t(page, "notify.noCapability")
+    assert none.inner_text() == page_text(page, "notify.noCapability")
     assert "notifications" in none.inner_text() and "preferences" not in none.inner_text(), \
         f"the line names the capability notifications: {none.inner_text()}"
     assert page.locator("#notify-body").is_hidden()
@@ -361,7 +308,7 @@ def test_preferences_without_notifications(page, case):
         show_view(page, "notify")
         none = page.locator("#notify-none")
         none.wait_for(state="visible")
-        assert none.inner_text() == t(page, "notify.noCapability")
+        assert none.inner_text() == page_text(page, "notify.noCapability")
         assert page.locator("#notify-body").is_hidden()
         assert page.evaluate("!document.body.classList.contains('no-sync')"), "the settings follow the user"
     finally:
@@ -379,7 +326,7 @@ def test_notifications_without_preferences(page, case):
     try:
         stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
-        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
+        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 12", 5), "every kind but one"
         assert page.locator("#notify-none").is_hidden() and page.locator("#notify-body").is_visible()
         assert page.evaluate("document.body.classList.contains('no-sync')"), "the settings stay in the browser"
         stale = rule_row(page, "device_stale")
@@ -400,7 +347,7 @@ def test_server_backup_failed_for_backup_retry_alone(page, case):
     try:
         stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
-        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
+        assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 12", 5), "every kind but one"
         assert rule_row(page, "server_backup_failed").count() == 0, "not offered without backup.retry"
     finally:
         page.unroute("**/api/v1/me")
@@ -412,7 +359,7 @@ def test_browser_without_push(page, case):
     """A browser without push says so and offers no button."""
     reload_with(page, "delete window.PushManager;")
     show_view(page, "notify")
-    assert page.locator("#notify-device-state").inner_text() == t(page, "notify.unsupported")
+    assert page.locator("#notify-device-state").inner_text() == page_text(page, "notify.unsupported")
     assert page.locator("#notify-on").is_hidden() and page.locator("#notify-off").is_hidden()
 
 
@@ -438,7 +385,7 @@ def test_service_worker_shows_a_push(page, case, context):
     def push(minutes, when):
         n = notification(minutes, when)
         cdp.send("ServiceWorker.deliverPushMessage", {"origin": scope.rstrip("/"), "registrationId": regs[scope], "data": json.dumps(n)})
-        return (t(page, "notify.window_open.title"), t(page, "notify.window_open.body", {"where": "Window (Bath)", "minutes": str(minutes)}))
+        return (page_text(page, "notify.window_open.title"), page_text(page, "notify.window_open.body", **{"where": "Window (Bath)", "minutes": str(minutes)}))
 
     want = push(30, "2026-11-09T07:00:00Z")
     page.locator("#toast").wait_for(state="visible")

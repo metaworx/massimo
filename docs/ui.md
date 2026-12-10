@@ -118,7 +118,11 @@ The page fetches the list, `/ui/common-passwords.bin`, 50,000 bytes,
 at the first key in a new password's field;
 until it has come the line checks the length and the names alone,
 and is drawn again when it comes.
-A submit before then waits for it, 5 s at most,
+A submit says first whatever the form refuses without the list (the length,
+the names, two passwords that differ, a user name,
+an empty current password where one is needed),
+and only one with nothing to refuse waits for it or asks (D14-B).
+It waits 5 s at most,
 then goes through the form's checks again.
 After 5 s without it, where the fetch fails,
 or where `/healthz` has not answered by then,
@@ -126,18 +130,21 @@ no password goes unchecked in silence (D13-C):
 nothing is sent, and the form asks, above its buttons,
 **This password could not be checked against the common ones.**
 **Try again**, the default, which has the focus,
-fetches anew and checks, as a submit while the question stands does;
+fetches anew and checks, as a submit while the question stands does,
+and, like such a submit, says what the form refuses by then;
 **Use it anyway** sends the form, the length and the names still checked;
 **Cancel**, or Escape, leaves the form as typed.
-The question goes where the password is changed;
+The question goes where the password is changed,
+where a submit is refused,
+where the form is closed, its fold or its dialog,
+and, for a form in no dialog, where another page of the app is shown;
+a submit still waiting for the list is dropped in the same cases,
+and nothing is sent;
 a list that comes while it stands answers it, as a Try again that got it.
 A fetch that failed is also tried again at the next key.
 Where the server's `-common-passwords=off` turned the list off,
 as `/healthz` says it, the page asks for no list,
 asks nothing and takes such a password.
-The server's own check is not needed for the page's:
-a server under `GODEBUG=fips140=only` cannot check,
-and its page still does.
 A suggestion is never on the list.
 The names are the user's login name and display name as they are typed
 (the first owner's name, a new user's name and display name,
@@ -1187,7 +1194,10 @@ Every room has a tile:
   locks or unlocks the buttons on the room's thermostats,
   deletes a room that has no devices,
   with **Wake up** wakes the room's devices up (Repairs, below),
-  and with **Repair…** opens the room's repairs under the tile (Repairs, below).
+  and with **Repair…** opens the room's repairs under the tile (Repairs, below);
+  a room with devices but no RT or WT has no menu,
+  except while its master is warned of:
+  then the menu shows **Wake up** and **Repair…** alone.
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
   a wall thermostat, a window, a leaf for the eco button),
@@ -1476,6 +1486,8 @@ every box is closed and forgotten with what it held.
   **Name the room's master**,
   where the Cube's list names no thermostat of the room, the wall thermostat,
   else the first radiator thermostat, one the Cube has no state for passed over,
+  and none (000000) in a room with no radiator or wall thermostat,
+  by the Cube and by its list,
   in the list only; **Re-link the room**,
   each device's links and room sent again, adding only;
   **Unlink all and re-link**, with `structure` as well,
@@ -1893,6 +1905,12 @@ the line keeps it once the toast has gone:
   the own password, with the current one,
   which a sign-in by OPAQUE proves without sending it;
   the new one is registered by OPAQUE, as every password the page sets.
+  A Save with the current one empty says that it is needed,
+  puts the focus in it and sends nothing;
+  only a holder of `users` whose password is still of version 1 may leave it empty,
+  and the page then asks for the password in its dialog.
+  One's own user panel under System settings → Users,
+  where it asks for the current password, does the same.
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.
@@ -2324,11 +2342,14 @@ Where the server accepts common passwords
 (`serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
 a warning above the table says so and names both,
 and the page's row carries an amber badge, **common passwords accepted**.
-Where the list is on but the server cannot check it (`GODEBUG=fips140=only`,
-which refuses SHA-1), a warning in the same place says
-that the server does not check on this build because of it,
-and that the browser still does,
-with the badge **common passwords: browser check only**.
+Where the server runs in strict FIPS mode (`GODEBUG=fips140=only`,
+`fips_only`), a notice in the same place, for a security reviewer,
+says that, as an exception to that mode, the server uses SHA-1
+for the codes of authenticator apps, which compute them with HMAC-SHA-1,
+and to check new passwords against the list of common ones,
+a public list made of SHA-1 hashes, where SHA-1 protects nothing
+([README, "SHA-1 under `fips140=only`"](../README.md#sha-1-under-fips140only)).
+It has no badge, and is shown with the list off too, for the codes.
 The page is a table of the server's version and what it was built with,
 when it started, as the server's clock read it, to the second in its zone,
 then how long ago, the server's time in its own zone, ticking,
@@ -2597,7 +2618,12 @@ settings forms and have none of it.
   in place of the button it asks first, saying that the Cube and its devices
   take the server's time and what that costs of the radio budget,
   about 8 points of the duty cycle per device, for the Cube's count of devices,
-  which the command waits for;
+  next to the points the duty cycle leaves before radio commands wait
+  (`clock_estimate_pct` and `clock_room_pct`),
+  and, where the estimate uses up what is left,
+  that other radio commands then wait until the duty cycle falls again:
+  the command waits for the queue's normal holds alone, not for that room,
+  so the person decides (AP ClockWakeup v1.2, D16-A);
   the message line then says the Cube took the time,
   with the estimate and the budget, or that it did not take it, or the error;
   the server reads the Cube again 15 s later, and its clock's notice goes once
@@ -2774,7 +2800,8 @@ settings forms and have none of it.
   **Add a user**, for a holder of `users` or `guests`, opens the form for one;
   its name is checked 2 seconds after the last keystroke and when the field is left:
   the letters a to z, digits and `. _ - @`, starting with a letter or a digit,
-  at most 64 characters, capitals taken as lower case, and not a name in use.
+  at most 64 characters, capitals taken as lower case, and not a name in use;
+  spaces alone are no name.
   **Create** sends nothing while the name is wrong,
   nor while the rule refuses the password, typed once with its line under it,
   the focus then in it; an empty password is a user with keys only, unchecked;
@@ -3746,6 +3773,8 @@ a line with the offset, ahead or behind (AP MobileApp, Block 22; D161-C),
 or **Store login** where the app holds a session there and keeps no login,
 which keeps one made with that session after one prompt,
 off while the server does not answer, its title saying why,
+asking for the password first in the dialog of a server's page
+where the server asks for it (AP MobileApp, D162-A),
 a line for each key of the phone's still valid there with **Show in My profile**,
 which checks the server first and opens its page at My profile with the key marked,
 or says it does not answer,
@@ -3915,7 +3944,7 @@ each of them:
 | Field | Written by | A part reads it as |
 |---|---|---|
 | `state.cubes`, `state.found` | `loadCubes`, `addFound` (home.js, the stream's `cube_found`), `clearCubeData` | a signal: the header, the Cubes, Cube backups' folds, the log's choices, the House tile's name |
-| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`; `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
+| `state.serial`, `state.tz`, `state.serverDown`, `state.newVersion` | `state.serial` by `init` (the Cube stored), `loadCubes` and `selectCube`; `state.tz` by `loadTimeZone`, false for a Cube without daylight-saving rules, nothing while they are not known; `state.serverDown` by `serverReached`, `state.newVersion` by `checkVersion` (header.js) | a signal |
 | `state.rooms` | `loadRooms`, `clearCubeData`; a room's `devices`, `vwt`, `ready`, `stale` by `updateDevice` (rooms.js) | the list a signal, each room a `live` item, so that a state event draws its tile alone; a reader across all rooms (the House tile, a room's copy, the log's names, `rfLabel`) reads the devices `untracked` and follows the list; the House tile's lowest and highest read each room's `vwt`, in a part of their own |
 | `state.unlisted`, `state.roomsOf` | `loadRooms`, `clearCubeData`; `state.unlisted` also by `updateDevice` (rooms.js) | a signal |
 | `state.settings` | `loadSettings` (at the start and at every applying of the settings), `setSetting` | a `live` object, a signal per setting |
@@ -3924,7 +3953,10 @@ each of them:
 | `themeState.custom`, `.draft`, `.base` | `themeState.custom` by theme.js (the schemes taken, saved, imported, forgotten, taken back at a refused push) and the scheme editor's Delete; `.draft` and `.base` by the scheme editor (`prefs/scheme.ts`) | signals |
 
 What stays plain, and why: `state.details` (a cache of a device's detail,
-no part draws from it),
+no part draws from it;
+`deviceDetail` fills it, taking the read of a device under way,
+and a write that changes one calls `forgetDetails`,
+so that no read begun before it is kept or taken),
 `state.repliedAt` and `state.lastPoll` (written at every request and poll;
 the header's clock reads them at its tick and at `MassimoParts.header.render`),
 `state.version` (null until `/healthz` answers;
@@ -4327,6 +4359,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `Modal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`: `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; `MassimoParts.askPassword` | `params` (`{ user, way }`) |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |
 | `burstReader` | `burst.ts` | one read for a burst of the stream's events: a read in flight and at most one more after it, which reads what the events meanwhile asked for, none asked for in the session before (the parts that follow the server while shown) | `read(what)`, the reads by name; gives `ask(...what)` |
+| `sharedReader` | `burst.ts` | one read where several loads ask for the same: a load that reads only what the page does not hold takes the read under way instead of asking again, never one of the session before, whichever of their requests is answered first; a showing or a change reads anew, and after a write `forget` leaves no read under way to be taken (the roles, for the roles card and the user list's role choice; a Cube's backups and its devices; the kinds of server backup target; the plain scripts', as `MassimoParts.sharedReader`: a device's detail, a Cube's daylight-saving rules and the sign-in providers) | `read(key)`, which reads and keeps what it read, or answers it; gives `fresh(key)`, `take(key)`, `forget()` |
 | `session`, `stillSession`, `newSession` | `session.ts` | the session's number, raised by `MassimoParts.signedOut` before anything is forgotten: a store takes it before an await and drops the answer, its message and its next timer where it changed; `actionRunner`'s `bound` does so for a runner, and a plain load takes it as `MassimoParts.session()` | –; `n`; – |
 | `me`, `own` | `me.ts` | who the page is signed in as, `state.me` underneath (`shared/data.ts`), which `applyCaps` of `login.js` writes at every read of it, null from a sign-out on; the token it is signed in with, by which a user's sessions say "this device" and "its key" | — |
 | `can`, `isMe`, `canManageUsersOf`, `systemOf`, `settingsPageOf`, `profileOf` | `me.ts` | what who is in may do, the rules of `login.js` (`hasCap`, `isSelf`, `canManageUsers`, `hasSystem`, `hasSettingsPage`) line for line, and whether My profile is there for them (a user alone), nobody known answering as `hasCap` does: a drawing that asks follows who is in, a handler asks at that moment | `c` or `name`, and `m` (who is in by default) |
@@ -4345,11 +4378,11 @@ for the first owner's toast and the log's `open_setup` line.
 | `FileButton` | `file.tsx` | a button that opens the browser's choice of a file of the types it accepts, the same file again too | `id` (the button's), `cls`, `label`, `accept`, `off`, `inputId` and `inputLabel` (the input's id and its name in the page's language: the Appearance card's Import…), `onFile(file)` |
 | `saveResponse`, `saveText` | `save.ts` | a file the browser saves: an answer of `apiRaw` under the name its `Content-Disposition` gives (a Cube's backup, the server's), and a text the page holds (a key made for the server's backups), through `downloadBlob` of `components.js` | `resp`, `fallback`, `still` (whether the file is still wanted once it has come: the session it was asked in); `name`, `text` |
 | `Adder` | `adder.tsx` | the end of a list that adds an item: the new item's form in its place while shown, the button that shows it hidden meanwhile, the focus in the form's first field when it comes, in the drawing's own turn, and back on the button when it goes (Users, Roles, Sign-in providers) | `id` (the button's), `formId` (the form's place), `label`, `shown`, `set(shown)`, the form as children |
-| `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
+| `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`); a name of spaces alone refused by the rule where `blank` is given (Add a user; the first owner's form says its own words) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken, blank)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
 | `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, inside its box, labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows it as text while the field holds it, not after an edit, a change by the form, a submit or a new start, and whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `also` (the form's other field: `set` filled with the suggestion, `get` what it holds), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
 | `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too); `password`, `again`, `context` |
 | `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `common` where it is on the server's list of common passwords as typed or lower-cased (where `commonOn` and the list has come), then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
-| `commonPasswords`, `commonOn`, `useListWait` | `password.tsx` | the list of common passwords (AP CommonPasswords): `/ui/common-passwords.bin` fetched once, a fetch running shared, taken only as entries of 5 bytes in order, one that fails tried again at the next call; `commonOn`, whether such are to be refused, as `/healthz` says it (`common_passwords`, `MassimoParts.chrome.commonPasswords`); `PasswordField`'s `rule` asks for the list at the first key; `useListWait`, for a form that sets a new password: `waits`, which its submit handler asks with the event and the new password as its field holds it, true while the password cannot be checked yet, the form submitted again once it can, a password changed and submitted meanwhile held in the first one's place; `question`, which the form draws above its buttons where the list was not had within 5 s, its fetch failed or `/healthz` has not answered (D13-C): `.pw-ask`, Try again (the default, with the focus, busy while it fetches anew, keeping the focus; what was missing coming meanwhile answering the question as a try that got it), Use it anyway (the form submitted, the rest of the rule checked) and Cancel or Escape (the form as typed), the focus then on the submit button; nothing sent or asked where the password changed meanwhile, the form is gone or hidden or the session ended, and nothing at all with the list turned off; `MassimoParts.commonPasswords`, so that the UI test loads it | —; —; `waits(ev, password())`, `question` |
+| `commonPasswords`, `commonOn`, `useListWait` | `password.tsx` | the list of common passwords (AP CommonPasswords): `/ui/common-passwords.bin` fetched once, a fetch running shared, taken only as entries of 5 bytes in order, one that fails tried again at the next call; `commonOn`, whether such are to be refused, as `/healthz` says it (`common_passwords`, `MassimoParts.chrome.commonPasswords`); `PasswordField`'s `rule` asks for the list at the first key; `useListWait`, for a form that sets a new password: `stops`, which its submit handler asks with the event, the new password as its field holds it and `refuses`, the form's own checks, which say what is wrong and answer true; true where they refuse (nothing waited for or asked, D14-B) and while the password cannot be checked yet, the form submitted again once it can, a password changed and submitted meanwhile held in the first one's place; `question`, which the form draws above its buttons where the list was not had within 5 s, its fetch failed or `/healthz` has not answered (D13-C): `.pw-ask`, Try again (the default, with the focus, submitting the form, busy while it fetches anew, keeping the focus; what was missing coming meanwhile answering the question as a try that got it), Use it anyway (the form submitted, the rest of the rule checked) and Cancel or Escape (the form as typed), the focus then on the submit button; nothing sent or asked where the password changed meanwhile, the form is refused, gone or hidden, its fold or dialog closed, another page of the app shown (a form in no dialog), or the session ended, and nothing at all with the list turned off; `MassimoParts.commonPasswords`, so that the UI test loads it | —; —; `stops(ev, password(), refuses())`, `question` |
 | `sha1`, `sha1Hex` | `sha1.ts` | SHA-1 (FIPS 180-4) of a text's UTF-8 bytes, synchronous, for the list of common passwords alone, since `crypto.subtle` is a secure context's; a lone surrogate hashed as U+FFFD, as the server reads it; `MassimoParts.sha1Hex`, so that the UI test gives it the texts Go is tested with | `text` |
 | `suggestPassword`, `words`, `chars`, `wordList` | `suggest.ts` | a suggested password (AP PasswordRules, D14-A to D19-A): five words of EFF's long list joined by "-" or twenty characters of the 56 letters and digits without `0 O o 1 l I`, picked by `crypto.getRandomValues` without bias (a word's 32-bit number at or above floor(2^32 / 7776) × 7776, a character's byte at or above 224, drawn again), drawn again where the rule given refuses it, at most 20 times, null after; the list `/ui/words-en.txt` fetched once at the first suggestion of words, a fetch running shared, taken only as 7,776 lines of the list's form (`a-z`, `-` inside, none twice), one that fails a `ListError`, tried again at the next; which kind a press asks for is its field's (`PasswordField`), nothing kept in the browser; `MassimoParts.suggestPassword`, so that the UI test draws a thousand | `kind`, `refused(password)`; `list`; —; — |
 | `toServers` | `app.ts` | back to the app's servers where the page is in the app (`appConnect` of `login.js`): ☰'s Select server, the sign-in's ☰ and Cancels, the first owner's Cancel | |
@@ -4645,8 +4678,10 @@ System settings' lists of users, roles and sign-in providers (`ui/src/admin/`,
 AP UiParts Block 10) are one directory for four regions of the guard,
 Users, Roles, Capabilities for every role and Sign-in providers,
 since they read each other's data and no region imports another:
-the role choice reads the roles, a user's identities the enabled providers,
-a provider's role the roles.
+the role choice reads the roles,
+taking the read the roles card has under way where there is one
+(`takeRoles` of `sendRoles.ts`),
+a user's identities the enabled providers, a provider's role the roles.
 `index.tsx` draws each into its card's body, `#sys-users-body`,
 `#sys-roles-body`, `#sys-caps-body` and `#sys-providers-body`,
 reads it each time System settings is shown, and registers `users` (`load`),
@@ -5116,9 +5151,10 @@ which the sign-in needs and which the browser does not offer
 (`ui/vendor/README.md` says which version, its licence and how to update it;
 `ui/vendor/opaque.LICENSE-3RD-PARTY` the licence texts of the Rust crates in it,
 which the credits carry and the page does not serve).
-`login.js` imports it when a sign-in first needs it, not with the page,
+`components.js` imports it when a sign-in first needs it, not with the page,
+for `login.js` and for the connect page's password ask (AP MobileApp, D162-A),
 and the page's `Content-Security-Policy` allows WebAssembly to compile
-(`'wasm-unsafe-eval'`) for it;
+(`'wasm-unsafe-eval'`) for it, the connect page's too;
 `go test ./internal/server` checks the file's SHA-256.
 Nor is the Preact the bundle holds, which `go test ./internal/server`
 checks the same way (`third_party/preact/README.md`).

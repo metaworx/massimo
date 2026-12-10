@@ -14,7 +14,8 @@
  * back to where it was, and a form opened from it takes it from there.
  * However it is closed, by a button, by Escape or because it is no
  * longer shown, its close event says what follows: what the button does,
- * else a Stay. Beside it, a modal <dialog> whose content is its caller's
+ * else a Stay; one heard after the dialog opened again says nothing
+ * (lateClose). Beside it, a modal <dialog> whose content is its caller's
  * (Modal): a server backup's restore and its check with the key.
  */
 
@@ -22,6 +23,17 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useId, useLayoutEffect, useRef } from "preact/hooks";
 import { Sign } from "./icon";
 import type { Item } from "./problems";
+
+/**
+ * lateClose says whether a dialog's close event is of an earlier close,
+ * to be left unheard. The browser sends the event a frame after the
+ * close, so a dialog that is open as it arrives has been opened again
+ * meanwhile, and what the event would end is what was shown next. The
+ * sign-in card's dialog asks the same (askLogin, login.js).
+ */
+function lateClose(ev: Event): boolean {
+  return (ev.currentTarget as HTMLDialogElement).open;
+}
 
 /**
  * FormsDialog asks while shown: title and text, then forms, the items of
@@ -69,7 +81,10 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
     then();
   };
   return (
-    <dialog ref={ref} class="forms-dialog" aria-labelledby={titleId} aria-describedby={textId} onClose={done}>
+    <dialog ref={ref} class="forms-dialog" aria-labelledby={titleId} aria-describedby={textId} onClose={(ev) => {
+      if (lateClose(ev)) after.current = null; // a button's of the earlier showing: not for this one
+      else done();
+    }}>
       <h3 id={titleId}>{title}</h3>
       <p id={textId}>{text}</p>
       <ul class="dialog-forms">
@@ -98,7 +113,8 @@ export function FormsDialog({ shown, title, text, forms, stay, onStay, go }: {
  * while shown: opened in the drawing that shows it, the focus on
  * focusRef's element where given, else where the browser puts it;
  * closed as shown says, the browser then giving the focus back to where
- * it was. Closed by the browser, by Escape among it, it runs onClose;
+ * it was. Closed by the browser, by Escape among it, it runs onClose,
+ * but not for a close event heard after it opened again (lateClose);
  * while held (a request under way that is not to be left) Escape leaves
  * it open, and a close the browser makes all the same (a second Escape)
  * opens it again. title is its heading, which names it; cls its class.
@@ -130,8 +146,8 @@ export function Modal({ shown, title, cls, held, focusRef, onClose, children }: 
     <dialog ref={ref} class={cls} aria-labelledby={titleId} onCancel={(ev) => {
       if (held) ev.preventDefault();
     }} onClose={(ev) => {
-      // a close of its own, shown no longer, says nothing; held, it is opened again
-      if (!shown) return;
+      // a close of its own, shown no longer, says nothing, nor does a late one; held, it is opened again
+      if (!shown || lateClose(ev)) return;
       if (held) ev.currentTarget.showModal();
       else onClose();
     }}>

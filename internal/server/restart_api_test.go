@@ -40,15 +40,6 @@ func (c *restartCounter) restart() error {
 	return c.err
 }
 
-func decodeRestart(t *testing.T, text string) restartView {
-	t.Helper()
-	var v restartView
-	if err := json.Unmarshal([]byte(text), &v); err != nil {
-		t.Fatalf("%v: %s", err, text)
-	}
-	return v
-}
-
 // sameRefusals reports whether two lists of refusals say the same, each
 // with the same settings, code and params.
 func sameRefusals(a, b []Refusal) bool {
@@ -142,7 +133,7 @@ func TestRestartRefusedCodes(t *testing.T) {
 	given["reason"].(map[string]any)["params"].(map[string]any)["path"] = "changed"
 	want := []Refusal{{Settings: []string{"MASSIMO_TLS_KEY"}, Error: text, Code: "start_file_unusable", Params: params()}}
 	code, body := callAPI(t, ts, "GET", "/api/v1/restart", "secret", "")
-	if v := decodeRestart(t, body); code != 200 || !sameRefusals(v.Refused, want) {
+	if v := testkit.DecodeJSON[restartView](t, body); code != 200 || !sameRefusals(v.Refused, want) {
 		t.Fatalf("GET /api/v1/restart: %d %s", code, body)
 	}
 }
@@ -165,10 +156,10 @@ func TestRestartRoutes(t *testing.T) {
 	operator := userToken(t, st, "operator1", store.RoleOperator)
 	path := "/api/v1/restart"
 	code, text := callAPI(t, ts, "GET", path, "secret", "")
-	if v := decodeRestart(t, text); code != 200 || !v.Available || v.By != "systemd" || v.Blocked != "" {
+	if v := testkit.DecodeJSON[restartView](t, text); code != 200 || !v.Available || v.By != "systemd" || v.Blocked != "" {
 		t.Fatalf("GET as owner: %d %s", code, text)
 	}
-	if code, text := callAPI(t, ts, "GET", path, manager, ""); code != 200 || !decodeRestart(t, text).Available {
+	if code, text := callAPI(t, ts, "GET", path, manager, ""); code != 200 || !testkit.DecodeJSON[restartView](t, text).Available {
 		t.Fatalf("GET as manager: %d %s", code, text)
 	}
 	for _, m := range []string{"GET", "POST"} {
@@ -182,7 +173,7 @@ func TestRestartRoutes(t *testing.T) {
 	// What the next start refuses blocks nothing.
 	refused := []Refusal{{Settings: []string{"MASSIMO_HSTS"}, Error: `-hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more`}}
 	s.SetRefused(refused)
-	if code, text := callAPI(t, ts, "GET", path, manager, ""); code != 200 || !decodeRestart(t, text).Available || !sameRefusals(decodeRestart(t, text).Refused, refused) {
+	if code, text := callAPI(t, ts, "GET", path, manager, ""); code != 200 || !testkit.DecodeJSON[restartView](t, text).Available || !sameRefusals(testkit.DecodeJSON[restartView](t, text).Refused, refused) {
 		t.Fatalf("GET with a setting refused: %d %s", code, text)
 	}
 	received := cubewatch.Lines(fc)
@@ -212,7 +203,7 @@ func TestRestartRoutes(t *testing.T) {
 	if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 409 || errorOf(text) != "a restart is under way" || !refusalHas(t, text, "restart_under_way", "null") {
 		t.Fatalf("a second restart: %d %s", code, text)
 	}
-	if code, text := callAPI(t, ts, "GET", path, "secret", ""); code != 200 || decodeRestart(t, text).Available || decodeRestart(t, text).Blocked != "a restart is under way" {
+	if code, text := callAPI(t, ts, "GET", path, "secret", ""); code != 200 || testkit.DecodeJSON[restartView](t, text).Available || testkit.DecodeJSON[restartView](t, text).Blocked != "a restart is under way" {
 		t.Fatalf("GET during the restart: %d %s", code, text)
 	}
 	if got := received.Since(before, cubewatch.Except('l')); len(got) != 0 {
@@ -258,7 +249,7 @@ func TestUpdateAndRebootIncludeRestart(t *testing.T) {
 	s.SetRefused(refused)
 	path := "/api/v1/restart"
 	code, want := callAPI(t, ts, "GET", path, tokens["restarter"], "")
-	if v := decodeRestart(t, want); code != 200 || !v.Available || v.Blocked != "" || v.By != "systemd" || v.File == "" || v.ReadAt == nil || len(v.Pending) != 1 || !sameRefusals(v.Refused, refused) {
+	if v := testkit.DecodeJSON[restartView](t, want); code != 200 || !v.Available || v.Blocked != "" || v.By != "systemd" || v.File == "" || v.ReadAt == nil || len(v.Pending) != 1 || !sameRefusals(v.Refused, refused) {
 		t.Fatalf("GET with restart: %d %s", code, want)
 	}
 	refresh := "/api/v1/cubes/KEQ0000100/refresh"
@@ -286,7 +277,7 @@ func TestUpdateAndRebootIncludeRestart(t *testing.T) {
 			t.Errorf("refresh with %s alone: %d %s", who.own, code, text)
 		} else {
 			testkit.Eventually(t, "the quit", func() bool { return r.lines.Count(sent, nil) > 0 })
-			if got := lineStrings(r.lines.Since(sent, nil)); !slices.Equal(got, []string{"q:"}) {
+			if got := cubewatch.Strings(r.lines.Since(sent, nil)); !slices.Equal(got, []string{"q:"}) {
 				t.Errorf("the refresh with %s alone sent %q, want only the quit", who.own, got)
 			}
 		}
@@ -523,7 +514,7 @@ func TestRestartBlocked(t *testing.T) {
 	ts := startServer(t, withOptions(opts)).ts
 	path := "/api/v1/restart"
 	code, text := callAPI(t, ts, "GET", path, "secret", "")
-	if v := decodeRestart(t, text); code != 200 || v.Available || v.By != "" || v.Blocked != "no service manager would start this server again" || v.BlockedCode != "restart_unavailable" {
+	if v := testkit.DecodeJSON[restartView](t, text); code != 200 || v.Available || v.By != "" || v.Blocked != "no service manager would start this server again" || v.BlockedCode != "restart_unavailable" {
 		t.Fatalf("no restart configured: %d %s", code, text)
 	}
 	if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 409 || errorOf(text) != "no service manager would start this server again" ||
@@ -548,7 +539,7 @@ func TestRestartBlocked(t *testing.T) {
 		opts.Restart = RestartOptions{Blocked: c.blocked, Restart: func() error { t.Error("restarted"); return nil }}
 		ts := startServer(t, withOptions(opts)).ts
 		code, text := callAPI(t, ts, "GET", path, "secret", "")
-		if v := decodeRestart(t, text); code != 200 || v.Available || v.By != "" || v.Blocked != c.text || v.BlockedCode != c.code || v.BlockedParams != nil {
+		if v := testkit.DecodeJSON[restartView](t, text); code != 200 || v.Available || v.By != "" || v.Blocked != c.text || v.BlockedCode != c.code || v.BlockedParams != nil {
 			t.Errorf("GET, %s: %d %s; want blocked %q, %s", c.name, code, text, c.text, c.code)
 		}
 		if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 409 || errorOf(text) != c.text || !refusalHas(t, text, c.code, "null") {
@@ -608,7 +599,7 @@ func TestRestartOpenServer(t *testing.T) {
 				t.Errorf("%s %v, a proxy not trusted: %d %s", m, h, code, text)
 			}
 		}
-		if code, text := sendWith(t, proxied, "GET", path, "", h); code != 200 || decodeRestart(t, text).Available || decodeRestart(t, text).Blocked != openRestartRefused {
+		if code, text := sendWith(t, proxied, "GET", path, "", h); code != 200 || testkit.DecodeJSON[restartView](t, text).Available || testkit.DecodeJSON[restartView](t, text).Blocked != openRestartRefused {
 			t.Errorf("GET %v, a trusted proxy: %d %s", h, code, text)
 		}
 		if code, text := sendWith(t, proxied, "POST", path, "{}", h); code != 403 || errorOf(text) != openRestartRefused || !refusalHas(t, text, "restart_open", "null") {
@@ -695,7 +686,7 @@ func TestReloadRoute(t *testing.T) {
 		t.Fatalf("POST as manager: %d %s (%d calls)", code, text, calls)
 	}
 	_, text = callAPI(t, ts, "GET", "/api/v1/restart", "secret", "")
-	if v := decodeRestart(t, text); v.File != "/etc/massimo/env" || v.ReadAt == nil || !v.ReadAt.Equal(at) || !sameRefusals(v.Refused, refused) {
+	if v := testkit.DecodeJSON[restartView](t, text); v.File != "/etc/massimo/env" || v.ReadAt == nil || !v.ReadAt.Equal(at) || !sameRefusals(v.Refused, refused) {
 		t.Fatalf("GET /api/v1/restart: %s", text)
 	}
 	rows := auditRows(t, ts, "secret", "?limit=1")

@@ -13,8 +13,8 @@ has users, whose operator signs in after the turn; the kinds of target are
 the server's own."""
 import json
 
-from helpers import OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_rooms, wait_until
-from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page
+from helpers import (OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until, sign_in,
+                     own_page, DIALOG_OPEN, OPEN_SERVER, owner_card, requests_noted)
 
 KEY = "# created: 2026-11-20T02:30:00Z\n# public key: age1placeholder\nAGE-SECRET-KEY-1NOTAREALKEY\n"
 HELD = {"uuid": "01930000-0000-7000-8000-000000000001", "time": "2026-11-20T02:30:00Z", "trigger": "scheduled", "version": "v0.18.0",
@@ -30,7 +30,7 @@ PLAN = {"backup": {"uuid": HELD["uuid"], "time": HELD["time"], "trigger": "sched
 RESTORED = {"restart": {"started": True, "by": "systemd"}, "restored_at": "2026-11-27T10:00:00Z",
             "scopes": PLAN["scopes"], "serials": [], "report": PLAN["report"], "files": [], "cubes": []}
 SHOWN = "!document.getElementById('new-box').classList.contains('hidden')"
-NEW_BOX = dict(OPEN, new_box=True)
+NEW_BOX = dict(OPEN_SERVER, new_box=True)
 
 
 def setup_routes(page, answers, bodies):
@@ -78,7 +78,7 @@ def test_start_from_a_file(new_context, case, watch, guard):
     in and the page starts. The key is in no storage of the browser. Fails
     on the page before: no Start from a backup…."""
     stage = {"me": "open", "health": "before"}
-    page = start_page(new_context, guard, watch, NEW_BOX)
+    page = own_page(new_context, guard, watch, NEW_BOX)
 
     def me_users(route):
         if stage["me"] != "users":
@@ -155,11 +155,7 @@ def test_start_from_a_file(new_context, case, watch, guard):
     assert "NOTAREALKEY" not in stored, "the key in no storage of the browser"
     page.unroute("**/api/v1/me")
     page.unroute("**/healthz")
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-    assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
+    sign_in(page, "operator", OPERATOR_PASSWORD)  # signed in, the page started
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "as the one who signed in"
 
 
@@ -170,7 +166,7 @@ def test_start_from_a_target(new_context, case, watch, guard):
     its backups listed with the target in the body, and the one picked
     fetched, after which its line shows. Fails on the page before: no
     Start from a backup…."""
-    page = start_page(new_context, guard, watch, NEW_BOX)
+    page = own_page(new_context, guard, watch, NEW_BOX)
     owner_card(page)
     bodies = {}
     older = dict(HELD, uuid="01930000-0000-7000-8000-000000000002", time="2026-11-19T02:30:00Z", name="massimo-older.zip")
@@ -198,7 +194,7 @@ def test_start_from_a_target(new_context, case, watch, guard):
     page.locator("#new-box-held").wait_for(state="visible")
     assert bodies["fetch"][-1]["name"] == "massimo-newest.zip" and bodies["fetch"][-1]["secret"] == "nas-secret", f"the fetch's body: {bodies['fetch']}"
     assert_login_card_placed(page, "the start from a target")
-    assert not sent(page, "POST", "/api/v1/server-backup-targets"), "no target stored"
+    assert not requests_noted(page, "POST", "/api/v1/server-backup-targets"), "no target stored"
     assert wait_until(page, "document.getElementById('new-box-field-password').value === '' && document.getElementById('new-box-field-url').value === ''", 5), \
         "the target's fields and secret emptied once fetched"
     # the card closed: what was typed of a target goes with it
@@ -216,11 +212,11 @@ def test_the_button_where_the_server_may(new_context, case, watch, guard):
     that holds them, such as a server kept open with its Cubes (the
     security review of Block 11). Fails on the page before: the button on
     every open server."""
-    page = start_page(new_context, guard, watch, OPEN)  # who is in without new_box: the store holds data
+    page = own_page(new_context, guard, watch, OPEN_SERVER)  # who is in without new_box: the store holds data
     owner_card(page)
     assert page.locator("#setup-from-backup").is_hidden(), "no start from a backup where the server holds data"
     assert page.locator("#setup-skip").is_visible(), "the form's other ways there"
-    other = start_page(new_context, guard, watch, NEW_BOX)
+    other = own_page(new_context, guard, watch, NEW_BOX)
     owner_card(other)
     assert other.locator("#setup-from-backup").is_visible(), "the start from a backup where the server may"
 
@@ -231,7 +227,7 @@ def test_refusals_and_back(new_context, case, watch, guard):
     says so, Open with the key off; Back shows the first owner's form
     again, the focus on Start from a backup…, the key's field emptied.
     Fails on the page before: no Start from a backup…."""
-    page = start_page(new_context, guard, watch, NEW_BOX)
+    page = own_page(new_context, guard, watch, NEW_BOX)
     owner_card(page)
     bodies = {}
     answers = {"upload": {"backup": HELD}, "plan": (422, {"error": "serverbackup: the key does not open the backup"}), "restore": PLAN}

@@ -323,10 +323,10 @@ function ConfigBody({ c }: { c: ConfigView | null }) {
 /** COMMON_OFF names the two ways the list of common passwords is turned off, serve's option and its variable. */
 const COMMON_OFF = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off";
 
-/** FIPS_ONLY names why a server cannot check a password against the common ones: Go refuses SHA-1 under it. */
+/** FIPS_ONLY names Go's strict FIPS 140-3 mode, which refuses SHA-1. */
 const FIPS_ONLY = "GODEBUG=fips140=only";
 
-/** SysInfo is the page's card: the warning where common passwords are accepted or the server cannot check them, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
+/** SysInfo is the page's card: the warning where common passwords are accepted, the notice of SHA-1 in strict FIPS mode, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
 export function SysInfo() {
   useLook();
   const v = data.sys;
@@ -335,9 +335,12 @@ export function SysInfo() {
   const failing = v ? (v.cube_proxies || []).filter((p) => !p.listening).length : 0;
   const badge = failing ? tn("proxy.badge.failing", failing) : "";
   const commonOff = v?.common_passwords === false;
-  const unchecked = !commonOff && !!v?.common_passwords_unavailable; // the list on, and the browser alone checks it
-  const common = commonOff ? t("sysinfo.commonBadge") : unchecked ? t("sysinfo.commonUncheckedBadge") : "";
-  // the page's row counts the proxies that do not listen, and says where common passwords are accepted or the server cannot check
+  const common = commonOff ? t("sysinfo.commonBadge") : "";
+  // For a security reviewer: a server in strict FIPS mode says that it uses SHA-1 all the same, for what and why:
+  // the authenticator codes (internal/totp's mac) and the lookup of common passwords (internal/password's digest),
+  // the two exceptions. Shown with that list off too, since the codes remain.
+  const sha1 = !!v?.fips_only;
+  // the page's row counts the proxies that do not listen, and says where common passwords are accepted
   useLayoutEffect(() => {
     cardBadges("info-page", [badge, common].filter(Boolean).map((text) => ({ text, kind: "warn" })));
   }, [badge, common]);
@@ -345,7 +348,7 @@ export function SysInfo() {
   return (
     <>
       {commonOff && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonOff", { option: COMMON_OFF })}</p>}
-      {unchecked && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonUnchecked", { option: FIPS_ONLY })}</p>}
+      {sha1 && <p id="info-fips" class="notice small" role="note">{t("sysinfo.fipsSha1", { option: FIPS_ONLY })}</p>}
       <Facts />
       <Fold id="store-info" cls="sys-sub needs-settings" open={folds.store} onToggle={(open) => {
         folds.store = open;

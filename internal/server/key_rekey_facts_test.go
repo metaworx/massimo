@@ -59,7 +59,7 @@ func TestRekeyFacts(t *testing.T) {
 	rekey("anna, her own key", annaSession, "anna", byAnna.ID)
 	rekey("the owner, anna's key", "secret", "anna", byOwner.ID)
 	rekey("a manager, a guest's key", manager, "gina", byManager.ID)
-	if _, _, err := st.RekeyToken(ctx, unaudited.ID, true); err != nil { // a new secret with no row of the audit
+	if _, _, err := st.RekeyToken(ctx, unaudited.ID, true, false); err != nil { // a new secret with no row of the audit
 		t.Fatal(err)
 	}
 

@@ -27,6 +27,7 @@ import (
 	"go.metaworx.ch/massimo/internal/roomorder"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 	"go.metaworx.ch/massimo/internal/view"
 )
 
@@ -386,7 +387,11 @@ func TestMismatchLineCases(t *testing.T) {
 
 // A room master in the metadata that is a device of another room, no
 // device of the Cube, or no thermostat, and a room whose metadata names
-// none (address 000000); a room without a thermostat is not looked at.
+// none (address 000000). A room with no RT or WT by its C lines and the
+// metadata alike is held to 000000 (AP FakeGroup v1.2, Block 7): room 7,
+// whose master is no device, is warned of, room 8 at 000000 is not. Room
+// 9, whose metadata holds the RT 0a0a06 that its C line places in no
+// room, is not looked at for its master: the RT's own finding covers it.
 func TestMismatchRoomMaster(t *testing.T) {
 	t.Parallel()
 	f := loadFixtureLines(t)
@@ -398,12 +403,15 @@ func TestMismatchRoomMaster(t *testing.T) {
 	f.master(4, 0)        // none named
 	f.master(5, 0x0a0a04) // no device
 	f.master(6, 0x0a0a03) // the window contact
-	f.md.Rooms = append(f.md.Rooms, cube.RoomMeta{ID: 7, Name: "Empty", RFAddress: 0x0a0a05})
+	f.addConfig(0x0a0a06, 0x0a010a, 0, "MEQ0000206")
+	f.list(0x0a0a06, cube.DeviceRadiatorThermostat, 9, "MEQ0000206", "Stray")
+	f.md.Rooms = append(f.md.Rooms, cube.RoomMeta{ID: 7, Name: "Empty", RFAddress: 0x0a0a05},
+		cube.RoomMeta{ID: 8, Name: "Empty too"}, cube.RoomMeta{ID: 9, Name: "Hall", RFAddress: 0x0a0a06})
 	c := startMismatchCube(t, f.greeting(), nil, nil)
 	for _, want := range []struct {
 		device, why string
 		room        float64
-	}{{"0a0109", "other_room", 3}, {"", "none", 4}, {"0a0a04", "no_device", 5}, {"0a0a03", "not_thermostat", 6}} {
+	}{{"0a0109", "other_room", 3}, {"", "none", 4}, {"0a0a04", "no_device", 5}, {"0a0a03", "not_thermostat", 6}, {"0a0a05", "no_device", 7}} {
 		ev := c.event(t, view.MismatchMaster, want.device, "found")
 		if ev == nil || ev.Level != "warn" || ev.Summary["why"] != want.why || ev.Summary["room"] != want.room {
 			t.Fatalf("master %s: %+v", want.device, ev)
@@ -412,11 +420,21 @@ func TestMismatchRoomMaster(t *testing.T) {
 	if ev := c.event(t, view.MismatchMaster, "0a0109", "found"); ev.Summary["cube_room"] != float64(2) || ev.Summary["cube_room_name"] != "Büro" {
 		t.Fatalf("the other room %v", ev.Summary)
 	}
-	if r := c.room(t, 3); !has(r.Mismatches, view.MismatchMaster, "0a0109") {
-		t.Fatalf("room 3's mismatches %+v", r.Mismatches)
+	for _, r := range []struct {
+		id     uint8
+		device string
+	}{{3, "0a0109"}, {7, "0a0a05"}} {
+		if got := c.room(t, r.id); !has(got.Mismatches, view.MismatchMaster, r.device) {
+			t.Fatalf("room %d's mismatches %+v", r.id, got.Mismatches)
+		}
 	}
-	if c.event(t, view.MismatchMaster, "0a0a05", "found") != nil {
-		t.Fatal("a room without a thermostat warned of")
+	for _, e := range c.events(t) {
+		if room := e.Summary["room"]; e.Summary["finding"] == view.MismatchMaster && (room == float64(8) || room == float64(9)) {
+			t.Fatalf("room %v's master warned of: %+v", room, e)
+		}
+	}
+	if ev := c.event(t, view.MismatchRoom, "0a0a06", "found"); ev == nil || ev.Summary["list_room"] != float64(9) || ev.Summary["cube_room"] != float64(0) {
+		t.Fatalf("the RT in no room by its C line: %+v", ev)
 	}
 }
 
@@ -747,23 +765,7 @@ func TestMismatchEventLine(t *testing.T) {
 // (0x02) and not valid (0x10).
 func outOfDate(t *testing.T, lines []cube.Message, rf cube.RFAddress) []cube.Message {
 	t.Helper()
-	out := append([]cube.Message(nil), lines...)
-	for i, m := range out {
-		if m.Type != 'L' {
-			continue
-		}
-		raw, err := base64.StdEncoding.DecodeString(m.Data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for j := 0; j < len(raw); j += int(raw[j]) + 1 {
-			if cube.RFAddressFromBytes(raw[j+1:j+4]) == rf {
-				raw[j+5] = raw[j+5]&^0x10 | 0x02
-			}
-		}
-		out[i].Data = base64.StdEncoding.EncodeToString(raw)
-	}
-	return out
+	return cubewatch.WithFlags(t, lines, rf, func(b byte) byte { return b&^0x10 | 0x02 })
 }
 
 // The report's tie of a room's thermostats takes the first of the

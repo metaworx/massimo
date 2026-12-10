@@ -53,6 +53,7 @@
 //	GET  /api/v1/config                              the settings in effect, as massimo config shows, secrets as set
 //	POST /api/v1/login                               a session for a name and a password (login_api.go)
 //	POST /api/v1/login/start, /login/finish          a session by OPAQUE, no password sent (opaque_api.go)
+//	POST /api/v1/login/second                        the second factor's code after a password (second_api.go)
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
@@ -410,7 +411,8 @@ type Options struct {
 	// variable reaches it, and every server serve builds asks.
 	asksOff bool
 	// askClock is the clock of the password's marks and of the proofs the
-	// asks redeem (asks.go), for the tests; nil is the real one.
+	// asks redeem (asks.go), and of the second factor's pending steps and
+	// codes (second_api.go), for the tests; nil is the real one.
 	askClock func() time.Time
 	// proofClock is the clock of the phone's signatures: the windows taken,
 	// the phone's time judged and the refusals' minute (keyproof.go), for
@@ -465,7 +467,8 @@ type Server struct {
 	// (integrations_api.go).
 	integrationRequests requestLimit
 	integFound          foundIntegrations // integrations_found.go
-	logins              opaqueLogins      // the sign-ins by OPAQUE started, and the proofs given
+	logins              opaqueLogins      // the sign-ins started or waiting for a second factor, and the proofs given
+	factorMu            sync.Mutex        // one code of a second factor judged at a time (second_api.go)
 	marks               passwordMarks     // when a password was last entered on each session (asks.go)
 	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
 	tickets             *ticketStore
@@ -1619,9 +1622,8 @@ func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
-			// whether the switch leaves the list of common passwords on, which the page's check follows, also where
-			// the server cannot ask it (password.CommonWanted)
-			"common_passwords": password.CommonWanted()}
+			// whether the list of common passwords is on, which the page's check follows
+			"common_passwords": password.CommonOn()}
 		if s.opts.Store != nil {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
@@ -1696,6 +1698,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login", "none", s.login)
 	api("POST /api/v1/login/start", "none", s.loginStart)
 	api("POST /api/v1/login/finish", "none", s.loginFinish)
+	api("POST /api/v1/login/second", "none", s.loginSecond)
 	api("GET /api/v1/login/providers", "none", s.loginProviders)
 	api("POST /api/v1/login/oidc/finish", "none", s.oidcFinish)
 	api("GET /api/v1/login/oidc/callback", "none", s.oidcCallback)
@@ -2021,9 +2024,12 @@ type cubeView struct {
 	// server's at a greeting, and the warning stands (cube_clock.go);
 	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
 	// and its devices' (POST …/clock) is expected to cost of its duty
-	// cycle, in points: about 8 per device it shows (D13-A).
+	// cycle, in points: about 8 per device it shows (D13-A); ClockRoomPct
+	// the room its duty cycle leaves below the queue's limit, at which
+	// radio commands wait, for the UI to show next to it (D16-A).
 	ClockOff         *clockOff `json:"clock_off,omitempty"`
 	ClockEstimatePct int       `json:"clock_estimate_pct"`
+	ClockRoomPct     int       `json:"clock_room_pct"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
@@ -2118,7 +2124,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
 	v.Problems = s.problemsOf(rt)
 	v.SlotsLow = rt.slotsState()
-	v.ClockOff, v.ClockEstimatePct = rt.clockState(), clockEstimate(v.Devices)
+	v.ClockOff, v.ClockEstimatePct, v.ClockRoomPct = rt.clockState(), clockEstimate(v.Devices), clockRoom(rt.queue, b)
 	return v
 }
 

@@ -13,11 +13,11 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms, wait_until
-from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page, turned
-from test_users import INTEGRATION_USERS
+from helpers import (OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms,
+                     wait_until, sign_in, own_page, stub_creation, DIALOG_OPEN, INTEGRATION_USERS, OPEN_SERVER, card_turned, owner_card,
+                     requests_noted)
 
-KEPT = dict(OPEN, kept_open=True)
+KEPT = dict(OPEN_SERVER, kept_open=True)
 NONE = {"mode": "none", "user": None, "role": None, "capabilities": []}
 KEY = "massimo.openBanner"
 
@@ -26,7 +26,7 @@ def page_kept(new_context, guard, watch, stage=None, **kw):
     """A running page of a server kept open (no card asks), who is in
     answered by stage["me"] (None for the server's own)."""
     stage = stage if stage is not None else {"me": KEPT}
-    page = start_page(new_context, guard, watch, lambda: stage["me"], **kw)
+    page = own_page(new_context, guard, watch, lambda: stage["me"], **kw)
     wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     return page, stage
@@ -49,22 +49,6 @@ def open_by(page, way):
     return back
 
 
-def stub_creation(page, stage):
-    """The owner's creation stubbed: the registration and the sign-in in
-    the page, POST /api/v1/users answered 201, who is in the server's own
-    (the owner's key) from then on."""
-    def users(route):
-        if route.request.method != "POST":
-            return route.continue_()
-        stage["me"] = None
-        route.fulfill(status=201, content_type="application/json", body="{}")
-    safe_route(page, "**/api/v1/users", users)
-    page.evaluate("""(token) => {
-      registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
-      signIn = async () => ({ token });
-    }""", TOKEN)
-
-
 def create(page, name="owner"):
     page.locator("#setup-user").fill(name)
     page.locator("#setup-password").fill("own-secret-1")
@@ -82,7 +66,7 @@ def test_each_way_opens_the_card(new_context, case, watch, guard, way):
     again and gives the focus back to the control that opened it (D36).
     Fails on the page before: none of the three ways."""
     page, _ = page_kept(new_context, guard, watch)
-    tickets = len(sent(page, "POST", "/events/ticket"))
+    tickets = len(requests_noted(page, "POST", "/events/ticket"))
     back = open_by(page, way)
     assert page.locator("main").is_hidden(), "the page hidden behind the card"
     assert page.evaluate("state.pollTimer === null && state.events === null"), "the poll stopped and the stream closed"
@@ -92,7 +76,7 @@ def test_each_way_opens_the_card(new_context, case, watch, guard, way):
     skip.click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 5), "the card closes"
     assert wait_until(page, "state.eventsOpen && state.pollTimer !== null", 10), "the poll and the stream again"
-    assert len(sent(page, "POST", "/events/ticket")) == tickets + 1, "the stream opened once more"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == tickets + 1, "the stream opened once more"
     focus = page.evaluate("document.activeElement && (document.activeElement.id || document.activeElement.tagName)")
     if back:
         assert focus == back, f"the focus back on what opened the card: {focus}"
@@ -144,7 +128,7 @@ def test_escape_on_the_confirmation_and_not_at_the_start(new_context, case, watc
     leaves the card, the focus back on Create the owner…. Fails on the
     page before: Escape did nothing in either (a forward guard for the
     start's card)."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     page.keyboard.press("Escape")
     frames(page)
@@ -191,7 +175,7 @@ def test_skip_back_and_escape_empty_nothing(new_context, case, watch, guard):
     typed, and the next opening empties them (AP LooseEnds, D13). A
     forward guard: the card emptied its fields at the opening alone
     before."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     typed(page, "skipped-pass")
     page.locator("#setup-skip").click()
@@ -310,7 +294,7 @@ def test_hidden_banner_kept_open_menu_to_create(new_context, case, watch, guard)
     show_view(page, "info")
     open_by(page, "menu")
     assert page.evaluate(f"localStorage.getItem({KEY!r})") == "hidden", "the owner's form opened: the hiding kept (FirstOwner D45)"
-    stub_creation(page, stage)
+    stub_creation(page, stage=stage)
     reads = ApiReads(page)
     create(page)
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
@@ -336,7 +320,7 @@ def test_create_from_users_shows_the_owner(new_context, case, watch, guard):
     assert page.locator("#password-login").count() == 0 and page.locator("#users-list").count() == 0 and page.locator("#user-add").count() == 0, \
         "no password sign-in, list or Add a user"
     open_by(page, "users")
-    stub_creation(page, stage)
+    stub_creation(page, stage=stage)
     create(page)
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
     assert wait_until(page, "!!document.querySelector('#users-list .user-panel, #users-list details')", 10), "the users listed"
@@ -501,15 +485,12 @@ def test_the_turn_on_a_running_page_forgets_the_open_page(new_context, case, wat
     open_by(page, "menu")
     safe_route(page, "**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
-    turned(page)
+    card_turned(page)
     assert page.evaluate("Object.values(state.ui).every((u) => !u.timer && u.pending === null)"), "the stepped value dropped at the turn"
     page.unroute("**/api/v1/me?again=1")
     stage["me"] = None
     page.evaluate("() => { signIn = window.__signIn || signIn; }")
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait="started")  # signed in, the page started: no tiles waited for
     assert page.evaluate("state.me.user.name") == "operator", "as the operator"
     assert writes == [], f"no setpoint sent under the operator: {writes}"
 
@@ -521,13 +502,13 @@ def test_no_stream_behind_the_card(new_context, case, watch, guard):
     no way to open the card on a running page."""
     page, _ = page_kept(new_context, guard, watch)
     open_by(page, "menu")
-    tickets = len(sent(page, "POST", "/events/ticket"))
+    tickets = len(requests_noted(page, "POST", "/events/ticket"))
     page.evaluate("() => { connectEvents(); }")
     frames(page)
-    assert len(sent(page, "POST", "/events/ticket")) == tickets and page.evaluate("state.events === null"), "no stream behind the card"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == tickets and page.evaluate("state.events === null"), "no stream behind the card"
     page.locator("#setup-skip").click()
     assert wait_until(page, "state.eventsOpen", 10), "the stream once the card is left"
-    assert len(sent(page, "POST", "/events/ticket")) == tickets + 1, "opened once"
+    assert len(requests_noted(page, "POST", "/events/ticket")) == tickets + 1, "opened once"
 
 
 def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watch, guard):
@@ -556,11 +537,9 @@ def test_a_refusal_during_a_failed_create_turns_the_card(new_context, case, watc
     frames(page)
     assert page.locator("#setup").is_visible(), "not turned while Create runs"
     held.pop().abort()
-    turned(page)
+    card_turned(page)
     stage["me"] = None
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the wait that follows is the test's own: the read answered
     assert wait_until(page, f"!({DIALOG_OPEN}) && window.__read === 'operator'", 10), "signed in, the read answered"
 
 

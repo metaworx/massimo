@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until
+from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in, own_page
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -47,10 +47,7 @@ def test_sign_in_by_opaque(new_context, case, watch, guard):
     the user's, the password goes into no request and the password
     sign-in is not used; a wrong password is refused in the dialog."""
     name = f"opaque-{case.width}-{case.lang}"
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens without a token"
     status, user = register(page, name, "opaque-pass")
@@ -58,10 +55,9 @@ def test_sign_in_by_opaque(new_context, case, watch, guard):
         assert status == 201 and user["auth_version"] == 2 and user["has_password"], f"registered: {status} {user}"
         posts = []
         page.on("request", lambda r: posts.append((r.url, r.post_data or "")) if r.method == "POST" else None)
-        page.locator("#login-user").fill(name)
-        page.locator("#login-password").fill("wrong-pass")
-        page.locator("#login-form button[type=submit]").click()
+        sign_in(page, name, "wrong-pass", wait=None)  # a refusal, which the card says
         assert wait_until(page, "!document.getElementById('login-error').classList.contains('hidden')", 10), "a wrong password is refused"
+        # inline, not sign_in: the sign-in itself is timed, from the click to the tiles
         page.locator("#login-password").fill("opaque-pass")
         began = time.monotonic()
         page.locator("#login-form button[type=submit]").click()
@@ -88,20 +84,14 @@ def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard):
     OPAQUE, the name the user's (AP MobileApp, D107-A); the page's own
     client and the server's routes take it trimmed alike (TestSignInTrimsTheName)."""
     name = f"trim-{case.width}-{case.lang}"
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens without a token"
     status, user = register(page, name, "trim-pass-01")
     try:
         assert status == 201, f"registered: {status} {user}"
         assert sign_in_in(page, name + " ", "trim-pass-01"), "the page's client signs in with the space"
-        page.locator("#login-user").fill(name + " ")
-        page.locator("#login-password").fill("trim-pass-01")
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, name + " ", "trim-pass-01")
         assert page.evaluate("state.me.user.name") == name, "signed in as the user"
         assert page.locator("#login-user").input_value() == name + " ", "the space left in the field"
     finally:
@@ -128,7 +118,7 @@ def test_passwords_registered_in_the_browser(page, case, new_context):
     page.on("request", record)
     # The sign-ins that check a password run in a page of their own, whose
     # refused requests on purpose the guard does not watch.
-    ctx = new_context()
+    ctx = new_context()  # not own_page: the probe is a second page beside the test's `page`, which the guard follows
     probe = ctx.new_page()
     probe.on("request", record)
     probe.goto(URL)
@@ -152,14 +142,10 @@ def test_passwords_registered_in_the_browser(page, case, new_context):
             "the password is set"
         assert sign_in_in(probe, name, "second-pass") and not sign_in_in(probe, name, "first-pass"), "the second password replaced the first"
 
-        own = ctx.new_page()
+        own = ctx.new_page()  # a third page of the same context
         own.on("request", record)
         own.goto(URL)
-        assert wait_until(own, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
-        own.locator("#login-user").fill(name)
-        own.locator("#login-password").fill("second-pass")
-        own.locator("#login-form button[type=submit]").click()
-        wait_rooms(own)
+        sign_in(own, name, "second-pass")
         show_view(own, "profile")
         own.locator("#me-password summary").click()
         own.locator("#me-current").fill("second-pass")
@@ -180,14 +166,14 @@ def test_passwords_registered_in_the_browser(page, case, new_context):
         api_call("DELETE", f"api/v1/users/{name}")
 
 
-def test_a_record_of_the_command_line_opens_in_the_browser(new_context, case, guard):
+def test_a_record_of_the_command_line_opens_in_the_browser(new_context, case, guard, watch):
     """run.sh adds the operator with massimo user add, which registers
     both halves in Go with the browser's key stretching: the page's
     client opens that record, without the password sign-in."""
     user = api_call("GET", "api/v1/users/operator")
     assert user["auth_version"] == 2, f"massimo user add registered by OPAQUE: {user}"
-    ctx = new_context()
-    probe = ctx.new_page()
+    probe = own_page(new_context, guard, watch)
+    ctx = probe.context
     posts = []
     probe.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
     probe.goto(URL)
@@ -198,25 +184,20 @@ def test_a_record_of_the_command_line_opens_in_the_browser(new_context, case, gu
         ctx.close()
 
 
-def test_a_user_of_version_1_is_upgraded(new_context, case, guard):
+def test_a_user_of_version_1_is_upgraded(new_context, case, guard, watch):
     """A user whose password the server hashes (set through the API)
     signs in through the dialog: by the password, once, after the start
     by OPAQUE, and is upgraded at once; the next sign-in is by OPAQUE
     alone."""
     name = f"old-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "old-pass"})
-    ctx = new_context()
+    page = own_page(new_context, guard, watch)
+    ctx = page.context
     try:
-        page = ctx.new_page()
-        guard.page = page
         posts = []
         page.on("request", lambda r: posts.append((r.method, r.url, r.post_data or "")) if r.method in ("POST", "PUT") else None)
         page.goto(URL)
-        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
-        page.locator("#login-user").fill(name)
-        page.locator("#login-password").fill("old-pass")
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, name, "old-pass")
         user = api_call("GET", f"api/v1/users/{name}")
         assert user["auth_version"] == 2 and user["has_password"], f"upgraded: {user}"
         crossed = [u for _, u, body in posts if "old-pass" in body]
@@ -251,7 +232,7 @@ def test_the_password_sign_in_switched_off(page, case, new_context):
         box.uncheck(force=True)
         assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "the switch is saved"
         assert api_call("GET", "api/v1/settings")["auth.password_login"]["value"] == "false", "the server's setting is off"
-        ctx = new_context()
+        ctx = new_context()  # not own_page: a second page beside the test's `page`, which the guard follows
         probe = ctx.new_page()
         probe.goto(URL)
         refused = probe.evaluate("async ([n, p]) => { try { await signIn(n, p); return false; } catch (e) { return true; } }", [name, "v1-password"])

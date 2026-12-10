@@ -11,6 +11,8 @@
     <string name="err_no_address">Ein Server braucht eine Adresse im LAN oder eine von unterwegs.</string>
     <string name="err_bad_address">Keine Adresse eines Servers: %1$s</string>
     <string name="err_open_url">Diese Adresse ist keine des Servers.</string>
+    <string name="err_take_saved">Der gespeicherte Server antwortet wieder an einer seiner Adressen: Es gibt nichts zu übernehmen.</string>
+    <string name="err_take_gone">An den Adressen des Servers antwortet jetzt kein Server mit dieser ID. Erneut prüfen, dann nochmals versuchen.</string>
     <string name="err_bad_fp">Das ist kein SHA-256-Fingerabdruck.</string>
     <string name="err_storage">Das Telefon konnte die Anmeldung nicht speichern: %1$s</string>
     <string name="login_title">Bei %1$s anmelden</string>
@@ -23,6 +25,7 @@
     <string name="err_plain">Hier nicht verschlüsselt: Die App sendet die gespeicherte Anmeldung nur über HTTPS oder im Heimnetz.</string>
     <string name="err_no_biometric">Zuerst einen Fingerabdruck auf dem Telefon einrichten: Die Anmeldung mit Fingerabdruck braucht einen.</string>
     <string name="err_no_session">Nicht angemeldet: zuerst mit dem Passwort anmelden.</string>
+    <string name="err_password_needed">Der Server verlangt zuerst noch einmal das Passwort.</string>
     <string name="err_no_login">Für diesen Server ist keine Anmeldung gespeichert.</string>
     <string name="err_login_changed">Der Server ist nicht der, für den die Anmeldung gespeichert wurde: Die App hat sie vergessen. Mit dem Passwort anmelden.</string>
     <string name="err_key_invalidated">Das Telefon öffnet die gespeicherte Anmeldung nicht mehr (ein neuer Fingerabdruck oder eine geänderte Displaysperre): Die App hat sie vergessen. Mit dem Passwort anmelden.</string>

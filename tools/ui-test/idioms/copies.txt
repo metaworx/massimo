@@ -1,0 +1,17 @@
+# The UI suite's copies (idioms_test.go, TestCopies; AP TestHelpers v1.1,
+# Block 3): two functions of two Python files of tools/ui-test, test files
+# and kit alike, that are alike. The comparison reads the top-level
+# functions that are no test, without docstring and comments, blanks
+# reduced. Two bodies are a copy if they are equal; or if each has four
+# lines or more and 2·LCS/(a+b) over the lines is 90 % or more; or, where
+# the lines are not alike, if each has 60 characters or more, the lines
+# joined, and 2·LCS/(a+b) over the characters is 90 % or more. A pair a
+# line, as function file function file reason, the pair in either order,
+# the reason after two blanks; a line goes out in the commit that removes
+# the copy, and a line whose pair is no copy any longer fails. The list
+# only falls: a new pair is not added but avoided, by extending the helper
+# that exists or by moving it to helpers.py or conftest.py under a name of
+# its own (docs/testing.md, "The authors' rule" and "The kit";
+# docs/ui-testing.md, section 1); a pair that only looks alike and has
+# its reason may be added.
+toast_gone helpers.py log_shown test_log.py  only alike: the toast hidden against the log's view shown, two elements and two waits of one shape, wait_until of a class

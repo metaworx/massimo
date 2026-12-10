@@ -41,10 +41,7 @@ func zeroConfig(t *testing.T) cube.Message {
 // at 000000, as that Cube sends them.
 func zeroGreeting(t *testing.T) []cube.Message {
 	t.Helper()
-	g, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	g := cubewatch.Greeting(t)
 	var out []cube.Message
 	for _, m := range g {
 		if m.Type == 'L' {
@@ -66,10 +63,7 @@ func zeroGreeting(t *testing.T) []cube.Message {
 // and a later greeting without them forgets the kept line.
 func TestZeroEntryIsKeptAndNoDevice(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	plain, err := SnapshotOf(greeting, time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -126,12 +120,7 @@ func TestZeroEntryIsKeptAndNoDevice(t *testing.T) {
 // that cannot be read, kept, and the entry, not shown.
 func TestClientWarnsOfZeroEntry(t *testing.T) {
 	t.Parallel()
-	srv := &fakecube.Server{Greeting: zeroGreeting(t)}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { srv.Close() })
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(zeroGreeting(t)))
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -158,17 +147,9 @@ func TestClientWarnsOfZeroEntry(t *testing.T) {
 // without them forgets them, and the next with them warns again.
 func TestClientWarnsOfZeroEntryOnce(t *testing.T) {
 	t.Parallel()
-	plain, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	plain := cubewatch.Greeting(t)
 	zero := zeroGreeting(t)
-	srv := &fakecube.Server{Greeting: zero}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { srv.Close() })
+	srv, addr := cubewatch.Start(t, cubewatch.WithGreeting(zero))
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -216,7 +197,7 @@ func TestClientWarnsOfZeroEntryOnce(t *testing.T) {
 // refused before it is written.
 func TestClientRefusesZero(t *testing.T) {
 	t.Parallel()
-	srv, addr := startFake(t)
+	srv, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})

@@ -438,7 +438,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `TapTest.signOutOnAServersPageShowsTheList` | Sign out on a server's page ends the session at the server (`GET /api/v1/me` refused) and shows the list, the app holding no session there | 20 |
 | `TapTest.theListsCallsAfterItOpensAServerDoNotCrashTheApp` | the list calls the bridge in the tasks after the open's answer, before the server's page commits: the server's card shows and the app lives (D128-A) | 15 |
 | `ForgetAllTest.forgetAllAsksOnceForTwoServers` | Forget all over two servers without a session, one prompt, each key revoking itself (both audits) | 17 |
-| `SessionsTest.turnOffWithASessionRevokesTheKeyWithItAndSignsItOut` | Turn off with a session: no prompt, the key revoked with the session, which is signed out after (the audit) | 16 |
+| `SessionsTest.turnOffWithASessionRevokesTheKeyWithItAndSignsItOut` | Turn off with a password's session held beside the kept login, signed in at the card of a tap whose prompt is cancelled (the keeping holds its key's session since D165-A): no prompt, the key revoked with the session, which is signed out after (the audit) | 16 |
 | `SessionsTest.turnOffWithoutASessionRevokesTheKeyWithItselfAfterThePrompt` | Turn off without a session: the prompt, the key revoking itself (the audit) | 16 |
 | `SessionsTest.removeSignsTheSessionOutFirst` | Remove of a server without a kept login signs its session out, which the server then refuses | 16 |
 | `ListTest.exitLeavesTheRecentAppsAndItsSessionIsEndedAtTheNextStart` | Exit from the list's ☰ ends the app's task with nothing sent, and the session it dropped is ended by its code at the next start (the audit) | 19 |
@@ -456,7 +456,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aKeyLeftWithoutItsCodeIsRevokedAtTheSignInAndSaidSo` | a key left from a login kept before version 6, without a code, is revoked at the next sign-in, and My profile's toast says so | 21 |
 | `CodesTest.aKeyLeftWithItsCodeIsTakenAtTheProbeAndNoToastShows` | a key left with its code is taken at the probe, and no toast shows | 21 |
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
-| `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 8, a server's call refused | 3, 19 |
+| `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 9, a server's call refused | 3, 19 |
 | `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 

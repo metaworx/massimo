@@ -21,6 +21,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // builtServe is massimo serve run from the binary the tests built
@@ -352,7 +353,7 @@ func TestServeAnswersRequestInFlightAtStop(t *testing.T) {
 // and its client sees the end of the stream rather than a cut.
 func TestServeStopEndsEventStreams(t *testing.T) {
 	t.Parallel()
-	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + startFakeCube(t)}, "-token", "test-token", "-proxy", "off")
+	s := startBuiltServe(t, []string{"MASSIMO_CUBE_ADDRESS=" + cubewatch.Address(t)}, "-token", "test-token", "-proxy", "off")
 	r, _ := s.log.Await(t, 0, "cube added from the settings file", testkit.Msg("cube added from the settings file"), serveWait)
 	sn := r.Attrs["serial"]
 	req, err := http.NewRequest(http.MethodGet, "http://"+s.addr+"/api/v1/cubes/"+sn+"/events", nil)

@@ -3,7 +3,7 @@
 The front page of the project's tests:
 the suites and how each runs,
 the rules a steady test keeps,
-the authors' rule for the fix of a flaky test,
+the authors' rule for every test helper, the fix of a flaky test among them,
 and the kits' helpers by the pattern each closes,
 the Go tests' and the web UI's, each with where it is described in full.
 How a Go test waits follows them, in full ("How a Go test waits").
@@ -27,7 +27,7 @@ CI's jobs run the same targets (`GUIDELINES/project/CI.md`, section 2).
 |-------|----------|--------------|---------|
 | Go | `MASSIMO_ENV_FILE=/dev/null go test ./...` after `make ui`, the contract's gate; `make test`, which builds the bundle first and sets `MASSIMO_ENV_FILE=/dev/null` itself, as `make race` and `make test-armv6` do | every package's tests against the fake Cube, the guards among them: `tools/identifiers` (placeholders only) and `tools/ui-test/idioms` (the UI suite's old idioms counted) | "How a Go test waits", below |
 | Go with the race detector | `make race`; one package or test with `RACEPKGS=` and `TESTFLAGS=` | the packages whose goroutines meet (`RACEPKGS`) under `-race`, every wait twice as long | "The scale", "The race detector" |
-| Go on 32-bit ARM | `make test-armv6`, with `qemu-arm` (Debian's `qemu-user`); on a 64-bit ARM machine that runs 32-bit programs `make test-armv6 QEMU_ARM=`, then `make test-armv6-qemu`, as CI does | every package's tests with `-short`, run by QEMU as the Raspberry Pi 1's core, every wait four times as long, or as they are; the short run a few packages' under QEMU | "The scale"; `GUIDELINES/project/CI.md`, section 2 |
+| Go on 32-bit ARM | `make test-armv6`, with `qemu-arm` (Debian's `qemu-user`); on a 64-bit ARM machine that runs 32-bit programs (`packaging/arm32-probe.sh` says whether it does) `make test-armv6 QEMU_ARM=`, then `make test-armv6-qemu`. CI takes the second way where its machine runs them and the first where it does not | every package's tests with `-short`, run by QEMU as the Raspberry Pi 1's core, every wait four times as long, or as they are; the short run a few packages' under QEMU | "The scale"; `GUIDELINES/project/CI.md`, section 2 |
 | Fuzz | `make fuzz` (`FUZZTIME`, 10 s a target) | the fuzz targets of the packages that parse untrusted bytes, one after the other; in CI on a push to `main` | the `Makefile`'s `fuzz` |
 | Web UI | `make ui-test`; a file or a test with `PYTEST_ADDOPTS`, some cases with `UI_TEST_CASES`, half of the tests with `UI_TEST_HALF` (CI: two jobs a case) | the pytest suite of `tools/ui-test/`, Playwright with Chromium, in four cases (1100 and 390 px, English and German), each worker against a server set of its own over a fake Cube | [tools/ui-test/README.md](../tools/ui-test/README.md); its kit [docs/ui-testing.md](ui-testing.md), sections 1 and 2 |
 | UI soak | [ui-soak.yml](../.github/workflows/ui-soak.yml): daily at 00:20 UTC, by hand `gh workflow run ui-soak.yml --ref main` (`-f repeat=<n>`, `-f seed=<n>`); on a machine `UI_TEST_REPEAT=3 UI_TEST_SHUFFLE=<seed> make ui-test` | the UI suite, each test three times, in the order of a seed, the four cases a job each; red where a test failed once, and gating nothing: a report of the tests to fix | `GUIDELINES/project/CI.md`, section 2; [tools/ui-test/README.md](../tools/ui-test/README.md) |
@@ -102,11 +102,40 @@ The rules:
 
 ## The authors' rule
 
-The owner's rule for whoever fixes a flaky test (AP SteadyTests, 2026-11-27),
-in the contract's "Tests" too:
+The owner's rule for whoever writes a test helper, in the contract's "Tests" too
+(AP TestHelpers v1.1, 2026-12-10):
+a helper is extended or updated, always towards generalization,
+unless thorough reasons speak against it.
+The shared guidelines say it as well:
+`GUIDELINES/shared/CODE_STYLE.md` section 3
+and `GUIDELINES/shared/lang/go/TESTING.md` section 9,
+"Test Helpers and Flaky-Test Fixes".
+A fix of a flaky test is one case of it (AP SteadyTests, 2026-11-27):
 a fix that is a pattern is no local fix.
 
-- **The sweep first.**
+- **The lists first.**
+  Before a helper is written, its author looks through the kits' lists:
+  "The kit" below for the Go tests:
+  `internal/testkit`, `cubewatch` and `storekit`;
+  the index of `docs/ui-testing.md`, section 1, for the web UI's
+  (`tools/ui-test/helpers.py` and `conftest.py`).
+  The closest helper is extended, a parameter or a case added,
+  and every place that had its own variant takes it.
+- **A new helper says why.**
+  It says why none of the existing ones could be extended,
+  in its comment or in the commit that adds it;
+  a thorough reason is, for example,
+  an extension that would break another meaning of the same name.
+  The general form replaces the variants in the same change.
+  A helper that more than one file needs joins the kit,
+  with its row in the list.
+- **The lists are kept true.**
+  `tools/helpers` fails where a name of the Go kit has no row in "The kit"
+  or a row names one that is gone,
+  and the idioms guard of `tools/ui-test/idioms/` does the same
+  for the index of `docs/ui-testing.md`;
+  the failure says which line to add or remove.
+- **The sweep first**, for the fix of a flaky test.
   Before the fix is written,
   its author looks for the pattern's other places in every suite.
 - **The fix is a helper of the kit**:
@@ -122,6 +151,19 @@ a fix that is a pattern is no local fix.
   and its commit says so.
 - **No test file copies a helper of the kit**:
   the idioms guard counts a copy ("The guards and the soak").
+- **No test file takes a helper from another test file, nor copies one**:
+  the idioms guard counts the names a test file imports from another,
+  and fails a pair of functions of two files of the suite that are alike
+  (AP TestHelpers v1.1, Block 3);
+  a pair that stays carries its reason in the guard's list.
+  The Go tests have the same guard, `tools/helpers`:
+  a helper whose body is another package's word for word,
+  or that has the name and the types of a function of `internal/testkit`,
+  fails `go test` unless `tools/helpers/allowed.txt` names the pair with its reason.
+  The list started with the copies there were and only falls:
+  a pair is not added to get past the guard,
+  the author extends the kit's helper or moves the helper to the kit under a name of its own,
+  and documents it under "The kit".
 
 ## The kit by pattern
 
@@ -160,6 +202,7 @@ The test sets the window, or holds what it checks while it checks it.
 | UI | `held_poll(page)` | a measure of what the page does by itself, which its poll would change | "The poll held" |
 | UI | `held_timers(page, *CLOCK)`, the parts' clock (`MassimoParts.clock`) | a count of what the page draws by itself, which the page's minute or an open window's warning or alert time would draw again, at a moment the test does not choose | "A timed state held" |
 | UI | `held_stream(page)` | a count of what the page draws or reads by itself, which the server's own events would draw or read again, at a moment the test does not choose: a follow-up's re-read of a C line up to 345 s after a configuration write, an earlier file's too; the structure check's "done" line two minutes after a pairing or a removal, which lifts a list of a full page | "The stream held" |
+| UI | `held_proof_window(page)`, with `bridge_proofs(page, *answers)` | a page in the app, whose requests the phone signs for a window of 30 s: a test that gives it signatures of its own or checks what the phone is asked, so that no window ends while it does | "The phone's signature held" |
 | UI | `fixed_read(page, sel, by)` | a control that a flag or a variable makes read-only: its line naming what decides, never its `disabled` alone, which a control saved at once has before the settings are read too | "A setting read, not a control disabled" |
 | UI | `pause_clock(page)`, with the marker `clock` | a timer of the page's that the test runs itself | `tools/ui-test/README.md`, "The fixtures" |
 | UI | `scaled_ms(seconds)`, `look_ms()`, `scaled(seconds)`, `UI_TEST_SCALE` | a time a test states: a Playwright call longer than the page's default or within a look of `settled`, a page script that gives up, a kit's wait longer than its default | "The scale" |
@@ -195,7 +238,9 @@ two reads where one moment is compared.
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
-| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved: never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
+| UI | `sign_in(page, user, password)`, or `sign_in(page, key=True)`; `wait="started"` or `wait=None` | a sign-in of a test's own, by password or key: the card closed, the page's start over (`started_again`) and the tiles shown, with no fixed pause; no test fills the card for a sign-in, and a new way to sign in extends `sign_in` | "The sign-in" |
+| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved, where `sign_in` is not used (`wait=None`): never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
+| UI | `own_page(new_context, guard, watch, me=…)`, `answer_all(held, …)`, `remove_user(name)`, `revoke_keys(label)` | a page of the test's own (bare, loaded with who is in stubbed, in the app, under the clock), the held writes answered, a user or the keys a test made removed: the helper has an option for what a caller needs, and no test file starts a page or removes a user in a way of its own | "The near-copies of helpers" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
@@ -279,8 +324,10 @@ the soak finds a flaky test that the runs of its pull request did not.
 
 | Suite | Guard | What it holds | In full |
 |-------|-------|---------------|---------|
-| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
+| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, and the names a test file imports from another test file, each against its list, whose counts may fall and may not rise; and two functions of two files of the suite that are copies of each other, unless `copies.txt` lists the pair with its reason | "The old idioms counted"; "A helper taken from a test file, or copied"; "The page's state written" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
+| Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
+| Go | `TestKitListed` of `tools/helpers`; `TestKitIndex` of `tools/ui-test/idioms` | the kits' lists: a name of `internal/testkit` and its packages with no row in "The kit", or a row of a name gone, and a public name of `helpers.py` or `conftest.py` with no line in the index of `docs/ui-testing.md`, section 1, or a line of one gone: the failure says which row or line to add or remove | "The authors' rule"; "The kit" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 
@@ -330,6 +377,69 @@ and a package taken out of the shipped paths so joins its list, `testOnly`.
 | `testkit.HoldRequest(t, addr, method, path, header, body, n)` | sends a request's head, with `Expect: 100-continue`, and the first `n` bytes of its body, and keeps the rest: `Held()` waits until the server answers `100 Continue`, which Go's server does when the handler first reads the body, that is, until it holds the request; `Finish(what)` sends the rest and reads the answer, and fails with the read's error where none comes ("A request in flight at a stop"); `Mark(what)` and `MarkAt(what, at)` add the test's own steps |
 | `testkit.NewMoments(t)` | the times of a test's steps, one line each by time, as the test marks them (`Mark`, `MarkAt`), logged as the test ends: go test shows them for a test that failed, and for every test with `-v` ("A request in flight at a stop") |
 | `testkit.For(d)`, `testkit.Every(d)` | options of the three waits: another length than `testkit.Wait` (5 s), another tick than `testkit.Tick` (10 ms) |
+
+The rest of `internal/testkit`,
+a row for each exported name that the table above does not hold
+(`go test ./tools/helpers` fails where one lacks its row,
+or a row names one that is gone):
+
+| Call | What it does |
+|------|--------------|
+| `testkit.Wait`, `testkit.Tick` | the length of a wait (5 s) and the tick of its check (10 ms), before the scale |
+| `testkit.ScaleVar` | the environment variable that scales every wait, `MASSIMO_TEST_SCALE` ("The scale") |
+| `testkit.QuickReplyTimeout`, `testkit.LiveReplyTimeout` | the reply timeout of a quick test Cube client, 50 ms, which a fake that answers nothing soon loses; and of one whose connection must stay up, a scaled second |
+| `testkit.QuickPollInterval` | the poll interval of a quick test Cube client, 100 ms, the client's own pace and so not scaled |
+| `testkit.Option` | what `For` and `Every` give a wait |
+| `testkit.Greeter` | the interface `Ready` takes: a client with a first greeting |
+| `testkit.NewWatch(show)`, `testkit.ChanWatch(t, ch, show)` | a watch of items fed by the test, or from a channel the test would read itself; `show` words an item in a failure |
+| `testkit.Watch`, `testkit.Cursor` | the items of a feed and a place in them: the cursor is taken before an action (`Mark`) and a wait goes on from where the last stopped |
+| `testkit.Watch.Add(items...)`, `testkit.Watch.End(err)`, `testkit.Watch.Ended()`, `testkit.Watch.Err()` | the feed's side: items in, the feed's end with its reason, whether it ended, why |
+| `testkit.Watch.Mark()`, `testkit.Watch.Since(from, match)`, `testkit.Watch.Count(from, match)`, `testkit.Watch.Seen(from, match)` | the reading side: the cursor after the last item, the matching items from a cursor, their number, and a condition that holds once one came |
+| `testkit.Watch.Await(t, from, what, match)`, `testkit.Watch.AwaitN(t, from, what, n, match)`, `testkit.Watch.AwaitAll(t, from, what, matches...)` | waits for the next matching item, for n of them, for one item per match in any order; each returns the cursor after what it took |
+| `testkit.Watch.Never(t, from, what, match, end)` | fails where a matching item comes before `end` holds |
+| `testkit.Watch.Has(t, from, what, match)`, `testkit.Watch.HasNot(t, from, what, match)` | the check, once the action is over, that a matching item is there or none is: no wait |
+| `testkit.Record`, `testkit.LogWatch(level, tee...)`, `testkit.FailureLog(t, level, tee...)` | a log record as a watch keeps it, a logger with the watch of its records, and the same that prints the records of a failed test at its end |
+| `testkit.Msg(msg, attrs...)`, `testkit.MsgAt(level, msg, attrs...)`, `testkit.Contains(has...)`, `testkit.ContainsAt(level, has...)` | matches for a record: by its whole message and attributes, or by parts of its line; the `At` forms for one level only |
+| `testkit.ReadLog(w, r)` | feeds a watch with the records of a child process's log, a line of slog's text or JSON handler each |
+| `testkit.Event`, `testkit.Kind(kind, has...)`, `testkit.StreamWatch(t, body)`, `testkit.ReadEvents(w, r)` | an event stream's event or comment, a match for one by its kind and data, the watch of a stream's body (its `Err` tells an end from a cut), and the reader that feeds one |
+| `testkit.Clock.Now()`, `testkit.Clock.Add(d)`, `testkit.Clock.AfterFunc(d, f)`, `testkit.Clock.Pending()` | the clock `NewClock` makes: its time, moving it on and running the timers that came due, a timer, the timers still to fire |
+| `testkit.NewClock(at)`, `testkit.Clock`, `testkit.ClockTimer`, `testkit.ClockTimer.Stop()` | a clock that stands at `at` until the test moves it, its type and its timer; `Stop` as `time.Timer`'s |
+| `testkit.Gate.Pass()`, `testkit.Gate.Hold()`, `testkit.Gate.Open()`, `testkit.Gate.Waiting()`, `testkit.Gate.Held(t, what)` | the gate's calls: the product's hook waits in `Pass`; the test holds (`Hold` returns the release), opens whatever holds, counts what waits, and waits until something does |
+| `testkit.HeldRequest`, `testkit.HeldRequest.Held()`, `testkit.HeldRequest.Finish(what)`, `testkit.HeldRequest.Mark(what)`, `testkit.HeldRequest.MarkAt(what, at)` | what `HoldRequest` returns and its calls, as described in its row |
+| `testkit.Moments`, `testkit.Moments.Mark(what)`, `testkit.Moments.MarkAt(what, at)` | the times of a test's steps and the calls that mark one |
+| `testkit.Listen(t)`, `testkit.ListenPacket(t)`, `testkit.BindOrSkip(t, err)` | a loopback listener or UDP socket at a port the system chose, open until the test ends, to hand to a fake Cube or a product's listen hook; the skip of a platform that lacks the address, a failure on any other error |
+| `testkit.UnderFIPSOnly(t)` | whether the top-level test runs under `GODEBUG=fips140=only`; where it does not, it runs the test again in a process of its own under it, fails where that run does not pass, and returns false, the caller then returning; skips with `-short` |
+| `testkit.Ports`, `testkit.Ports.Hold(t)`, `testkit.Ports.Taken(t)`, `testkit.Ports.Keep(t)`, `testkit.Ports.Listens(addr)`, `testkit.Ports.Listen(addr)` | a product's listen hook for ports the test holds: one handed once (`Hold`), one that the test gives (`Taken`), one kept through stops and starts (`Keep`); the count of listens and the hook itself ("Ports") |
+| `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
+| `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
+| `testkit.FileTemplate(name, build, check)`, `testkit.WriteNew(path, b)` | a file built once per test binary and copied for each test, and the copy's write ("The store's template") |
+| `testkit.SettingsFile(t, text)` | a settings file (`.env`, mode 0600) with the text, in a temporary directory; its path |
+| `testkit.CertPair(t, dir)` | a self-signed certificate for localhost, valid an hour, and its key, as `cert.pem` and `key.pem` in dir; their paths and the certificate's DER bytes (`certs.Fingerprint` of them is its fingerprint) |
+| `testkit.FileTree(t, root)` | what is under root as a map: each file's content, each directory as "dir", by path, to compare before and after |
+| `testkit.FailureOf(t, f)` | runs f with a test that records its failure instead of failing, in a goroutine of its own, and returns the failure ("" for none): for a test of what a helper's failure says |
+| `testkit.DecodeJSON[T](t, text)`, `testkit.DecodeInto(t, text, v)` | the JSON text decoded into a T, or into v; a failure shows the text |
+| `testkit.DecodeBase64URL(t, text)` | the base64 text (URL alphabet, no padding) decoded; a failure shows the text |
+
+The fake Cube's helpers, `internal/testkit/cubewatch`:
+
+| Call | What it does |
+|------|--------------|
+| `cubewatch.Lines(fc)` | the watch of every line the fake Cube receives, from its first on, shown as the Cube received it |
+| `cubewatch.Type(types...)`, `cubewatch.Except(types...)` | matches for a line of one of the types, or of none: `Type('s')` for the radio commands, `Except('l')` without the polls |
+| `cubewatch.Start(t, opts...)`, `cubewatch.Address(t, opts...)` | a fake Cube with the recorded greeting on a loopback port, closed at the test's end; the fake and its address, or the address alone. The greeting file is found from the kit (from its source file, else from the `go.mod` above the working directory, as in a test binary run in a copy of the tree) and read once, only where no option gave other lines; no test passes a path |
+| `cubewatch.WithGreeting(lines)`, `cubewatch.SingleClient(hold)` | options for `Start`: other lines in place of the greeting; one client at a time, a lost session held for `hold`. Any other change is a `func(*fakecube.Server)` of the test's own |
+| `cubewatch.Greeting(t)` | the recorded greeting's lines, read once for the test binary: a copy the test may change |
+| `cubewatch.WithFlags(t, lines, rf, change)` | the lines with the state byte of rf's entry in each `L` line changed (valid 0x10, initialized 0x02): a device that fell silent, or one without values |
+| `cubewatch.Strings(lines)` | the lines as the Cube received them, a list of strings (nil for none) |
+| `cubewatch.SetTemperature(t, to, temp, mode, until)` | the line of a 0x40 to a device or to a room (`cube.Target{RFAddress: master, RoomID: n, Room: true}`) as the Cube receives it, a failure where it cannot be built |
+
+The store's helpers, `internal/testkit/storekit`:
+
+| Call | What it does |
+|------|--------------|
+| `storekit.Open(t, dir)`, `storekit.OpenAt(t, dir, now)` | the store of a directory (a temporary one for ""), a copy of the template, closed at the test's end; `OpenAt` with the store's clock |
+| `storekit.Raw(t, st)` | a second connection to the store's file, past the store, for a test that writes what the store never writes or holds the file's lock |
+| `storekit.Events(t, st, q)` | the store's events as `q` asks, once the writer has written every one handed to it |
 
 `what` names what the test waits for, as the failure will read:
 "the second backup", "the disconnect".
@@ -514,7 +624,7 @@ from `/proc/loadavg` and `runtime.NumCPU()`;
 | `make race` | 2 | the race detector slows the tests down |
 | `make test-armv6`, `make test-armv6-qemu` | 4 under QEMU | QEMU runs them several times slower than the host; without it (`QEMU_ARM=`) none is set |
 | `make ui-test` (`UI_TEST_SCALE`) | the host's load per core, 1 to 8 | the same rule, `tools/ui-test/run.sh`'s; its retry at four times it |
-| CI's jobs | 1, but `make race` and `make test-armv6-qemu` | the workflow sets both variables (below) |
+| CI's jobs | 1, but `make race`, `make test-armv6-qemu` and a `make test-armv6` under QEMU | the workflow sets both variables (below) |
 
 - **The load's scale** is the rule of the emulator's first boot
   ([tools/app-emulator/README.md](../tools/app-emulator/README.md),
@@ -946,6 +1056,9 @@ through the fake Cube's hook `OnReceive`, which changes nothing the fake does.
 The fake receives each line as it reads it,
 also while it is silent (`SetSilent`), when it holds every answer:
 a wait for a command written behind a poll the silence holds sees it come.
+`cubewatch.Start` starts the fake Cube with the recorded greeting,
+whose file it finds from its own source,
+so that no test starts one by hand with `fakecube.LoadGreeting`;
 `cubewatch` does not import the Cube client,
 so that the client's tests can use it;
 the client's events are a `testkit.ChanWatch`.
@@ -1288,9 +1401,9 @@ of a new temporary directory where `dir` is `""`,
 and closes it at the test's end;
 where `dir` has no `massimo.db`, its file is first a copy of the template,
 and a file already there is opened as it is, as a restart's is.
-`internal/server`'s `testStore` and the start's `stored()`,
-`internal/serve`'s `testStore`,
-and the tests of `cmd/massimo` that open a store for a server they build
+The start's `stored()` in `internal/server`,
+and the tests of `internal/server`, `internal/serve` and `cmd/massimo`
+that open a store for a server they build
 open their stores through it.
 `storekit.OpenAt(t, dir, now)` is `Open` with the store's clock `now`,
 a `testkit.Clock`'s `Now`, for a test that moves the store's days on

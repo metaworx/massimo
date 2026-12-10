@@ -92,14 +92,14 @@ type Command struct {
 	// queue for one wait at most. It is called without the queue's lock
 	// held and may ask the queue.
 	Wanted func() bool
-	// DutyCost is the share of the duty cycle, in points, the command is
-	// expected to cost beyond what its lines show: a v: with the time,
-	// which the Cube answers A: and then pushes to its devices by radio
-	// on its own (AP ClockWakeup v1.1, Block 3, D13-A). A command with a
-	// cost waits for the budget's holds as a radiogram does, and while
-	// the duty cycle leaves less room than its cost below MaxDutyPct; a
-	// cost above MaxDutyPct waits for an empty duty cycle.
-	DutyCost int
+	// Radio marks a command with radio traffic of its own that its lines
+	// do not show: a v: with the time, which the Cube answers A: and then
+	// pushes to its devices by radio on its own (AP ClockWakeup v1.1,
+	// Block 3). Its lines go as plain Cube commands, but it waits for the
+	// budget's holds as a radiogram does, and for nothing more: the push's
+	// cost is shown to the person before (v1.2, D16-A), since a hold until
+	// the duty cycle had room for it held the whole queue.
+	Radio bool
 	// Stamp, where set, builds the command's lines again once the holds
 	// and Wanted have let it pass, right before they are sent, in place of
 	// Lines: a line that carries the time, such as a v: that sets the
@@ -215,12 +215,10 @@ type Options struct {
 
 // Hold is a wait of the radio commands: Reason HoldDutyCycle until
 // Until, when the budget is read again, with the duty cycle at DutyPct,
-// and Cost the room a command's DutyCost asks for, 0 for none; or
-// HoldMemorySlots for Wait, with FreeSlots free.
+// or HoldMemorySlots for Wait, with FreeSlots free.
 type Hold struct {
 	Reason    string
 	DutyPct   int
-	Cost      int
 	FreeSlots int
 	Until     time.Time
 	Wait      time.Duration
@@ -488,10 +486,10 @@ func (q *Queue) execute(ctx context.Context, cmd Command) Result {
 	// of the command's, a wakeup on demand, which cost about 3 points of
 	// the duty cycle and held a slot for at least a minute on hardware
 	// (docs/cube-protocol.md; AP ClockWakeup v1.1, Block 2). So does a
-	// command with an expected cost, its own radio traffic not in its
-	// lines (Block 3).
-	if !cmd.Passthrough && (radiograms || wakes || cmd.DutyCost > 0 || needsRadio && (cmd.Wakeup || cmd.WakeTarget)) {
-		if err := q.waitForBudget(ctx, cmd.DutyCost, cmd.Wanted); err != nil {
+	// command with radio traffic of its own not in its lines (Radio,
+	// Block 3), for these holds alone (v1.2, D16-A).
+	if !cmd.Passthrough && (radiograms || wakes || cmd.Radio || needsRadio && (cmd.Wakeup || cmd.WakeTarget)) {
+		if err := q.waitForBudget(ctx, cmd.Wanted); err != nil {
 			return Result{Err: err, Budget: q.gw.Budget()}
 		}
 	}
@@ -888,23 +886,17 @@ func (q *Queue) onHold(h Hold) {
 }
 
 // waitForBudget blocks while the duty cycle or free slots are exhausted:
-// at a full duty cycle, or one that leaves less room below MaxDutyPct
-// than cost, for DutyWait at a time, reading the budget again after
-// each, until it has fallen or cannot be read again, or wanted, where
-// set, says no. execute asks it for a command with a radiogram, a wakeup,
-// its own or a z: line, or an expected cost, not for r: lines alone.
-func (q *Queue) waitForBudget(ctx context.Context, cost int, wanted func() bool) error {
-	cost = min(cost, q.opts.MaxDutyPct)
+// at a full duty cycle for DutyWait at a time, reading the budget again
+// after each, until it has fallen or cannot be read again, or wanted,
+// where set, says no. execute asks it for a command with a radiogram, a
+// wakeup, its own or a z: line, or radio traffic of its own (Radio), not
+// for r: lines alone.
+func (q *Queue) waitForBudget(ctx context.Context, wanted func() bool) error {
 	b := q.gw.Budget()
-	for b.DutyCyclePct >= q.opts.MaxDutyPct || cost > 0 && b.DutyCyclePct+cost > q.opts.MaxDutyPct {
+	for b.DutyCyclePct >= q.opts.MaxDutyPct {
 		until := q.opts.Now().Add(q.opts.DutyWait)
-		q.onHold(Hold{Reason: HoldDutyCycle, DutyPct: b.DutyCyclePct, Cost: cost, Until: until})
-		if cost > 0 {
-			q.holdLog().Warn("radio duty cycle leaves too little room for a command's cost, holding radio commands until the budget is read again",
-				"duty_pct", b.DutyCyclePct, "cost_pct", cost, "until", until)
-		} else {
-			q.holdLog().Warn("radio duty cycle exhausted, holding radio commands until the budget is read again", "duty_pct", b.DutyCyclePct, "until", until)
-		}
+		q.onHold(Hold{Reason: HoldDutyCycle, DutyPct: b.DutyCyclePct, Until: until})
+		q.holdLog().Warn("radio duty cycle exhausted, holding radio commands until the budget is read again", "duty_pct", b.DutyCyclePct, "until", until)
 		q.sleep(ctx, q.opts.DutyWait)
 		if ctx.Err() != nil {
 			return ctx.Err()

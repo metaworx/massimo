@@ -29,8 +29,11 @@ var (
 	// plainRouteRE is a route of Playwright's own, a page's or a
 	// context's; helpers.py's safe_route( and an unroute( are not.
 	plainRouteRE = regexp.MustCompile(`\.route\(`)
-	// kitDefRE is a name helpers.py defines at its top level.
-	kitDefRE = regexp.MustCompile(`(?m)^(?:def|class)\s+([A-Za-z]\w*)`)
+	// kitDefRE is a function or a class a kit file defines at its top level.
+	kitDefRE = regexp.MustCompile(`^(?:async[ \t]+)?(?:def|class)[ \t]+([A-Za-z]\w*)`)
+	// fixtureNameRE is a fixture decorator that gives the fixture a name of
+	// its own: the tests ask for that name, not for the function's.
+	fixtureNameRE = regexp.MustCompile(`^@(?:pytest\.)?fixture\(.*\bname\s*=\s*["'](\w+)["']`)
 	// localDefRE is a name a test file defines, at any depth.
 	localDefRE = regexp.MustCompile(`(?m)^[ \t]*(?:def|class)\s+(\w+)`)
 	// stateRefRE is a field of the page's state, app.js's state, as a page
@@ -70,6 +73,10 @@ var (
 	// defRE is a function's definition, with its indentation.
 	defRE      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
 	listLineRE = regexp.MustCompile(`^(\w+\.py)\s+([0-9]+)$`)
+	// testImportRE is an import from another test file, at any depth:
+	// from test_x import names, the names in brackets over lines or
+	// continued with a backslash; or import test_x.
+	testImportRE = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+test_\w+[ \t]+import[ \t]*(\([^)]*\)|(?:[^\n\\]|\\\n)*)|import[ \t]+(test_\w+(?:[ \t]+as[ \t]+\w+)?))`)
 )
 
 // number is a number as Python writes it, and product numbers multiplied.
@@ -123,6 +130,29 @@ func literalTimeouts(text string) []string {
 	for _, m := range timeoutRE.FindAllStringSubmatchIndex(text, -1) {
 		if !seconds[m[2]] {
 			count(m, 1)
+		}
+	}
+	return out
+}
+
+// testImports is find for the names a test file takes from another test
+// file (from test_x import a, b as c; its brackets and continued lines
+// too; import test_x is one): each name, as written, once per import.
+func testImports(text string) []string {
+	var out []string
+	for _, m := range testImportRE.FindAllStringSubmatch(text, -1) {
+		if m[2] != "" {
+			out = append(out, m[2])
+			continue
+		}
+		names := strings.NewReplacer("(", " ", ")", " ", "\\\n", " ").Replace(m[1])
+		for _, line := range strings.Split(names, "\n") {
+			line, _, _ = strings.Cut(line, "#")
+			for _, n := range strings.Split(line, ",") {
+				if n = strings.Join(strings.Fields(n), " "); n != "" {
+					out = append(out, n)
+				}
+			}
 		}
 	}
 	return out
@@ -386,19 +416,43 @@ func indentOf(line string) int {
 	return len(line) - len(strings.TrimLeft(line, " \t"))
 }
 
-// kitNames are the public names helpers.py defines at its top level,
-// its functions and classes.
-func kitNames(t *testing.T) map[string]bool {
-	b, err := os.ReadFile(filepath.Join(suite, "helpers.py"))
+// kitNames are the public names a kit file (helpers.py or conftest.py)
+// defines at its top level, its functions, classes and fixtures: a def or a
+// class at the left margin outside a triple-quoted string, a fixture under
+// the name its decorator gives it, and neither a name with a leading
+// underscore nor a pytest hook (pytest_*).
+func kitNames(t *testing.T, file string) map[string]bool {
+	b, err := os.ReadFile(filepath.Join(suite, file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[string]bool{}
-	for _, m := range kitDefRE.FindAllStringSubmatch(string(b), -1) {
-		names[m[1]] = true
-	}
+	names := namesIn(string(b))
 	if len(names) == 0 {
-		t.Fatal("helpers.py defines no name at its top level")
+		t.Fatalf("%s defines no name at its top level", file)
+	}
+	return names
+}
+
+// namesIn is kitNames of a file's text.
+func namesIn(text string) map[string]bool {
+	names := map[string]bool{}
+	in, fixture := false, ""
+	for _, line := range strings.Split(text, "\n") {
+		if !in {
+			if m := fixtureNameRE.FindStringSubmatch(line); m != nil {
+				fixture = m[1]
+			} else if m := kitDefRE.FindStringSubmatch(line); m != nil {
+				name := m[1]
+				if fixture != "" {
+					name = fixture
+				}
+				fixture = ""
+				if !strings.HasPrefix(name, "pytest_") {
+					names[name] = true
+				}
+			}
+		}
+		in = inString(in, line)
 	}
 	return names
 }
@@ -417,7 +471,7 @@ func idioms(t *testing.T) []idiom {
 		{what: "local definitions of a name helpers.py defines", list: "kit_names.txt",
 			instead: "a local copy of a helper of the kit drifts from it: " +
 				"import the name from helpers.py, and a helper several files need goes there under its own name",
-			find: localKitDefs(kitNames(t)), named: true},
+			find: localKitDefs(kitNames(t, "helpers.py")), named: true},
 		{what: "writes of the page's state", list: "state_writes.txt",
 			instead: "data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
 				"through Reads of helpers.py (reads.cube, reads.device, reads.room, reads.change), or the fake Cube",
@@ -432,6 +486,11 @@ func idioms(t *testing.T) []idiom {
 				"open_details, wait for the page's start with wait_rooms, and send a request of the test's own with " +
 				"api_call or api_open of conftest.py",
 			find: literalTimeouts, named: true, kit: true},
+		{what: "names imported from another test file", list: "cross_imports.txt",
+			instead: "a test file is not a kit: running one imports the other test module with it, its fixtures and its module-level state. " +
+				"A helper several test files need goes to helpers.py or conftest.py under a name of its own " +
+				"(docs/testing.md, \"The authors' rule\" and \"The kit\")",
+			find: testImports, named: true, kit: true},
 		{what: "deadlines of a test's own", list: "deadline.txt",
 			instead: "a wait written on the host's clock states a time no scale reaches and waits in its own way: " +
 				"wait with wait_until, settled, wait_held, Stream.wait or answered of helpers.py",
@@ -600,6 +659,11 @@ func TestFind(t *testing.T) {
 		{literalTimeouts, `urlopen(req, timeout=scaled(10)); x.wait_for(timeout=999); urlopen(req, timeout=0.5)`, 0},
 		{literalTimeouts, `x.wait_for(timeout=scaled_ms(10)); y.click(timeout=look_ms()); z.wait_for(timeout=limit)`, 0},
 		{literalTimeouts, `page.set_default_timeout(scaled_ms(5)); launch_timeout=5000; if timeout == 5000:`, 0},
+		// a name taken from another test file
+		{testImports, "from test_login import sign_in\n", 1},
+		{testImports, "def t():\n    from test_users import remove_user, keys_only_page  # two\n    import test_x as x\n", 3},
+		{testImports, "from test_a import (\n    one,\n    two as b,  # why\n    three,\n)\nfrom test_b import c, \\\n    d\n", 5},
+		{testImports, "from helpers import sign_in, wait_until\nfrom conftest import api_call\nimport helpers\nx = 'from test_a import b'\n", 0},
 		// a wait written on the host's clock
 		{matches(deadlineRE), "end = time.time() + 5\nwhile time.time() < end:\n    pass\n", 1},
 		{matches(deadlineRE), `deadline = time.monotonic() + scaled(5); end=time.time()+seconds`, 2},

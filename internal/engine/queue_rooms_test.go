@@ -92,7 +92,7 @@ func roomSetpoint(t *testing.T) cube.Message {
 // want.
 func sameSent(t *testing.T, lines *testkit.Watch[cube.Message], want []string) {
 	t.Helper()
-	if got := strs(lines.Since(0, cubewatch.Except('l'))...); strings.Join(got, " ") != strings.Join(want, " ") {
+	if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l'))); strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("sent %v, want %v", got, want)
 	}
 }

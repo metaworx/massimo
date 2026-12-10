@@ -19,34 +19,6 @@ import (
 	"time"
 )
 
-// recorder is a test that records its failure instead of failing: its
-// Fatalf ends the goroutine it runs in, as the real one does.
-type recorder struct {
-	testing.TB
-	failed string
-}
-
-func (r *recorder) Helper() {}
-
-func (r *recorder) Fatalf(format string, args ...any) {
-	r.failed = fmt.Sprintf(format, args...)
-	runtime.Goexit()
-}
-
-// run calls f with a recorder in a goroutine of its own and returns the
-// failure f met, if any.
-func run(t *testing.T, f func(tb testing.TB)) string {
-	t.Helper()
-	r := &recorder{TB: t}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		f(r)
-	}()
-	<-done
-	return r.failed
-}
-
 // after returns a condition that holds from the n-th check on.
 func after(n int) func() bool {
 	var calls atomic.Int64
@@ -171,10 +143,10 @@ func TestTimedOut(t *testing.T) {
 // Eventually returns once the condition holds, and fails with what it
 // waited for and how long where it does not.
 func TestEventually(t *testing.T) {
-	if f := run(t, func(tb testing.TB) { Eventually(tb, "the third check", after(3), Every(time.Millisecond)) }); f != "" {
+	if f := FailureOf(t, func(tb testing.TB) { Eventually(tb, "the third check", after(3), Every(time.Millisecond)) }); f != "" {
 		t.Errorf("a condition that comes to hold: %q", f)
 	}
-	f := run(t, func(tb testing.TB) {
+	f := FailureOf(t, func(tb testing.TB) {
 		Eventually(tb, "nothing", func() bool { return false }, For(20*time.Millisecond), Every(time.Millisecond))
 	})
 	if want := fmt.Sprintf("%s waiting for nothing", TimedOut(Scale(20*time.Millisecond))); f != want {
@@ -187,7 +159,7 @@ func TestEventually(t *testing.T) {
 func TestEventuallyChecksAtTheEnd(t *testing.T) {
 	start := time.Now()
 	d := Scale(30 * time.Millisecond)
-	f := run(t, func(tb testing.TB) {
+	f := FailureOf(t, func(tb testing.TB) {
 		Eventually(tb, "the end", func() bool { return time.Since(start) >= d }, For(30*time.Millisecond), Every(time.Hour))
 	})
 	if f != "" {
@@ -209,24 +181,24 @@ func TestWithin(t *testing.T) {
 // where it holds first, where it holds at the end, or where the end does
 // not come.
 func TestNever(t *testing.T) {
-	if f := run(t, func(tb testing.TB) {
+	if f := FailureOf(t, func(tb testing.TB) {
 		Never(tb, "a second line", func() bool { return false }, after(3), Every(time.Millisecond))
 	}); f != "" {
 		t.Errorf("nothing before the end: %q", f)
 	}
-	if f := run(t, func(tb testing.TB) {
+	if f := FailureOf(t, func(tb testing.TB) {
 		Never(tb, "a second line", after(2), after(5), Every(time.Millisecond))
 	}); f != "came, and was not to: a second line" {
 		t.Errorf("the thing before the end: %q", f)
 	}
 	// cond false at the first check, true at the second: the one after the end held
 	var checks atomic.Int64
-	if f := run(t, func(tb testing.TB) {
+	if f := FailureOf(t, func(tb testing.TB) {
 		Never(tb, "a second line", func() bool { return checks.Add(1) >= 2 }, func() bool { return true })
 	}); f != "came, and was not to: a second line" {
 		t.Errorf("the thing as the end comes: %q", f)
 	}
-	f := run(t, func(tb testing.TB) {
+	f := FailureOf(t, func(tb testing.TB) {
 		Never(tb, "a second line", func() bool { return false }, func() bool { return false }, For(20*time.Millisecond), Every(time.Millisecond))
 	})
 	if want := fmt.Sprintf("%s waiting for the end of the check for a second line", TimedOut(Scale(20*time.Millisecond))); f != want {

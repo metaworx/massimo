@@ -17,7 +17,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -224,9 +223,6 @@ func readPassword(fromStdin bool, names ...string) (string, error) {
 		return "", err
 	}
 	password.UseCommon(!common.set || common.on)
-	if err := password.CommonUnavailable(); err != nil && (!common.set || common.on) {
-		slog.Warn("common passwords are not refused: the list cannot be asked", "error", err)
-	}
 	pw, err := enterPassword(fromStdin)
 	if err != nil {
 		return "", err

@@ -120,7 +120,9 @@ data class HeldSession(val user: String, val id: Long, val createdAt: String = "
  * pinned fingerprint was trusted (RFC 3339), "" for none; [unrevoked] are
  * the keys of the phone's left valid there (contract version 4), [unended]
  * its sessions left valid there (version 5); [held] the session the app
- * holds there, once a check learnt its id, kept in the file alone.
+ * holds there, once a check learnt its id, kept in the file alone, as is
+ * [untraded], the id of the key of a login kept bound that owes the session
+ * held a trade for one of its own (AP MobileApp, D166-A), 0 for none.
  */
 data class Server(
     val id: String,
@@ -136,6 +138,7 @@ data class Server(
     val unrevoked: List<KeyLeft> = emptyList(),
     val unended: List<SessionLeft> = emptyList(),
     val held: HeldSession? = null,
+    val untraded: Long = 0,
 ) {
     /**
      * toJson is the server as the connect page sees it, with the user whose
@@ -177,6 +180,7 @@ data class Server(
         put("unrevoked", JSONArray().apply { unrevoked.forEach { put(it.fileJson()) } })
         put("unended", JSONArray().apply { unended.forEach { put(it.fileJson()) } })
         held?.let { put("held", it.fileJson()) }
+        if (untraded > 0) put("untraded", untraded)
     }
 
     /** codes are the revoke codes that wait to be posted at the server: its keys' and sessions' left, not taken (D112-A). */
@@ -239,7 +243,8 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
      * save adds [input] where it has no `id`, giving it one, or replaces the
      * server with its `id`, in place. `fp` and `trusted_at` are kept as
      * [trust] set them, `unrevoked` as [leave] and [revoked] set it,
-     * `unended` as [leaveSession] and [ended], and `held` as [hold] set it,
+     * `unended` as [leaveSession] and [ended], `held` as [hold] set it and
+     * `untraded` as [untrade] did,
      * all dropped where the node changed: those keys and sessions are
      * another server's; a removed server's of the node it has now are
      * taken back by [Codes.adopt] (AP MobileApp, D117-A).
@@ -270,6 +275,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
             unrevoked = if (old != null && old.node == node) old.unrevoked else emptyList(),
             unended = if (old != null && old.node == node) old.unended else emptyList(),
             held = if (old != null && old.node == node) old.held else null,
+            untraded = if (old != null && old.node == node) old.untraded else 0,
         )
         if (s.start) servers.replaceAll { if (it.start && it.id != s.id) it.copy(start = false) else it }
         val at = servers.indexOfFirst { it.id == s.id }
@@ -501,20 +507,38 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
     }
 
     /**
+     * untrade notes at the server [id] that the session the app holds there
+     * is owed a trade for one of the key [keyId], a login's kept bound
+     * (AP MobileApp, D166-A): the password's session that login was kept
+     * with, till a session of the key replaces it; 0 clears the note, as
+     * any session put or forgotten there does ([Sessions]). Nothing for a
+     * server not kept.
+     */
+    @Synchronized
+    fun untrade(id: String, keyId: Long) {
+        val at = servers.indexOfFirst { it.id == id }
+        if (at < 0 || servers[at].untraded == keyId.coerceAtLeast(0)) return
+        servers[at] = servers[at].copy(untraded = keyId.coerceAtLeast(0))
+        write()
+    }
+
+    /**
      * leaveHeld moves the session recorded as held at each server into its
      * `unended` where [holds] says the app holds it no more (D102-A): at a
      * new process's start, the sessions kept in memory gone with the last,
      * and at Exit; a session the app still holds, sealed, stays recorded.
+     * A note that the session held is owed a trade ([untrade]) goes with it.
      */
     @Synchronized
     fun leaveHeld(holds: (Server) -> Boolean) {
         var changed = false
         servers.replaceAll { s ->
             val h = s.held
-            if (h == null || holds(s)) return@replaceAll s
+            if (h == null && s.untraded == 0L || holds(s)) return@replaceAll s
             changed = true
+            if (h == null) return@replaceAll s.copy(untraded = 0)
             val left = h.left(now())
-            s.copy(held = null, unended = if (s.unended.any { it.same(left) }) s.unended else s.unended + left)
+            s.copy(held = null, untraded = 0, unended = if (s.unended.any { it.same(left) }) s.unended else s.unended + left)
         }
         if (changed) write()
     }
@@ -555,6 +579,7 @@ class ServerStore(private val file: File, private val now: () -> String = { nowU
                     unrevoked = keysLeft(o.optJSONArray("unrevoked")),
                     unended = sessionsLeft(o.optJSONArray("unended")),
                     held = heldOf(o.optJSONObject("held")),
+                    untraded = o.optLong("untraded").coerceAtLeast(0),
                 )
             }.filter { it.id.isNotEmpty() }.let(::oneAtStart).toMutableList()
         } catch (e: JSONException) {

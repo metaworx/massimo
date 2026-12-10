@@ -328,6 +328,35 @@ class ServerStoreTest {
     }
 
     @Test
+    fun aTradeOwedIsKeptInTheFileAloneAndGoesWithTheSession() {
+        // D166-A: the key's id beside the session held, never to the page; save keeps it, a new node drops it, and it goes
+        // where the app holds the session no more
+        val st = ServerStore(file())
+        val a = st.save(input("name" to "Home", "node" to "node-a", "lan" to "http://192.168.1.20:8099/"))
+        st.untrade(a.id, 56)
+        assertEquals(56L, ServerStore(file()).get(a.id)!!.untraded)
+        assertFalse(st.get(a.id)!!.toJson().has("untraded"))
+        assertEquals(56L, st.get(a.id)!!.fileJson().optLong("untraded"))
+        st.save(input("id" to a.id, "name" to "House", "node" to "node-a", "lan" to "http://192.168.1.20:8099/"))
+        assertEquals("kept by save", 56L, st.get(a.id)!!.untraded)
+        st.untrade(a.id, 0)
+        assertEquals(0L, ServerStore(file()).get(a.id)!!.untraded)
+        assertFalse("none written for none", st.get(a.id)!!.fileJson().has("untraded"))
+        st.untrade(a.id, 56)
+        st.save(input("id" to a.id, "name" to "House", "node" to "node-b", "lan" to "http://192.168.1.20:8099/"))
+        assertEquals("another node's", 0L, st.get(a.id)!!.untraded)
+        st.untrade(a.id, 56)
+        st.hold(a.id, HeldSession("anna", 9, "2026-11-20T10:00:09Z"))
+        st.leaveHeld { true }
+        assertEquals("a session still held stays owed", 56L, st.get(a.id)!!.untraded)
+        st.leaveHeld { false }
+        assertEquals("gone with the session", 0L, ServerStore(file()).get(a.id)!!.untraded)
+        st.untrade(a.id, 56)
+        st.leaveHeld { false }
+        assertEquals("with no record of it as held too", 0L, st.get(a.id)!!.untraded)
+    }
+
+    @Test
     fun theCodesAreKeptInTheFileAloneAndDroppedWithTheNode() {
         // D112-A: an entry's code and taken in the file; the page sees pending, no code and no taken entry
         val st = ServerStore(file())

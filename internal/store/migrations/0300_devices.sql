@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 -- Copyright (C) 2026 The Massimo Authors
 --
--- min_reader: 24
+-- min_reader: 201
 --
 -- The devices table and the log's room and device columns (AP Apartments
 -- v1.1, Block 1; docs/store.md section 5): one row per device life, a
@@ -9,7 +9,7 @@
 -- device's name, labels and history survive a factory reset and a move
 -- between rooms, and the log can say which room and which life each row
 -- belongs to. The first number of AP Apartments' block, after
--- 0200_token_bind (docs/store.md, "Two lines of releases").
+-- 0201_second_factor (docs/store.md, "Two lines of releases").
 --
 -- A device's uuid is a UUIDv8 (RFC 9562) built from three parts, each
 -- also a column: device_key, 60 bits of HMAC-SHA-256(tenant.id, device
@@ -34,9 +34,9 @@
 -- the Cubes or a purge of the history leaves the other side.
 --
 -- Additive: it adds a table and two nullable columns, and drops nothing.
--- A binary for 24 to 200 reads the file and ignores the table and the
+-- A binary for 201 reads the file and ignores the table and the
 -- columns it does not know, which none of its routes asks. A raise of
--- min_reader would make every rollback to an earlier release or to 200 a
+-- min_reader would make every rollback to an earlier release or to 201 a
 -- downgrade and keep nothing out: the down part drops the table and the
 -- columns, and that binary keeps no devices and no room on the log either
 -- way.

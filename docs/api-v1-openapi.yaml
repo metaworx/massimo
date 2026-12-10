@@ -54,7 +54,10 @@ paths:
         is off in /api/v1/settings: the users sign in by OPAQUE alone.
         With the purpose proof it answers {proof, expires_at} in place of
         a session and makes none: a proof of the password for the header
-        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A).
+        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A). For a user
+        with a second factor either is answered by the pending step of
+        POST /api/v1/login/second instead, and the right password counts
+        once toward the lockout until the code clears it.
       security: []
       requestBody:
         required: true
@@ -63,10 +66,14 @@ paths:
             schema: {$ref: "#/components/schemas/Login"}
       responses:
         "200":
-          description: The session
+          description: The session, with the purpose proof the proof, or for a user with a second factor the pending step
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Session"}
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/Session"}
+                  - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: Wrong user or password
@@ -148,13 +155,59 @@ paths:
         of POST /api/v1/login, or with the purpose proof a proof of the
         password, good once for five minutes, for one's own password
         change. Anything else is 401 and counts no more failures than the
-        start did. A login is finished once.
+        start did. A login is finished once. For a user with a second
+        factor a match answers the pending step of
+        POST /api/v1/login/second instead of either.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/LoginFinish"}
+      responses:
+        "200":
+          description: The session, the proof, or for a user with a second factor the pending step
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/Session"}
+                  - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondStep"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401":
+          description: Wrong user or password, or no login started under the identifier, or it took too long
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/Busy"}
+  /api/v1/login/second:
+    post:
+      summary: Give the second factor's code after a password
+      x-capability: none
+      description: |
+        The second step of a password sign-in by a user with a second
+        factor: the pending step the password was answered with, and the
+        code of the authenticator app or one of the recovery codes.
+        It answers what the password asked for, the session of
+        POST /api/v1/login or the proof. A pending step lasts five
+        minutes, is held to the address of the password, takes three
+        codes and gives one session or proof. A code is taken one time
+        step of 30 seconds either side of now, and once. A wrong one
+        counts toward the lockout of the address and the name. After 30
+        wrong codes in a row only a recovery code is taken.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoginSecond"}
       responses:
         "200":
           description: The session, or the proof
@@ -166,13 +219,24 @@ paths:
                   - {$ref: "#/components/schemas/Proof"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
-          description: Wrong user or password, or no login started under the identifier, or it took too long
+          description: >-
+            A wrong code (second_wrong, with how many tries are left), or no sign-in waits under pending
+            (second_not_started)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409":
           description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address or the user name is locked out
+          headers:
+            Retry-After:
+              description: Seconds until the lockout ends
+              schema: {type: integer}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -3416,8 +3480,13 @@ paths:
         thermostat as master, else its first radiator thermostat, one the
         Cube holds no valid state for passed over while another is not (the
         room's order without its master, RoomMajority.D9, in place of
-        AP DeviceUnPairingFix, D167); metadata only, no radio. Nothing to send where
-        the master is valid or the room has no thermostat.
+        AP DeviceUnPairingFix, D167); metadata only, no radio. In a room with
+        no radiator or wall thermostat, by its C lines and by the room list
+        alike, the hidden devices counted, the master becomes none (000000)
+        where it is another (AP FakeGroup v1.2, Block 7). Nothing to send
+        where the master is valid, or where the room has no thermostat by
+        its C lines and its master is 000000 already or the room list still
+        has a radiator or wall thermostat there.
         The preview sends nothing: the lines a run would send and what they
         cost, and the plan's hash for the run.
       parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}]
@@ -3811,9 +3880,12 @@ paths:
         the Cube answered A: and then sent the new time to its devices by
         radio on its own (docs/cube-protocol.md). That costs about 8 points
         of the duty cycle per device the Cube shows (estimate_pct, the
-        Cube's clock_estimate_pct), and the queue holds the line until the
-        duty cycle leaves room for it below the queue's limit, 95 %; an
-        estimate above it waits for an empty duty cycle. A line still held
+        Cube's clock_estimate_pct). The queue holds the line for its normal
+        holds alone, a duty cycle at its limit of 95 % or above and too few
+        free memory slots, not until the duty cycle has room for the
+        estimate: a client shows the estimate next to the Cube's
+        clock_room_pct, and the person decides (AP ClockWakeup v1.2,
+        D16-A). A line still held
         when the request ends, after two minutes, is not sent. Once the Cube
         took the line, the log's clock_set event records it, and the server
         reads the Cube again 15 s later: its greeting's clock settles a
@@ -6393,6 +6465,7 @@ components:
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
         password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
         current_password: {type: string, description: "Required when a user sets its own password, unless proof is given"}
+        code: {type: string, description: "With current_password, for a user with a second factor: the code of the authenticator app"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         proof: {type: string, description: "A proof of the current password from POST /api/v1/login/finish with the purpose proof, in place of current_password"}
@@ -6475,6 +6548,23 @@ components:
         login: {type: string}
         ke3: {type: string, description: "The client's KE3, 64 bytes, base64url without padding"}
         label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+    SecondStep:
+      type: object
+      description: A password that matched, of a user with a second factor, waiting for its code.
+      required: [second, pending, expires_at, recovery_left]
+      properties:
+        second: {type: string, enum: [totp], description: The factor's kind}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        expires_at: {type: string, format: date-time, description: Five minutes from now}
+        recovery_left: {type: integer, description: The recovery codes not used yet}
+    LoginSecond:
+      type: object
+      description: The pending step and either code or recovery.
+      required: [pending]
+      properties:
+        pending: {type: string}
+        code: {type: string, description: The six digits of the authenticator app}
+        recovery: {type: string, description: One of the recovery codes}
     Provider:
       type: object
       required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, callback, created_at, updated_at]
@@ -7086,8 +7176,8 @@ components:
       required: [version, started_at, install, os, arch, client_ip, now, interfaces, cube_proxies, common_passwords]
       properties:
         version: {type: string, description: "The build version with the Go details, as /healthz has it"}
-        common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused, as /healthz has it; System info warns where it is false."}
-        common_passwords_unavailable: {type: string, description: "Why the server itself cannot check a password against the common ones although common_passwords is true, SHA-1 being refused (GODEBUG=fips140=only): the web UI still checks, the users' API takes such a password. Absent where the server checks, or the list is turned off. System info warns where it is there.", example: "crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode"}
+        common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is refused, as /healthz has it; System info warns where it is false."}
+        fips_only: {type: boolean, description: "true where the server runs in Go's strict FIPS 140-3 mode (GODEBUG=fips140=only), absent otherwise. System info then says that SHA-1 is used all the same, for the codes of authenticator apps and to look new passwords up in the list of common ones (README, SHA-1 under fips140=only).", example: true}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
         install:
@@ -7102,6 +7192,7 @@ components:
         hostname: {type: string}
         client_ip: {type: string, description: The caller's address as the server sees it.}
         now: {type: string, format: date-time, description: The server's clock with its offset.}
+        clock_synced: {type: boolean, description: "Whether a time service keeps the server's clock synchronised, as the kernel says; on Linux, absent elsewhere and where the system does not say.", example: true}
         time_zone: {type: string, description: "The server's zone: TZ, else what /etc/localtime links to, else its abbreviation."}
         fqdn: {type: string, description: The host's full name as hostname -f gives it.}
         interfaces:
@@ -7423,7 +7514,7 @@ components:
         warning: {type: string, description: Set while something needs the owner.}
     Cube:
       type: object
-      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated]
+      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
       properties:
         serial: {type: string}
         name: {type: string, description: "User-friendly name from the store (seeded from MASSIMO_CUBE_<SN>_NAME), when set"}
@@ -7478,6 +7569,7 @@ components:
             since: {type: string, format: date-time, description: "The first greeting of the run that found it off, or the stored warning's"}
             logged: {type: string, format: date-time, description: When the log's cube_clock warning was given}
         clock_estimate_pct: {type: integer, description: "What setting the Cube's clock and its devices' (POST …/clock) is expected to cost of its duty cycle, in points: about 8 per device it shows"}
+        clock_room_pct: {type: integer, description: "The room the Cube's duty cycle leaves below the queue's limit, at which radio commands wait (95 %), in points, by the budget it last reported: what a client shows next to clock_estimate_pct, since POST …/clock does not wait for that room (AP ClockWakeup v1.2, D16-A)"}
         problems:
           type: array
           description: "The Cube's visible devices with a problem (a communication or link error, a battery level weak or low, or the battery flag where the server keeps no level, a window open), each with its room's name; absent where none"

@@ -1,4 +1,4 @@
-# AP SteadyTests v2.9: The three server changes looked for on a real Cube, and what is left
+# AP SteadyTests v2.13: A window ends mid-test
 
 ## TL;DR
 
@@ -7,10 +7,11 @@ v2 replaces it: a check for each point v1 left to look into,
 the flakes seen since,
 and the changes the owner chose from what the checks and the builds found.
 
-Nothing is left to build.
-Open: the three server changes of Block 5 have not been seen on a real Cube.
-The log was searched and shows no occasion for any of them;
-a write waits for the owner's go.
+Left to build: Block 30,
+a test of the app's signature that fails where a 30-second window ends while it runs.
+
+Of Block 5's three server changes one was seen on a real Cube;
+the other two are recorded as not observed.
 
 Done:
 the soak's failure read and two test races mended (Blocks 1, 14, 15),
@@ -21,8 +22,12 @@ the wait that throws (Block 9), the soak's trace off again (Block 20),
 a search test's 50 ms (Block 21),
 faster CI: the UI cases in two halves and armv6 on an ARM runner
 (Blocks 22, 23, 19),
-and a notice read too early, a server's start and a proxy search's wait
-(Blocks 24 to 26).
+a notice read too early, a server's start and a proxy search's wait
+(Blocks 24 to 26),
+the three server changes looked for on a real Cube (Block 5),
+two CI failures of 2026-12-10: the armv6 tests on an ARM machine
+that runs no 32-bit programs, and the roles read twice (Blocks 27, 28),
+and the three other places that could ask the server twice (Block 29).
 
 ### Blocks
 
@@ -52,6 +57,10 @@ and a notice read too early, a server's start and a proxy search's wait
 24. KeptNoticeAwaited: the notice's test waits for the notice
 25. ServerStartWaits: a test server gets longer to start
 26. ProxySearchScaled: the proxy search test's wait scales
+27. ArmFallback: the armv6 tests on a machine without 32-bit
+28. RolesReadOnce: System settings reads the roles once
+29. LastDoubleReads: a device's details, a time zone, the sign-in providers
+30. ProofWindowHeld: a window of the app's signature ends inside a test
 
 ## Discussion
 
@@ -153,6 +162,46 @@ D113-A, EXEC++".
   in German too, as Swiss German does.
 - D113-A: no lighter trace for the soak; the idea is dropped.
 
+The owner, 2026-12-10, on whether to send one write for Block 5
+(D114: a device the comfort temperature it holds already):
+"Yes, pick a room", and then
+"why are you not using the test cube at http://localhost:8099/".
+
+- D114-A: the write, on the owner's test Cube.
+  The other two changes are recorded as not observed.
+
+The owner, 2026-12-10, on two CI failures the session of AP TestHelpers reported
+(D116: the armv6 job; D117: a page test): "Yes, build both".
+
+- D116-A: the armv6 job tries the machine first
+  and emulates only where it must: Block 27.
+  Not taken: emulating on every machine (B),
+  and running a failed job again by hand (C).
+- D117-A: the user list takes the roles' read that is under way: Block 28.
+  Not taken: a test that allows one read or two (B), and leaving it (C).
+
+The owner, 2026-12-10, once Blocks 27 and 28 were merged,
+on what was left before the plan retires (D118): "Fix the three".
+
+- D118-B: the three places Block 28's sweep left alone are fixed: Block 29.
+  The tests the plan was watching for go to the analysis of left-open items
+  when it retires.
+  Not taken: all of it to that analysis (A).
+
+The owner, 2026-12-10,
+on a test of `main` that failed in CI (D119): "Yes, fix it".
+
+- D119-A: the test is fixed: Block 30.
+  Not taken: putting it on the list of what is left open (B).
+
+The owner, 2026-12-10,
+on how Block 29 gets into `main` (D120): "Yes, push it".
+
+- D120-A: its upward merge is pushed straight to `main`.
+  The merge commit of #628 on `maint/0.18` has a summary over 108 characters,
+  so any pull request that carries it fails Guidelines.
+  Not taken: opening Block 30's pull request with that check red (B).
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -169,8 +218,11 @@ D113-A, EXEC++".
   "EXEC D99-B D100-A" Blocks 19 and 20,
   "EXEC as recommended" on D101 to D103 Blocks 21 to 23,
   on D104 to D106 Blocks 24 to 26,
-  and "EXEC++" with D111-B Block 5.
-  Block 5 waits for a go of its own.
+  "EXEC++" with D111-B Block 5,
+  its one write with D114-A,
+  "Yes, build both" on D116 and D117 Blocks 27 and 28,
+  "Fix the three" on D118 Block 29,
+  and "Yes, fix it" on D119 Block 30.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
@@ -201,11 +253,16 @@ D113-A, EXEC++".
   Blocks 16 and 17, and Block 18.
   A third for Blocks 19 and 20, a commit each, as the owner asked.
   Two more: Block 21, and Blocks 22 and 23, a commit each.
+  And two for Blocks 27 and 28, one each:
+  Block 27 holds up every other pull request, so it does not wait for 28.
+  One more for Block 29,
+  and one into `main` for Block 30, whose test `main` alone has.
 - **The Pi 1's processor stays checked:**
   where the armv6 tests leave QEMU for a real ARM machine,
   a short run under QEMU as the Pi 1's core stays,
   so that an instruction the Pi 1 lacks still fails.
-- **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
+- **This revision's commit** goes into `main` with Block 30.
+  The upward merge that brought v2.12 and Block 29 went there first (D120-A).
 
 ### What v1 leaves in force
 
@@ -780,6 +837,76 @@ so the first change needs a write of its own through the API;
 the second needs two writes timed into a re-read,
 and the third a device removed, placed or moved.
 
+### For Block 5: the write, 2026-12-10
+
+On the owner's test Cube, behind a build of `main` of 2026-12-10
+that holds all three changes,
+the one WT of room 7 was sent, through the API,
+the comfort temperature it held already.
+The answer was `confirmed`.
+15 s later the server's log had
+"device configuration unchanged by the write, its follow-up ended":
+the first change, observed.
+What went over the air is not known.
+
+### For Block 27: the machine without 32-bit
+
+On 2026-12-10 `make test-armv6` failed five times,
+each with "exec format error" for every test binary:
+twice on #616 (run 48454226223)
+and three times in a row on #624 (runs 48537186358 and 48539491422),
+with the image and the Go version of the runs that passed.
+The step after it, which runs under `qemu-arm`, passed.
+Others report GitHub ARM machines whose processor runs no 32-bit programs
+(posit-dev/commons issue 574, halide/Halide issue 9752).
+That this is the cause here is inferred from the errors, not shown.
+
+### For Block 28: the roles read twice
+
+`test_pages_read_at_each_showing_what_they_read` failed once,
+in #624's run 48537186358 (390-en), and passed its retry:
+System settings read `roles` twice.
+By reading, not shown by a run:
+showing System settings starts the roles card's load (`loadRoles`)
+and the user list's (`loadUsers`).
+The user list reads the users, then the login providers,
+then the roles for its role choice unless the page holds them
+(`loadRolesForUsers`).
+Where the card's read has not answered by then,
+the roles are asked for again.
+
+### For Block 29: what Block 28's sweep left alone
+
+By reading, not shown by a run:
+
+- `deviceDetail` (`app.js`) keeps a device's configuration once it has come;
+  asked again before that, it asks the server again.
+  A write empties what is kept,
+  so a read begun before a write must not be taken after it.
+- `loadTimeZone` (`app.js`) is meant to read a Cube's daylight-saving rules once.
+  It notes `false` for a Cube without any, and for a read that failed,
+  and the poll reads again whenever it finds that.
+- My profile (`profile/send.ts`) reads the sign-in providers where it holds none,
+  without looking whether another load is reading them.
+  No ordinary way for two to overlap was found.
+
+### For Block 30: a window that ends inside a test
+
+`test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more`
+(`test_key_proof.py`, on `main` only)
+failed in CI on #616 (run 48527356476, 390-en):
+a request failed with no status and no code, where `401 clock_off` was expected.
+
+The app on the phone signs for one window of 30 seconds,
+and the page asks it again once that window has passed.
+The test replaces the fake phone's answers with two whose window it works out once.
+Where a window ends before its last request, the page refuses the old signature
+("the app could not sign the request").
+The page is right; the test is at fault.
+
+Shown on 2026-12-10: with the page's clock moved on by 30 s before the second request,
+the test fails with CI's message.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -829,9 +956,9 @@ and the third a device removed, placed or moved.
 
 ### Block 5: RealCube
 
-- **Status:** run 2026-12-10 (D111-B) as far as it goes without a write:
-  not observed, as its Analysis says.
-  A write to a real Cube needs the owner's go, naming the room and the Cube.
+- **Status:** done 2026-12-10 (D111-B, D114-A):
+  v1's Block 58 observed on the owner's test Cube,
+  its Blocks 59 and 62 not observed.
 - **Goal:**
   the three changes observed on a real Cube, or recorded as not observed.
 - **Steps:**
@@ -1227,7 +1354,7 @@ and the third a device removed, placed or moved.
 - **Status:** done: merged 2026-12-10, #613.
   `workdir_until` waits as long as the program runs, 120 s at most,
   in the UI suite's, the emulator suite's and the store fixture's scripts;
-  the store fixture's was not run.
+  the store fixture's, not run then, ran later that day without a fault.
 - **Goal:**
   a test server that is slow to start does not fail the run,
   and one that has died fails it at once.
@@ -1253,12 +1380,113 @@ and the third a device removed, placed or moved.
 - **Result:**
   one `test(proxy)` commit, no CHANGELOG bullet.
 
+### Block 27: ArmFallback
+
+- **Status:** done: merged 2026-12-10, #625.
+  `packaging/arm32-probe.sh` tries the machine.
+  With the emulation forced once in CI the job passed in 8 min 10 s,
+  against 1 min 57 s on the machine itself.
+  No machine that really runs no 32-bit programs has taken the job since.
+- **Goal:**
+  the armv6 job passes on a machine that runs no 32-bit programs,
+  and is as fast as now on one that does.
+- **Steps:**
+  1. Before the tests, the job tries a small program built for `GOARM=6`.
+  2. Where it runs, the tests run as now.
+     Where it does not, they all run under `qemu-arm`,
+     with the longer waits `make test-armv6` gives an emulated run.
+     The job says which of the two it did.
+  3. A sweep for other jobs that run 32-bit ARM programs on an ARM machine;
+     where there is more than one, they take the same check.
+  4. Proof: a run of the job with the emulation forced, green, its time recorded.
+- **Result:**
+  one `ci(…)` commit, no CHANGELOG bullet,
+  in a pull request of its own into `maint/0.18`.
+
+### Block 28: RolesReadOnce
+
+- **Status:** done: merged 2026-12-10, #626.
+  The cause shown: the new tests failed 16 of 16 on the page before.
+  The kinds of server backup target and a Cube's devices had the same fault;
+  they take the same helper, `sharedReader` (`shared/burst.ts`).
+- **Goal:**
+  showing System settings reads the roles once,
+  whichever of its reads is answered first.
+- **Steps:**
+  1. The cause shown first:
+     with the roles' read held back until the user list's reads are answered,
+     the page reads the roles twice.
+     Where it does not, the block stops and says so.
+  2. The user list takes the roles' read that is under way.
+  3. A sweep of the page for other loads that ask for what another is reading;
+     where there is more than one, they share a helper.
+  4. A test with the read held back: it fails before and passes after.
+- **Result:**
+  one `fix(ui)` commit, no CHANGELOG bullet,
+  as nothing a user sees changes,
+  in a pull request of its own into `maint/0.18`.
+
+### Block 29: LastDoubleReads
+
+- **Status:** done: merged 2026-12-10, #628.
+  All three could be made to ask twice,
+  and a configuration read before a write was shown after it.
+- **Goal:**
+  the page asks once for a device's configuration, a Cube's time zone
+  and the sign-in providers, however its loads overlap,
+  and never shows a configuration read before a write.
+- **Steps:**
+  1. Each shown first by a test with the read held back.
+     One that cannot be made to ask twice is left as it is,
+     and the block says so.
+  2. They take `sharedReader`; where it lacks something,
+     such as forgetting the read under way at a write, it is extended.
+  3. A Cube without daylight-saving rules is asked for them once,
+     not at every poll; a read that failed is made again.
+  4. The tests extend Block 28's and take the kit's helpers.
+- **Result:**
+  one `fix(ui)` commit, in a pull request of its own into `maint/0.18`;
+  a CHANGELOG bullet only where a user can see the difference.
+
+### Block 30: ProofWindowHeld
+
+- **Status:** not built.
+- **Goal:**
+  no end of a 30-second window can fail the test.
+- **Steps:**
+  1. The cause shown first: the page's clock moved on past a window's end
+     fails the test with CI's message.
+  2. The fake phone takes new answers while the page runs,
+     so that a test need not write its own in the fake's place;
+     it works their window out at each call, as it does already.
+  3. The kit gets a helper for that,
+     and one that holds the page's clock inside a window.
+  4. A sweep for other tests with a window of their own:
+     each takes the helpers.
+  5. The move of the clock of step 1 then passes.
+- **Result:**
+  one `test(ui-test)` commit, no CHANGELOG bullet,
+  in a pull request into `main`.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.9`, onto `maint/0.18`,
-and with it LeftOpen's eighth revision.
+This revision: `chore(aps): +SteadyTests v2.13`, into `main` with Block 30.
 
 ## Change History
+
+- v2.13 (2026-12-10): adds Block 30 on the owner's "Yes, fix it" (D119-A),
+  records Block 29 as merged (#628)
+  and its upward merge as pushed straight to `main` (D120-A).
+
+- v2.12 (2026-12-10): adds Block 29 on the owner's "Fix the three" (D118-B)
+  and records Blocks 27 and 28 as merged (#625, #626).
+
+- v2.11 (2026-12-10): adds Blocks 27 and 28 on the owner's "Yes, build both"
+  (D116-A, D117-A),
+  and records the store fixture's script of Block 25 as run.
+
+- v2.10 (2026-12-10): records D114-A and Block 5 as done:
+  one write on the owner's test Cube showed the first of its three changes.
 
 - v2.9 (2026-12-10): records D110-A, D111-B, D112 and D113-A on the owner's
   "EXEC++", Blocks 24 to 26 as merged (#613),

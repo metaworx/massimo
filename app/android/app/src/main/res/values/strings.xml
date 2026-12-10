@@ -15,6 +15,8 @@
     <string name="err_no_address">A server needs an address on the LAN or one from elsewhere.</string>
     <string name="err_bad_address">Not the address of a server: %1$s</string>
     <string name="err_open_url">That address is not one of the server\'s.</string>
+    <string name="err_take_saved">The server saved answers at one of its addresses again: there is nothing to take on.</string>
+    <string name="err_take_gone">No server answers at the server\'s addresses with that id now. Check again, then try again.</string>
     <string name="err_bad_fp">That is not a SHA-256 fingerprint.</string>
     <string name="err_storage">The phone could not keep the sign-in: %1$s</string>
     <string name="login_title">Log in to %1$s</string>
@@ -27,6 +29,7 @@
     <string name="err_plain">Not encrypted here: the app sends the kept login only over HTTPS or on the home network.</string>
     <string name="err_no_biometric">Enroll a fingerprint on the phone first: the login by fingerprint needs one.</string>
     <string name="err_no_session">Not signed in: sign in with your password first.</string>
+    <string name="err_password_needed">The server asks for the password again first.</string>
     <string name="err_no_login">No login is kept for this server.</string>
     <string name="err_login_changed">The server is not the one the login was kept for: the app forgot it. Sign in with your password.</string>
     <string name="err_key_invalidated">The phone no longer opens the kept login (a new fingerprint, or the screen lock changed): the app forgot it. Sign in with your password.</string>

@@ -126,21 +126,23 @@ func TestQueueHoldsAWakeupLine(t *testing.T) {
 				t.Fatalf("holds %+v, want one for the %s", h, tc.name)
 			}
 			// the duty cycle's reconnect, which reads the budget again, its q: left out
-			if got := strs(lines.Since(0, cubewatch.Except('l', 'q'))...); strings.Join(got, " ") != m.String()+" "+wake.String() {
+			if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l', 'q'))); strings.Join(got, " ") != m.String()+" "+wake.String() {
 				t.Fatalf("sent %v, want %v and %v", got, m, wake)
 			}
 		})
 	}
 }
 
-// A command with an expected cost, a v: that sets the Cube's clock and
-// makes it push the time to its devices (AP ClockWakeup v1.1, Block 3,
-// D13-A), waits while the duty cycle leaves less room than its cost below
-// MaxDutyPct, the hold naming the cost, until the budget read again has
-// room; its lines are stamped once the hold has let it pass, so the line
-// sent is the stamp's. One whose cost fits goes at once, and one no
-// longer wanted after a wait of the hold is dropped, nothing sent.
-func TestQueueHoldsACommandForItsCost(t *testing.T) {
+// A command with radio traffic of its own, a v: that sets the Cube's
+// clock and makes it push the time to its devices (AP ClockWakeup v1.1,
+// Block 3), waits for the budget's holds as a radiogram does and for
+// nothing more (v1.2, D16-A): at a duty cycle of 80 % it goes at once,
+// however much its push may cost; at 95 % or more it waits until the
+// budget read again has fallen, and while few memory slots are free. Its
+// lines are stamped once the holds have let it pass, so the line sent is
+// the stamp's; one no longer wanted after a wait of the hold is dropped,
+// nothing sent.
+func TestQueueHoldsARadioCommandAsARadiogram(t *testing.T) {
 	zone := []cube.TimeZoneRule{{Name: "CET", Month: 10, Hour: 3, OffsetSeconds: 3600}, {Name: "CEST", Month: 3, Hour: 2, OffsetSeconds: 7200}}
 	clock := func(t *testing.T, at time.Time) cube.Message {
 		t.Helper()
@@ -153,32 +155,38 @@ func TestQueueHoldsACommandForItsCost(t *testing.T) {
 	enqueued, stamped := clock(t, time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)), clock(t, time.Date(2026, 11, 27, 10, 5, 0, 0, time.UTC))
 	cases := []struct {
 		name   string
-		cost   int
-		wanted bool
-		held   bool // a hold comes
-		sent   bool // the stamped line goes
+		duty   int    // the duty cycle the first command's answer reports
+		free   int    // the free slots it reports, 0 for the fake's own
+		wanted bool   // what Wanted says once a hold came
+		held   string // the hold's reason, "" for none
+		sent   bool   // the stamped line goes
 	}{
-		{"held for its cost", 16, true, true, true},
-		{"its cost fits", 15, true, false, true},
-		{"no longer wanted", 16, false, true, false},
+		{"at 80 % at once", 0x50, 0, true, "", true},
+		{"held at 95 %", 0x5f, 0, true, HoldDutyCycle, true},
+		{"held at 100 %", 0x64, 0, true, HoldDutyCycle, true},
+		{"held for memory slots", 0, 2, true, HoldMemorySlots, true},
+		{"no longer wanted", 0x5f, 0, false, HoldDutyCycle, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var rec holdRecorder
 			var wanted atomic.Bool
 			wanted.Store(true)
-			srv, q, _ := setup(t, Options{DutyWait: 100 * time.Millisecond, OnHold: func(h Hold) {
+			srv, q, _ := setup(t, Options{DutyWait: 100 * time.Millisecond, SlotWait: 100 * time.Millisecond, OnHold: func(h Hold) {
 				rec.note(h)
 				wanted.Store(tc.wanted)
 			}})
 			lines := cubewatch.Lines(srv)
-			srv.Duty = 0x50 // 80 %
+			srv.Duty = tc.duty
+			if tc.free > 0 {
+				srv.SetFreeSlots(tc.free)
+			}
 			m := roomSetpoint(t)
-			// The first radio command learns the budget: 80 %. The duty
-			// cycle's reconnect then reads the greeting's, 0 %.
+			// The first radio command learns the budget. The duty cycle's
+			// reconnect then reads the greeting's, 0 %.
 			q.Enqueue(Command{Lines: []cube.Message{m}}).Wait(context.Background())
 			start := time.Now()
-			res := q.Enqueue(Command{Key: "clock", Lines: []cube.Message{enqueued}, DutyCost: tc.cost, Wanted: wanted.Load,
+			res := q.Enqueue(Command{Key: "clock", Lines: []cube.Message{enqueued}, Radio: true, Wanted: wanted.Load,
 				Stamp: func() ([]cube.Message, error) { return []cube.Message{stamped}, nil }}).Wait(context.Background())
 			want := []string{m.String()}
 			switch {
@@ -192,20 +200,25 @@ func TestQueueHoldsACommandForItsCost(t *testing.T) {
 				want = append(want, stamped.String())
 			}
 			h := rec.list()
-			if !tc.held {
+			switch tc.held {
+			case "":
 				if len(h) != 0 {
 					t.Fatalf("holds %+v, want none", h)
 				}
-			} else {
-				if len(h) != 1 || h[0].Reason != HoldDutyCycle || h[0].DutyPct != 80 || h[0].Cost != tc.cost {
-					t.Fatalf("holds %+v, want one for the duty cycle at 80 %% with the cost %d", h, tc.cost)
+			case HoldDutyCycle:
+				if len(h) != 1 || h[0].Reason != HoldDutyCycle || h[0].DutyPct != tc.duty {
+					t.Fatalf("holds %+v, want one for the duty cycle at %d %%", h, tc.duty)
 				}
-				if d := time.Since(start); d < 90*time.Millisecond {
-					t.Fatalf("did not hold: %s", d)
+			default:
+				if len(h) != 1 || h[0].Reason != HoldMemorySlots || h[0].FreeSlots != tc.free {
+					t.Fatalf("holds %+v, want one for %d free slots", h, tc.free)
 				}
 			}
+			if d := time.Since(start); tc.held != "" && d < 90*time.Millisecond {
+				t.Fatalf("did not hold: %s", d)
+			}
 			// the duty cycle's reconnect, which reads the budget again, its q: left out
-			if got := strs(lines.Since(0, cubewatch.Except('l', 'q'))...); strings.Join(got, " ") != strings.Join(want, " ") {
+			if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l', 'q'))); strings.Join(got, " ") != strings.Join(want, " ") {
 				t.Fatalf("sent %v, want %v", got, want)
 			}
 		})

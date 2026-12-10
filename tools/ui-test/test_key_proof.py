@@ -14,15 +14,15 @@ proof() send none.
 The fake bridge (fake_bridge.js) answers proof() from its configuration,
 and the page's requests are the suite's real server's, which reads a
 header of a token not bound as none, so that nothing here depends on a
-signature being good. The console is not watched: the requests without a
-token are refused on purpose, as in test_login.py."""
+signature being good. A test that gives the page signatures of its own
+holds the page's clock inside one 30-second window (held_proof_window),
+so that no window ends while it runs. The console is not watched: the
+requests without a token are refused on purpose, as in test_login.py."""
 import json
 import re
 import time
 
-from conftest import TOKEN
-from helpers import safe_route, wait_rooms
-from test_connect import calls, server_page
+from helpers import bridge_calls, bridge_proofs, held_proof_window, own_page, safe_route, wait_rooms
 
 STATUS = {"can": True, "user": "", "ask": "start", "plain": False}
 HEADER = "x-massimo-key-proof"
@@ -32,7 +32,7 @@ SIGNED = "c2lnbmF0dXJl"
 
 
 def with_proof(new_context, guard, watch, proofs):
-    page = server_page(new_context, guard, watch, {"status": STATUS}, token=TOKEN, more={"proofs": proofs})
+    page = own_page(new_context, guard, watch, app={"status": STATUS}, more={"proofs": proofs}, fresh_preferences=True)
     seen = []
     page.on("request", lambda r: seen.append((r.method, r.url, r.headers.get(HEADER))) if "/api/v1/" in r.url else None)
     page.reload()
@@ -55,7 +55,7 @@ def test_the_page_adds_the_phones_signature_to_every_request(new_context, case, 
         assert abs(int(m.group(1)) - time.time()) < 90, "t is the server's time by the bridge's offset, made fresh"
         assert m.group(2) == "0", "d: the phone's clock less the server's, 0 for an offset of 0"
         assert m.group(4) == SIGNED, "the bridge's signature"
-    asked = calls(page, "proof")
+    asked = bridge_calls(page, "proof")
     assert 1 <= len(asked) <= 2 and all(c[1] is not True for c in asked), f"one window, one proof, never a resync: {asked}"
     # the stream's ticket and the raw request
     seen.clear()
@@ -70,26 +70,19 @@ def test_the_ts_are_fresh_in_a_kept_window(new_context, case, watch, guard):
     bridge for nothing, and carries its own t; the page's clock is held in
     the middle of a window, so that no boundary falls between the two."""
     page, seen = with_proof(new_context, guard, watch, [{"w": "now", "s": SIGNED, "off": 0}])
-    before = len(calls(page, "proof"))
-    t1, t2 = page.evaluate("""() => {
-        const w = keyProofWindow(Math.floor(Date.now() / 1000));
-        let cur = (w * 30 + 45) * 1000; // 15 s into the window w
-        const real = Date.now;
-        Date.now = () => cur;
-        try {
-            keyProof = { w, s: "c2lnbmF0dXJl", off: 0 };
+    before = len(bridge_calls(page, "proof"))
+    with held_proof_window(page) as slot:
+        t1, t2 = page.evaluate("""(slot) => {
+            keyProof = { w: slot - 1, s: "c2lnbmF0dXJl", off: 0 };
             const a = keyProofNow();
-            cur += 1000;
+            Date.now = () => (slot * 30 + 16) * 1000; // a second later in the same window
             return [a, keyProofNow()];
-        } finally {
-            Date.now = real;
-        }
-    }""")
+        }""", slot)
+        assert len(bridge_calls(page, "proof")) == before, "the bridge not asked again within the window"
     m1, m2 = FORM.match(t1), FORM.match(t2)
     assert m1 and m2, (t1, t2)
     assert int(m2.group(1)) == int(m1.group(1)) + 1, "t made fresh for each request"
     assert m1.group(3) == m2.group(3) and m1.group(4) == m2.group(4), "the window's signature kept"
-    assert len(calls(page, "proof")) == before, "the bridge not asked again within the window"
 
 
 def test_a_login_not_bound_and_a_bridge_without_proof_send_none(new_context, case, watch, guard):
@@ -99,8 +92,8 @@ def test_a_login_not_bound_and_a_bridge_without_proof_send_none(new_context, cas
     page, seen = with_proof(new_context, guard, watch, [None])
     authed = [h for (_, url, h) in seen if "/api/v1/" in url]
     assert authed and not any(authed), f"no header for a login not bound: {seen}"
-    assert len(calls(page, "proof")) == 1, "asked once: not bound is kept for a while"
-    page = server_page(new_context, guard, watch, {"status": STATUS}, token=TOKEN)
+    assert len(bridge_calls(page, "proof")) == 1, "asked once: not bound is kept for a while"
+    page = own_page(new_context, guard, watch, app={"status": STATUS}, fresh_preferences=True)
     page.on("request", lambda r: seen.append((r.method, r.url, r.headers.get(HEADER))))
     seen.clear()
     page.reload()
@@ -116,12 +109,6 @@ def test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more(new_con
     request's error, with no third request."""
     page, seen = with_proof(new_context, guard, watch, [{"w": "now", "s": SIGNED, "off": 0}])
     token = page.evaluate("() => state.token")
-    page.evaluate("""() => {
-        const answers = [{w: window_now_(), s: "Zmlyc3Q", off: 0}, {w: window_now_(), s: "c2Vjb25k", off: 0}];
-        window.massimo.proof = (resync) => { window.__fakeBridge.calls.push(["proof", resync === true]); return Promise.resolve(answers.length > 1 ? answers.shift() : answers[0]); };
-        function window_now_() { return Math.floor((Date.now() / 1000 - 30) / 30); }
-        keyProof = null;
-    }""")
     sent = []
     page.on("request", lambda r: sent.append(r.headers.get(HEADER)) if r.url.endswith("/api/v1/me") else None)
     off = {"left": 1}
@@ -135,44 +122,34 @@ def test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more(new_con
             route.continue_()
 
     safe_route(page, "**/api/v1/me", handler)
-    got = page.evaluate("() => api('GET', 'api/v1/me').then((d) => d && d.mode || 'ok', (e) => 'error ' + e.status)")
-    assert got != "error 401", "the request went through once more"
-    proofs = calls(page, "proof")
-    assert proofs[-1] == ["proof", True], f"the page asked the app to learn the clock, giving it nothing: {proofs}"
-    assert len(sent) == 2 and sent[0] != sent[1], f"sent once more with the other signature: {sent}"
-    assert sent[0].endswith("s=Zmlyc3Q") and sent[1].endswith("s=c2Vjb25k"), sent
+    with held_proof_window(page):
+        bridge_proofs(page, {"w": "now", "s": "Zmlyc3Q", "off": 0}, {"w": "now", "s": "c2Vjb25k", "off": 0})
+        got = page.evaluate("() => api('GET', 'api/v1/me').then((d) => d && d.mode || 'ok', (e) => 'error ' + e.status)")
+        assert got != "error 401", "the request went through once more"
+        proofs = bridge_calls(page, "proof")
+        assert proofs[-1] == ["proof", True], f"the page asked the app to learn the clock, giving it nothing: {proofs}"
+        assert len(sent) == 2 and sent[0] != sent[1], f"sent once more with the other signature: {sent}"
+        assert sent[0].endswith("s=Zmlyc3Q") and sent[1].endswith("s=c2Vjb25k"), sent
 
-    # a second clock_off: the request's error, no third request, the session kept
-    sent.clear()
-    off["left"] = 5
-    page.evaluate("() => { keyProof = null; }")
-    got = page.evaluate("() => api('GET', 'api/v1/me').then(() => 'ok', (e) => 'error ' + e.status + ' ' + e.code)")
-    assert got == "error 401 clock_off", f"the second clock_off is the error: {got}"
-    assert len(sent) == 2, f"sent once more only: {sent}"
-    assert page.evaluate("() => state.token") == token, "the session is kept"
-    assert ["setToken", None] not in calls(page, "setToken"), "and not forgotten at the app"
+        # a second clock_off: the request's error, no third request, the session kept
+        sent.clear()
+        off["left"] = 5
+        page.evaluate("() => { keyProof = null; }")
+        got = page.evaluate("() => api('GET', 'api/v1/me').then(() => 'ok', (e) => 'error ' + e.status + ' ' + e.code)")
+        assert got == "error 401 clock_off", f"the second clock_off is the error: {got}"
+        assert len(sent) == 2, f"sent once more only: {sent}"
+        assert page.evaluate("() => state.token") == token, "the session is kept"
+        assert ["setToken", None] not in bridge_calls(page, "setToken"), "and not forgotten at the app"
 
-    # the same through apiRaw
-    sent.clear()
-    off["left"] = 5
-    page.evaluate("() => { keyProof = null; }")
-    got = page.evaluate("() => apiRaw('GET', 'api/v1/me').then(() => 'ok', (e) => 'error ' + e.status + ' ' + e.code)")
-    assert got == "error 401 clock_off", f"apiRaw: the second clock_off is the error: {got}"
-    assert len(sent) == 2, f"apiRaw sent once more only: {sent}"
-    assert page.evaluate("() => state.token") == token, "the session is kept"
-    assert ["setToken", None] not in calls(page, "setToken"), "and not forgotten at the app"
-
-
-# the page's clock held 15 s into a 30-second slot of the server's time (t = 30 * slot + 15), so that no window's end
-# falls inside a test: Date.now is given back by release
-HOLD = """() => {
-    window.__realNow = Date.now;
-    const slot = Math.floor(window.__realNow() / 30000);
-    window.__slot = slot;
-    Date.now = () => (slot * 30 + 15) * 1000;
-    return slot;
-}"""
-RELEASE = "() => { Date.now = window.__realNow; }"
+        # the same through apiRaw
+        sent.clear()
+        off["left"] = 5
+        page.evaluate("() => { keyProof = null; }")
+        got = page.evaluate("() => apiRaw('GET', 'api/v1/me').then(() => 'ok', (e) => 'error ' + e.status + ' ' + e.code)")
+        assert got == "error 401 clock_off", f"apiRaw: the second clock_off is the error: {got}"
+        assert len(sent) == 2, f"apiRaw sent once more only: {sent}"
+        assert page.evaluate("() => state.token") == token, "the session is kept"
+        assert ["setToken", None] not in bridge_calls(page, "setToken"), "and not forgotten at the app"
 
 
 def test_a_bridge_that_fails_fails_the_request_here_never_unsigned(new_context, case, watch, guard):
@@ -184,30 +161,22 @@ def test_a_bridge_that_fails_fails_the_request_here_never_unsigned(new_context, 
     asked again once."""
     page, seen = with_proof(new_context, guard, watch, [{"w": "now", "s": SIGNED, "off": 0}])
     token = page.evaluate("() => state.token")
-    slot = page.evaluate(HOLD)
-    try:
-        page.evaluate("() => { keyProof = null; window.massimo.proof = () => Promise.reject(new Error('locked')); }")
+    with held_proof_window(page) as slot:
+        bridge_proofs(page, "error:locked")
         seen.clear()
         got = page.evaluate("() => api('GET', 'api/v1/me').then(() => 'ok', (e) => ({ failed: e.keyProofFailed === true, status: e.status, text: e.message }))")
         assert isinstance(got, dict) and got["failed"] and got["status"] is None, f"the app's own failure, no status: {got}"
         assert page.evaluate("() => location.host") in got["text"], f"the notice names the server: {got}"
         assert not [x for x in seen if x[1].endswith("/api/v1/me")], f"nothing was sent: {seen}"
-        assert page.evaluate("() => state.token") == token and ["setToken", None] not in calls(page, "setToken"), "the session is kept"
+        assert page.evaluate("() => state.token") == token and ["setToken", None] not in bridge_calls(page, "setToken"), "the session is kept"
 
         # unlocked: a window past on the first answer, asked again once
-        page.evaluate("""(slot) => {
-            const w = slot - 1;
-            const answers = [{w: w - 5, s: "c3RhbGU", off: 0}, {w, s: "ZnJlc2g", off: 0}];
-            window.massimo.proof = () => { window.__fakeBridge.calls.push(["proof", "second"]); return Promise.resolve(answers.shift()); };
-            keyProof = null;
-        }""", slot)
+        bridge_proofs(page, {"w": slot - 6, "s": "c3RhbGU", "off": 0}, {"w": slot - 1, "s": "ZnJlc2g", "off": 0})
         seen.clear()
         got = page.evaluate("() => api('GET', 'api/v1/me').then(() => 'ok', (e) => 'failed ' + e.message)")
         assert got == "ok", got
         sent = [h for (_, url, h) in seen if url.endswith("/api/v1/me")]
         assert len(sent) == 1 and sent[0].endswith("s=ZnJlc2g"), f"the second proof signed it: {sent}"
-    finally:
-        page.evaluate(RELEASE)
 
 
 # hide sends the request of a page that hides and says whether it went out: whether apiRequest called fetch, since a
@@ -240,8 +209,7 @@ def test_the_hide_keepalive_goes_signed_and_is_never_dropped_for_a_login_not_bou
     assert [h for (m, url, h) in seen if m == "DELETE"] == [None], f"sent, unsigned: {seen}"
 
     page, seen = with_proof(new_context, guard, watch, [{"w": "now", "s": SIGNED, "off": 0}])
-    slot = page.evaluate(HOLD)
-    try:
+    with held_proof_window(page) as slot:
         # the proof of the slot before, as a few seconds into this slot it is: sent with it
         page.evaluate("(slot) => { Date.now = () => (slot * 30 + 2) * 1000; keyProof = { w: slot - 2, s: 'cHJldg', off: 0 }; }", slot)
         seen.clear()
@@ -253,5 +221,3 @@ def test_the_hide_keepalive_goes_signed_and_is_never_dropped_for_a_login_not_bou
         seen.clear()
         assert hide(page) == "not sent"
         assert not [x for x in seen if x[0] == "DELETE"], seen
-    finally:
-        page.evaluate(RELEASE)

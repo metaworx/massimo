@@ -22,37 +22,15 @@ first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
-from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until
-from test_connect import server_page
-from test_first_owner import OPEN, owner_card, start_page
-from test_login import sign_in
+from helpers import (OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until, sign_in,
+                     own_page, EYE_STATE, OPEN_SERVER, eye_of, owner_card, reopen, say_reveal)
 
 SHOW = {"en": "Show password", "de": "Passwort zeigen"}
 HIDE = {"en": "Hide password", "de": "Passwort verbergen"}
 
-# A password field and its eye as they stand: the field's type, value,
-# caret and autocomplete, whether it has the focus, and the eye's state,
-# name and icon, and whether it sits inside the field's box at its end.
-STATE = """(id) => {
-  const f = document.getElementById(id);
-  const eye = f.parentElement.querySelector(':scope > .pw-eye');
-  const out = {type: f.type, value: f.value, focused: document.activeElement === f, caret: [f.selectionStart, f.selectionEnd],
-               autocomplete: f.getAttribute('autocomplete'), eye: !!eye,
-               keyboard: [f.getAttribute('autocorrect'), f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]};
-  if (!eye) return out;
-  const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect();
-  return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
-    icon: eye.querySelector('use').getAttribute('href'), controls: eye.getAttribute('aria-controls'),
-    inside: er.left >= fr.left && er.right <= fr.right + 0.5 && er.top >= fr.top - 0.5 && er.bottom <= fr.bottom + 0.5 && fr.right - er.right < 8});
-}"""
-
-
-def eye_of(page, field):
-    return page.locator(f".pw-box:has(> #{field}) > .pw-eye")
-
 
 def state(page, field):
-    return page.evaluate(STATE, field)
+    return page.evaluate(EYE_STATE, field)
 
 
 def hidden(s, case, what):
@@ -63,44 +41,6 @@ def hidden(s, case, what):
 def shown(s, case, what):
     assert s["type"] == "text" and s["pressed"] == "true" and s["label"] == HIDE[case.lang] and s["icon"] == "#icon-eye", \
         f"{what}: shown, an open eye, Hide password: {s}"
-
-
-def say_reveal(page, reveal):
-    """/healthz answers password_reveal so from now on, as the server's
-    setting would make it."""
-    def healthz(route):
-        r = route.fetch()
-        body = r.json()
-        body["password_reveal"] = reveal
-        route.fulfill(response=r, json=body)
-    safe_route(page, "**/healthz", healthz)
-
-
-def fresh_page(new_context, guard, watch):
-    """A page of its own without the stored token, at the sign-in card."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.goto(URL)
-    page.locator("#login-dialog[open]").wait_for()
-    return page
-
-
-# The sign-in card closed, its close handled, and opened anew, on the way
-# given ("owner" for the first owner's form), not awaited.
-REOPEN = """(on) => new Promise((done) => {
-  const d = document.getElementById('login-dialog');
-  d.addEventListener('close', () => setTimeout(() => { askLogin(on || undefined); done(); }, 0), { once: true });
-  d.close();
-})"""
-
-
-def reopen(page, on=None):
-    """The sign-in card closed and opened anew, as a later refusal opens it."""
-    page.evaluate(REOPEN, on)
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5)
-    frames(page)
 
 
 def check_eye(page, case, field, value, pair=None):
@@ -146,13 +86,14 @@ def test_the_sign_in_password_eye(new_context, case, watch, guard):
     operable; the API key's field has none; the password is hidden again
     at the submit, a refused one staying in the card, and at the card's
     next opening."""
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     check_eye(page, case, "login-password", OPERATOR_PASSWORD)
     named_buttons(page, "the sign-in with the eye")
     assert page.evaluate("document.querySelectorAll('#login-form input[type=password]').length") == 1, "one password field in the form"
     assert page.locator("#login-token").evaluate("(el) => !el.closest('.pw-box')"), "an API key's field has no eye"
     eye = eye_of(page, "login-password")
     # hidden again at the submit: a wrong password refused, the card stays
+    # inline, not sign_in: the eye is clicked between the fill and the submit, the card's own
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill("wrong-pass")
     eye.click()
@@ -166,6 +107,7 @@ def test_the_sign_in_password_eye(new_context, case, watch, guard):
     reopen(page)
     hidden(state(page, "login-password"), case, "at the next opening")
     # the sign-in still goes through, the password as typed
+    # inline, not sign_in: the eye is clicked between the fill and the submit, the card's own
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     eye.click()
@@ -178,7 +120,7 @@ def test_the_first_owners_password_eyes(new_context, case, watch, guard):
     """The first owner's password has one eye, which shows and hides the
     password and its repetition together, the repetition drawing none (AP
     MobileApp, Block 20); both hidden again at the next opening."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     assert eye_of(page, "setup-again").count() == 0, "no eye on the repetition"
     page.locator("#setup-again").fill("own-pass")
@@ -239,7 +181,7 @@ def test_the_repetition_that_differs(new_context, case, watch, guard):
     new password's two users, the repetition is outlined in red while it
     differs from the password, with its line under it, both gone as the two
     match, and none again at the card's next opening."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     check_repetition(page, "setup-password", "setup-again", "the first owner's form")
     page.locator("#setup-password").fill("own-pass-01")
@@ -249,7 +191,7 @@ def test_the_repetition_that_differs(new_context, case, watch, guard):
     owner_card(page)
     assert page.evaluate(AGAIN, "setup-again")["line"] == "", "none at the next opening"
 
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
     open_fold(page, "#me-password")
@@ -267,7 +209,7 @@ def test_my_profiles_password_eyes(new_context, case, watch, guard):
     Before an eye is pressed, the fold's own toggle event is taken
     (open_fold, close_fold), which starts its password fields anew and
     would hide a password shown before it."""
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
     open_fold(page, "#me-password")
@@ -398,10 +340,7 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
     drawing: none while /healthz has not answered, none once it has said
     off; nor the first owner's two fields; and the browser's own eye
     stays hidden on every field (style.css, for Edge's ::-ms-reveal)."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     held, hold = [], [True]
 
     def answer(route):
@@ -427,7 +366,7 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
         "the field's box without an eye's room"
     css = page.evaluate("fetch('ui/style.css').then((r) => r.text())")
     assert "input::-ms-reveal, input::-ms-clear { display: none; }" in css, "the browser's own eye hidden on every field"
-    owner = start_page(new_context, guard, watch, OPEN)
+    owner = own_page(new_context, guard, watch, OPEN_SERVER)
     say_reveal(owner, False)
     owner.reload()
     owner_card(owner)
@@ -438,7 +377,7 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
 def test_the_eye_in_the_app(new_context, case, watch, guard):
     """In the app the sign-in's password has its eye as in a browser,
     hidden again at the next opening."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}})
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}}, bridge_token=None, fresh_preferences=True)
     page.locator("#login-dialog[open]").wait_for()
     check_eye(page, case, "login-password", OPERATOR_PASSWORD)
     eye_of(page, "login-password").click()

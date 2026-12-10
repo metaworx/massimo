@@ -652,6 +652,22 @@ hence `failed_checks_forgotten`.
   and the next a whole interval after it;
   Rooms' button while Rooms is shown reads nothing and leaves the poll,
   and the page's start reads the rooms once;
+  System settings reads the roles once where their answer comes last
+  (AP SteadyTests v2.11, Block 28),
+  the user list's role choice taking the read under way and offering what it answers,
+  or the default roles where it fails;
+  Maintenance, Cube settings and My profile,
+  shown again while the kinds of server backup target,
+  the Cube's devices or the sign-in providers are still being read,
+  ask for them once;
+  a thermostat's row drawn again while its device's configuration is being read
+  asks for it once (AP SteadyTests v2.12, Block 29);
+  an offset saved while that read is unanswered is what the device list shows
+  afterwards, the old answer neither shown nor kept,
+  whether it comes before the new one or after it;
+  two loads of the Cubes that overlap ask for the Cube's daylight-saving rules once,
+  a connected Cube without any is asked once,
+  and a read that failed, or a Cube the server has not read yet, is asked again;
   Personal settings shown while a sign-out waits for the signed-out language's
   table reads nothing of My profile, and the page ends signed out;
   in that wait the rooms are gone, the stream closed, the poll stopped,
@@ -1296,6 +1312,15 @@ Node is not needed.
   which may only fall: a new one fails it, and so does one taken out,
   until its line there is lowered in the same commit (`docs/ui-testing.md`,
   section 1, "The old idioms counted" and "The page's state written").
+  It counts too the names a test file imports from another test file,
+  and fails two functions of two files of the suite that are copies of each
+  other (`cross_imports.txt`, `copies.txt`; "A helper taken from a test file,
+  or copied"): a helper several files need goes into `helpers.py` or `conftest.py`.
+  It holds the index of the kit's names (`docs/ui-testing.md`, section 1)
+  to the public functions, classes, fixtures and constants of `helpers.py`
+  and `conftest.py` and the methods of their classes (`kitindex_test.go`):
+  a name without its line, or a line of one gone, fails,
+  and the failure says which line to add or take out.
 - A wait that returns whether it was met is asserted where it is called.
 - A value typed into a field the page saves or pushes at its `change`
   is typed and committed with `commit_field(field, value)` of `helpers.py`,

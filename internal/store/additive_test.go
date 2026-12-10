@@ -15,10 +15,10 @@ import (
 // additiveMigration checks the additive migration of version v, whose
 // file is name.sql, after version prev (docs/store.md section 5,
 // "Migrations"): a file at prev, migrated to v alone, with what fill
-// writes into it there in plain SQL (nil for nothing), keeps min_reader
-// 24 and opens with a binary for prev and for each version in older,
-// the older binaries a rollback may serve (26, the 0.17 line's, among
-// them), and the migration's down part, name.down.sql, takes it back to
+// writes into it there in plain SQL (nil for nothing), keeps prev's
+// min_reader and opens with a binary for prev and for each version in
+// older, the older binaries a rollback may serve (26, the 0.17 line's,
+// among them, before 201 raised it), and the migration's down part, name.down.sql, takes it back to
 // the schema of prev with every row of every table kept. It returns a
 // copy of the filled file at v, taken before the down part, for the
 // test's checks with this binary, which Open
@@ -44,14 +44,20 @@ func additiveMigration(t *testing.T, prev, v int, name string, fill func(ctx con
 		}
 	}
 	filled := copyStore(t, dir)
+	was := migrationsUpTo(t, prev)
+	ms, err := loadMigrations(was)
+	if err != nil {
+		t.Fatal(err)
+	}
+	minReader := ms[len(ms)-1].minReader
 
 	for _, reader := range append([]int{prev}, older...) {
 		old, err := Open(dir, Options{Logger: quiet(), migrations: migrationsUpTo(t, reader), readerVersion: reader})
 		if err != nil {
 			t.Fatalf("a binary for %d: %v", reader, err)
 		}
-		if got, mr := old.SchemaVersion(); got != v || mr != 24 {
-			t.Fatalf("a binary for %d reads version %d, min_reader %d; want %d, 24", reader, got, mr, v)
+		if got, mr := old.SchemaVersion(); got != v || mr != minReader {
+			t.Fatalf("a binary for %d reads version %d, min_reader %d; want %d, %d", reader, got, mr, v, minReader)
 		}
 		old.Close()
 	}

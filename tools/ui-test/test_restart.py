@@ -8,29 +8,15 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import pause_clock, safe_route, show_view, wait_held, wait_until
-
-AVAILABLE = '{"available": true, "by": "systemd"}'
-BLOCKED = '{"available": false, "blocked": "no service manager would start this server again"}'
-
-
-def stub_restart(page, answer, posts):
-    """GET /api/v1/restart answers answer; a POST is counted and answered
-    202."""
-    def handle(route):
-        if route.request.method == "POST":
-            posts.append(1)
-            route.fulfill(status=202, content_type="application/json", body='{"ok": true, "by": "systemd"}')
-        else:
-            route.fulfill(status=200, content_type="application/json", body=answer)
-    safe_route(page, "**/api/v1/restart", handle)
+from helpers import (pause_clock, safe_route, show_view, wait_held, wait_until, RESTART_AVAILABLE, RESTART_BLOCKED, RESTART_UNPARSED, settings_read,
+                     stub_restart)
 
 
 def test_restart_not_offered(page):
     """Where nobody would start the server again, the button stays hidden
     and the reason is shown."""
     posts = []
-    stub_restart(page, BLOCKED, posts)
+    stub_restart(page, RESTART_BLOCKED, posts)
     show_view(page, "maint")
     assert wait_until(page, "!document.getElementById('restart-text').classList.contains('hidden')", 5), "the reason is shown"
     assert "no service manager" in page.locator("#restart-text").inner_text(), "the server's reason"
@@ -42,7 +28,7 @@ def test_restart_asks_in_the_page(page):
     """The button asks in System settings → Maintenance, and Cancel takes
     the question back without a request."""
     posts = []
-    stub_restart(page, AVAILABLE, posts)
+    stub_restart(page, RESTART_AVAILABLE, posts)
     show_view(page, "maint")
     btn = page.locator("#restart-btn")
     btn.wait_for(state="visible")
@@ -60,7 +46,7 @@ def test_restart_follows_the_server_back(page):
     """After the restart is asked for, the page asks /healthz until it
     reports a new start, then says the server is back."""
     posts = []
-    stub_restart(page, AVAILABLE, posts)
+    stub_restart(page, RESTART_AVAILABLE, posts)
     health = api_call("GET", "healthz")
     later = dict(health, started_at="2099-01-02T03:04:05Z")
     calls = {"after": 0}
@@ -178,9 +164,6 @@ def test_reload_shows_what_the_next_start_refuses(page):
     answer = {"body": {"available": True, "by": "systemd", "pending": ["MASSIMO_TLS", "MASSIMO_TLS_CERT", "MASSIMO_TRUSTED_PROXIES"],
                        "file": "/etc/massimo/env", "read_at": "2026-11-08T19:52:00Z", "refused": REFUSED}}
 
-    def restart(route):
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer["body"]))
-
     def reload(route):
         """The file fixed: the TLS lines gone, the proxy a good one, which still waits for the next start."""
         good = {"available": True, "by": "systemd", "pending": ["MASSIMO_TRUSTED_PROXIES"], "file": "/etc/massimo/env",
@@ -189,7 +172,7 @@ def test_reload_shows_what_the_next_start_refuses(page):
         route.fulfill(status=200, content_type="application/json", body=json.dumps({
             "changed": ["MASSIMO_TLS", "MASSIMO_TLS_CERT", "MASSIMO_TRUSTED_PROXIES"], "pending": good["pending"], "refused": [],
             "read_at": good["read_at"]}))
-    safe_route(page, "**/api/v1/restart", restart)
+    stub_restart(page, lambda: json.dumps(answer["body"]), [])
     safe_route(page, "**/api/v1/reload", reload)
     try:
         show_view(page, "maint")
@@ -214,18 +197,6 @@ def test_reload_shows_what_the_next_start_refuses(page):
     finally:
         page.unroute("**/api/v1/reload")
         page.unroute("**/api/v1/restart")
-
-
-def settings_read(page, level, summary):
-    """A settings_read event at level ("" for info), as the stream brings it."""
-    page.evaluate("""([level, s]) => state.events.dispatchEvent(new MessageEvent('settings_read', { data: JSON.stringify({
-      kind: 'settings_read', source: 'system', time: new Date().toISOString(), summary: s,
-      ...(level ? { level, error: 'the next start refuses: ' + level } : {}) }) }))""", [level, summary])
-
-
-# A settings file that does not parse: the next start refuses the file
-# alone, without a setting, and nothing waits for it.
-UNPARSED = {"error": "/etc/massimo/env:3: expected KEY=VALUE"}
 
 
 def test_the_card_says_the_next_start_fails(page):
@@ -323,7 +294,7 @@ def test_the_card_says_the_next_start_fails(page):
         shows([[two, True]], "the start refuses nothing, the count as it was: the warning goes, folded")
 
         # the file no longer parses: the next start refuses the file alone, and nothing waits
-        answer["body"] = dict(good, pending=[], refused=[UNPARSED])
+        answer["body"] = dict(good, pending=[], refused=[RESTART_UNPARSED])
         settings_read(page, "warn", {"why": "the settings file changed", "changed": [], "at_next_start": []})
         shows([[fails, True]], "the warning alone, folded")
         fold(False)

@@ -14,15 +14,11 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, show_view, taken, unhold, update_json,
-                     wait_bubble_at, wait_held, wait_until)
-from test_admin_updates import across
-from test_unsaved import expire
-from test_reboot import RebootStub, iso, reboot_text
-from test_restart import AVAILABLE, BLOCKED, UNPARSED, settings_read, stub_restart
-from test_system_info import PENDING, UNREAD
-from test_update import channel_routes, unroute_channel
+from conftest import TOKEN, api_call
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, released, replaced, safe_route, show_view, taken, unhold, update_json,
+                     wait_bubble_at, wait_held, wait_until, expire, sign_off, INFO_PENDING, INFO_UNREAD, RESTART_AVAILABLE, RESTART_BLOCKED,
+                     RESTART_UNPARSED, RebootStub, channel_routes, iso_in, reboot_text, settings_change, settings_read, stub_restart,
+                     unroute_channel, own_page)
 
 UPDATE = "**/api/v1/update*"
 
@@ -177,7 +173,7 @@ def test_the_helpers_reading_waits_for_a_sign_in(new_context, case, watch, guard
     expires and the sign-in is asked for: the read that met the 401 waits
     for it, and no other read is started meanwhile, the clock run on for
     ten seconds."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     reads = []
 
     def handle(route):
@@ -241,14 +237,14 @@ def test_the_session_end_ends_the_helpers_reading(new_context, case, watch, guar
     update's buttons are back; a read held across the end, let go, starts
     no reading for the next user, and the clock run past the reading's
     pace brings no read."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     update_route(page, lambda: offered(state="installing"))
     show_view(page, "maint")
     assert wait_until(page, "document.getElementById('update-btn').classList.contains('busy')", 5), "the helper followed"
     reads = []
     hold(page, UPDATE, "GET", reads, [])
     assert wait_held(page, reads, 8), "the next reading asked for"
-    across(page, how)
+    sign_off(page, how)
     assert not software_busy(page), "the reading ended with the session"
     for r in reads:
         released(page, r, fallback=True)
@@ -266,7 +262,7 @@ def test_the_next_user_is_followed_again(new_context, case, watch, guard, how):
     while the reading waits on its timer: the clock run on brings no
     read, and the next user who opens Maintenance with the helper still
     at work is followed again, the buttons greyed out."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     update_route(page, lambda: offered(state="installing"))
     reads = counted(page, UPDATE)
     show_view(page, "maint")
@@ -274,7 +270,7 @@ def test_the_next_user_is_followed_again(new_context, case, watch, guard, how):
     n = len(reads)
     page.clock.run_for(3100)
     assert wait_reads(page, reads, n + 1), "a reading's read answered: the reading waits on its timer"
-    across(page, how)
+    sign_off(page, how)
     n = len(reads)
     page.clock.run_for(7000)
     answered(page)
@@ -288,12 +284,12 @@ def test_the_next_user_is_followed_again(new_context, case, watch, guard, how):
 @pytest.mark.parametrize("how", ["sign-out", "expired"])
 def test_the_session_end_takes_the_update_question_back(new_context, case, watch, guard, how):
     """Update asking: the session ends, and the operator finds no question."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     update_route(page, lambda: offered())
     show_view(page, "maint")
     page.locator("#update-btn").click()
     page.locator(".update .confirm-box").wait_for()
-    across(page, how)
+    sign_off(page, how)
     frames(page)
     assert page.locator(".update .confirm-box").count() == 0, "no question for the next user"
 
@@ -314,13 +310,6 @@ def counted(page, pattern, method="GET"):
         route.fallback()
     safe_route(page, pattern, handle)
     return got
-
-
-def settings_change(**want):
-    """A match of Stream.wait: the change event of a PUT /api/v1/settings
-    that set exactly want, as the server sends it for a write of the
-    test's own (None for a setting set back to its default)."""
-    return lambda d: (d.get("summary") or {}).get("action") == "settings.update" and (d.get("summary") or {}).get("set") == want
 
 
 def test_software_reads_again_at_a_resync_while_shown_only(page, case):
@@ -591,7 +580,7 @@ def test_a_read_asked_for_before_the_session_ended_is_not_made(new_context, case
     """Two resyncs with Maintenance shown, the first one's read held:
     the session ends, the read is let go, and the second, asked for in
     the session before, is not made."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     update_route(page, lambda: offered())
     show_view(page, "maint")
     page.locator("#update-btn").wait_for(state="visible")
@@ -600,7 +589,7 @@ def test_a_read_asked_for_before_the_session_ended_is_not_made(new_context, case
     send(page, "resync")
     send(page, "resync")
     assert wait_held(page, held), "the first read"
-    across(page, how)
+    sign_off(page, how)
     first = held.pop()
     first.fallback()
     answered(page, held=held)
@@ -644,7 +633,7 @@ def test_maintenance_keeps_what_it_holds_through_its_reads(page, case):
     90 in the delay. It passes on the plain page too, which filled these
     in place; it guards that the part keeps them."""
     posts = []
-    stub_restart(page, AVAILABLE, posts)
+    stub_restart(page, RESTART_AVAILABLE, posts)
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     try:
         show_view(page, "maint")
@@ -674,20 +663,14 @@ def test_the_restart_question_goes_when_the_restart_is_not_offered(page, case):
     """The restart asking; Maintenance shown again finds it not offered
     any more (a terminal's server): the question goes with the button."""
     posts = []
-    answer = {"body": AVAILABLE}
+    answer = {"body": RESTART_AVAILABLE}
 
-    def handle(route):
-        if route.request.method != "GET":
-            posts.append(route.request.method)
-            route.abort()
-            return
-        route.fulfill(status=200, content_type="application/json", body=answer["body"])
-    safe_route(page, "**/api/v1/restart", handle)
+    stub_restart(page, lambda: answer["body"], posts)
     try:
         show_view(page, "maint")
         page.locator("#restart-btn").click()
         page.locator(".restart .confirm-box").wait_for()
-        answer["body"] = BLOCKED
+        answer["body"] = RESTART_BLOCKED
         show_view(page, "maint")
         assert wait_until(page, "!document.querySelector('.restart .confirm-box')", 5), "the question gone"
         assert page.locator("#restart-btn").is_hidden() and "no service manager" in page.locator("#restart-text").inner_text(), \
@@ -706,7 +689,7 @@ def test_the_reboot_question_goes_when_a_reboot_waits(page, case):
         show_view(page, "maint")
         page.locator("#reboot-btn").click()
         page.locator(".reboot .confirm-box").wait_for()
-        stub.answer = {"available": False, "by": "systemd", "at": iso(600), "blocked": "a reboot is waiting", "begun": False}
+        stub.answer = {"available": False, "by": "systemd", "at": iso_in(600), "blocked": "a reboot is waiting", "begun": False}
         show_view(page, "maint")
         assert wait_until(page, "!document.querySelector('.reboot .confirm-box')", 5), "the question gone"
         assert page.locator("#reboot-cancel").is_visible() and page.locator("#reboot-btn").is_hidden(), "the reboot that waits"
@@ -721,9 +704,9 @@ def test_the_session_end_ends_the_restarts_following(new_context, case, watch, g
     session ends, and the following has ended with it; a /healthz held
     across the end with a new start, let go, says nothing to the next
     user."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     posts = []
-    stub_restart(page, AVAILABLE, posts)
+    stub_restart(page, RESTART_AVAILABLE, posts)
     health = api_call("GET", "healthz")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
     show_view(page, "maint")
@@ -735,7 +718,7 @@ def test_the_session_end_ends_the_restarts_following(new_context, case, watch, g
     checks = []
     hold(page, "**/healthz", "GET", checks, [])
     assert wait_held(page, checks, 8), "the next /healthz asked for"
-    across(page, how)
+    sign_off(page, how)
     assert page.locator("#restart-text").inner_text() != restarting, "the following ended with the session"
     with taken(page, lambda r: r.url.endswith("/healthz")):
         for r in checks:
@@ -754,13 +737,13 @@ def test_the_session_end_ends_the_restarts_following(new_context, case, watch, g
 def test_the_session_end_forgets_the_delay_and_the_questions(new_context, case, watch, guard, how):
     """The delay typed and the reboot asking: the session ends, and the
     operator finds no question and nothing typed."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     show_view(page, "maint")
     page.locator("#reboot-delay").fill("97")
     page.locator("#reboot-btn").click()
     page.locator(".reboot .confirm-box").wait_for()
-    across(page, how)
+    sign_off(page, how)
     frames(page)
     assert page.locator(".confirm-box").count() == 0, "no question for the next user"
     # the next user may reboot (/me stubbed): the delay's row is drawn again, with 60
@@ -805,7 +788,7 @@ def test_the_settings_file_read_again_shows_what_waits_with_nothing_read(page, c
     """A settings_read event says what waits for the next start: the
     restart's row lists it, and nothing is read for it."""
     posts = []
-    stub_restart(page, AVAILABLE, posts)
+    stub_restart(page, RESTART_AVAILABLE, posts)
     try:
         show_view(page, "maint")
         page.locator("#restart-btn").wait_for(state="visible")
@@ -825,19 +808,19 @@ def test_a_settings_read_warning_reads_what_the_next_start_refuses(page, case):
     the restart's row, which says the file's error alone; one at info then
     says the start refuses nothing, and the row no longer says it, with
     nothing read (AP ReloadChecks, D8-B)."""
-    refused = UNPARSED
-    answer = {"body": AVAILABLE}
-    safe_route(page, "**/api/v1/restart", lambda route: route.fulfill(status=200, content_type="application/json", body=answer["body"]))
+    refused = RESTART_UNPARSED
+    answer = {"body": RESTART_AVAILABLE}
+    stub_restart(page, lambda: answer["body"], [])
     try:
         show_view(page, "maint")
         page.locator("#restart-btn").wait_for(state="visible")
-        answer["body"] = json.dumps(dict(json.loads(AVAILABLE), pending=["MASSIMO_HSTS"], refused=[refused]))
+        answer["body"] = json.dumps(dict(json.loads(RESTART_AVAILABLE), pending=["MASSIMO_HSTS"], refused=[refused]))
         reads = counted(page, "**/api/v1/restart")
         settings_read(page, "warn", {"why": "the settings file changed", "changed": [], "at_next_start": ["MASSIMO_HSTS"]})
         assert wait_until(page, "document.querySelector('#restart-refused .restart-refusal')?.textContent === %s" % json.dumps(refused["error"]), 5), \
             "the warning read what the next start refuses: the file's error, without a setting"
         assert len(reads) == 1, f"one read of the restart's row ({reads})"
-        answer["body"] = json.dumps(dict(json.loads(AVAILABLE), pending=["MASSIMO_HSTS"]))
+        answer["body"] = json.dumps(dict(json.loads(RESTART_AVAILABLE), pending=["MASSIMO_HSTS"]))
         settings_read(page, "", {"why": "the settings file changed", "changed": ["MASSIMO_HSTS"], "at_next_start": ["MASSIMO_HSTS"]})
         assert wait_until(page, "document.getElementById('restart-refused').classList.contains('hidden')", 5), "gone at info"
         answered(page)
@@ -854,8 +837,8 @@ def test_a_refusal_while_both_questions_are_open(page, case):
     the focus stays; one at info, the focus moved to the restart's
     Cancel, takes the sentence away from both the same way (AP
     StartConfiguration, D10-C)."""
-    answer = {"body": AVAILABLE}
-    safe_route(page, "**/api/v1/restart", lambda route: route.fulfill(status=200, content_type="application/json", body=answer["body"]))
+    answer = {"body": RESTART_AVAILABLE}
+    stub_restart(page, lambda: answer["body"], [])
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     sels = [".restart .confirm-box", ".restart .confirm-no", ".reboot .confirm-box", ".reboot .confirm-no"]
 
@@ -876,7 +859,7 @@ def test_a_refusal_while_both_questions_are_open(page, case):
         assert focused(".reboot .confirm-no"), "the focus on the reboot's Cancel"
         mark(page, sels)
 
-        answer["body"] = json.dumps(dict(json.loads(AVAILABLE), refused=[UNPARSED]))
+        answer["body"] = json.dumps(dict(json.loads(RESTART_AVAILABLE), refused=[RESTART_UNPARSED]))
         settings_read(page, "warn", {"why": "the settings file changed", "changed": [], "at_next_start": []})
         want = [q + " " + sentence for q in plain]
         assert wait_until(page, f"JSON.stringify([...document.querySelectorAll('.restart .confirm-text, .reboot .confirm-text')].map((e) => e.textContent)) === JSON.stringify({json.dumps(want)})", 5), \
@@ -885,7 +868,7 @@ def test_a_refusal_while_both_questions_are_open(page, case):
         assert focused(".reboot .confirm-no"), "the focus still on the reboot's Cancel"
 
         page.locator(".restart .confirm-no").focus()
-        answer["body"] = AVAILABLE
+        answer["body"] = RESTART_AVAILABLE
         settings_read(page, "", {"why": "the settings file changed", "changed": [], "at_next_start": []})
         assert wait_until(page, f"JSON.stringify([...document.querySelectorAll('.restart .confirm-text, .reboot .confirm-text')].map((e) => e.textContent)) === JSON.stringify({json.dumps(plain)})", 5), \
             f"the sentence gone from both ({texts()})"
@@ -933,7 +916,7 @@ def test_an_event_keeps_a_question_and_takes_back_one_whose_reboot_waits(page, c
     question and the delay stay; once a reboot waits (asked for
     elsewhere), the reboot event takes the reboot's question back."""
     posts = []
-    stub_restart(page, AVAILABLE, posts)
+    stub_restart(page, RESTART_AVAILABLE, posts)
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     try:
         show_view(page, "maint")
@@ -955,7 +938,7 @@ def test_an_event_keeps_a_question_and_takes_back_one_whose_reboot_waits(page, c
         frames(page)
         assert replaced(page, sels) == [], f"the questions and the delay stay: {replaced(page, sels)}"
         assert page.locator("#reboot-delay").input_value() == "77"
-        stub.answer = {"available": False, "by": "systemd", "at": iso(600), "blocked": "a reboot is waiting", "begun": False}
+        stub.answer = {"available": False, "by": "systemd", "at": iso_in(600), "blocked": "a reboot is waiting", "begun": False}
         send(page, "reboot", {"by": "systemd", "at": stub.answer["at"]})
         assert wait_until(page, "!document.querySelector('.reboot .confirm-box')", 5), "the reboot's question gone"
         assert page.locator(".restart .confirm-box").count() == 1, "the restart's stays"
@@ -965,25 +948,13 @@ def test_an_event_keeps_a_question_and_takes_back_one_whose_reboot_waits(page, c
         page.unroute("**/api/v1/restart")
 
 
-def restart_route(page, answer):
-    """GET /api/v1/restart answered with answer["body"], a dict, at every read; a POST answered 202 and counted in answer["posts"]."""
-    answer.setdefault("posts", [])
-
-    def handle(route):
-        if route.request.method == "POST":
-            answer["posts"].append(1)
-            route.fulfill(status=202, content_type="application/json", body='{"ok": true, "by": "systemd"}')
-            return
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(answer["body"]))
-    safe_route(page, "**/api/v1/restart", handle)
-
-
 def test_maintenance_reads_again_at_a_resync_while_shown_only(page, case):
     """A resync of the stream, how the page learns of a restart done
     elsewhere: with Rooms shown nothing is read; with Maintenance shown
     the restart's row is read once and shows what waits now."""
     answer = {"body": {"available": True, "by": "systemd", "pending": ["MASSIMO_LISTEN"]}}
-    restart_route(page, answer)
+    answer.setdefault("posts", [])
+    stub_restart(page, lambda: json.dumps(answer["body"]), answer["posts"])
     reads = counted(page, "**/api/v1/restart")
     try:
         show_view(page, "tiles")
@@ -1008,7 +979,8 @@ def test_a_resync_while_this_page_follows_its_restart_reads_no_row(page, case):
     yet: a resync reads the restart's row not at all, the following's
     /healthz alone."""
     answer = {"body": {"available": True, "by": "systemd"}}
-    restart_route(page, answer)
+    answer.setdefault("posts", [])
+    stub_restart(page, lambda: json.dumps(answer["body"]), answer["posts"])
     health = api_call("GET", "healthz")
     safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(health)))
     try:
@@ -1169,7 +1141,7 @@ def test_the_session_end_forgets_system_info(new_context, case, watch, guard, ho
     fact, no variable of the first; the reading held across the end, let
     go, shows nothing, and the clock run past the readings' pace brings no
     more."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(PROXIED_BOX)))
     show_view(page, "info")
     page.locator("#config-info summary").click()
@@ -1177,7 +1149,7 @@ def test_the_session_end_forgets_system_info(new_context, case, watch, guard, ho
     held = []
     hold(page, "**/api/v1/system", "GET", held, [])
     assert wait_held(page, held, 8), "the certificate read again"
-    across(page, how)
+    sign_off(page, how)
     for r in held:
         released(page, r, fallback=True)
     frames(page)
@@ -1250,7 +1222,7 @@ def test_the_session_end_between_two_readings_reads_no_more(new_context, case, w
     timer (logout, without the menu's clicks, so that the timer is still
     to come); the clock run past it sends no read of the system. An
     expired session is no end of it until another user signs in."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(PROXIED_BOX)))
     show_view(page, "info")
     page.locator("#info-proxies .copy-icon").first.wait_for()
@@ -1258,7 +1230,7 @@ def test_the_session_end_between_two_readings_reads_no_more(new_context, case, w
     with page.expect_response(lambda r: r.url.endswith("/api/v1/system")):
         page.clock.run_for(2100)
     answered(page)  # the answer handled: the next reading's timer runs, the line still "being read"
-    assert PENDING[case.lang] in page.locator("#info-tls").inner_text(), "the certificate being read"
+    assert INFO_PENDING[case.lang] in page.locator("#info-tls").inner_text(), "the certificate being read"
     page.evaluate("() => { logout(); }")  # the session ends while the next reading's timer runs
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out"
     n = len(facts)
@@ -1293,7 +1265,7 @@ def test_a_resync_finds_the_certificate_being_read_and_reads_it(page, case):
         assert wait_until(page, "document.getElementById('info-tls').textContent.includes('Example CA')", 5), "read"
         read["now"] = False
         send(page, "resync")
-        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % PENDING[case.lang], 5), "being read…"
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % INFO_PENDING[case.lang], 5), "being read…"
         n = len(asked)
         page.clock.run_for(2100)
         answered(page)
@@ -1318,9 +1290,9 @@ def test_a_resync_after_the_readings_gave_up_reads_anew(page, case):
         for _ in range(17):
             page.clock.run_for(2100)
             answered(page)
-        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % UNREAD[case.lang], 5), "gave up"
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % INFO_UNREAD[case.lang], 5), "gave up"
         send(page, "resync")
-        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % PENDING[case.lang], 5), \
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % INFO_PENDING[case.lang], 5), \
             "being read… again"
         n = len(asked)
         page.clock.run_for(2100)

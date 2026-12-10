@@ -1,0 +1,11 @@
+# The UI suite's test files' imports from another test file (idioms_test.go;
+# AP TestHelpers v1.1, Block 3): a test file and the number of names it
+# takes, a line each, counted as written (from test_x import a, b: two; the
+# same name imported again in another function: again), at any depth.
+# A test file is no kit: running one imports another test module with it,
+# its fixtures and its module-level state. A helper several test files need
+# goes to helpers.py or conftest.py under a name of its own
+# (docs/testing.md, "The authors' rule" and "The kit"; docs/ui-testing.md,
+# section 1). The list only falls: a count may not rise, and a count that
+# fell is lowered in the commit that did it. The lines come out as AP
+# TestHelpers v1.1 moves the helpers into the kit.

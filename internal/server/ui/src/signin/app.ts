@@ -8,7 +8,8 @@
  * fingerprint"): what the app's status of the login by fingerprint
  * offers (shared/app.ts, which My profile reads too), line for line as
  * login.js renderAppLogin and renderSetupKeep read it, and the keeping
- * of the login after a password's sign-in (keepLogin); the server the
+ * of the login after a password's sign-in (keepLogin, keepOnce), the
+ * session of a key kept bound taken in the password's place; the server the
  * page was opened for is shared/app.ts' serverOf, which the rule of a
  * new password reads too. Nothing of it in a browser: the status is null
  * there.
@@ -31,19 +32,35 @@ export function plainHere(st: AppLoginStatus | null): boolean {
   return !!(st && st.can && st.plain);
 }
 
+/** AppKeep is the bridge's login.keep, which keepOnce asks. */
+type AppKeep = { keep(trade?: boolean): Promise<boolean | string> };
+
+/**
+ * keepOnce asks the app once to keep the login (login.keep), saying the
+ * page takes a session made from a key it binds (true; AP MobileApp,
+ * D165-A): where it answers one, the page takes it in place of the
+ * password's (takeKeyed, login.js), before the sign-in goes on. It reports
+ * whether the login was kept, and throws as login.keep throws.
+ */
+export async function keepOnce(login: AppKeep): Promise<boolean> {
+  const kept = await login.keep(true);
+  if (typeof kept === "string" && kept) await takeKeyed(kept);
+  return !!kept;
+}
+
 /**
  * keepLogin keeps the login by fingerprint after a sign-in with the
- * switch on (login.keep, which asks for the fingerprint, the sign-in's
+ * switch on (keepOnce, which asks for the fingerprint, the sign-in's
  * button busy meanwhile); where it is not kept the card says so and
  * offers Try again and Sign in without it, and goes on once either is
  * chosen (login.js keepLogin before). It reports whether the sign-in goes
  * on: false where the choice was dropped, the card closed or opened anew.
  */
-export async function keepLogin(login: { keep(): Promise<boolean> }): Promise<boolean> {
+export async function keepLogin(login: AppKeep): Promise<boolean> {
   for (;;) {
     let said: string;
     try {
-      if (await login.keep()) break;
+      if (await keepOnce(login)) break;
       said = t("login.keepFailed");
     } catch (e) {
       said = t("login.keepError", { error: (e as Error).message });

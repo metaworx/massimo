@@ -492,6 +492,146 @@ class SessionsTest {
     }
 
     @Test
+    fun aLoginKeptBoundTradesThePasswordsSessionForOneOfItsKey() {
+        // AP MobileApp, D165-A: Store login, where no page holds the session, has the app take the key's session itself:
+        // made from the key, the password's ended before the new one is checked (D68-A, D127-A), and held in its place
+        held { fake, servers, st, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            st.put(s, "session-anna")
+            st.check(s, fake.base)
+            assertEquals("session-anna-bound", st.trade(s, fake.base, "key-bound", 56, hold = true))
+            assertEquals("the key's session held", "session-anna-bound", st.held(s))
+            val r = fake.requests()
+            val made = r.indexOf("POST /api/v1/login/key key-bound")
+            val ended = r.indexOf("POST /api/v1/logout session-anna")
+            val checked = r.indexOf("GET /api/v1/me session-anna-bound")
+            assertTrue("made, the password's ended, then the new one checked: $r", made >= 0 && made < ended && ended < checked)
+            assertEquals("anna", st.user(s))
+            assertEquals("recorded as held, a session of the key", 56L, servers.get(s.id)!!.held!!.keyId)
+            assertTrue("nothing left: the password's session ended", servers.get(s.id)!!.unended.isEmpty())
+            assertEquals("nothing owed (D166-A)", 0L, servers.get(s.id)!!.untraded)
+        }
+    }
+
+    @Test
+    fun aTradeForThePageMakesTheSessionAndEndsNothingTillThePageHandsItIn() {
+        // D165-A: the page takes the session with setToken, whose replace ends the password's once the page holds the new
+        // one; till then the app holds the password's and ends nothing
+        held { fake, servers, st, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            st.put(s, "session-anna")
+            assertEquals("session-anna-bound", st.trade(s, fake.base, "key-bound", 56, hold = false))
+            assertEquals("the password's session held still", "session-anna", st.held(s))
+            assertEquals("the key's session made, nothing else asked", listOf("POST /api/v1/login/key key-bound"), fake.requests())
+            assertEquals("owed the trade till the page hands the new one in (D166-A)", 56L, servers.get(s.id)!!.untraded)
+            // the page's setToken
+            st.replace(s, "session-anna-bound", fake.base)
+            st.look(s, fake.base)
+            assertEquals("POST /api/v1/logout session-anna", fake.requests()[1])
+            assertEquals("session-anna-bound", st.held(s))
+            assertEquals("owed no more", 0L, servers.get(s.id)!!.untraded)
+        }
+    }
+
+    @Test
+    fun aTradeTheServerRefusesChangesNothingAndTheLoginStays() {
+        // D165-A: a refusal answers null: the password's session held as it was, nothing ended, the login kept
+        held { fake, servers, st, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            st.put(s, "session-anna")
+            st.check(s, fake.base)
+            assertNull(st.trade(s, fake.base, "key-refused", 56, hold = true))
+            assertEquals("the password's session held", "session-anna", st.held(s))
+            assertTrue("nothing ended: ${fake.requests()}", fake.requests().none { it.startsWith("POST /api/v1/logout") })
+            assertEquals("its record as held kept", 7L, servers.get(s.id)!!.held!!.id)
+            assertTrue("the login kept", logins.get(s.id)!!.bound)
+            assertEquals("a key the server refuses is owed nothing: no prompt in vain (D166-A)", 0L, servers.get(s.id)!!.untraded)
+        }
+    }
+
+    @Test
+    fun aTradeThatFailsLeavesTheSessionOwedTillOneOfTheKeyReplacesIt() {
+        // D166-A: a broken connection leaves the password's session owed the trade, for the next opening, which tries again;
+        // a session of the key put in its place settles it
+        held { fake, servers, st, _ ->
+            val s = servers.save(org.json.JSONObject().put("name", "Cabin").put("node", "node-a").put("lan", closed).put("remote", fake.base))
+            logins.put(s.id, kept(56).copy(bound = true))
+            st.put(s, "session-anna")
+            assertNull(st.trade(s, closed, "key-bound", 56, hold = false))
+            assertEquals("owed", 56L, servers.get(s.id)!!.untraded)
+            assertNull("failed again: still owed", st.trade(s, closed, "key-bound", 56, hold = true))
+            assertEquals(56L, servers.get(s.id)!!.untraded)
+            assertEquals("the password's session held, nothing ended", "session-anna", st.held(s))
+            // the next opening's, which answers
+            assertEquals("session-anna-bound", st.trade(s, fake.base, "key-bound", 56, hold = true))
+            assertEquals("session-anna-bound", st.held(s))
+            assertEquals("owed no more", 0L, servers.get(s.id)!!.untraded)
+            assertTrue("the password's ended: ${fake.requests()}", fake.requests().contains("POST /api/v1/logout session-anna"))
+        }
+    }
+
+    @Test
+    fun whatASessionIsOwedGoesWithItWhicheverWayItEnds() {
+        // D166-A: a session put in its place (a sign-in, the page's setToken), Sign out, a forget (Turn off, Remove, Forget
+        // all, a refusal) and the process's end take the note with them
+        held { fake, servers, st, s ->
+            logins.put(s.id, kept(56).copy(bound = true))
+            st.put(s, "session-anna")
+            st.owe(s, 56)
+            assertEquals(56L, servers.get(s.id)!!.untraded)
+            st.put(s, "session-anna")
+            assertEquals("the same session handed in again: still owed", 56L, servers.get(s.id)!!.untraded)
+            st.put(s, "session-bob")
+            assertEquals("another put in its place", 0L, servers.get(s.id)!!.untraded)
+            st.owe(s, 56)
+            st.put(s, null)
+            assertEquals("forgotten by the page", 0L, servers.get(s.id)!!.untraded)
+            st.put(s, "session-anna")
+            st.owe(s, 56)
+            assertTrue(st.signOut(s, fake.base))
+            assertEquals("signed out", 0L, servers.get(s.id)!!.untraded)
+            st.put(s, "session-anna")
+            st.owe(s, 56)
+            st.forget(s.id)
+            assertEquals("forgotten", 0L, servers.get(s.id)!!.untraded)
+            st.put(s, "session-anna")
+            st.owe(s, 56)
+            st.check(s, fake.base)
+            SessionKeeper(TokenStore(File(tmp.root, "tokens.json"), plain)).leaveForgotten(servers, logins)
+            assertEquals("the process's end, the session in memory", 0L, servers.get(s.id)!!.untraded)
+        }
+    }
+
+    @Test
+    fun aTradeAtAServerThatDoesNotAnswerChangesNothingAndLogsNoSecret() {
+        // D165-A: a broken connection answers null, the session held as it was, a line in the log without the key
+        val st = sessions()
+        logins.put(home().id, kept(56).copy(bound = true))
+        st.put(home(lan = closed), "session-anna")
+        assertNull(st.trade(home(lan = closed), closed, "key-bound", 56, hold = true))
+        assertEquals("session-anna", st.held(home(lan = closed)))
+        assertTrue("one line, naming the server: $logged", logged.size == 1 && logged.single().contains("s1") && logged.single().contains("not traded"))
+        assertTrue("no secret logged: $logged", logged.none { it.contains("key-bound") || it.contains("session-anna") })
+    }
+
+    @Test
+    fun aTradeAfterTheListsExitSendsNothing() {
+        // D134-A: nothing goes to a server after Exit, and nothing is logged as failed; the password's session stays
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            val left = KeysLeft(servers, logins, api, logged::add)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks()) { true }
+            st.put(s, "session-anna")
+            assertNull(st.trade(s, fake.base, "key-bound", 56, hold = true))
+            assertTrue("nothing sent: ${fake.requests()}", fake.requests().isEmpty())
+            assertEquals("session-anna", st.held(s))
+            assertTrue(logged.isEmpty())
+            assertEquals("nothing written: no note (D166-A)", 0L, servers.get(s.id)!!.untraded)
+        }
+    }
+
+    @Test
     fun aCheckLogsWhatItSwallowsWithoutASecret() {
         // D102-A: a server's failure and a broken connection, as end writes them
         val st = sessions()

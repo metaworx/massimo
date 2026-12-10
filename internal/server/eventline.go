@@ -172,9 +172,6 @@ func eventMessage(ev event) string {
 	case "hold":
 		switch ev.Summary["reason"] {
 		case engine.HoldDutyCycle:
-			if _, ok := ev.Summary["cost_pct"]; ok {
-				return "radio duty cycle leaves too little room for a command's cost, holding radio commands until the budget is read again"
-			}
 			return "radio duty cycle exhausted, holding radio commands until the budget is read again"
 		case engine.HoldMemorySlots:
 			return "few free memory slots on the cube, holding radio commands"

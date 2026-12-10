@@ -11,11 +11,9 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/cubelan"
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
-
-const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
 
 // silentDevice is the only device of room 6 in the fixture. The fixture
 // was recorded right after a Cube restart: no device has reported yet.
@@ -27,10 +25,7 @@ var reportedLine = cube.Message{Type: 'L', Data: base64.StdEncoding.EncodeToStri
 
 func snapshot(t *testing.T, extra ...cube.Message) *cubelan.Snapshot {
 	t.Helper()
-	lines, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	lines := cubewatch.Greeting(t)
 	lines = append(lines, extra...)
 	snap, err := cubelan.SnapshotFromLines(lines)
 	if err != nil {
@@ -141,10 +136,7 @@ func TestPending(t *testing.T) {
 
 func TestAgesAndStale(t *testing.T) {
 	t0 := time.Date(2026, 11, 5, 8, 0, 0, 0, time.UTC)
-	lines, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	lines := cubewatch.Greeting(t)
 	snap, err := cubelan.SnapshotFromLines(nil)
 	if err != nil {
 		t.Fatal(err)

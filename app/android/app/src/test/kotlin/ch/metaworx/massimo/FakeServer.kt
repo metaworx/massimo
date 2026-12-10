@@ -19,7 +19,10 @@ import java.net.InetSocketAddress
  * `session-anna-fp` (row 8), made from her key 42; `session-anna-expiring`
  * (row 10), which may list her tokens but is refused (401) by the revoke;
  * `session-anna-quiet` (row 11), whose list of her tokens comes back empty;
- * `session-anna-broken`, whose `GET /api/v1/me` fails (500).
+ * `session-anna-broken`, whose `GET /api/v1/me` fails (500);
+ * `session-anna-bound` (row 54), made from her key 56, a bound key whose
+ * secret `key-bound` makes it at `POST /api/v1/login/key` (AP MobileApp,
+ * D165-A), where any other key is refused (401).
  * `key-own` is her key 45 used as the bearer, `key-secret` her key itself
  * for the revoke by key, which `DELETE /api/v1/me/token` does not know, as
  * a server older than that route (404); `key-self-<id>` her key of that id,
@@ -109,6 +112,7 @@ class FakeServer : Closeable {
                 val id = bearer.removePrefix("key-self-").toLongOrNull() ?: 0
                 if (synchronized(gone) { gone.add(id) }) answer(ex, 200, """{"ok":true,"id":$id}""") else answer(ex, 401, """{"error":"missing or wrong token"}""")
             }
+            m == "POST" && path == "/api/v1/login/key" && bearer == "key-bound" -> answer(ex, 200, """{"token":"session-anna-bound"}""")
             m == "GET" && path == "/api/v1/me" && bearer == "session-anna-broken" -> answer(ex, 500, """{"error":"database is locked"}""")
             m == "GET" && path == "/api/v1/me" && bearer in ME -> answer(ex, 200, ME.getValue(bearer))
             m == "POST" && path == "/api/v1/logout" && bearer in setOf("session-anna", "session-anna-fp", "session-anna-expiring", "session-bob") ->
@@ -172,6 +176,7 @@ class FakeServer : Closeable {
             "session-anna-fp" to me("anna", 8, "session", ""","key_id":42"""),
             "session-anna-expiring" to me("anna", 10, "session"),
             "session-anna-quiet" to me("anna", 11, "session"),
+            "session-anna-bound" to me("anna", 54, "session", ""","key_id":56"""),
             "key-own" to me("anna", 45, "api"),
             "session-bob" to me("bob", 9, "session"),
         )

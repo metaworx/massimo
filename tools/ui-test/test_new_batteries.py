@@ -11,10 +11,9 @@ POST is held and answered by the test, and the route has its Go tests.
 The log says new batteries in the level's line and the change line."""
 import json
 
-from helpers import css_hidden, isolate_log, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_log_live, wait_until
+from helpers import (css_hidden, isolate_log, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_log_live,
+                     wait_until, Device)
 
-# The page's read of the chosen Cube's rooms (fetchRooms of app.js).
-ROOMS = "**/rooms?devices=all"
 BATTERY = "**/api/v1/cubes/*/devices/*/battery"
 # The capabilities of an operator, who has configure, and of a role
 # without it (/me stubbed).
@@ -27,78 +26,6 @@ STILL_LOW = "device %s still reports its batteries low: wait for its next report
 BUSY = "(() => { const b = document.querySelector(%s); return !!b && b.disabled && b.classList.contains('busy') && b.getAttribute('aria-busy') === 'true'; })()"
 RESULT = """(([sel, text, cls]) => { const r = document.querySelector(sel);
   return !!r && r.textContent === text && r.classList.contains(cls); })(%s)"""
-
-
-class Device:
-    """A reported thermostat of the rooms, its level and flag as the
-    test tells them to the page's reads of the rooms, kept through the
-    server's own events of it; its row in its tile's device list."""
-
-    def __init__(self, page, reads):
-        self.page, self.reads = page, reads
-        found = page.evaluate("""() => {
-          const r = state.rooms.find((r) => r.devices.some((d) => isThermostat(d) && !d.virtual && d.reported));
-          const d = r.devices.find((d) => isThermostat(d) && !d.virtual && d.reported);
-          return { room: r.name, rf: d.rf_address, serial: d.serial, name: deviceName(d) };
-        }""")
-        self.rf, self.serial, self.name = found["rf"], found["serial"], found["name"]
-        self.want = {"level": "ok", "flag": False}
-        reads.change(ROOMS, self._told)
-        self.tile = page.locator(".room", has=page.locator(".room-name", has_text=found["room"])).first
-        self.selector = ".room .device[data-rf='%s']" % self.rf
-        self.row = page.locator(self.selector)
-        self.button = self.row.locator(".device-batteries")
-
-    def _told(self, rooms):
-        for r in rooms or []:
-            for d in r.get("devices") or []:
-                if d.get("rf_address") == self.rf:
-                    d["reported"] = True
-                    d.setdefault("state", {})["battery_low"] = self.want["flag"]
-                    if self.want["level"] is None:
-                        d.pop("battery", None)
-                    else:
-                        d["battery"] = self.want["level"]
-        return rooms
-
-    def told(self, level, flag):
-        """The device's level and flag in the rooms read from now on, and
-        read at once; kept (reads.keep), since a state or config event of
-        the device that the server sends by itself, after an earlier
-        test's write, brings the server's battery and starts no read."""
-        self.want = {"level": level, "flag": flag}
-        self.reads.keep(self.rf)
-        self.page.evaluate("loadRooms()")
-        js_level = "undefined" if level is None else json.dumps(level)
-        assert wait_until(self.page, "(() => { const d = state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === %s);"
-                          " return d && d.battery === %s && d.state.battery_low === %s; })()"
-                          % (json.dumps(self.rf), js_level, json.dumps(flag)), 5), f"the page has {level}, flag {flag}"
-
-    def open(self):
-        """The device's tile with its device list open."""
-        if self.row.count() == 0:
-            self.tile.locator(".room-name-btn").click()
-        self.row.wait_for(state="visible")
-
-    def shows(self, button, what, badge=None, first=False):
-        """Waits until the row offers New batteries (visible) or not
-        (absent), and, where badge says, shows the battery's badge or not,
-        and where first, the button first of its actions; all in one look
-        at each try. The told level and flag do not stay drawn between
-        two looks: a state or config event of the device that the server
-        sends by itself draws the server's battery, and keep's read of the
-        rooms brings the told ones back only once its answer has come
-        (reads.keep), so a check waits for them rather than looking once."""
-        js = """(([sel, button, badge, first]) => {
-          const row = document.querySelector(sel);
-          if (!row) return false;
-          const b = row.querySelector('.device-batteries');
-          const i = !!row.querySelector(".device-badges .problems-sum use[href='#icon-battery']");
-          if (button ? !(b && b.checkVisibility()) : !!b) return false;
-          if (badge !== null && i !== badge) return false;
-          return !first || row.querySelector('.device-actions > button') === b;
-        })(%s)""" % json.dumps([self.selector, button, badge, first])
-        assert wait_until(self.page, js, 5), what
 
 
 class Held:

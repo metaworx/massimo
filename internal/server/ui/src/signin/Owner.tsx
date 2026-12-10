@@ -71,7 +71,7 @@ import { me } from "../shared/me";
 import { keptOpen } from "../shared/owner";
 import { showView } from "../shared/pages";
 import { session, stillSession } from "../shared/session";
-import { offer } from "./app";
+import { keepOnce, offer } from "./app";
 import { FromBackup } from "./FromBackup";
 import { KeepOpen } from "./KeepOpen";
 import { ask, backupAsk, card, creationEnded, keepAsk, leaves, skip } from "./store";
@@ -183,20 +183,20 @@ export function Owner() {
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (create.busy) return;
-    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
-    const a = ask();
     card.ownerSaid = null; // the line says what is wrong now: none of an earlier attempt beside the name's rule
     const name = nameRef.current?.value || "";
-    setTypedName(name);
-    if (!nc.check(name)) {
-      nameRef.current?.focus();
-      return;
-    }
     const n = name.trim();
     const password = passRef.current?.value || "";
     const again = againRef.current?.value || "";
-    const problem = n ? newPasswordProblem(password, again, [name]) : { text: t("login.missing"), rule: false, again: false };
-    if (problem) {
+    setTypedName(name);
+    // what the form refuses of what is typed, said before it waits for the list of common passwords
+    const refuses = () => {
+      if (!nc.check(name)) {
+        nameRef.current?.focus();
+        return true;
+      }
+      const problem = n ? newPasswordProblem(password, again, [name]) : { text: t("login.missing"), rule: false, again: false };
+      if (!problem) return false;
       // the focus on the field to change, in the submit's handler: the name missing, the password the rule refuses, which
       // its line says (it alone, so that nothing contradicts it once the password can be set), or the two differing, which
       // Again's line says, alone too (AP MobileApp, D118-A); no password at all never comes here, the browser refusing the
@@ -204,8 +204,10 @@ export function Owner() {
       if (problem.rule) setRefused((r) => r + 1);
       else if (!problem.again) say(problem.text);
       (!n ? nameRef : problem.rule ? passRef : againRef).current?.focus();
-      return;
-    }
+      return true;
+    };
+    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
+    const a = ask();
     card.working = true;
     card.creating = true;
     // busy through the creation, the sign-in, the app's keeping of the login (UiParts D213) and the read of who is in
@@ -225,7 +227,7 @@ export function Owner() {
         if (keep && offer(app.value) && login) {
           await put;
           try {
-            kept = await login.keep();
+            kept = await keepOnce(login); // a session of a key kept bound taken in the password's place (D165-A)
           } catch (e) {
             kept = false;
           }

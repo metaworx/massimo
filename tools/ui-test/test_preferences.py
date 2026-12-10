@@ -10,26 +10,13 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until
-
-
-def server_ui():
-    """The owner's ui preference on the server, None when there is none."""
-    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
-
-
-def wait_server(page, check, seconds=5):
-    """Waits until the server's ui satisfies check, the page's writes
-    being debounced by a second, for seconds (scaled), and returns it as
-    last read."""
-    _, ui = settled(page, server_ui, lambda ui: ui is not None and check(ui), seconds)
-    return ui
+from conftest import TOKEN, URL, api_call, clear_preferences, clear_user, operator_key, wait_server
+from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
 
 
 def fresh(new_context):
     """A browser context of its own with the token and nothing else."""
-    ctx = new_context()
+    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
     ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     page = ctx.new_page()
     page.goto(URL)
@@ -74,18 +61,11 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     server (the page sends one a second after a change, from a timer it
     has not set) and none was sent."""
     clear_preferences()
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     writes = []
     page.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
     page.goto(URL)
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog"
-    page.locator("#login-user").fill("guest1")
-    page.locator("#login-password").fill("visit-pass")
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
+    sign_in(page, "guest1", "visit-pass")
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
@@ -93,20 +73,6 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     assert wait_until(page, "localStorage.getItem('massimo.poll') === '45'", 5), "the guest's poll in the browser"
     assert page.evaluate("prefsSync.timer === null && prefsSync.keys.size === 0"), "no write of the settings waits for the server"
     assert not writes, f"none was sent: {writes}"
-
-
-def operator_key():
-    """An API key of the operator run.sh creates, for the test's own
-    calls, and its id: the operator's password is of auth_version 2, which
-    signs in by OPAQUE in the browser and not by POST /api/v1/login."""
-    key = api_call("POST", "api/v1/users/operator/tokens", {"label": "ui-test preferences"})
-    return key["token"], key["id"]
-
-
-def clear_user(token):
-    """A user's preferences removed, by its own token."""
-    for key in ("ui", "schemes"):
-        api_call("DELETE", "api/v1/me/preferences/" + key, token=token)
 
 
 def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guard):
@@ -118,16 +84,9 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
     try:
         clear_user(op)
         clear_preferences()
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
-        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog"
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, "operator", OPERATOR_PASSWORD)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
         show_view(page, "prefs")
         page.locator("input[data-device-only=clock]").check(force=True)
@@ -139,10 +98,7 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
         assert page.evaluate("localStorage.getItem('massimo.schemes')") is None, "the operator's schemes are forgotten"
         assert json.loads(page.evaluate("localStorage.getItem('massimo.device')") or "{}") == {"clock": "browser"}, \
             "what is kept for this device stays"
-        page.locator("#login-ways .login-way[data-way='key']").click()
-        page.locator("#login-token").fill(TOKEN)
-        page.locator("#login-key-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, key=True)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow it"
         page.wait_for_timeout(2000)  # the page's writes, a second after a change
         owner = api_call("GET", "api/v1/me/preferences") or {}

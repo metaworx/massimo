@@ -117,6 +117,9 @@ class KeysLeft(
     /** unhold clears the server's record of the session held: it ended, was left or replaced; with [sessionId] only that session's record. */
     fun unhold(id: String, sessionId: Long = 0) = servers.unhold(id, sessionId)
 
+    /** untrade notes the session held at the server [id] as owed a trade for one of the key [keyId], or with 0 clears the note (ServerStore.untrade, D166-A). */
+    fun untrade(id: String, keyId: Long) = servers.untrade(id, keyId)
+
     /** held is the server's record of the session held, null for none. */
     fun held(id: String): HeldSession? = servers.get(id)?.held
 

@@ -10,40 +10,22 @@ sign-out, and for another user signed in after an expired session,
 nothing typed is left, and an answer for the user who was reaches
 nothing of the next. Nothing typed is saved."""
 import json
-import os
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, commit_field, frames, hold, mark, open_main_menu, owner_page, pause_clock, released, replaced, show_view, taken, undo,
-                     wait_held, wait_rooms, wait_until)
-from test_admin_updates import menu_mark, out
-from test_login import sign_in
-from test_notifications import FAKE_PUSH, reload_with
-from test_oidc import CLIENT_ID, SECRET, provider  # noqa: F401, the fixture
-from test_unsaved import expire
+from conftest import TOKEN, URL, api_call, forget_rules
+from helpers import (OPERATOR_PASSWORD, answered, commit_field, frames, hold, mark, open_main_menu, pause_clock, released, replaced, show_view,
+                     wait_held, wait_rooms, wait_until, sign_in, expire, sign_off, FAKE_PUSH, OIDC_CLIENT_ID, OIDC_SECRET, STALE_ROW, WINDOW_ROW,
+                     flip_stale, menu_mark, notify_puts, notify_shown, reload_with, own_page, request_taken)
 
-FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
 
 NAME = "#profile-display-name"
 NEW = "#me-new"
 
 
-def user_read(page, name):
-    """A wait for My profile's read of the user name (GET …/users/{name}),
-    until the page has taken its answer (taken)."""
-    return taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/users/" + name))
-
-
-def tokens_read(page, name):
-    """A wait for the read of the user's sessions and keys that follows it,
-    until the page has taken its answer (taken)."""
-    return taken(page, lambda r: r.request.method == "GET" and r.url.endswith(f"/api/v1/users/{name}/tokens"))
-
-
 def profile_shown(page, name="owner"):
     """My profile shown, its user and its sessions and keys read."""
-    with tokens_read(page, name), user_read(page, name):
+    with request_taken(page, f"/api/v1/users/{name}/tokens"), request_taken(page, "/api/v1/users/" + name):
         show_view(page, "profile")
     page.locator(NAME).wait_for()
 
@@ -121,17 +103,6 @@ def typed(page):
     page.locator("#me-again").fill("secret-of-the-first")
 
 
-def across(page, how):
-    """The session ended as how says: a sign-out, through the leaving
-    dialog where it asks, or expired with another user's sign-in."""
-    if how == "sign-out":
-        out(page)
-    else:
-        expire(page)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
-    assert page.evaluate("state.me.user.name") == "operator", "the operator is in"
-
-
 def nothing_of_the_first(page):
     """No field of the page holds what the first user typed, and no form of it is left with changes."""
     frames(page)
@@ -145,9 +116,9 @@ def test_the_next_user_finds_nothing_typed_in_my_profile(new_context, case, watc
     """The owner's display name and a new password typed in My profile;
     the session ends, and the operator signed in finds neither, in My
     profile or anywhere."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     typed(page)
-    across(page, how)
+    sign_off(page, how)
     nothing_of_the_first(page)
     profile_shown(page, "operator")
     nothing_of_the_first(page)
@@ -158,13 +129,13 @@ def test_the_next_user_finds_nothing_typed_in_my_profile(new_context, case, watc
 def test_a_late_read_of_my_profile_reaches_nothing_of_the_next_user(new_context, case, watch, guard, how):
     """The owner's user read for My profile and held while the session
     ends; let go once the operator is in, it draws nothing of the owner."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held = []
     hold(page, "**/api/v1/users/owner", "GET", held, [])
     try:
         show_view(page, "profile")
         assert wait_held(page, held), "the user asked for"
-        across(page, how)
+        sign_off(page, how)
         for r in held:
             released(page, r)
         frames(page)
@@ -182,15 +153,10 @@ def test_the_app_names_a_linked_account_by_its_provider(new_context, case, watch
     from every enabled provider, not by the provider's key."""
     key = f"app-{case.width}-{case.lang}"
     name = "App " + case.lang
-    api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
+    api_call("POST", "api/v1/providers", {"key": key, "name": name, "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
     try:
         api_call("POST", "api/v1/users/owner/identities", {"provider": key, "email": provider.email})
-        ctx = new_context()
-        ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps({'kind': 'server', 'token': TOKEN})};")
-        ctx.add_init_script(path=FAKE_BRIDGE)
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch, bridge={'kind': 'server', 'token': TOKEN})
         page.goto(URL)
         wait_rooms(page)
         assert page.evaluate("!!appBridge()"), "the page runs in the app"
@@ -207,10 +173,7 @@ def test_a_current_password_alone_is_no_change(new_context, case, watch, guard):
     """The operator, who has a password, its current one filled in alone,
     as a password manager does: the form is not changed and nothing is
     left to lose; the new one typed is (UnsavedMarks D28)."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     profile_shown(page, "operator")
@@ -403,10 +366,10 @@ def test_the_next_user_finds_no_scheme_being_edited(new_context, case, watch, gu
     """The owner's scheme editor open with a colour changed, which the page
     shows; the session ends, and the operator signed in finds the editor
     closed, the page in its own colours and nothing left to lose."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     open_editor(page)
     page.locator("#scheme-light-bg").fill("#112233")
-    across(page, how)
+    sign_off(page, how)
     frames(page)
     assert not page.evaluate("!!themeState.draft"), "no draft left"
     assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()") != "#112233", "the page not in the draft's colours"
@@ -416,21 +379,6 @@ def test_the_next_user_finds_no_scheme_being_edited(new_context, case, watch, gu
 
 
 # --- Notifications ---------------------------------------------------------
-
-WINDOW = "#notify-rules .notify-row[data-kind=window_open] input[type=number]"
-
-
-def push_read(page):
-    """A wait for the card's read of the devices (GET …/me/push), until the
-    page has taken its answer (taken)."""
-    return taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/push"))
-
-
-def notify_shown(page):
-    """Notifications shown, its rules and devices read."""
-    with push_read(page):
-        show_view(page, "notify")
-    page.locator(WINDOW).wait_for()
 
 
 def test_a_rule_being_written_stays_when_shown_again(page, case):
@@ -442,24 +390,24 @@ def test_a_rule_being_written_stays_when_shown_again(page, case):
     Nothing is sent."""
     reload_with(page, FAKE_PUSH)
     notify_shown(page)
-    box = page.locator(WINDOW)
+    box = page.locator(WINDOW_ROW)
     commit_field(box, "2000")
     row = page.locator("#notify-rules .notify-row[data-kind=window_open]")
     row.locator(".warn-text").wait_for(state="visible")
     label = page.locator("#notify-label")
     label.fill("Typed device name")
     box.focus()
-    sels = [WINDOW, "#notify-rules .notify-row[data-kind=frost] input[type=checkbox]", "#notify-label"]
+    sels = [WINDOW_ROW, "#notify-rules .notify-row[data-kind=frost] input[type=checkbox]", "#notify-label"]
     mark(page, sels)
     writes = []
     page.on("request", lambda r: writes.append(r.url) if r.method != "GET" and "/api/v1/me/" in r.url else None)
-    with push_read(page):
+    with request_taken(page, "/api/v1/me/push"):
         page.evaluate("() => document.dispatchEvent(new CustomEvent('viewshown', { detail: 'me' }))")  # what showing the page does
     frames(page)
     assert replaced(page, sels) == [], f"the same elements after the read: {replaced(page, sels)}"
     assert box.input_value() == "2000", "the delay typed kept"
     assert box.get_attribute("aria-invalid") == "true" and row.locator(".warn-text").is_visible(), "still marked, the range before it"
-    assert page.evaluate("document.activeElement === document.querySelector(%r)" % WINDOW), "the focus where it was"
+    assert page.evaluate("document.activeElement === document.querySelector(%r)" % WINDOW_ROW), "the focus where it was"
     assert label.input_value() == "Typed device name", "the name typed kept"
     assert writes == [], f"nothing sent: {writes}"
     commit_field(box, "30")
@@ -472,12 +420,12 @@ def test_the_next_user_finds_no_device_name_typed(new_context, case, watch, guar
     """The owner's name of this device typed, in a browser that can be
     told (the fake push); the session ends, and the operator signed in
     finds the field empty."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     reload_with(page, FAKE_PUSH)
     notify_shown(page)
     label = page.locator("#notify-label")
     label.fill("Typed by the first")
-    across(page, how)
+    sign_off(page, how)
     notify_shown(page)
     assert label.input_value() == "", "the name typed is gone"
     nothing_of_the_first(page)
@@ -492,14 +440,14 @@ def test_a_late_read_of_the_devices_reaches_nothing_of_the_next_user(new_context
     """The owner's devices read for the card and held while the session
     ends; answered once the operator is in, with a device of the owner's,
     it draws nothing of it."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held = []
     hold(page, "**/api/v1/me/push", "GET", held, [])
     try:
         show_view(page, "notify")
         assert wait_held(page, held), "the devices asked for"
-        across(page, how)
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/push")):
+        sign_off(page, how)
+        with request_taken(page, "/api/v1/me/push"):
             for r in held:
                 r.fulfill(status=200, content_type="application/json", body=json.dumps(OWNERS_DEVICE))
         frames(page)
@@ -507,21 +455,6 @@ def test_a_late_read_of_the_devices_reaches_nothing_of_the_next_user(new_context
         assert page.locator(".notify-device", has_text="The first user's phone").count() == 0, "no device of the first user"
     finally:
         page.unroute("**/api/v1/me/push")
-
-
-STALE = "#notify-rules .notify-row[data-kind=device_stale] input[type=checkbox]"
-
-
-def notify_puts(page):
-    """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
-    puts = []
-    page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
-            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
-    return puts
-
-
-def forget_rules():
-    undo("the owner's notify preference", lambda: api_call("DELETE", "api/v1/me/preferences/notify"))
 
 
 def pause(page):
@@ -532,19 +465,13 @@ def pause(page):
     pause_clock(page)
 
 
-def flip_stale(page):
-    """The device_stale rule's switch flipped, as a click does, without the
-    click's own waits for the page's frames."""
-    page.locator(STALE).evaluate("(i) => i.click()")
-
-
 def test_a_rule_changed_just_before_sign_out_is_sent_first(new_context, case, watch, guard):
     """A rule changed and Sign out within its second (D205), the clock
     paused so that the second cannot pass by itself: the change is sent
     once, under the owner's token, as Sign out ends the session; the
     operator signed in afterwards, the clock running again, gets no PUT of
     it."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     try:
         notify_shown(page)
         puts = notify_puts(page)
@@ -555,7 +482,9 @@ def test_a_rule_changed_just_before_sign_out_is_sent_first(new_context, case, wa
         assert len(puts) == 1 and puts[0][0] == "Bearer " + TOKEN, f"one PUT, under the owner's token: {[p[0][:12] for p in puts]}"
         assert puts[0][1]["device_stale"]["on"] is True, f"the change itself: {puts[0][1]}"
         page.clock.resume()
-        sign_in(page, "operator", OPERATOR_PASSWORD)  # waits a second after the stream opens: a save left waiting would have gone by then
+        sign_in(page, "operator", OPERATOR_PASSWORD)
+        page.clock.run_for(2000)  # the rule's second, and more, passes at once: a save left waiting would have gone by now
+        answered(page)  # and the PUT it sent, had there been one, has its answer
         assert len(puts) == 1, f"no PUT for the operator: {len(puts)}"
     finally:
         forget_rules()
@@ -566,7 +495,7 @@ def test_a_rule_changed_before_another_users_sign_in_is_dropped(new_context, cas
     clock paused until the sign-in has opened), the operator signed in:
     nothing of it is sent, and the operator's card shows the rules the
     server holds for the operator."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     try:
         notify_shown(page)
         puts = notify_puts(page)
@@ -575,11 +504,13 @@ def test_a_rule_changed_before_another_users_sign_in_is_dropped(new_context, cas
         expire(page)  # the sign-in open: holdPushes has taken the rule's save
         page.clock.resume()
         sign_in(page, "operator", OPERATOR_PASSWORD)
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/preferences")) as prefs:
+        with request_taken(page, "/api/v1/me/preferences") as prefs:
             notify_shown(page)
         held = ((prefs.value.json() or {}).get("notify") or {}).get("device_stale", {}).get("on", False)
+        page.clock.run_for(2000)  # the rule's second, and more, passes at once: a save wrongly resumed would have gone by now
+        answered(page)  # and the PUT it sent, had there been one, has its answer
         assert puts == [], f"nothing sent: {puts}"
-        assert page.locator(STALE).is_checked() == held, "the operator's own rule shown"
+        assert page.locator(STALE_ROW).is_checked() == held, "the operator's own rule shown"
     finally:
         forget_rules()
 
@@ -592,7 +523,7 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
     sent is it."""
     notify_shown(page)
     try:
-        was = page.locator(STALE).is_checked()
+        was = page.locator(STALE_ROW).is_checked()
         held = []
         hold(page, "**/api/v1/me/preferences", "GET", held, [])
         puts = notify_puts(page)
@@ -603,7 +534,7 @@ def test_a_read_that_finds_a_change_waiting_keeps_it(page, case):
         for r in held:
             released(page, r)
         page.clock.run_for(100)  # the read's drawing, not the save
-        assert page.locator(STALE).is_checked() != was, "the change kept through the read"
+        assert page.locator(STALE_ROW).is_checked() != was, "the change kept through the read"
         assert puts == [], f"nothing sent before the second: {puts}"
         with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify")):
             page.clock.run_for(1000)
@@ -622,23 +553,23 @@ def test_the_rules_wait_for_their_first_read(new_context, case, watch, guard):
     """The card shown, its first read of the rules held: the switches and
     the values are off, so that nothing is changed or sent before it; the
     read answered, they show the rules stored and are on."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held = []
     hold(page, "**/api/v1/me/preferences", "GET", held, [])
     puts = notify_puts(page)
     try:
         show_view(page, "notify")
         assert wait_held(page, held), "the rules asked for"
-        page.locator(STALE).wait_for(state="attached")
+        page.locator(STALE_ROW).wait_for(state="attached")
         assert page.locator("#notify-rules input[type=checkbox]:not([disabled])").count() == 0, "every switch off"
         assert page.locator("#notify-rules input[type=number]:not([disabled])").count() == 0, "every value off"
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/api/v1/me/preferences")):
+        with request_taken(page, "/api/v1/me/preferences"):
             for r in held:
                 r.fulfill(status=200, content_type="application/json", body=json.dumps(STORED))
         frames(page)
         frames(page)
-        assert page.locator(STALE).is_checked() and page.locator(STALE).is_enabled(), "the stored rule, on"
-        assert page.locator(WINDOW).input_value() == "45", "the stored delay"
+        assert page.locator(STALE_ROW).is_checked() and page.locator(STALE_ROW).is_enabled(), "the stored rule, on"
+        assert page.locator(WINDOW_ROW).input_value() == "45", "the stored delay"
         assert puts == [], f"nothing sent: {puts}"
     finally:
         page.unroute("**/api/v1/me/preferences")

@@ -49,13 +49,19 @@
 //            server's time then; null for a login not bound; "error:<message>"
 //            for a bridge that fails (a locked phone); without proofs the
 //            bridge has no proof(), as a browser's has none. Each call is
-//            recorded with its argument (true for the page's clock_off)
+//            recorded with its argument (true for the page's clock_off).
+//            Read at each call: a test gives new answers while the page
+//            runs (bridge_proofs of helpers.py)
 //   login    for kind "server", the login by fingerprint (contract
 //            version 2): {status: {can, user, ask, plain, key_id, server}, keep: [answers
 //            of login.keep in turn, true, false or "error:<message>"],
 //            fingerprint: the token login.fingerprint resolves to, null,
 //            or "error:<message>", a token it resolves to kept as
-//            setToken keeps one}; a keep that resolves true keeps the
+//            setToken keeps one, traded: read at each call, the session
+//            login.keep(true) resolves to in place of true, one the app
+//            made from the key it kept bound (within contract version 9, AP
+//            MobileApp D165-A), which the fake holds not: the page hands
+//            it to setToken}; a keep that resolves true keeps the
 //            user given as keepAs; without it the page has no login.
 //            setToken, and login.fingerprint's token, end at the server
 //            the session they replace, as the app does (POST
@@ -86,15 +92,25 @@
 //            waits, forgetAll names those servers, and session(id, url)
 //            takes the server's pending entries first, as a server that
 //            takes codes does, its entries gone from the list
-//   contract for kind "connect", the contract's version, 7 by default; 6
-//            leaves out version 7's about, exit and keep
+//   contract for kind "connect", the contract's version, 9 by default; 6
+//            leaves out version 7's about, exit and keep, 8 version 9's
+//            takeNode
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
-//   storeLogin keep(id, url)'s answers in turn (Store login, contract
-//            version 7): true (the default), the server's session's user
-//            then its login, its key's id from keys; false; or
-//            "error:<message>"; a server without a session refuses it
+//   storeLogin keep(id, url, proof)'s answers in turn (Store login,
+//            contract version 7): true (the default), the server's
+//            session's user then its login, its key's id from keys;
+//            false; "error:<message>"; or {asked: {user, way}}, a server
+//            that asks for the password first (AP MobileApp, D162-A): a
+//            keep without a proof rejects as the app's bridge passes the
+//            refusal on, with the code password_needed and those params,
+//            and one with a proof is true; a server without a session
+//            refuses it. proofStart and proofFinish, the two messages of
+//            the proof the page makes by OPAQUE, go to the page's own
+//            server (api/v1/login/start and /finish), whatever
+//            the server and the address, as the app's bridge carries them,
+//            a refusal rejecting with its code and params
 //
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
@@ -116,8 +132,16 @@
 // Forget all and Remove where the server does not answer) is left in the
 // server's unended by its id in sessionIds; Remove signs out first. A
 // session found (session) revokes the keys and the sessions left there for
-// its user.
-// Every call is recorded in window.__fakeBridge.calls as [name, args…],
+// its user. takeNode (version 9; AP MobileApp v1.7, D164-C) takes on the
+// server that answers at a server's addresses with the node given, as the
+// app's TakeOn does: refused where the node saved answers at one of them,
+// or none answers with the node given (answers, with the server's pinned
+// fingerprint); else the server answered with the node taken, its login,
+// its key, its session and the keys and sessions left there forgotten,
+// its certificate kept.
+// Every call is recorded in window.__fakeBridge.calls as [name, args…]
+// (keep's proof only where one is given, proofStart's without its ke1,
+// proofFinish's without its login and ke3),
 // and the servers, the settings and the token as they stand in
 // window.__fakeBridge.
 (() => {
@@ -132,6 +156,27 @@
   window.__fakeBridge = rec;
   const call = (name, ...args) => rec.calls.push([name, ...copy(args)]);
   const later = (v, ms) => new Promise((resolve) => setTimeout(() => resolve(copy(v)), ms || 0));
+  // refused rejects as the app's bridge passes a refusal of the server's
+  // on: its words, its code and its params (contract version 7, D162-A).
+  const refused = (message, code, params, ms) =>
+    new Promise((_, reject) =>
+      setTimeout(() => {
+        const e = new Error(message);
+        e.code = code;
+        e.params = copy(params || {});
+        reject(e);
+      }, ms || 0),
+    );
+  // relay posts body to path at the page's own server (the connect page's
+  // <base> is the server's root), as the app's bridge carries a proof's
+  // message, and resolves what pick takes of the answer, or rejects with
+  // the refusal's words, code and params.
+  const relay = async (path, body, pick) => {
+    const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const o = await resp.json().catch(() => ({}));
+    if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
+    return pick(o);
+  };
   // answerOf resolves an answer, or rejects one of "error:<message>".
   const answerOf = (v, ms) => (typeof v === "string" && v.startsWith("error:") ? new Promise((_, reject) => setTimeout(() => reject(new Error(v.slice(6))), ms || 0)) : later(v, ms));
   // hold keeps the token t as the server's page's, returning the one it replaces.
@@ -173,10 +218,9 @@
       },
     };
     if (cfg.proofs) {
-      const proofs = copy(cfg.proofs);
       api.proof = (resync) => {
         call("proof", resync);
-        const p = proofs.length > 1 ? proofs.shift() : proofs[0];
+        const p = cfg.proofs.length > 1 ? cfg.proofs.shift() : cfg.proofs[0];
         if (p && p.w === "now") {
           const t = Math.floor((Date.now() + (p.off || 0)) / 1000);
           return later({ ...p, w: Math.floor((t - 30) / 30) });
@@ -192,10 +236,12 @@
           call("login.status");
           return later(rec.status);
         },
-        keep() {
-          call("login.keep");
+        keep(trade) {
+          call("login.keep", trade);
           const a = keeps.length > 1 ? keeps.shift() : keeps[0];
           if (a === true) rec.status.user = cfg.login.keepAs || "operator";
+          // a login kept bound, its session traded for one of the key, which the page takes with setToken (D165-A)
+          if (a === true && trade === true && cfg.login.traded) return later(cfg.login.traded, 30);
           return answerOf(a, 30);
         },
         off() {
@@ -303,7 +349,7 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 8,
+    version: cfg.contract || 9,
     servers() {
       call("servers");
       return later(rec.servers);
@@ -447,19 +493,53 @@
         call("exit");
         return later(null);
       },
-      keep(id, url) {
-        call("keep", id, url);
+      keep(id, url, proof) {
+        if (proof) call("keep", id, url, proof);
+        else call("keep", id, url);
         const s = server(id);
         if (!s || !s.session) return answerOf("error:Not signed in: sign in with your password first.", 20);
         if (url !== s.lan && url !== s.remote) return answerOf("error:That address is not one of the server's.", 20);
-        const a = stores.length > 1 ? stores.shift() : stores[0];
+        let a = stores.length > 1 ? stores.shift() : stores[0];
+        if (a && typeof a === "object" && a.asked) {
+          if (!proof) return refused("The server asks for the password again first.", "password_needed", a.asked, 30);
+          a = true;
+        }
         if (a === true) {
           s.login = s.session;
           s.login_key = ((cfg.keys || {})[id] || {}).id || 0;
         }
         return answerOf(a, 30);
       },
+      // the proof's two messages (D162-A), carried to the page's own server
+      proofStart(id, url, user, ke1) {
+        call("proofStart", id, url, user);
+        return relay("api/v1/login/start", { user, ke1, purpose: "proof" }, (o) => ({ login: o.login, ke2: o.ke2, ksf: o.ksf, v1: !!o.v1 }));
+      },
+      proofFinish(id, url, login, ke3) {
+        call("proofFinish", id, url);
+        return relay("api/v1/login/finish", { login, ke3 }, (o) => o.proof);
+      },
     });
+  }
+  if (!(cfg.contract < 9)) {
+    // version 9: the take-on of another server at a server's addresses, the app's words for a refusal (res/values/strings.xml)
+    window.massimo.takeNode = (id, node) => {
+      call("takeNode", id, node);
+      const s = server(id);
+      if (!s) return answerOf("error:There is no such server in the app.", 20);
+      const want = String(node || "").trim();
+      if (!want) return answerOf("error:The page asked the app for something it does not know.", 20);
+      if (want === s.node) return later(s, 20);
+      const results = [s.lan, s.remote].filter(Boolean).map((u) => answer(u, s.fp));
+      if (results.some((r) => r.ok && r.node === s.node)) {
+        return answerOf("error:The server saved answers at one of its addresses again: there is nothing to take on.", 30);
+      }
+      if (!results.some((r) => r.ok && r.node === want)) {
+        return answerOf("error:No server answers at the server's addresses with that id now. Check again, then try again.", 30);
+      }
+      Object.assign(s, { node: want, login: "", login_key: 0, session: null, unrevoked: [], unended: [] });
+      return later(s, 30);
+    };
   }
   if (cfg.push) window.massimo.push = {};
   if (cfg.core) {

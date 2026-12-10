@@ -10,13 +10,11 @@ bridge of fake_bridge.js, neither asks for the comparison: the app pinned
 the fingerprint. /healthz is stubbed with the page's own version, so the
 page does not reload."""
 import json
-import os
 import time
 
 from conftest import TOKEN, URL, clear_preferences
-from helpers import safe_route, wait_rooms, wait_until
+from helpers import safe_route, wait_rooms, wait_until, own_page
 
-FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
 
 SELF_SIGNED = {"source": "self-signed", "names": ["massimo.example.net", "192.0.2.10"], "not_after": "2029-02-08T12:00:00Z",
                "fingerprint": "SHA256:AB:CD:EF:01", "self_signed": True}
@@ -80,12 +78,9 @@ def test_sign_in_shows_self_signed_notice(new_context, case, watch, guard):
     the header's notice: with a self-signed certificate it carries the
     notice itself, before the password; without TLS it does not."""
     for tls, shown in ((SELF_SIGNED, True), (None, False)):
-        ctx = new_context()  # the case's viewport and locale, without the stored token
+        page = own_page(new_context, guard, watch)  # the case's viewport and locale, without the stored token
         body = json.dumps({"ok": True, "version": "massimo v0.0.0-test", "started_at": "2026-11-06T12:00:00Z", "tls": tls})
-        ctx.route("**/healthz", fulfil_with(body))
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page.context.route("**/healthz", fulfil_with(body))
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open && state.version !== null", 5), \
             "the sign-in dialog opens and /healthz was read"
@@ -98,7 +93,7 @@ def test_sign_in_shows_self_signed_notice(new_context, case, watch, guard):
             assert "AB:CD:EF:01" not in page.locator("#login-dialog").inner_text(), "no fingerprint in the dialog"
         else:
             assert notice.is_hidden(), "no notice in the sign-in dialog without TLS"
-        ctx.close()
+        page.context.close()
 
 
 def test_app_leaves_out_self_signed_notice(new_context, case, watch, guard):
@@ -111,14 +106,9 @@ def test_app_leaves_out_self_signed_notice(new_context, case, watch, guard):
     clear_preferences()
     soon = dict(SELF_SIGNED, not_after=in_five_days())
     for token in (None, TOKEN):
-        ctx = new_context()  # the case's viewport and locale, without the stored token
-        ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps({'kind': 'server', 'token': token})};")
-        ctx.add_init_script(path=FAKE_BRIDGE)
+        page = own_page(new_context, guard, watch, bridge={"kind": "server", "token": token})
         body = json.dumps({"ok": True, "version": "massimo v0.0.0-test", "started_at": "2026-11-06T12:00:00Z", "tls": soon})
-        ctx.route("**/healthz", fulfil_with(body))
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page.context.route("**/healthz", fulfil_with(body))
         page.goto(URL)
         if token is None:
             assert wait_until(page, "document.getElementById('login-dialog').open && state.version !== null", 5), \
@@ -131,4 +121,4 @@ def test_app_leaves_out_self_signed_notice(new_context, case, watch, guard):
             text = page.locator("#tls-notice-text").inner_text()
             assert EXPIRES[case.lang] in text, f"the expiry warning in {case.lang}: {text!r}"
             assert "massimo tls show" not in text, f"no comparison asked in the app: {text!r}"
-        ctx.close()
+        page.context.close()
