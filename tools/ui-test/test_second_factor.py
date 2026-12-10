@@ -14,7 +14,7 @@ import json
 import time
 
 from conftest import api_call
-from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, assert_login_card_centred, each_language, factor_user, grant_clipboard, hold,
+from helpers import (ASK_OPEN, DIALOG_OPEN, FACTOR_PASSWORD, assert_login_card_centred, each_language, factor_user, frames, grant_clipboard, hold,
                      named_buttons, own_page, released, remove_user, reopen, safe_route, scroll_width, sessions_of, settled, show_view,
                      sign_in, totp_code, unhold, wait_held, wait_rooms, wait_until, wrong_totp)
 
@@ -434,6 +434,29 @@ def test_my_profile_turns_it_on(new_context, case, watch, guard):
         page.locator("#me-factor-off").wait_for()
         says(page, "#me-factor .factor-left", "factor.left", {"left": 10})
         assert codes[0] not in page.content() and secret not in page.content(), "neither the codes nor the secret stay in the page"
+    finally:
+        remove_user(name)
+
+
+def test_the_codes_stay_when_who_is_in_cannot_be_read(new_context, case, watch, guard):
+    """The recovery codes, shown once, stay where the read of who is in
+    that follows the change fails: the page keeps who was in."""
+    name = user_name(case, "me")
+    try:
+        with_password(name)
+        watch.expected += [("/api/v1/me", 503)]
+        page = at_my_factor(new_context, guard, watch, name)
+        page.locator("#me-factor-on").click()
+        page.locator(".factor-qr").wait_for()
+        secret = page.locator("#me-factor-secret").inner_text()
+        safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=503, content_type="application/json", body='{"error":"test"}'))
+        page.locator("#me-factor-code").fill(totp_code(secret))
+        page.locator(SEND).click()
+        codes = codes_shown(page)
+        page.evaluate("() => loadMe().then(() => null)")  # a read that has failed and been taken
+        frames(page)
+        assert page.locator(".factor-code-list li").all_inner_texts() == codes, "the codes still there"
+        assert page.locator(".factor-code-list").is_visible(), "and shown"
     finally:
         remove_user(name)
 

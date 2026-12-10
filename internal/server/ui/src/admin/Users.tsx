@@ -13,7 +13,8 @@
  * the panel's closing, with Reset, Save by its state and the disk in the
  * section's pill where it is unsaved; its sessions and keys; its
  * identities at the providers; for a user with a second factor its badge
- * and, for who may, Reset second factor, which asks first. A new password, one's current one and a
+ * and, for who may and is signed in by a session, Reset second factor,
+ * which asks first. A new password, one's current one and a
  * key just made are a part's own state alone, never in the forms' store.
  */
 
@@ -31,7 +32,7 @@ import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
-import { can, firstOwnerOf, isMe, me, needsCurrent } from "../shared/me";
+import { can, firstOwnerOf, isMe, me, needsCurrent, own as ownToken } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
 import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
@@ -210,7 +211,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
         </>
       )}
       {listWait.question}
-      {u.second_factor && manage && !self && can("users") && (reset.asking ? (
+      {u.second_factor && manage && !self && can("users") && ownToken.value?.kind === "session" && (reset.asking ? (
         <Question text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} no={t("action.keep")} onNo={() => reset.done()}
           onYes={async () => {
             const taken = await resetSecondFactor(u);

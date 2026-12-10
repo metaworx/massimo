@@ -2042,12 +2042,23 @@ def test_profile_offers_a_first_password(new_context, case, watch, guard):
 def test_reset_second_factor(new_context, case, watch, guard):
     """A user with a second factor has a badge in Users, and who manages
     it Reset second factor, which asks first, saying the user's sessions
-    end: Keep leaves it, and Yes takes it away, badge and button with it."""
+    end: Keep leaves it, and Yes takes it away, badge and button with it. A
+    page signed in with an API key shows the badge and no button, since the
+    server resets for a session alone."""
     name, boss = f"sfreset-{case.width}-{case.lang}", f"sfboss-{case.width}-{case.lang}"
     try:
         factor_user(name, role="viewer")
         remove_user(boss)
         api_call("POST", "api/v1/users", {"name": boss, "role": "owner", "password": FACTOR_PASSWORD})
+        key = api_call("POST", f"api/v1/users/{boss}/tokens", {"label": "ui-test"})["token"]
+        keyed = own_page(new_context, guard, watch, token=key, ready="started")
+        show_view(keyed, "system")
+        panel = keyed.locator(f".user-panel[data-name='{name}']")
+        panel.locator("summary .flag", has_text=keyed.evaluate("t('users.secondFactor')")).wait_for()
+        panel.locator("summary").first.click()
+        panel.locator(".user-form .remove-user").wait_for()
+        assert not panel.locator(".reset-second").count(), "no Reset for a page signed in with a key"
+        keyed.close()
         page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, boss, FACTOR_PASSWORD)
         show_view(page, "system")

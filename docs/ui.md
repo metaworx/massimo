@@ -1948,8 +1948,10 @@ the line keeps it once the toast has gone:
   a new password typed is marked as the display name is,
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
-- **Second factor**, for a user with a password (AP SecondFactor v1.4, Block 7),
-  a fold that says whether it is on.
+- **Second factor**, for a user with a password or with a second factor
+  (AP SecondFactor v1.4, Block 7), a fold that says whether it is on.
+  The recovery codes it shows stay
+  where the read of who is signed in fails meanwhile.
   **Turn on** asks for the password first where it was not just entered (D78-B),
   and shows the new secret as a QR code, as a key in groups of four to type,
   which copies, and as an `otpauth` link;
@@ -2787,7 +2789,8 @@ settings forms and have none of it.
   Every user in a panel whose head shows the display name,
   the login apart from it and, at the right edge, the badges: **you** first,
   the role, the state, **keys only** and **second factor**;
-  where a user has a second factor, a holder of `users` who outranks it has
+  where a user has a second factor, a holder of `users` who outranks it,
+  signed in with a session (not an API key), has
   **Reset second factor** in its panel, which asks first, saying that the
   user's sessions end and the password alone then signs in
   (AP SecondFactor v1.4, Block 7); one's own is turned off in My profile.
