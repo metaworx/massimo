@@ -162,7 +162,9 @@ those that are not an integration's, disabled ones included:
   A disabled user, a guest past its end date or a disabled role is `403` too,
   with the reason.
   A user with a second factor gets a session by a password only after its code
-  ("The second step").
+  ("The second step"),
+  and one whose role requires a factor and who has none sets one up there
+  before it gets a session.
   A sign-in through a provider, an API key, a session made from one
   and the command line on the box ask for no code.
 - **Open**, a store without regular users, the state before the first owner:
@@ -295,7 +297,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
 | `users` | every user: create, role, disable, password, tokens, the identities they sign in with, a second factor reset; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/second-factor`, `POST …/users/{name}/second-factor/recovery`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
-| `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
+| `roles` | a role's capabilities and name, create and delete roles, require a second factor of a role | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}`, `PUT /api/v1/roles/{key}/second-factor` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner` | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}` |
 | `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
@@ -470,6 +472,7 @@ the command line on the box asks nothing either.
 | `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
 | `DELETE /api/v1/roles/{key}` | – | always |
 | `PUT /api/v1/roles/{key}/disabled` | false | true |
+| `PUT /api/v1/roles/{key}/second-factor` | false | true |
 | `PUT /api/v1/capabilities/{key}` | enabling | disabling |
 | `POST /api/v1/integrations/{uuid}/approve` | always | – |
 | `POST /api/v1/integrations/{uuid}/refuse` | – | always |
@@ -1100,7 +1103,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `second_not_started` | 401 | – | no password sign-in waits under `pending` from this address, it took too long, or its user or factor changed since |
 | `second_wrong` | 401 | `tries` | a wrong code or recovery code; the pending step takes `tries` more |
 | `second_code_needed` | 403 | – | one's own password change by `current_password` without `code`, for a user with a second factor |
-| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, or of a route of the second factor (there a recovery code too) |
+| `second_code_wrong` | 403 | – | a `code` is wrong: beside `current_password`, of a route of the second factor (there a recovery code too), or the first one of a sign-in that sets a factor up |
 | `second_codes_closed` | 403 | – | 30 wrong codes in a row: a recovery code alone is taken |
 | `second_factor_lost` | 403 | – | the user's second factor cannot be read, and is to be reset |
 | `second_own_only` | 403 | – | a secret, its first code or new recovery codes asked for by anyone but the user |
@@ -1142,6 +1145,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `role_beyond_integration` | 403 | `role` | a role beyond the maximum of the user's integration |
 | `role_integration_only` | 403 | – | the role `integration` for a user that is no integration's |
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |
+| `role_second_owner_only` | 403 | – | whether the role `owner` requires a second factor set by one who is no owner |
 | `capability_required_to_give` | 403 | `capability`, `role` | the role given needs `capability` of the caller |
 | `capability_required_to_create` | 403 | `capability`, `role` | the user created with the role needs `capability` of the caller |
 | `password_needed` | 403 | `user`, `way` | a change that gives access, without a password entered on the session in the last 5 minutes or a proof in `X-Massimo-Password-Proof`; `way` is `password`, `provider`, `first` or `none` (Authentication, "The password asked again") |
@@ -1413,8 +1417,9 @@ answers a session:
   "token": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
   "expires_at": "2026-12-06T10:42:00Z",
   "user": {"name": "anna", "display_name": "Anna", "role": "operator", "disabled": false, "has_password": true,
-           "auth_version": 1, "second_factor": false, "created_at": "…", "updated_at": "…", "last_login_at": "…"},
-  "role": {"key": "operator", "name": "", "disabled": false},
+           "auth_version": 1, "second_factor": false, "second_factor_required": false,
+           "created_at": "…", "updated_at": "…", "last_login_at": "…"},
+  "role": {"key": "operator", "name": "", "disabled": false, "second_factor": false},
   "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"]
 }
 ```
@@ -1466,6 +1471,8 @@ For a user with a second factor both the sign-in and the proof are answered by
 the pending step instead ("The second step", below),
 and the right password counts once toward the lockout, as a wrong one does,
 until the code clears it.
+A sign-in by a user without a factor whose role requires one is answered by the
+step that sets one up (there too); the proof is not.
 
 `POST /api/v1/logout` revokes the session that makes the call, `{"ok": true}`.
 An API key answers `400`; a key is revoked under the user's tokens,
@@ -1675,6 +1682,8 @@ a proof of the password, good once for five minutes,
 for one's own password change.
 For a user with a second factor the finish answers the pending step instead,
 for a session as for a proof, and clears nothing the start counted.
+For a user without a factor whose role requires one, a finish that asks for a
+session answers the step that sets one up.
 
 ### The second step: POST /api/v1/login/second
 
@@ -1733,6 +1742,41 @@ One's own password change by `current_password` takes `code` beside it
 ("The password asked again").
 Its audit action is `login`, or `login.failed` for a wrong code;
 neither the pending step nor a code is kept.
+
+#### Setting a factor up at the sign-in
+
+A role may require a second factor ("Roles").
+A password sign-in by a user of such a role who has none
+(AP SecondFactor v1.5, Block 8) answers, where the password matches,
+neither a session nor a code's step, but a new secret to set an authenticator
+app up with:
+
+```json
+{"second": "enrol", "pending": "…", "expires_at": "…",
+ "secret": "JBSW Y3DP …", "uri": "otpauth://totp/…", "qr": "data:image/svg+xml;base64,…"}
+```
+
+`secret`, `uri` and `qr` are those of "The second factor", below.
+`POST /api/v1/login/second` with `pending` and `code`, the app's first code,
+stores the factor and answers the session, marked as having passed it,
+with `recovery_codes`, the ten codes, shown this once.
+`"end_others": true` beside them ends the user's other sessions and API keys,
+with `ended` and `end_failed` as `PUT …/second-factor` answers them.
+No session exists before.
+
+- The step lasts **5 minutes** and is held to the address, as a code's step is.
+- A wrong code is `403 second_code_wrong`: it is a code of a secret the caller
+  was just given, so it counts nowhere and takes none of the step.
+  `recovery` is `400`.
+- A factor set up meanwhile, by another sign-in of the user's,
+  ends the step (`401 second_not_started`).
+- The factor is turned on as in My profile: a line of the log
+  (`second_factor.on`, by the user) and a notification.
+- Only a sign-in that makes a session sets a factor up.
+  The password asked again (`"purpose": "proof"`) gives its proof as before,
+  and the sessions the user has stay.
+- A sign-in through a provider, by an API key, and the command line on the box
+  are not asked.
 
 ### Sign-in through OpenID Connect: /api/v1/login/providers, /api/v1/login/oidc/…
 
@@ -1834,7 +1878,8 @@ with `", as <login name>"` where it is linked to a Massimo user
 (`"Home › Anna, as anna"`),
 and `integration`, with the integration's `uuid`.
 `display_name` stays as it is.
-`second_factor` says whether the user has one ("The second factor", below).
+`second_factor` says whether the user has one ("The second factor", below),
+`second_factor_required` whether its role requires one ("Roles").
 
 `POST /api/v1/users` creates one:
 
@@ -2586,12 +2631,15 @@ an unknown, used or old code is `404`, and a restart drops it.
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
 
-A role added, a capability added to one and a role enabled again ask for the password
+A role added, a capability added to one, a role enabled again
+and a second factor no longer required ask for the password
 ("The password asked again");
-a name, a capability taken away, disabling and a removal never do.
+a name, a capability taken away, disabling, a removal
+and requiring a second factor never do.
 
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
-`PUT /api/v1/roles/{key}/disabled`.
+`PUT /api/v1/roles/{key}/disabled`;
+`PUT /api/v1/roles/{key}/second-factor`.
 A role is a set of capabilities (Authentication).
 The six default roles keep their keys; each can be renamed (`name`,
 empty shows the key's translated default) and given another set,
@@ -2605,7 +2653,7 @@ and every capability with whether it is disabled, for a roles editor:
 ```json
 {
   "roles": [
-    {"key": "owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "created_at": "…", "updated_at": "…"},
+    {"key": "owner", "builtin": true, "disabled": false, "capabilities": ["read", "setpoint", …], "users": 1, "second_factor": false, "without_second_factor": 1, "created_at": "…", "updated_at": "…"},
     {"key": "operator", "name": "", "builtin": true, "disabled": false, "capabilities": ["backup", "configure", "discover", "lock", "read", "setpoint"], "users": 2, …},
     {"key": "night", "name": "Night shift", "builtin": false, "disabled": false, "capabilities": ["read", "setpoint"], "users": 0, …}
   ],
@@ -2624,6 +2672,19 @@ starting with a letter, kept in lower case; `201` with the role,
 `PUT /api/v1/roles/{key}/disabled` with `{"disabled": true}` disables a role:
 its users keep their login and are refused every route, with the reason,
 until it is enabled again.
+
+`PUT /api/v1/roles/{key}/second-factor` with `{"required": true}` requires a
+second factor of the role's users (AP SecondFactor, D26-B, D69-A),
+`false` no longer; `200` with the role.
+It needs `roles`; for `owner`, an owner (`403 role_second_owner_only`);
+`integration` takes none (`403 role_immutable`),
+its users signing in by no password.
+It holds from the next password sign-in: a user without a factor sets one up
+there ("The second step").
+The sessions the role's users have stay, and so do their API keys,
+but none of them makes a new key before it passed a factor ("Tokens").
+Each role carries `second_factor`, and `without_second_factor`,
+how many of its users sign in by a password and have no factor.
 
 ### Capabilities: /api/v1/capabilities
 

@@ -329,6 +329,7 @@ var askRoutes = []askRoute{
 	{"PUT /api/v1/roles/{key}", "a capability added", "the name; capabilities removed"},
 	{"DELETE /api/v1/roles/{key}", "–", "always"},
 	{"PUT /api/v1/roles/{key}/disabled", "false", "true"},
+	{"PUT /api/v1/roles/{key}/second-factor", "false", "true"},
 	{"PUT /api/v1/capabilities/{key}", "enabling", "disabling"},
 	{"POST /api/v1/integrations/{uuid}/approve", "always", "–"},
 	{"POST /api/v1/integrations/{uuid}/refuse", "–", "always"},

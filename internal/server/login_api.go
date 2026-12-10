@@ -45,11 +45,13 @@ type userView struct {
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	InvitedBy   string     `json:"invited_by,omitempty"`
 	AuthVersion int        `json:"auth_version"`
-	// SecondFactor says that the user has a second factor.
-	SecondFactor bool       `json:"second_factor"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
-	LastLoginAt  *time.Time `json:"last_login_at,omitempty"`
+	// SecondFactor says that the user has a second factor,
+	// SecondFactorRequired that its role requires one.
+	SecondFactor         bool       `json:"second_factor"`
+	SecondFactorRequired bool       `json:"second_factor_required"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	LastLoginAt          *time.Time `json:"last_login_at,omitempty"`
 	// May is what the caller may do with the user, in the users routes'
 	// answers (users_api.go); absent elsewhere.
 	May *userMay `json:"may,omitempty"`
@@ -85,6 +87,8 @@ type roleRef struct {
 	Key      string `json:"key"`
 	Name     string `json:"name,omitempty"`
 	Disabled bool   `json:"disabled"`
+	// SecondFactor says that the role requires a second factor.
+	SecondFactor bool `json:"second_factor"`
 }
 
 // tokenView is a token as the API shows it, without its secret.
@@ -218,7 +222,7 @@ func optTime(t time.Time) *time.Time {
 
 func viewUser(u store.User, invitedBy string) userView {
 	return userView{Name: u.Name, DisplayName: u.DisplayName, Role: u.Role, Disabled: u.Disabled, HasPassword: u.HasPassword, ExpiresAt: optTime(u.ExpiresAt),
-		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, SecondFactor: u.HasFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
+		InvitedBy: invitedBy, AuthVersion: u.AuthVersion, SecondFactor: u.HasFactor, SecondFactorRequired: u.RoleRequiresFactor, CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt, LastLoginAt: optTime(u.LastLoginAt)}
 }
 
 // viewToken is t as the API shows it, its life as the store gave it
@@ -444,17 +448,42 @@ type signIn struct {
 	// upgrade has the session come with a proof to upgrade the password of
 	// a user of version 1 with.
 	upgrade bool
+	// then, where not nil, is run once the session is made, and adds its
+	// fields to the answer.
+	then func(ctx context.Context, session store.Token) map[string]any
 }
 
 // needsSecond reports whether the sign-in of u gives nothing until the
 // second step (second_api.go).
 func (in signIn) needsSecond(u store.User) bool { return in.by == byPassword && u.HasFactor }
 
+// needsSetup reports whether the sign-in of u sets a second factor up
+// before it gives a session: a password's, by a user without one whose
+// role requires one (D26-B).
+func (in signIn) needsSetup(u store.User) bool {
+	return in.by == byPassword && !u.HasFactor && u.RoleRequiresFactor
+}
+
+// mayOpen refuses a session to a user who may not sign in at now: an
+// integration's, a disabled or an expired one.
+func mayOpen(u store.User, now time.Time) error {
+	switch {
+	case u.IntegrationID != 0:
+		return noWayIn(u)
+	case u.Disabled:
+		return refuse(http.StatusForbidden, codeUserAccountDisabled, u.Name)
+	case u.Expired(now):
+		return refuse(http.StatusForbidden, codeUserAccountExpired, u.Name)
+	}
+	return nil
+}
+
 // openSessionFrom answers a sign-in that matched: a user that may sign in
 // gets a session, and the failures of a password's attempt are cleared.
 // A password sign-in by a user with a second factor gets the pending step
-// instead, no session and nothing cleared (D22-A). An integration's user
-// gets none, by whatever it signed in (noWayIn). A session of a key names
+// instead, no session and nothing cleared (D22-A), and one whose role
+// requires a factor it has not got the step that sets one up (D26-B). An
+// integration's user gets none, by whatever it signed in (noWayIn). A session of a key names
 // the key and ends the key's earlier session; it is made only while the
 // key still holds the secret the request was let in with
 // (store.AddKeySessionAs; AP KeyLife, Block 5). A session is marked as
@@ -465,13 +494,8 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	st := s.opts.Store
 	ip := s.clientIP(r)
 	now := time.Now()
-	switch {
-	case u.IntegrationID != 0:
-		return noWayIn(u)
-	case u.Disabled:
-		return refuse(http.StatusForbidden, codeUserAccountDisabled, u.Name)
-	case u.Expired(now):
-		return refuse(http.StatusForbidden, codeUserAccountExpired, u.Name)
+	if err := mayOpen(u, now); err != nil {
+		return err
 	}
 	label := strings.TrimSpace(in.label)
 	if label == "" {
@@ -483,6 +507,10 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if in.needsSecond(u) {
 		in.label = label
 		return s.askSecond(w, r, u, in)
+	}
+	if in.needsSetup(u) {
+		in.label = label
+		return s.askSetup(w, r, u, in)
 	}
 	var tok store.Token
 	var secret, upgrade string
@@ -529,9 +557,15 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		s.log.Warn("api: session not touched", "error", err)
 	}
-	extra := in.extra
+	extra := maps.Clone(in.extra)
+	if extra == nil {
+		extra = map[string]any{}
+	}
 	if upgrade != "" {
-		extra = map[string]any{"upgrade": upgrade}
+		extra["upgrade"] = upgrade
+	}
+	if in.then != nil {
+		maps.Copy(extra, in.then(context.WithoutCancel(ctx), tok))
 	}
 	if err := st.NoteLogin(ctx, u.ID); err != nil {
 		s.log.Warn("api: login not noted", "error", err)
@@ -813,7 +847,7 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	tok := viewToken(cur)
 	// The role's set with what it includes, as every check takes it
 	// (principal.has).
-	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled}, heldCaps(setOf(caps), setOf(off)), &tok
+	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled, SecondFactor: role.SecondFactor}, heldCaps(setOf(caps), setOf(off)), &tok
 	if p.token.Kind == store.TokenSession {
 		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
 			me.PasswordUntil = &until

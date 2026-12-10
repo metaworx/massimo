@@ -136,6 +136,7 @@ var actions = map[string]string{
 	"PUT /api/v1/roles/{key}":                                    "role.update",
 	"DELETE /api/v1/roles/{key}":                                 "role.remove",
 	"PUT /api/v1/roles/{key}/disabled":                           "role.disable",
+	"PUT /api/v1/roles/{key}/second-factor":                      "role.second_factor",
 	"PUT /api/v1/capabilities/{key}":                             "capability.disable",
 	"PUT /api/v1/me/preferences/{key}":                           "preference.set",
 	"DELETE /api/v1/me/preferences/{key}":                        "preference.delete",
@@ -205,7 +206,7 @@ var changeLines = map[string]string{
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
 	"integration.update": "change", "integration.revoke": "change", "integration.link": "change",
-	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "capability.disable": "change",
+	"role.add": "change", "role.update": "change", "role.remove": "change", "role.disable": "change", "role.second_factor": "change", "capability.disable": "change",
 	// a secret asked for changes nothing until its first code
 	"second_factor.start": "", "second_factor.on": "change", "second_factor.off": "change", "second_factor.renew": "change", actionFactorReset: "change",
 	// the server's backups: a job writes its own server_backup lines
@@ -310,6 +311,14 @@ func auditOf(r *http.Request) *auditInfo {
 func auditTarget(r *http.Request, target string) {
 	if a := auditOf(r); a != nil {
 		a.target = target
+	}
+}
+
+// auditActor names who made the request's change, where its bearer does
+// not: the user whose sign-in set its second factor up.
+func auditActor(r *http.Request, u store.User) {
+	if a := auditOf(r); a != nil {
+		a.p = &principal{mode: modeUsers, user: u}
 	}
 }
 

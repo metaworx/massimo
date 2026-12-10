@@ -23,14 +23,19 @@ const maxRoleName = 64
 
 // roleView is a role as the API shows it.
 type roleView struct {
-	Key          string    `json:"key"`
-	Name         string    `json:"name,omitempty"`
-	Builtin      bool      `json:"builtin"`
-	Disabled     bool      `json:"disabled"`
-	Capabilities []string  `json:"capabilities"`
-	Users        int       `json:"users"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
+	Key          string   `json:"key"`
+	Name         string   `json:"name,omitempty"`
+	Builtin      bool     `json:"builtin"`
+	Disabled     bool     `json:"disabled"`
+	Capabilities []string `json:"capabilities"`
+	Users        int      `json:"users"`
+	// SecondFactor says that the role requires a second factor at a
+	// password sign-in; WithoutSecondFactor counts its users who sign in
+	// by a password and have none.
+	SecondFactor        bool      `json:"second_factor"`
+	WithoutSecondFactor int       `json:"without_second_factor"`
+	CreatedAt           time.Time `json:"created_at"`
+	UpdatedAt           time.Time `json:"updated_at"`
 }
 
 func viewRole(r store.Role) roleView {
@@ -38,7 +43,8 @@ func viewRole(r store.Role) roleView {
 	if r.Key == store.RoleOwner {
 		caps = append([]string(nil), capabilities...)
 	}
-	return roleView{Key: r.Key, Name: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
+	return roleView{Key: r.Key, Name: r.Name, Builtin: r.Builtin, Disabled: r.Disabled, Capabilities: caps, Users: r.Users,
+		SecondFactor: r.SecondFactor, WithoutSecondFactor: r.WithoutFactor, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt}
 }
 
 // capabilityView is one capability as GET /api/v1/capabilities shows it.
@@ -246,6 +252,56 @@ func (s *Server) putRoleDisabled(w http.ResponseWriter, r *http.Request) error {
 		return userFail(err)
 	}
 	s.log.Info("role disabled set", "role", key, "disabled", disabled, "remote", s.clientIP(r))
+	writeJSON(w, http.StatusOK, viewRole(ro))
+	return nil
+}
+
+// putRoleSecondFactor handles PUT /api/v1/roles/{key}/second-factor with
+// {"required": true|false}: whether the role's users give a second factor
+// at a password sign-in, one without a factor setting it up there
+// (second_api.go; AP SecondFactor, D26-B, D69-A). The owner's role, fixed
+// otherwise, takes it from an owner alone; the integration's takes none.
+// Turning it off asks for the password, turning it on does not.
+func (s *Server) putRoleSecondFactor(w http.ResponseWriter, r *http.Request) error {
+	st, err := s.userStore()
+	if err != nil {
+		return err
+	}
+	var req struct {
+		Required *bool `json:"required"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Required == nil {
+		return fail(http.StatusBadRequest, "body must be {\"required\": true|false}")
+	}
+	key := r.PathValue("key")
+	// What is refused is refused before anyone is asked for a password.
+	if key == store.RoleOwner && !s.allowed(principalOf(r), capOwner, r) {
+		return refuse(http.StatusForbidden, codeRoleSecondOwnerOnly)
+	}
+	was, ok, err := st.Role(r.Context(), key)
+	if err != nil {
+		return userFail(err)
+	}
+	if !ok {
+		return userFail(store.ErrNoRole)
+	}
+	if key == store.RoleIntegration {
+		return userFail(store.ErrImmutable)
+	}
+	if !*req.Required {
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
+	}
+	if err := st.SetRoleSecondFactor(r.Context(), key, *req.Required, byOf(r)); err != nil {
+		return userFail(err)
+	}
+	ro, _, err := st.Role(r.Context(), key)
+	if err != nil {
+		return userFail(err)
+	}
+	s.log.Info("role second factor set", "role", key, "required", *req.Required, "remote", s.clientIP(r))
+	auditSubject(r, map[string]any{"id": was.ID, "key": was.Key, "name": was.Name})
 	writeJSON(w, http.StatusOK, viewRole(ro))
 	return nil
 }

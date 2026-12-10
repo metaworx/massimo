@@ -10,6 +10,13 @@ package server
 //
 //	POST /api/v1/login/second   {pending, code | recovery}   → the session, or the proof
 //
+// A password sign-in by a user without a factor whose role requires one
+// gives a pending step too, one that sets the factor up (AP SecondFactor
+// v1.5, Block 8): a new secret, whose first code, sent the same way with
+// end_others if wanted, stores the factor and gives the session with its
+// recovery codes. The password asked again on a running session does not
+// set one up (D92-A).
+//
 // The pending step lasts secondTTL, is held to the address of the
 // password, is used once and takes secondTries codes (D22-A, D63-A). It
 // is kept in memory (D64-A); the last code taken, the recovery codes and
@@ -82,6 +89,9 @@ type pendingSecond struct {
 	// upgrade has the session come with a proof to upgrade a user of
 	// version 1 with (D66-A).
 	upgrade bool
+	// setup is the new secret of a step that sets a factor up, nil for a
+	// step that asks for the code of one.
+	setup []byte
 	// tries counts the wrong codes. It and login.locked change under
 	// Server.factorMu alone.
 	tries   int
@@ -110,7 +120,38 @@ func (s *Server) askSecond(w http.ResponseWriter, r *http.Request, u store.User,
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
-	p := &pendingSecond{login: *in.attempt, user: u.ID, version: u.Version, label: in.label, upgrade: in.upgrade}
+	p := &pendingSecond{}
+	id, err := s.holdSecond(ctx, p, u, in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"second": f.Kind, "pending": id, "expires_at": p.expires, "recovery_left": left})
+	return nil
+}
+
+// askSetup answers a password sign-in by the user u, whose role requires a
+// second factor it has not got, with the pending step that sets one up
+// (D26-B): no session until the first code of the new secret.
+func (s *Server) askSetup(w http.ResponseWriter, r *http.Request, u store.User, in signIn) error {
+	secret, shown, err := s.newSecret(u)
+	if err != nil {
+		return err
+	}
+	p := &pendingSecond{setup: secret}
+	id, err := s.holdSecond(r.Context(), p, u, in)
+	if err != nil {
+		return err
+	}
+	shown["second"], shown["pending"], shown["expires_at"] = "enrol", id, p.expires
+	writeJSON(w, http.StatusOK, shown)
+	return nil
+}
+
+// holdSecond keeps p as the pending step of the sign-in in of u, and
+// returns its identifier. No failure is cleared, and a password of version
+// 1, which no start has counted, counts here (D62-A).
+func (s *Server) holdSecond(ctx context.Context, p *pendingSecond, u store.User, in signIn) (string, error) {
+	p.login, p.user, p.version, p.label, p.upgrade = *in.attempt, u.ID, u.Version, in.label, in.upgrade
 	if !in.counted {
 		p.login.locked = s.countFailure(ctx, p.login.userKey, p.login.addrKey, p.login.ip)
 	}
@@ -118,10 +159,9 @@ func (s *Server) askSecond(w http.ResponseWriter, r *http.Request, u store.User,
 	p.expires = now.Add(secondTTL)
 	id, ok := s.logins.addSecond(p, now)
 	if !ok {
-		return passwordBusy(store.ErrBusy)
+		return "", passwordBusy(store.ErrBusy)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"second": f.Kind, "pending": id, "expires_at": p.expires, "recovery_left": left})
-	return nil
+	return id, nil
 }
 
 // countFailure counts a failed sign-in against a name and an address, and
@@ -138,16 +178,21 @@ func (s *Server) countFailure(ctx context.Context, userKey, addrKey, ip string) 
 }
 
 // loginSecondRequest is the body of POST /api/v1/login/second: the
-// pending step, and its code or one of the recovery codes.
+// pending step, and its code or one of the recovery codes. EndOthers goes
+// with the first code of a step that sets a factor up: the user's other
+// sessions and API keys end (D23-A).
 type loginSecondRequest struct {
-	Pending  string `json:"pending"`
-	Code     string `json:"code,omitempty"`
-	Recovery string `json:"recovery,omitempty"`
+	Pending   string `json:"pending"`
+	Code      string `json:"code,omitempty"`
+	Recovery  string `json:"recovery,omitempty"`
+	EndOthers bool   `json:"end_others,omitempty"`
 }
 
 // loginSecond handles POST /api/v1/login/second: the right code of a
 // pending step, or a recovery code, gives what the password asked for, a
 // session marked as having passed the factor, or a proof of the password.
+// The right first code of a step that sets a factor up stores it, and the
+// session comes with its recovery codes.
 func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	if err := s.loginMode(r.Context()); err != nil {
 		return err
@@ -156,11 +201,17 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Pending == "" || (req.Code == "") == (req.Recovery == "") {
 		return fail(http.StatusBadRequest, "body must have \"pending\" and \"code\" or \"recovery\"")
 	}
-	p, u, err := s.passSecond(w, r, req)
+	p, u, codes, err := s.passSecond(w, r, req)
 	if err != nil {
 		return err
 	}
 	in := signIn{by: bySecondFactor, label: p.label, attempt: &p.login, upgrade: p.upgrade}
+	if p.setup != nil {
+		in.extra = map[string]any{"recovery_codes": codes}
+		in.then = func(ctx context.Context, session store.Token) map[string]any {
+			return s.factorStored(ctx, u, session.ID, req.EndOthers)
+		}
+	}
 	if p.login.purpose == purposeProof {
 		return s.givePasswordProof(w, r, u, in)
 	}
@@ -168,10 +219,11 @@ func (s *Server) loginSecond(w http.ResponseWriter, r *http.Request) error {
 }
 
 // passSecond judges the code of a pending step and, where it is right,
-// spends the step and returns it with its user. Anything that changed
-// since the password ends the step: the user, its password, the password
+// spends the step and returns it with its user, and for a step that sets
+// a factor up the new factor's recovery codes. Anything that changed since
+// the password ends the step: the user, its password, the password
 // sign-in, its factor.
-func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSecondRequest) (*pendingSecond, store.User, error) {
+func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSecondRequest) (*pendingSecond, store.User, []string, error) {
 	ctx := r.Context()
 	st := s.opts.Store
 	var none store.User
@@ -180,7 +232,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	ip := s.clientIP(r)
 	p, ok := s.logins.second(req.Pending, s.askNow())
 	if !ok || p.login.addrKey != store.LockoutAddr(ip) {
-		return nil, none, refuse(http.StatusUnauthorized, codeSecondNotStarted)
+		return nil, none, nil, refuse(http.StatusUnauthorized, codeSecondNotStarted)
 	}
 	auditTarget(r, "user:"+p.login.name)
 	// The lockout holds the codes as it holds the passwords, but not by
@@ -192,11 +244,11 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		return key
 	}
 	if err := s.lockedOut(w, ctx, held(p.login.addrKey), held(p.login.userKey)); err != nil {
-		return nil, none, err
+		return nil, none, nil, err
 	}
-	end := func(err error) (*pendingSecond, store.User, error) {
+	end := func(err error) (*pendingSecond, store.User, []string, error) {
 		s.logins.endSecond(req.Pending)
-		return nil, none, err
+		return nil, none, nil, err
 	}
 	gone := refuse(http.StatusUnauthorized, codeSecondNotStarted)
 	if !st.PasswordLogin(ctx) {
@@ -204,15 +256,26 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	}
 	u, ok, err := st.User(ctx, p.login.name)
 	if err != nil {
-		return nil, none, fail(http.StatusInternalServerError, "%v", err)
+		return nil, none, nil, fail(http.StatusInternalServerError, "%v", err)
 	}
 	if !ok || u.ID != p.user || u.Version != p.version {
 		return end(gone)
 	}
+	if p.setup != nil {
+		codes, err := s.setUpFactor(r, p, u, req)
+		switch {
+		case errors.Is(err, store.ErrHasFactor): // set up meanwhile
+			return end(gone)
+		case err != nil:
+			return nil, none, nil, err
+		}
+		s.logins.endSecond(req.Pending)
+		return p, u, codes, nil
+	}
 	f, ok, err := st.Factor(ctx, u.ID)
 	switch {
 	case err != nil:
-		return nil, none, fail(http.StatusInternalServerError, "%v", err)
+		return nil, none, nil, fail(http.StatusInternalServerError, "%v", err)
 	case !ok:
 		return end(gone)
 	case f.SecretLost:
@@ -220,7 +283,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	case req.Code != "" && f.CodesClosed():
 		// Not judged, so neither counted nor a try: a recovery code is
 		// still taken.
-		return nil, none, refuse(http.StatusForbidden, codeSecondCodesClosed)
+		return nil, none, nil, refuse(http.StatusForbidden, codeSecondCodesClosed)
 	}
 	right, failures, err := s.judgeFactor(ctx, f, req.Code, req.Recovery)
 	switch {
@@ -229,7 +292,7 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 	case errors.Is(err, store.ErrFactorLost):
 		return end(refuse(http.StatusForbidden, codeSecondFactorLost))
 	case err != nil:
-		return nil, none, fail(http.StatusInternalServerError, "%v", err)
+		return nil, none, nil, fail(http.StatusInternalServerError, "%v", err)
 	}
 	if !right {
 		auditAction(r, "login.failed")
@@ -240,13 +303,80 @@ func (s *Server) passSecond(w http.ResponseWriter, r *http.Request, req loginSec
 		if p.tries >= secondTries {
 			s.logins.endSecond(req.Pending)
 		}
-		return nil, none, refuse(http.StatusUnauthorized, codeSecondWrong, secondTries-p.tries)
+		return nil, none, nil, refuse(http.StatusUnauthorized, codeSecondWrong, secondTries-p.tries)
 	}
 	s.logins.endSecond(req.Pending)
 	if req.Recovery != "" {
 		s.recoveryUsed(ctx, u, ip)
 	}
-	return p, u, nil
+	return p, u, nil, nil
+}
+
+// setUpFactor takes the first code of a pending step that sets a factor up,
+// stores the factor and returns its recovery codes. A wrong code counts
+// nowhere and spends nothing, being a code of a secret the caller was just
+// given, as in My profile; store.ErrHasFactor is a factor set up since the
+// password. The caller holds factorMu.
+func (s *Server) setUpFactor(r *http.Request, p *pendingSecond, u store.User, req loginSecondRequest) ([]string, error) {
+	if req.Code == "" {
+		return nil, fail(http.StatusBadRequest, "this step sets a second factor up: give \"code\", the app's first")
+	}
+	now := s.askNow()
+	step, ok := totp.Check(p.setup, req.Code, now, 0)
+	if !ok {
+		return nil, refuse(http.StatusForbidden, codeSecondCodeWrong)
+	}
+	// Nothing is stored for a user who gets no session, and so would never
+	// see the recovery codes.
+	if err := mayOpen(u, now); err != nil {
+		return nil, err
+	}
+	codes, err := s.opts.Store.SetFactor(r.Context(), u.ID, p.setup, step)
+	if errors.Is(err, store.ErrHasFactor) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, userFail(err)
+	}
+	delete(s.enrolments, u.ID)
+	s.logins.dropProofs(u.ID) // given without a code (D86-A)
+	ip := s.clientIP(r)
+	// The row and the line say that the factor was turned on, by its user.
+	auditAction(r, "second_factor.on")
+	auditActor(r, u)
+	auditSubject(r, userSubject(u))
+	s.log.Info("second factor turned on", "user", u.Name, "at", "sign-in", "others_ended", req.EndOthers, "remote", ip)
+	s.tellFactor(u.ID, factorOn, nil)
+	return codes, nil
+}
+
+// factorStored is what follows a factor stored, for the user u whose
+// session keep set it up: every other session forgets that a password was
+// entered on it, since none came with a code (D87-A), and with endOthers
+// the user's other sessions and API keys end (D23-A). It returns what the
+// answer says of that.
+func (s *Server) factorStored(ctx context.Context, u store.User, keep int64, endOthers bool) map[string]any {
+	st := s.opts.Store
+	if tokens, err := st.Tokens(ctx, u.ID); err != nil {
+		s.log.Warn("api: the other sessions not read", "user", u.Name, "error", err)
+	} else {
+		for _, t := range tokens {
+			if t.ID != keep {
+				s.marks.forget(t.ID)
+			}
+		}
+	}
+	answer := map[string]any{}
+	if endOthers {
+		ended, err := st.RevokeOtherTokens(ctx, u.ID, keep)
+		if err != nil {
+			s.log.Error("api: the other sessions and keys not ended", "user", u.Name, "error", err)
+			answer["end_failed"] = true
+		} else {
+			answer["ended"] = append([]int64{}, ended...)
+		}
+	}
+	return answer
 }
 
 // judgeFactor judges a code, or else a recovery code, against the factor
@@ -548,15 +678,9 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
-	host := s.opts.ServerName
-	if host == "" {
-		host, _ = hostName()
-	}
-	secret := totp.NewSecret()
-	uri := totp.URI(secret, u.Name, host)
-	qr, err := totp.QR(uri)
+	secret, shown, err := s.newSecret(u)
 	if err != nil {
-		return fail(http.StatusInternalServerError, "%v", err)
+		return err
 	}
 	e := pendingEnrolment{token: principalOf(r).token.ID, secret: secret, expires: s.askNow().Add(enrolTTL)}
 	s.factorMu.Lock()
@@ -565,8 +689,26 @@ func (s *Server) startSecondFactor(w http.ResponseWriter, r *http.Request) error
 	}
 	s.enrolments[u.ID] = e
 	s.factorMu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"secret": totp.Groups(secret), "uri": uri, "qr": qr, "expires_at": e.expires})
+	shown["expires_at"] = e.expires
+	writeJSON(w, http.StatusOK, shown)
 	return nil
+}
+
+// newSecret makes a secret for u to set an authenticator app up with, and
+// what an answer shows of it: the secret in groups of four, the otpauth
+// link and the link's QR code.
+func (s *Server) newSecret(u store.User) ([]byte, map[string]any, error) {
+	host := s.opts.ServerName
+	if host == "" {
+		host, _ = hostName()
+	}
+	secret := totp.NewSecret()
+	uri := totp.URI(secret, u.Name, host)
+	qr, err := totp.QR(uri)
+	if err != nil {
+		return nil, nil, fail(http.StatusInternalServerError, "%v", err)
+	}
+	return secret, map[string]any{"secret": totp.Groups(secret), "uri": uri, "qr": qr}, nil
 }
 
 // enrolRequest is the body of PUT /api/v1/users/{name}/second-factor.
@@ -626,25 +768,8 @@ func (s *Server) confirmSecondFactor(w http.ResponseWriter, r *http.Request) err
 			s.log.Warn("api: the session not marked as having passed the second factor", "user", u.Name, "error", err)
 		}
 	}
-	if tokens, err := st.Tokens(ctx, u.ID); err != nil {
-		s.log.Warn("api: the other sessions not read", "user", u.Name, "error", err)
-	} else {
-		for _, t := range tokens {
-			if t.ID != p.token.ID {
-				s.marks.forget(t.ID)
-			}
-		}
-	}
-	answer := map[string]any{"recovery_codes": codes}
-	if req.EndOthers {
-		ended, err := st.RevokeOtherTokens(ctx, u.ID, p.token.ID)
-		if err != nil {
-			s.log.Error("api: the other sessions and keys not ended", "user", u.Name, "error", err)
-			answer["end_failed"] = true
-		} else {
-			answer["ended"] = append([]int64{}, ended...)
-		}
-	}
+	answer := s.factorStored(ctx, u, p.token.ID, req.EndOthers)
+	answer["recovery_codes"] = codes
 	auditSubject(r, userSubject(u))
 	s.log.Info("second factor turned on", "user", u.Name, "others_ended", req.EndOthers, "remote", s.clientIP(r))
 	s.tellFactor(u.ID, factorOn, nil)

@@ -270,6 +270,10 @@ export interface Role {
   capabilities?: string[];
   /** Users with this role */
   users: number;
+  /** The role requires a second factor at a password sign-in */
+  second_factor: boolean;
+  /** Its users who sign in by a password and have no second factor */
+  without_second_factor: number;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
@@ -289,6 +293,11 @@ export interface RoleChange {
   name?: string;
   /** Replaces the set */
   capabilities?: string[];
+}
+
+export interface RoleSecondFactor {
+  /** The role requires a second factor */
+  required: boolean;
 }
 
 export interface Capability {
@@ -371,6 +380,28 @@ export interface SecondStep {
   recovery_left: number;
 }
 
+/**
+ * A password that matched, of a user without a second factor whose role
+ * requires one, waiting for the first code of a new one.
+ */
+export interface SecondSetupStep {
+  /** A factor is to be set up */
+  second: "enrol";
+  /** The pending step, for POST /api/v1/login/second alone; no token */
+  pending: string;
+  /**
+   * Five minutes from now
+   * @format date-time
+   */
+  expires_at: string;
+  /** The secret in base32, in groups of four, to type into the app */
+  secret: string;
+  /** The otpauth link */
+  uri: string;
+  /** The link's QR code, a data:image/svg+xml URL */
+  qr: string;
+}
+
 /** The pending step and either code or recovery. */
 export interface LoginSecond {
   pending: string;
@@ -378,6 +409,11 @@ export interface LoginSecond {
   code?: string;
   /** One of the recovery codes */
   recovery?: string;
+  /**
+   * With the first code of a setup step: end the user's other sessions and API
+   * keys
+   */
+  end_others?: boolean;
 }
 
 /** A user's second factor; without one, enabled false alone. */
@@ -623,6 +659,17 @@ export interface Session {
   upgrade?: string;
   /** After a sign-in through an OpenID Connect provider: the provider's key */
   provider?: string;
+  /**
+   * After a sign-in that set a second factor up: its recovery codes, shown once
+   */
+  recovery_codes?: string[];
+  /**
+   * After such a sign-in with end_others: the ids of the sessions and keys
+   * ended
+   */
+  ended?: number[];
+  /** The factor is set up, but the others could not be ended */
+  end_failed?: boolean;
   /** As GET /api/v1/me lists them; absent where there are none */
   failed_sign_ins?: FailedSignIn[];
 }
@@ -684,6 +731,8 @@ export interface User {
   auth_version: number;
   /** The user has a second factor */
   second_factor: boolean;
+  /** The user's role requires a second factor */
+  second_factor_required: boolean;
   /** @format date-time */
   created_at: string;
   /** @format date-time */
@@ -786,6 +835,8 @@ export interface RoleRef {
   /** The display name; empty shows the key's translated default */
   name?: string;
   disabled?: boolean;
+  /** The role requires a second factor */
+  second_factor?: boolean;
 }
 
 /** A session or an API key, without its secret */

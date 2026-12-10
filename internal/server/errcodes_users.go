@@ -132,6 +132,7 @@ var (
 	codeRoleBeyondIntegration      = errorCode("role_beyond_integration", "the role %s lies beyond the maximum of its integration", "role")
 	codeRoleIntegrationOnly        = errorCode("role_integration_only", "the role integration is an integration's and its users' alone")
 	codeRoleOwnerOnly              = errorCode("role_owner_only", "only an owner gives the role owner")
+	codeRoleSecondOwnerOnly        = errorCode("role_second_owner_only", "only an owner sets whether the role owner requires a second factor")
 	codeCapabilityRequiredToGive   = errorCode("capability_required_to_give", "capability %q required to give the role %s", "capability", "role")
 	codeCapabilityRequiredToCreate = errorCode("capability_required_to_create", "capability %q required to create a user with the role %s", "capability", "role")
 	codePasswordProofWrong         = errorCode("password_proof_wrong", "proof is wrong, used or too old: sign in again to prove the current password")
