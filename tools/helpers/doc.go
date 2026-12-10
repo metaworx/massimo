@@ -10,5 +10,7 @@
 // name, its first letter folded, and its parameter and result types are
 // those of an exported function of the kit, fails `go test`, unless allowed.txt names the pair with its reason.
 // The list starts with the copies there were and only falls. It has no
-// code of its own; helpers_test.go is the check.
+// code of its own; helpers_test.go is the check. kitlist_test.go holds the
+// list of the kit in docs/testing.md, "The kit", to the exported names of
+// internal/testkit and its packages (AP TestHelpers v1.1, Block 2).
 package helpers

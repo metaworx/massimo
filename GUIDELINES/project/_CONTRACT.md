@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.30.0)
+# {{project_name}} — Project Contract (v1.31.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -165,6 +165,16 @@ the ones an agent trips over most come first:
   A new API route gets a test that checks the exact line sent to the fake Cube,
   and `TestOpenAPICoversRoutes` fails when `docs/api-v1-openapi.yaml` and the
   routes differ.
+  A test helper is extended or updated, always towards generalization,
+  unless thorough reasons speak against it, and is never copied;
+  a new one says why no helper of the kit could be extended
+  (the shared rule is `{{shared_root}}/CODE_STYLE.md` §3 and `{{shared_root}}/lang/go/TESTING.md` §9).
+  The kits are `tools/ui-test/helpers.py` and `conftest.py`,
+  and `internal/testkit` with `cubewatch` and `storekit`;
+  their lists are `docs/ui-testing.md` section 1 (the index)
+  and `docs/testing.md` ("The kit"),
+  and the guards (`tools/ui-test/idioms/`, `tools/helpers/`) refuse a copy
+  and a name a list lacks.
   A flaky test's fix that is a pattern becomes a documented kit helper
   that every place of the pattern uses,
   the tests' front page (`docs/testing.md`) names it,
