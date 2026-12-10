@@ -20,8 +20,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms, show_view,
-                     undo, wait_held, wait_rooms, wait_until, sign_in)
+from helpers import (safe_route, OPERATOR_PASSWORD, OWNER_PASSWORD, answer_ask, cleanup, frames, named_buttons, proofs_of, released, scaled_ms,
+                     show_view, undo, wait_held, wait_rooms, wait_until, sign_in, own_page)
 
 CLIENT_ID = "massimo-ui-test"
 SECRET = "ui-test-secret"
@@ -194,7 +194,7 @@ def test_a_provider_added_is_asked(page, case, watch, provider):
 def sign_in_through(new_context, key, user, name):
     """Signed out: the card's button, the provider, back signed in as
     the user."""
-    ctx = new_context()
+    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
     try:
         other = ctx.new_page()
         other.goto(URL)
@@ -253,14 +253,13 @@ def test_assign_by_user_id(page, case, new_context, provider):
         api_call("DELETE", f"api/v1/users/{user}")
 
 
-def test_a_refused_account(new_context, case, guard, provider):
+def test_a_refused_account(new_context, case, guard, watch, provider):
     """An account the server does not know comes back to the card, which
     says so."""
     key = f"nobody-{case.width}-{case.lang}"
     api_call("POST", "api/v1/providers", {"key": key, "name": "Nobody", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
     try:
-        ctx = new_context()
-        page = ctx.new_page()
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in card"
         with page.expect_navigation(url=back_at_page, timeout=scaled_ms(10)):
@@ -271,7 +270,7 @@ def test_a_refused_account(new_context, case, guard, provider):
             "the account is not known here"
         assert page.locator("#login-error").is_hidden(), "the password form's line stays empty"
         assert "#oidc" not in page.url, "the reason is gone from the address"
-        ctx.close()
+        page.context.close()
     finally:
         api_call("DELETE", f"api/v1/providers/{key}")
 
@@ -294,9 +293,7 @@ def test_a_late_provider_start_stays_on_the_page(new_context, case, guard, watch
     api_call("POST", "api/v1/providers", {"key": key, "name": "Late", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
     start = f"**/api/v1/login/oidc/{key}"
     try:
-        page = new_context().new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         held = []
         # a navigation to the provider answered with no content, so that the page stays for the test's end
         safe_route(page, provider.issuer + "/**", lambda route: route.fulfill(status=204))
@@ -366,9 +363,7 @@ def test_a_provider_page_that_keeps_the_page_leaves_the_card_open(new_context, c
     key = f"stays-{case.width}-{case.lang}"
     api_call("POST", "api/v1/providers", {"key": key, "name": "Stays", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
     try:
-        page = new_context().new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         stopped = []
 
         def stop(route):
@@ -469,7 +464,7 @@ def test_groups_admitted(page, new_context, case, provider):
         assert panel.locator("[name=allowed_groups]").input_value() == "family, admins", "the groups admitted"
         assert panel.locator("[name=groups_claim]").input_value() == "groups", "the claim, by default"
 
-        ctx = new_context()
+        ctx = new_context()  # not own_page: a second page beside the test's `page`, which the guard follows
         other = ctx.new_page()
         other.goto(URL)
         assert wait_until(other, "document.getElementById('login-dialog').open", 5), "the sign-in card"

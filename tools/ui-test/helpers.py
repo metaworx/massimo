@@ -670,6 +670,12 @@ def taken(page, predicate, seconds=5, **kw):
         f"the page read the answer of {answer.request.method} {answer.url} within {scaled(seconds):g} s"
 
 
+def request_taken(page, end, method="GET"):
+    """taken for the page's request of method (a GET) whose URL ends with
+    end: a block whose end waits until the page has read the answer."""
+    return taken(page, lambda r: r.request.method == method and r.url.endswith(end))
+
+
 # --- a held request let go ------------------------------------------------
 
 # The page's own limit for a request's answer, in ms (waitOf of app.js,
@@ -723,6 +729,22 @@ def released(page, route, fallback=False, read=True, **answer):
         assert wait_until(page, "(window.__uiTaken || []).slice(%d).some((a) => a.url === %s)" % (start, json.dumps(info.value.url)), limit), \
             f"the page read the answer of {what} within {scaled(limit):g} s"
     return info.value
+
+
+def answer_all(held, body="{}", status=200, *, page=None, until=None, why="the answers taken"):
+    """Answers every held write with a stub and clears the list: route.fulfill
+    with body (a string, or a dict or list sent as JSON; "{}" by default)
+    and status (200). With until, a script of the page that page waits to
+    turn true afterwards (why says what it shows): a tile whose write is
+    over, say. For the routes of a held list a test fulfils alike; a
+    single request let go with its answer waited for is released."""
+    if not isinstance(body, str):
+        body = json.dumps(body)
+    for route in held:
+        route.fulfill(status=status, content_type="application/json", body=body)
+    held.clear()
+    if until is not None:
+        assert wait_until(page, until, 5), why
 
 
 # The page's poll timer cleared, the one it runs, and handed back.
@@ -2451,6 +2473,25 @@ def sessions_of(user):
     return {t["id"] for t in api_call("GET", f"api/v1/users/{user}/tokens") or [] if t.get("kind") == "session"}
 
 
+# --- the users and keys a test makes -------------------------------------
+
+def remove_user(name):
+    """A user the test made, gone again; none is fine (a 404)."""
+    from conftest import api_call  # conftest imports this file
+    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+
+
+def revoke_keys(label, *, exact=False):
+    """The operator's API keys whose label starts with label (with exact,
+    whose label is label) revoked, so that the four cases leave the server
+    as they found it."""
+    from conftest import api_call  # conftest imports this file
+    for tk in api_call("GET", "api/v1/users/operator/tokens") or []:
+        got = tk.get("label") or ""
+        if (got == label) if exact else got.startswith(label):
+            api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
+
+
 # --- the password asked again ---------------------------------------------
 
 # The header of a proof of the password (docs/api-v1.md, "The password
@@ -2486,25 +2527,132 @@ def answer_ask(page, user, password):
 
 # --- a page of its own ------------------------------------------------------
 
-def owner_page(new_context, guard, watch, url, token, clock=False):
-    """A page of its own with the owner's key token at url, the tiles
-    shown (wait_started) and the stream open, as the fixture page has
-    it: for a test that signs out or meets a 401 (test_pairing_updates.py,
-    test_repair_updates.py); with clock, under Playwright's clock, its
-    time flowing as the real one (page.clock.run_for moves it on), as the
-    mark clock gives the fixture page."""
-    ctx = new_context()
-    if token:
-        ctx.add_init_script(f"localStorage.setItem('massimo.token', {token!r})")
+
+# The script that gives a page the app's JavaScript bridge
+# (fake_bridge.js, window.__fakeBridgeConfig).
+FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
+
+# What own_page leaves out of a page that stands for itself: no who-is-in stub, no load.
+_BARE = object()
+_KEY = object()
+
+
+def me_route(page, answer):
+    """GET /api/v1/me answered by answer(): a dict, or None for the server's own answer."""
+    def handle(route):
+        body = answer()
+        if body is None:
+            return route.continue_()
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    safe_route(page, "**/api/v1/me", handle)
+
+
+def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, bridge_token=_KEY, more=None, init=None, clock=False, url=None,
+             address="", token=None, ready=None, fresh_preferences=False, **ctx_args):
+    """A page of its own, in a context of its own (ctx_args go to
+    new_context), watched for page errors, its requests noted in
+    page.requests as (method, url): the one starter of the suite's own
+    pages, as options say.
+
+    Alone it is a bare page, not loaded and without the test's token, for
+    a test that signs in by name (sign_in) or loads it itself.
+    With me, the page is loaded at url (the server's by default, address
+    added) with the owner's key as its token and GET /api/v1/me stubbed
+    from its start (me_route): me a dict, or a function that gives one, or
+    None for the server's own answer.
+    token says the key without me: True for the owner's key, a string for
+    another key, False for none, "first" for the owner's key at the page's
+    first load alone, as a browser keeps it, so that a reload after the
+    session ended starts with the token the page kept, where the page
+    fixture's token comes back at every load.
+    app: the login status of the app's bridge (FAKE_BRIDGE), where the
+    page runs in the app, the key in the bridge's configuration
+    (bridge_token, the owner's key by default, None for none; more adds
+    to the configuration), and the page is loaded; bridge: the bridge's
+    whole configuration, for a page that is not a server's (the Connect
+    page).
+    fresh_preferences: the server's preferences cleared first.
+    init: a script run before the page's own. clock: under Playwright's
+    clock, its time flowing until the test pauses it.
+    ready loads the page (even without me) and waits for it: "card", the
+    sign-in card open; "started", the room tiles shown and the stream open."""
+    from conftest import TOKEN, URL, clear_preferences  # conftest imports this file
+    assert ready in (None, "card", "started"), f"own_page: ready is 'card' or 'started', not {ready!r}"
+    assert token in (None, True, False, "first") or isinstance(token, str), f"own_page: token is True, False, 'first' or a key, not {token!r}"
+    stubbed = me is not _BARE
+    if token is None:
+        token = stubbed and app is None and bridge is None
+    if fresh_preferences:
+        clear_preferences()
+    ctx = new_context(**ctx_args)
     if clock:
         ctx.clock.install()
+    in_app = app is not None
+    if app is not None and bridge is None:
+        bridge = {"kind": "server", "token": TOKEN if bridge_token is _KEY else bridge_token, "login": app, **(more or {})}
+    if bridge is not None:
+        ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps(bridge)};")
+        ctx.add_init_script(path=FAKE_BRIDGE)
+    elif token == "first":
+        ctx.add_init_script("if (!sessionStorage.getItem('ui-test-token')) {"
+                            f" sessionStorage.setItem('ui-test-token', '1'); localStorage.setItem('massimo.token', {TOKEN!r}); }}")
+    elif token:
+        key = TOKEN if token is True else token
+        ctx.add_init_script(f"localStorage.setItem('massimo.token', {key!r})")
+    if init:
+        ctx.add_init_script(init)
     page = ctx.new_page()
     guard.page = page
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.goto(url)
-    wait_rooms(page)
-    assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
+    page.requests = []
+    page.on("request", lambda r: page.requests.append((r.method, r.url)))
+    if stubbed:
+        me_route(page, me if callable(me) else (lambda: me))
+    if stubbed or ready or in_app:
+        page.goto((url or URL) + address)
+    if ready == "card":
+        page.locator("#login-dialog[open]").wait_for()
+    elif ready == "started":
+        wait_rooms(page)
+        assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
     return page
+
+
+def stub_creation(page, posts=None, *, stage=None):
+    """The owner's creation stubbed: the password's registration and the
+    sign-in in the page (the sign-in's session is the owner's key), and
+    POST /api/v1/users answered 201, its URL noted in posts where a list
+    is given and, with stage (a dict), stage["me"] set to None, so that
+    who is in is the server's own (the owner's key) from then on."""
+    from conftest import TOKEN  # conftest imports this file
+
+    def users(route):
+        if route.request.method != "POST":
+            return route.continue_()
+        if posts is not None:
+            posts.append(route.request.url)
+        if stage is not None:
+            stage["me"] = None
+        route.fulfill(status=201, content_type="application/json", body="{}")
+    safe_route(page, "**/api/v1/users", users)
+    page.evaluate("""(token) => {
+      registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
+      signIn = async () => ({ token });
+    }""", TOKEN)
+
+
+# --- the page set up, a request told ----------------------------------------
+
+def expert(page, on=True):
+    """Expert mode for this page alone, as the rooms' tests set it: the
+    setting in the page's state, not setSetting, which would store it on
+    the server."""
+    page.evaluate("(on) => { state.settings.expert = on; applySettings(); }", on)
+
+
+def is_read(end, method="GET"):
+    """A test of a request: of method (a GET), its path ending with end."""
+    return lambda r: r.method == method and r.url.split("?")[0].endswith(end)
 
 
 # --- the repairs' routes --------------------------------------------------
@@ -2788,3 +2936,44 @@ class AlertsStub:
     def off(self):
         if not self.page.is_closed():
             self.page.unroute(LOG_ALERTS, self.routed)
+
+
+# --- small helpers of many tests --------------------------------------------
+
+
+def setting(key):
+    """A setting as GET /api/v1/settings gives it."""
+    from conftest import api_call  # conftest imports this file
+    return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
+
+
+def days_ahead(page, days, hhmm):
+    """A day so many days from the page's today at a time, as a date and time field holds it."""
+    return page.evaluate("""([days, hhmm]) => {
+      const d = new Date(), p = (n) => String(n).padStart(2, "0");
+      const w = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+      return w.getFullYear() + "-" + p(w.getMonth() + 1) + "-" + p(w.getDate()) + "T" + hhmm;
+    }""", [days, hhmm])
+
+
+def has_focus(page, sel):
+    """Whether the element of selector has the focus."""
+    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel)
+
+
+def open_house(page):
+    """The House panel opened with AUTO."""
+    page.locator("#house-auto").click()
+    page.locator("#house-panel").wait_for(state="visible")
+
+
+def toast_gone(page):
+    """Waits until the page's toast is hidden."""
+    return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
+
+
+def sign_icons(summary):
+    """The icons of a problems' summary, each by its symbols: a sign with
+    a mark as its drawing and its mark, "#icon-radio-small+#mark-corner-x"."""
+    return [svg.evaluate("(s) => [...s.querySelectorAll('use')].map((u) => u.getAttribute('href')).join('+')")
+            for svg in summary.locator("svg").all()]

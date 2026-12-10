@@ -11,8 +11,8 @@ import pytest
 
 from conftest import URL, address_failures, api_call
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard,
-                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width,
-                     show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in)
+                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
+                     sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, own_page)
 
 
 def test_users_and_roles(page, case):
@@ -417,14 +417,6 @@ def test_profile_failure_in_the_toast(page, case, watch):
     show_view(page, "tiles")
 
 
-def revoke_keys(prefix):
-    """The operator's API keys whose label starts with prefix are
-    revoked, so that the four cases leave the server as they found it."""
-    for tk in api_call("GET", "api/v1/users/operator/tokens") or []:
-        if (tk.get("label") or "").startswith(prefix):
-            api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
-
-
 # The password of the owners the key tests make, who sign in by it.
 KEEPER_PASSWORD = "pass-word-kp-83"
 
@@ -766,7 +758,7 @@ def test_keep_while_unused(new_context, case, watch, guard):
     puts, posts = [], []
     focused = "document.activeElement && document.activeElement.matches(%r)"
     try:
-        page = owner_page(new_context, guard, watch, URL, keeper(name))
+        page = own_page(new_context, guard, watch, token=keeper(name), ready="started")
         page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
         page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
         show_view(page, "system")
@@ -882,7 +874,7 @@ def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
         keeper(name)
         made = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "phone"})
         token = made["token"] if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=made["token"])["token"]
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         puts = proofs_of(page, "/tokens/")
         show_view(page, "profile")
         held = f"#profile-tokens li[data-id='{made['id']}']"
@@ -921,10 +913,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a key of the viewer's"})
         dated = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a dated key", "expires_at": "2031-02-03T11:30:00Z"})
         kept = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a kept key", "idle_exempt": True}, token=keeper(owner))
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "pass-word-kv-71")
         show_view(page, "profile")
@@ -1487,11 +1476,6 @@ def test_revoke_ends_after_the_limit(page, case, watch):
     show_view(page, "tiles")
 
 
-def remove_user(name):
-    """A user the test made, gone again; none is fine (a 404)."""
-    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
-
-
 def test_an_unchanged_end_date_is_not_sent(page, case):
     """A user with an end date whose display name alone changes is saved
     without the end date: the form's minute and the server's time with
@@ -1851,10 +1835,7 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
     name = f"mgr-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": name, "role": "manager", "password": "mgr-pass-1"})
     try:
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "mgr-pass-1")
         show_view(page, "system")
@@ -1910,10 +1891,7 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         on_behalf = f"id={subject}; level=view; name=Anna; instance={instance}"
         status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + got["key"], HEADER: on_behalf})
         assert status == 200 and me["acts_for"]["id"] == subject, "the integration's user made by its first call"
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "holder-pass-1")
         show_view(page, "system")
@@ -2017,7 +1995,7 @@ def keys_only_page(new_context, guard, watch, name):
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "operator"})
     key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["token"]
-    return owner_page(new_context, guard, watch, URL, key)
+    return own_page(new_context, guard, watch, token=key, ready="started")
 
 
 def test_profile_offers_a_first_password(new_context, case, watch, guard):

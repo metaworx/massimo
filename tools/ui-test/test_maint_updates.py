@@ -14,9 +14,9 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, show_view, taken, unhold,
-                     update_json, wait_bubble_at, wait_held, wait_until, expire, sign_off)
+from conftest import TOKEN, api_call
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, released, replaced, safe_route, show_view, taken, unhold, update_json,
+                     wait_bubble_at, wait_held, wait_until, expire, sign_off, own_page)
 from test_reboot import RebootStub, iso, reboot_text
 from test_restart import AVAILABLE, BLOCKED, UNPARSED, settings_read, stub_restart
 from test_system_info import PENDING, UNREAD
@@ -175,7 +175,7 @@ def test_the_helpers_reading_waits_for_a_sign_in(new_context, case, watch, guard
     expires and the sign-in is asked for: the read that met the 401 waits
     for it, and no other read is started meanwhile, the clock run on for
     ten seconds."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     reads = []
 
     def handle(route):
@@ -239,7 +239,7 @@ def test_the_session_end_ends_the_helpers_reading(new_context, case, watch, guar
     update's buttons are back; a read held across the end, let go, starts
     no reading for the next user, and the clock run past the reading's
     pace brings no read."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     update_route(page, lambda: offered(state="installing"))
     show_view(page, "maint")
     assert wait_until(page, "document.getElementById('update-btn').classList.contains('busy')", 5), "the helper followed"
@@ -264,7 +264,7 @@ def test_the_next_user_is_followed_again(new_context, case, watch, guard, how):
     while the reading waits on its timer: the clock run on brings no
     read, and the next user who opens Maintenance with the helper still
     at work is followed again, the buttons greyed out."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     update_route(page, lambda: offered(state="installing"))
     reads = counted(page, UPDATE)
     show_view(page, "maint")
@@ -286,7 +286,7 @@ def test_the_next_user_is_followed_again(new_context, case, watch, guard, how):
 @pytest.mark.parametrize("how", ["sign-out", "expired"])
 def test_the_session_end_takes_the_update_question_back(new_context, case, watch, guard, how):
     """Update asking: the session ends, and the operator finds no question."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     update_route(page, lambda: offered())
     show_view(page, "maint")
     page.locator("#update-btn").click()
@@ -589,7 +589,7 @@ def test_a_read_asked_for_before_the_session_ended_is_not_made(new_context, case
     """Two resyncs with Maintenance shown, the first one's read held:
     the session ends, the read is let go, and the second, asked for in
     the session before, is not made."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     update_route(page, lambda: offered())
     show_view(page, "maint")
     page.locator("#update-btn").wait_for(state="visible")
@@ -719,7 +719,7 @@ def test_the_session_end_ends_the_restarts_following(new_context, case, watch, g
     session ends, and the following has ended with it; a /healthz held
     across the end with a new start, let go, says nothing to the next
     user."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     posts = []
     stub_restart(page, AVAILABLE, posts)
     health = api_call("GET", "healthz")
@@ -752,7 +752,7 @@ def test_the_session_end_ends_the_restarts_following(new_context, case, watch, g
 def test_the_session_end_forgets_the_delay_and_the_questions(new_context, case, watch, guard, how):
     """The delay typed and the reboot asking: the session ends, and the
     operator finds no question and nothing typed."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     stub = RebootStub(page, {"available": True, "by": "systemd"})
     show_view(page, "maint")
     page.locator("#reboot-delay").fill("97")
@@ -1167,7 +1167,7 @@ def test_the_session_end_forgets_system_info(new_context, case, watch, guard, ho
     fact, no variable of the first; the reading held across the end, let
     go, shows nothing, and the clock run past the readings' pace brings no
     more."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(PROXIED_BOX)))
     show_view(page, "info")
     page.locator("#config-info summary").click()
@@ -1248,7 +1248,7 @@ def test_the_session_end_between_two_readings_reads_no_more(new_context, case, w
     timer (logout, without the menu's clicks, so that the timer is still
     to come); the clock run past it sends no read of the system. An
     expired session is no end of it until another user signs in."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN, clock=True)
+    page = own_page(new_context, guard, watch, token=True, ready="started", clock=True)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(PROXIED_BOX)))
     show_view(page, "info")
     page.locator("#info-proxies .copy-icon").first.wait_for()

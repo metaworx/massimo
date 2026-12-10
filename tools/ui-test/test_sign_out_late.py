@@ -31,9 +31,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from conftest import TOKEN, URL
-from helpers import (choose_cube, frames, hold, owner_page, reads_of, released, safe_route, show_view, wait_held,
-                     sign_off)
+from helpers import choose_cube, frames, hold, reads_of, released, safe_route, show_view, wait_held, sign_off, own_page
 from test_unsaved import at, cfg_room, cfg_tab
 
 SERIAL = "KEQ0000100"
@@ -71,7 +69,7 @@ def test_the_search_for_cubes(new_context, case, watch, guard, way):
     """The header's search for Cubes (header/send.ts), answered in the next
     user's session, reads the Cubes no more and shows no toast. Fails on
     the page before: it read the Cubes and said "No new Cube found"."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held, sent = [], []
     hold(page, "**/api/v1/cubes/discover", "POST", held, sent)
     choose_cube(page, "__discover")
@@ -94,7 +92,7 @@ def test_the_house_to_every_room(new_context, case, watch, guard, way):
     waited for the user before's setpoint (rooms.js awaitMembers), which
     held the next user's members' line on that room for up to five
     minutes."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     page.locator("#house-auto").click()
     page.locator("#house-rooms .check-all input").check()
     held, sent = [], []
@@ -137,7 +135,7 @@ def test_the_house_in_eco(new_context, case, watch, guard, way):
     reads nothing before the setpoint, whose late answer
     test_the_house_to_every_room holds. Every setpoint is answered by a
     stub, so that none reaches the fake Cube, the rule broken included."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     reads_of(page).change("**/api/v1/cubes/*/rooms?devices=all", without_presets)
     page.evaluate("loadRooms()")
     assert page.evaluate("state.rooms.every((r) => r.eco_temp === undefined && r.devices.every((d) => d.eco_temp === undefined))"), \
@@ -162,7 +160,7 @@ def test_the_pairing_started(new_context, case, watch, guard, way):
     user's session as running, starts no countdown: the flow forgotten at
     the sign-out is not made again. Fails on the page before: the Cube's
     pairing showed as running, its countdown ticking, for the next user."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "cube")
     pairing = page.locator("#cube-page-body .cube-pairing")
     pairing.locator(".pair-open").click()
@@ -184,7 +182,7 @@ def test_the_cubes_save(new_context, case, watch, guard, way):
     the next user's session, reloads nothing and says nothing on the
     plain line under the panel. Fails on the page before: it read the
     Cubes again and said the Cube was saved."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     show_view(page, "cube")
     form = page.locator("#cube-page-body form.cube-form")
     form.wait_for(state="visible")
@@ -225,7 +223,7 @@ def test_the_device_removed(new_context, case, watch, guard, way):
     no more and says nothing on the page's plain lines. Fails on the page
     before: it said the device was removed, and before UiParts D233 the
     plain removal read the rooms under the next user's key."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
     held, sent = [], []
     hold(page, "**/api/v1/cubes/*/devices/0a0f01", "DELETE", held, sent)
@@ -247,7 +245,7 @@ def test_the_device_put_into_a_room(new_context, case, watch, guard, way):
     devices without a room), answered in the next user's session, reloads
     nothing and says nothing on the page's plain lines. Fails on the page
     before: it read the rooms again and said the device was put."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
     row.locator(".put-open").click()
     form = row.locator("form.pair-device-form")
@@ -271,7 +269,7 @@ def test_the_copy_to_rooms(new_context, case, watch, guard, way):
     sendCopy), the first room's write answered in the next user's session,
     writes the second room no more. Fails on the page before: it went on
     to write the second room under the next user's key."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     room = cfg_room(page)
     cfg_tab(page, room, "copy")
     choices = page.locator(at(room, ".config-body .choices"))
@@ -293,7 +291,7 @@ def test_the_device_put_during_its_reload(new_context, case, watch, guard, way):
     answered at once and the rooms' read that follows it answered in the
     next user's session, says nothing on the page's plain lines. Fails on
     the page before: it said the device was put once the read had come."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     row = unlisted_row(page)
     row.locator(".put-open").click()
     form = row.locator("form.pair-device-form")
@@ -326,7 +324,7 @@ def test_the_device_settings_then_its_name(new_context, case, watch, guard, way)
     answered in the next user's session, sends the name's write no more.
     Fails on the page before: the name went out after it under the next
     user's key."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     room = cfg_room(page)
     cfg_tab(page, room, "devices")
     device = page.locator(at(room, ".config-body .cfg-device")).first
@@ -364,7 +362,7 @@ def test_the_rooms_load(new_context, case, watch, guard, way):
     the next user's session, writes no room: the next user's load has read
     theirs. Fails on the page before: the user before's rooms took their
     place on the tiles."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held = []
     hold_first(page, "**/api/v1/cubes/*/rooms?devices=all", "GET", held)
     page.evaluate("() => { loadRooms().catch(() => {}); }")
@@ -382,7 +380,7 @@ def test_the_cubes_load(new_context, case, watch, guard, way):
     the next user's session, writes no Cube. Fails on the page before: the
     user before's Cubes took the place of the next user's, in the header's
     choice and in System settings."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     late = page.evaluate("({ ...state.cubes[0], serial: 'KEQ0000990', name: 'Late Cube' })")
     held = []
     hold_first(page, "**/api/v1/cubes", "GET", held)
@@ -399,7 +397,7 @@ def test_the_tiles_setpoint(new_context, case, watch, guard, way):
     """A tile's setpoint (rooms.js setpointRequest), answered in the next
     user's session, says nothing on the next user's tile of the same room.
     Fails on the page before: its outcome stood on that tile."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     room = page.evaluate("state.rooms[0].id")
     held = []
     hold_first(page, "**/rooms/*/setpoint", "PUT", held)
@@ -416,7 +414,7 @@ def test_refresh_now_after_a_late_poll(new_context, case, watch, guard, way):
     """Refresh now (the header's pile), its read of the Cubes answered
     after the session ended: the next user's Refresh now turns no more and
     takes a click."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     page.evaluate("clearInterval(state.pollTimer)")
     held = []
     hold_first(page, "**/api/v1/cubes", "GET", held)
@@ -432,7 +430,7 @@ def test_the_search_for_cubes_reload(new_context, case, watch, guard, way):
     """The search for Cubes answered in the session, its reload of the
     Cubes (app.js loadCubes) answered after it ended: the next user's Cube
     choice does not stay "Searching…", and the search can run again."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     page.evaluate("clearInterval(state.pollTimer)")
     safe_route(page, "**/api/v1/cubes/discover", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps({"found": []})))
     held = []

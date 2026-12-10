@@ -13,16 +13,12 @@ settings back."""
 import json
 
 from conftest import api_call
-from helpers import cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until
+from helpers import cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until, setting
 from test_limits import saved, top
 
 # The intervals' lists, their ids, and their texts' keys of what they do.
 INTERVALS = [("#interval-poll", "maint.pollHint"), ("#interval-refresh", "maint.refreshHint"), ("#interval-discover", "maint.discoverHint"),
              ("#interval-duty", "maint.dutyWaitHint")]
-
-
-def setting(key):
-    return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
 
 
 def badges(page):

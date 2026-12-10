@@ -39,8 +39,8 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
-                     held_stream, held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until,
-                     sign_in, expire)
+                     held_stream, held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held,
+                     wait_until, sign_in, expire, expert, own_page)
 
 pytestmark = pytest.mark.clock
 
@@ -265,7 +265,6 @@ def test_taken_away_after_reset_or_save(page, case, how):
         page.unroute(CUBE_PATH)
 
 
-
 # --- the virtual wall thermostat's settings (AP UnsavedMarks, Block 2) ---
 
 TILE = "#rooms .room"
@@ -288,11 +287,6 @@ def vwt_room(page):
 def at(room, sel=""):
     """A selector in the room's tile."""
     return f"{TILE}[data-id='{room['id']}'] {sel}".strip()
-
-
-def expert(page, on=True):
-    """Expert mode for this page alone, as the rooms' tests set it."""
-    page.evaluate("(on) => { state.settings.expert = on; applySettings(); }", on)
 
 
 def open_vwt(page, room):
@@ -1321,10 +1315,7 @@ def test_sign_out_with_a_key_says_forget_key(page, case):
 def test_sign_in_after_a_401_keeps_drafts_for_the_same_user(new_context, case, watch, guard):
     """A 401 asks for a sign-in and asks nothing about the drafts: the same
     user signed in again finds them, another user does not."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     room = vwt_room(page)
@@ -1346,10 +1337,7 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
     nothing; with a save under way, it asks, and once the save has gone
     through the sign-out goes on. A page of its own, without the test's token, as
     test_login.py's."""
-    ctx = new_context()  # the case's viewport and locale
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     seen = prompts(page)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)

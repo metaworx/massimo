@@ -30,7 +30,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from helpers import answered, boxes, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until
+from helpers import answered, boxes, frames, held_poll, hold, mark, replaced, safe_route, wait_held, wait_until, days_ahead, open_house
 from helpers import settled as looked_until
 
 
@@ -486,12 +486,6 @@ def test_new_setpoint_is_shown(page, case):
         "the new setpoint: " + page.locator(tile + " .setpoint-big").inner_text()
 
 
-def open_house(page):
-    """The House panel opened with AUTO."""
-    page.locator("#house-auto").click()
-    page.locator("#house-panel").wait_for(state="visible")
-
-
 def test_house_named_after_the_cube(page, case):
     """The House tile is named after the chosen Cube, the cube before its
     name; its tooltip and its name for a screen reader say that it is all
@@ -545,15 +539,6 @@ def durations_shown(page):
     return shown, chosen
 
 
-def week_ahead(page):
-    """A week from the page's today at 06:00, as a date and time field holds it."""
-    return page.evaluate("""(() => {
-      const d = new Date(), p = (n) => String(n).padStart(2, "0");
-      const w = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 7, 6, 0);
-      return w.getFullYear() + "-" + p(w.getMonth() + 1) + "-" + p(w.getDate()) + "T06:00";
-    })()""")
-
-
 def first_setpoint(page):
     """The first room's setpoint, of the room with a thermostat the House lists first, as its temperature field holds it."""
     return page.evaluate("String(roomState(state.rooms.find(roomThermostat)).setpoint)")
@@ -574,7 +559,7 @@ def test_house_holiday_opens_with_its_defaults(page, case):
         f"the temperature OFF: {page.locator('#house-temp').input_value()}"
     assert durations_shown(page) == (["until"], ["until"]), f"Until alone, chosen: {durations_shown(page)}"
     until = page.locator("#house-until")
-    assert until.is_visible() and until.input_value() == week_ahead(page), f"a week ahead at 06:00: {until.input_value()}"
+    assert until.is_visible() and until.input_value() == days_ahead(page, 7, "06:00"), f"a week ahead at 06:00: {until.input_value()}"
     page.locator("#house-panel .form-cancel").click()
 
 
@@ -593,7 +578,7 @@ def test_house_manu_after_holiday_offers_permanently(page, case):
     page.locator("#house-panel input[name=house-mode][value=vacation]").check()
     assert page.locator("#house-temp").input_value() == "4.5", "Holiday's OFF again"
     assert durations_shown(page) == (["until"], ["until"]), f"Until alone: {durations_shown(page)}"
-    assert page.locator("#house-until").input_value() == week_ahead(page), "a week ahead again"
+    assert page.locator("#house-until").input_value() == days_ahead(page, 7, "06:00"), "a week ahead again"
     page.locator("#house-panel .form-cancel").click()
 
 
@@ -615,15 +600,6 @@ def test_house_keeps_a_typed_temperature(page, case):
     page.locator("#house-panel .form-cancel").click()
 
 
-def days_ahead(page, days, hhmm):
-    """A day so many days from the page's today at a time, as a date and time field holds it."""
-    return page.evaluate("""([days, hhmm]) => {
-      const d = new Date(), p = (n) => String(n).padStart(2, "0");
-      const w = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
-      return w.getFullYear() + "-" + p(w.getMonth() + 1) + "-" + p(w.getDate()) + "T" + hhmm;
-    }""", [days, hhmm])
-
-
 def test_house_keeps_a_changed_date(page, case):
     """An end the user changed stays when another choice is chosen, Holiday
     and COMFORT with Until; one untouched takes the choice's default."""
@@ -634,7 +610,7 @@ def test_house_keeps_a_changed_date(page, case):
     until = page.locator("#house-until")
     assert until.input_value() == days_ahead(page, 1, "06:00"), f"untouched, tomorrow morning: {until.input_value()}"
     page.locator("#house-panel input[name=house-mode][value=vacation]").check()
-    assert until.input_value() == week_ahead(page), f"untouched, Holiday's week ahead: {until.input_value()}"
+    assert until.input_value() == days_ahead(page, 7, "06:00"), f"untouched, Holiday's week ahead: {until.input_value()}"
     changed = days_ahead(page, 10, "18:00")
     until.fill(changed)
     page.locator("#house-panel input[name=house-mode][value=manual]").check()
@@ -655,7 +631,7 @@ def test_house_untouched_date_at_each_open(page, case):
     assert until.input_value() == days_ahead(page, 1, "06:00"), f"MANU's tomorrow morning: {until.input_value()}"
     page.locator("#house-panel .form-cancel").click()
     page.locator("#house-holiday").click()
-    assert until.input_value() == week_ahead(page), f"Holiday's week ahead at the next open: {until.input_value()}"
+    assert until.input_value() == days_ahead(page, 7, "06:00"), f"Holiday's week ahead at the next open: {until.input_value()}"
     page.locator("#house-panel .form-cancel").click()
     page.locator("#house-manu").click()
     assert until.is_visible() and until.input_value() == days_ahead(page, 1, "06:00"), f"MANU's tomorrow morning again: {until.input_value()}"

@@ -11,7 +11,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in)
+from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until, sign_in, own_page
 
 
 def server_ui():
@@ -29,7 +29,7 @@ def wait_server(page, check, seconds=5):
 
 def fresh(new_context):
     """A browser context of its own with the token and nothing else."""
-    ctx = new_context()
+    ctx = new_context()  # not own_page: this helper has no guard or watch to give it
     ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     page = ctx.new_page()
     page.goto(URL)
@@ -74,10 +74,7 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     server (the page sends one a second after a change, from a timer it
     has not set) and none was sent."""
     clear_preferences()
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     writes = []
     page.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
     page.goto(URL)
@@ -114,10 +111,7 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
     try:
         clear_user(op)
         clear_preferences()
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"

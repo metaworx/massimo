@@ -7,7 +7,7 @@ copyable; Sign-in providers and Integrations explained in their heads;
 Maintenance in the owner's order, its titles alike."""
 import json
 
-from helpers import safe_route, show_view, wait_until
+from helpers import safe_route, show_view, wait_until, grant_clipboard
 
 AS = {"en": "as", "de": "als"}
 LISTENING = {"en": "listening", "de": "horcht"}
@@ -15,11 +15,6 @@ SYSTEM = {"version": "massimo v0.0.1-test (go1.26.0, linux/arm64)", "started_at"
           "os": "linux", "arch": "arm64", "hostname": "massimo-box", "client_ip": "192.0.2.20",
           "cube_proxies": [{"serial": "KEQ0000100", "discovery_serial": "KEQ0000999", "addr": "192.0.2.5:62910", "listening": True},
                            {"serial": "KEQ0000101", "addr": "192.0.2.6:62911", "listening": True}]}
-
-
-def grant(page):
-    page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
-    page.evaluate("navigator.clipboard.writeText('')")
 
 
 def copied(page, text):
@@ -30,7 +25,7 @@ def test_proxies_both_serials(page, case):
     """A proxy that answers discovery: the Cube's serial, "as" the serial
     it answers with, and its address, each with its copy icon; one that
     answers none: the Cube's serial and its address."""
-    grant(page)
+    grant_clipboard(page)
     safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(SYSTEM)))
     try:
         show_view(page, "info")
@@ -53,7 +48,7 @@ def test_proxies_both_serials(page, case):
 
 def test_callback_copies(page, case):
     """The sign-in providers' redirect URI copies by its icon."""
-    grant(page)
+    grant_clipboard(page)
     show_view(page, "system")
     try:
         url = page.evaluate("pageBase() + 'api/v1/login/oidc/callback'")

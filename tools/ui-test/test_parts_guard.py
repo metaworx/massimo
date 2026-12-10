@@ -56,8 +56,8 @@ import pytest
 
 from test_to_top import long_page
 from test_users import INTEGRATION_USERS
-from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines, open_main_menu,
-                     reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until)
+from helpers import (LOG_ALERT_A, LOG_ALERT_B, LOG_CMD, LOG_CMD_LINE, QUIET_JS, STATE_EVENTS_JS, RepairStub, StubLog, answered, log_lines,
+                     open_main_menu, reads_of, safe_route, scaled_ms, scrolled_to, show_view, stub_log_command, wait_until, expert, open_house)
 
 # The cases the guard runs in (D176-D); in the others its tests are
 # deselected at collection (D9-A).
@@ -143,12 +143,6 @@ def rooms_holiday_and_devices(page):
     tile(page).locator(".vacation-panel").wait_for(state="visible")
     tile(page, 1).locator(".tile-info").click()
     tile(page, 1).locator(".devices .device").first.wait_for(state="visible")
-
-
-def expert(page):
-    """Expert mode on for this page alone: the setting in the page's
-    state, not setSetting, which would store it on the server."""
-    page.evaluate("() => { state.settings.expert = true; applySettings(); }")
 
 
 def rooms_virtual(page):
@@ -262,8 +256,7 @@ def rooms_repair_device(page):
 
 def house_panel(page):
     on_rooms(page)
-    page.locator("#house-auto").click()
-    page.locator("#house-panel").wait_for(state="visible")
+    open_house(page)
 
 
 def cube_choice(page):

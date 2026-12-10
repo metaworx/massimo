@@ -15,10 +15,10 @@ import re
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
-                     scaled_ms, sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire,
-                     sign_out_asked, sign_off)
+from conftest import URL, api_call
+from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, pause_clock, reads_of, released, replaced, safe_route, scaled_ms,
+                     sent_requests, settled, show_view, sign_out, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, expire, sign_out_asked,
+                     sign_off, remove_user, revoke_keys, own_page, request_taken)
 from test_log_alerts import alerts_route
 from test_oidc import provider  # noqa: F401, the fixture
 from test_unsaved import DIALOG
@@ -40,10 +40,6 @@ def make_user(name):
     """A viewer the test makes, gone first where a run before left it."""
     undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "admin-pass-1"})
-
-
-def remove_user(name):
-    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
 def reload_users(page):
@@ -205,18 +201,12 @@ def nothing_left(page, key):
     assert not page.evaluate("MassimoParts.leaving.changes()"), "no draft"
 
 
-def revoke(label):
-    for tk in api_call("GET", "api/v1/users/operator/tokens") or []:
-        if tk.get("label") == label:
-            api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
-
-
 def test_sign_out_forgets_the_users(new_context, case, watch, guard):
     """The owner's page with a display name and a password typed, a key
     shown once and the new user's form: Sign out, and the operator signed
     in finds none of it."""
     label = f"ui-test-signout-{case.width}-{case.lang}"
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     try:
         key = type_everything(page, label)
         sign_out(page)
@@ -225,21 +215,21 @@ def test_sign_out_forgets_the_users(new_context, case, watch, guard):
         sign_in(page, "operator", OPERATOR_PASSWORD)
         nothing_left(page, key)
     finally:
-        revoke(label)
+        revoke_keys(label, exact=True)
 
 
 def test_another_user_after_a_401_finds_no_users(new_context, case, watch, guard):
     """The same, the session taken as expired: the operator signed in
     instead finds none of it."""
     label = f"ui-test-expired-{case.width}-{case.lang}"
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     try:
         key = type_everything(page, label)
         expire(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         nothing_left(page, key)
     finally:
-        revoke(label)
+        revoke_keys(label, exact=True)
 
 
 ROLE_OP = ".role-panel[data-key='operator']"
@@ -564,7 +554,7 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
     """A restore's plan shown on Cube settings and a box's message: Sign
     out, and the operator signed in finds no plan and no list of the
     owner's."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     bid = take_backup()
     try:
         show_view(page, "cube")
@@ -761,7 +751,7 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
     """A12: a key just made shows once: the panel closed and opened again,
     which reads the keys again, shows it no more."""
     label = f"ui-test-once-{case.width}-{case.lang}"
-    revoke(label)
+    revoke_keys(label, exact=True)
     try:
         panel = open_panel(page, OP)
         panel.locator("input[name=label]").fill(label)
@@ -773,7 +763,7 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
         assert wait_until(page, "document.querySelector(%r).classList.contains('hidden')" % box, 5), "gone at the next read"
         assert not panel.locator(".user-key").inner_text().strip(), "its text too"
     finally:
-        revoke(label)
+        revoke_keys(label, exact=True)
     show_view(page, "tiles")
 
 
@@ -896,7 +886,7 @@ def test_a_closed_panel_reads_no_identities(page, case, provider):
         page.on("request", lambda r: gets.append(r.url) if r.method == "GET" and r.url.endswith(f"/users/{user}/identities") else None)
         mine = open_panel(page, f".user-panel[data-name='{other}']")
         mine.locator("input[name=display_name]").fill("Saved elsewhere")
-        with taken(page, lambda r: r.request.method == "GET" and r.url.endswith(f"/users/{other}/identities")):  # the change's reads
+        with request_taken(page, f"/users/{other}/identities"):  # the change's reads
             mine.locator("button[type=submit]").click()
         frames(page)
         assert gets == [], f"no read of the closed panel's identities: {gets}"
@@ -1136,7 +1126,7 @@ def integrations_gone(page):
 def test_sign_out_forgets_the_integrations(new_context, case, watch, guard):
     """B2: Sign out, and the operator signed in finds no integration, no
     request, nothing typed and no counts."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     integrations_typed(page, case)
     sign_out_asked(page)
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1145,7 +1135,7 @@ def test_sign_out_forgets_the_integrations(new_context, case, watch, guard):
 
 def test_another_user_after_a_401_finds_no_integrations(new_context, case, watch, guard):
     """B2: the same, the session taken as expired."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     integrations_typed(page, case)
     expire(page)
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1155,7 +1145,7 @@ def test_another_user_after_a_401_finds_no_integrations(new_context, case, watch
 def test_another_user_after_a_401_finds_no_backups(new_context, case, watch, guard):
     """B2: a restore's plan shown, the session taken as expired: the
     operator signed in finds no plan and no list."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     bid = take_backup()
     try:
         show_view(page, "cube")
@@ -1174,7 +1164,7 @@ def test_a_late_list_of_integrations_reaches_nothing_of_the_next_user(new_contex
     """B3: the integrations' list read again and held while the session
     ends; let go once the operator is in, it shows nothing of the first
     user."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     made = stub_integrations(page)
     lists = []
     try:
@@ -1197,7 +1187,7 @@ def test_a_late_list_of_integrations_reaches_nothing_of_the_next_user(new_contex
 def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, guard, how):
     """B3: a restore's plan asked for and held while the session ends; let
     go once the operator is in, it shows nothing."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     bid = take_backup()
     plans = []
     try:
@@ -1320,7 +1310,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         made = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "phone"})
         key = made["token"]
         token = key if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=key)["token"]
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         mine = page.evaluate("state.me.token")
         panel = open_panel(page, f".user-panel[data-name='{name}']")
         row = panel.locator(".user-tokens li.token-current")

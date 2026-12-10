@@ -13,10 +13,10 @@ import urllib.request
 
 import pytest
 
-from conftest import TOKEN, URL, api_call, api_open
-from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page,
-                     proofs_of, reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until,
-                     sign_in, sign_out_asked)
+from conftest import URL, api_call, api_open
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, proofs_of,
+                     reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms, wait_until, sign_in,
+                     sign_out_asked, is_read, own_page)
 from test_admin_updates import stub_integrations
 
 HEADER = "X-MassimoHA-On-Behalf-Of"
@@ -348,11 +348,6 @@ def test_nothing_of_the_lan_before_its_answer(page, case):
             route.continue_()
         page.unroute("**/api/v1/integrations/found*")
         show_view(page, "tiles")
-
-
-def is_read(end):
-    """A test of a GET whose path ends with end."""
-    return lambda r: r.method == "GET" and r.url.split("?")[0].endswith(end)
 
 
 def test_the_newest_read_of_the_integrations_wins(page, case):
@@ -756,7 +751,7 @@ def test_a_sign_out_during_the_reload_reads_no_users(new_context, case, watch, g
     after its await without the session's number: the users were read
     with no key after the sign-out, and again with the operator's after
     the sign-in."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     guard_ig, _ = stub_integrations(page)
     users = []
     page.on("request", lambda r: users.append(r.headers.get("authorization", "")) if r.method == "GET" and r.url.endswith("/api/v1/users") else None)

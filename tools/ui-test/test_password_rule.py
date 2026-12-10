@@ -26,10 +26,9 @@ import os
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import (OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until, sign_in)
-from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
-from test_password_eye import fresh_page
-from test_users import keys_only_page, remove_user
+from helpers import OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until, sign_in, own_page, remove_user, stub_creation
+from test_first_owner import OPEN, mismatch_said_once, owner_card, sent
+from test_users import keys_only_page
 
 CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "password", "testdata", "cases.json")
 
@@ -216,7 +215,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     differing and too short; a fill that fires no input event (a password
     manager's) brought into the line at the submit and by its change
     event; eight characters create the owner."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     check_line(page, "setup-password")
     made = []
@@ -334,7 +333,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
 def test_my_profiles_change_password(new_context, case, watch, guard):
     """My profile of the operator, with a password: Change password, the
     current one typed."""
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
     if not page.locator("#me-password").evaluate("(d) => d.open"):

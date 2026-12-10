@@ -1,4 +1,4 @@
-# Testing the web UI (v1.63.0)
+# Testing the web UI (v1.64.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -115,6 +115,8 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `taken`:
   the response a block's action brings, waited for.
   ("The answer taken")
+- `request_taken`:
+  `taken` for the page's request of a method whose URL ends with a path.
 
 **helpers.py, a held request let go**
 
@@ -123,6 +125,10 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `released`:
   lets a held request go and waits until the page has taken it.
   ("A held request let go")
+- `answer_all`:
+  every held write answered with a stub,
+  and a sign of the page that it took them awaited where wanted.
+  ("The near-copies of helpers")
 - `PollHold`:
   the page's poll as `held_poll` holds it.
   ("The poll held")
@@ -321,6 +327,15 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
   the ids of a user's live sessions at the server.
   ("The sign-in")
 
+**helpers.py, the users and keys a test makes**
+
+- `remove_user`:
+  a user the test made, gone again.
+  ("The near-copies of helpers")
+- `revoke_keys`:
+  the operator's API keys with a label, or labelled with a prefix, revoked.
+  ("The near-copies of helpers")
+
 **helpers.py, the password asked again**
 
 - `proofs_of`:
@@ -330,8 +345,27 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, a page of its own**
 
-- `owner_page`:
-  a page of its own with the owner's key.
+- `me_route`:
+  `GET /api/v1/me` answered by a function.
+  ("The near-copies of helpers")
+- `own_page`:
+  the one starter of a page of its own, bare or loaded,
+  with who is in stubbed, in the app, under the clock,
+  the owner's key or another as its token (`owner_page`),
+  the app's bridge and a Connect page's (`server_page`).
+  ("The near-copies of helpers")
+- `stub_creation`:
+  the first owner's creation stubbed in the page.
+  ("The near-copies of helpers")
+
+**helpers.py, the page set up, a request told**
+
+- `expert`:
+  expert mode for this page alone.
+  ("The near-copies of helpers")
+- `is_read`:
+  a test of a request by the end of its path, for `expect_request`.
+  ("The near-copies of helpers")
 
 **helpers.py, the repairs' routes**
 
@@ -478,10 +512,28 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `guard`:
   the fixture of the guard.
 
+**helpers.py, small helpers of many tests**
+
+- `setting`:
+  a setting as `GET /api/v1/settings` gives it.
+- `days_ahead`:
+  a day so many days from the page's today at a time, as a date and time field holds it.
+- `has_focus`:
+  whether the element of a selector has the focus.
+- `open_house`:
+  the House panel opened with AUTO.
+- `toast_gone`:
+  waits until the page's toast is hidden.
+- `sign_icons`:
+  the icons of a problems' summary, each by its symbols.
+
 **helpers.py, the constants**
 
 - `OWNER_PASSWORD`, `OPERATOR_PASSWORD`:
   the passwords of the test's owner and operator.
+- `FAKE_BRIDGE`:
+  the script that gives a page the app's bridge.
+  ("The near-copies of helpers")
 - `OPEN`, `SEARCHING`, `FOUND_N`, `STALE`, `ECO_BUTTON`, `CONTRAST_SCHEME`,
   `SAVED`, `HEX_LABEL`, `HEX_BAD`, `NAME_BAD`, `NAME_TAKEN`, `KEY_COPY`,
   `NOT_A_SCHEME`, `CHANGES`, `PANEL_TEXTS`: the page's texts the tests look for,
@@ -1121,7 +1173,7 @@ the server's and the test's, in order,
   and again in the retry at scale 8;
   the new one passed three of three (1100-en, 2026-12-05).
 - **The page's start** (`wait_started`, `wait_rooms`, AP SteadyTests, Block 3):
-  the page fixture and `owner_page`,
+  the page fixture and `own_page(…, token=True, ready="started")`,
   and a test with `wait_rooms(page)` after a load,
   a reload or a sign-in of its own (v1.9, Block 46),
   wait 30 s (scaled) for the room tiles,
@@ -1198,6 +1250,50 @@ the server's and the test's, in order,
   `"sign-out"` or any other, expired,
   and signs the operator in, the tiles shown,
   `sessions_of(user)` reads a user's live sessions from the server.
+- **The near-copies of helpers** (`remove_user`, `revoke_keys`, `answer_all`,
+  `own_page`, `me_route`, `stub_creation`, `expert`, `is_read`, `FAKE_BRIDGE`,
+  AP TestHelpers v1.1, Block 5):
+  each had two or more copies in the test files, alike and not the same,
+  and each is one helper now, the general form, the caller's need an option.
+  - `remove_user(name)`:
+    the user gone again, none being fine;
+    `test_failed_sign_ins.py`'s `removed` was it too.
+  - `revoke_keys(label, exact=False)`:
+    the operator's keys whose label starts with `label`,
+    or with `exact` whose label is `label` (what `test_admin_updates.py`'s `revoke` did).
+  - `answer_all(held, body="{}", status=200, page=None, until=None, why=…)`:
+    the held routes fulfilled with a stub, a body that is no string sent as JSON;
+    with `until`, a script of the page awaited after it
+    (the tile of `test_room_more.py` no longer turning).
+    It is `answer_all`, not `answer`,
+    since the test files name a route handler `answer` in 25 places
+    and the guard of local definitions would take each for a copy.
+  - `own_page(new_context, guard, watch, me=…)`:
+    the starters of a page of its own, `owner_page` and `server_page` among them.
+    Without `me`, a bare page, not loaded, without a token (`new_page`, `own_page`);
+    with `me` (a dict, a function, or None for the server's own answer),
+    the owner's key as its token, who is in stubbed from the start, and the page loaded
+    (`start_page`), at `url`, in the app with `app`, under the clock with `clock`,
+    with a script of `init`, and options for the context after them.
+    `token` says the key without `me`,
+    and `"first"` at the first load alone (`leaving_page`);
+    `ready="card"` loads the page and waits for the sign-in card (`fresh_page`),
+    `ready="started"` for the tiles and the stream;
+    a string `token` is another key, with `ready="started"` as `owner_page` had it.
+    `bridge` is the whole configuration of the app's bridge (the Connect page),
+    `bridge_token` and `more` the server's configuration with `app`,
+    `address` an addition to the url,
+    `fresh_preferences` the server's preferences cleared first (`server_page`).
+    A starter that stays in a test has a comment that says what `own_page` lacks for it.
+    `page.requests` notes the requests in every case.
+  - `stub_creation(page, posts=None, stage=None)`:
+    the creation stubbed;
+    `posts` takes the URLs of the POSTs,
+    `stage` has its `"me"` set to None at the first.
+  - `expert(page, on=True)`, `is_read(end, method="GET")`:
+    the superset of the two each had; `me_route` and `FAKE_BRIDGE` came with `own_page`.
+
+  A caller that needs more extends the helper with an option, and writes no copy.
 - **The page's reads all answered** (`answered(page, held=…)`, AP SteadyTests,
   Block 4): the one wait for a page that has read all it reads now,
   before a test counts what an action read ("one read",
@@ -1702,7 +1798,7 @@ the server's and the test's, in order,
   the soak's, a case a job, makes nine at most.
 - **A test's sessions ended** (`ended_sessions`, `conftest.py`, AP SteadyTests,
   Block 11): a sign-in makes a session on the server,
-  in a context of the test's own (`new_context`, `owner_page`) or in its page,
+  in a context of the test's own (`new_context`, `own_page`) or in its page,
   and a context that closes without a sign-out leaves it there,
   for whichever test the worker runs next.
   After every test the sessions it made are ended

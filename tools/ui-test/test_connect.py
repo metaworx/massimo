@@ -24,16 +24,15 @@ and locale (new_context, as test_login.py does); the guard fails it on a
 page error, and on a console error on the connect page, which sends
 nothing to the server."""
 import json
-import os
 
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
-                     open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until, sign_in)
+from helpers import (safe_route, OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons,
+                     open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until, sign_in, own_page,
+                     toast_gone)
 
 CONNECT = URL + "ui/connect.html"
-FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
 
 # The certificates' fingerprints, as a server writes them; made up, and
 # put together here so that no file holds one.
@@ -64,14 +63,8 @@ def server(sid, name, node, lan="", remote="", fp="", login="", ask="start", sta
 def open_connect(new_context, guard, watch, config=None):
     """The connect page in a context of its own, with the fake bridge
     answering from config, or without a bridge for None."""
-    ctx = new_context()
-    if config is not None:
-        ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps(config)};")
-        ctx.add_init_script(path=FAKE_BRIDGE)
-    page = ctx.new_page()
-    guard.page = page
+    page = own_page(new_context, guard, watch, bridge=config)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT)
     if config is not None:
         page.locator("#servers").wait_for(state="visible")
@@ -122,11 +115,6 @@ def wait_toast(page, text="", bad=False):
           f" return !el.classList.contains('hidden') && el.classList.contains('bad') === {json.dumps(bad)}"
           f" && el.textContent.includes({json.dumps(text)}); }})()")
     assert wait_until(page, js, 5), f"the toast says {text!r}, bad {bad}: {page.locator('#toast').inner_text()!r}"
-
-
-def toast_gone(page):
-    """Waits until the page's toast is hidden."""
-    return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
 
 
 def assert_axe(page, where):
@@ -518,12 +506,7 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     null again. The console is not watched: the page's requests without a
     token are refused on purpose, as in test_login.py."""
     clear_preferences()
-    ctx = new_context()
-    ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps({'kind': 'server', 'token': TOKEN})};")
-    ctx.add_init_script(path=FAKE_BRIDGE)
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch, bridge={'kind': 'server', 'token': TOKEN})
     page.goto(URL)
     wait_rooms(page)
     assert page.evaluate("state.token") == TOKEN, "the page has the app's token"
@@ -1563,21 +1546,6 @@ def test_connect_app_settings(new_context, case, watch, guard):
     assert page.evaluate("document.activeElement.closest('#servers-menu') !== null"), "the focus back on the ☰"
 
 
-def server_page(new_context, guard, watch, login, token=None, address="", more=None):
-    """The server's page in the app at address after the server's, its
-    bridge with the login by fingerprint as login describes it and what
-    more adds to its configuration (fake_bridge.js)."""
-    clear_preferences()
-    ctx = new_context()
-    ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps({'kind': 'server', 'token': token, 'login': login, **(more or {})})};")
-    ctx.add_init_script(path=FAKE_BRIDGE)
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.goto(URL + address)
-    return page
-
-
 SELECT_SERVER = {"en": "Select server", "de": "Server wählen"}
 # the sign-in card's title in the suite's two languages and in the four
 # others, for the row in each (FR/IT/NL/PL machine-translated)
@@ -1600,7 +1568,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     the main ☰'s do once signed in. The console is not watched: the
     page's requests without a token are refused on purpose, as in
     test_login.py."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}, "keep": [False, True]})
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}, "keep": [False, True]}, bridge_token=None, fresh_preferences=True)
     page.locator("#login-dialog[open]").wait_for()
     page.locator("#login-keep-row").wait_for(state="visible")
     assert page.locator("#login-way-fp").is_hidden(), "nothing kept: no Login by fingerprint"
@@ -1669,7 +1637,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     app's list (connect) in place of that server's sign-in card (AP
     MobileApp, Block 20); where the app does not take the page there, its
     connect failing, the card shows, as in a browser (test_main_menu.py)."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}})
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}}, bridge_token=None, fresh_preferences=True)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     session = page.evaluate("state.token")
     page.locator("#nav-menu summary").click()
@@ -1706,7 +1674,7 @@ def test_server_page_login_by_fingerprint(new_context, case, watch, guard):
     icon's place (Block 14: F25); a dismissed prompt leaves the form;
     over plain HTTP outside the home network the form says why it offers
     the password alone."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "operator", "ask": "start", "plain": False}, "fingerprint": TOKEN})
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "operator", "ask": "start", "plain": False}, "fingerprint": TOKEN}, bridge_token=None, fresh_preferences=True)
     page.locator("#login-dialog[open]").wait_for()
     fingerprint = page.locator("#login-way-fp")
     fingerprint.wait_for(state="visible")
@@ -1734,12 +1702,12 @@ def test_server_page_login_by_fingerprint(new_context, case, watch, guard):
     assert page.evaluate("state.token") == TOKEN, "signed in with the app's session"
     assert page.evaluate("localStorage.getItem('massimo.token')") is None, "and the browser keeps none"
 
-    plain = server_page(new_context, guard, watch, {"status": {"can": True, "user": "operator", "ask": "start", "plain": True}})
+    plain = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "operator", "ask": "start", "plain": True}}, bridge_token=None, fresh_preferences=True)
     plain.locator("#login-dialog[open]").wait_for()
     plain.locator("#login-fp-plain").wait_for(state="visible")
     assert plain.locator("#login-way-fp").is_hidden() and plain.locator("#login-keep-row").is_hidden(), "plain HTTP: neither"
 
-    dismissed = server_page(new_context, guard, watch, {"status": {"can": True, "user": "operator", "ask": "start", "plain": False}, "fingerprint": None})
+    dismissed = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "operator", "ask": "start", "plain": False}, "fingerprint": None}, bridge_token=None, fresh_preferences=True)
     button = dismissed.locator("#login-way-fp")
     button.wait_for(state="visible")
     size = button.evaluate("(b) => [b.offsetWidth, b.offsetHeight]")
@@ -1769,7 +1737,7 @@ def test_server_page_first_owner_keeps_the_login(new_context, case, watch, guard
     Create the owner, back to the app's servers (D54-C). /api/v1/me is
     stubbed as an open server without users once the page is in."""
     for plain in (False, True):
-        page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": plain}}, token=TOKEN)
+        page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": plain}}, fresh_preferences=True)
         wait_rooms(page)
         safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
         page.evaluate("loadMe()")
@@ -1817,7 +1785,7 @@ def test_server_page_menu_app_entries(new_context, case, watch, guard):
     the page's: the bridge fills the server in; they fit ☰ at the case's
     width in the six languages; an app before contract version 5 has
     neither."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN)
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}}, fresh_preferences=True)
     wait_rooms(page)
     page.locator("#nav-menu summary").click()
     entries = [page.locator("#menu-server-settings"), page.locator("#menu-app-settings")]
@@ -1847,14 +1815,13 @@ def test_server_page_menu_app_entries(new_context, case, watch, guard):
     assert [c for c in calls(page) if c[0].startswith("open")] == [["openServerSettings"], ["openAppSettings"]], "each once, with no argument"
 
     # the entries are the bridge's calls, a login by fingerprint configured or not
-    plain = server_page(new_context, guard, watch, None, token=TOKEN)
+    plain = own_page(new_context, guard, watch, app={}, more={"login": None}, fresh_preferences=True)
     wait_rooms(plain)
     plain.locator("#nav-menu summary").click()
     plain.locator("#menu-server-settings").wait_for(state="visible")
     assert plain.locator("#menu-app-settings").is_visible(), "both, without the login by fingerprint"
 
-    older = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN,
-                        more={"appEntries": False})
+    older = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}}, more={"appEntries": False}, fresh_preferences=True)
     wait_rooms(older)
     older.locator("#nav-menu summary").click()
     older.locator("#menu-servers").wait_for(state="visible")
@@ -1869,13 +1836,8 @@ def test_connect_opens_what_the_address_names(new_context, case, watch, guard):
     nothing; #app-settings opens App settings."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)],
               "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}}}
-    ctx = new_context()
-    ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps(config)};")
-    ctx.add_init_script(path=FAKE_BRIDGE)
-    page = ctx.new_page()
-    guard.page = page
+    page = own_page(new_context, guard, watch, bridge=config)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT + "#settings=s2")
     panel = row(page, "Cabin").locator(".server-panel")
     panel.wait_for(state="visible")
@@ -1937,7 +1899,7 @@ def test_server_page_names_its_server(new_context, case, watch, guard):
     line; a browser shows no line."""
     address = URL.rstrip("/")
     status = {"can": True, "user": "", "ask": "start", "plain": False, "server": {"name": "Home", "url": URL, "node": NODE1, "fp": FP1}}
-    page = server_page(new_context, guard, watch, {"status": status})
+    page = own_page(new_context, guard, watch, app={"status": status}, bridge_token=None, fresh_preferences=True)
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
     page.locator("#login-dialog[open]").wait_for()
     line = page.locator("#login-server")
@@ -1988,20 +1950,18 @@ def test_server_page_names_its_server(new_context, case, watch, guard):
     assert facts.is_hidden()
 
     # named by its address: the address once; no fingerprint pinned: its fact left out
-    named = server_page(new_context, guard, watch, {"status": dict(status, server={"name": URL.split("//")[1].rstrip("/"), "url": URL, "node": NODE1, "fp": ""})})
+    named = own_page(new_context, guard, watch, app={"status": dict(status, server={"name": URL.split("//")[1].rstrip("/"), "url": URL, "node": NODE1, "fp": ""})}, bridge_token=None, fresh_preferences=True)
     named.locator("#login-server").wait_for(state="visible")
     assert named.locator("#login-server-name").count() == 0 and named.locator("#login-server-address").inner_text() == address, "the name once"
     named.locator("#login-server-more").click()
     assert named.locator("#login-server-facts dt").all_inner_texts() == SERVER_FACTS[case.lang][:1], "the fingerprint left out"
     # neither known: no ⓘ
-    bare = server_page(new_context, guard, watch, {"status": dict(status, server={"name": "Home", "url": URL, "node": "", "fp": ""})})
+    bare = own_page(new_context, guard, watch, app={"status": dict(status, server={"name": "Home", "url": URL, "node": "", "fp": ""})}, bridge_token=None, fresh_preferences=True)
     bare.locator("#login-server").wait_for(state="visible")
     assert bare.locator("#login-server-more").count() == 0 and bare.locator("#login-server-facts").count() == 0, "no ⓘ"
 
     # a browser: no line, its address bar names the server
-    ctx = new_context()
-    browser = ctx.new_page()
-    guard.page = browser
+    browser = own_page(new_context, guard, watch)
     browser.goto(URL)
     browser.locator("#login-dialog[open]").wait_for()
     browser.locator("#login-title").wait_for(state="visible")
@@ -2031,8 +1991,7 @@ def test_server_page_this_devices_key(new_context, case, watch, guard):
     made = []  # the sign-in's session, revoked at the end
     try:
         status = {"can": True, "user": "operator", "ask": "start", "plain": False, "key_id": key["id"]}
-        page = server_page(new_context, guard, watch, {"status": status}, address=f"#profile?key={gone['id']}",
-                           more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 1500}})
+        page = own_page(new_context, guard, watch, app={"status": status}, bridge_token=None, more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 1500}}, address=f"#profile?key={gone['id']}", fresh_preferences=True)
         order = []
         page.on("request", lambda r: order.append(r.method + " " + r.url.split("/api/v1/")[-1]) if "/users/operator/tokens" in r.url else None)
         sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own waits follow: the toast, the row
@@ -2074,8 +2033,7 @@ def test_server_page_revoked_at_once(new_context, case, watch, guard):
     made = []  # the sign-in's session, revoked at the end
     try:
         status = {"can": True, "user": "operator", "ask": "start", "plain": False}
-        page = server_page(new_context, guard, watch, {"status": status}, address=f"#profile?key={gone['id']}",
-                           more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 0}})
+        page = own_page(new_context, guard, watch, app={"status": status}, bridge_token=None, more={"revokeAtSignIn": {"user": "operator", "ids": [gone["id"]], "ms": 0}}, address=f"#profile?key={gone['id']}", fresh_preferences=True)
         sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the test's own waits follow: the toast, the row
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
                                 f".includes({json.dumps(REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']))})", 10), \
@@ -2521,13 +2479,8 @@ def test_connect_unreachable_from_address(new_context, case, watch, guard):
     probe's reason, a probe that finds it taking the toast back; an id that
     is not the list's says nothing, and a server that answers now neither."""
     config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN), server("s2", "Cabin", NODE2, lan=CABIN_LAN)], "answers": {HOME_LAN: {"node": NODE1}}}
-    ctx = new_context()
-    ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps(config)};")
-    ctx.add_init_script(path=FAKE_BRIDGE)
-    page = ctx.new_page()
-    guard.page = page
+    page = own_page(new_context, guard, watch, bridge=config)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT + "#unreachable=s2")
     wait_state(page, "Cabin", STATE[case.lang]["offline"])
     wait_toast(page, said(page, "connect.unreachable", name="Cabin"), bad=True)
