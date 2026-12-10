@@ -2128,19 +2128,19 @@ def test_connect_login_binding(new_context, case, watch, guard):
         row(page, name).locator(".server-cog").click()
         return text
 
-    assert lines("Home") == {"server-login-bound": said(page, "connect.loginBound")}
-    assert lines("Cabin") == {"server-login-unbound": said(page, "connect.loginUnbound")}
-    assert lines("Barn") == {"server-login-bind-old": said(page, "connect.bindOld")}
+    assert lines("Home") == {"server-login-bound": page_text(page, "connect.loginBound")}
+    assert lines("Cabin") == {"server-login-unbound": page_text(page, "connect.loginUnbound")}
+    assert lines("Barn") == {"server-login-bind-old": page_text(page, "connect.bindOld")}
     assert lines("Shed") == {}, "a server that does not answer: nothing known of what it can bind"
     assert lines("Attic") == {}, "no login kept: no line"
 
     # the phone's time for the server off by what the app says (the bridge's clock_off): its sign says ahead or behind
     panel = settings_of(page, "Home", "login")
-    ahead = said(page, "connect.clockOff", offset=42, how=said(page, "connect.clockAhead"))
+    ahead = page_text(page, "connect.clockOff", offset=42, how=page_text(page, "connect.clockAhead"))
     assert panel.locator(".server-clock-off").inner_text() == ahead, panel.locator(".server-clock-off").inner_text()
     row(page, "Home").locator(".server-cog").click()
     panel = settings_of(page, "Barn", "login")
-    behind = said(page, "connect.clockOff", offset=7, how=said(page, "connect.clockBehind"))
+    behind = page_text(page, "connect.clockOff", offset=7, how=page_text(page, "connect.clockBehind"))
     assert panel.locator(".server-clock-off").inner_text() == behind, panel.locator(".server-clock-off").inner_text()
     named_buttons(page, "a server's settings with the binding")
     assert_axe(page, "a server's settings with the binding")
