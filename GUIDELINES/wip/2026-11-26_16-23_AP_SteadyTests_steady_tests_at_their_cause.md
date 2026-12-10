@@ -1,4 +1,4 @@
-# AP SteadyTests v2.8: A notice read too early, and a server given too little time to start
+# AP SteadyTests v2.9: The three server changes looked for on a real Cube, and what is left
 
 ## TL;DR
 
@@ -7,14 +7,10 @@ v2 replaces it: a check for each point v1 left to look into,
 the flakes seen since,
 and the changes the owner chose from what the checks and the builds found.
 
-To build:
-
-- the test of the notice of changes not saved reads it before it is drawn,
-  and failed three times in an evening → it waits for it (Block 24)
-- a test server gets 20 s or 10 s to start, and a busy runner needs longer
-  → it gets longer while it runs (Block 25)
-- a proxy search test has 400 ms to spare on any runner
-  → its wait scales (Block 26)
+Nothing is left to build.
+Open: the three server changes of Block 5 have not been seen on a real Cube.
+The log was searched and shows no occasion for any of them;
+a write waits for the owner's go.
 
 Done:
 the soak's failure read and two test races mended (Blocks 1, 14, 15),
@@ -23,9 +19,10 @@ the proxy tests' ports and a kept colour scheme's test (Blocks 16, 17),
 the checks (Blocks 2, 3, 4, 6, 7, 13), the stop flake (Block 8),
 the wait that throws (Block 9), the soak's trace off again (Block 20),
 a search test's 50 ms (Block 21),
-and faster CI: the UI cases in two halves and armv6 on an ARM runner
-(Blocks 22, 23, 19).
-Not run: Block 5, which needs a real Cube.
+faster CI: the UI cases in two halves and armv6 on an ARM runner
+(Blocks 22, 23, 19),
+and a notice read too early, a server's start and a proxy search's wait
+(Blocks 24 to 26).
 
 ### Blocks
 
@@ -144,6 +141,18 @@ and on two jobs that had failed: "EXEC as recommended".
 - D105-A: the test of the notice waits for it: Block 24.
 - D106-A: a test server gets longer to start: Block 25.
 
+The owner, 2026-12-10, on the sign-in helpers the tests have several of,
+and on what the plan left open:
+"D110-A in a chip session, D111-B, D112: leave it. e.g. Swiss German this is fine.
+D113-A, EXEC++".
+
+- D110-A: the helpers get a plan of their own, written in a session of its own
+  (its choices, this plan's D107 to D109, are that plan's to ask).
+- D111-B: Block 5 runs.
+- D112: left as it is: the notice of the changes not saved writes "6.5 °C"
+  in German too, as Swiss German does.
+- D113-A: no lighter trace for the soak; the idea is dropped.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -159,7 +168,8 @@ and on two jobs that had failed: "EXEC as recommended".
   "EXEC D98-C" Blocks 16 to 18,
   "EXEC D99-B D100-A" Blocks 19 and 20,
   "EXEC as recommended" on D101 to D103 Blocks 21 to 23,
-  and on D104 to D106 Blocks 24 to 26.
+  on D104 to D106 Blocks 24 to 26,
+  and "EXEC++" with D111-B Block 5.
   Block 5 waits for a go of its own.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
@@ -757,6 +767,19 @@ the server's log shows it still migrating its new database when it was stopped.
 sends another program's search about 100 ms into a wait of 600 ms that is not scaled.
 Block 21's sweep found it; it has not been seen failing.
 
+### For Block 5: the log, 2026-12-10
+
+Read on the owner's server with five Cubes, reading only, nothing written.
+It runs a build of `main` of 2026-12-09 that holds all three changes
+(the first since 2026-12-08 03:01, the other two since 2026-12-09 03:01).
+Since those times its log has no line of a device configuration's follow-up
+and no line of a structure change,
+so none of the three had an occasion to show.
+The page sends nothing where a form is saved unchanged,
+so the first change needs a write of its own through the API;
+the second needs two writes timed into a re-read,
+and the third a device removed, placed or moved.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -806,8 +829,9 @@ Block 21's sweep found it; it has not been seen failing.
 
 ### Block 5: RealCube
 
-- **Status:** not run; a write to a real Cube needs the owner's go,
-  naming the room and the Cube.
+- **Status:** run 2026-12-10 (D111-B) as far as it goes without a write:
+  not observed, as its Analysis says.
+  A write to a real Cube needs the owner's go, naming the room and the Cube.
 - **Goal:**
   the three changes observed on a real Cube, or recorded as not observed.
 - **Steps:**
@@ -1178,6 +1202,10 @@ Block 21's sweep found it; it has not been seen failing.
 
 ### Block 24: KeptNoticeAwaited
 
+- **Status:** done: merged 2026-12-10, #613, CI green.
+  The cause shown: with the settings' read held back,
+  the old test failed 3 of 3 in both same-page cases with "the notice: []".
+  The wait is `started_again` of the kit.
 - **Goal:**
   `test_a_kept_change_gives_way` reads the notice once the page has drawn it,
   however late that is.
@@ -1196,6 +1224,10 @@ Block 21's sweep found it; it has not been seen failing.
 
 ### Block 25: ServerStartWaits
 
+- **Status:** done: merged 2026-12-10, #613.
+  `workdir_until` waits as long as the program runs, 120 s at most,
+  in the UI suite's, the emulator suite's and the store fixture's scripts;
+  the store fixture's was not run.
 - **Goal:**
   a test server that is slow to start does not fail the run,
   and one that has died fails it at once.
@@ -1212,6 +1244,7 @@ Block 21's sweep found it; it has not been seen failing.
 
 ### Block 26: ProxySearchScaled
 
+- **Status:** done: merged 2026-12-10, #613.
 - **Goal:**
   `TestDiscoverCutShortByAnotherProgramsSearch` has more time on a slow runner.
 - **Steps:**
@@ -1222,11 +1255,15 @@ Block 21's sweep found it; it has not been seen failing.
 
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.8`, onto `maint/0.18`.
-Blocks 24 to 26: a commit each, in one pull request.
-Its merge is the owner's.
+This revision: `chore(aps): +SteadyTests v2.9`, onto `maint/0.18`,
+and with it LeftOpen's eighth revision.
 
 ## Change History
+
+- v2.9 (2026-12-10): records D110-A, D111-B, D112 and D113-A on the owner's
+  "EXEC++", Blocks 24 to 26 as merged (#613),
+  and Block 5 as far as the log shows it.
+  The stop test's pause (D86-A) goes to ANALYSIS LeftOpen v8.
 
 - v2.8 (2026-12-10): adds Blocks 24 to 26 on the owner's "EXEC as recommended"
   (D104-C, D105-A, D106-A),
