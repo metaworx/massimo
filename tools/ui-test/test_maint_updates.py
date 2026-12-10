@@ -15,10 +15,8 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, show_view, taken, unhold, update_json,
-                     wait_bubble_at, wait_held, wait_until)
-from test_admin_updates import across
-from test_unsaved import expire
+from helpers import (answered, bubble_at, frames, held_timers, hold, mark, owner_page, released, replaced, safe_route, show_view, taken, unhold,
+                     update_json, wait_bubble_at, wait_held, wait_until, expire, sign_off)
 from test_reboot import RebootStub, iso, reboot_text
 from test_restart import AVAILABLE, BLOCKED, UNPARSED, settings_read, stub_restart
 from test_system_info import PENDING, UNREAD
@@ -248,7 +246,7 @@ def test_the_session_end_ends_the_helpers_reading(new_context, case, watch, guar
     reads = []
     hold(page, UPDATE, "GET", reads, [])
     assert wait_held(page, reads, 8), "the next reading asked for"
-    across(page, how)
+    sign_off(page, how)
     assert not software_busy(page), "the reading ended with the session"
     for r in reads:
         released(page, r, fallback=True)
@@ -274,7 +272,7 @@ def test_the_next_user_is_followed_again(new_context, case, watch, guard, how):
     n = len(reads)
     page.clock.run_for(3100)
     assert wait_reads(page, reads, n + 1), "a reading's read answered: the reading waits on its timer"
-    across(page, how)
+    sign_off(page, how)
     n = len(reads)
     page.clock.run_for(7000)
     answered(page)
@@ -293,7 +291,7 @@ def test_the_session_end_takes_the_update_question_back(new_context, case, watch
     show_view(page, "maint")
     page.locator("#update-btn").click()
     page.locator(".update .confirm-box").wait_for()
-    across(page, how)
+    sign_off(page, how)
     frames(page)
     assert page.locator(".update .confirm-box").count() == 0, "no question for the next user"
 
@@ -600,7 +598,7 @@ def test_a_read_asked_for_before_the_session_ended_is_not_made(new_context, case
     send(page, "resync")
     send(page, "resync")
     assert wait_held(page, held), "the first read"
-    across(page, how)
+    sign_off(page, how)
     first = held.pop()
     first.fallback()
     answered(page, held=held)
@@ -735,7 +733,7 @@ def test_the_session_end_ends_the_restarts_following(new_context, case, watch, g
     checks = []
     hold(page, "**/healthz", "GET", checks, [])
     assert wait_held(page, checks, 8), "the next /healthz asked for"
-    across(page, how)
+    sign_off(page, how)
     assert page.locator("#restart-text").inner_text() != restarting, "the following ended with the session"
     with taken(page, lambda r: r.url.endswith("/healthz")):
         for r in checks:
@@ -760,7 +758,7 @@ def test_the_session_end_forgets_the_delay_and_the_questions(new_context, case, 
     page.locator("#reboot-delay").fill("97")
     page.locator("#reboot-btn").click()
     page.locator(".reboot .confirm-box").wait_for()
-    across(page, how)
+    sign_off(page, how)
     frames(page)
     assert page.locator(".confirm-box").count() == 0, "no question for the next user"
     # the next user may reboot (/me stubbed): the delay's row is drawn again, with 60
@@ -1177,7 +1175,7 @@ def test_the_session_end_forgets_system_info(new_context, case, watch, guard, ho
     held = []
     hold(page, "**/api/v1/system", "GET", held, [])
     assert wait_held(page, held, 8), "the certificate read again"
-    across(page, how)
+    sign_off(page, how)
     for r in held:
         released(page, r, fallback=True)
     frames(page)

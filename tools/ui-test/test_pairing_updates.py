@@ -15,9 +15,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import TOKEN, URL
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, owner_page, reads_of, replaced, safe_route, show_view, sign_out,
-                     taken, wait_held, wait_until)
-from test_unsaved import expire
+from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, owner_page, reads_of, replaced, safe_route, show_view, sign_out, taken,
+                     wait_held, wait_until, expire, sign_in)
 
 SERIAL = "KEQ0000100"
 PANEL = ".cube-panel[data-serial='%s']" % SERIAL
@@ -212,10 +211,8 @@ def forgotten_after(new_context, guard, watch, leave):
     hold(page, "**/api/v1/cubes/*/rooms?devices=all", "GET", held, sent)
     hold(page, "**/api/v1/cubes/*/rooms?devices=real", "GET", held, sent)
     try:
-        # the sign-in by the dialog, the rooms' load held: sign_in waits for the tiles
-        page.locator("#login-user").fill("operator")
-        page.locator("#login-password").fill(OPERATOR_PASSWORD)
-        page.locator("#login-form button[type=submit]").click()
+        # the sign-in by the dialog, the rooms' load held: no wait for the tiles (wait=None), the test's own follows
+        sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)
         assert wait_until(page, "state.me && state.me.user && state.me.user.name === 'operator'", 10), "another user"
         assert wait_held(page, held), "the next user's rooms asked for, held"
         show_view(page, "system")

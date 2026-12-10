@@ -12,7 +12,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL, api_call, password_proof, token_user
-from helpers import OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, PROOF_HEADER, show_view, wait_rooms, wait_until, sign_in)
 
 REGISTER = """async ([name, password, token, method, proof, header]) => {
   const opaque = await opaqueModule();
@@ -58,10 +58,9 @@ def test_sign_in_by_opaque(new_context, case, watch, guard):
         assert status == 201 and user["auth_version"] == 2 and user["has_password"], f"registered: {status} {user}"
         posts = []
         page.on("request", lambda r: posts.append((r.url, r.post_data or "")) if r.method == "POST" else None)
-        page.locator("#login-user").fill(name)
-        page.locator("#login-password").fill("wrong-pass")
-        page.locator("#login-form button[type=submit]").click()
+        sign_in(page, name, "wrong-pass", wait=None)  # a refusal, which the card says
         assert wait_until(page, "!document.getElementById('login-error').classList.contains('hidden')", 10), "a wrong password is refused"
+        # inline, not sign_in: the sign-in itself is timed, from the click to the tiles
         page.locator("#login-password").fill("opaque-pass")
         began = time.monotonic()
         page.locator("#login-form button[type=submit]").click()
@@ -98,10 +97,7 @@ def test_a_name_with_a_trailing_space_signs_in(new_context, case, watch, guard):
     try:
         assert status == 201, f"registered: {status} {user}"
         assert sign_in_in(page, name + " ", "trim-pass-01"), "the page's client signs in with the space"
-        page.locator("#login-user").fill(name + " ")
-        page.locator("#login-password").fill("trim-pass-01")
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, name + " ", "trim-pass-01")
         assert page.evaluate("state.me.user.name") == name, "signed in as the user"
         assert page.locator("#login-user").input_value() == name + " ", "the space left in the field"
     finally:
@@ -155,11 +151,7 @@ def test_passwords_registered_in_the_browser(page, case, new_context):
         own = ctx.new_page()
         own.on("request", record)
         own.goto(URL)
-        assert wait_until(own, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
-        own.locator("#login-user").fill(name)
-        own.locator("#login-password").fill("second-pass")
-        own.locator("#login-form button[type=submit]").click()
-        wait_rooms(own)
+        sign_in(own, name, "second-pass")
         show_view(own, "profile")
         own.locator("#me-password summary").click()
         own.locator("#me-current").fill("second-pass")
@@ -212,11 +204,7 @@ def test_a_user_of_version_1_is_upgraded(new_context, case, guard):
         posts = []
         page.on("request", lambda r: posts.append((r.method, r.url, r.post_data or "")) if r.method in ("POST", "PUT") else None)
         page.goto(URL)
-        assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog opens"
-        page.locator("#login-user").fill(name)
-        page.locator("#login-password").fill("old-pass")
-        page.locator("#login-form button[type=submit]").click()
-        wait_rooms(page)
+        sign_in(page, name, "old-pass")
         user = api_call("GET", f"api/v1/users/{name}")
         assert user["auth_version"] == 2 and user["has_password"], f"upgraded: {user}"
         crossed = [u for _, u, body in posts if "old-pass" in body]
