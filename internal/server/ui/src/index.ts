@@ -55,7 +55,7 @@ import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
 import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
 import { sha1Hex } from "./shared/sha1";
-import { askPassword, closeAsk } from "./shared/passwordask";
+import { askCode, askPassword, closeAsk } from "./shared/passwordask";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
 
@@ -126,6 +126,8 @@ export interface MassimoParts {
   suggestPassword: typeof suggestPassword;
   /** The password asked again before a change that gives access (shared/passwordask.tsx): the dialog for a refusal password_needed's params, answering its proof, null for none (app.js api, apiRaw). */
   askPassword: typeof askPassword;
+  /** The code of a second factor asked in the same dialog (shared/passwordask.tsx): what the code of a pending step gave, null for Cancel (login.js signIn). */
+  askCode: typeof askCode;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
@@ -173,6 +175,7 @@ register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
 register("askPassword", askPassword);
+register("askCode", askCode);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);

@@ -19,8 +19,9 @@
  * its line,
  * whether a request of the card is under way, which keeps every control
  * that ends the card off, and whether the card is open, for Escape, which
- * leaves a card the user opened (AP LooseEnds, D3), the successes whose
- * secrets are to go, and the opening a way's submit takes, which its
+ * leaves a card the user opened (AP LooseEnds, D3), the second step a
+ * password sign-in waits in (askCodeHere; AP SecondFactor v1.4, Block 6),
+ * the successes whose secrets are to go, and the opening a way's submit takes, which its
  * answer is checked against after each await, and which the first way
  * to set its token takes (opening, AP LooseEnds, D44). No name,
  * password or key typed is kept here:
@@ -31,11 +32,12 @@
  * D13, D41-A).
  */
 
-import type { LoginProvider } from "../api";
+import type { LoginProvider, SecondStep } from "../api";
 import { live } from "../shared/live";
 import type { Outcome } from "../shared/action";
 import { firstOwnerOf, me } from "../shared/me";
 import { keptOpen, takeAsker } from "../shared/owner";
+import { type CodeWait, codeWait, type Passed } from "../shared/second";
 import { session, stillSession } from "../shared/session";
 
 /** A way to sign in, by the button's data-way: the name and the password, or an API key. */
@@ -70,6 +72,7 @@ export const card = live({
   providersSaid: null as Outcome | null,
   selfSigned: false,
   keepFailed: null as string | null,
+  code: null as CodeWait | null,
   waysOff: false,
   focus: { n: 0, on: "way" as FocusOn },
   forgot: 0,
@@ -115,6 +118,27 @@ function dropChoice(): void {
   if (c) c(null);
 }
 
+/** dropCode leaves a second step still waited for: its sign-in goes no further, and a session it still gets is ended. */
+function dropCode(): void {
+  const c = card.code;
+  card.code = null;
+  c?.left();
+}
+
+/**
+ * askCodeHere shows the second step in the card, in the password form's
+ * place, and answers what its code gave, null where Back was pressed or
+ * the card was closed or opened anew (shared/second.tsx codeWait).
+ */
+export function askCodeHere(step: SecondStep): Promise<Passed | null> {
+  dropCode();
+  const { wait, answer } = codeWait(step);
+  card.code = wait;
+  return answer.finally(() => {
+    if (card.code === wait) card.code = null;
+  });
+}
+
 /**
  * open takes an opening of askLogin: the way chosen, or "owner" for the
  * first owner's form, a provider's refusal to say (said, "" for none) and
@@ -124,6 +148,7 @@ function dropChoice(): void {
  */
 export function open(on: Way | "owner", said: string, ask: SignInAsk): void {
   dropChoice();
+  dropCode();
   asking = ask;
   restored = false;
   card.owner = on === "owner";
@@ -299,6 +324,7 @@ let emptyDue = false;
  */
 export function closed(ok: boolean): void {
   dropChoice();
+  dropCode();
   asking = null;
   asker = null;
   card.shown = false;
@@ -399,6 +425,7 @@ export function keepEnded(): void {
 /** forgetCard forgets at a sign-out what the card holds of the last opening: a choice waited for, the lines, and the start from a backup's key, target and secret (forgot, FromBackup.tsx; MassimoParts.signedOut). */
 export function forgetCard(): void {
   dropChoice();
+  dropCode();
   card.said = null;
   card.keySaid = null;
   card.ownerSaid = null;

@@ -903,6 +903,18 @@ def sign_in_menu(page):
     page.locator("#login-lang").wait_for(state="visible")
 
 
+def code_step(page):
+    """The card's code step (AP SecondFactor), the sign-in stubbed in the
+    page to answer a pending step, so that nothing is sent; a code typed."""
+    page.keyboard.press("Escape")  # the ☰ of the view before
+    page.evaluate("""() => { window.signIn = (user, password, purpose, second) =>
+      second({ second: 'totp', pending: 'guard', expires_at: '2031-01-01T00:00:00Z', recovery_left: 10 }); }""")
+    page.locator("#login-user").fill("operator")
+    page.locator("#login-password").fill("typed-password")
+    page.locator("#login-form button[type=submit]").click()
+    page.locator("#login-code").fill("123456")
+
+
 def users_fold(folded):
     """System settings, the Users card folded (or opened again) by its
     button, the focus on it; the fold kept in the browser is taken back by
@@ -1150,6 +1162,7 @@ REGIONS = (
         View("the sign-in's card, a name and a password typed", sign_in_card),
         View("its API key's way chosen, a key typed", key_way_chosen, "#login-token"),
         View("its ☰ open", sign_in_menu, "#login-lang"),
+        View("its code step, a code typed", code_step, "#login-code"),
     ), sources=("askLogin()", "renderLoginProviders()", "applyLanguage()")),
     # ↑, the way back to the top a screen down (ui/src/chrome/ToTop.tsx,
     # UiParts D221): a part since Block 14, drawn from the page's scroll

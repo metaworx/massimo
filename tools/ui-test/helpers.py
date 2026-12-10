@@ -61,6 +61,7 @@ a fixed pause.
 import base64
 import contextlib
 import hashlib
+import hmac
 import json
 import math
 import os
@@ -2502,6 +2503,54 @@ def revoke_keys(label, *, exact=False):
         got = tk.get("label") or ""
         if (got == label) if exact else got.startswith(label):
             api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
+
+
+# --- a second factor -------------------------------------------------------
+
+# The password of the users a test gives a second factor: neither a user's
+# name nor massimo in it, which the password's rule refuses.
+FACTOR_PASSWORD = "violet-harbour-lamp"
+
+
+def totp_code(secret, offset=0):
+    """The six digits an authenticator app shows for secret (base32, in
+    groups) at the time step of now, or offset steps of 30 s from it (RFC
+    6238, HMAC-SHA-1). The server takes the step before and after now's,
+    and each step once: after a code at one offset, only a higher one is
+    taken."""
+    key = base64.b32decode(secret.replace(" ", ""))
+    step = int(time.time()) // 30 + offset
+    mac = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    at = mac[-1] & 0xF
+    return "%06d" % ((int.from_bytes(mac[at:at + 4], "big") & 0x7FFFFFFF) % 1000000)
+
+
+def wrong_totp(secret):
+    """Six digits that are none of the codes the server takes now."""
+    right = {totp_code(secret, n) for n in (-2, -1, 0, 1, 2)}
+    return next(c for c in ("000000", "111111", "222222", "333333", "444444", "555555") if c not in right)
+
+
+def factor_user(name, password=FACTOR_PASSWORD, role="operator"):
+    """A user made anew with a password and a second factor turned on,
+    as the user itself does it, by the API; (its secret, its recovery
+    codes). The factor's first code is the step before now's, so that the
+    test has now's and the next left (totp_code, offsets 0 and 1). The
+    test removes the user (remove_user)."""
+    from conftest import api_call  # conftest imports this file
+    remove_user(name)
+    api_call("POST", "api/v1/users", {"name": name, "role": role, "password": password})
+    session = api_call("POST", "api/v1/login", {"user": name, "password": password, "label": "ui-test-enrol"})["token"]
+    path = f"api/v1/users/{name}/second-factor"
+    secret = api_call("POST", path, token=session, password=password)["secret"]
+    try:
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)
+    except urllib.error.HTTPError as e:
+        if e.code != 403:
+            raise
+        done = api_call("PUT", path, {"code": totp_code(secret, -1)}, token=session)  # a step passed meanwhile
+    api_call("POST", "api/v1/logout", token=session)
+    return secret, done["recovery_codes"]
 
 
 # --- the password asked again ---------------------------------------------

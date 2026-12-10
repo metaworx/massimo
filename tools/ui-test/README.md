@@ -837,6 +837,17 @@ hence `failed_checks_forgotten`.
   a page marked `fresh_session` changes unasked;
   in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
   a user with keys alone is told who can give it a password.
+- `test_second_factor.py`, the second factor (AP SecondFactor v1.4),
+  its codes computed by the test from the user's secret:
+  after the password the sign-in card asks for the code in the form's place,
+  a wrong one said with the tries left, the right one signing in;
+  **Back**, a recovery code, the third wrong code and a step too old,
+  the clocks' notice, a code answered after the card moved on,
+  whose session is ended; the code asked in the password's dialog and,
+  for My profile's Change password, in a dialog of its own;
+  with the password sign-in off, Change password of an old-kind password
+  sending the code beside the current one;
+  the card's measures with the step in six languages.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
   the sign-in's password, My profile's current one and the new user's have it,
   and a new password typed twice, the first owner's and My profile's,
