@@ -2539,7 +2539,7 @@
   "roles.secondFactorHint": "Logowanie hasłem wymaga też kodu z aplikacji uwierzytelniającej. Kto go nie ma, konfiguruje go przy następnym logowaniu.",
   "roles.factorOwnerOnly": "Tylko właściciel może to zmienić.",
   "roles.factorMissing.one": "{n} użytkownik z hasłem nie ma jeszcze drugiego składnika.",
-  "roles.factorMissing.few": "{n} użytkowników z hasłem nie ma jeszcze drugiego składnika.",
+  "roles.factorMissing.few": "{n} użytkownicy z hasłem nie mają jeszcze drugiego składnika.",
   "roles.factorMissing.many": "{n} użytkowników z hasłem nie ma jeszcze drugiego składnika.",
   "roles.factorMissing.other": "{n} użytkowników z hasłem nie ma jeszcze drugiego składnika.",
   "roles.factorRequired": "{role}: od następnego logowania drugi składnik jest wymagany.",

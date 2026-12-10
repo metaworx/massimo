@@ -28,6 +28,7 @@
  * of either kind of step.
  */
 
+import { type Signal, signal } from "@preact/signals";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { SecondSetupStep, SecondStep } from "../api";
 import { RecoveryCodes, Secret } from "./factor";
@@ -53,6 +54,8 @@ export type Step = SecondStep | SecondSetupStep;
 export interface CodeWait {
   readonly id: number;
   readonly step: Step;
+  /** True while a step that sets a factor up sends the first code: the server then stores the factor and gives its recovery codes once, so the step is not to be left. */
+  readonly sending: Signal<boolean>;
   /** The server took the code: a is its answer. */
   passed(a: Passed): void;
   /** Keeps a session the server gave while the step still shows something: ended where the user leaves before passed. False, and the session ended, where the step is over already. */
@@ -98,6 +101,7 @@ export function codeWait(step: Step): { wait: CodeWait; answer: Promise<Passed |
   const wait: CodeWait = {
     id: ++waits,
     step,
+    sending: signal(false),
     passed(a) {
       if (over && a !== taken && a !== held && a.token) endSession(a.token);
       once(() => {
@@ -157,7 +161,10 @@ export function StepForm(props: { wait: CodeWait; id: string; submit: string; ca
  * SetupForm sets a factor up inside a sign-in: why, the new secret, the
  * app's first code and the choice to end the other sessions and keys, off
  * at first; then the recovery codes, until the user says they are kept,
- * which passes the wait. A wrong code is said and the field emptied; a
+ * which passes the wait. While the first code is on its way Back is off
+ * and the wait says so (sending), for the dialog to stay open: a step left
+ * then would have its factor stored and its recovery codes shown to
+ * nobody. A wrong code is said and the field emptied; a
  * step too old ends the wait.
  */
 function SetupForm({ wait, step, id, cancel, onCancel }: { wait: CodeWait; step: SecondSetupStep; id: string; cancel: string; onCancel: () => void }) {
@@ -178,6 +185,7 @@ function SetupForm({ wait, step, id, cancel, onCancel }: { wait: CodeWait; step:
     const given = value.trim();
     if (busy || !given) return;
     setBusy(true);
+    wait.sending.value = true;
     setError("");
     try {
       const a = await send({ pending: step.pending, code: given, end_others: endOthers });
@@ -189,9 +197,11 @@ function SetupForm({ wait, step, id, cancel, onCancel }: { wait: CodeWait; step:
         setValue("");
         input.current?.focus();
       } else if (err.code === "second_not_started") wait.ended(t("second.expired"));
-      else if (err.code === "login_password_off") wait.ended(err.message);
+      // the factor is on and the step spent: back to the password, with what to do
+      else if (err.code === "login_password_off" || err.code === "second_on_no_session") wait.ended(err.message);
       else setError(err.message);
     } finally {
+      wait.sending.value = false;
       setBusy(false);
     }
   };
@@ -209,7 +219,7 @@ function SetupForm({ wait, step, id, cancel, onCancel }: { wait: CodeWait; step:
         <Switch id={id + "-end-others"} name="end_others" label={t("factor.endOthers")} checked={endOthers} onChange={setEndOthers} />
         <p class="muted small">{t("factor.endOthersHint")}</p>
         <div class="actions">
-          <button type="button" class="second-cancel" onClick={onCancel}>{cancel}</button>
+          <button type="button" class="second-cancel" disabled={busy} onClick={onCancel}>{cancel}</button>
           <button type="submit" {...busyProps("primary", busy, !value.trim())}>{t("factor.turnOn")}</button>
         </div>
       </form>

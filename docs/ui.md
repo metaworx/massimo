@@ -380,6 +380,10 @@ off at first, **Back** and **Turn on**,
 then the ten recovery codes, once, with **Copy**;
 **I have kept them** signs in.
 **Back** before the code sets nothing up.
+While the first code is on its way **Back** is off, and a dialog that shows
+the step stays open.
+Where the server turned the factor on and could not sign the user in,
+the card returns to the password and says so.
 A session that was running before the role required one stays.
 A server without users asks whoever opens its page from the local network
 to create the owner, in the sign-in card,

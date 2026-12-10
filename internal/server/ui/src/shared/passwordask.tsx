@@ -346,7 +346,7 @@ function PasswordAsk() {
   const a = asking.value;
   const first = a?.way === "first";
   return (
-    <Modal shown={!!a} title={t(a?.wait ? (a.wait.step.second === "enrol" ? "second.setupTitle" : "second.title") : first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" onClose={() => a?.done(null)}>
+    <Modal shown={!!a} title={t(a?.wait ? (a.wait.step.second === "enrol" ? "second.setupTitle" : "second.title") : first ? "passwordAsk.firstTitle" : "passwordAsk.title")} cls="password-ask" held={!!a?.wait?.sending.value} onClose={() => a?.done(null)}>
       {a && (a.wait ? <Code key={a.id} wait={a.wait} onCancel={() => a.done(null)} />
         : first ? <FirstPassword key={a.id} a={a} />
         : a.way === "provider" ? <WithProvider key={a.id} a={a} />

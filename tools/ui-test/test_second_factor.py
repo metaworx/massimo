@@ -632,6 +632,53 @@ def test_the_sign_in_sets_it_up(new_context, case, watch, guard):
         remove_role(key)
 
 
+def test_the_setup_is_not_left_while_the_code_is_on_its_way(new_context, case, watch, guard):
+    """While the first code is on its way Back is off, since the server
+    then stores the factor and gives its recovery codes once: they are
+    shown when the answer comes."""
+    key, name = role_key(case, "way"), user_name(case, "way")
+    try:
+        role_with_user(key, name, True)
+        page = own_page(new_context, guard, watch, ready="card")
+        secret = at_the_setup(page, name)
+        page.locator("#login-code").fill(totp_code(secret))
+        held, sent = [], []
+        hold(page, SECOND, "POST", held, sent)
+        try:
+            page.locator(SUBMIT).click()
+            assert wait_held(page, held), "the first code on its way"
+            assert page.locator("#login-second .second-cancel").is_disabled(), "no Back meanwhile"
+            assert released(page, held.pop()).status == 200, "the server took the code"
+        finally:
+            unhold(page, SECOND, held)
+        codes_shown(page)
+        page.locator(".factor-kept").click()
+        signed_in(page, name)
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
+def test_a_factor_on_without_a_session_is_said(new_context, case, watch, guard):
+    """Where the server stored the factor and made no session, the card
+    returns to the password and says that the factor is on."""
+    key, name = role_key(case, "no"), user_name(case, "nosession")
+    try:
+        role_with_user(key, name, True)
+        watch.expected += [("/api/v1/login/second", 500)]
+        page = own_page(new_context, guard, watch, ready="card")
+        secret = at_the_setup(page, name)
+        safe_route(page, SECOND, lambda route: route.fulfill(status=500, content_type="application/json",
+                                                             body='{"error":"test","code":"second_on_no_session"}'))
+        page.locator("#login-code").fill(totp_code(secret))
+        page.locator(SUBMIT).click()
+        back_at_the_password(page)
+        says(page, "#login-error", "err.second_on_no_session")
+    finally:
+        remove_user(name)
+        remove_role(key)
+
+
 def test_my_profile_says_it_is_missing(new_context, case, watch, guard):
     """A user signed in before the role required a factor stays in; My
     profile then says that one is required and missing, until it is on."""
