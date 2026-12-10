@@ -39,6 +39,9 @@ type userRequest struct {
 	Disabled        *bool   `json:"disabled"`
 	Password        *string `json:"password"`
 	CurrentPassword string  `json:"current_password,omitempty"` // a user's own change
+	// Code is the second factor's code beside CurrentPassword, for a user
+	// who has one.
+	Code string `json:"code,omitempty"`
 	// Record and KSF are a password of version 2 in place of Password:
 	// the registration record of opaque_api.go and its key stretching.
 	Record *string `json:"record"`
@@ -957,6 +960,11 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 					return refuse(http.StatusForbidden, codePasswordCurrentWrong)
 				}
 				return passwordFail(err)
+			}
+			// The password alone proves nothing of a user with a second
+			// factor: its code beside it (AP SecondFactor, D66-A).
+			if err := s.currentCode(w, r, u, req.Code); err != nil {
+				return err
 			}
 			s.provedOwn(r, s.askNow())
 			asked = true

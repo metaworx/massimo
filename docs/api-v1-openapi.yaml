@@ -54,7 +54,10 @@ paths:
         is off in /api/v1/settings: the users sign in by OPAQUE alone.
         With the purpose proof it answers {proof, expires_at} in place of
         a session and makes none: a proof of the password for the header
-        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A).
+        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A). For a user
+        with a second factor either is answered by the pending step of
+        POST /api/v1/login/second instead, and the right password counts
+        once toward the lockout until the code clears it.
       security: []
       requestBody:
         required: true
@@ -63,10 +66,14 @@ paths:
             schema: {$ref: "#/components/schemas/Login"}
       responses:
         "200":
-          description: The session
+          description: The session, with the purpose proof the proof, or for a user with a second factor the pending step
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Session"}
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/Session"}
+                  - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondStep"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
           description: Wrong user or password
@@ -148,13 +155,59 @@ paths:
         of POST /api/v1/login, or with the purpose proof a proof of the
         password, good once for five minutes, for one's own password
         change. Anything else is 401 and counts no more failures than the
-        start did. A login is finished once.
+        start did. A login is finished once. For a user with a second
+        factor a match answers the pending step of
+        POST /api/v1/login/second instead of either.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema: {$ref: "#/components/schemas/LoginFinish"}
+      responses:
+        "200":
+          description: The session, the proof, or for a user with a second factor the pending step
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - {$ref: "#/components/schemas/Session"}
+                  - {$ref: "#/components/schemas/Proof"}
+                  - {$ref: "#/components/schemas/SecondStep"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401":
+          description: Wrong user or password, or no login started under the identifier, or it took too long
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "409":
+          description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "503": {$ref: "#/components/responses/Busy"}
+  /api/v1/login/second:
+    post:
+      summary: Give the second factor's code after a password
+      x-capability: none
+      description: |
+        The second step of a password sign-in by a user with a second
+        factor: the pending step the password was answered with, and the
+        code of the authenticator app or one of the recovery codes.
+        It answers what the password asked for, the session of
+        POST /api/v1/login or the proof. A pending step lasts five
+        minutes, is held to the address of the password, takes three
+        codes and gives one session or proof. A code is taken one time
+        step of 30 seconds either side of now, and once. A wrong one
+        counts toward the lockout of the address and the name. After 30
+        wrong codes in a row only a recovery code is taken.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/LoginSecond"}
       responses:
         "200":
           description: The session, or the proof
@@ -166,13 +219,24 @@ paths:
                   - {$ref: "#/components/schemas/Proof"}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401":
-          description: Wrong user or password, or no login started under the identifier, or it took too long
+          description: >-
+            A wrong code (second_wrong, with how many tries are left), or no sign-in waits under pending
+            (second_not_started)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "409":
           description: No users yet, or no store
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429":
+          description: The address or the user name is locked out
+          headers:
+            Retry-After:
+              description: Seconds until the lockout ends
+              schema: {type: integer}
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -6182,6 +6246,7 @@ components:
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
         password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
         current_password: {type: string, description: "Required when a user sets its own password, unless proof is given"}
+        code: {type: string, description: "With current_password, for a user with a second factor: the code of the authenticator app"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         proof: {type: string, description: "A proof of the current password from POST /api/v1/login/finish with the purpose proof, in place of current_password"}
@@ -6264,6 +6329,23 @@ components:
         login: {type: string}
         ke3: {type: string, description: "The client's KE3, 64 bytes, base64url without padding"}
         label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+    SecondStep:
+      type: object
+      description: A password that matched, of a user with a second factor, waiting for its code.
+      required: [second, pending, expires_at, recovery_left]
+      properties:
+        second: {type: string, enum: [totp], description: The factor's kind}
+        pending: {type: string, description: "The pending step, for POST /api/v1/login/second alone; no token"}
+        expires_at: {type: string, format: date-time, description: Five minutes from now}
+        recovery_left: {type: integer, description: The recovery codes not used yet}
+    LoginSecond:
+      type: object
+      description: The pending step and either code or recovery.
+      required: [pending]
+      properties:
+        pending: {type: string}
+        code: {type: string, description: The six digits of the authenticator app}
+        recovery: {type: string, description: One of the recovery codes}
     Provider:
       type: object
       required: [key, name, issuer, client_id, has_secret, secret_lost, scopes, auto_create, auto_role, groups_claim, enabled, callback, created_at, updated_at]

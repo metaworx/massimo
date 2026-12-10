@@ -198,6 +198,14 @@ func (s *Server) logSignIn(kind, name string, userID int64, remote string) {
 	s.logServer(ev)
 }
 
+// logWrongCode writes a wrong code of a second factor, after a right
+// password, as a failed sign-in whose step is code (AP SecondFactor,
+// D72-A).
+func (s *Server) logWrongCode(name, remote string) {
+	s.logServer(event{Kind: "login_failed", Source: "server", Level: "warn", Time: time.Now(), audit: true,
+		Summary: map[string]any{"user": name, "remote": remote, "step": "code"}})
+}
+
 // logLockout writes locked_out at warn, as a line only a user with audit
 // sees: an address locked out after too many failed logins or token
 // checks (after), and for how long.

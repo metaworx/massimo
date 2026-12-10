@@ -11,7 +11,9 @@ package server
 // an API key used directly is asked at every such change, the password's
 // proof going with the request in the header X-Massimo-Password-Proof
 // (D28-A), which POST /api/v1/login/start with the purpose proof, or
-// POST /api/v1/login with it (D31-A), gives. A key used directly makes
+// POST /api/v1/login with it (D31-A), gives; for a user with a second
+// factor both give it, and mark a session, only after the code
+// (second_api.go). A key used directly makes
 // keys and users without a way in freely (askMake; D21-A, D22-A). The
 // refusal is 403 password_needed, never 401, which would sign the page
 // out (D30-A). Calls through an integration, an open server and the
