@@ -40,7 +40,8 @@ import pytest
 from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
                      held_stream, frames, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
-                     sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page)
+                     sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page,
+                     open_vwt, vwt_room)
 
 pytestmark = pytest.mark.clock
 
@@ -257,26 +258,6 @@ VWT_FAILED = {"en": "{room}, virtual thermostat: saving failed", "de": "{room}, 
 OTHER_ADDRESS = "0a0101"
 STORED_ELSEWHERE = "0a0102"  # the virtual thermostat's address as another client saved it meanwhile
 SECOND = "KEQ0000700"
-
-
-def vwt_room(page):
-    """The first room with a virtual wall thermostat: {id, name, path (its
-    device's API path, a glob)}."""
-    return page.evaluate("""() => {
-      const r = state.rooms.find((x) => x.vwt);
-      return {id: r.id, name: r.name, path: '**/api/v1/cubes/' + state.roomsOf + '/devices/' + r.vwt.serial};
-    }""")
-
-
-def open_vwt(page, room):
-    """The room's device list open with the virtual thermostat's settings
-    drawn; its form."""
-    tile = page.locator(in_tile(room))
-    if tile.locator(".devices .device.virtual").count() == 0:
-        tile.locator(".tile-info").click()
-    form = tile.locator(".devices .device.virtual form.vwt-settings")
-    form.wait_for(state="attached")
-    return form
 
 
 def loaded(page):

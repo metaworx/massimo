@@ -665,6 +665,10 @@ hence `failed_checks_forgotten`.
   an offset saved while that read is unanswered is what the device list shows
   afterwards, the old answer neither shown nor kept,
   whether it comes before the new one or after it;
+  the same where the thermostat is removed meanwhile
+  and the rooms still have it,
+  and where a virtual wall thermostat's settings are saved while they are read
+  (AP SteadyTests v2.14, Block 31);
   two loads of the Cubes that overlap ask for the Cube's daylight-saving rules once,
   a connected Cube without any is asked once,
   and a read that failed, or a Cube the server has not read yet, is asked again;
