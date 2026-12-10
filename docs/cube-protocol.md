@@ -781,12 +781,20 @@ then the new device's move into the same room A, as above
 then `z:1e,G,<A>`, `z:1e,D,<rf>`, the 0x20s on both sides, 0x22 A),
 then one `m:` with the predecessor in room 0 under its parked name
 and the new device in A,
-and where the predecessor was A's master, a new master in that same `m:`:
-A's wall thermostat, else its first radiator thermostat, else its first device,
-by the list.
+and the masters of the rooms that `m:` changes in that same `m:`,
+by Massimo's rule above:
+a master that is still a radiator or wall thermostat of its room stays,
+else the room's wall thermostat, else its first radiator thermostat,
+else 000000, never a window sensor or an eco button.
+The rule is applied over each room as the one write leaves it,
+after the new device is placed:
+a wall thermostat that replaces the room's wall thermostat master becomes the master,
+and a new device already in the predecessor's room, which moves nowhere,
+leaves the room without the predecessor as its master.
+The room the new device leaves is settled too.
 Whether the new device's link half right after the predecessor's unlink half
 reaches the members that have not taken the 0x21s yet,
-and how the members take the master's change, is *unverified*.
+and how the members take a master's change, is *unverified*.
 
 The Cube takes a link radiogram with the room flag (0x20, 0x21) as one delivery
 per member of the room's group, about one memory slot each (2026-11-15, Cube

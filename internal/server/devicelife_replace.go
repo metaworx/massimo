@@ -21,7 +21,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -194,7 +193,7 @@ func replaceRequest(r *http.Request) (uuid, choice string, err error) {
 // 5): for an active predecessor, by the choice, its move into room 0 or
 // its removal (predecessorSteps), and for an unpaired one the rest of
 // its removal; then the new device's move into the predecessor's room
-// where it had one on this Cube (MoveCommands, both halves) and the
+// where it had one on this Cube (the shared move path, planDeviceMove) and the
 // predecessor's name (D24.3), in the one metadata write at the end. Once
 // the run's writes went through, the link and the end of the
 // predecessor's life are written in one transaction (D24.1). A second
@@ -249,16 +248,32 @@ func (s *Server) buildReplace(r *http.Request, rt *runtime) (*repairAction, erro
 		}
 		a.untested = true
 		a.notes = append(a.notes, "not yet run on hardware: the predecessor's step, out of its room into room 0 or off the cube, "+
-			"the new device's move into the predecessor's room after it, and the one write of the room and device list with the room's new master; "+
+			"the new device's move into the predecessor's room after it, and the one write of the room and device list with the rooms' masters; "+
 			"a run that stops halfway says what it left (cube_changed, predecessor_left), and its preview, asked for again, completes it")
 	} else if room, err = s.roomOnCube(ctx, rt, md, pred.RoomID); err != nil {
 		return nil, err
 	}
+	predRoom := room // the predecessor's room, the hidden one too
 	if room == cube.HiddenRoom {
 		room = 0
 	}
+	name = strings.TrimSpace(name)
 	if err := s.placeReplacing(a, rt, c, listed, &cp, name, room); err != nil {
 		return nil, err
+	}
+	// The room the predecessor left is settled over the room as the one
+	// write leaves it: a WT that replaces the room's WT master takes over,
+	// and a new device already in that room moves nowhere, so no move
+	// settled it. The hidden room is one too: a predecessor that was its
+	// master leaves it.
+	if predRoom != 0 {
+		cubeio.SettleMasters(&cp, predRoom)
+	}
+	// The name the new device takes is what the metadata gives its entry:
+	// the predecessor's, trimmed, or, where that is empty, its own or the
+	// default.
+	if i := slices.IndexFunc(cp.Devices, func(m cube.DeviceMeta) bool { return m.RFAddress == rf }); i >= 0 {
+		name = cp.Devices[i].Name
 	}
 	a.details["replaces"], a.details["state"], a.details["predecessor"] = pred.UUID, state, state
 	if choice != "" {
@@ -271,7 +286,7 @@ func (s *Server) buildReplace(r *http.Request, rt *runtime) (*repairAction, erro
 	if !sameMetadata(md, &cp) || state == predUnpaired {
 		a.metadata = &cp
 	}
-	a.bind = replaceBind(rt, rf, d, pred, state, choice, end, &cp)
+	a.bind = replaceBind(rt, rf, d, pred, state, choice, end, md, &cp)
 	a.after = func(ctx context.Context) error {
 		_, _, err := s.linkReplaces(r.WithContext(ctx), rt, rf, d, uuid, end, nil)
 		return err
@@ -281,106 +296,57 @@ func (s *Server) buildReplace(r *http.Request, rt *runtime) (*repairAction, erro
 
 // replaceBind is what a replacement's plan binds beside its lines (T1):
 // the Cube, the device and its life, the predecessor's uuid, its state
-// and the choice, the end the store step writes, and the name, the room
-// and the room's master the metadata leaves the device with.
-func replaceBind(rt *runtime, rf cube.RFAddress, d, pred store.Device, state, choice string, end store.ReplaceEnd, md *cube.Metadata) []string {
+// and the choice, the end the store step writes, the name, the room and
+// the room's master the metadata leaves the device with, and each room
+// whose master the write changes (md against cp, in room order), with its
+// new master.
+func replaceBind(rt *runtime, rf cube.RFAddress, d, pred store.Device, state, choice string, end store.ReplaceEnd, md, cp *cube.Metadata) []string {
 	var to cube.DeviceMeta
-	if i := slices.IndexFunc(md.Devices, func(m cube.DeviceMeta) bool { return m.RFAddress == rf }); i >= 0 {
-		to = md.Devices[i]
+	if i := slices.IndexFunc(cp.Devices, func(m cube.DeviceMeta) bool { return m.RFAddress == rf }); i >= 0 {
+		to = cp.Devices[i]
 	}
-	var master cube.RFAddress
-	if i := slices.IndexFunc(md.Rooms, func(m cube.RoomMeta) bool { return m.ID == to.RoomID }); i >= 0 && to.RoomID != 0 {
-		master = md.Rooms[i].RFAddress
-	}
-	return []string{rt.cubeSerial(), rf.String(), d.UUID, pred.UUID, state, choice,
+	bind := []string{rt.cubeSerial(), rf.String(), d.UUID, pred.UUID, state, choice,
 		end.As, strconv.FormatInt(end.Room, 10), strconv.FormatBool(end.KeepRoom), end.Name,
-		to.Name, strconv.Itoa(int(to.RoomID)), master.String()}
+		to.Name, strconv.Itoa(int(to.RoomID)), cube.RFAddress(0).String()}
+	if i := slices.IndexFunc(cp.Rooms, func(m cube.RoomMeta) bool { return m.ID == to.RoomID }); i >= 0 && to.RoomID != 0 {
+		bind[len(bind)-1] = cp.Rooms[i].RFAddress.String()
+	}
+	for _, r := range cp.Rooms {
+		i := slices.IndexFunc(md.Rooms, func(m cube.RoomMeta) bool { return m.ID == r.ID })
+		if i < 0 || md.Rooms[i].RFAddress != r.RFAddress {
+			bind = append(bind, strconv.Itoa(int(r.ID)), r.RFAddress.String())
+		}
+	}
+	return bind
 }
 
 // placeReplacing adds to a the new device's part of a replacement: its
-// move into room, the predecessor's room on this Cube (0: none), where it
-// is not there yet, as PUT …/devices/{rf} moves a device (a second wall
-// thermostat refused, room_wall_taken), and its entry in cp named name,
-// made where the list does not have it. cp is the metadata as the
-// replacement leaves it, the predecessor's entry changed already.
+// move into room, the predecessor's room on this Cube (0: none), and its
+// entry in cp named name, trimmed, none where it is empty, made where the list
+// does not have it. It is the shared move path (planDeviceMove, addSteps,
+// AP MoveSplit): a second wall thermostat is refused (room_wall_taken)
+// and the masters of the rooms the entry leaves and enters are settled.
+// cp is the metadata as the replacement leaves it, the predecessor's
+// entry changed already.
 func (s *Server) placeReplacing(a *repairAction, rt *runtime, c *cube.DeviceConfig, listed *cube.DeviceMeta, cp *cube.Metadata, name string, room uint8) error {
-	rf := c.RFAddress
 	from := c.RoomID
 	if listed != nil {
 		from = listed.RoomID
-	}
-	if room != 0 && room != from {
-		if other, ok := secondWall(cp, rf, room); ok && c.Type == cube.DeviceWallThermostat {
-			return refuse(http.StatusConflict, codeRoomWallTaken, room, other.String())
-		}
-		var members []cube.DeviceMeta
-		for _, d := range cp.Devices {
-			if d.RoomID == room && d.RFAddress != rf {
-				members = append(members, d)
-			}
-		}
-		out, in := cubeio.MoveCommands(rt.client.Snapshot(), rf, c.Type, from, room, members, rt.hidden())
-		if len(out.Lines) > 0 {
-			a.steps = append(a.steps, repairCmd{what: fmt.Sprintf("unlink %s from room %d", rf, from), cmd: out})
-		}
-		a.steps = append(a.steps, repairCmd{what: fmt.Sprintf("link %s into room %d", rf, room), cmd: in})
-		a.rooms = append(a.rooms, from, room)
-		if c.Type.IsThermostat() {
-			a.hold = room
-		}
 	}
 	to := from
 	if room != 0 {
 		to = room
 	}
-	if i := slices.IndexFunc(cp.Devices, func(m cube.DeviceMeta) bool { return m.RFAddress == rf }); i >= 0 {
-		if name != "" {
-			cp.Devices[i].Name = name
-		}
-		cp.Devices[i].RoomID = to
-	} else {
-		if name == "" {
-			name = defaultDeviceName("", c.Type, roomDeviceNames(cp, to))
-		}
-		cp.Devices = append(cp.Devices, cube.DeviceMeta{Type: c.Type, RFAddress: rf, Serial: c.Serial, Name: name, RoomID: to})
+	var namePtr *string
+	if name != "" {
+		namePtr = &name
 	}
-	// A room whose master left, the predecessor, is given another.
-	for i := range cp.Rooms {
-		if cp.Rooms[i].ID != room {
-			continue
-		}
-		master := cp.Rooms[i].RFAddress
-		if !slices.ContainsFunc(cp.Devices, func(m cube.DeviceMeta) bool { return m.RFAddress == master && m.RoomID == room }) {
-			cp.Rooms[i].RFAddress = masterOf(cp, room)
-		}
+	m, err := planDeviceMove(rt.client.Snapshot(), rt.hidden(), cp, c, from, to, namePtr)
+	if err != nil {
+		return err
 	}
+	m.addSteps(a)
 	return nil
-}
-
-// masterOf is the master a room whose master left is given in the
-// metadata: its wall thermostat, else its first radiator thermostat,
-// else its first device, by the list. Not confirmed on hardware: how the
-// room's members take the new master, written in the replacement's one
-// metadata write (docs/cube-protocol.md, 2026-12-08).
-func masterOf(md *cube.Metadata, room uint8) cube.RFAddress {
-	var first, radiator cube.RFAddress
-	for _, d := range md.Devices {
-		if d.RoomID != room {
-			continue
-		}
-		switch {
-		case d.Type == cube.DeviceWallThermostat:
-			return d.RFAddress
-		case d.Type.IsRadiatorThermostat() && radiator == 0:
-			radiator = d.RFAddress
-		case first == 0:
-			first = d.RFAddress
-		}
-	}
-	if radiator != 0 {
-		return radiator
-	}
-	return first
 }
 
 // sameMetadata reports whether two room and device lists encode the

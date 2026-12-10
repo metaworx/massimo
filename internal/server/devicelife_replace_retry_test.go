@@ -123,11 +123,18 @@ func room0Lines(t *testing.T, md *cube.Metadata, fresh cube.RFAddress) (out, in 
 // radiator thermostat paired in no room, and opts.
 func freshRig(t *testing.T, opts ...startOpt) *rig {
 	t.Helper()
+	return freshRigOf(t, 0x0a0208, 0x0a0204, cube.DeviceRadiatorThermostat, "MEQ0000208", opts...)
+}
+
+// freshRigOf is freshRig for the device fresh of type typ and serial,
+// which has the configuration of like, a device of the fixture.
+func freshRigOf(t *testing.T, fresh, like cube.RFAddress, typ cube.DeviceType, serial string, opts ...startOpt) *rig {
+	t.Helper()
 	g, err := fakecube.RoomsFixture()
 	if err != nil {
 		t.Fatal(err)
 	}
-	g = pairedNoRoom(t, g, 0x0a0208, 0x0a0204, cube.DeviceRadiatorThermostat, "MEQ0000208", "Neu")
+	g = pairedNoRoom(t, g, fresh, like, typ, serial, "Neu")
 	return startServer(t, append([]startOpt{withGreeting(g), withFake(func(fc *fakecube.Server) { fc.Apply = true }), stored()}, opts...)...)
 }
 

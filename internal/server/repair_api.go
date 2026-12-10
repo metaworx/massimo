@@ -101,8 +101,9 @@ type repairAction struct {
 	// bind is what the run writes beside the lines, which the plan's
 	// hash covers too: a replacement's Cube, device and life, its
 	// predecessor, state and choice, the end it writes to the store, and
-	// the name, room and room master the metadata leaves the device with
-	// (AP Apartments v1.2, Block 2a, T1), so that a plan holds for the
+	// the name, room and room master the metadata leaves the device with,
+	// and each other master it changes (AP Apartments v1.2, Block 2a, T1,
+	// T5), so that a plan holds for the
 	// inputs it was shown with alone, also where it sends nothing.
 	bind []string
 	// left is, for a replacement, the predecessor's state on the Cube

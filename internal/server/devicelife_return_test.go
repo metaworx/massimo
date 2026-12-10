@@ -86,7 +86,7 @@ func TestReplaceHiddenMovesTheDevice(t *testing.T) {
 // views hide with it (view.Hidden.Rooms): the room is the predecessor's
 // place still, and the new device, a window contact in no room, moves
 // into it under the predecessor's name, with no partner to link (the
-// predecessor hidden); room 3's master left as it is. The predecessor's
+// predecessor hidden); room 3's master, a window contact, becomes 000000. The predecessor's
 // life ends in room 3, replaced hidden; room 3 is shown again.
 func TestReplaceHiddenAloneInItsRoom(t *testing.T) {
 	t.Parallel()
@@ -110,6 +110,9 @@ func TestReplaceHiddenAloneInItsRoom(t *testing.T) {
 				m.Devices[i].RoomID, m.Devices[i].Name = 3, "Fenster Flur"
 			}
 		}
+		// The fixture names its window contact as room 3's master; the
+		// master rule leaves no window sensor one: 000000.
+		m.Rooms[2].RFAddress = 0
 	})
 	path := replacePath("0a0209", pred.UUID, "")
 	code, p, body := previewOf(t, r.ts, path)
