@@ -610,16 +610,13 @@ class Bridge(
     }
 
     // owed reports whether the session held for [s] is owed a trade for one
-    // of the key of [kept], the login kept there (ServerStore.untrade, D166-A):
-    // the note read anew from the store, for the key of the login kept now.
-    private fun owed(s: Server, kept: KeptLogin?): Boolean {
-        val keyId = servers.get(s.id)?.untraded ?: 0L
-        return kept != null && keyId > 0 && keyId == kept.keyId
-    }
+    // of the key of [kept], the login kept there (Sessions.owed, D166-A,
+    // D168-A): the note settled and read anew, for the key of the login kept now.
+    private fun owed(s: Server, kept: KeptLogin?): Boolean = sessions.owed(s, kept)
 
     /**
      * owes reports whether Open at start, which is no tap, finds the session
-     * held for [s] owed a trade (Opening.TRADE, AP MobileApp D166-A) at
+     * held for [s] owed a trade (Opening.TRADE, AP MobileApp D166-A, D168-A) at
      * [url], the address it opens: then it has [retrade] make it before the
      * page opens, as a tap does. Read off the main thread.
      */
@@ -638,8 +635,8 @@ class Bridge(
      * thread, as a tap's opening by fingerprint does. Where the trade fails
      * again, the page opens with the session held before, still owed, so that
      * the next opening tries again, unless the key can make none (refused,
-     * or gone from the phone), whose note is cleared, since the prompt would
-     * be asked in vain. A prompt cancelled or failed opens the page at its
+     * or gone from the phone), whose note is waived (Sessions.waive), since
+     * the prompt would be asked in vain. A prompt cancelled or failed opens the page at its
      * card, the session withheld for that opening, as each prompt of a tap's
      * does, and still owed. None of them ends the session or turns the login
      * off, the rules of the opening by fingerprint judging a dead key when no
@@ -654,7 +651,7 @@ class Bridge(
                     when (r) {
                         is AppKey.Result.Opened ->
                             runCatching { sessions.trade(s, base, r.secret.key, r.secret.id.takeIf { it > 0 } ?: kept.keyId, hold = true) }
-                        is AppKey.Result.Gone -> sessions.owe(s, 0) // the login opens no more: asked in vain
+                        is AppKey.Result.Gone -> sessions.waive(s, kept.keyId) // the login opens no more: asked in vain
                         else -> {}
                     }
                     main.post { go(r is AppKey.Result.Dismissed) }
@@ -704,15 +701,16 @@ class Bridge(
     // is ended there first (D127-A), before that check, which would revoke
     // it by its id and make the server refuse the logout; the page waits
     // for both. One made from the same key, the server ended with this
-    // one's making, and is not logged out (D100-A).
+    // one's making, and is not logged out (D100-A). Whoever's the session
+    // replaced is, and the sessions noted there, any user's, end with it
+    // (Sessions.login, AP MobileApp D169-C).
     private fun openKept(s: Server, url: String, kept: KeptLogin, answer: Answer, then: (String?) -> Unit) {
         appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
             when (r) {
                 is AppKey.Result.Opened -> try {
                     val session = api.loginKey(url, s.fp, r.secret.key)
                     val keyId = r.secret.id.takeIf { it > 0 } ?: kept.keyId
-                    sessions.replace(s, session, url, keyId) // ends a session it replaces, before the check
-                    runCatching { sessions.look(s, url) }
+                    sessions.login(s, session, url, keyId) // ends every other session held or noted there, before the check
                     main.post { then(session) }
                 } catch (e: ServerApi.Refused) {
                     // D142-A: the key's id is noted as left, marked refused, with no code, as Turn off notes it
