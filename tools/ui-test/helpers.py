@@ -531,12 +531,16 @@ def used_ticket_first(refused):
     return handle
 
 
-def hold(page, pattern, method, held, sent, after=0):
+def hold(page, pattern, method, held, sent, after=0, fallback=False):
     """Holds the requests of a method to pattern until the test lets them
     go (route.continue_() or route.fulfill()), as a slow server would,
     and counts them in sent; other methods go through. With after, the
     first after requests of the method go through, neither held nor
     counted, for a read the page makes after one the test lets through.
+    With fallback, a request of another method goes on to the route
+    beneath (route.fallback()), not to the server, so that a read and a
+    write of one address are each held: the read's hold first, then the
+    write's with fallback.
     A held write is cleaned up with unhold. The route is safe_route's, so
     that a request the handler takes up while the page's last route goes
     (unhold, page.unroute) and Playwright lets it through itself is let
@@ -544,14 +548,17 @@ def hold(page, pattern, method, held, sent, after=0):
     passed = []
 
     def handle(route):
-        if route.request.method == method and len(passed) < after:
+        if route.request.method != method:
+            if fallback:
+                route.fallback()
+            else:
+                route.continue_()
+        elif len(passed) < after:
             passed.append(route.request.url)
             route.continue_()
-        elif route.request.method == method:
+        else:
             sent.append(route.request.post_data_json if route.request.post_data else route.request.url)
             held.append(route)
-        else:
-            route.continue_()
 
     safe_route(page, pattern, handle)
 
@@ -3724,6 +3731,27 @@ def config_tab(tile, tab):
 def first_thermostat_room(page):
     """The first room with a thermostat: {id, name}."""
     return page.evaluate("(() => { const r = state.rooms.find(roomThermostat); return {id: r.id, name: r.name}; })()")
+
+
+def vwt_room(page):
+    """The first room with a virtual wall thermostat: {id, name, path (its
+    device's API path, a glob)}."""
+    return page.evaluate("""() => {
+      const r = state.rooms.find((x) => x.vwt);
+      return {id: r.id, name: r.name, path: '**/api/v1/cubes/' + state.roomsOf + '/devices/' + r.vwt.serial};
+    }""")
+
+
+def open_vwt(page, room):
+    """The room's (vwt_room) device list open with the virtual
+    thermostat's settings drawn; their form. The row is an expert's
+    (expert)."""
+    tile = page.locator(in_tile(room))
+    if tile.locator(".devices .device.virtual").count() == 0:
+        tile.locator(".tile-info").click()
+    form = tile.locator(".devices .device.virtual form.vwt-settings")
+    form.wait_for(state="attached")
+    return form
 
 
 # --- the server backups' page ----------------------------------------------------
