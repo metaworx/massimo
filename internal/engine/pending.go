@@ -24,6 +24,11 @@ func (q *Queue) Pending(match func(Command) bool) bool {
 	return false
 }
 
+// MaxDutyPct is the duty cycle at which radio commands wait, its default
+// applied: the server shows the room left below it next to what "Set the
+// clocks" is expected to cost (AP ClockWakeup v1.2, D16-A).
+func (q *Queue) MaxDutyPct() int { return q.opts.MaxDutyPct }
+
 // Holding reports whether a radio command would wait now, as
 // waitForBudget holds it: the Cube's duty cycle at MaxDutyPct, or its
 // free memory slots below MinFreeSlots. An automatic correction waits

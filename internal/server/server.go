@@ -1974,9 +1974,12 @@ type cubeView struct {
 	// server's at a greeting, and the warning stands (cube_clock.go);
 	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
 	// and its devices' (POST …/clock) is expected to cost of its duty
-	// cycle, in points: about 8 per device it shows (D13-A).
+	// cycle, in points: about 8 per device it shows (D13-A); ClockRoomPct
+	// the room its duty cycle leaves below the queue's limit, at which
+	// radio commands wait, for the UI to show next to it (D16-A).
 	ClockOff         *clockOff `json:"clock_off,omitempty"`
 	ClockEstimatePct int       `json:"clock_estimate_pct"`
+	ClockRoomPct     int       `json:"clock_room_pct"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
@@ -2068,7 +2071,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
 	v.Problems = s.problemsOf(rt)
 	v.SlotsLow = rt.slotsState()
-	v.ClockOff, v.ClockEstimatePct = rt.clockState(), clockEstimate(v.Devices)
+	v.ClockOff, v.ClockEstimatePct, v.ClockRoomPct = rt.clockState(), clockEstimate(v.Devices), clockRoom(rt.queue, b)
 	return v
 }
 
