@@ -21,8 +21,8 @@ import pytest
 
 from conftest import URL, api_call, server_holds_settings, clear_user, operator_key
 from helpers import (OPERATOR_PASSWORD, QUIET_JS, answered, api_reads, frames, held_poll, held_stream, hold, open_personal_page, pause_clock,
-                     route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms, wait_started, wait_until,
-                     sign_in, own_page)
+                     released, request_taken, route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms,
+                     wait_started, wait_until, sign_in, own_page)
 
 # The walk: every page with a row and Rooms, twice.
 WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
@@ -233,6 +233,78 @@ def test_the_start_reads_the_rooms_once(page, case):
     assert wait_until(page, "state.eventsOpen", 10), "the page started, its stream open"
     answered(page)
     assert (len(rooms), len(devices)) == (1, 1), f"the rooms and the devices read once each: {len(rooms)}, {len(devices)}"
+
+
+# The reads of the roles, which System settings' roles card and the user
+# list's role choice both want, and of the kinds of server backup target,
+# which Server backups reads once.
+ROLES_READ = "**/api/v1/roles"
+KINDS_READ = "**/api/v1/server-backup-targets/kinds"
+
+
+@pytest.mark.parametrize("answer", ["roles", "failure"])
+def test_the_roles_that_come_last_are_read_once(page, case, watch, answer):
+    """System settings shown with the roles' read held back until the user
+    list's own reads, the users and then the sign-in providers, are
+    answered: the roles are asked for once, the user list taking the
+    roles card's read under way for its role choice (AP SteadyTests v2.11,
+    Block 28, D117-A). What that read answers reaches the choice; where it
+    fails, the roles card says why, the choice offers the default roles and
+    nothing asks again. Fails on the page before, whose user list asked for
+    the roles a second time wherever the card's read had not been answered
+    by then, as test_pages_read_at_each_showing_what_they_read met it
+    once."""
+    answered(page)
+    held, sent = [], []
+    hold(page, ROLES_READ, "GET", held, sent)
+    try:
+        with request_taken(page, "/api/v1/login/providers"):  # asked for once the users are in
+            show_view(page, "system")
+        assert wait_held(page, held), "the roles asked for"
+        answered(page, held=held)  # whatever the user list asks for after the providers is asked for
+        assert len(held) == 1, f"the roles asked for once, the user list taking the read under way: {len(held)}"
+        page.locator("#user-add").click()
+        if answer == "roles":
+            got = api_call("GET", "api/v1/roles")
+            got["roles"].append(dict(got["roles"][-1], key="onlyhere", name="Only here"))  # a role this answer alone holds
+            released(page, held[0], json=got)
+            page.locator("#user-new-role option[value='onlyhere']").wait_for(state="attached")
+        else:
+            watch.expected.append(("/api/v1/roles", 500))
+            released(page, held[0], status=500, json={"error": "no roles today"})
+            page.locator("#roles-msg", has_text="no roles today").wait_for()
+            page.locator("#user-new-role option[value='manager']").wait_for(state="attached")
+        page.locator(".user-panel[data-name='operator']").wait_for()
+        assert not page.locator("#users-msg").inner_text(), "the user list says no failure of its own"
+        answered(page, held=held)
+        assert len(held) == 1, f"nothing asked again after the answer: {len(held)}"
+        page.locator("#user-new .form-cancel").click()
+    finally:
+        page.unroute(ROLES_READ)
+
+
+@pytest.mark.parametrize("view, read", [("maint", KINDS_READ), ("cube", DEVICES_READ)], ids=["kinds", "devices"])
+def test_a_page_shown_again_takes_the_read_under_way(page, case, view, read):
+    """A page shown, left for System info and shown again while a read it
+    makes only where it holds nothing of it is still unanswered,
+    Maintenance's kinds of server backup target and Cube settings' devices:
+    the read under way is taken, not made again (AP SteadyTests v2.11,
+    Block 28; sharedReader of ui/src/shared/burst.ts). Fails on the page
+    before, which asked at every showing until an answer had come."""
+    answered(page)
+    held, sent = [], []
+    with held_poll(page), held_stream(page):  # neither reads the Cube's devices meanwhile
+        hold(page, read, "GET", held, sent)
+        try:
+            show_view(page, view)
+            assert wait_held(page, held), "asked for as the page is shown"
+            show_view(page, "info")
+            show_view(page, view)
+            answered(page, held=held)
+            assert len(held) == 1, f"asked for once, the read under way taken: {len(held)}"
+            released(page, held[0])
+        finally:
+            page.unroute(read)
 
 
 def test_sections_menu_kept_through_who_is_in_and_the_language(page, case):

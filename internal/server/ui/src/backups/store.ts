@@ -24,6 +24,7 @@
 
 import type { BackupList, RestorePlan, StoredBackup, UnservedCube } from "../api";
 import type { Outcome } from "../shared/action";
+import { sharedReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
 import { cubePath } from "../shared/path";
 import { saveResponse } from "../shared/save";
@@ -150,9 +151,6 @@ async function loadBackups(serial: string): Promise<void> {
   if (b.plan?.backup && !b.run && !b.list.some((x) => x.id === b.plan?.backup)) b.plan = null;
 }
 
-/** The reads of a Cube's list under way, by its serial, so that a box drawn meanwhile does not ask again (readUnloaded). */
-const reading = new Map<string, Promise<void>>();
-
 /** readList reads a Cube's list and draws its boxes; a failure is said in each of them. */
 async function readList(serial: string): Promise<void> {
   const n = session();
@@ -163,14 +161,12 @@ async function readList(serial: string): Promise<void> {
   }
 }
 
+/** The reader of the Cubes' lists, by their serials, so that a box drawn while its Cube's is read does not ask again (readUnloaded). */
+const listReader = sharedReader(readList);
+
 /** refreshBackups reads a Cube's list again and draws its boxes; a failure is said in each of them. */
 export function refreshBackups(serial: string): Promise<void> {
-  const p = readList(serial);
-  reading.set(serial, p);
-  void p.finally(() => {
-    if (reading.get(serial) === p) reading.delete(serial);
-  });
-  return p;
+  return listReader.fresh(serial);
 }
 
 /**
@@ -180,7 +176,7 @@ export function refreshBackups(serial: string): Promise<void> {
  * whose page's showing read no list for it.
  */
 export function readUnloaded(serial: string): void {
-  if (serial && !of(serial).loaded && !reading.has(serial)) void refreshBackups(serial);
+  if (serial && !of(serial).loaded) void listReader.take(serial);
 }
 
 /** downloadNow saves the Cube as it is now, in the box's format. */
@@ -361,10 +357,9 @@ export function resynced(): void {
   }
 }
 
-/** forgetBackups forgets what the boxes kept of the user who was signed in (MassimoParts.signedOut): every Cube's data, every box's message, the reads under way. */
+/** forgetBackups forgets what the boxes kept of the user who was signed in (MassimoParts.signedOut): every Cube's data and every box's message; a read under way is not taken by the next user (sharedReader). */
 export function forgetBackups(): void {
   known.clear();
-  reading.clear();
   cubeData.clear();
   boxUI.clear();
   foldUI.clear();
