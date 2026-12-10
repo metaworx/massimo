@@ -99,6 +99,20 @@ def turned(page):
     assert page.locator("#login-user").input_value() == "", "no name carried into the sign-in"
 
 
+def test_a_card_opened_again_at_once_stays(new_context, case, watch, guard):
+    """The card skipped and opened again before the browser has told of the
+    close, which it does a frame later: the second card stays open, and its
+    Skip for now closes it. Fails on the page before: the first card's late
+    close event dismissed the second."""
+    page = start_page(new_context, guard, watch, OPEN)
+    owner_card(page)
+    page.evaluate("() => { document.getElementById('setup-skip').click(); askLogin('owner'); }")
+    frames(page)
+    assert page.evaluate(DIALOG_OPEN), "the second card stays open"
+    page.locator("#setup-skip").click()
+    assert wait_until(page, f"!({DIALOG_OPEN})", 5), "its Skip for now closes it"
+
+
 def test_the_card_asks_at_the_start(new_context, case, watch, guard):
     """An open server that asks for its owner gets the sign-in card with
     the first owner's form at the page's start, the page behind it

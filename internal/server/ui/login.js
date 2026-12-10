@@ -525,7 +525,11 @@ function askLogin(on) {
     MassimoParts.signIn.open(way, said, ask); // the fields emptied, the way chosen, the lines cleared, the switch off
     if (!owner) renderLoginProviders();
     MassimoParts.signIn.readApp(); // the app's login by fingerprint, as login.status() answers, not awaited (ui/src/shared/app.ts)
-    dlg.onclose = dismiss;
+    // the close event comes a frame after the close: heard with the dialog open, it is the card's before, closed
+    // and opened anew meanwhile, and dismisses nothing (lateClose, ui/src/shared/dialog.tsx)
+    dlg.onclose = () => {
+      if (!dlg.open) dismiss();
+    };
     document.body.classList.add("signed-out");
     // Not modal: the page behind is empty, and a modal dialog makes the
     // rest of the document inert, where a password manager draws its
