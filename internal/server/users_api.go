@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"os"
 	"strconv"
 	"strings"
@@ -708,6 +709,21 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
+	// A user with a password is a way in for whoever knows it, asked of
+	// every bearer, the server's first way in excepted; one without, a
+	// session's alone, a key used directly making it freely (AP KeyLife
+	// v1.3, Block 10, D21-A, D22-A). The open server is never asked. A key
+	// switched to manage users adds one with a password unasked (askManage,
+	// Block 12, D26-A).
+	wayIn := password != "" || req.Record != nil
+	if wayIn {
+		err = s.asksWayIn(r, askManage)
+	} else {
+		err = s.asks(r, askMake)
+	}
+	if err != nil {
+		return err
+	}
 	switch {
 	case p.mode == modeOpen && req.Record != nil:
 		// The first owner once (AP FirstOwner, D15): the mode was read
@@ -729,6 +745,9 @@ func (s *Server) postUser(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err != nil {
 		return passwordFail(err)
+	}
+	if wayIn {
+		s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 	}
 	auditSubject(r, userSubject(created))
 	out := userCreated{userView: s.viewUserOf(r, st, nil, created)}
@@ -802,9 +821,16 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request) error {
 // putUser handles PUT /api/v1/users/{name}: the display name, the
 // role, disabled, the end date and the password, of version 1 or 2. A
 // user changes its own display name and password, the latter with
-// current_password or a proof from a sign-in by OPAQUE, a user with keys
-// only its first one without; a password set by someone else ends the
-// user's sessions.
+// current_password or a proof from a sign-in by OPAQUE where it has one
+// and does not hold users; a password set by someone else ends the
+// user's sessions. One's own password asks for the password (asks.go; AP
+// KeyLife v1.3, Block 9), whatever the caller holds, unless the body's
+// proof or a right current_password proves it already (D35-A), and but
+// while the server has never had a way in (D36-A), so that a user with
+// keys alone, or a holder of users, no longer sets its own password
+// unasked. Another's password, a role beyond the user's, the user
+// enabled again and a later end ask too (Block 10); what takes access
+// away does not. A password set notes the server's first way in.
 func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -866,26 +892,91 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 	}
-	if setsPassword && a.self && !a.all && u.HasPassword {
-		// One's own password: the current one proves the caller is the
-		// user, not someone at an unlocked browser. A user with keys
-		// only has none, and sets its first one as itself: its key could
-		// as well make another key.
-		if req.Proof != "" {
-			if !s.logins.redeemProof(req.Proof, u.ID, time.Now()) {
-				return refuse(http.StatusForbidden, codePasswordProofWrong)
-			}
-		} else if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
-			if errors.Is(err, store.ErrBadPassword) {
-				return refuse(http.StatusForbidden, codePasswordCurrentWrong)
-			}
-			return passwordFail(err)
-		}
-	}
 	end, setEnd, err := req.expiresAt()
 	if err != nil {
 		return err
 	}
+	// What gives access asks (AP KeyLife v1.3, Blocks 9 and 10, D22-A): a
+	// role beyond the user's, the user enabled again, its end later or
+	// removed; and a password, one's own or another's, the server's first
+	// way in excepted (D36-A). A display name, a narrower role, disabling,
+	// an earlier end and a password removed take access away, unasked. A
+	// request asks once, a proof being good once. Another user's password
+	// or record and a role beyond its own are the switch's (askManage,
+	// Block 12, D26-A, D45-A), unless the request gives more as well.
+	more := func(u store.User) bool {
+		return req.Disabled != nil && !*req.Disabled && u.Disabled ||
+			setEnd && laterEnd(u.ExpiresAt, end)
+	}
+	givesTo := func(u store.User) bool {
+		return req.Role != nil && roleBeyond(roles, *req.Role, u.Role) || more(u)
+	}
+	gives := givesTo(u)
+	kindFor := func(u store.User) askKind {
+		if !a.self && !more(u) {
+			return askManage
+		}
+		return askGive
+	}
+	k := kindFor(u)
+	asked := false
+	if setsPassword && a.self {
+		// One's own password: the current one proves the caller is the
+		// user, not someone at an unlocked browser; a user that has one
+		// and does not hold users gives it always. Given, it is the ask's
+		// proof too (D35-A); else the change asks (D17-A, D36-A).
+		// A proof in the body or in ProofHeader stands for the current
+		// password, the header's as every asked change takes it.
+		proof := req.Proof
+		if proof == "" && req.CurrentPassword == "" {
+			proof = r.Header.Get(ProofHeader)
+		}
+		switch {
+		case proof != "":
+			at, ok := s.logins.redeemProofAt(proof, u.ID, s.askNow())
+			if !ok {
+				return refuse(http.StatusForbidden, codePasswordProofWrong)
+			}
+			s.provedOwn(r, at)
+			asked = true
+		case req.CurrentPassword != "" || !a.all && u.HasPassword:
+			// A guess of the current password counts as a failed sign-in
+			// does, for the address and the user, so that a bearer cannot
+			// guess it here past the lockout.
+			ip := s.clientIP(r)
+			addrKey, userKey := store.LockoutAddr(ip), store.LockoutUser(u.Name)
+			if err := s.lockedOut(w, ctx, addrKey, userKey); err != nil {
+				return err
+			}
+			if err := st.CheckPassword(ctx, u.Name, req.CurrentPassword); err != nil {
+				if errors.Is(err, store.ErrBadPassword) {
+					s.limiter.fail(ctx, userKey)
+					if s.limiter.fail(ctx, addrKey) {
+						s.logLockout(ip, "logins")
+					}
+					return refuse(http.StatusForbidden, codePasswordCurrentWrong)
+				}
+				return passwordFail(err)
+			}
+			s.provedOwn(r, s.askNow())
+			asked = true
+		}
+	}
+	if !asked {
+		switch {
+		case gives:
+			err = s.asks(r, k)
+		case setsPassword && (req.Record != nil || *req.Password != ""):
+			err = s.asksWayIn(r, k)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	// A switched key let through by askManage alone is judged again on the
+	// row written: what gives more there still asks it.
+	viaSwitch := k == askManage && switched(p)
+	passed := asked || gives && !viaSwitch
 	var by int64
 	if p.named() {
 		by = p.user.ID
@@ -897,6 +988,14 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			// leaves what the caller may change of it smaller.
 			if (req.Role != nil || req.Disabled != nil || setEnd || req.DisplayName != nil && !a.self) && !a.mayManage(*c) {
 				return a.manageFail(*c, "users")
+			}
+			// What gives access judged again on the row written: a user
+			// disabled or demoted since the read is not undone unasked.
+			if !passed && givesTo(*c) {
+				if err := s.asks(r, kindFor(*c)); err != nil {
+					return err
+				}
+				passed = true
 			}
 			if req.DisplayName != nil {
 				c.DisplayName = strings.TrimSpace(*req.DisplayName)
@@ -936,6 +1035,9 @@ func (s *Server) putUser(w http.ResponseWriter, r *http.Request) error {
 			if err := st.RevokeSessions(ctx, u.ID); err != nil {
 				return userFail(err)
 			}
+		}
+		if req.Record != nil || *req.Password != "" {
+			s.noteWayIn(ctx) // the server's first way in, closed for good (D36-A)
 		}
 		s.log.Info("password set", "user", u.Name, "by_self", a.self, "remote", s.clientIP(r))
 		if u, _, err = st.User(ctx, u.Name); err != nil {
@@ -1052,6 +1154,14 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 		v := viewToken(t)
 		v.FromSettings = held && t.ID == file.ID
 		v.IdleExempt = v.IdleExempt || v.FromSettings // the store passes over it by the hash Bootstrap applied (D3-A)
+		if v.SecretAt != nil {
+			// who gave the new secret and from where, as the audit has it (AP MobileApp, D143-A); the date alone where it has no row
+			if row, ok, err := st.RekeyAudit(r.Context(), t.ID, t.SecretAt); err != nil {
+				s.log.Warn("api: the audit of a new secret not read", "token", t.ID, "error", err)
+			} else if ok {
+				v.SecretBy, v.SecretFrom = row.User, row.Remote
+			}
+		}
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -1065,7 +1175,30 @@ func (s *Server) listTokens(w http.ResponseWriter, r *http.Request) error {
 // POST /api/v1/login/key among them, names none. idle_exempt true keeps
 // the key from the idle limit, for who manages its user alone (AP
 // KeyLife, D7-A; keptFail); expires_at, an RFC 3339 time in the future,
-// gives it an end date, null or absent none (Block 4; endFail).
+// gives it an end date, null or absent none (Block 4; endFail). A session
+// is asked for the password, a key used directly makes a key freely
+// (D21-A), and idle_exempt true asks every bearer (asks.go; D9-A, D15-A,
+// D39-A), after the checks and before the key is made. allowed_from, a
+// list of addresses and CIDR ranges (parseAllowedFrom), holds the key to
+// them (AP KeyLife v1.3, D25-A, D44-A); a bearer held to a list, a key or
+// a session made from one, gives the key its list where the body names
+// none, and one within it else (403 key_from_wider), so that a key held
+// to addresses makes no key that is not. manages_users true switches a
+// key held to addresses to manage other users without the password,
+// asked of every bearer, 400 key_switch_needs_from for a key without a
+// list (AP KeyLife v1.3, Block 12, D26-A, D45-A); a key made by a
+// switched key does not take its switch. bind_key, an EC P-256 public key
+// as an SPKI in base64url, binds the key to the phone that holds the
+// private key (AP MobileApp v1.7, Block 22, D147-E): the request carries
+// the phone's proof of purpose make in the body's bind_proof, in the
+// header's form (t=…, d=…, w=…, s=…), apart from X-Massimo-Key-Proof, which is
+// the caller's own proof, and a key that does not read, a proof that is
+// missing or fails is 400 key_bind_bad;
+// beside allowed_from or manages_users, whatever their value, an empty
+// list and the switch off included, as PUT …/tokens/{id} has it, or with
+// the list a bearer held to addresses would give it, 400 key_bind_list
+// (D156-C). Such a key answers only with the phone's signature
+// (keyproof.go).
 func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1076,9 +1209,13 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	var req struct {
-		Label      string          `json:"label"`
-		IdleExempt bool            `json:"idle_exempt"`
-		ExpiresAt  json.RawMessage `json:"expires_at"`
+		Label        string          `json:"label"`
+		IdleExempt   bool            `json:"idle_exempt"`
+		ExpiresAt    json.RawMessage `json:"expires_at"`
+		AllowedFrom  []string        `json:"allowed_from"` // nil where absent or null, an empty list for []
+		ManagesUsers *bool           `json:"manages_users"`
+		BindKey      string          `json:"bind_key"`
+		BindProof    string          `json:"bind_proof"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return fail(http.StatusBadRequest, "bad body: %v", err)
@@ -1087,18 +1224,73 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if req.Label == "" || len(req.Label) > maxLabel {
 		return refuse(http.StatusBadRequest, codeTokenLabelLength, maxLabel)
 	}
+	// A key bound to its phone holds no list and no switch: either named
+	// beside bind_key is refused, whatever its value (D156-C).
+	if req.BindKey != "" && (req.AllowedFrom != nil || req.ManagesUsers != nil) {
+		return refuse(http.StatusBadRequest, codeKeyBindList)
+	}
+	manages := req.ManagesUsers != nil && *req.ManagesUsers
 	end, _, err := expiresOf(req.ExpiresAt)
+	if err != nil {
+		return err
+	}
+	from, err := parseAllowedFrom(req.AllowedFrom)
 	if err != nil {
 		return err
 	}
 	if err := noWayIn(u); err != nil {
 		return err
 	}
+	p := principalOf(r)
 	if req.IdleExempt && !a.mayManage(u) {
 		return keptFail(u)
 	}
-	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end}
-	if p := principalOf(r); p.named() && p.token.Kind == store.TokenAPI {
+	// A bearer held to addresses, a key or a session made from one, makes
+	// keys held to them: its list where the body names none, one within it
+	// else (D44-A).
+	if bearer := p.token.AllowedFrom; p.named() && len(bearer) > 0 {
+		if len(from) == 0 {
+			from = bearer
+		} else if bad, ok := prefixesWithin(from, bearer); !ok {
+			return refuse(http.StatusForbidden, codeKeyFromWider, bad.String())
+		}
+	}
+	// The switch to manage users without the password, on a key held to
+	// addresses alone, never taken from the maker (D26-A, D45-A).
+	if manages && len(from) == 0 {
+		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom)
+	}
+	// A key bound to its phone holds no list, the one a bearer held to
+	// addresses would give it included (D156-C), and is made with the
+	// phone's proof, before the ask so that a password is not spent on a
+	// key that fails (D32-A).
+	var bind string
+	if req.BindKey != "" {
+		if len(from) > 0 {
+			return refuse(http.StatusBadRequest, codeKeyBindList)
+		}
+		pub, canonical, ok := parseBindKey(req.BindKey)
+		proof := parseKeyProof(req.BindProof)
+		// The make proof's time is judged as a request's is: 401
+		// clock_off with the signed offset, so that the app corrects
+		// itself from the refusal's Date and tries again (D161-C).
+		if err := proofClockOff(proof, s.proofNow()); err != nil {
+			return err
+		}
+		if !ok || proof == nil || !keyProofWindowOK(proof.w, s.proofNow()) || !keyProofValid(pub, keyProofMake, proof, keyProofMakeID) {
+			return refuse(http.StatusBadRequest, codeKeyBindBad)
+		}
+		bind = canonical
+	}
+	ask := askMake
+	if req.IdleExempt || manages {
+		ask = askGive
+	}
+	if err := s.asks(r, ask); err != nil {
+		return err
+	}
+	opts := store.KeyOptions{Label: req.Label, IdleExempt: req.IdleExempt, Expires: end, AllowedFrom: from, ManagesUsers: manages, BindKey: bind}
+	if p.named() && p.token.Kind == store.TokenAPI {
 		opts.Maker = p.token // held to the secret it was let in with
 	}
 	tok, secret, err := st.AddKey(r.Context(), u.ID, opts)
@@ -1124,10 +1316,37 @@ func (s *Server) postToken(w http.ResponseWriter, r *http.Request) error {
 	if !tok.ExpiresAt.IsZero() {
 		line = append(line, "expires_at", tok.ExpiresAt)
 	}
+	if len(tok.AllowedFrom) > 0 {
+		line = append(line, "allowed_from", strings.Join(prefixStrings(tok.AllowedFrom), ","))
+	}
+	if tok.ManagesUsers {
+		line = append(line, "manages_users", true)
+	}
+	if tok.BindKey != "" {
+		line = append(line, "bound", true)
+	}
 	s.log.Info("api key created", line...)
-	v := viewToken(tok)
-	writeJSON(w, http.StatusCreated, map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt})
+	writeJSON(w, http.StatusCreated, newKeyAnswer(secret, viewToken(tok)))
 	return nil
+}
+
+// newKeyAnswer is the answer that shows a key's secret once, POST
+// …/tokens' and …/rekey's: {"token", "id", "kind", "label", "created_at"},
+// and the key's allowed_from where it is held to addresses (AP KeyLife
+// v1.3, D44-A), so that a client sees the list a key held to addresses
+// gave the key it made.
+func newKeyAnswer(secret string, v tokenView) map[string]any {
+	out := map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt}
+	if len(v.AllowedFrom) > 0 {
+		out["allowed_from"] = v.AllowedFrom
+	}
+	if v.ManagesUsers {
+		out["manages_users"] = true
+	}
+	if v.Bound {
+		out["bound"] = true
+	}
+	return out
 }
 
 // deleteToken handles DELETE /api/v1/users/{name}/tokens/{id}: the
@@ -1165,6 +1384,7 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
+	s.marks.forget(id) // a session's mark goes with it (asks.go)
 	s.revoked(w, r, tok, u, heirs, "user", s.logUserName(r.Context(), u), "token", id, "kind", tok.Kind, "remote", s.clientIP(r))
 	return nil
 }
@@ -1174,15 +1394,24 @@ func (s *Server) deleteToken(w http.ResponseWriter, r *http.Request) error {
 // {"expires_at": "<RFC 3339>"|null} (Block 4), answered with the key's
 // view; a field left out keeps what the key has, and a body of none is
 // 400. A session is 400; the settings file's key 409, its life being the
-// file's (D3-A); the bearer that very key 403, since a key changes
-// nothing of its own life, a session made from it not being the key
-// (D4-A); idle_exempt from a caller that does not manage the key's user
-// 403 (D7-A, keptFail), and true for an integration's key 400 (AP
+// file's (D3-A); idle_exempt from a caller that does not manage the key's
+// user 403 (D7-A, keptFail), true for an integration's key 400 (AP
 // MobileApp, D75); expires_at from the key's user or who manages it, as
 // targetUser lets in, an integration's key's from a holder of users or
 // integrations, a time that has passed 400 (endFail), null removing the
-// end date; another user's token 404. Audited as token.update, its
-// change line from and to.
+// end date; an end moved later, or removed where the key has one, from
+// who manages the user alone, 403, judged against the end as it stands,
+// whoever set it (D10-A; laterEnd); another user's token 404. Every
+// change asks for the password, a shorter end too, the key itself and a
+// session made from it among the callers (asks.go; D18-C, D39-A), after
+// those checks and before the write. {"allowed_from": [...]} holds the
+// key to a list of addresses and CIDR ranges, [] to none, anywhere (AP
+// KeyLife v1.3, D44-A), its sessions following it at once;
+// {"manages_users": true|false} switches a key held to addresses to manage
+// other users without the password, or off, 400 key_switch_needs_from
+// for the switch on a key without a list and for a list removed while it
+// is on (Block 12, D26-A, D45-A). Audited as token.update, its change line
+// from and to.
 func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
@@ -1197,20 +1426,30 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 		return fail(http.StatusBadRequest, "bad token id %q", r.PathValue("id"))
 	}
 	var req struct {
-		IdleExempt *bool           `json:"idle_exempt"`
-		ExpiresAt  json.RawMessage `json:"expires_at"`
+		IdleExempt   *bool           `json:"idle_exempt"`
+		ExpiresAt    json.RawMessage `json:"expires_at"`
+		AllowedFrom  *[]string       `json:"allowed_from"`
+		ManagesUsers *bool           `json:"manages_users"`
 	}
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		return fail(http.StatusBadRequest, "bad body: %v (want {\"idle_exempt\": true} or false, {\"expires_at\": \"2026-12-24T18:00:00Z\"} or null)", err)
+		return fail(http.StatusBadRequest, "bad body: %v (want {\"idle_exempt\": true} or false, {\"expires_at\": \"2026-12-24T18:00:00Z\"} or null, {\"allowed_from\": [\"192.0.2.0/24\"]} or [], {\"manages_users\": true} or false)", err)
 	}
 	end, setEnd, err := expiresOf(req.ExpiresAt)
 	if err != nil {
 		return err
 	}
-	if req.IdleExempt == nil && !setEnd {
-		return fail(http.StatusBadRequest, "nothing to change: want idle_exempt or expires_at")
+	var from *[]netip.Prefix
+	if req.AllowedFrom != nil {
+		l, err := parseAllowedFrom(*req.AllowedFrom)
+		if err != nil {
+			return err
+		}
+		from = &l
+	}
+	if req.IdleExempt == nil && !setEnd && from == nil && req.ManagesUsers == nil {
+		return fail(http.StatusBadRequest, "nothing to change: want idle_exempt, expires_at, allowed_from or manages_users")
 	}
 	tok, ok, err := st.Token(r.Context(), id)
 	if err != nil {
@@ -1229,8 +1468,10 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	if held && id == file.ID {
 		return refuse(http.StatusConflict, codeTokenSettingsKey)
 	}
-	if p := principalOf(r); p.named() && p.token.ID == id {
-		return refuse(http.StatusForbidden, codeKeyLifeOwnKey)
+	// A key bound to its phone holds no list and no switch, whatever the
+	// body says of either (AP MobileApp v1.7, Block 22, D156-C).
+	if tok.BindKey != "" && (req.AllowedFrom != nil || req.ManagesUsers != nil) {
+		return refuse(http.StatusConflict, codeKeyBound, id)
 	}
 	// Each field's own rule; the exclusion is who manages the user's alone.
 	if req.IdleExempt != nil {
@@ -1243,8 +1484,35 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The end date is the key's user's or who manages it, as targetUser let
 	// in, an integration's key's a holder of users' or integrations'
-	// (D4-A): nothing more to ask of the caller.
-	life := store.TokenLife{IdleExempt: req.IdleExempt}
+	// (D4-A); a later end, or none, who manages the user's alone (D10-A),
+	// judged here on the row read and again by the store on the row it
+	// writes (NoLater), an end set meanwhile included.
+	manages := a.mayManage(u)
+	if setEnd && laterEnd(tok.ExpiresAt, end) && !manages {
+		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name)
+	}
+	// An end that has passed is refused before the ask, as the store
+	// refuses it (ErrEndPassed), so that a proof is not spent on it (D32-A).
+	if setEnd && st.EndPassed(end) {
+		return refuse(http.StatusBadRequest, codeKeyEndPassed, end.UTC().Format(time.RFC3339))
+	}
+	// The switch on a key without a list, or a list removed while it is
+	// on, is refused before the ask, as the store refuses it on the row it
+	// writes (ErrSwitchNeedsFrom; D45-A).
+	on, list := tok.ManagesUsers, tok.AllowedFrom
+	if req.ManagesUsers != nil {
+		on = *req.ManagesUsers
+	}
+	if from != nil {
+		list = *from
+	}
+	if on && len(list) == 0 {
+		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom)
+	}
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
+	life := store.TokenLife{IdleExempt: req.IdleExempt, NoLater: !manages, AllowedFrom: from, ManagesUsers: req.ManagesUsers}
 	if setEnd {
 		life.Expires = &end
 	}
@@ -1253,6 +1521,12 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 	got, err := st.SetTokenLife(r.Context(), id, life)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
+	}
+	if errors.Is(err, store.ErrEndLater) {
+		return refuse(http.StatusForbidden, codeKeyEndLater, u.Name) // an end set since the check above
+	}
+	if errors.Is(err, store.ErrSwitchNeedsFrom) {
+		return refuse(http.StatusBadRequest, codeKeySwitchNeedsFrom) // the switch or the list changed since the check above
 	}
 	if err != nil {
 		return userFail(endFail(err, end))
@@ -1270,6 +1544,19 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 			line = append(line, "expires_at", got.ExpiresAt)
 		}
 	}
+	if from != nil {
+		was, is := prefixStrings(tok.AllowedFrom), prefixStrings(got.AllowedFrom)
+		auditChange(r, "allowed_from", was, is)
+		if len(is) == 0 {
+			line = append(line, "allowed_from", "anywhere")
+		} else {
+			line = append(line, "allowed_from", strings.Join(is, ","))
+		}
+	}
+	if req.ManagesUsers != nil {
+		auditChange(r, "manages_users", tok.ManagesUsers, got.ManagesUsers)
+		line = append(line, "manages_users", got.ManagesUsers)
+	}
 	s.log.Info("token changed", line...)
 	writeJSON(w, http.StatusOK, viewToken(got))
 	return nil
@@ -1280,15 +1567,18 @@ func (s *Server) putToken(w http.ResponseWriter, r *http.Request) error {
 // answers, {"token", "id", "kind", "label", "created_at"} (AP KeyLife,
 // Block 5; MobileApp.D76-A, D81-A); its id, label, end date, exclusion,
 // maker and heirs stay (store.RekeyToken). The old secret is answered as
-// an ended token, not counted toward the lockout, and the key's session
-// ends unless it is the caller's own, made from that key. Who may: the
-// key's user or who manages it, as targetUser lets in, as for its end
-// date. A session is 400; the settings file's key 409, since the next
-// start would not add the file's token back, its hash being taken; an
-// integration's key 403, the integration learning its key by its
-// approval's code alone; the bearer that very key 403, a key changing
-// nothing of its own life (D4-A); an ended key 409; another user's token
-// 404. The command keeps the answer without token (withoutSecrets), and a
+// an ended token, not counted toward the lockout, and every session of
+// the key ends. Who may: the key's user or who manages it, as targetUser
+// lets in, as for its end date; a key kept from the idle limit, who
+// manages the user alone, 403 (D10-A), since its user could else hand on
+// a key a manager chose to keep. A session is 400; the settings file's
+// key 409, since the next start would not add the file's token back, its
+// hash being taken; an integration's key 403, the integration learning
+// its key by its approval's code alone; an ended key 409; another user's
+// token 404. It asks for the password, the key itself and a session made
+// from it among the callers (asks.go; D39-A), after those checks and
+// before the new secret is made.
+// The command keeps the answer without token (withoutSecrets), and a
 // retry with its Idempotency-Key answers without it and gives no other.
 // Audited as token.rekey, with a change line and an Info line.
 func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
@@ -1296,7 +1586,7 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	u, _, err := s.targetUser(r, st, true)
+	u, a, err := s.targetUser(r, st, true)
 	if err != nil {
 		return err
 	}
@@ -1321,28 +1611,37 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if held && id == file.ID {
 		return refuse(http.StatusConflict, codeTokenSettingsKey)
 	}
+	if tok.BindKey != "" {
+		// A new secret would go to someone without the phone's private
+		// key: the phone keeps its login anew (AP MobileApp v1.7, Block 22,
+		// D156-C).
+		return refuse(http.StatusConflict, codeKeyBound, id)
+	}
 	if u.IntegrationID != 0 {
 		return refuse(http.StatusForbidden, codeNewSecretIntegration)
 	}
-	p := principalOf(r)
-	if p.named() && p.token.ID == id {
-		return refuse(http.StatusForbidden, codeNewSecretOwnKey)
+	manages := a.mayManage(u)
+	if tok.IdleExempt && !manages {
+		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name)
 	}
 	if _, live, err := st.TokenAlive(r.Context(), id); err != nil {
 		return userFail(err)
 	} else if !live {
 		return refuse(http.StatusConflict, codeNewSecretEnded, id)
 	}
-	// The caller's own session, made from this key, stays.
-	var keep int64
-	if p.named() && p.token.Kind == store.TokenSession && p.token.ParentID == id {
-		keep = p.token.ID
+	if err := s.asks(r, askGive); err != nil {
+		return err
 	}
 	auditTarget(r, "token:"+strconv.FormatInt(id, 10))
 	auditSubject(r, tokenSubject(tok, u))
-	got, secret, err := st.RekeyToken(r.Context(), id, keep)
+	// The store judges the exclusion again on the row it writes: a key
+	// kept since the check above is refused all the same (D10-A).
+	got, secret, err := st.RekeyToken(r.Context(), id, manages)
 	if errors.Is(err, store.ErrSettingsKey) {
 		return refuse(http.StatusConflict, codeTokenSettingsKey) // the file read again since the check above
+	}
+	if errors.Is(err, store.ErrKeyKept) {
+		return refuse(http.StatusForbidden, codeNewSecretKept, id, u.Name) // kept since the check above
 	}
 	if errors.Is(err, store.ErrNoToken) {
 		// Ended or revoked since it was read.
@@ -1351,13 +1650,8 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
-	line := []any{"user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r)}
-	if keep != 0 {
-		line = append(line, "kept_session", keep)
-	}
-	s.log.Info("api key given a new secret", line...)
-	v := viewToken(got)
-	writeJSON(w, http.StatusOK, map[string]any{"token": secret, "id": v.ID, "kind": v.Kind, "label": v.Label, "created_at": v.CreatedAt})
+	s.log.Info("api key given a new secret", "user", s.logUserName(r.Context(), u), "token", id, "remote", s.clientIP(r))
+	writeJSON(w, http.StatusOK, newKeyAnswer(secret, viewToken(got)))
 	return nil
 }
 
@@ -1367,6 +1661,18 @@ func (s *Server) rekeyToken(w http.ResponseWriter, r *http.Request) error {
 // who manages nobody keeps it on its own keys.
 func keptFail(u store.User) error {
 	return refuse(http.StatusForbidden, codeKeyKeepForbidden, u.Name)
+}
+
+// laterEnd reports whether end, an API key's end date asked for (the zero
+// time for none), loosens was, the end the key has (the zero time for
+// none): a later one, or none where it has one (AP KeyLife, D10-A).
+// Setting an end on a key without one, or an earlier one, loosens
+// nothing.
+func laterEnd(was, end time.Time) bool {
+	if was.IsZero() {
+		return false
+	}
+	return end.IsZero() || end.After(was)
 }
 
 // revoked answers a revoke of tok, a token of u, that took heirs with it

@@ -10,7 +10,7 @@ case uses the same server; nothing is sent to the fake Cube."""
 import json
 
 from helpers import (CUBES, assert_busy, boxes, busy_state, choose_cube, click_aside, configured_only, cube_item, hold, named_buttons, open_by_key,
-                     open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, wait_held, wait_until)
+                     open_cube_panel, open_found, press_prevented, released, safe_route, scroll_width, show_view, unhold, wait_held, wait_until)
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -109,7 +109,7 @@ def test_redraw_of_an_open_panel_loads_nothing(page, case):
     assert wait_until(page, "!!document.querySelector(%r)" % (PANEL + " .pair-open"), 5), "the pairing is drawn"
     page.wait_for_timeout(500)  # the panel's own loads are in
     held = []
-    page.route("**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
+    safe_route(page, "**/api/v1/cubes/KEQ0000100/pairing", lambda route: held.append(route))
     try:
         page.evaluate("MassimoParts.cubes.render()")
         panel.locator(".pair-open").click()
@@ -179,7 +179,7 @@ def test_save_is_off_until_a_change_and_turns(page, case):
         assert wait_until(page, "(() => { const b = document.querySelector(%r); return b && !b.classList.contains('busy'); })()"
                           % (PANEL + " form.cube-form button[type=submit]"), 5), "Save stops turning once answered"
     finally:
-        page.unroute("**/api/v1/cubes/KEQ0000100")
+        unhold(page, "**/api/v1/cubes/KEQ0000100", held)
     assert busy_state(page, PANEL + " form.cube-form button[type=submit]")[0], "the Cube's name as it was: nothing differs"
     show_view(page, "tiles")
 
@@ -309,14 +309,21 @@ def test_cube_facts(page, case, reads):
 FAILING = {"addr": "192.0.2.10:62910", "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
            "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T08:02:30+01:00", "tries": 9}
 PROXY_BADGE = {"en": "1 proxy not listening", "de": "1 Proxy horcht nicht"}
+IN_USE = "listen tcp 192.0.2.10:62910: bind: address already in use"
+HELD = dict(FAILING, error=IN_USE, error_code="address_in_use", error_params={"address": "192.0.2.10:62910", "detail": IN_USE})
+HELD_SAID = {"en": "The proxy does not listen on 192.0.2.10:62910: the address 192.0.2.10:62910 is in use already (%s). "
+                   "It is tried again until it does." % IN_USE,
+             "de": "Der Proxy horcht nicht auf 192.0.2.10:62910: die Adresse 192.0.2.10:62910 ist schon belegt (%s). "
+                   "Er wird erneut versucht, bis er horcht." % IN_USE}
 
 
 def test_proxy_not_listening(page, case, reads):
     """A proxy listener that does not listen (proxy_failing, stubbed):
     the Cubes card and the Cube's panel say so in a badge (the panel's
     top line), the panel
-    under the proxy address with the error and since when; an open
-    panel drops the notice once the listener listens."""
+    under the proxy address with the error and since when, an error of a
+    known cause (error_code) in the page's language; an open panel drops
+    the notice once the listener listens."""
     reads.cube("KEQ0000100", proxy_failing=[FAILING])
     try:
         show_view(page, "system")
@@ -332,6 +339,11 @@ def test_proxy_not_listening(page, case, reads):
         assert "192.0.2.10:62910" in text and "cannot assign requested address" in text, "its address and its error"
         assert notice.locator(".notice-since").count() == 1 and notice.get_attribute("title"), "since when, the next try"
         assert scroll_width(page) <= case.width, "no horizontal scroll with a long error"
+        reads.cube("KEQ0000100", proxy_failing=[HELD])
+        page.evaluate("loadCubes()")
+        assert wait_until(page, "!!document.querySelector(\"%s .cube-proxy-state .notice\")?.textContent.includes(%s)"
+                          % (PANEL, json.dumps(HELD_SAID[case.lang])), 5), "the error by its cause, in the page's language"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with an error by its cause"
     finally:
         reads.clear(CUBES)
     page.evaluate("loadCubes()")
@@ -379,11 +391,7 @@ def test_cube_found_elsewhere(page, case, reads):
         named_buttons(page, "the found address's buttons")
         for name, n in ((".use-found", 1), (".follow-found", 2)):
             panel.locator(".cube-address-state " + name).click()
-            for _ in range(50):
-                if len(puts) >= n:
-                    break
-                page.wait_for_timeout(100)
-            assert len(puts) >= n, "%s sends a PUT" % name
+            assert wait_held(page, puts, n=n), "%s sends a PUT" % name
         assert {"address": "192.0.2.24:62910"} in puts and {"follow_discovery": True} in puts, "the two PUTs' bodies: %r" % puts
         assert scroll_width(page) <= case.width, "no horizontal scroll with the notice"
     finally:
@@ -525,7 +533,7 @@ def test_cube_reboot(page, case, reads):
         sent.append(route.request.post_data_json)
         route.fulfill(status=202, content_type="application/json", body='{"sent": true, "answered": true, "status": 2}')
     reads.change(CUBES, pending)
-    page.route("**/api/v1/cubes/KEQ0000100/reboot", reboot)
+    safe_route(page, "**/api/v1/cubes/KEQ0000100/reboot", reboot)
     try:
         show_view(page, "system")
         page.evaluate("loadCubes()")

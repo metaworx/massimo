@@ -87,12 +87,10 @@ api=http://127.0.0.1:$api_port/api/v1
 
 run() { (cd "$data" && env -i PATH="$PATH" HOME="$work" "$@"); }
 
-knows() { "$m" serve -h 2>&1 | grep -q -- "^ *-$1[ =]"; }
-flags=(-proxy off -listen "127.0.0.1:$api_port")
-knows discover-target && flags+=(-discover-target "127.0.0.1:$disc_port")
-knows discover-interval && flags+=(-discover-interval 0)
-knows discover-listen && flags+=(-discover-listen 127.0.0.1:0)
-knows update-status && flags+=(-update-status "$work/no-update-status.json")
+# shellcheck source=serve-flags.sh
+. "$(dirname "${BASH_SOURCE[0]}")/serve-flags.sh"
+serve_flags "$m" "$api_port" "$disc_port" "$work/no-update-status.json"
+
 
 run "$m" fakecube -greeting "$root/tools/ui-test/greeting.txt" \
 	-listen "127.0.0.1:$cube_port" -discovery "127.0.0.1:$disc_port" > "$work/fakecube.log" 2>&1 &
@@ -117,16 +115,25 @@ call() {
 	cat "$work/answer"
 }
 
+# devices_known: whether serve knows the Cube's devices, its answer in cubejson.
+devices_known() {
+	cubejson=$(call GET "/cubes/$serial" 2>/dev/null) && jq -e '.. | objects | select(has("rf_address"))' <<<"$cubejson" >/dev/null 2>&1
+}
+
+# Waited for as long as serve runs, for two minutes at most, since a
+# busy machine took more than 20 s to migrate a new store (workdir_until;
+# AP SteadyTests v2.8, Block 25).
+# shellcheck source=../workdir/workdir.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../workdir/workdir.sh"
 cubejson=""
-for _ in $(seq 100); do
-	if cubejson=$(call GET "/cubes/$serial" 2>/dev/null) && jq -e '.. | objects | select(has("rf_address"))' <<<"$cubejson" >/dev/null 2>&1; then
-		break
+rc=0
+workdir_until "$serve" 120 devices_known || rc=$?
+if [ "$rc" -ne 0 ]; then
+	if [ "$rc" -eq 1 ]; then
+		say "serve has exited before the Cube's devices showed; serve's log:"
+	else
+		say "the Cube's devices did not show within 120 s; serve's log:"
 	fi
-	cubejson=""
-	sleep 0.2
-done
-if [ -z "$cubejson" ]; then
-	say "the Cube's devices never showed; serve's log:"
 	cat "$work/serve.log" >&2
 	exit 1
 fi
@@ -185,4 +192,17 @@ mkdir -p "$(dirname "$out")"
 	sqlite3 "$work/copy.db" .dump
 } > "$out.tmp"
 mv "$out.tmp" "$out"
+# The dump is committed and public: it must hold no identifier of a real
+# Cube or device. serve found one on the host's network once (a
+# cube_found row); the check CI runs on every file, run here on the new
+# file (made known to git with an intent to add: the check reads the
+# tracked files), fails before anything is committed and removes the file.
+git -C "$root" add -N -- "$out" 2>/dev/null || true
+if [ "$out" = "$root/${out#"$root"/}" ] && ! (cd "$root" && go test -count=1 ./tools/identifiers/ > "$work/identifiers.log" 2>&1); then
+	rm -f "$out"
+	git -C "$root" reset -q -- "$out" 2>/dev/null || true
+	say "the dump holds an identifier that is not a placeholder; removed it, nothing committed:"
+	sed -E 's/(PEQ|[A-Z]{3})[0-9]{7}/<serial>/g; s/([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}/<mac>/g' "$work/identifiers.log" | grep -vE 'rf_address|RF address' >&2 || true
+	exit 1
+fi
 say "$(grep -c '^INSERT' "$out") rows in $out"

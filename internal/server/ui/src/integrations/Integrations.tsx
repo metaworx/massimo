@@ -7,7 +7,8 @@
  * System settings → Integrations as parts, built once per item and
  * updated in place: the switch that lets integrations ask, saved at once;
  * each request waiting in its panel, with what it may do at most and what
- * it was registered as before, Refuse, which asks first, and Approve;
+ * it was registered as before, whether its key is taken only from the
+ * address it asked from, Refuse, which asks first, and Approve;
  * each integration in its panel, with its name and its maximum, each a
  * settings form kept by the integration (shared/forms.ts) with Reset,
  * Save by its state and the disk in the section's pill, Enabled, saved at
@@ -30,7 +31,7 @@ import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
 import { type Fact, KvList } from "../shared/kv";
 import { Link } from "../shared/link";
-import { BusyButton, Question, useAsk, useSetAtOnce } from "../shared/question";
+import { BusyButton, Question, useAsk, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import {
   type FoundIntegration, INTEGRATION_CEILING, data, formKey, integrationPath, keyState, loadDetails, loadIntegrations, loadSeen, panelUI, msgIn, requestUI, requestsOn, run, said, setRequests, shown, watchApproval,
 } from "./store";
@@ -116,7 +117,10 @@ function Register({ url, address, name, id }: { url?: string; address: string; n
  * new integration to all of the role's. The maximum is a draft of the
  * chosen integration's, which it follows until it is changed: an attach
  * sends it only where it was, so that the approval keeps that
- * integration's maximum as it is stored then.
+ * integration's maximum as it is stored then. Where the request's
+ * address is known, a switch, off by default, holds the key the
+ * integration collects to that address (key_from_request, AP KeyLife
+ * v1.3, D25-A); the integration's panel then says it, Key only from.
  */
 function RequestPanel({ r }: { r: Integration }) {
   useLook();
@@ -127,6 +131,8 @@ function RequestPanel({ r }: { r: Integration }) {
   const maxOf = (uuid: string) => earlier.find((i) => i.uuid === uuid)?.max_caps ?? INTEGRATION_CEILING;
   const [attach, setAttach] = useState(earlier.length && earlier[0].instance_id === r.instance_id ? earlier[0].uuid : "");
   const max = useDraft(maxOf(attach), asSet);
+  // its key held to the address the request came from, off by default (AP KeyLife v1.3, D25-A)
+  const [keyFrom, setKeyFrom] = useState(false);
   const ask = useAsk<HTMLButtonElement>();
   const expires = Date.parse(r.request_expires || "");
   return (
@@ -147,6 +153,12 @@ function RequestPanel({ r }: { r: Integration }) {
         <Select label={t("integrations.attach")} id={"integration-attach-" + r.uuid} wide cls={hid(!earlier.length).trim() || undefined} hint={t("integrations.attachHint")}
           options={[["", t("integrations.attachNone")], ...earlier.map((i): [string, string] => [i.uuid, i.name + " (" + i.uuid.slice(0, 8) + ")"])]}
           value={attach} onChange={(v) => { setAttach(v); max.set(maxOf(v)); }} />
+        {r.request_remote && (
+          <Switch id={"integration-key-from-" + r.uuid} name="key_from_request" cls="integration-key-from-switch" rowCls="integration-key-from-row" label={t("integrations.keyFromRequest", { address: r.request_remote })}
+            checked={keyFrom} onChange={setKeyFrom}>
+            <p class="muted small field-hint">{t("integrations.keyFromRequestHint")}</p>
+          </Switch>
+        )}
         {ask.asking ? (
           <Question text={t("integrations.refuseConfirm", { name: r.name })} yes={t("integrations.refuse")} no={t("action.keep")} onNo={() => ask.done()}
             onYes={async () => {
@@ -160,6 +172,7 @@ function RequestPanel({ r }: { r: Integration }) {
                 const req: Record<string, unknown> = {};
                 if (!attach || max.changed) req.max_caps = max.value;
                 if (attach) req.attach = attach;
+                if (keyFrom && r.request_remote) req.key_from_request = true;
                 if (await run(r.name, () => api("POST", integrationPath(r.uuid, "/approve"), req), t("integrations.approved", { name: r.name }))) {
                   watchApproval(attach || r.uuid);
                 }
@@ -319,6 +332,7 @@ function IntegrationPanel({ i }: { i: Integration }) {
           [t("integrations.url"), i.url || ""],
           [t("integrations.version"), i.version || ""],
           [t("integrations.keyIssued"), isNaN(issued) ? t("integrations.keyNotIssued") : fmtShortTime(issued)],
+          [t("integrations.keyFrom"), (i.key_from || []).join(", "), true],
           [t("integrations.seenLabel"), t(i.seen ? "integrations.seen" : "integrations.notSeen")],
         ].filter(([, v]) => v) as Fact[]} />
         {i.pending_instance && (
@@ -401,13 +415,13 @@ function Seen({ f, n }: { f: FoundIntegration; n: number }) {
   );
 }
 
-/** IntegrationsCard is the section's body. */
+/** IntegrationsCard is the section's body; its switch whether integrations may ask is disabled until the setting is read. */
 export function IntegrationsCard() {
   useLook();
   const list = data.list;
   const waiting = list.filter((i) => i.state === "pending");
   const registered = list.filter((i) => i.state === "active" || i.state === "disabled");
-  const asking = useSetAtOnce(!!requestsOn.value);
+  const asking = useSetOnceRead(requestsOn.value, false);
   const badges = data.loaded ? [waiting.length ? tn("integrations.badge.waiting", waiting.length) : "", registered.length ? String(registered.length) : ""] : null;
   const counts = badges ? badges.join("|") : "";
   // the card's head counts the requests and the integrations, once they are read; nothing once forgotten
@@ -422,7 +436,7 @@ export function IntegrationsCard() {
     <>
       <p class="muted small">{t("integrations.text")}</p>
       <Switch id="integration-requests" rowCls="needs-settings" label={t("integrations.requests")} checked={asking.value}
-        onChange={(v) => asking.set(v, setRequests)} />
+        disabled={asking.unread} onChange={(v) => asking.set(v, setRequests)} />
       <div id="integration-requests-list">
         {waiting.length > 0 && <h4>{t("integrations.waiting")}</h4>}
         {waiting.map((r) => <RequestPanel key={r.uuid} r={r} />)}

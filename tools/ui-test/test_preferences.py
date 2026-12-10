@@ -7,31 +7,24 @@ only stays in its browser; a guest (run.sh creates guest1, password
 visit-pass) has no switches and keeps its settings in the browser. The
 page fixture removes the owner's preferences before every page."""
 import json
-import urllib.request
 
 import pytest
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, show_view, sign_out, wait_until
+from helpers import OPERATOR_PASSWORD, commit_field, pause_clock, settled, show_view, sign_out, wait_rooms, wait_until
 
 
 def server_ui():
     """The owner's ui preference on the server, None when there is none."""
-    req = urllib.request.Request(URL.rstrip("/") + "/api/v1/me/preferences", headers={"Authorization": "Bearer " + TOKEN})
-    with urllib.request.urlopen(req, timeout=5) as resp:
-        return json.loads(resp.read()).get("ui")
+    return (api_call("GET", "api/v1/me/preferences") or {}).get("ui")
 
 
 def wait_server(page, check, seconds=5):
     """Waits until the server's ui satisfies check, the page's writes
-    being debounced by a second."""
-    end = seconds * 5
-    for _ in range(end):
-        ui = server_ui()
-        if ui is not None and check(ui):
-            return ui
-        page.wait_for_timeout(200)
-    return server_ui()
+    being debounced by a second, for seconds (scaled), and returns it as
+    last read."""
+    _, ui = settled(page, server_ui, lambda ui: ui is not None and check(ui), seconds)
+    return ui
 
 
 def fresh(new_context):
@@ -39,9 +32,8 @@ def fresh(new_context):
     ctx = new_context()
     ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     page = ctx.new_page()
-    page.set_default_timeout(5000)
     page.goto(URL)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     return page
 
 
@@ -85,7 +77,6 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     writes = []
     page.on("request", lambda r: writes.append(f"{r.method} {r.url}") if r.method != "GET" and "/me/preferences" in r.url else None)
@@ -94,7 +85,7 @@ def test_guest_keeps_settings_in_the_browser(new_context, case, watch, guard):
     page.locator("#login-user").fill("guest1")
     page.locator("#login-password").fill("visit-pass")
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("document.body.classList.contains('no-sync')"), "a guest's settings do not follow it"
     show_view(page, "prefs")
     assert not page.locator("input[data-device-only=poll]").is_visible(), "no switches for a guest"
@@ -130,14 +121,13 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
         ctx = new_context()
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in dialog"
         page.locator("#login-user").fill("operator")
         page.locator("#login-password").fill(OPERATOR_PASSWORD)
         page.locator("#login-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the operator's settings follow it"
         show_view(page, "prefs")
         page.locator("input[data-device-only=clock]").check(force=True)
@@ -152,7 +142,7 @@ def test_log_out_leaves_nothing_for_the_next_user(new_context, case, watch, guar
         page.locator("#login-ways .login-way[data-way='key']").click()
         page.locator("#login-token").fill(TOKEN)
         page.locator("#login-key-form button[type=submit]").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "!document.body.classList.contains('no-sync')", 5), "the owner's settings follow it"
         page.wait_for_timeout(2000)  # the page's writes, a second after a change
         owner = api_call("GET", "api/v1/me/preferences") or {}
@@ -183,21 +173,15 @@ def test_a_deleted_scheme_stays_deleted(page, new_context, case):
     still has it, at that browser's next load."""
     try:
         page.evaluate("putCustomScheme('Shared', schemeById('massimo').light, schemeById('massimo').dark)")
-        for _ in range(25):
-            if "Shared" in (server_schemes() or []):
-                break
-            page.wait_for_timeout(200)
-        assert "Shared" in (server_schemes() or []), "the scheme reaches the server"
+        ok, got = settled(page, server_schemes, lambda names: "Shared" in (names or []))
+        assert ok, f"the scheme reaches the server ({got})"
         other = fresh(new_context)
         assert wait_until(other, "themeState.custom.some((c) => c.name === 'Shared')", 5), "another browser takes it"
         page.evaluate("themeState.custom = themeState.custom.filter((c) => c.name !== 'Shared'); storeCustomSchemes();")
-        for _ in range(25):
-            if server_schemes() == []:
-                break
-            page.wait_for_timeout(200)
-        assert server_schemes() == [], "the deletion reaches the server"
+        ok, got = settled(page, server_schemes, lambda names: names == [])
+        assert ok, f"the deletion reaches the server ({got})"
         other.reload()
-        other.wait_for_selector(".room", timeout=10000)
+        wait_rooms(other)
         other.wait_for_timeout(2000)  # a push of the old list would have come by now
         assert server_schemes() == [], "the other browser does not bring it back"
         assert not other.evaluate("themeState.custom.some((c) => c.name === 'Shared')"), "and drops it itself"
@@ -243,7 +227,7 @@ def test_the_poll_field_sets_the_pace(page, case):
         commit_field(page.locator("#poll-input"), "4")
         assert wait_until(page, "state.settings.poll === 4", 5), "4 s taken"
         for _ in range(2):
-            with page.expect_request(cubes, timeout=5000):
+            with page.expect_request(cubes):
                 page.clock.run_for(4100)
     finally:
         page.clock.resume()

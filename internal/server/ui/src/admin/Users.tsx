@@ -24,12 +24,12 @@ import { hid } from "../shared/cls";
 import { DateTime, Field, FormFooter, NumberField, numberNorm, Select, Switch, TextField, useDraft } from "../shared/field";
 import { Fold, FoldHead } from "../shared/fold";
 import { focusForm, useForm } from "../shared/forms";
-import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce } from "../shared/question";
+import { BusyButton, Question, busyProps, useAsk, useBusy, useSetAtOnce, useSetOnceRead } from "../shared/question";
 import { isoOf, localOf } from "../shared/time";
 import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { UserNameField, useNameCheck } from "../shared/username";
-import { PasswordField, passwordRefusal } from "../shared/password";
+import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
 import { firstOwnerOf, isMe, me } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
@@ -126,6 +126,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const [current, setCurrent] = useState("");
   const passRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
+  const listWait = useListWait();
   const ask = useAsk<HTMLButtonElement>();
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
@@ -144,6 +145,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       usersMsg(t("users.unchanged"), true);
       return;
     }
+    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
     // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler; empty is
     // unchanged and not checked
     if (password && passwordRefusal(password, words())) {
@@ -192,6 +194,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
             cls={"field-current" + hid(manage || !self)} reset={open} value={current} set={setCurrent} />
         </>
       )}
+      {listWait.question}
       {ask.asking ? (
         <Question text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {
@@ -230,7 +233,7 @@ function UserPanel({ u }: { u: User }) {
       {links && <p class="muted small user-integration-links">{t("users.linksList", { users: links })}</p>}
       <UserForm u={u} off={locked} open={ui.open} />
       <Tokens u={u} off={!manage && !self} open={ui.open} reads={reads.value} run={run} say={usersMsg} labelId={"user-key-label-" + u.name}
-        listOnly={!!u.integration} keeps={manage && !u.integration} ends={manage || (self && !u.integration)} />
+        listOnly={!!u.integration} keeps={manage && !u.integration} ends={manage || (self && !u.integration)} manages={manage} />
       <Identities u={u} off={!manage || !enabled.value.length} open={ui.open} reads={reads.value} providers={enabled.value} run={run} say={usersMsg}
         title={t("users.identities")} none={t("users.identitiesNone")} changes={u.integration ? undefined : changes} assign={!u.integration} />
       {locked && <p class="muted small">{t(u.role === "owner" ? "users.ownerOnly" : "users.outranked")}</p>}
@@ -263,6 +266,7 @@ function NewUser() {
   const nameRef = useRef<HTMLInputElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
   const [refused, setRefused] = useState(0);
+  const listWait = useListWait();
   const create = useBusy();
   const nc = useNameCheck(() => users.list.map((u) => u.name));
   const words = () => [name.trim(), display.trim()];
@@ -273,6 +277,7 @@ function NewUser() {
       nameRef.current?.focus();
       return;
     }
+    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
     // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
     if (password && passwordRefusal(password, words())) {
       setRefused((r) => r + 1);
@@ -298,6 +303,7 @@ function NewUser() {
       <Field label={t("users.expires")} id="user-new-expires" wide>
         <DateTime id="user-new-expires" cls="field-control" step={60} value={expires} set={setExpires} />
       </Field>
+      {listWait.question}
       <div class="actions">
         <span class="actions-right">
           <button type="button" class="form-cancel" onClick={() => { adding.user = false; }}>{t("action.cancel")}</button>
@@ -310,23 +316,24 @@ function NewUser() {
 
 /**
  * PasswordLogin is the password sign-in's switch, for a holder of
- * settings, saved at once and off while its request runs, and the line
- * that counts the users whose password the server still checks: with the
- * switch off they cannot sign in until a password is set for them here;
- * then the switch of the password fields' eye (AP MobileApp, D84-A), on by
- * default, saved so, with the line that says what it does.
+ * settings, saved at once and kept on while its request runs, and the
+ * line that counts the users whose password the server still checks: with
+ * the switch off they cannot sign in until a password is set for them
+ * here; then the switch of the password fields' eye (AP MobileApp,
+ * D84-A), on by default, saved so, with the line that says what it does.
+ * Both are disabled until their settings are read.
  */
 function PasswordLogin() {
   useLook();
-  const on = useSetAtOnce(!!passwordLogin.value);
-  const eye = useSetAtOnce(passwordReveal.value !== false);
+  const on = useSetOnceRead(passwordLogin.value, false);
+  const eye = useSetOnceRead(passwordReveal.value, true);
   const list = users.list;
   const left = list.filter((u) => u.has_password && u.auth_version === 1).length;
   return (
     <div class="password-login needs-settings">
-      <Switch id="password-login" label={t("users.passwordLogin")} checked={on.value} onChange={(v) => on.set(v, setPasswordLogin)} />
+      <Switch id="password-login" label={t("users.passwordLogin")} checked={on.value} disabled={on.unread} onChange={(v) => on.set(v, setPasswordLogin)} />
       <p id="password-login-hint" class="muted small">{users.loaded ? (left ? tn("users.passwordLoginHint", left) : t("users.passwordLoginNone")) : ""}</p>
-      <Switch id="password-reveal" label={t("users.passwordReveal")} checked={eye.value} onChange={(v) => eye.set(v, setPasswordReveal)} />
+      <Switch id="password-reveal" label={t("users.passwordReveal")} checked={eye.value} disabled={eye.unread} onChange={(v) => eye.set(v, setPasswordReveal)} />
       <p id="password-reveal-hint" class="muted small">{t("users.passwordRevealHint")}</p>
       <KeyIdle />
     </div>

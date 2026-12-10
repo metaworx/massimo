@@ -148,7 +148,8 @@ function Addresses({ v }: { v: SystemInfo }) {
  * Proxies lists the Cube proxies' listeners, a line each: the Cube's
  * serial, the serial it answers discovery with and the address the
  * original software connects to, each copyable; then "listening", or why
- * not and since when, the server trying it again.
+ * not, in the page's language (refusalText), and since when, the server
+ * trying it again.
  */
 function Proxies({ v }: { v: SystemInfo }) {
   const list = v.cube_proxies || [];
@@ -161,7 +162,8 @@ function Proxies({ v }: { v: SystemInfo }) {
           {p.discovery_serial && <>{" "}{tParts("proxy.appearsAs", {}, { serial: <Copy text={p.discovery_serial} label={p.discovery_serial} icon /> })}</>}
           {" "}<Copy text={p.addr} label={p.addr} icon />
           {p.listening ? <>{" "}<span class="muted">{t("proxy.listening")}</span></>
-            : <Notice text={t("proxy.notListening", { addr: p.addr, error: p.error || "" })} since={p.since} next={p.next_try} />}
+            : <Notice text={t("proxy.notListening", { addr: p.addr, error: refusalText({ error: p.error, code: p.error_code, params: p.error_params }) })}
+              since={p.since} next={p.next_try} />}
         </div>
       ))}
     </td>
@@ -180,12 +182,13 @@ function Address({ url }: { url: string }) {
 /**
  * Certificate is the certificate the browser sees: the proxy's,
  * "(proxied)", where a trusted proxy serves the page (its names, expiry
- * and issuer as the server last read them, or why it could not, "being
- * read…" while it reads it, "could not be read" once the readings gave
- * up), with the address the proxy serves, the page's own where the proxy
- * names no scheme, and the header it does not send; the page's own HTTPS
- * while the server serves none, which only a proxy does, with the setting
- * that would tell more; else the server's own.
+ * and issuer as the server last read them, or why it could not, in the
+ * page's language (refusalText), "being read…" while it reads it, "could
+ * not be read" once the readings gave up), with the address the proxy
+ * serves, the page's own where the proxy names no scheme, and the header
+ * it does not send; the page's own HTTPS while the server serves none,
+ * which only a proxy does, with the setting that would tell more; else
+ * the server's own.
  */
 function Certificate({ v }: { v: SystemInfo }) {
   const p = v.proxy;
@@ -207,7 +210,7 @@ function Certificate({ v }: { v: SystemInfo }) {
     let text: string;
     if (p.proto !== "https") text = t("sysinfo.proxyPlain");
     else if (!c) text = t(data.unread ? "sysinfo.proxyUnread" : "sysinfo.proxyPending");
-    else if (c.error) text = t("sysinfo.proxyError", { error: c.error });
+    else if (c.error) text = t("sysinfo.proxyError", { error: refusalText({ error: c.error, code: c.error_code, params: c.error_params }) });
     else {
       const until = Date.parse(c.not_after || "");
       text = [(c.names || []).join(", "), isNaN(until) ? "" : t("header.certUntil", { date: fmtInstant(new Date(until)) }),
@@ -317,7 +320,13 @@ function ConfigBody({ c }: { c: ConfigView | null }) {
   );
 }
 
-/** SysInfo is the page's card: the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
+/** COMMON_OFF names the two ways the list of common passwords is turned off, serve's option and its variable. */
+const COMMON_OFF = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off";
+
+/** FIPS_ONLY names why a server cannot check a password against the common ones: Go refuses SHA-1 under it. */
+const FIPS_ONLY = "GODEBUG=fips140=only";
+
+/** SysInfo is the page's card: the warning where common passwords are accepted or the server cannot check them, the facts, then the store and the settings in effect (with settings), the credits, and the page row's badge. */
 export function SysInfo() {
   useLook();
   const v = data.sys;
@@ -325,13 +334,18 @@ export function SysInfo() {
   const c = data.config;
   const failing = v ? (v.cube_proxies || []).filter((p) => !p.listening).length : 0;
   const badge = failing ? tn("proxy.badge.failing", failing) : "";
-  // the page's row counts the proxies that do not listen
+  const commonOff = v?.common_passwords === false;
+  const unchecked = !commonOff && !!v?.common_passwords_unavailable; // the list on, and the browser alone checks it
+  const common = commonOff ? t("sysinfo.commonBadge") : unchecked ? t("sysinfo.commonUncheckedBadge") : "";
+  // the page's row counts the proxies that do not listen, and says where common passwords are accepted or the server cannot check
   useLayoutEffect(() => {
-    cardBadges("info-page", badge ? [{ text: badge, kind: "warn" }] : []);
-  }, [badge]);
+    cardBadges("info-page", [badge, common].filter(Boolean).map((text) => ({ text, kind: "warn" })));
+  }, [badge, common]);
   const rows = s ? Object.values(s.rows || {}).reduce((a, b) => a + b, 0) : 0;
   return (
     <>
+      {commonOff && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonOff", { option: COMMON_OFF })}</p>}
+      {unchecked && <p id="info-common" class="notice small" role="note">{t("sysinfo.commonUnchecked", { option: FIPS_ONLY })}</p>}
       <Facts />
       <Fold id="store-info" cls="sys-sub needs-settings" open={folds.store} onToggle={(open) => {
         folds.store = open;

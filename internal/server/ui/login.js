@@ -145,9 +145,9 @@ let sawOpen = false;
 
 // A sign-in waits for none of its reads to come back in this session:
 // askLogin settles before forgetSession raises the session's number, and
-// the start that waited for it (loadMeAndPreferences) and afterLogin each
-// read who is in again after it, in the new session, so that a late
-// answer here, which writes nothing, leaves who is in to that read.
+// the sign-in reads who is in itself, in the new session, before its card
+// closes (finishSignIn), so that a late answer here, which writes
+// nothing, leaves who is in to that read.
 // loadMe reads who the page is signed in as and applies it; a server
 // that refuses opens the sign-in dialog through api(). The page starts
 // signed out (index.html), so that no button of the header shows before
@@ -161,22 +161,45 @@ let sawOpen = false;
 // behind it (AP FirstOwner, D27); with asks false the read asks for
 // nobody, for the read that follows keeping the server open turned off,
 // after which the next load asks (D31, D44).
+// A read refused with a 401 opens the sign-in, whose card closes only once
+// it has read who is in (finishSignIn): loadMe takes that read in place of
+// sending its own again (meAfterSignIn).
 async function loadMe(asks = true) {
   const n = MassimoParts.session();
   let me = null;
   try {
-    me = await api("GET", "api/v1/me");
+    me = await api("GET", "api/v1/me", undefined, undefined, meAfterSignIn);
   } catch (e) {
     me = null;
   }
   if (!MassimoParts.stillSession(n)) return state.me; // who was in before a sign-out: the next sign-in reads who is in, and asks for the owner there
+  takeMe(me);
+  if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
+  if (!$("login-dialog").open) document.body.classList.remove("signed-out");
+  return state.me;
+}
+
+// takeMe applies who is in, /me's answer or null for not known, as loadMe
+// read it or a sign-in before its card closed (finishSignIn): the token it
+// was read with, the server seen open, and what the user may do.
+function takeMe(me) {
   meToken = state.token || ""; // a read sent again after a sign-in carried the token held now (api, app.js)
   state.me = me;
   if (state.me && state.me.mode === "none") sawOpen = true;
   applyCaps();
-  if (asks && MassimoParts.signIn.asksOwner()) askLogin("owner"); // ui/src/signin/store.ts: open, with a store, kept open by nobody, not skipped in this load
-  if (!$("login-dialog").open) document.body.classList.remove("signed-out");
-  return state.me;
+}
+
+// signInMe is who is in as the card's last sign-in read it before the
+// card closed, with the token it was read with: {token, me}; null where
+// that read failed. meAfterSignIn answers it to a read of who is in that
+// waited for the sign-in (loadMe, the page's start and Log out's), in
+// place of a second read, while the page holds that token; else it reads
+// who is in again (api, app.js).
+let signInMe = null;
+
+function meAfterSignIn() {
+  if (signInMe && signInMe.token === state.token) return Promise.resolve(signInMe.me);
+  return api("GET", "api/v1/me");
 }
 
 // applyCaps hides what the signed-in user may not do: the body gets a
@@ -302,7 +325,9 @@ function whoIs(me) {
 // holdPushes takes the settings pushes that wait for their second
 // (schedulePreferences, MassimoParts.notify's save) as the sign-in of
 // askLogin opens, so that none goes out under whoever signs in;
-// resumePushes schedules them again, for the same user.
+// resumePushes schedules them again, where the card is dismissed or
+// nobody was signed in before it (the same user's sign-in judges them
+// first: settleSignIn).
 function holdPushes() {
   return { prefs: takeScheduled(), notify: MassimoParts.notify.takeSave() };
 }
@@ -314,16 +339,23 @@ function resumePushes(held) {
 
 // settleSignIn follows a sign-in of askLogin after a 401, before the
 // reads that waited for it are sent again. Where it is of was, who was
-// signed in, the session merely expired: the drafts stay and the pushes
-// held go on. Where it is another's, or /me cannot be read, the page
+// signed in, the session merely expired: the drafts stay, and the changes
+// the pushes held are judged by the settings' read that follows
+// (heldNow, loadPreferences; AP SteadyTests v2.5, Block 18), which sends
+// each that may go. Where it is another's, or /me cannot be read, the page
 // forgets the one who was, as a sign-out does (forgetSession), and drops
 // the pushes held: the next user neither sees nor saves nor receives
 // anything of the last. A sign-in that nobody was signed in before has
 // nothing to forget. known is who is in as the sign-in read it already
 // (the API key's way reads it with the key first, AP LooseEnds, D43), so
-// that it is not read twice; undefined reads it.
+// that it is not read twice; undefined reads it. It answers who is in as
+// known or read here, for finishSignIn to take before the card closes:
+// null where the read failed, undefined where nothing was read.
 async function settleSignIn(was, held, known) {
-  if (!was) return resumePushes(held);
+  if (!was) {
+    resumePushes(held);
+    return known;
+  }
   let me = known === undefined ? null : known;
   if (known === undefined) {
     try {
@@ -332,8 +364,12 @@ async function settleSignIn(was, held, known) {
       // not known: forgotten, to be safe
     }
   }
-  if (whoIs(me) === was) return resumePushes(held);
+  if (whoIs(me) === was) {
+    heldNow = joinMarks(heldNow, markOf(was, held)); // judged by the settings' read after the sign-in (loadPreferences)
+    return me;
+  }
   await forgetSession(canSync());
+  return me;
 }
 
 // forgetSession forgets on the page all that was of whoever was signed
@@ -353,6 +389,8 @@ async function forgetSession(synced) {
   MassimoParts.signedOut(); // the session's number first, then every region's forgetting; who is in is null already (state.me is the parts' signal)
   const language = synced ? forgetUserSettings() : null; // applied at once, its language's table awaited below
   prefsSync.held = { ui: null, schemes: null }; // the settings and schemes that held were the user's who left
+  store(HELD_KEY, null); // and what a page left with the card open kept of them
+  heldNow = null; // and what a sign-in on this page held of them
   forgetNotSent();
   MassimoParts.rooms.closeHouse();
   hideToast(); // components.js: nothing a toast says of the user who left stays
@@ -502,24 +540,46 @@ function askLogin(on) {
 // finishSignIn follows a sign-in of the card, by the password, a key or
 // the fingerprint, once its token is set (ask, the sign-in askLogin
 // opened): the sign-in settled (the same user goes on, another starts
-// anew), the dialog closed, askLogin answered, and the page started where
-// no start waits for who is in. The first owner's opening reads who is in
-// before the card closes, so that the page shows the owner at once and
-// not the open server for a moment, and Create the owner turns until
-// then (AP FirstOwner); on a running page the page it was opened on is
-// shown again, read anew under the owner (D37). An ask closed meanwhile (dismissed, or ended by
-// another way) is left as it is: nothing is closed or started twice. me,
-// where given, is who is in as the sign-in read it (settleSignIn). It
-// reports whether it ended the ask.
+// anew), who is in read and taken, the dialog closed, askLogin answered,
+// and the page started where no start waits for who is in. Who is in is
+// known before the card closes, on a running page and at a start alike
+// (AP SteadyTests, D71-A): the page shows no moment in which the card has
+// closed and nobody is known, when a "Mark seen" would go to the browser
+// instead of the user's record, My profile and Notifications would stay
+// unread, and a page a capability gates would read as allowed. It is read
+// once: as the sign-in read it already (me, the key's way; settleSignIn,
+// for a sign-in after another's), else here, without asking for a sign-in
+// on a refusal, which would wait for this very card; a start that waited
+// for the sign-in takes it (meAfterSignIn). A read that failed closes the
+// card as before, and who is in is read once it has closed (afterLogin),
+// through api, whose 401 opens the sign-in anew. The first owner's
+// opening reads who is in by loadMe, so that the page shows the owner at
+// once and not the open server for a moment, and Create the owner turns
+// until then (AP FirstOwner); on a running page the page it was opened on
+// is shown again, read anew under the owner (D37). An ask closed
+// meanwhile (dismissed, or ended by another way) is left as it is:
+// nothing is closed, taken or started twice. It reports whether it ended
+// the ask.
 async function finishSignIn(ask, me) {
   if (ask.closed) return false;
-  await settleSignIn(ask.was, ask.held, me);
+  let who = await settleSignIn(ask.was, ask.held, me);
   if (ask.closed) return false;
-  if (ask.owner) await loadMe();
+  if (ask.owner) {
+    await loadMe();
+    who = state.me;
+  } else if (who === undefined) {
+    try {
+      who = await apiRequest("GET", "api/v1/me");
+    } catch (e) {
+      who = null; // read again once the card has closed (afterLogin, the start's loadMe)
+    }
+  }
   if (ask.closed) return false;
+  if (who && !ask.owner) takeMe(who);
+  signInMe = who ? { token: state.token, me: who } : null;
   ask.done(true);
   if (!startWaits) {
-    afterLogin(!ask.owner);
+    afterLogin(!who && !ask.owner);
     if (ask.still) MassimoParts.pages.showView(MassimoParts.pages.shown(), "replace"); // the page it was opened on, read anew
   }
   return true;
@@ -563,7 +623,9 @@ const NO_KE3 = "A".repeat(86);
 // password; the answer's error is thrown. The password stays in the
 // browser: the client runs OPAQUE and the server sees none of it. Where
 // it does not open the server's answer and the server still takes the
-// password sign-in, that follows, for a user still of version 1.
+// password sign-in, that follows, for a user still of version 1, with
+// the purpose too (AP KeyLife v1.3, D31-A): the proof the password's
+// asks take (MassimoParts.askPassword).
 async function signIn(user, password, purpose) {
   const opaque = await opaqueModule();
   const start = opaque.client.startLogin({ password });
@@ -575,11 +637,20 @@ async function signIn(user, password, purpose) {
     keyStretching: keyStretching(started.ksf),
   });
   if (done) return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: done.finishLoginRequest }, { auth: false });
-  if (!started.v1 || purpose) {
-    return apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: NO_KE3 }, { auth: false });
+  if (!started.v1) {
+    // With the password sign-in off, a password of version 1 is no longer
+    // checked: the refusal says so (passwordOff), for the password's ask
+    // to name the way out (AP KeyLife v1.3, Block 9).
+    try {
+      return await apiRequest("POST", "api/v1/login/finish", { login: started.login, ke3: NO_KE3 }, { auth: false });
+    } catch (e) {
+      if (e && typeof e === "object") e.passwordOff = true;
+      throw e;
+    }
   }
   // The password sign-in takes the start over, so that the attempt counts
-  // once; a user still of version 1 is upgraded at once.
+  // once; a user still of version 1 is upgraded at once, but for a proof.
+  if (purpose) return apiRequest("POST", "api/v1/login", { user, password, login: started.login, purpose }, { auth: false });
   const session = await apiRequest("POST", "api/v1/login", { user, password, login: started.login }, { auth: false });
   if (session.upgrade) await upgradePassword(session, password);
   return session;
@@ -630,8 +701,9 @@ async function currentPassword(user, password) {
   return { current_password: password };
 }
 
-// afterLogin reads who is in, unless read is false (the first owner's
-// card read it before it closed), and starts the poll, the stream and the
+// afterLogin reads who is in, unless read is false (the sign-in read it
+// before its card closed, finishSignIn; read is true only where that read
+// failed), and starts the poll, the stream and the
 // data again, for a sign-in that no start waited for: a session that
 // ended while the page ran, a key pasted, the first owner. A write that
 // was not sent while the sign-in was open (notSent, app.js) and said so
@@ -842,40 +914,300 @@ function flushPreferences() {
 // it learns from the browser, so that the first sign-in keeps the
 // settings and the schemes the browser had; a change said not sent is no
 // longer among them (takeBack). The server's ui and schemes are then the
-// ones that hold (prefsSync.held).
+// ones that hold (prefsSync.held). What the sign-in held of the user's
+// changes (AP SteadyTests v2.3, Block 11), both where the page held it
+// on (heldNow, the same user's sign-in on the same page) and where the
+// page was left with it held (keptHeld), and a change whose push waits,
+// is judged change by change against the server's values (judgeHeld; AP
+// SteadyTests v2.5, Block 18): each setting, each colour scheme and each
+// notification rule goes over the server's and is sent, or is passed
+// over where the server holds it already, or is dropped, more than 12
+// hours old or changed meanwhile, which the notice of the changes not
+// saved then lists (MassimoParts.signIn.keptNotice); the server's stay
+// for the rest. Of the rules only those changed go over the server's.
+// What was kept goes from the browser once taken; where the server's
+// cannot be read, what the page held is kept for the next sign-in.
 async function loadPreferences() {
-  if (!canSync()) return;
+  const kept = await keptHeld();
+  const who = whoIs(state.me);
+  const pending = who ? markOf(who, { prefs: [...prefsSync.keys], notify: false }) : null;
+  const mark = joinMarks(joinMarks(kept, heldNow && heldNow.who === who ? heldNow : null), pending);
+  heldNow = null;
+  const sync = canSync();
+  const rules = !!(mark && mark.notify) && MassimoParts.notify.canKeep(); // ui/src/notify/
+  if (!sync && !rules) {
+    if (kept) store(HELD_KEY, null); // nothing of it can be sent: the user keeps no settings on the server
+    return;
+  }
   const n = MassimoParts.session();
   let prefs;
   try {
     prefs = (await api("GET", "api/v1/me/preferences")) || {};
   } catch (e) {
+    if (mark && MassimoParts.stillSession(n)) store(HELD_KEY, JSON.stringify(mark)); // for the same user's next sign-in
     return;
   }
   if (!MassimoParts.stillSession(n)) return; // the settings of the user before
-  if (prefs.schemes) {
-    takeSchemes(prefs.schemes); // theme.js
-    prefsSync.held.schemes = schemesDocument();
-  } else if (themeState.custom.length) {
-    schedulePreferences("schemes");
-  }
-  const ui = prefs.ui;
-  if (ui && typeof ui === "object") {
-    for (const k of SETTING_KEYS) {
-      const v = validSetting(k, ui[k]);
-      if (v !== undefined) storeUserSetting(k, v);
+  if (kept) store(HELD_KEY, null);
+  const now = Date.now();
+  const told = [];
+  if (sync) {
+    if (prefs.schemes) {
+      takeSchemes(prefs.schemes); // theme.js
+      prefsSync.held.schemes = schemesDocument();
     }
-    prefsSync.held.ui = storedSettings(); // app.js
-  } else {
-    schedulePreferences("ui");
+    const theirs = prefs.schemes ? prefsSync.held.schemes.schemes : null;
+    const schemes = judgeHeld(mark && mark.schemes, (name) => ({ known: !!theirs, value: theirs && schemeColours(theirs, name) }), sameScheme, now); // theme.js
+    takeSchemeChanges(changeValues(schemes.back, "from")); // where the server holds none: as they were before
+    const took = takeSchemeChanges(changeValues(schemes.send, "to"));
+    for (const [name, c] of Object.entries(schemes.send)) madeAt.schemes[name] = c.at;
+    if (took || (!prefs.schemes && themeState.custom.length)) schedulePreferences("schemes");
+    for (const t of schemes.told) told.push({ what: "scheme", name: t.name, gone: !t.change.to, why: t.why });
+    const ui = prefs.ui && typeof prefs.ui === "object" ? prefs.ui : null;
+    const settings = judgeHeld(mark && mark.ui, (k) => {
+      const v = ui ? validSetting(k, ui[k]) : undefined; // app.js
+      return { known: v !== undefined, value: v };
+    }, (a, b) => a === b, now);
+    takeSettings(changeValues(settings.back, "from"));
+    if (ui) {
+      for (const k of SETTING_KEYS) {
+        const v = validSetting(k, ui[k]);
+        if (v !== undefined) storeUserSetting(k, v);
+      }
+      prefsSync.held.ui = storedSettings(); // app.js
+      if (takeSettings(changeValues(settings.send, "to"))) schedulePreferences("ui");
+    } else {
+      takeSettings(changeValues(settings.send, "to"));
+      schedulePreferences("ui");
+    }
+    for (const [k, c] of Object.entries(settings.send)) madeAt.ui[k] = c.at;
+    for (const t of settings.told) told.push({ what: "setting", name: t.name, value: t.change.to, why: t.why });
   }
+  if (rules) {
+    const theirs = MassimoParts.notify.rulesOf(prefs.notify); // what the server's rules are, the defaults where it has none
+    const own = Object.fromEntries(Object.entries(mark.notify).filter(([kind]) => theirs[kind]));
+    const judged = judgeHeld(own, (kind) => ({ known: true, value: theirs[kind] }), sameRule, now);
+    MassimoParts.notify.keepRules(prefs.notify, changeValues(judged.send, "to"), changeValues(judged.send, "at"));
+    for (const t of judged.told) told.push({ what: "rule", name: t.name, value: t.change.to, why: t.why });
+  }
+  if (told.length) MassimoParts.signIn.keptNotice(who, told); // ui/src/signin/
   await applyStoredSettings();
 }
 
+// KEPT_AGE is how long a change held by the sign-in may wait to be sent:
+// one made longer ago is dropped (AP SteadyTests v2.5, Block 18, D98-C).
+const KEPT_AGE = 12 * 60 * 60 * 1000;
+
+// judgeHeld judges held changes, by name, each as {from, to, at} (the
+// value it replaced, its own, when it was made), against the server's
+// values, each change on its own (AP SteadyTests v2.5, Block 18): one the
+// server holds already is passed over; one made more than KEPT_AGE before
+// now is dropped; one whose value the server holds neither as it was
+// before nor as the change made it is superseded; the others are sent.
+// server(name) answers {known, value}, known false where the server holds
+// none; same compares two values. It answers {send, back, told}: the
+// changes to send by name, those not sent where the server holds none
+// (whose value goes back to from), and each not sent as {name, change,
+// why}, why "dropped" or "superseded".
+function judgeHeld(changes, server, same, now) {
+  const out = { send: {}, back: {}, told: [] };
+  for (const [name, c] of Object.entries(changes || {})) {
+    if (!c || typeof c !== "object" || !("to" in c)) continue;
+    const s = server(name);
+    if (s.known && same(s.value, c.to)) continue;
+    const why = !(now - c.at <= KEPT_AGE) ? "dropped" : s.known && !same(s.value, c.from) ? "superseded" : "";
+    if (!why) {
+      out.send[name] = c;
+      continue;
+    }
+    if (!s.known) out.back[name] = c;
+    out.told.push({ name, change: c, why });
+  }
+  return out;
+}
+
+// changeValues are the changes' field of each, by name: from, to or at.
+function changeValues(changes, field) {
+  const out = {};
+  for (const [name, c] of Object.entries(changes)) out[name] = c[field];
+  return out;
+}
+
+// sameRule says whether two notification rules are the same: the switch,
+// the delay and the threshold.
+function sameRule(a, b) {
+  const of = (r) => (r ? [r.on, r.after_min, r.below_c].join("/") : "");
+  return of(a) === of(b);
+}
+
+// takeSettings keeps the settings given, by key, each checked
+// (validSetting of app.js), as the user's values in the browser; it
+// returns whether one was given.
+function takeSettings(settings) {
+  let any = false;
+  for (const k of SETTING_KEYS) {
+    const v = Object.prototype.hasOwnProperty.call(settings, k) ? validSetting(k, settings[k]) : undefined;
+    if (v === undefined) continue;
+    storeUserSetting(k, v);
+    any = true;
+  }
+  return any;
+}
+
+// madeAt is when each of the user's settings and colour schemes was last
+// changed on this page, by key and by name (noteMade), so that a change
+// the sign-in holds is judged by its age (judgeHeld; AP SteadyTests v2.5,
+// Block 18).
+const madeAt = { ui: {}, schemes: {} };
+
+// noteMade notes the time of a change: of a setting (setSetting of app.js)
+// or of a colour scheme (storeCustomSchemes of theme.js).
+function noteMade(key, name) {
+  madeAt[key][name] = Date.now();
+}
+
+// settingChanges are the user's settings changed against those that hold
+// (prefsSync.held.ui), by key, each as {from, to, at}: the value that
+// held, the browser's, and when it was changed (madeAt); none where the
+// page knows none that hold.
+function settingChanges() {
+  const held = prefsSync.held.ui;
+  const changes = {};
+  if (!held) return changes;
+  const now = storedSettings(); // app.js
+  for (const k of SETTING_KEYS) if (now[k] !== held[k]) changes[k] = { from: held[k], to: now[k], at: madeAt.ui[k] || Date.now() };
+  return changes;
+}
+
+// heldSchemeChanges are the colour schemes changed against those that
+// hold (prefsSync.held.schemes), by name, each as {from, to, at}: the
+// colours that held and the page's, null for none, and when it was
+// changed (madeAt).
+function heldSchemeChanges() {
+  const changes = schemeChanges(prefsSync.held.schemes); // theme.js
+  for (const [name, c] of Object.entries(changes)) c.at = madeAt.schemes[name] || Date.now();
+  return changes;
+}
+
+// HELD_KEY is where the browser keeps what the sign-in card holds as the
+// page is left (pagehide; a hidden page too, which a phone may end
+// without one) while the card is open: a reload, a closed tab, the app's
+// Back or Cancel would drop it without a word (AP SteadyTests v2.3, Block
+// 11). It is {who, ui, schemes, notify}: who the user, as whoIs names
+// it; ui the settings changed against those that held, by key (a change
+// said not sent went back, takeBack, and is not among them); schemes the
+// colour schemes changed so, by name; notify the notification rules
+// changed so, by kind; each change as {from, to, at}, the value it
+// replaced, its own and when it was made (AP SteadyTests v2.5, Block 18),
+// and each only where the card holds it. No token and nothing secret:
+// the settings, the schemes and the rules alone. The same user's next
+// sign-in takes it (loadPreferences), another's drops it and forgets the
+// settings the browser kept of the one who left (keptHeld), as a
+// sign-out drops it (forgetSession).
+const HELD_KEY = "massimo.held";
+
+// heldNow is what the sign-in held of the same user's changes on the same
+// page (settleSignIn), for loadPreferences to judge as it judges what a
+// page left kept; null for nothing. A sign-out drops it (forgetSession).
+let heldNow = null;
+
+// markOf is what the pushes held (holdPushes) carry of who's changes, as
+// HELD_KEY keeps it, null for none.
+function markOf(who, held) {
+  const mark = { who };
+  const settings = held.prefs.includes("ui") ? settingChanges() : {};
+  const schemes = held.prefs.includes("schemes") ? heldSchemeChanges() : {};
+  const rules = held.notify ? MassimoParts.notify.ruleChanges() : {}; // ui/src/notify/
+  if (Object.keys(settings).length) mark.ui = settings;
+  if (Object.keys(schemes).length) mark.schemes = schemes;
+  if (Object.keys(rules).length) mark.notify = rules;
+  return mark.ui || mark.schemes || mark.notify ? mark : null;
+}
+
+// joinMarks joins two marks of the same user, each change of b over a's
+// of the same name; b alone where the users differ.
+function joinMarks(a, b) {
+  if (!a || !b || a.who !== b.who) return b || a;
+  const m = { who: b.who };
+  for (const key of ["ui", "schemes", "notify"]) if (a[key] || b[key]) m[key] = Object.assign({}, a[key], b[key]);
+  return m;
+}
+
+// keepHeld keeps what the sign-in card holds of a user's, or what a
+// sign-in on this page held and has not yet judged (heldNow), as the
+// page is left (HELD_KEY), over what an earlier page of the same user's
+// kept. Where the browser keeps nothing (storage blocked), it is lost, as
+// it was before.
+function keepHeld() {
+  const ask = loginPromise && loginPromise.ask;
+  const open = ask && !ask.closed && ask.was.startsWith("user:") ? markOf(ask.was, ask.held) : null;
+  const mark = joinMarks(heldNow, open);
+  if (!mark) return;
+  store(HELD_KEY, JSON.stringify(joinMarks(heldMark(), mark)));
+}
+
+// heldMark is what the browser keeps under HELD_KEY, null for nothing
+// or for what is not one.
+function heldMark() {
+  try {
+    const m = JSON.parse(readStored(HELD_KEY) || "null");
+    return m && typeof m === "object" && typeof m.who === "string" ? m : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// keptHeld is what the page kept as it was left with changes held, for
+// the user signed in now, else null: kept for another, it is dropped,
+// and the settings and schemes the browser kept of that user forgotten,
+// so that they reach neither the page nor the account of the one in now
+// (forgetUserSettings of app.js, as settleSignIn's forgetSession does),
+// and nothing of it is told; nobody known yet (who is in not read), it
+// stays.
+async function keptHeld() {
+  const kept = heldMark();
+  const who = whoIs(state.me);
+  if (!kept || !who) return null;
+  if (kept.who === who) return kept;
+  store(HELD_KEY, null);
+  await forgetUserSettings(); // app.js
+  return null;
+}
+
+// forgetPasswordMark, in the app alone and with a session held: as the
+// app leaves the screen, the server forgets that a password was entered
+// on the session (DELETE api/v1/me/password-mark), so that the next
+// change that gives access asks for it again, whoever picks the phone up
+// (AP KeyLife v1.3, D38-A); keepalive lets the request outlive the page.
+function forgetPasswordMark() {
+  if (!appBridge() || !state.token || !(state.me && state.me.token && state.me.token.kind === "session")) return;
+  apiRequest("DELETE", "api/v1/me/password-mark", undefined, { keepalive: true }).catch(() => {});
+}
+
+// leavingPage is set as the page is left within the app (pagehide, which
+// comes before the hidden visibilitychange of an unload): a move to the
+// app's list of servers is no leaving of the screen, and Store login
+// there makes its key with the mark still standing (D24-A, D38-A).
+let leavingPage = false;
+
+// initLogin follows the page being left or hidden: what waits is sent
+// (flushPreferences), and what the sign-in card holds is kept for the
+// same user's next sign-in (keepHeld); pagehide comes where a page is
+// left, a WebView's included, and a hidden page may be ended without it.
 function initLogin() {
-  window.addEventListener("pagehide", flushPreferences);
+  window.addEventListener("pagehide", () => {
+    leavingPage = true;
+    flushPreferences();
+    keepHeld();
+  });
+  window.addEventListener("pageshow", () => {
+    leavingPage = false;
+  });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushPreferences();
+    if (document.visibilityState !== "hidden") return;
+    flushPreferences();
+    keepHeld();
+    if (!leavingPage) forgetPasswordMark();
   });
 }
 

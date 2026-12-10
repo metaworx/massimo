@@ -50,6 +50,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/cause"
 )
 
 // Repo is the GitHub repository releases come from.
@@ -280,7 +282,17 @@ var retryWaits = []time.Duration{2 * time.Second, 5 * time.Second}
 var answerWait = 10 * time.Second
 
 // errNoAnswer ends an attempt whose answer did not come within answerWait.
-var errNoAnswer = errors.New("no answer")
+var errNoAnswer error = noAnswer{}
+
+// noAnswer is errNoAnswer's type: a time run out, as its Timeout says,
+// which the server says as one (internal/cause).
+type noAnswer struct{}
+
+// Error is "no answer".
+func (noAnswer) Error() string { return "no answer" }
+
+// Timeout reports that a time ran out.
+func (noAnswer) Timeout() bool { return true }
 
 // retryable says whether a request that got resp or err is worth sending
 // again: a gateway's or server's passing state, a connection that failed
@@ -372,6 +384,28 @@ func (b endingBody) Close() error {
 	return err
 }
 
+// statusError is the error of resp, the answer to a GET of url whose
+// status is not taken, "GET <url>: <status>": a cause.HTTPStatus, so
+// that the server says it by its cause, anonymous where the request that
+// got resp carried no credentials, as a release's file after a redirect
+// to another host carries none (request), and rate limited where resp
+// says so (rateLimited).
+func statusError(url string, resp *http.Response) error {
+	anonymous := resp.Request == nil || resp.Request.Header.Get("Authorization") == ""
+	return &cause.HTTPStatus{Code: resp.StatusCode, Status: resp.Status, Where: "GET " + url, Anonymous: anonymous, RateLimited: rateLimited(resp)}
+}
+
+// rateLimited says whether resp is a rate limit's answer: a 403 or a 429
+// with X-RateLimit-Remaining: 0, as GitHub's once a token's requests are
+// used up, or with Retry-After, as its limits on requests in quick
+// succession.
+func rateLimited(resp *http.Response) bool {
+	if resp.StatusCode != http.StatusForbidden && resp.StatusCode != http.StatusTooManyRequests {
+		return false
+	}
+	return resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
+}
+
 // attempts is what an error adds after more than one attempt.
 func attempts(n int) string {
 	if n < 2 {
@@ -407,7 +441,7 @@ func (c *Client) get(ctx context.Context, url string, limit int64, accept string
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s%s", url, resp.Status, attempts(n))
+		return nil, fmt.Errorf("%w%s", statusError(url, resp), attempts(n))
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -669,7 +703,7 @@ func (c *Client) Download(ctx context.Context, r *Release, name string, w io.Wri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s: %s%s", url, resp.Status, attempts(tries))
+		return fmt.Errorf("%w%s", statusError(url, resp), attempts(tries))
 	}
 	h := sha256.New()
 	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(idleReader{resp.Body, stall, idle}, MaxBinarySize+1))

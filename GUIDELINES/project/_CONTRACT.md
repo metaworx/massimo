@@ -1,5 +1,5 @@
 > **Fragment** — inlined by `tools/sync-docs.sh`; not a standalone document.
-# {{project_name}} — Project Contract (v1.27.0)
+# {{project_name}} — Project Contract (v1.30.0)
 <!-- TEMPLATE: installed as {{guidelines_root}}/project/_CONTRACT.md. Replace
      every {{TODO: …}}, delete rows that do not apply. Shared documents
      never name a project or carry a project path - they reference this file. -->
@@ -61,6 +61,8 @@ not this block:
 - `:!packaging/site/site.css`
 - `:!packaging/site/privacy.html`
 - `:!*_test.go`
+- `:!internal/testkit/**`
+- `:!internal/push/pushtest/**`
 - `:!**/testdata/**`
 - `:!packaging/apt/test.sh`
 - `:!packaging/deb/test.sh`
@@ -167,6 +169,9 @@ the ones an agent trips over most come first:
   that every place of the pattern uses,
   the tests' front page (`docs/testing.md`) names it,
   and a local fix stays only where a sweep finds the pattern once.
+  An agent's local `go test` outside `make` runs at `nice -n 10`,
+  as the Makefile's test targets do (`TEST_NICE`, `docs/testing.md`);
+  the emulator stays at normal priority.
 - **The API.**
   A client needs a token: `MASSIMO_API_TOKEN` is the owner's key,
   every other user has one of their own (`docs/api-v1.md`, "Authentication");
@@ -288,7 +293,16 @@ the ones an agent trips over most come first:
   A plan's own commits (its registration, revisions, NOTEs,
   analyses and retirement) go onto the branch its work merges into:
   `maint/<x.y>` while any of its blocks ship in x.y, `main` otherwise,
-  and reach `main` by the upward merge (D5-A);
+  and stay there: they reach `main` with the next upward merge made for
+  another reason, or at the plan's retirement.
+  No merge is made only to carry plan files,
+  unless the plan is shared, that is, another session needs to read it
+  from a branch other than the one it sits on:
+  a plan commit then goes to the shared base branch straight away
+  (`main`, `maint/<x.y>`, or the feature branch the sessions share,
+  each session keeping its own sub-branch),
+  and reaches `main` with that branch's own merge
+  (owner, 2026-12-09, replacing D5-A and, for plan commits, D1-A);
   a plan open at the freeze is retired on `maint/<x.y>` where its work shipped in x.y.
   A branch merges `origin/main` before its pull request (merge,
   never rebase a stack),

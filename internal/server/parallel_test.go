@@ -27,6 +27,9 @@ var serialTests = map[string]string{
 	"TestProvidersAPI":           "swaps oidcClient (fakeDiscovery)",
 	"TestWallReset":              "sets wallSilence to 0",
 
+	// The list of common passwords turned off, for every server.
+	"TestUsersPasswordRuleCommonOff": "turns the list off (password.UseCommon)",
+
 	// A fixed port: a Cube added through the API as the only one gets
 	// the proxy on the Cube's port, :62910, with the discovery port
 	// :23272 where the server has no address of its own for it.

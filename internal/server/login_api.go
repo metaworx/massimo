@@ -110,15 +110,46 @@ type tokenView struct {
 	// D7-A), the settings file's always (D3-A); absent for one held to it
 	// and for a session.
 	IdleExempt bool `json:"idle_exempt,omitempty"`
-	// IdleEndsAt is when an API key ends unused, its last use or its
-	// making plus the setting auth.key_idle_days; absent where the limit
-	// is off, the key kept from it, and for a session. Each use moves it.
+	// IdleEndsAt is when an API key ends unused, the latest of its last
+	// use, its making and its last new secret (AP KeyLife, D12-A) plus the
+	// setting auth.key_idle_days; absent where the limit is off, the key
+	// kept from it, and for a session. Each use, and a new secret, moves it.
 	IdleEndsAt *time.Time `json:"idle_ends_at,omitempty"`
 	// Ended says why an API key has ended, listed to be revoked: idle,
 	// unused past the limit, or expired, past its end date; absent while
 	// it lives (D6-A). It lives again where the limit is raised or turned
 	// off, or the key kept from it.
 	Ended string `json:"ended,omitempty"`
+	// AllowedFrom are the addresses and CIDR ranges an API key is let in
+	// from (AP KeyLife v1.3, D25-A, D44-A), each as Go's netip.Prefix
+	// writes it, an address as a range of its whole length; absent for
+	// anywhere. A session made from a key shows its key's in GET
+	// /api/v1/me, and none in a user's list.
+	AllowedFrom []string `json:"allowed_from,omitempty"`
+	// ManagesUsers is the switch of a key held to addresses by which, used
+	// directly, it manages other users without the password (AP KeyLife
+	// v1.3, D26-A, D45-A); absent for false.
+	ManagesUsers bool `json:"manages_users,omitempty"`
+	// Bound says an API key is bound to the phone that made it (AP MobileApp
+	// v1.7, Block 22, D147-E): it answers, and so does its session, only
+	// with the phone's signature (X-Massimo-Key-Proof); absent for false and
+	// for a session, whose key says it.
+	Bound bool `json:"bound,omitempty"`
+	// RefusedFrom and RefusedAt are the address and the time of the last
+	// request of an API key, or of a session made from it, refused for a
+	// missing or wrong signature or for an address outside its list (D150-F),
+	// the key's own row; absent until one was.
+	RefusedFrom string     `json:"refused_from,omitempty"`
+	RefusedAt   *time.Time `json:"refused_at,omitempty"`
+	// SecretAt is when an API key last took a new secret (AP KeyLife,
+	// Block 5), absent for a key that never did. SecretBy and SecretFrom
+	// are who gave it and from which address, from the latest token.rekey
+	// row of the audit (AP MobileApp, D143-A); they are shown in a user's
+	// own list of tokens only, to the user and whoever may manage it, and
+	// are absent where no such row is left.
+	SecretAt   *time.Time `json:"secret_at,omitempty"`
+	SecretBy   string     `json:"secret_by,omitempty"`
+	SecretFrom string     `json:"secret_from,omitempty"`
 }
 
 // meView is the answer of GET /api/v1/me.
@@ -145,12 +176,35 @@ type meView struct {
 	NewBox bool `json:"new_box,omitempty"`
 	// Token is the one the caller presented.
 	Token *tokenView `json:"token,omitempty"`
+	// PasswordUntil is until when a change that gives access is not asked
+	// for the password on the caller's session, a password having been
+	// entered on it (asks.go; AP KeyLife, D29-A); absent for none, and for
+	// an API key, which is asked at every such change.
+	PasswordUntil *time.Time `json:"password_until,omitempty"`
+	// FirstPassword says that the server has never had a password or a
+	// provider's account: the first one is set without being asked (AP
+	// KeyLife, D23-A, D36-A). Only for a user of the store.
+	FirstPassword bool `json:"first_password,omitempty"`
 	// Integration is the registered integration whose key it is, null
 	// for any other key; ActsFor the integration's user a call with
 	// X-MassimoHA-On-Behalf-Of acts for (onbehalf.go). Capabilities is
 	// then what the chain leaves.
 	Integration *meIntegration `json:"integration"`
 	ActsFor     *meActsFor     `json:"acts_for,omitempty"`
+	// FailedSignIns are the failed sign-ins on the person's own name,
+	// since the account was made, that nobody has settled yet, newest
+	// first (AP FailedSignIns v1.0, D5-B, D11-A): a regular user's,
+	// signed in and not through an integration; absent for anyone else
+	// and where there are none.
+	FailedSignIns []failedSignIn `json:"failed_sign_ins,omitempty"`
+}
+
+// failedSignIn is a failed sign-in on one's own name as GET /api/v1/me
+// lists it.
+type failedSignIn struct {
+	ID     int64     `json:"id"` // its line in the log, which settles it (settleLogAlert)
+	Time   time.Time `json:"time"`
+	Remote string    `json:"remote"` // the address it came from
 }
 
 func optTime(t time.Time) *time.Time {
@@ -169,7 +223,13 @@ func viewUser(u store.User, invitedBy string) userView {
 // (store.Token.EndsAt): from Tokens, TokenByHash or SetTokenLife.
 func viewToken(t store.Token) tokenView {
 	v := tokenView{ID: t.ID, Kind: t.Kind, Label: t.Label, CreatedAt: t.CreatedAt, ExpiresAt: optTime(t.ExpiresAt), LastUsedAt: optTime(t.LastUsedAt), LastUsedFrom: t.LastUsedFrom, KeyID: t.ParentID, MadeBy: t.MadeBy,
-		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt)}
+		IdleExempt: t.Kind == store.TokenAPI && (t.IdleExempt || t.SettingsKey), IdleEndsAt: optTime(t.IdleEndsAt), AllowedFrom: prefixStrings(t.AllowedFrom),
+		ManagesUsers: t.Kind == store.TokenAPI && t.ManagesUsers}
+	if t.Kind == store.TokenAPI {
+		v.SecretAt = optTime(t.SecretAt)
+		v.Bound = t.BindKey != ""
+		v.RefusedFrom, v.RefusedAt = t.RefusedFrom, optTime(t.RefusedAt)
+	}
 	if t.Ended == store.EndedIdle || t.Ended == store.EndedExpired {
 		v.Ended = t.Ended
 	}
@@ -240,6 +300,10 @@ type loginRequest struct {
 	// that the attempt, counted at the start, counts once, and a user
 	// still of version 1 gets a proof to upgrade with.
 	Login string `json:"login,omitempty"`
+	// Purpose "proof" answers a proof of the password in place of a
+	// session, as the sign-in by OPAQUE does with it: for the password
+	// asked again (asks.go; AP KeyLife, D31-A), with or without Login.
+	Purpose string `json:"purpose,omitempty"`
 }
 
 // loginMode refuses a sign-in where there are no users to sign in as.
@@ -257,7 +321,10 @@ func (s *Server) loginMode(ctx context.Context) error {
 // password. A wrong pair counts against the address and the name; an
 // address signs in once at a time. With login, the sign-in by OPAQUE it
 // follows has counted the attempt and holds the address; a user still of
-// version 1 is answered a proof, upgrade, for its record.
+// version 1 is answered a proof, upgrade, for its record. With the
+// purpose proof it answers {"proof", "expires_at"}, a proof of the
+// password for the asks (asks.go; AP KeyLife, D31-A), and makes no
+// session, its failures counted and cleared as a sign-in's.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	if err := s.loginMode(ctx); err != nil {
@@ -266,6 +333,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	var req loginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.User == "" || req.Password == "" {
 		return fail(http.StatusBadRequest, "body must have \"user\" and \"password\"")
+	}
+	if req.Purpose != "" && req.Purpose != purposeProof {
+		return fail(http.StatusBadRequest, "purpose: want %q or none", purposeProof)
 	}
 	st := s.opts.Store
 	name := store.NormalName(req.User)
@@ -320,6 +390,20 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	u, ok, err := st.User(ctx, name)
 	if err != nil || !ok {
 		return fail(http.StatusInternalServerError, "user %s: %v", name, err)
+	}
+	if req.Purpose == purposeProof {
+		if started == nil {
+			s.limiter.succeed(ctx, userKey)
+			s.limiter.succeed(ctx, addrKey)
+		} else {
+			s.cleared(ctx, started)
+		}
+		proof, end := s.logins.issueProof(u.ID, s.askNow())
+		if proof == "" {
+			return passwordBusy(store.ErrBusy)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"proof": proof, "expires_at": end})
+		return nil
 	}
 	if started == nil {
 		return s.openSession(w, r, u, req.Label, nil, userKey, addrKey)
@@ -384,6 +468,12 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 	if err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	if key.ID == 0 {
+		// A sign-in by a password, OPAQUE's included, or by a provider is
+		// a password entered on the session; a key's session starts
+		// unmarked (asks.go; AP KeyLife, D29-A).
+		s.marks.mark(tok.ID, s.askNow())
+	}
 	if err := st.TouchToken(ctx, tok.ID, ip, time.Time{}, ""); err != nil {
 		s.log.Warn("api: session not touched", "error", err)
 	}
@@ -401,6 +491,9 @@ func (s *Server) openSessionFrom(w http.ResponseWriter, r *http.Request, u store
 		return err
 	}
 	answer := map[string]any{"token": secret, "expires_at": tok.ExpiresAt, "user": me.User, "role": me.Role, "capabilities": me.Capabilities}
+	if len(me.FailedSignIns) > 0 {
+		answer["failed_sign_ins"] = me.FailedSignIns
+	}
 	maps.Copy(answer, extra)
 	writeJSON(w, http.StatusOK, answer)
 	return nil
@@ -459,6 +552,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.opts.Store.RevokeToken(r.Context(), p.token.ID); err != nil {
 		return fail(http.StatusInternalServerError, "%v", err)
 	}
+	s.marks.forget(p.token.ID)
 	s.log.Info("api: logout", "user", p.user.Name, "remote", s.clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	return nil
@@ -512,6 +606,7 @@ func (s *Server) deleteMyToken(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return userFail(err)
 	}
+	s.marks.forget(p.token.ID)
 	s.revoked(w, r, p.token, p.user, heirs, "user", s.logUserName(r.Context(), p.user), "token", p.token.ID, "kind", p.token.Kind, "by", "itself", "remote", s.clientIP(r))
 	return nil
 }
@@ -663,6 +758,14 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 	// The role's set with what it includes, as every check takes it
 	// (principal.has).
 	me.User, me.Role, me.Capabilities, me.Token = &u, &roleRef{Key: role.Key, Name: role.Name, Disabled: role.Disabled}, heldCaps(setOf(caps), setOf(off)), &tok
+	if p.token.Kind == store.TokenSession {
+		if until, ok := s.marks.until(p.token.ID, s.askNow()); ok {
+			me.PasswordUntil = &until
+		}
+	}
+	if ever, err := st.WayInEver(ctx); err == nil {
+		me.FirstPassword = !ever
+	}
 	if p.integration != nil || p.user.IntegrationID != 0 {
 		// What the chain leaves, or for an integration's user's own key
 		// the role integration and the maximum (principalFor), with what
@@ -674,6 +777,15 @@ func (s *Server) meOf(r *http.Request, p *principal) (meView, error) {
 		if f := p.actsFor; f != nil {
 			me.ActsFor = &meActsFor{ID: f.Subject, Name: f.Name, Level: f.LastLevel, Linked: f.Linked(), SystemGenerated: f.SystemGenerated}
 		}
+	}
+	// A sign-in answers with them too, and does not fail over the log:
+	// where it cannot be read, the answer goes without them.
+	own, err := s.ownFailedSignIns(ctx, st, p)
+	if err != nil {
+		s.log.Warn("api: the failed sign-ins on a user's name not read", "user", p.user.Name, "error", err)
+	}
+	for _, a := range own {
+		me.FailedSignIns = append(me.FailedSignIns, failedSignIn{ID: a.ID, Time: a.Time, Remote: summaryText(a.line, "remote")})
 	}
 	return me, nil
 }

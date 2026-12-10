@@ -25,9 +25,9 @@ const (
 	// metadata.
 	MismatchType = "type"
 	// MismatchMaster is a room whose master in the metadata, the address
-	// of its M entry, is no device of the Cube (Why "no_device"), a
-	// device of another room ("other_room") or no thermostat
-	// ("not_thermostat").
+	// of its M entry, is none at all, 000000 (Why "none"), no device of
+	// the Cube ("no_device"), a device of another room ("other_room") or
+	// no thermostat ("not_thermostat").
 	MismatchMaster = "master"
 	// MismatchProgramme and MismatchTemperatures are a member of a room
 	// whose week programme, or whose comfort, eco, maximum, minimum or

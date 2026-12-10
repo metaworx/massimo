@@ -31,8 +31,10 @@ import os
 import urllib.error
 from pathlib import Path
 
+import pytest
+
 from conftest import api_call
-from helpers import VIEWER, named_buttons, safe_route, show_view, wait_until
+from helpers import VIEWER, named_buttons, safe_route, scaled_ms, show_view, wait_until
 
 CARD = "#sys-server-backups"
 BODY = "#sys-server-backups-body"
@@ -101,7 +103,7 @@ def test_no_key(page, case):
     assert card.is_visible(), "the card on Maintenance"
     assert card.locator(".section-title").inner_text() == text(page, "serverbackup.title"), "by its title"
     note = page.locator("#sb-no-key")
-    note.wait_for(state="visible", timeout=10000)
+    note.wait_for(state="visible", timeout=scaled_ms(10))
     assert note.inner_text() == text(page, "serverbackup.noKey") + " " + text(page, "serverbackup.noKeyOwner"), "off until a key is set"
     assert page.locator("#sb-now").is_disabled(), "Back up now is off"
     assert wait_until(page, f"document.querySelector('{CARD} .section-badges').innerText.includes({text(page, 'serverbackup.badge.off')!r})", 5), \
@@ -111,12 +113,16 @@ def test_no_key(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
     """A post-quantum key made: its secret part shown once, as text and as
     a file to save, the key pending until its last six are typed back, a
     wrong six refused; confirmed, the secret part goes and the schedule
     shows; a classic key pasted beside it is refused with why, and not
-    added. The server's refusals, a 422 and a 409, are on purpose."""
+    added. The server's refusals, a 422 and a 409, are on purpose. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that the keys added are not asked (AP KeyLife
+    v1.3, Block 10)."""
     watch.expected += [("/confirm", 422), ("/server-backup-keys", 409)]
     clean()
     classic = api_call("POST", KEYS, {"label": "tmp", "make": "classic"})
@@ -124,7 +130,7 @@ def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
     recipient = classic["key"]["recipient"]
     try:
         show_view(page, "maint")
-        page.locator("#sb-no-key").wait_for(state="visible", timeout=10000)
+        page.locator("#sb-no-key").wait_for(state="visible", timeout=scaled_ms(10))
         page.locator("#sb-key-add").click()
         assert page.evaluate("document.activeElement.id") == "sb-key-label", "the form takes the focus in its label"
         page.fill("#sb-key-label", "safe")
@@ -165,7 +171,7 @@ def test_key_made_confirmed_and_other_kind_refused(page, case, watch):
         assert not api_call("GET", KEYS)[0]["pending"], "confirmed"
         assert msg.inner_text() == text(page, "serverbackup.key.confirmed", label="safe")
         assert row.locator(".flag.warn").count() == 0, "no longer marked"
-        page.locator("#sb-schedule").wait_for(state="visible", timeout=10000)
+        page.locator("#sb-schedule").wait_for(state="visible", timeout=scaled_ms(10))
         assert page.locator("#sb-no-key").count() == 0 and page.locator("#sb-now").is_enabled(), "backups on"
 
         page.locator("#sb-key-add").click()
@@ -193,21 +199,24 @@ def make_key(page, label):
     return next(k["uuid"] for k in api_call("GET", KEYS) if k["label"] == label)
 
 
+@pytest.mark.fresh_session
 def test_made_key_shown_once(page, case, watch):
     """A key made's secret part is shown that once: another page shown, or
     the card folded, takes it away, the key still waiting for its
     confirmation; a confirmation the server no longer takes (404, its hour
-    over) reads the keys again and says why."""
+    over) reads the keys again and says why. The page holds a session of
+    the owner's, its password just entered (fresh_session), so that the
+    keys made are not asked (AP KeyLife v1.3, Block 10)."""
     watch.expected.append(("/confirm", 404))
     clean()
     try:
         show_view(page, "maint")
-        page.locator("#sb-no-key").wait_for(state="visible", timeout=10000)
+        page.locator("#sb-no-key").wait_for(state="visible", timeout=scaled_ms(10))
         uuid = make_key(page, "away")
         show_view(page, "tiles")
         show_view(page, "maint")
         row = page.locator(f".sb-key[data-uuid='{uuid}']")
-        row.wait_for(timeout=10000)
+        row.wait_for(timeout=scaled_ms(10))
         assert row.locator(".sb-identity").count() == 0, "another page shown: the secret part gone"
         assert row.locator(".sb-key-confirm-btn").count() == 1, "still waiting for its confirmation"
         api_call("DELETE", f"{KEYS}/{uuid}")
@@ -244,7 +253,7 @@ def test_target_added_tested_and_backup_made(page, case):
     where = data_dir(f"sb-test-{case.width}-{case.lang}")
     try:
         show_view(page, "maint")
-        page.locator("#sb-schedule").wait_for(state="visible", timeout=10000)
+        page.locator("#sb-schedule").wait_for(state="visible", timeout=scaled_ms(10))
         page.locator("#sb-target-add").click()
         assert page.evaluate("document.activeElement.id") == "sb-target-new-kind", "the form takes the focus in the kind"
         assert wait_until(page, "document.querySelector('#sb-target-new-kind').value === 'local'", 5), "the kind the server knows"
@@ -272,7 +281,7 @@ def test_target_added_tested_and_backup_made(page, case):
         made = [b for b in (api_call("GET", BACKUPS) or {}).get("backups") or [] if b["uuid"] not in before]
         assert len(made) == 1 and made[0]["trigger"] == "manual", made
         fold = page.locator(f".sb-backup[data-uuid='{made[0]['uuid']}']")
-        fold.wait_for(timeout=10000)
+        fold.wait_for(timeout=scaled_ms(10))
         assert fold.locator(".sb-trigger").inner_text() == text(page, "serverbackup.trigger.manual"), "why it was made"
         fold.locator(":scope > summary").click()
         copy = fold.locator(f".sb-copy[data-target='{target['uuid']}']")
@@ -321,7 +330,7 @@ def test_kind_form(page, case):
         note = page.locator("#sb-target-new-field-path-warn")
         assert note.count() == 0, "no note for the default"
         path.fill("/warned/backups")
-        note.wait_for(timeout=5000)
+        note.wait_for()
         assert note.inner_text().strip() == text(page, "serverbackup.target.warned"), "the general note: the kind has no text of its own"
         assert note.locator(".mark-sign").count() == 1 and note.get_attribute("role") == "note", "a note with its mark"
         assert "sb-target-new-field-path-warn" in (path.get_attribute("aria-describedby") or "").split(), "it describes the input"
@@ -362,7 +371,7 @@ def test_unknown_kind_keeps_its_fields(page, case):
     try:
         show_view(page, "maint")
         panel = page.locator(f".sb-target[data-uuid='{target['uuid']}']")
-        panel.wait_for(timeout=10000)
+        panel.wait_for(timeout=scaled_ms(10))
         panel.locator(":scope > summary").click()
         assert panel.locator(".sb-kind-unknown").inner_text().strip() == text(page, "serverbackup.target.kindUnknown", kind=text(page, "serverbackup.kind.local"))
         field = panel.locator(f"#sb-target-{target['uuid']}-field-path")
@@ -397,7 +406,7 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
     # the owner first: Delete of the one copy that is there says that no other is, the failed one beside it counting for nothing
     show_view(page, "maint")
     fold = page.locator(f".sb-backup[data-uuid='{made['uuid']}']")
-    fold.wait_for(timeout=10000)
+    fold.wait_for(timeout=scaled_ms(10))
     fold.locator(":scope > summary").click()
     there = fold.locator(f".sb-copy[data-target='{here['uuid']}']")
     there.locator(".sb-copy-sum").click()
@@ -418,7 +427,7 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
         shown_maint(page)
         assert page.locator(CARD).is_visible(), "the card for backup.retry"
         fold = page.locator(f".sb-backup[data-uuid='{made['uuid']}']")
-        fold.wait_for(timeout=10000)
+        fold.wait_for(timeout=scaled_ms(10))
         assert fold.locator(":scope > summary .flag.bad").count() == 1, "marked: a copy failed"
         fold.locator(":scope > summary").click()
         row = fold.locator(f".sb-copy[data-target='{broken['uuid']}']")
@@ -492,7 +501,7 @@ def test_backup_row_menus(page, case):
     try:
         show_view(page, "maint")
         fold = page.locator(fold_sel)
-        fold.wait_for(timeout=10000)
+        fold.wait_for(timeout=scaled_ms(10))
         sha = fold.locator(":scope > summary .sb-sha")
         assert sha.inner_text() == made["sha256"][:12] + "…", "its SHA-256 after its size, shortened"
         assert made["sha256"] in (sha.get_attribute("aria-label") or ""), "named by the whole"
@@ -569,11 +578,63 @@ def test_backup_row_menus(page, case):
         assert button.locator(".sb-copy-word").inner_text() == text(page, "serverbackup.copy.missing"), "its word"
         button.click()
         error = mine.locator(".sb-copy-error")
-        assert error.is_visible() and error.inner_text() == "not on the target at its check", f"the error in its menu, no path in it: {error.inner_text()}"
+        want = text(page, "err.backup_copy_missing_at_check")
+        assert error.is_visible() and error.inner_text() == want, f"the error in its menu, no path in it: {error.inner_text()}"
         assert mine.locator(".sb-copy-sum-text").count() == 0, "no SHA-256 of a copy that is not there"
         page.keyboard.press("Escape")
     finally:
         clean()
+    show_view(page, "tiles")
+
+
+def test_errors_in_the_page_language(page, case):
+    """The errors of a failed backup, of a copy and of a target's test (the
+    lists and the test stubbed) are said by their codes in the page's
+    language (AP ErrorCauses, D3-A), a cause with the server's words as its
+    detail."""
+    target = "00000000-0000-7000-8000-0000000000e1"
+    failed, made = "00000000-0000-7000-8000-0000000000e2", "00000000-0000-7000-8000-0000000000e3"
+    refused = "serverbackup: no target took the backup: serverbackup: webdav cloud.example.com: PROPFIND /dav/: 401 Unauthorized"
+    state = {"uuid": target, "name": "Here", "kind": "local", "takes": "every", "enabled": True, "last_success": None, "behind": False}
+    copy = {"target": target, "target_name": "Here", "path": "massimo-x.zip", "state": "missing", "pulled": False,
+            "pushed_at": "2026-11-26T03:30:00Z", "checked_at": "2026-11-27T03:30:00Z", "tries": 0, "next_try": None,
+            "error": "not on the target at its check", "code": "backup_copy_missing_at_check"}
+    listed = {"backups": [
+        {"uuid": failed, "time": "2026-11-27T03:30:00Z", "trigger": "scheduled", "state": "failed", "size": 0, "this_box": True,
+         "pinned_until": None, "tries": 4, "next_try": None, "copies": [], "error": refused, "code": "sign_in_refused", "params": {"detail": refused}},
+        {"uuid": made, "time": "2026-11-26T03:30:00Z", "trigger": "scheduled", "state": "made", "size": 3407872, "this_box": True,
+         "pinned_until": None, "tries": 0, "next_try": None, "copies": [copy]}],
+        "targets": [state], "keys": 1, "time": "03:30", "next_run": "2026-11-28T03:30:00Z"}
+    full = dict(state, config={"path": "backups"}, has_secret=False, retention={"daily": 7},
+                created_at="2026-11-01T03:30:00Z", updated_at="2026-11-01T03:30:00Z")
+    tested = {"ok": False, "error": "serverbackup: target Here: its secret does not open (opaque.key changed); enter it again",
+              "code": "backup_target_secret_lost", "params": {"target": "Here"}}
+    routes = [(f"**/{BACKUPS}", listed), (f"**/{TARGETS}", [full]), (f"**/{TARGETS}/{target}/test", tested)]
+    handlers = [(pattern, safe_route(page, pattern, lambda route, body=body: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(body)))) for pattern, body in routes]
+    try:
+        shown_maint(page)
+        fold = page.locator(f".sb-backup[data-uuid='{failed}']")
+        fold.wait_for(timeout=scaled_ms(10))
+        fold.locator(":scope > summary .panel-name").click()
+        said = fold.locator(".sb-backup-error").inner_text()
+        assert said == text(page, "err.sign_in_refused", detail=refused), f"the backup's error: {said}"
+        fold = page.locator(f".sb-backup[data-uuid='{made}']")
+        fold.locator(":scope > summary .panel-name").click()
+        row = fold.locator(f".sb-copy[data-target='{target}']")
+        row.locator(".sb-copy-sum").click()
+        said = row.locator(".sb-copy-error").inner_text()
+        assert said == text(page, "err.backup_copy_missing_at_check"), f"the copy's error: {said}"
+        page.keyboard.press("Escape")
+        panel = page.locator(f".sb-target[data-uuid='{target}']")
+        panel.locator(":scope > summary").click()
+        panel.locator(".sb-target-test").click()
+        want = text(page, "serverbackup.target.fails", name="Here", error=text(page, "err.backup_target_secret_lost", target="Here"))
+        assert wait_until(page, f"document.querySelector(\".sb-target[data-uuid='{target}'] .sb-target-msg\")?.textContent === {want!r}", 10), \
+            panel.locator(".sb-target-msg").inner_text()
+    finally:
+        for pattern, handler in handlers:
+            page.unroute(pattern, handler)
     show_view(page, "tiles")
 
 
@@ -601,7 +662,7 @@ def test_verify_needs_its_step(page, case, watch):
     try:
         show_view(page, "maint")
         fold = page.locator(f".sb-backup[data-uuid='{made['uuid']}']")
-        fold.wait_for(timeout=10000)
+        fold.wait_for(timeout=scaled_ms(10))
         fold.locator(":scope > summary .panel-name").click()
         button = fold.locator(f".sb-copy[data-target='{here['uuid']}'] .sb-copy-sum")
         for want in (text(page, "serverbackup.verifyNone", target="Here"),

@@ -32,6 +32,9 @@ internal/protocol/cube/testdata/cube-fw0113-zero-record.txt -text
 *.png                         binary
 *.gif                         binary
 *.ico                         binary
+# The list of common passwords, cut hashes with nothing between them,
+# checked by its SHA-256 (internal/password).
+internal/password/common.bin  binary
 
 # The changelog merges by section with changelog.sh merge-driver
 # (GUIDELINES/shared/COMMIT.md 5.5), registered in each clone by the

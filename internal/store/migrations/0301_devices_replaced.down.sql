@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: AGPL-3.0-or-later
+-- Copyright (C) 2026 The Massimo Authors
+--
+-- The down part of 0301_devices_replaced.sql (AP Apartments v1.2, Block
+-- 2a; docs/store.md section 5, "Migrations"): massimo store downgrade
+-- runs it to take a file back to schema 300. It drops devices.replaced_as;
+-- it loses how each replaced life was replaced, and only that: a replaced
+-- device that comes back then starts its new life without the alert.
+-- The binary for 300 that reads the file then, as one for 24 to 300 reads
+-- a file of 301, offers the revival of a replaced life again, as Block 2
+-- did: replaces_id stays, but that binary does not read it there. A
+-- revival it takes leaves a live life that its successor's replaces_id
+-- still names.
+ALTER TABLE devices DROP COLUMN replaced_as;

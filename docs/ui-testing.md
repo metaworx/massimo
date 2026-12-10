@@ -1,4 +1,4 @@
-# Testing the web UI (v1.49.0)
+# Testing the web UI (v1.61.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -58,6 +58,17 @@ Block 7):
   A test that holds the poll and writes a field of a Cube writes `state.cubes` whole,
   as the page's loads do, never the field in place,
   which the page may not draw again (`test_header.py`'s `SET_READ`).
+  A read of the page's own on its way when the test tells `reads` and puts
+  the same into the page is answered as the server has it,
+  since its route was taken before the tell,
+  and draws the server's data over the test's,
+  with no read after it to bring them back:
+  Rooms shown from another page reads the rooms (`homeShown` of `app.js`),
+  so a test that puts data into the tiles right after `show_view(page, "tiles")`
+  waits for the page's reads first (`answered`).
+  `test_icon_choice.py`'s `test_the_choice_in_my_settings` failed so at 390-de
+  in the soak of 2026-12-07 (AP SteadyTests v1.12, Block 57);
+  the sweep found no other test that shows Rooms and then puts data in.
 - **The poll held** (`with held_poll(page):`):
   a test that measures what the page does by itself,
   a count of its drawings or times that stand still,
@@ -127,6 +138,55 @@ Block 7):
   in four files, only that test's three met either:
   `test_header.py`'s times that stand still, closed,
   `test_password_rule.py`'s line and `test_log_updates.py`'s lines are drawn by neither.
+- **The stream held** (`with held_stream(page):`,
+  AP SteadyTests v1.10, Block 52):
+  a test that counts what the page draws or reads by itself
+  holds the server's events at the page's listeners while it counts,
+  since the server sends events of its own at a moment the test does not choose,
+  which the page draws or reads on as it should.
+  A configuration write has the server read the device's C line again 15,
+  45, 105, 225 and 345 s after it (`internal/server/followup.go`),
+  and each re-read is a `config` event of the device, changed or not,
+  into whichever test runs then, a later file's too:
+  the fake Cube's reset between files ends none of them.
+  `test_pairing.py`'s copy of the room's settings into a device it pairs
+  writes the presets of Wohnzimmer's radiator thermostat as well;
+  a re-read's event drew Wohnzimmer's tile,
+  the virtual thermostat's form and its disk with it,
+  in `test_unsaved.py`'s second of nothing after a poll (1100-en,
+  2026-12-05, `config 0a010a`).
+  Drawing on the event is right:
+  the page takes the device's entry the event brings.
+  A plant, a week programme written to that thermostat with its own values
+  and that second made 20 s, so that the first re-read falls into it,
+  failed the old test three of three with the same line,
+  and passed the new three;
+  a reconnect of the server's in `test_shell_updates.py`'s count
+  of Rooms shown again failed the old three of three, four reads,
+  and passed the new three.
+  A second source: the structure check's "done" line,
+  two minutes after a pairing or a removal,
+  and a list of a full page, the log's newest 200,
+  which a live line lifts past what a reload brings:
+  `test_log_filters` counted 201 lines and got 200 back
+  (the soak of 2026-12-09, 1100-de; AP SteadyTests v2.4, Block 15).
+  The stream stays open, and every event is recorded as it comes (`Stream`,
+  its `held` true until it is handed on);
+  events a test dispatches, `wait_log_live`'s probes among them,
+  go as they do.
+  At the end the held events go to the page's listeners at once, in order,
+  but those of a stream the page closed meanwhile (`held` "dropped"),
+  so a count is taken inside the block.
+  The hold is within one document:
+  a block whose page was loaded anew fails at its end.
+  The counts that take it: `test_unsaved.py`'s drawings,
+  `test_log.py`'s lines of the log in `test_log_filters`,
+  `test_data_updates.py`'s reads of each source,
+  and `test_shell_updates.py`'s reads of each page shown,
+  of Rooms shown from another page or again, and of the poll after it,
+  which a metadata, mismatch, unconfirmed or hello event would add to.
+  `test_shell_updates.py`'s count of the start's reads holds nothing:
+  its window is a reload, a document of its own.
 - **Whether the server holds the user's settings**
   (`server_holds_settings(holds, token=None, schemes=(), **values)` of `conftest.py`,
   AP SteadyTests v1.1, D14-A, and v1.2, Block 19):
@@ -155,9 +215,28 @@ Block 7):
   which the page sends in neither;
   a choice kept in the browser across a reload is read with none on the server
   (`test_icon_choice.py`),
+  the poll a test counts by with it, at 10 s, the operator's (`test_login.py`)
+  and the first owner's page's (`test_first_owner.py`), whose sign-in or start
+  takes the server's (AP SteadyTests v1.6, Block 37),
   the operator's language with it (`test_shell_updates.py`),
   and the owner's first push after another user's 401 with none
   (`test_sign_in_resend.py`).
+  A test that needs the start's push behind it,
+  since it compares two readings of what the server holds
+  or counts a change of its own as a push of its own,
+  waits for it with `start_pushed(page)` of `helpers.py` (AP SteadyTests v1.10,
+  Block 49):
+  no push waits, and the page knows what the server holds.
+  A wait only for no push waiting (`!prefsSync.timer`)
+  holds already while the push is on its way.
+  On a server that held none, the push adds a preference to the users' rows,
+  which a restore's plan counts:
+  `test_server_restore.py`'s two plans, the test's and the dialog's,
+  gave 53 and 54 rows of the server's to go
+  where the push came between them (the soak of 2026-12-01);
+  the start's push put 2.5 s late and a pause of 3 s after the test's plan
+  failed the old test three of three with that line,
+  and passed the new three.
 - **The same element** (`mark`, `replaced`, `frames` of `helpers.py`):
   a test that holds that data takes nothing from the user marks the elements
   of its selectors, lets the data come, waits two frames and a task,
@@ -365,6 +444,20 @@ the server's and the test's, in order,
   and the request is aborted.
   The guard's problems are printed as they come,
   and a test that fails first carries them in its report.
+  A request is answered already where the handler took it up
+  while the page's last route went (`page.unroute`, `unhold`):
+  Playwright then lets the request through itself,
+  and the handler's own answer after it was "Route is already handled!",
+  raised at the test's next step (AP SteadyTests v1.17, Block 65, D73-A).
+  So every route of the suite is `safe_route`'s,
+  the kit's own (`hold`, the ticket's of `used_ticket`) and the tests',
+  but for a context's route set before its page opens.
+  A removal of one such route takes what `safe_route` returned
+  (`page.unroute(pattern, routed)`, `unhold`'s handler),
+  or the pattern alone:
+  the function handed to it was never routed itself,
+  and a removal by it removes nothing and leaves the route on the page;
+  `test_settings.py` fails on such a removal anywhere in the suite.
 - **The host's console lines** (`HOST_NOISE` of `conftest.py`,
   AP SteadyTests, Block 18):
   the guard does not count a console error of the host's as the page's.
@@ -377,32 +470,94 @@ the server's and the test's, in order,
   a wait that returns whether it was met is asserted where it is called
   (`assert wait_until(…)`, `assert scroll_settled(…)`, `assert wait_held(…)`),
   so that a timeout fails there and not three steps later;
+  a look of a wait that looks again which throws,
+  as a read of an element the page has not drawn yet does,
+  is a look that does not hold (`looked`, AP SteadyTests v2.3, Block 9):
+  `wait_until`, `settled`, `fixed_read`, `Stream.wait`, `ApiReads.answered`
+  and the bubble's waits look again,
+  and where their last look threw, they raise `LookThrew` with its error
+  rather than return what they saw,
+  so that an expression with a typo still fails with its JavaScript error,
+  after the wait's seconds;
+  a closed page and an expression that does not parse (a `SyntaxError`)
+  fail at once, and a name not defined is looked at again,
+  since a script the page loads later may define it;
   a cleanup's step is `undo(what, call)`,
   which takes a 404 (or the statuses given) for nothing to undo
   and fails the test on anything else, naming what it could not undo;
   `cleanup(*steps)` runs every step of a cleanup, one that fails among them,
   and raises the first error once all have run.
 - **The scale** (`scaled(seconds)`, `UI_TEST_SCALE`, AP SteadyTests, Block 3):
-  each wait of the kit lasts its seconds times `UI_TEST_SCALE`,
-  a positive number, 1 where it is not set,
+  each wait of the suite lasts its seconds times `UI_TEST_SCALE`,
+  a positive number,
   as `MASSIMO_TEST_SCALE` does for the Go tests:
-  `wait_until`, `settled`, `wait_held`, `scroll_settled`, `Stream.wait`,
-  `ApiReads.answered`, `wait_log_live` and the folds' helpers,
-  and the page fixture's default timeout and its waits for the tiles and the stream.
+  the kit's `wait_until`, `settled`, `wait_held`, `scroll_settled`,
+  `Stream.wait`, `ApiReads.answered`, `wait_log_live`, the folds' helpers and
+  the page fixture's waits for the tiles and the stream,
+  and every Playwright call and request of a test's own (AP SteadyTests v1.9,
+  Block 46, D41-A):
+  - a call that states no time takes the page's default,
+    5 s (`PAGE_SECONDS`) scaled: an action's element, a locator's `wait_for`,
+    `wait_for_selector`, `expect_request`, `expect_response`,
+    `goto` and `reload`.
+    `page_defaults(context)` gives it to every page of a context at the page's start,
+    popups among them, and counts its reads (`ApiReads`);
+    `new_context` of `conftest.py` does so for every context of the suite,
+    the page fixture's among them.
+    It is the page's default, not the context's,
+    which `route.fetch` would take too and so keeps Playwright's 30 s;
+  - a longer wait states its seconds, `timeout=scaled_ms(10)`,
+    and a call within a look of `settled` takes `look_ms()`, 1 s scaled,
+    so that an element drawn anew meanwhile fails that look rather than
+    waiting out the page's default (`open_details` opens a list within such a look);
+  - the page's start after a load, a reload or a sign-in of a test's own is
+    `wait_rooms(page)` ("The page's start");
+  - a request of a test's own to the server or the fake Cube's control goes
+    through `api_call` or `api_open` of `conftest.py`, 5 s scaled where it
+    states no seconds;
+  - a loop of a test's own is one of the kit's waits: `settled` for a look,
+    one that answers the held routes or moves the page's clock on among them,
+    `wait_held` for requests;
+  - a page script that gives up takes its time from the test (`scaled_ms`),
+    as `QUIET_JS`, `toggle_fold`, `POLL_ENDS` (`test_log.py`) and `SHOWN_FOR`
+    (`test_copy.py`) do.
+
   So a call site gives the time a thing takes on an unhurried machine,
   and a slow or loaded runner sets more.
+  Where it is not set, `run.sh` takes the host's load per core,
+  by the Go kit's rule (AP SteadyTests, Block 33; [docs/testing.md](testing.md),
+  "The scale"): the one-minute load average over the CPUs where that is above 1,
+  to the hundredth and at most 8, and 1 otherwise or where it cannot be read;
+  a value given wins,
+  and the run's first line names the scale and where it came from.
+  CI sets 1 (`ci.yml`, `ui-soak.yml`).
+  A run beside other sessions' suites waited at scale 1 before,
+  and a wait that held on an idle host timed out (AP SteadyTests v1.5,
+  Block 32).
   `run.sh` refuses a scale that is not a positive number,
   and its retry, which runs with the trace,
   runs at four times the scale given:
   with the trace, a test's set-up took up to 3.8 times as long (2026-11-26).
   A window that waits for nothing to come is not scaled:
   `ApiReads.answered`'s quiet time, `scroll_settled`'s still frames,
-  a fixed `wait_for_timeout`.
-  A test's own loop ends at `scaled(seconds)`,
-  as `wait_count`, `back` and `wait_reads` do;
-  a `timeout=` handed to Playwright is not scaled by itself.
-- **The page's start** (`wait_started`, AP SteadyTests, Block 3):
-  the page fixture and `owner_page` wait 30 s (scaled) for the room tiles,
+  a fixed `wait_for_timeout`, the looks for something that must not come;
+  nor a delay that a test plants,
+  nor a time of the page under test that a test sets.
+  The idioms guard counts a literal timeout of 1000 ms or more and a deadline
+  of a test's own on the host's clock ("The old idioms counted").
+  Before Block 46 a `timeout=` handed to Playwright took no scale:
+  162 lines of 36 files of the suite stated `timeout=10000`,
+  and a slow runner at scale 2 waited 10 s at them as an idle one did.
+  With the page's request for what changed between two backups
+  (`test_backups_of_a_cube_not_served`) sent 12 s late at scale 2,
+  the old test failed three runs of three at its 10 s,
+  and again in the retry at scale 8;
+  the new one passed three of three (1100-en, 2026-12-05).
+- **The page's start** (`wait_started`, `wait_rooms`, AP SteadyTests, Block 3):
+  the page fixture and `owner_page`,
+  and a test with `wait_rooms(page)` after a load,
+  a reload or a sign-in of its own (v1.9, Block 46),
+  wait 30 s (scaled) for the room tiles,
   longer than the page's own limit of a read (`API_WAIT_MS`, 20 s):
   a read the server answers late is the page's to give up,
   and the page then says so on its message line.
@@ -411,6 +566,24 @@ the server's and the test's, in order,
   What a reload brings is waited for too,
   not looked at once when the page is shown:
   the page's start goes on after it (`test_header.py`).
+- **The page's start after a sign-in** (`started_again`, `stream_tickets`,
+  AP SteadyTests v2.8, Block 24):
+  a test that checks what the reads after a sign-in of its own bring,
+  the user's settings or the notice of the changes not saved,
+  takes the stream's tickets (`stream_tickets`) before the sign-in
+  and waits with `started_again` for a ticket asked for after it and the stream open.
+  The page asks for that ticket last,
+  once who is in and the settings are read and applied (`login.js`,
+  `afterLogin`, `loadMeAndPreferences`).
+  `state.eventsOpen` alone is no such moment where the session ended on a running page:
+  its stream stays open behind the sign-in card,
+  and the wait returns before the settings are read.
+  `test_a_kept_change_gives_way` read the notice so on the same page,
+  "the notice: []", three times in CI on 2026-12-09;
+  with the settings' read after the sign-in held back 1.5 s,
+  its same-page cases failed three runs of three so,
+  and with `started_again` all four passed three of three (1100-en, 2026-12-10).
+  `test_sign_in_resend.py`'s `back` and `signed_in_again` take it.
 - **The page's reads all answered** (`answered(page, held=…)`, AP SteadyTests,
   Block 4): the one wait for a page that has read all it reads now,
   before a test counts what an action read ("one read",
@@ -432,7 +605,7 @@ the server's and the test's, in order,
   of four reads chained 150 ms after each other's answer,
   they returned after none and after one,
   the new wait after all four (three runs each, 1100-en, 2026-11-26).
-  It reads the `ApiReads` the page fixture and `owner_page` make before the page's start
+  It reads the `ApiReads` that `page_defaults` makes for every page at its start
   (`api_reads`), measures its quiet time from the test,
   so that a page under a paused clock is waited for too,
   and fails naming the reads still open;
@@ -525,12 +698,74 @@ the server's and the test's, in order,
   the focus after a switch's save (`test_admin_updates.py`),
   a pairing's read (`test_cubes.py`) and French's table that does not parse
   (`test_settings.py`).
+  `test_sign_out_late.py`'s and `test_stream.py`'s own `let_go` take it too
+  (AP SteadyTests v1.6, Block 38):
+  the first answers with the test's body, then waits for the drawing and
+  that nothing waits; the second fetches the server's ticket first,
+  which it returns;
+  `test_log_updates.py`'s `Held.let_go` took it already.
   A release with the test's own answer inside `taken` is answered at once,
   and keeps it;
   a release followed by a wait for what its answer drew (`wait_until`,
   a locator's `wait_for`, `answered`) waits as the suite's other checks do,
   as does one inside a `taken` that waits for a later request;
   and a release in a cleanup checks nothing.
+- **A held write** (`unhold`, AP SteadyTests v1.9, Block 50):
+  a route that held writes is removed with `unhold(page, pattern, held)`
+  in the test's `finally`, not with `page.unroute`,
+  which lets a held request through:
+  a write a failing test had held would reach the server
+  and stay stored there for the tests after it.
+  `unhold` aborts each write in `held` that the test did not answer,
+  with no console error, then removes the route;
+  a held read is let through.
+  The route keeps what it holds, in `held` (`hold` does):
+  a handler that counts a write and drops its route leaves `unhold` nothing to abort,
+  and the removal lets the write through;
+  where another route of the test's answers the reads,
+  it hands the write on with `route.fallback()` to the `hold` beneath it
+  (`test_update.py`, AP SteadyTests v1.11, Block 55).
+  A route a test never removes needs none of it:
+  the context's close at the test's end aborts what it holds.
+- **A setting read, not a control disabled**
+  (`fixed_read(page, sel, by)`, AP SteadyTests v1.12, Block 56):
+  a control saved at once is disabled until the settings are read (`useSetOnceRead`,
+  Block 50),
+  so a wait for its `disabled` passes before the read,
+  and its line read then is the one from before it:
+  `test_announce_fixed` read the generic hint at 1100-de and 390-de
+  in the soak of 2026-12-07.
+  A test of a control that a flag or a variable makes read-only waits with `fixed_read`,
+  until the control is disabled and its line
+  (the element its `aria-describedby` names) names what decides,
+  and gets that line;
+  a control that is open waits for what only the read draws:
+  its value (`'default'` of a list of steps, never the blank),
+  its list's steps, none before it (`read` of `test_cube_intervals.py`),
+  or its line's words of the run.
+  The sweep found the three tests of a control a flag decides,
+  in `test_announce_setting.py`, `test_limits.py` and `test_cube_intervals.py`
+  (the poll's and the search's);
+  no other test takes a control's `disabled`,
+  or a switch's position that is its blank (`useSetOnceRead`'s `blank`),
+  for the sign of the read.
+  The settings' read held back by 1.5 s in the page, at 1100-en:
+  the old announcement's and thresholds' tests failed three runs of three,
+  the intervals', which waited for the line already, passed;
+  the four new ones passed three of three.
+- **The page's read after one of its own** (`hold`'s `after`,
+  AP SteadyTests v1.15, Block 63):
+  `hold(page, pattern, method, held, sent, after=n)` lets the first n
+  requests of the method go through, neither held nor counted,
+  and holds those after them,
+  for a test that holds a read the page makes after one it lets through.
+  A sign-in no longer makes such a pair (AP SteadyTests v1.16, Block 64, D71-A):
+  it reads who is in once, before its card closes,
+  the key's way with the key itself,
+  and a start that waited for the card takes that read;
+  a test of that order holds every read of who is in after the submit and checks
+  the card open while the first is held (`test_login.py`,
+  `test_the_card_closes_once_who_is_in_is_read`).
 - **Nothing came, against an end:**
   a check that an action brought nothing has an end of its own,
   not a fixed wait that a slow runner outlasts:
@@ -561,11 +796,24 @@ the server's and the test's, in order,
   and a fill followed by a change event of the test's own,
   `dispatch_event` of `"change"` or a page script's `new Event("change")`
   on the fill's line or its next line of code,
+  or a `dispatch_event` of `"change"` on the same locator expression
+  later in the same function, other statements between,
+  before another fill or a `commit_field` of it (AP SteadyTests v1.6, Block 39),
   a second change for one value, the field's blur sending the browser's own
   (`commit_field`, above).
-  Each has its list beside the test, a test file and its count a line:
+  Two more count a wait that takes no scale ("The scale";
+  AP SteadyTests v1.9, Block 46):
+  a literal timeout of 1000 ms or more, a `timeout=` or a
+  `set_default_timeout` in milliseconds or `urlopen`'s in seconds,
+  in every Python file of the suite, the kit's among them,
+  and a deadline of a test file's own on the host's clock,
+  a name set to `time.time()` or `time.monotonic()` and a time more,
+  or a `while` that runs while less than a time has passed since.
+  Each has its list beside the test, a file and its count a line:
   `wait_for_timeout.txt`, `page_route.txt`,
-  `kit_names.txt` and `fill_change.txt`.
+  `kit_names.txt`, `fill_change.txt`,
+  `literal_timeout.txt` and `deadline.txt`, the last two empty,
+  `literal_timeout.txt` saying what stays unscaled on purpose.
   A count may fall and may not rise.
   Above its listed one, none listed being 0, the test fails,
   naming what to use instead and this section; below it, the test fails too,
@@ -575,9 +823,20 @@ the server's and the test's, in order,
   So a list holds what the files had when the guard came,
   120 fixed pauses in 34 files, 177 plain routes in 45 and no copy (2026-11-26),
   and falls as files move onto the kit.
+  The plain routes went onto `safe_route` with v1.17, Block 65:
+  `page_route.txt` keeps the two context routes of `test_tls.py` (2026-12-09).
   The fills followed by a change came with AP SteadyTests v1.4, Block 23:
   11 in 4 files, which went onto `commit_field` in the same commit,
-  so their list is empty (2026-11-29).
+  so their list is empty (2026-11-29);
+  the wider count found none more (2026-12-04).
+  The waits that take no scale came with v1.9, Block 46:
+  the suite had 306 literal timeouts in 44 files,
+  its pages' default of 5 s among them,
+  and 12 deadlines in 8 test files;
+  all went onto the kit in the same commit,
+  and with them the loops that counted their looks, such as
+  `for _ in range(25)` with a pause,
+  and the times that page scripts gave up after (2026-12-05).
   A helper several files need goes into `helpers.py` under a name of its own,
   and a file's helper that only shares a name with one of the kit's takes another;
   the files' copies went so before the guard came:
@@ -614,6 +873,10 @@ the server's and the test's, in order,
   So the poll's interval in Maintenance is read-only in a UI run,
   set by `-poll`, Off (`test_cube_intervals.py`),
   and a test that chooses an interval chooses the refresh's.
+  Their fake Cube keeps its clock at the run's time (`-clock`,
+  AP ClockWakeup v1.1, Block 3), so that their servers find its clock right:
+  with the greeting's own, weeks old,
+  the warning would stand on every Cube panel.
   Their fake Cube has every memory slot free (`-free-slots 50`,
   AP ServerTraffic, D1-A):
   with the fake's default of one radiogram pending,
@@ -625,14 +888,39 @@ the server's and the test's, in order,
   A test that wants a reconnect plants one (`POST …/cubes/<serial>/refresh`);
   the structure checks' reconnect, twelve minutes after a change,
   and the refresh every six hours stay, and fall outside one test's time.
+  So do the follow-up's re-reads of a C line after a configuration write,
+  up to 345 s after it, which do fall into later tests, a later file's too,
+  each a `config` event of the device:
+  a count of what the page draws or reads holds the stream (`held_stream`,
+  above).
   What changes is their age:
-  every value's, counted from the set's start (`reads.age`, above);
-  the window contact's window, open from the start (`greeting.txt`),
-  counts as open long five minutes after its set started,
-  and as open too long after ten (`window_warn_after`, `window_alert_after`),
-  so from then on the Cube's problems list MEQ0000001, its panel's pill too.
-  A test that reads a Cube's problems from the server holds whether they list it or not;
-  one that needs none tells `reads`.
+  every value's, counted from the set's start (`reads.age`, above).
+  The window contact's window is open from the start (`greeting.txt`),
+  and with the server's default limits it counted as open long five minutes
+  after its set started, and as open too long after ten,
+  times that came in whichever test ran then:
+  every problem list that names the window drawn again,
+  the Cube's problems listing MEQ0000001 from then on.
+  So the kit gives every test file the longest limits the server takes,
+  24 hours each (`WINDOW_LIMITS`, `window_limits_kept` of `conftest.py`,
+  AP SteadyTests v1.6, Block 37),
+  and no window's time comes within a run:
+  `known_cube` sets them before its note of the server,
+  and again after the file's last test, before its check,
+  as it puts the fake Cube back to its greeting,
+  sending nothing where the server holds them already.
+  That is the narrowest place that covers every test:
+  the page draws the times the server's reads give it (`warn_at`, `alert_at`),
+  and the Cube's problems are the server's,
+  so a hold in the page (`held_timers`) would leave the server's,
+  and the limits set once by `run.sh` would not come back after a file that changed them.
+  A test that checks a warning sets its own times: through the API,
+  as `test_limits.py` does,
+  whose cleanup puts the window's back to the kit's and the others to their defaults,
+  or through the page's reads (`test_rooms.py`'s `window_times`).
+  Planted in `test_unsaved.py`'s count without its clock held,
+  a warning 1 s into the count failed the old kit three runs of three,
+  and passed the new three.
   They take no automatic backup during the run:
   a Cube without a backup gets one a minute after the start,
   whatever `backups.auto_min` and `backups.auto_max` say (`internal/server/backups.go`),
@@ -692,14 +980,14 @@ the server's and the test's, in order,
   Block 11):
   before every page of the page fixture the token's user's preferences go,
   its settings of the page, its schemes,
-  its notification rules and its marks of the log,
+  its notification rules, its marks of the log,
+  what it hid of failed sign-ins,
   so that a test starts from the defaults as a fresh browser does,
   and then every warning of the log the server holds is marked seen
   (`PUT /api/v1/me/preferences/log.seen`, `all` the newest alert's id).
   A warning stays until a later event or a person settles it (`docs/api-v1.md`,
-  `GET /api/v1/log/alerts`): a `login_failed` until a sign-in of the same name,
-  which the ten tests that refuse a sign-in on purpose never make (`test_login.py`,
-  `test_oidc.py`, `test_opaque.py`; 1100-en, 2026-11-27).
+  `GET /api/v1/log/alerts`): a `login_failed` until a person settles it,
+  which the kit does after every test (below).
   Unseen, it put the amber mark on ☰ for every later page of the worker,
   whose few pixels widened the header,
   and the tests of ☰'s marks and of the header's folding failed on it
@@ -713,6 +1001,27 @@ the server's and the test's, in order,
   A warning a test makes once its page has loaded is newer, and shows;
   a test that reads the log's alerts answers them itself (`alerts_route`,
   `AlertsStub`), with ids above the server's, and its route answers first.
+- **A test's failed sign-ins settled** (`failed_sign_ins_settled`,
+  `settle_failed_sign_ins`, `conftest.py`, AP FailedSignIns v1.0, Block 2):
+  a refused sign-in stays open until a person settles it,
+  and the page tells the user of the name of it,
+  in a notice at the top of every page (`docs/ui.md`,
+  "Failed sign-ins on one's own name").
+  The tests that refuse a sign-in on purpose do it on the operator's name too
+  (`test_login.py`, `test_sign_in_updates.py`, `test_password_eye.py`),
+  so every later page of the worker signed in as the operator
+  would start with that notice over its rooms.
+  After every test, with a token, every failed sign-in the server holds open,
+  seen or not, is settled by that token (`POST /api/v1/log/alerts/{id}/settle`),
+  whoever's name it is on.
+  Within a test its own attempts stay:
+  a test that signs in after a wrong password meets the notice,
+  and one that wants attempts to look at makes them
+  on a user of its own (`test_failed_sign_ins.py`).
+  `failed_checks_forgotten` asks for the fixture,
+  so that it is torn down after that one:
+  its requests with the token, which forget the address's failed checks,
+  hide none from that check.
 - **An id of the test's own** (`own_id(what)` of `helpers.py`, AP SteadyTests,
   Block 11): 32 hex digits, new at each call,
   `what` hex-encoded first (at most 8 bytes, for a reader of the server's log),
@@ -828,6 +1137,8 @@ users, roles, capabilities, providers, integrations, backups, the log,
 software update, maintenance, system info, my settings, appearance,
 notifications, my profile, the page's chrome, the sign-in dialog,
 the first owner's form in it with its step that keeps the server open,
+the notice of failed sign-ins on one's own name (AP FailedSignIns),
+the notice of the changes a sign-in did not save (AP SteadyTests v2.5, Block 18),
 the open server's warning and Users on a server without users (AP FirstOwner),
 and ↑.
 Each has the CSS selectors of its containers,

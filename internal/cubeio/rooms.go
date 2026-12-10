@@ -4,6 +4,8 @@
 package cubeio
 
 import (
+	"slices"
+
 	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/roomorder"
@@ -74,6 +76,36 @@ func RoomMaster(snap *cubelan.Snapshot, room uint8) cube.RFAddress {
 		}
 	}
 	return 0
+}
+
+// SettleMasters sets the master of each of rooms in md, the room list a
+// write that changes their members is about to write, by the owner's
+// rule (the owner, 2026-12-08; Apartments.D2-A; FakeGroup v1.1 Block 6):
+// a master still an RT or WT of the room stays; else the room's WT, else
+// its first RT (roomorder.Of, RoomMajority.D9), never a window sensor or
+// eco button (D167); 000000 where no RT or WT is left. So an RT or WT
+// put into a room at 000000 becomes its master, and a room left with
+// its WT alone gets the WT, where the original software wrote 000000.
+// The members and their types are md's own, none passed over as dead.
+// md.Rooms is replaced by a copy, so that the list md was copied from
+// keeps its masters.
+func SettleMasters(md *cube.Metadata, rooms ...uint8) {
+	md.Rooms = slices.Clone(md.Rooms)
+	for i, r := range md.Rooms {
+		if !slices.Contains(rooms, r.ID) {
+			continue
+		}
+		var members []cube.DeviceMeta
+		for _, d := range md.Devices {
+			if d.RoomID == r.ID {
+				members = append(members, d)
+			}
+		}
+		md.Rooms[i].RFAddress = 0
+		if order := roomorder.Of(nil, r.RFAddress, members, 0); len(order) > 0 {
+			md.Rooms[i].RFAddress = order[0]
+		}
+	}
 }
 
 // flaggedResets is one r: for each of members but except whose error

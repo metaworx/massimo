@@ -41,7 +41,7 @@ var eventKinds = []string{
 	"device_forgotten", "device_revived", "device_replaces", "device_returned", "cube_found", "restore_step", "restore_done", "disagree", "drift",
 	"cube_gone", "address_changed", "server_started", "server_stopping", "settings_read", "restart", "reboot", "reboot_cancelled",
 	"update", "update_result", "update_postponed", "backup", "backup_deleted", "backups_pruned", "log_pruned", "log_rotated", "restore_started", "open_setup", "settled",
-	"server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "mismatch", "login", "login_failed", "locked_out", "audit_pruned",
+	"server_backup", "change", "command", "hold", "structure", "unconfirmed", "battery", "wall_reset", "error_reset", "error_watch", "slots", "cube_clock", "clock_set", "clock", "mismatch", "login", "login_failed", "locked_out", "audit_pruned",
 	"proxy_connected", "proxy_disconnected", "proxy_refused", "proxy_discarded", "proxy_deleted", "proxy_delete_refused", "proxy_pairing", "proxy_warning",
 }
 
@@ -93,6 +93,8 @@ var logSources = []string{"device", "cube", "system", "config", "queue", "server
 type logQuery struct {
 	// after is the cursor of a page forward, with forward: the first
 	// limit events whose id is above it, oldest first; 0 is the start.
+	// Without forward, in storedLog alone, it bounds the walk from the
+	// newest: the newest limit events whose id is above it (settlingLines).
 	after    int64
 	forward  bool
 	beforeID int64

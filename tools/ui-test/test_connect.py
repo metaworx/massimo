@@ -29,8 +29,8 @@ import os
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
-                     open_personal_page, settled, undo, wait_bubble_foot, wait_until)
+from helpers import (safe_route, OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons, open_by_key,
+                     open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until)
 
 CONNECT = URL + "ui/connect.html"
 FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
@@ -70,7 +70,6 @@ def open_connect(new_context, guard, watch, config=None):
         ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT)
@@ -524,10 +523,9 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("state.token") == TOKEN, "the page has the app's token"
     assert page.evaluate("localStorage.getItem('massimo.token')") is None, "and the browser keeps none"
     assert calls(page, "token") == [["token"]], "asked once, at the start"
@@ -542,7 +540,7 @@ def test_server_page_token_from_bridge(new_context, case, watch, guard):
     page.locator("#login-form button[type=submit]").click()
     # The rooms are still drawn behind the dialog: the session is waited for.
     assert wait_until(page, "window.__fakeBridge.calls.filter((c) => c[0] === 'setToken').length >= 2", 10), "the sign-in hands the app its session"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     sets = calls(page, "setToken")
     assert len(sets) == 2 and isinstance(sets[1][1], str) and sets[1][1] not in ("", TOKEN), f"the session goes to the app: {sets}"
     assert page.evaluate("state.token") == sets[1][1]
@@ -859,6 +857,112 @@ def test_connect_turn_off_and_remove_say_how_the_key_went(new_context, case, wat
     wait_toast(page, REMOVED_BOTH[case.lang][0])
     text = page.locator("#toast").inner_text()
     assert all(part in text for part in REMOVED_BOTH[case.lang]), f"both said: {text!r}"
+
+
+def test_connect_turn_off_key_refused(new_context, case, watch, guard):
+    """Turn off of a login whose key the server refuses (`401`, as for a key
+    revoked, ended or given a new secret elsewhere; AP MobileApp, D137-A,
+    D142-A) says what happened and no more, whether the key's id is known or
+    not; the key's id is noted, and the settings show no line for it."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna"), server("s2", "Cabin", NODE2, lan=CABIN_LAN, login="bob")],
+        "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}},
+        "keys": {"s1": {"user": "anna", "id": 45}, "s2": {"user": "bob", "id": 0}},
+        "refusing": ["s1", "s2"],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-login-off").click()
+    wait_toast(page, said(page, "connect.loginOffRefused", name="Home"))
+    noted = page.evaluate("window.__fakeBridge.servers.find((s) => s.id === 's1').unrevoked.filter((k) => k.id === 45 && k.refused === true && !k.code).length")
+    assert noted == 1, "the key's id is noted as refused, with no code"
+    assert panel.locator(".server-key-left").count() == 0, "a refused key shows no line: the app cannot tell whether it lives"
+    row(page, "Home").locator(".server-cog").click()
+    close_toast(page)
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    other = settings_of(page, "Cabin", "login")
+    other.locator(".server-login-off").click()
+    wait_toast(page, said(page, "connect.loginOffRefused", name="Cabin"))
+    assert other.locator(".server-key-left").count() == 0, "nothing noted by an id it does not know"
+
+
+def said_n(page, key, n, **params):
+    """The text of the plural key for n in the page's language."""
+    return page.evaluate("([k, n, p]) => tn(k, n, p)", [key, n, params])
+
+
+def test_connect_forget_all_says_nothing_more_of_a_refused_key(new_context, case, watch, guard):
+    """Forget all has no sentence of its own for a server whose key the
+    server refused, and does not say its key was revoked: its toast is the
+    one that says the stored logins are forgotten (AP MobileApp, D142-A)."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna")],
+        "answers": {HOME_LAN: {"node": NODE1}},
+        "keys": {"s1": {"user": "anna", "id": 45}},
+        "refusing": ["s1"],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    menu_entry(page, "menu-forget-all").click()
+    ask = page.locator("#servers-ask .confirm-box")
+    ask.wait_for(state="visible")
+    ask.locator(".confirm-yes").click()
+    ask.wait_for(state="detached")
+    # not "its key revoked at its server": the server refused the key, and the app cannot tell which it was
+    wait_toast(page, said(page, "connect.forgotAllPhone"))
+    text = page.locator("#toast").inner_text()
+    assert said(page, "connect.forgotAll") not in text, f"it does not say the key was revoked: {text!r}"
+    assert said_n(page, "connect.forgotKeysLeft", 1, names="Home") not in text, f"not said as a key that stays valid: {text!r}"
+
+
+def test_connect_remove_says_one_line_of_a_refused_key(new_context, case, watch, guard):
+    """Remove's question, for a refused key left, and its toast, for a key
+    refused as the login turned off, say one line each: if the key is still
+    listed under My profile at the server, revoke it there; a key whose id is
+    not known says it without the number (AP MobileApp, D142-A)."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, login="anna"),
+                    server("s2", "Cabin", NODE2, lan=CABIN_LAN, unrevoked=[{"user": "bob", "id": 47, "refused": True}]),
+                    server("s3", "Barn", NODE4, lan=BARN_LAN, login="carl")],
+        "answers": {HOME_LAN: {"node": NODE1}, CABIN_LAN: {"node": NODE2}, BARN_LAN: {"node": NODE4}},
+        "keys": {"s1": {"user": "anna", "id": 45}, "s3": {"user": "carl", "id": 0}},
+        "refusing": ["s1", "s3"],
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    wait_state(page, "Cabin", STATE[case.lang]["lan"])
+    settings_of(page, "Cabin").locator(".server-remove").click()
+    question = page.locator(".confirm-box").inner_text()
+    assert said_n(page, "connect.removeKeysRefused", 1, ids="47", name="Cabin") in question, f"its question: {question!r}"
+    page.locator(".confirm-box .confirm-yes").click()
+    row(page, "Cabin").wait_for(state="detached")
+    close_toast(page)
+    removed(page, "Home")
+    wait_toast(page, said_n(page, "connect.removedKeysRefused", 1, ids="45", name="Home"))
+    assert said_n(page, "connect.removedKeys", 1, ids="45") not in page.locator("#toast").inner_text()
+    # a refused key whose id is not known says it without the number
+    close_toast(page)
+    wait_state(page, "Barn", STATE[case.lang]["lan"])
+    removed(page, "Barn")
+    wait_toast(page, said(page, "connect.removedKeyRefusedUnknown", name="Barn"))
+
+
+def test_connect_settings_show_no_line_for_a_refused_key(new_context, case, watch, guard):
+    """A key left whose own revoke the server refused shows no line in the
+    server's settings, as the app cannot tell whether it lives; another key
+    left shows its line as before (AP MobileApp, D142-A)."""
+    config = {
+        "servers": [server("s1", "Home", NODE1, lan=HOME_LAN, unrevoked=[{"user": "anna", "id": 45, "refused": True}, {"user": "anna", "id": 46}])],
+        "answers": {HOME_LAN: {"node": NODE1}},
+    }
+    page = open_connect(new_context, guard, watch, config)
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(page, "Home", "login")
+    lines = panel.locator(".server-key-left")
+    lines.first.wait_for(state="visible")
+    texts = [lines.nth(i).inner_text() for i in range(lines.count())]
+    assert len(texts) == 1 and KEY_LEFT[case.lang].format(id=46, user="anna") in texts[0], f"only the other key has a line: {texts!r}"
 
 
 def test_connect_login_refused(new_context, case, watch, guard):
@@ -1251,7 +1355,7 @@ def test_connect_certificate(new_context, case, watch, guard):
     assert wait_until(slow, "!!conn.probes.s1 && conn.probes.s1.state === 'probing'", 3)
     panel = settings_of(slow, "Home", "certificate")
     assert panel.locator(".server-certificate").inner_text() == said(slow, "connect.certWaiting"), "waiting, not down"
-    panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=8000)
+    panel.locator(".server-certificate .cert-fp").wait_for(state="visible", timeout=scaled_ms(8))
     assert panel.locator(".server-certificate .cert-fp").inner_text() == FP1
     # a server of plain HTTP alone, no fingerprint pinned: none, also while its first probe runs
     slow = open_connect(new_context, guard, watch, dict(config, probeMs=1500))
@@ -1400,6 +1504,27 @@ def test_connect_sections(new_context, case, watch, guard):
     assert wait_until(page, "document.querySelector(\".server-row[data-id='s1'] .server-tab-left\").classList.contains('hidden')", 5), "no dot once none is left"
 
 
+def test_connect_appearance_waits_for_the_app(new_context, case, watch, guard):
+    """App settings opened before the app has answered what it keeps: the
+    appearance is disabled until then, then shows the app's, enabled (AP
+    SteadyTests v1.9, D47-A); an app that fails to answer leaves it enabled,
+    as the system. Fails on the page before, where it was enabled at once,
+    as the system."""
+    page = open_connect(new_context, guard, watch, {"holdSettings": True, "settings": {"appearance": "dark"}})
+    assert wait_until(page, "!!window.__fakeBridge.answerSettings", 3), "the page asks for the app's settings"
+    menu_entry(page, "menu-app").click()
+    select = page.locator("#app-appearance")
+    select.wait_for(state="visible")
+    assert select.is_disabled(), "disabled until the app has answered"
+    page.evaluate("window.__fakeBridge.answerSettings()")
+    assert wait_until(page, "!document.getElementById('app-appearance').disabled", 3), "enabled once it has"
+    assert select.input_value() == "dark", "with the app's appearance"
+    failing = open_connect(new_context, guard, watch, {"settings": "error:the phone said no"})
+    menu_entry(failing, "menu-app").click()
+    assert wait_until(failing, "!document.getElementById('app-appearance').disabled", 3), "no answer to wait for: enabled"
+    assert failing.locator("#app-appearance").input_value() == "system", "as the system"
+
+
 def test_connect_app_settings(new_context, case, watch, guard):
     """App settings, from the ☰ (AP MobileApp, D53-A): the appearance the
     app keeps, as the system at first; another is saved in the app and
@@ -1450,7 +1575,6 @@ def server_page(new_context, guard, watch, login, token=None, address="", more=N
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL + address)
     return page
@@ -1516,7 +1640,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert page.locator("#login-form").is_hidden() and page.locator("#login-keep-retry").is_visible()
     named_buttons(page, "the login not kept")
     page.locator("#login-keep-retry").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert len(calls(page, "login.keep")) == 2, "Try again asks again"
     assert not page.evaluate("document.getElementById('login-dialog').open"), "and the page is signed in"
 
@@ -1540,6 +1664,48 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     assert connects(page, 5), "the main ☰'s Select server"
 
 
+REBIND = {"status": {"can": True, "user": "", "rebind": True, "bound": False, "ask": "start", "plain": False}, "keepAs": "operator"}
+
+
+def rebind_card(new_context, guard, watch):
+    page = server_page(new_context, guard, watch, REBIND)
+    page.locator("#login-dialog[open]").wait_for()
+    page.locator("#login-rebind").wait_for(state="visible")
+    return page
+
+
+def sign_in_with_password(page):
+    page.locator("#login-user").fill("operator")
+    page.locator("#login-password").fill(OPERATOR_PASSWORD)
+    page.locator("#login-form button[type=submit]").click()
+    wait_rooms(page)
+
+
+def test_server_page_rebinds_a_login_kept_before_binding(new_context, case, watch, guard):
+    """A login kept before binding at a server that can bind (login.status's
+    rebind, AP MobileApp v1.7, D155-C): the card has no fingerprint, says
+    the app keeps a new, bound login after the password, and the switch is
+    on by itself; the sign-in asks the app to keep it (login.keep), and
+    turns nothing off."""
+    page = rebind_card(new_context, guard, watch)
+    assert page.locator("#login-way-fp").is_hidden(), "no fingerprint for a login that is to be replaced"
+    assert page.locator("#login-keep").is_checked(), "the switch on by itself"
+    sign_in_with_password(page)
+    assert len(calls(page, "login.keep")) == 1, "the new, bound login is kept"
+    assert not calls(page, "login.off"), "and the old one is not turned off by itself"
+
+
+def test_server_page_rebind_with_the_switch_off_turns_the_old_login_off(new_context, case, watch, guard):
+    """The switch off on a rebind: the old login is turned off, its key
+    ended (login.off), and nothing is kept (docs/app.md, D155-C)."""
+    page = rebind_card(new_context, guard, watch)
+    page.locator("#login-keep-row .slider").click()
+    assert not page.locator("#login-keep").is_checked()
+    sign_in_with_password(page)
+    assert len(calls(page, "login.off")) == 1, "the old login turned off"
+    assert not calls(page, "login.keep"), "and none kept"
+
+
 def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     """Sign out on a server's page in the app, from ☰ and from the
     personal page, ends the session, forgets it in the app, and shows the
@@ -1551,7 +1717,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     session = page.evaluate("state.token")
     page.locator("#nav-menu summary").click()
     page.locator("#menu-logout").click()
@@ -1573,7 +1739,7 @@ def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     open_personal_page(page)
     page.locator("#logout-btn").click()
     assert connects(page, 2), "the personal page's Sign out asks for the list too"
@@ -1614,7 +1780,7 @@ def test_server_page_login_by_fingerprint(new_context, case, watch, guard):
     assert page.locator("#login-form").is_visible()
     assert page.locator("#login-keep-row").is_hidden(), "a key kept: no switch"
     fingerprint.click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert calls(page, "login.fingerprint") == [["login.fingerprint"]]
     assert page.evaluate("state.token") == TOKEN, "signed in with the app's session"
     assert page.evaluate("localStorage.getItem('massimo.token')") is None, "and the browser keeps none"
@@ -1655,8 +1821,8 @@ def test_server_page_first_owner_keeps_the_login(new_context, case, watch, guard
     stubbed as an open server without users once the page is in."""
     for plain in (False, True):
         page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": plain}}, token=TOKEN)
-        page.wait_for_selector(".room", timeout=10000)
-        page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
+        wait_rooms(page)
+        safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open", "setup": true}'))
         page.evaluate("loadMe()")
         assert wait_until(page, "!document.getElementById('setup').classList.contains('hidden')", 5), "the first owner's form shows"
         if plain:
@@ -1703,7 +1869,7 @@ def test_server_page_menu_app_entries(new_context, case, watch, guard):
     width in the six languages; an app before contract version 5 has
     neither."""
     page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     page.locator("#nav-menu summary").click()
     entries = [page.locator("#menu-server-settings"), page.locator("#menu-app-settings")]
     for e in entries:
@@ -1733,14 +1899,14 @@ def test_server_page_menu_app_entries(new_context, case, watch, guard):
 
     # the entries are the bridge's calls, a login by fingerprint configured or not
     plain = server_page(new_context, guard, watch, None, token=TOKEN)
-    plain.wait_for_selector(".room", timeout=10000)
+    wait_rooms(plain)
     plain.locator("#nav-menu summary").click()
     plain.locator("#menu-server-settings").wait_for(state="visible")
     assert plain.locator("#menu-app-settings").is_visible(), "both, without the login by fingerprint"
 
     older = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN,
                         more={"appEntries": False})
-    older.wait_for_selector(".room", timeout=10000)
+    wait_rooms(older)
     older.locator("#nav-menu summary").click()
     older.locator("#menu-servers").wait_for(state="visible")
     assert older.locator("#menu-server-settings").is_hidden() and older.locator("#menu-app-settings").is_hidden(), "an app before version 5: neither"
@@ -1759,7 +1925,6 @@ def test_connect_opens_what_the_address_names(new_context, case, watch, guard):
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT + "#settings=s2")
@@ -1926,7 +2091,7 @@ def test_server_page_this_devices_key(new_context, case, watch, guard):
         page.locator("#login-password").fill(OPERATOR_PASSWORD)
         page.locator("#login-form button[type=submit]").click()
         row = page.locator(f"#profile-tokens li[data-id='{key['id']}']")
-        row.wait_for(timeout=10000)
+        row.wait_for(timeout=scaled_ms(10))
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
                                 f".includes({json.dumps(REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']))})", 5), \
             f"a toast names the key the sign-in revoked: {page.locator('#toast').inner_text()!r}"
@@ -1972,7 +2137,7 @@ def test_server_page_revoked_at_once(new_context, case, watch, guard):
         assert wait_until(page, "!document.getElementById('toast').classList.contains('hidden') && document.getElementById('toast').textContent"
                                 f".includes({json.dumps(REVOKED_AT_SIGN_IN[case.lang].format(id=gone['id']))})", 10), \
             f"a toast names the key the sign-in revoked at once: {page.locator('#toast').inner_text()!r}"
-        page.locator("#profile-tokens li[data-id]").first.wait_for(timeout=10000)
+        page.locator("#profile-tokens li[data-id]").first.wait_for(timeout=scaled_ms(10))
         made.append(page.evaluate("state.me.token.id"))
         assert page.locator(f"#profile-tokens li[data-id='{gone['id']}']").count() == 0, "the key revoked is not listed"
         assert page.locator("#profile-tokens li.token-marked").count() == 0, "nor marked"
@@ -1999,6 +2164,61 @@ def test_connect_login_key_id(new_context, case, watch, guard):
     panel = settings_of(page, "Cabin", "login")
     text = panel.locator(".server-login-kept").inner_text()
     assert text.startswith(LOGIN_KEPT[case.lang]) and "45" not in text, f"no id it does not know: {text!r}"
+
+
+def test_connect_login_binding(new_context, case, watch, guard):
+    """The Login section says whether the kept login is bound to the phone
+    (AP MobileApp v1.7, Block 22; the bridge's version 8): "Bound to this
+    phone" where it is; "Kept before binding: the next sign-in binds it"
+    where it is not and the server can bind (healthz's key_proof, the
+    probe's); "This server cannot bind the login" where it is not and the
+    server cannot; nothing of it where no login is kept or the server does
+    not answer, which would tell nothing. A server whose clock the phone's
+    time for it is off from, as the app says (clock_off), shows the offset
+    with its sign: ahead, or behind."""
+    bound = server("s1", "Home", NODE1, lan=HOME_LAN, login="anna", login_key=45)
+    bound["login_bound"] = True
+    bound["clock_off"] = 42  # the app's word: the phone's time for the server is ahead
+    unbound = server("s2", "Cabin", NODE2, lan=CABIN_LAN, login="bob", login_key=46)
+    unbound["login_bound"] = False
+    old = server("s3", "Barn", NODE4, lan=BARN_LAN, login="carla", login_key=47)
+    old["login_bound"] = False
+    old["clock_off"] = -7  # and behind
+    off = server("s4", "Shed", NODE5, lan=SHED_LAN, login="dora", login_key=48)
+    off["login_bound"] = False
+    plain = server("s5", "Attic", NODE6, lan=ATTIC_LAN)
+    config = {"servers": [bound, unbound, old, off, plain],
+              "answers": {HOME_LAN: {"node": NODE1, "key_proof": True}, CABIN_LAN: {"node": NODE2, "key_proof": True}, BARN_LAN: {"node": NODE4},
+                          ATTIC_LAN: {"node": NODE6, "key_proof": True}}}
+    page = open_connect(new_context, guard, watch, config)
+    st = STATE[case.lang]
+    for name in ("Home", "Cabin", "Barn", "Attic"):
+        wait_state(page, name, st["lan"])
+    wait_state(page, "Shed", st["offline"])
+
+    def lines(name):
+        panel = settings_of(page, name, "login")
+        got = {c: panel.locator("." + c).count() for c in ("server-login-bound", "server-login-unbound", "server-login-bind-old")}
+        text = {c: panel.locator("." + c).inner_text() for c, n in got.items() if n}
+        row(page, name).locator(".server-cog").click()
+        return text
+
+    assert lines("Home") == {"server-login-bound": said(page, "connect.loginBound")}
+    assert lines("Cabin") == {"server-login-unbound": said(page, "connect.loginUnbound")}
+    assert lines("Barn") == {"server-login-bind-old": said(page, "connect.bindOld")}
+    assert lines("Shed") == {}, "a server that does not answer: nothing known of what it can bind"
+    assert lines("Attic") == {}, "no login kept: no line"
+
+    # the phone's time for the server off by what the app says (the bridge's clock_off): its sign says ahead or behind
+    panel = settings_of(page, "Home", "login")
+    ahead = said(page, "connect.clockOff", offset=42, how=said(page, "connect.clockAhead"))
+    assert panel.locator(".server-clock-off").inner_text() == ahead, panel.locator(".server-clock-off").inner_text()
+    row(page, "Home").locator(".server-cog").click()
+    panel = settings_of(page, "Barn", "login")
+    behind = said(page, "connect.clockOff", offset=7, how=said(page, "connect.clockBehind"))
+    assert panel.locator(".server-clock-off").inner_text() == behind, panel.locator(".server-clock-off").inner_text()
+    named_buttons(page, "a server's settings with the binding")
+    assert_axe(page, "a server's settings with the binding")
 
 
 # --- the list (AP MobileApp, Block 19) ---------------------------------
@@ -2418,7 +2638,6 @@ def test_connect_unreachable_from_address(new_context, case, watch, guard):
     ctx.add_init_script(path=FAKE_BRIDGE)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("console", lambda m: watch.problems.append(f"console: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(CONNECT + "#unreachable=s2")

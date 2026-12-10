@@ -33,10 +33,11 @@ paths:
                   node_id: {type: string, format: uuid, description: "The box's node.id from its store, the same across restarts"}
                   features:
                     type: object
-                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after; without a store idempotency, commands, proxy_virtual and integration are left out. A name never changes meaning."
+                    description: "What this server can do, by name, each its version MAJOR.MINOR: event_ids, idempotency, commands, vwt, program_etag, boost, proxy_virtual, integration, log_after, key_proof; without a store idempotency, commands, proxy_virtual, integration and key_proof are left out. A name never changes meaning."
                     additionalProperties: {type: string, pattern: "^[0-9]+\\.[0-9]+$", example: "1.0"}
                   tls: {$ref: "#/components/schemas/CertStatus"}
                   password_reveal: {type: boolean, description: "The setting auth.password_reveal: the web UI's password fields offer their eye, which shows the password as it is typed; true without a store. The sign-in learns it here, before anyone is signed in."}
+                  common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused; false where serve's -common-passwords=off or MASSIMO_COMMON_PASSWORDS=off turned the list off. The web UI's check of a new password follows it. True also where the server itself cannot check, SHA-1 being refused (GODEBUG=fips140=only): GET /api/v1/system then says so."}
   /api/v1/login:
     post:
       summary: Log in with a name and a password
@@ -51,6 +52,9 @@ paths:
         users (create the first owner with POST /api/v1/users) or
         without a store (the API token). 403 while auth.password_login
         is off in /api/v1/settings: the users sign in by OPAQUE alone.
+        With the purpose proof it answers {proof, expires_at} in place of
+        a session and makes none: a proof of the password for the header
+        X-Massimo-Password-Proof (AP KeyLife v1.3, D31-A).
       security: []
       requestBody:
         required: true
@@ -452,6 +456,20 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "429": {$ref: "#/components/responses/LockedOut"}
+  /api/v1/me/password-mark:
+    delete:
+      summary: Forget that a password was entered on the caller's session
+      x-capability: any
+      description: |
+        The caller's session's next change that gives access asks for the
+        password (docs/api-v1.md, "The password asked again"); the web UI
+        sends it in the app as the app leaves the screen. A key has nothing
+        to forget, 204 as well. Audited as password.forget.
+      responses:
+        "204":
+          description: Forgotten
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "429": {$ref: "#/components/responses/LockedOut"}
   /api/v1/me:
     get:
       summary: Who the caller is and what the caller may do
@@ -469,7 +487,12 @@ paths:
         otherwise; new_box is true where setup is and the store holds no
         configured Cube, room or integration, so that the server may start
         from a backup instead (POST /api/v1/setup/backup), and absent
-        otherwise.
+        otherwise. failed_sign_ins lists, newest first, the failed
+        sign-ins on a regular user's own name since the account was made
+        that nobody has settled yet, which the user may settle (POST
+        /api/v1/log/alerts/{id}/settle); absent where there are none, and
+        through an integration, for an integration's user and outside users
+        mode.
       responses:
         "200":
           description: The caller
@@ -796,7 +819,10 @@ paths:
       description: |
         Every request that changed something, or tried to: who, from
         where, what, the request with its secrets removed, and how it
-        went. Paged by time with before, filtered by user.
+        went; beside an approval with attach and an integration's DELETE,
+        a row token.revoke for each key they revoked (AP
+        IntegrationLeftovers, D29-A). Paged by time with before, filtered
+        by user.
       parameters:
         - {name: before, in: query, description: "Rows before this time, RFC 3339", schema: {type: string, format: date-time}}
         - {name: limit, in: query, description: At most this many rows (100), schema: {type: integer, minimum: 1, maximum: 1000, default: 100}}
@@ -846,13 +872,15 @@ paths:
         owner and a password required, refused from anywhere else, and
         created once: a second request at the same moment is 409. A
         password has 8 to 64 characters, Unicode code points as sent,
-        and contains neither the user's names nor the server's, nor
-        massimo or maxcube, or it is 400 and nothing is written; a record
-        is not checked, since the server never sees the password in it.
+        is none of the commonest passwords, unless the server's
+        -common-passwords=off takes them, and contains neither the user's
+        names nor the server's, nor massimo or maxcube, or it is 400 and
+        nothing is written; a record is not checked, since the server
+        never sees the password in it.
         The first owner's answer holds open_setup where anything set up
         before it still works, as a rule while the server was open, which
         the log's open_setup line at warn says too.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -906,11 +934,12 @@ paths:
         enabled owner cannot be disabled or demoted (409); an
         integration's user is none. An integration's user gets no password
         or record (403): it acts through its integration alone. A
-        password other than the empty one has 8 to 64 characters and
-        contains neither the user's names nor the server's, nor massimo or
-        maxcube, or it is 400 and nothing of the request is written; a
-        record is not checked.
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}]
+        password other than the empty one has 8 to 64 characters, is none
+        of the commonest passwords, unless the server's
+        -common-passwords=off takes them, and contains neither the user's
+        names nor the server's, nor massimo or maxcube, or it is 400 and
+        nothing of the request is written; a record is not checked.
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1021,12 +1050,26 @@ paths:
         in the future (one that has passed is 400 and makes no key), null or absent none (AP KeyLife,
         Block 4); unused for the days of the setting auth.key_idle_days it ends, unless idle_exempt keeps
         it from that limit, which only who manages the user may set (403 for anyone else, the key's own
-        user among them; AP KeyLife, D7-A). A retry with the same Idempotency-Key answers 201 without
-        token. An integration's user gets
+        user among them; AP KeyLife, D7-A). A session not marked is asked for the password (403
+        password_needed), and a key kept so of every bearer, an API key too (AP KeyLife v1.3, D21-A;
+        X-Massimo-Password-Proof). A retry with the same
+        Idempotency-Key answers 201 without token. An integration's user gets
         none (403): it acts through its integration alone. With an API key as the bearer, the new key names
         it (made_by) and goes with its revoke; a bearer key revoked or ended after the request was let in
-        makes none (401, token_wrong).
-      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}]
+        makes none (401, token_wrong). allowed_from holds the key to addresses and CIDR ranges, at most 32
+        (400 key_from_bad for an entry that is neither; AP KeyLife v1.3, D25-A, D44-A); a bearer held to
+        addresses, a key or a session made from one, gives the key its own list where the body names
+        none, and one within it else (403 key_from_wider). manages_users true switches a key held to
+        addresses to manage other users without the password, asked of every bearer, 400
+        key_switch_needs_from without a list; a key made by a switched key does not take it (AP KeyLife
+        v1.3, D26-A, D45-A). bind_key, an EC P-256 public key as an SPKI in base64url, binds the key
+        to the phone that holds the private key (AP MobileApp v1.7, D147-E): the request carries the
+        phone's proof of purpose make in the body's bind_proof, apart from X-Massimo-Key-Proof, which stays the
+        caller's own, and a key that does not read or a proof that is missing or fails is 400 key_bind_bad; beside allowed_from or manages_users, whatever their value, or with the
+        list a bearer held to addresses would give it, 400 key_bind_list (D156-C). A bound key, and a
+        session made from it, answer a request only with the phone's signature in X-Massimo-Key-Proof
+        (401 token_wrong without it, 401 clock_off for a time more than 30 s off the server's).
+      parameters: [{$ref: "#/components/parameters/name"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}, {$ref: "#/components/parameters/keyProof"}]
       requestBody:
         required: true
         content:
@@ -1038,6 +1081,10 @@ paths:
                 label: {type: string, maxLength: 64, example: Loxone}
                 idle_exempt: {type: boolean, description: "Keeps the key from the idle limit; false by default"}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null or absent for none"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; absent or [] for anywhere, or the bearer's list where it is held to one", example: ["192.0.2.10", "2001:db8::/64"]}
+                manages_users: {type: boolean, description: "Switches a key held to addresses to manage other users without the password (AP KeyLife v1.3, D26-A, D45-A); asked; a key without allowed_from is 400 key_switch_needs_from"}
+                bind_key: {type: string, description: "The phone's public key, an EC P-256 key as an SPKI in base64url, (AP MobileApp v1.7, D147-E); the key then answers only with the phone's signature, and holds no allowed_from and no manages_users (400 key_bind_list)"}
+                bind_proof: {type: string, description: "The phone's proof of purpose make, with bind_key, in the header's form: t=<server time as estimated>, d=<correction>, w=<window>, s=<signature>, over the key id 0 (AP MobileApp v1.7, D151-D); not the header X-Massimo-Key-Proof, which is the caller's own proof"}
       responses:
         "201":
           description: The key
@@ -1058,10 +1105,12 @@ paths:
         idle_exempt keeps the key from the idle limit (true) or holds it
         to it again (false), for who manages the key's user alone (AP
         KeyLife, D7-A); a key that ended unused lives again once kept
-        from it (D6-A). expires_at sets or moves the key's end date, a
-        time in the future (one that has passed is 400 and changes
-        nothing), and null removes it (Block 4): for the key's user and
-        who manages it, an integration's key's for a holder of users or
+        from it (D6-A). expires_at sets or moves the key's end date, a time in
+        the future (one that has passed is 400 and changes nothing), and
+        null removes it (Block 4): the key's user sets one on a key
+        without one or moves it earlier, and who manages the user also
+        moves it later or removes it (403 key_end_later for anyone else,
+        D10-A); an integration's key's is for a holder of users or
         integrations; a key past its end date lives again, its session
         with it, once the date is moved later or removed (D6-A). A field
         left out keeps what the key has, and a body of none, or with
@@ -1069,10 +1118,21 @@ paths:
         integration's key kept from the limit: it is always held to it.
         The settings file's key (from_settings in the list) is 409: it
         never ends, by the limit nor by a date, and is changed in the
-        file (D3-A). The bearer that very key is 403: a key changes
-        nothing of its own life, its end date included; a session made
-        from it is not the key (D4-A). Audited as token.update.
+        file (D3-A). Every change asks for the password of every bearer,
+        the key itself and a session made from it among them, which so
+        change that key's life with the password alone (403
+        password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3, D18-C,
+        D39-A), after the refusals above. allowed_from holds the key to
+        addresses and CIDR ranges, [] to none, anywhere (AP KeyLife v1.3,
+        D44-A); its sessions follow it at their next request. manages_users
+        switches a key held to addresses to manage other users without the
+        password, or off; 400 key_switch_needs_from for the switch on a key
+        without a list and for a list removed while it is on (D26-A,
+        D45-A). A key bound to its phone takes neither allowed_from nor
+        manages_users: 409 key_bound (AP MobileApp v1.7, D156-C). Audited as
+        token.update.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The token's id from the list, schema: {type: integer}}
@@ -1086,6 +1146,8 @@ paths:
               properties:
                 idle_exempt: {type: boolean}
                 expires_at: {type: string, format: date-time, nullable: true, description: "The key's end date, in the future; null removes it"}
+                allowed_from: {type: array, maxItems: 32, items: {type: string}, description: "Addresses and CIDR ranges the key is let in from; [] for anywhere"}
+                manages_users: {type: boolean, description: "The switch to manage other users without the password, on a key held to addresses alone (AP KeyLife v1.3, D26-A, D45-A)"}
             example: {idle_exempt: true, expires_at: "2026-12-24T18:00:00Z"}
       responses:
         "200":
@@ -1102,7 +1164,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: The token is the settings file's MASSIMO_API_TOKEN
+          description: The token is the settings file's MASSIMO_API_TOKEN, or a key bound to its phone given allowed_from or manages_users (key_bound)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1156,22 +1218,30 @@ paths:
         A live API key gets a new secret, shown once in token, as POST
         …/tokens shows a new key (AP KeyLife, Block 5; AP MobileApp,
         D76-A, D81-A): its id, label, end date, exclusion from the idle
-        limit, maker and heirs stay. Whatever holds the old secret is
+        limit, maker and heirs stay. The new secret counts as a use for
+        the idle limit (D12-A, D16-A): the idle clock starts again from
+        it, and idle_ends_at in the list is the limit's days after it,
+        while last_used_at and last_used_from stay. Whatever holds the old secret is
         refused: the old secret is answered 401 as a token that ended,
-        which counts toward no lockout, and the key's session ends,
-        unless it is the caller's own, made from that key. Its revoke
-        code is the new secret's (POST /api/v1/tokens/revoke), which ends
-        the key and its heirs; the old secret's code ends nothing. For the key's
-        user and who manages it. A session is 400; the settings file's
-        key (from_settings in the list) 409, since the next start would
-        not add the file's token back; an integration's key 403, since
-        the integration learns its key by its approval's code alone; the
-        bearer that very key 403: a key changes nothing of its own life;
-        a key that has ended 409: it takes one once it lives again. The
+        which counts toward no lockout, and every session of the key
+        ends. Its revoke code is the new secret's (POST
+        /api/v1/tokens/revoke), which ends the key and its heirs; the old
+        secret's code ends nothing. For the key's user and who manages
+        it; a key kept from the idle limit for who manages the user
+        alone (403 new_secret_kept, D10-A). A session is 400; the
+        settings file's key (from_settings in the list) 409, since the
+        next start would not add the file's token back; an integration's
+        key 403, since the integration learns its key by its approval's
+        code alone; a key that has ended 409: it takes one once it lives again; a key bound
+        to its phone 409 key_bound, since a new secret would go to someone without the
+        phone's private key (AP MobileApp v1.7, D156-C). The
         request has no body. A retry with the same Idempotency-Key
-        answers 200 without token and gives no other. Audited as
-        token.rekey.
+        answers 200 without token and gives no other. It asks for the
+        password of every bearer, the key itself among them (403
+        password_needed; X-Massimo-Password-Proof; AP KeyLife v1.3,
+        D39-A). Audited as token.rekey.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The key's id from the list, schema: {type: integer}}
@@ -1190,7 +1260,7 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "409":
-          description: The key is the settings file's MASSIMO_API_TOKEN, or it has ended
+          description: The key is the settings file's MASSIMO_API_TOKEN, it has ended, or it is bound to its phone (key_bound)
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -1231,6 +1301,7 @@ paths:
         the user id at the provider, bound at once; one another identity
         at the provider has is 409.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
       requestBody:
@@ -1336,6 +1407,7 @@ paths:
         Links the account to the user, replacing the user's other
         identities at the provider; the code is spent.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       responses:
         "200":
@@ -1390,6 +1462,7 @@ paths:
         provider (subject), which makes it a bound one. One a sign-in used
         is removed and assigned again instead (409).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {$ref: "#/components/parameters/name"}
         - {name: id, in: path, required: true, description: The identity's id from the list, schema: {type: integer}}
@@ -1543,10 +1616,14 @@ paths:
         the request that integration again, with its users, links and
         maximum, and gives it the request's installation id, as
         accept-instance does; it revokes that integration's keys, as DELETE
-        does, so that the old key stops working, and the request collects
-        its key as a new one does. Either way the integration collects its
-        key within ten minutes.
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+        does, each a row token.revoke of the audit, so that the old key
+        stops working, and the request collects its key as a new one does.
+        Either way the integration collects its key within ten minutes.
+        key_from_request true holds that key to the address the request came
+        from (request_remote; AP KeyLife v1.3, D25-A, D44-A), 400 where none
+        is known; the integration's key_from says it, and without it the key
+        is let in from anywhere.
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         content:
           application/json:
@@ -1555,6 +1632,7 @@ paths:
               properties:
                 max_caps: {type: array, items: {type: string}}
                 attach: {type: string}
+                key_from_request: {type: boolean, description: "Holds the integration's key to the address its request came from; false by default"}
       responses:
         "200":
           description: The integration
@@ -1581,7 +1659,7 @@ paths:
       summary: Accept the installation id last seen
       x-capability: integrations
       description: A call that came with another installation id than the accepted one was refused and recorded as pending_instance; this accepts it. The installation accepted before then loses the event streams it opened for the integration's users, each at its next keep-alive; the integration's own stream, without the header, goes on.
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The integration
@@ -1612,7 +1690,7 @@ paths:
     put:
       summary: Change an integration
       x-capability: integrations
-      parameters: [{$ref: "#/components/parameters/integrationUUID"}]
+      parameters: [{$ref: "#/components/parameters/integrationUUID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1637,7 +1715,7 @@ paths:
     delete:
       summary: Revoke an integration
       x-capability: integrations
-      description: Its key revoked and the integration disabled; its users, links and maximum stay, for a request from the same installation to be attached to it.
+      description: Its key revoked and the integration disabled; its users, links and maximum stay, for a request from the same installation to be attached to it. Each key revoked is a row token.revoke of the audit.
       parameters: [{$ref: "#/components/parameters/integrationUUID"}]
       responses:
         "200": {description: Revoked}
@@ -1706,6 +1784,7 @@ paths:
         user. The system user and a user of an integration are refused
         (400); the caller must outrank the user linked to (403).
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/integrationUUID"}
         - {name: id, in: path, required: true, schema: {type: string}, description: "The user's id at the integration, 32 hex digits"}
       requestBody:
@@ -1766,6 +1845,7 @@ paths:
         capabilities, cubes, settings, update, restart, reboot, audit,
         auth); viewer where absent.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
       requestBody:
         required: true
@@ -1797,6 +1877,7 @@ paths:
         secret too, and "" clears it. The key cannot be changed. A change
         of the issuer, or enabling, checks the issuer as POST does.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -1864,7 +1945,7 @@ paths:
     post:
       summary: Create a role
       x-capability: roles
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1891,7 +1972,7 @@ paths:
       summary: Rename a role or change its set
       x-capability: roles
       description: Absent fields stay. owner cannot be changed (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1939,7 +2020,7 @@ paths:
       summary: Disable or enable a role
       x-capability: roles.disable
       description: A disabled role's users keep their login and are refused every route. owner cannot be disabled (403).
-      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/roleKey"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -1979,6 +2060,7 @@ paths:
       x-capability: capabilities
       description: A disabled capability is denied to every role but owner, whatever the role's set says.
       parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
         - {$ref: "#/components/parameters/idempotencyKey"}
         - {name: key, in: path, required: true, description: The capability, schema: {type: string, example: pair}}
       requestBody:
@@ -2270,7 +2352,12 @@ paths:
         with the room's members (0x20 both ways, after a wakeup), given
         the room's group (0x22) and listed under name, without name under
         the default "<room name> <type> <n>" a repair's listing gives;
-        without room_id it answers 409. A thermostat put into a room, by
+        without room_id it answers 409. The metadata of a move or an add
+        sets the master of the room left and of the room entered: a master
+        still a radiator or wall thermostat of the room stays, else the
+        room's wall thermostat, else its first radiator thermostat, never
+        a window contact or an eco switch, 000000 where neither is left
+        (FakeGroup v1.1, Block 6). A thermostat put into a room, by
         an add or a move, then gets the room's state and settings: 0x40
         to the device directly with the room's state from before the
         change, read before the device is linked and held for the room
@@ -2401,7 +2488,8 @@ paths:
         device in room 255 by its C line is not unlinked. Then t: with
         the force flag, which makes the Cube send the device a factory
         reset; then the metadata without it, where it was listed. A device
-        the metadata lists without a C line loses its entry alone. The
+        the metadata lists without a C line loses its entry alone. Either
+        metadata sets the master of the room left as a move does. The
         server's copy forgets the device at once. A device that never
         answers stays in the Cube's memory and comes back, unlisted, with
         the next full read.
@@ -3573,6 +3661,55 @@ paths:
         "429": {$ref: "#/components/responses/LockedOut"}
         "502": {$ref: "#/components/responses/RepairStopped"}
         "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/rooms/{id}/wakeup:
+    post:
+      summary: Wake up a room's devices, which then listen for about a minute
+      x-capability: repair
+      description: |
+        Sends z:1e,G,<room>, the room's id in two hex digits, through the
+        Cube's queue, held by its duty-cycle and memory-slot holds as every
+        radio command is. It reaches the devices whose C line names the
+        room; they then listen for about a minute, whatever the value, so
+        that what follows reaches them at once. It costs about 3 % of the
+        duty cycle (docs/cube-protocol.md). No preview and no plan.
+        accepted says whether the Cube answered the line with A:, which
+        says nothing of who heard it; the budget is the one the Cube last
+        reported, an A: carrying none. A second wakeup of the room
+        replaces one still waiting in the queue, which answers 409.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/id"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200": {$ref: "#/components/responses/WakeupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
+  /api/v1/cubes/{sn}/devices/{rf}/wakeup:
+    post:
+      summary: Wake up one device, which then listens for about a minute
+      x-capability: repair
+      description: |
+        Sends z:1e,D,<rf> through the Cube's queue, held by its duty-cycle
+        and memory-slot holds as every radio command is: the device,
+        named by its radio address or its serial, in a room or in none,
+        then listens for about a minute. It costs about 2 to 3 % of the
+        duty cycle. A virtual wall thermostat is no device of the Cube
+        (wake its room), nor is the Cube itself: both 400. No preview and
+        no plan; the answer is that of POST …/rooms/{id}/wakeup.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/rf"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200": {$ref: "#/components/responses/WakeupResult"}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Superseded"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
   /api/v1/cubes/{sn}/reboot:
     post:
       summary: Reboot the Cube (UDP R), which drops the radiograms it has not delivered
@@ -3662,6 +3799,44 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
+  /api/v1/cubes/{sn}/clock:
+    post:
+      summary: Set the Cube's clock to the server's time, which the Cube then sends to its devices by radio
+      x-capability: cubes
+      description: |
+        Sends v:<the Cube's time-zone rules>,<the server's time> through the
+        Cube's queue: the rules are the Cube's own (config tz_winter and
+        tz_summer), the time the server's clock as the line goes, in
+        seconds since 2000-01-01 00:00 UTC, 8 hex digits. On the test Cube
+        the Cube answered A: and then sent the new time to its devices by
+        radio on its own (docs/cube-protocol.md). That costs about 8 points
+        of the duty cycle per device the Cube shows (estimate_pct, the
+        Cube's clock_estimate_pct), and the queue holds the line until the
+        duty cycle leaves room for it below the queue's limit, 95 %; an
+        estimate above it waits for an empty duty cycle. A line still held
+        when the request ends, after two minutes, is not sent. Once the Cube
+        took the line, the log's clock_set event records it, and the server
+        reads the Cube again 15 s later: its greeting's clock settles a
+        cube_clock warning where it agrees. A second request replaces one
+        still waiting in the queue, which answers 409. No body.
+      parameters: [{$ref: "#/components/parameters/sn"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      responses:
+        "200":
+          description: The Cube took the line, or answered it otherwise (accepted false)
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ClockResult"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409":
+          description: The Cube reboots (link rebooting), its serial or address is not known yet, or a newer request took the request's place before its turn
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "429": {$ref: "#/components/responses/LockedOut"}
+        "502": {$ref: "#/components/responses/CubeError"}
+        "503": {$ref: "#/components/responses/NotConnected"}
   /api/v1/cubes/{sn}/pairing:
     post:
       summary: Start pairing (inclusion mode)
@@ -3881,8 +4056,16 @@ paths:
         set them; its battery is one by its level, the battery event at
         low, settled by the next at ok, not by the Cube's flag. A
         wall_reset's counterpart is its room's members agreeing again (a
-        disagree of its room, outcome agree). The audit's lines for a
-        holder of audit only. The alerts the signed-in user marked seen
+        disagree of its room, outcome agree). A failed sign-in
+        (login_failed) is settled by a person's settle alone, of who may
+        settle it, which a later sign-in of the name does not do. The
+        audit's lines for a holder of audit only, but for the failed
+        sign-ins, which are there also for whoever may settle them with
+        users, every one, or with guests, those on the name of a guest it
+        reaches; a failed sign-in carries settle for a caller who may
+        settle it. One on the caller's own name that none of audit, users
+        and guests shows the caller is not listed here but in GET
+        /api/v1/me. The alerts the signed-in user marked seen
         (the preference log.seen) are left out, unless seen asks for them.
         A Cube without a row in the store adds nothing, and a Cube removed
         takes its alerts with its row; without a store, none.
@@ -3911,7 +4094,12 @@ paths:
         come (settle in GET /api/v1/log/alerts), is settled for every
         user: the server writes a settled line at info, source system,
         into the log the alert is in, the Cube's or the server's, with who
-        settled it in by and the alert's line and kind in its summary. No
+        settled it in by and the alert's line and kind in its summary. A
+        failed sign-in (login_failed) is settled by a holder of users, any
+        name's; by a holder of guests, one on the name of a guest it
+        reaches; and by the user of that name, signed in and not through
+        an integration, for one since the account was made, also where it
+        is not among their alerts; its settled line is the audit's. No
         body. Sends nothing to a Cube; audited as log.settle, target
         line:<id>.
       parameters:
@@ -3928,9 +4116,13 @@ paths:
                   ok: {type: boolean}
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
-        "403": {$ref: "#/components/responses/Forbidden"}
+        "403":
+          description: "The capability read is missing, or the line is a failed sign-in among the caller's alerts that the caller may not settle (code alert_settle_forbidden)"
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
         "404":
-          description: "No open alert of the user's has that id: no such line, one settled already, or an audit's line for a user without audit (code alert_unknown)"
+          description: "No open alert of the user's has that id, nor an open failed sign-in on their own name: no such line, one settled already, or an audit's line that the user does not see (code alert_unknown)"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -4014,7 +4206,8 @@ paths:
         and drift, source device (a thermostat off
         its week programme: outcome not_following, follows or left_auto);
         the server's sign-ins, source server, for a
-        user with audit alone: login, login_failed, locked_out; the LAN
+        user with audit alone: login, login_failed, locked_out, and the
+        settled line of a failed sign-in; the LAN
         proxy's, source proxy: proxy_connected, proxy_disconnected,
         proxy_refused, proxy_discarded, proxy_deleted, proxy_delete_refused,
         proxy_pairing, proxy_warning. A state
@@ -4146,7 +4339,10 @@ paths:
         at a used-up duty cycle before the budget is read again), the
         intervals at the next start;
         window_warn_after and window_alert_after (1m to 24h, the alert not
-        under the warning, at once), how long a window may stay open; the whole
+        under the warning, at once), how long a window may stay open;
+        clock_warn and clock_error (5m to 3h, 15m and 30m by default, the
+        error above the warning, at once), how far off a device's clock
+        may be before it is a warning, then an error; the whole
         numbers, auth.key_idle_days among them (0 to 3650, 0 by default
         for off: an API key unused for that many days ends, its session
         with it, at once; a key kept from it and the settings file's key
@@ -4175,7 +4371,7 @@ paths:
         capability audit as well as settings: without it the request is
         refused, 403 capability_required_to_set, before any of its keys is
         written.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -4295,12 +4491,12 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "500":
-          description: The helper could not be asked or started
+          description: "The helper could not be asked or started, with the code of the cause where the server knows it"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
         "502":
-          description: The release check failed
+          description: "The release check or the package source failed, why as the params' reason, with its cause's code where the server knows it"
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Error"}
@@ -4694,6 +4890,8 @@ paths:
               schema: {$ref: "#/components/schemas/Error"}
   /api/v1/server-backups/upload:
     post:
+      parameters:
+        - {$ref: "#/components/parameters/passwordProof"}
       summary: Upload a server backup made elsewhere to the local target
       x-capability: backup.server
       description: |
@@ -4888,7 +5086,7 @@ paths:
         restore could write onto each (POST /api/v1/cubes/{sn}/restore).
         The key is held in memory for the request alone, never written,
         and kept by no audit row.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -5004,7 +5202,7 @@ paths:
         target that took a copy is pruned after, as the schedule would. A
         backup made by hand that failed is made again by hand (409). It
         reveals nothing, the file being encrypted.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup and the steps the retry took
@@ -5076,7 +5274,7 @@ paths:
       summary: Pull a server backup from a target to the local target
       x-capability: backup.server
       description: The copy stays on the local target until it is deleted, whatever its retention.
-      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}]
+      parameters: [{$ref: "#/components/parameters/serverBackupID"}, {$ref: "#/components/parameters/serverBackupTarget"}, {$ref: "#/components/parameters/passwordProof"}]
       responses:
         "200":
           description: The backup with its copies
@@ -5138,6 +5336,8 @@ paths:
                   found: {type: integer}
                   skipped: {type: array, items: {type: string}}
                   scan_error: {type: string}
+                  scan_error_code: {type: string, description: "The code of scan_error, where it has one (docs/api-v1.md, \"Error codes\")"}
+                  scan_error_params: {type: object, additionalProperties: true, description: "The params of scan_error_code, by name"}
                   host_key: {type: string, description: "An SFTP host's key, SHA256:…, where the scan stopped at it: to compare with the host's and confirm as the target's host_key"}
                   pinned_host_key: {type: string, description: The host_key confirmed, where the host's differs from it}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -5224,7 +5424,9 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
-                  error: {type: string}
+                  error: {type: string, description: Why the test did not pass}
+                  code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\")"}
+                  params: {type: object, additionalProperties: true, description: "The params of code, by name"}
                   host_key: {type: string, description: "An SFTP host's key, SHA256:…, not confirmed or not the one confirmed: to compare with the host's and confirm as the target's host_key"}
                   pinned_host_key: {type: string, description: The host_key confirmed, where the host's differs from it}
         "401": {$ref: "#/components/responses/Unauthorized"}
@@ -5264,7 +5466,7 @@ paths:
         than 100 characters, or with a control or an invisible formatting
         character (the zero-width joiner of emoji aside), is refused with
         code server_backup_key_label_bad.
-      parameters: [{$ref: "#/components/parameters/idempotencyKey"}]
+      parameters: [{$ref: "#/components/parameters/idempotencyKey"}, {$ref: "#/components/parameters/passwordProof"}]
       requestBody:
         required: true
         content:
@@ -5787,6 +5989,41 @@ components:
       in: query
       description: "Groups to leave alone, comma separated: names, settings, programs, clock"
       schema: {type: string, example: "names,clock"}
+    passwordProof:
+      name: X-Massimo-Password-Proof
+      in: header
+      required: false
+      description: >-
+        A proof of the password of the caller's user, from POST
+        /api/v1/login/start with the purpose proof, or POST /api/v1/login
+        with it, good once for five minutes: where the change gives access
+        and the caller is asked (403 password_needed), it lets the change
+        through, and marks a session as having just entered the password
+        (docs/api-v1.md, "The password asked again"). A wrong, used, old or
+        another user's proof is 403 password_proof_wrong. A retry with the
+        same Idempotency-Key replays a 403: send the proof with a new key.
+      schema: {type: string}
+    keyProof:
+      name: X-Massimo-Key-Proof
+      in: header
+      required: false
+      description: >-
+        The phone's signature of a key bound to it (AP MobileApp v1.7, D151-D,
+        D152-C, D161-C): t=<the server's Unix time in seconds as the phone
+        estimates it from the Date of the server's answers>, d=<the
+        correction applied, the phone's clock less the server's, signed,
+        optional, only logged>, w=<window>, s=<signature>, the window t less
+        30 divided by 30, the signature ES256 (DER, base64url) over the
+        SHA-256 of "massimo key proof v1\n", the purpose (request), the
+        window and the key id, each but the last followed by a line feed;
+        t and d are not signed, so that one signature serves its window.
+        Required on every request of a bound key or of a session made from
+        it, the one that takes a ticket for the event stream included; the
+        server takes its current window and the two before. A t more than 30
+        s off the server's time is 401 clock_off, its offset (t less the
+        server's time) signed. The proof of purpose make, which makes a
+        bound key, is the body's bind_proof instead.
+      schema: {type: string}
     idempotencyKey:
       name: Idempotency-Key
       in: header
@@ -5893,6 +6130,11 @@ components:
               discarded: {type: boolean, description: Always false on 200; a discarded command answers 502}
               budget: {$ref: "#/components/schemas/Budget"}
               confirmation: {type: string, enum: [pending, confirmed], description: "A setpoint, a key lock or a display mode: pending until the devices' states show it (the devices' and the room's confirmation, the log's unconfirmed line after five minutes); a configuration or a week programme until their configurations show it (the line after the last re-read, about six minutes). Confirmed where each shows it already. Absent for other writes"}
+    WakeupResult:
+      description: The Cube took the wakeup's line
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/WakeupResult"}
     BadRequest:
       description: Bad input
       content:
@@ -6137,7 +6379,7 @@ components:
         name: {type: string, description: "The login name: 1 to 64 of letters, digits, '.', '_', '-' and '@', case does not matter", example: anna}
         display_name: {type: string, maxLength: 64}
         role: {type: string, description: "A role's key; viewer when absent, owner for the first owner"}
-        password: {type: string, minLength: 8, maxLength: 64, description: "8 to 64 characters, Unicode code points as sent, without the user's or the server's name. Absent for a user with keys only, and an empty one counts as absent; this or record for the first owner"}
+        password: {type: string, minLength: 8, maxLength: 64, description: "8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name. Absent for a user with keys only, and an empty one counts as absent; this or record for the first owner"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url (POST /api/v1/users/{name}/register)"}
         ksf: {type: string, description: "The record's key stretching, as the registration answered it: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
         disabled: {type: boolean}
@@ -6149,7 +6391,7 @@ components:
         role: {type: string}
         disabled: {type: boolean}
         expires_at: {type: string, format: date-time, nullable: true, description: null clears the end date}
-        password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, without the user's or the server's name"}
+        password: {type: string, description: "Empty removes the password; any other has 8 to 64 characters, Unicode code points as sent, none of the commonest passwords, without the user's or the server's name"}
         current_password: {type: string, description: "Required when a user sets its own password, unless proof is given"}
         record: {type: string, description: "A password of auth_version 2 in place of password: the registration record, base64url"}
         ksf: {type: string, description: "The record's key stretching: m=<KiB>,t=<passes>,p=<lanes>", example: "m=19456,t=2,p=1"}
@@ -6204,6 +6446,7 @@ components:
         user: {type: string, description: The login name; case does not matter}
         password: {type: string}
         label: {type: string, maxLength: 64, description: Names the session under the user's tokens; the User-Agent when absent}
+        purpose: {type: string, enum: [proof], description: "A proof of the password, {proof, expires_at}, in place of a session, for X-Massimo-Password-Proof (docs/api-v1.md, \"The password asked again\")"}
         login:
           type: string
           description: >-
@@ -6359,6 +6602,10 @@ components:
             With login, for a user of auth_version 1: a proof, good once for five minutes, to set the user's own
             record with in PUT /api/v1/users/{name} without the password
         provider: {type: string, description: "After a sign-in through an OpenID Connect provider: the provider's key"}
+        failed_sign_ins:
+          type: array
+          description: "As GET /api/v1/me lists them; absent where there are none"
+          items: {$ref: "#/components/schemas/FailedSignIn"}
     RowUser:
       type: object
       description: >-
@@ -6496,11 +6743,23 @@ components:
         from_settings: {type: boolean, description: "In a user's token list, true on the key that is the settings file's MASSIMO_API_TOKEN, which is changed or removed there and not revoked through the API; absent on any other"}
         made_by: {type: integer, description: "The API key that made this key, as the bearer of its POST /api/v1/users/{name}/tokens (AP KeyLife, D5-A); absent for a key made by a session, the command line, the bootstrap or an integration's approval, and for a session. A revoke of that key revokes this one"}
         idle_exempt: {type: boolean, description: "An API key kept from the idle limit (the setting auth.key_idle_days; AP KeyLife, D7-A), the settings file's always; absent for one held to it and for a session"}
-        idle_ends_at: {type: string, format: date-time, description: "When an API key ends unused: its last use, its session's included, or its making where it was never used, plus the limit's days. Absent where the limit is off, the key kept from it, and for a session; in the past for a key that ended so"}
+        idle_ends_at: {type: string, format: date-time, description: "When an API key ends unused: its last use, its session's included, or its making where it was never used, or its last new secret where that came later (AP KeyLife, D12-A), plus the limit's days. Absent where the limit is off, the key kept from it, and for a session; in the past for a key that ended so"}
         ended:
           type: string
           enum: [idle, expired]
           description: "Why an API key has ended, listed to be revoked: idle, unused past the limit; expired, past its end date. Absent while it lives. It lives again where the limit is raised or turned off, the key kept from it, or its end date moved later or removed (AP KeyLife, D6-A); its use never brings it back"
+        allowed_from:
+          type: array
+          items: {type: string}
+          description: "The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3, D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32); absent for anywhere. A session made from a key shows its key's in GET /api/v1/me, and none in a user's list"
+          example: ["192.0.2.10/32", "2001:db8::/64"]
+        manages_users: {type: boolean, description: "The switch of a key held to addresses by which, used directly, it adds users, sets other users' passwords and gives them roles without the password (AP KeyLife v1.3, D26-A, D45-A); absent for off"}
+        bound: {type: boolean, description: "An API key bound to the phone that made it (AP MobileApp v1.7, D147-E): it answers, and so does its session, only with the phone's signature in X-Massimo-Key-Proof; absent for off and for a session, whose key says it"}
+        refused_from: {type: string, description: "The address of the last request of an API key, or of a session made from it, refused for a missing or wrong signature or for an address outside the key's list (AP MobileApp v1.7, D150-F); written at most once a minute per key; absent until one was"}
+        refused_at: {type: string, format: date-time, description: "When that request was refused; absent until one was"}
+        secret_at: {type: string, format: date-time, description: "When an API key last took a new secret (POST …/tokens/{id}/rekey, AP KeyLife, Block 5); absent for a key that never did and for a session"}
+        secret_by: {type: string, description: "Who gave the key that new secret: the name of the user, or of whoever manages the user and did it (AP MobileApp, D143-A). Only in a user's own list of tokens (GET /api/v1/users/{name}/tokens), for the user and whoever may manage it; from the latest token.rekey row of the audit, so absent where none is left"}
+        secret_from: {type: string, description: "The address the new secret was asked for from (AP MobileApp, D143-A); as secret_by"}
     NewKey:
       type: object
       description: "An API key with its secret, shown once: made by POST /api/v1/users/{name}/tokens, or given a new secret by POST …/tokens/{id}/rekey (AP KeyLife, Block 5); a retry with the same Idempotency-Key answers without token"
@@ -6511,10 +6770,21 @@ components:
         kind: {type: string, enum: [api]}
         label: {type: string}
         created_at: {type: string, format: date-time, description: "When the key was made; a new secret keeps it"}
+        allowed_from: {type: array, items: {type: string}, description: "The addresses the key is held to, the list a bearer held to addresses gave it included (AP KeyLife v1.3, D44-A); absent for anywhere"}
+        manages_users: {type: boolean, description: "The key's switch to manage other users without the password (AP KeyLife v1.3, D45-A); absent for off"}
+        bound: {type: boolean, description: "The key is bound to its phone (AP MobileApp v1.7, D147-E); absent for off"}
     TokenHeirs:
       type: array
       description: "The ids of the keys a revoke took with the token, the keys it made and theirs (made_by), oldest first; [] for none"
       items: {type: integer}
+    FailedSignIn:
+      type: object
+      description: A failed sign-in on the user's own name that nobody has settled yet
+      required: [id, time, remote]
+      properties:
+        id: {type: integer, description: "Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles"}
+        time: {type: string, format: date-time}
+        remote: {type: string, description: The address it came from}
     Me:
       type: object
       properties:
@@ -6532,7 +6802,13 @@ components:
         setup: {type: boolean, description: The first owner can be created from here}
         kept_open: {type: boolean, description: "An open server kept open on purpose (the setting auth.keep_open): the web UI does not ask for the first owner"}
         new_box: {type: boolean, description: "With setup, a store that holds no configured Cube, room or integration: the server may start from a backup (POST /api/v1/setup/backup)"}
+        password_until: {type: string, format: date-time, description: "Until when the caller's session is taken as having just entered a password, so that a change that gives access does not ask for it; absent for none and for a key"}
+        first_password: {type: boolean, description: "The server has never had a password or an account at a sign-in provider: one's own first password is set unasked"}
         token: {$ref: "#/components/schemas/Token"}
+        failed_sign_ins:
+          type: array
+          description: "The failed sign-ins on a regular user's own name since the account was made that nobody has settled yet, newest first; absent where there are none, through an integration, for an integration's user and outside users mode"
+          items: {$ref: "#/components/schemas/FailedSignIn"}
         integration:
           type: object
           nullable: true
@@ -6638,6 +6914,34 @@ components:
           type: string
           enum: [unchanged, unlinked, unpaired, parked, removed]
           description: "Where a replacement stopped: the predecessor's state on the Cube then; unlinked out of its room's links, still listed in its room; unpaired no longer paired, still in the room and device list; parked in room 0 under its parked name, paired. For remove, an earlier run's unlink leaves no trace in the Cube's lines, so a retry after one that stopped there says unchanged"
+    WakeupResult:
+      description: >-
+        A wakeup on demand of a room or a device: whether the Cube answered
+        its line with A:, which says nothing of who heard it, the line, and
+        the budget the Cube last reported, an A: carrying none
+      type: object
+      required: [ok, accepted, line]
+      properties:
+        ok: {type: boolean}
+        accepted: {type: boolean, description: "Whether the Cube answered the line with A:"}
+        line: {type: string, description: "The line sent, such as z:1e,G,06 or z:1e,D,0abcde"}
+        budget: {$ref: "#/components/schemas/Budget"}
+    ClockResult:
+      description: >-
+        The Cube's clock set (POST …/clock): whether the Cube answered the
+        line with A:, the line and the time it carries, the devices the
+        estimate counts and the estimate, and the budget the Cube last
+        reported, an A: carrying none
+      type: object
+      required: [ok, accepted, line, time, devices, estimate_pct]
+      properties:
+        ok: {type: boolean}
+        accepted: {type: boolean, description: "Whether the Cube answered the line with A:"}
+        line: {type: string, description: "The line sent, such as v:Q0VUAAAKAAMAAA4QQ0VTVAADAAIAABwg,327cf7b8"}
+        time: {type: string, format: date-time, description: "The server's time the line carries, as it was sent"}
+        devices: {type: integer, description: "The devices the Cube shows, which the estimate counts"}
+        estimate_pct: {type: integer, description: "What the Cube's sending of the time to its devices is expected to cost of its duty cycle, in points: about 8 per device"}
+        budget: {$ref: "#/components/schemas/Budget"}
     RestorePlan:
       type: object
       required: [plan, radio_commands, duty_cost_pct, budget]
@@ -6734,6 +7038,17 @@ components:
             The start's own text, which may quote a value, a secret's named by
             its variable; for the file, its error naming the file and the
             line by its number
+        code:
+          type: string
+          description: >-
+            The refusal's code (docs/api-v1.md, "Error codes"), or its
+            error's cause; absent where the server knows neither
+        params:
+          type: object
+          additionalProperties: true
+          description: >-
+            The params of code, by name, a secret's value never among them but
+            its variable's name
     RebootInfo:
       type: object
       required: [available]
@@ -6768,9 +7083,11 @@ components:
     SystemInfo:
       type: object
       description: What System info shows, GET /api/v1/system
-      required: [version, started_at, install, os, arch, client_ip, now, interfaces, cube_proxies]
+      required: [version, started_at, install, os, arch, client_ip, now, interfaces, cube_proxies, common_passwords]
       properties:
         version: {type: string, description: "The build version with the Go details, as /healthz has it"}
+        common_passwords: {type: boolean, description: "Whether a new password that is one of the commonest is to be refused, as /healthz has it; System info warns where it is false."}
+        common_passwords_unavailable: {type: string, description: "Why the server itself cannot check a password against the common ones although common_passwords is true, SHA-1 being refused (GODEBUG=fips140=only): the web UI still checks, the users' API takes such a password. Absent where the server checks, or the list is turned off. System info warns where it is there.", example: "crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode"}
         started_at: {type: string, format: date-time, description: When the server process started.}
         tls: {$ref: "#/components/schemas/CertStatus"}
         install:
@@ -6817,6 +7134,8 @@ components:
               addr: {type: string}
               listening: {type: boolean}
               error: {type: string, description: The last try's error; absent while it listens.}
+              error_code: {type: string, description: "The code of error's cause (docs/api-v1.md, \"Error codes\"); absent for a cause not known, and while it listens."}
+              error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name."}
               since: {type: string, format: date-time, description: The first failure; absent while it listens.}
               next_try: {type: string, format: date-time, description: When it is tried again; absent while it listens.}
               tries: {type: integer, description: The tries so far; absent while it listens.}
@@ -6842,6 +7161,8 @@ components:
                 trusted: {type: boolean, description: Valid for the host against the system's roots.}
                 checked_at: {type: string, format: date-time}
                 error: {type: string, description: Why the last check failed.}
+                error_code: {type: string, description: "The code of error, its cause's or the server's own (docs/api-v1.md, \"Error codes\"); absent for a cause not known."}
+                error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name."}
     StoreInfo:
       type: object
       required: [file, schema, min_reader, binary, node, tenant, rows]
@@ -6863,6 +7184,8 @@ components:
       properties:
         addr: {type: string}
         error: {type: string, description: The last try's error}
+        error_code: {type: string, description: "The code of error's cause (docs/api-v1.md, \"Error codes\"); absent for a cause not known"}
+        error_params: {type: object, additionalProperties: true, description: "The params of error_code, by name"}
         since: {type: string, format: date-time, description: The first failure}
         next_try: {type: string, format: date-time}
         tries: {type: integer}
@@ -6908,11 +7231,15 @@ components:
         latest: {type: string, description: "The version an update would install: the newest signed release the channel takes, of its own flavour or a more stable one; where apt or brew owns the binary, the newest its package source has, never newer than the signed release"}
         released: {type: string, description: "The newest signed release, where the package source has it not yet"}
         source_error: {type: string, description: "Why the package source (apt's index, brew's formula) could not be read; nothing is available then"}
+        source_error_code: {type: string, description: "The code of source_error's cause (docs/api-v1.md, \"Error codes\"); absent for an error of no cause the server knows"}
+        source_error_params: {type: object, additionalProperties: true, description: "The params of source_error_code, by name"}
         held: {type: string, description: "A version the update helper found nothing to install for (up-to-date), held back until a check made after it finds it in the package source"}
         release_url: {type: string, description: "The page of the newest signed release"}
         available: {type: boolean, description: "latest is newer than current, and not held back"}
         checked_at: {type: string, format: date-time}
-        check_error: {type: string}
+        check_error: {type: string, description: "Why the check for a release failed"}
+        check_error_code: {type: string, description: "The code of check_error's cause (docs/api-v1.md, \"Error codes\"); absent for an error of no cause the server knows"}
+        check_error_params: {type: object, additionalProperties: true, description: "The params of check_error_code, by name"}
         can_update: {type: boolean, description: POST would start an update}
         blocked: {type: string, description: "Why an update cannot be started from the API (a package manager owning the binary without a helper of its own, no token, no helper, on Windows and under brew a listen address the helper cannot ask /healthz at, named by its setting, a development build)"}
         blocked_code: {type: string, description: "The code of blocked, the refusal a POST meets now (docs/api-v1.md, \"Error codes\")"}
@@ -6953,6 +7280,8 @@ components:
           properties:
             state: {type: string, enum: [ready, no_key, failed], description: "ready: an update takes one, local and pinned for 30 days; no_key: no key is set, and an update goes on without one; failed: the last update's backup failed, and no update has started since"}
             error: {type: string, description: "Why it failed, for failed"}
+            code: {type: string, description: "The code of error, the server's own or its cause's (docs/api-v1.md, \"Error codes\"); absent for an error without one"}
+            params: {type: object, additionalProperties: true, description: "The params of code, by name"}
             at: {type: string, format: date-time, description: "When it failed, for failed"}
         starting: {$ref: "#/components/schemas/UpdateStarting"}
         start_error:
@@ -6961,6 +7290,8 @@ components:
           required: [error, at]
           properties:
             error: {type: string}
+            code: {type: string, description: "The code of error, the server's own or its cause's (docs/api-v1.md, \"Error codes\"); absent for an error without one"}
+            params: {type: object, additionalProperties: true, description: "The params of code, by name"}
             at: {type: string, format: date-time}
     UpdateStarting:
       type: object
@@ -7136,6 +7467,17 @@ components:
             full_since: {type: string, format: date-time, description: "The first reading below 2, for error"}
             free_slots: {type: integer, description: The free slots at the last reading}
             logged: {type: string, format: date-time, description: When the log's slots event of the level was given}
+        clock_off:
+          type: object
+          description: "The Cube's clock more than 5 minutes off the server's at a greeting, by its H line, while the log's cube_clock warning stands; absent otherwise (docs/api-v1.md, GET /api/v1/cubes)"
+          required: [offset_s, cube_time, server_time, since, logged]
+          properties:
+            offset_s: {type: integer, description: "How far the Cube's clock is ahead of the server's, in seconds, negative behind: to about 30 s, the H line having minutes only"}
+            cube_time: {type: string, example: "2026-11-03 19:51", description: "The H line's date and time at the newest greeting, the Cube's own time zone"}
+            server_time: {type: string, example: "2026-11-03 19:45:00", description: The server's clock at that greeting in the Cube's time zone}
+            since: {type: string, format: date-time, description: "The first greeting of the run that found it off, or the stored warning's"}
+            logged: {type: string, format: date-time, description: When the log's cube_clock warning was given}
+        clock_estimate_pct: {type: integer, description: "What setting the Cube's clock and its devices' (POST …/clock) is expected to cost of its duty cycle, in points: about 8 per device it shows"}
         problems:
           type: array
           description: "The Cube's visible devices with a problem (a communication or link error, a battery level weak or low, or the battery flag where the server keeps no level, a window open), each with its room's name; absent where none"
@@ -7274,7 +7616,7 @@ components:
         list_room_name: {type: string}
         cube_type: {$ref: "#/components/schemas/DeviceType"}
         list_type: {$ref: "#/components/schemas/DeviceType"}
-        why: {type: string, enum: [no_device, other_room, not_thermostat], description: A master's finding}
+        why: {type: string, enum: [none, no_device, other_room, not_thermostat], description: A master's finding}
         since: {type: string, format: date-time, description: When the server first found it}
     DeviceType:
       type: string
@@ -7316,7 +7658,7 @@ components:
           allOf: [{$ref: "#/components/schemas/FailedRadiogram"}]
         time: {type: string, format: date-time}
         seen: {type: boolean, description: "With seen=true: whether the signed-in user marked it seen; absent without"}
-        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; absent otherwise"}
+        settle: {type: boolean, description: "True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a kind that no later event and no end settles, or a command, an unconfirmed write or a wall_reset, beside its counterpart; of a failed sign-in only where the caller may settle it; absent otherwise"}
         line:
           type: object
           additionalProperties: true
@@ -7383,6 +7725,42 @@ components:
             it (low), or at once when someone marks new batteries (POST
             …/devices/{rf}/battery). Absent for a virtual wall thermostat and a
             device without state
+        clock:
+          type: object
+          required: [level]
+          description: >-
+            A radiator or wall thermostat's clock as the server estimates it at
+            the switch points of its week programme in auto mode: known, with
+            its offset and level by clock_warn and clock_error, or unknown with
+            why. Absent for a virtual wall thermostat and a device that is no
+            thermostat
+          properties:
+            level:
+              type: string
+              enum: [ok, warn, error, unknown]
+            offset_s:
+              type: integer
+              description: >-
+                How far the device's clock is ahead of the server's, negative
+                behind, in whole minutes as seconds; with a known level only
+            seen:
+              type: string
+              format: date-time
+              description: >-
+                When the server saw the switch point that told it; with a known
+                level only
+            why:
+              type: string
+              enum: [batteries, wall_return, time_change, cube_restart, clock_set,
+                no_report, not_auto, no_switch, waiting]
+              description: >-
+                With unknown: the event since which it is not known (batteries,
+                wall_return, time_change, cube_restart, clock_set), or what gives no
+                estimate yet (no_report, not_auto, no_switch, waiting)
+            since:
+              type: string
+              format: date-time
+              description: With an event's why, when it came
         comfort_temp: {type: number, description: "A radiator or wall thermostat's comfort temperature, from its configuration (C line); absent for another device and where the Cube sent none"}
         eco_temp: {type: number, description: "A radiator or wall thermostat's eco temperature, from its configuration (C line); absent for another device and where the Cube sent none"}
         stale: {type: boolean, description: "Radiator or wall thermostat whose entry has not changed for its stale threshold (stale_after, 50 hours, or stale_after_wall, 24 hours): out of range, flat battery, or just quiet. Present when true. A virtual wall thermostat is stale when every source of its actual_temp is"}
@@ -7553,6 +7931,7 @@ components:
         request_expires: {type: string, format: date-time, description: "Until when a request waits, or an approved integration may collect its key; absent once collected"}
         request_remote: {type: string, description: The address the request came from}
         key_issued_at: {type: string, format: date-time}
+        key_from: {type: array, items: {type: string}, description: "The addresses its approval held its key to (key_from_request; AP KeyLife v1.3, D25-A), absent for anywhere"}
         created_at: {type: string, format: date-time}
         seen: {type: boolean, description: The last look at the LAN saw its installation id}
         users:
@@ -7668,7 +8047,9 @@ components:
         step: {type: string, enum: [make, copy, prune, scan, check, pull, upload]}
         target: {type: string, description: The target's name}
         ok: {type: boolean}
-        error: {type: string}
+        error: {type: string, description: Why the step failed}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\")"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         removed: {type: integer, description: What a prune removed}
         added: {type: integer, description: What a scan added}
     ServerBackup:
@@ -7688,6 +8069,8 @@ components:
         manifest: {type: object, additionalProperties: true, description: 'manifest.json, plain and signed (docs/store.md, "Server backups")'}
         pinned_until: {type: string, format: date-time, nullable: true}
         error: {type: string, description: A failed one's last error}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\"); an error kept before the server gave codes has none"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         tries: {type: integer}
         next_try: {type: string, format: date-time, nullable: true}
         copies: {type: array, items: {$ref: "#/components/schemas/ServerBackupCopy"}}
@@ -7702,7 +8085,9 @@ components:
         pulled: {type: boolean, description: 'Put there by hand, kept until deleted'}
         pushed_at: {type: string, format: date-time, nullable: true}
         checked_at: {type: string, format: date-time, nullable: true}
-        error: {type: string}
+        error: {type: string, description: Why a copy failed or is missing}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\"); an error kept before the server gave codes has none"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         tries: {type: integer}
         next_try: {type: string, format: date-time, nullable: true}
     ServerBackupTargetState:
@@ -7864,7 +8249,11 @@ components:
         env: {type: boolean, description: The backup holds an env file}
         tls: {type: integer, description: The TLS files it holds}
         env_refused: {type: string, description: 'Why the env file could not be put in place on this server, asked for or not; empty where it could or the backup holds none'}
+        env_refused_code: {type: string, description: "The code of env_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        env_refused_params: {type: object, additionalProperties: true, description: "The params of env_refused_code, by name"}
         tls_refused: {type: string, description: 'Why the TLS files could not be put in place on this server, asked for or not; empty where they could or the backup holds none'}
+        tls_refused_code: {type: string, description: "The code of tls_refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        tls_refused_params: {type: object, additionalProperties: true, description: "The params of tls_refused_code, by name"}
         files: {type: array, items: {$ref: "#/components/schemas/ServerRestoreFile"}}
         restart:
           type: object
@@ -7872,8 +8261,12 @@ components:
             available: {type: boolean, description: This server can restart itself}
             by: {type: string}
             blocked: {type: string}
+            blocked_code: {type: string, description: "The code of blocked, where it has one (docs/api-v1.md, \"Error codes\")"}
+            blocked_params: {type: object, additionalProperties: true, description: "The params of blocked_code, by name"}
         report: {$ref: "#/components/schemas/ServerRestoreReport"}
         refused: {type: string, description: 'Why the restore would be refused: rows missing, a place this server cannot write, or no restart for users or the identity; empty for not'}
+        refused_code: {type: string, description: "The code of refused, where it has one (docs/api-v1.md, \"Error codes\")"}
+        refused_params: {type: object, additionalProperties: true, description: "The params of refused_code, by name"}
     ServerRestoreResult:
       type: object
       properties:
@@ -7883,7 +8276,11 @@ components:
             started: {type: boolean}
             by: {type: string}
             blocked: {type: string, description: Why the server did not restart; restart it by hand}
+            blocked_code: {type: string, description: "The code of blocked, where it has one (docs/api-v1.md, \"Error codes\")"}
+            blocked_params: {type: object, additionalProperties: true, description: "The params of blocked_code, by name"}
         error: {type: string, description: 'A failure after the store''s commit, a file not put in place; the server restarts all the same'}
+        code: {type: string, description: "The code of error, where it has one (docs/api-v1.md, \"Error codes\")"}
+        params: {type: object, additionalProperties: true, description: "The params of code, by name"}
         before_backup: {type: string, description: The pinned local backup taken first}
         before_backup_time: {type: string, format: date-time, description: 'When it was made: what the server wrote from then until restored_at is in neither'}
         restored_at: {type: string, format: date-time}

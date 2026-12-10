@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net"
 	"slices"
 	"strings"
@@ -171,8 +172,8 @@ func proxyWrite(t *testing.T, conn net.Conn, r *cube.Reader, data string) {
 // the budget reconnect only.
 func TestFollowUpAfterAProxyClientsWrite(t *testing.T) {
 	t.Parallel()
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	rg := startServer(t, withLog(nil), withOptions(Options{RefreshInterval: time.Hour,
 		FollowUpDelays:       []time.Duration{40 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond, 40 * time.Millisecond},
 		FollowUpReconnectGap: time.Millisecond, Proxy: []ProxyListener{{Addr: proxyAddr}}}), listenOn(ports))
@@ -220,5 +221,55 @@ func TestFollowUpAfterAProxyClientsWrite(t *testing.T) {
 	testkit.Eventually(t, "the second budget reconnect", func() bool { return fc.Connections() == 3 })
 	if after, others := sent(); after != before || others != 0 {
 		t.Fatalf("a setpoint re-read: %d re-reads of the device (%d before), %d of others", after, before, others)
+	}
+}
+
+// A write that arrives while its device's C line is re-read for an older
+// write keeps all its own re-reads: the re-read on its way counts for the
+// older write alone, and the newer write's expectation is not judged as
+// at the older write's last re-read (AP SteadyTests v1.13, Block 59,
+// D62-B). The fake's silence holds the re-read's answer; the newer write
+// is a 0x11 a client of the LAN proxy sent, followed as the proxy follows
+// it (proxyWrote). The fake never takes it, so its follow-up ends
+// unconfirmed after its own re-reads, each of them, and only then.
+func TestFollowUpOfAWriteDuringAReread(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{1, 2} {
+		t.Run(fmt.Sprintf("%d re-reads", n), func(t *testing.T) {
+			t.Parallel()
+			r := startServer(t, withLog(nil), withOptions(Options{FollowUpDelays: slices.Repeat([]time.Duration{20 * time.Millisecond}, n),
+				FollowUpReconnectGap: time.Millisecond}))
+			fc, rt, lines, logs := r.fc, r.rt, r.lines, r.log
+			changed := withEco(t, recorded(t), 0x0a010a, 17)
+			cfg, err := cube.ParseConfig(changed.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			th := cfg.Thermostat
+			m, err := cube.CmdSetTemperatures(cube.Target{RFAddress: 0x0a010a}, cube.TemperatureSettings{Comfort: th.ComfortTemp, Eco: th.EcoTemp,
+				Max: th.MaxSetpoint, Min: th.MinSetpoint, Offset: th.TempOffset, WindowOpen: th.WindowOpenTemp, WindowOpenMinutes: th.WindowOpenMins})
+			if err != nil {
+				t.Fatal(err)
+			}
+			newer, err := cube.ParseRadioCommand(m.Data)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// The older write, one whose C line is followed until it
+			// changes; its first re-read is held.
+			from := lines.Mark()
+			fc.SetSilent(true)
+			rt.afterWrite(0x0a010a)
+			lines.Await(t, from, "the older write's re-read", lineIs("c:0a010a"))
+			rt.proxyWrote(newer)
+			held := lines.Mark()
+			fc.SetSilent(false)
+
+			logs.Await(t, 0, "the newer write not confirmed", testkit.Msg("write not shown by its devices in time", "kind", "unconfirmed", "device", "0a010a"))
+			if got := lines.Count(held, lineIs("c:0a010a")); got != n {
+				t.Fatalf("the newer write not confirmed after %d re-reads of its own, want %d", got, n)
+			}
+		})
 	}
 }

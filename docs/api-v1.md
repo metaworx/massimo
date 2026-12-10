@@ -218,6 +218,23 @@ a reverse proxy on the box would otherwise pass the internet through as itself.
 `/healthz` is always open.
 The errors say which: `401` is a missing, wrong, revoked or expired token,
 `403` a token whose user may not do this.
+An API key held to a list of addresses, or a session made from it,
+used from an address in none of them,
+or through a forwarding peer that is not of `-trusted-proxies`,
+is `401` with `token_wrong`, "missing or wrong token", as a token that ended is,
+once the token is found (the address's lockout is checked before that),
+before its user is read,
+counted toward no lockout, its use not written (AP KeyLife v1.3, D25-A;
+AP MobileApp v1.7, D150-F; "Tokens"):
+no refusal tells a thief that a key lives,
+and the key's owners see the refusal, its time and its address
+on the key's row, `refused_from` and `refused_at`, and in the server's log.
+v0.18.0-alpha.1 answered `403` `key_address_refused`, a code that is gone.
+A key bound to its phone, or a session made from it, without the phone's
+signature is `401` `token_wrong` the same way, and a header whose time is
+more than 30 s off the server's is `401` `clock_off` before any token is
+read ("A key bound to its phone").
+The `403` of a user or a role that may not use the API stays.
 
 A write that another site's page sent is refused in every mode,
 before the token is looked at,
@@ -244,8 +261,12 @@ The file's key that an older start gave to an integration's user,
 live or revoked since, moves to that owner,
 or to the user `owner` the start makes where there is no other,
 since an integration's user holds no key of its own.
-The file stays the way to recover an owner who lost the password:
-put a token into it, log in with it, set a password; no restart is needed.
+The file's key is a key like any other for the password's asks (below):
+it sets the server's first password unasked,
+and once the server has had a password or a provider's account
+a change that gives access made with it asks for the owner's password.
+An owner who lost the password is given a new one on the box:
+`massimo user passwd <name>` (README.md, "Command line").
 
 The capabilities, what each allows and the routes it guards,
 `…` standing for any part of a path;
@@ -254,7 +275,7 @@ and the OpenAPI file carries each operation's as `x-capability`:
 
 | Capability | Allows | Routes |
 |---|---|---|
-| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
+| `read` | see everything of the Cubes and one's own user: rooms, devices, configuration, programmes, the log and the stream, the pairing and restore state, a command's outcome, the server's log and its alerts, settling an alert that nothing else settles, a failed sign-in on one's own name among them, the system's facts, the update state | `GET /api/v1/cubes`, `GET /api/v1/cubes/{sn}`, `GET …/rooms`, `GET …/devices`, `GET …/devices/{rf}`, `GET …/rooms/{id}/config`, `GET …/rooms/{id}/program`, `GET …/devices/{rf}/program`, `GET …/log`, `GET …/events`, `POST …/events/ticket`, `GET …/pairing`, `GET …/restore`, `GET /api/v1/commands/{id}`, `GET /api/v1/log`, `GET /api/v1/log/alerts`, `POST /api/v1/log/alerts/{id}/settle`, `GET /api/v1/system`, `GET /api/v1/push/vapid`, `GET /api/v1/update`; `GET /api/v1/me` and one's own preferences, `GET /api/v1/me/preferences…`, for any signed-in user |
 | `preferences` | keep one's own settings and colour schemes on the server, so that they follow the user across browsers; without it they stay in the browser | `PUT`/`DELETE /api/v1/me/preferences/{key}`, every key but `notify` |
 | `notifications` | be notified, by push and on one's own event streams, which the page shows as toasts, choose what notifies one, and list and make one's own subscriptions | `PUT`/`DELETE /api/v1/me/preferences/notify`, `GET`/`POST /api/v1/me/push`, `DELETE /api/v1/me/push/{id}` (one's own subscription without it) |
 | `setpoint` | set temperatures and modes | `PUT …/devices/{rf}/setpoint`, `PUT …/rooms/{id}/setpoint` |
@@ -266,14 +287,14 @@ and the OpenAPI file carries each operation's as `x-capability`:
 | `discover` | search for Cubes on the LAN | `POST /api/v1/cubes/discover` |
 | `backup` | download a backup, and the backups the server keeps | `GET …/backup`, `GET`/`POST …/backups`, `GET …/backups/{id}`, `GET …/backups/{id}/diff`, `GET /api/v1/backups/unserved` |
 | `restore` | plan and run a restore, delete a kept backup | `POST …/restore/plan`, `POST …/restore`, `DELETE …/backups/{id}` |
-| `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well |
-| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
-| `users` | every user: create, role, disable, password, tokens, the identities they sign in with | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
+| `repair` | the repairs of a Cube's rooms and devices: their communication errors reset, a device's configuration re-sent from its room, a device placed or listed where the Cube and its list disagree, a room's master named, a room re-linked; "unlink all and re-link" needs `structure` as well ("Repairs", below); a room or a device woken up on demand ("Wakeups", below) | `GET`/`POST …/repair/…`; `GET`/`POST …/repair/unlink-relink` with `structure` as well; `POST …/rooms/{id}/wakeup`, `POST …/devices/{rf}/wakeup` |
+| `guests` | create, invite, change, disable and remove users whose role is `guest`, and give them an end date: regular ones, or for a call through an integration that integration's own, which makes no user ("Users", below); see and settle the failed sign-ins on their names ("GET /api/v1/log/alerts", below) | the users routes, `GET`/`POST`/`PUT`/`DELETE /api/v1/users…`, for those users |
+| `users` | every user: create, role, disable, password, tokens, the identities they sign in with; see and settle every failed sign-in ("GET /api/v1/log/alerts", below) | `GET`/`POST /api/v1/users`, `GET`/`PUT`/`DELETE …/users/{name}`, `GET`/`POST …/users/{name}/tokens`, `PUT`/`DELETE …/users/{name}/tokens/{id}`, `POST …/users/{name}/tokens/{id}/rekey`, `POST …/users/{name}/register`, `GET`/`POST`/`PUT`/`DELETE …/users/{name}/identities…` |
 | `passwords` | set the password of a user (the manager's by default) | `GET /api/v1/users`, `GET …/users/{name}`, `PUT …/users/{name}` with a password, `POST …/users/{name}/register` |
 | `roles` | a role's capabilities and name, create and delete roles | `GET`/`POST /api/v1/roles`, `PUT`/`DELETE /api/v1/roles/{key}` |
 | `roles.disable` | disable and enable a role | `PUT /api/v1/roles/{key}/disabled` |
 | `capabilities` | disable and enable a capability for every role but `owner` | `GET /api/v1/capabilities`, `PUT /api/v1/capabilities/{key}` |
-| `cubes` | add, configure and remove Cubes | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}` |
+| `cubes` | add, configure and remove Cubes, and set the clocks of a Cube and its devices (`POST /api/v1/cubes/{sn}/clock`, below) | `POST /api/v1/cubes`, `PUT`/`DELETE /api/v1/cubes/{sn}`, `POST /api/v1/cubes/{sn}/clock` |
 | `cubes.reboot` | reboot a Cube, which drops the radiograms it has not delivered; seeded for no role | `POST /api/v1/cubes/{sn}/reboot` |
 | `settings` | the server's settings, its store and the settings in effect | `GET`/`PUT /api/v1/settings` (`audit.keep_days` with `audit` as well), `GET /api/v1/store`, `GET /api/v1/config` |
 | `update` | start a software update, its backup of the server first, take that backup alone, and answer the automatic update's question; includes `restart` | `POST /api/v1/update`, `POST /api/v1/update/backup`, `PUT /api/v1/update/answer` |
@@ -407,6 +428,144 @@ and the response says so with the header `Deprecation: @1793836800` (RFC 9745):
 it puts the token into URLs, browser history and proxy logs,
 and it will be removed in a later release.
 
+### The password asked again
+
+A change that gives access asks for the password of the caller's user;
+a change that takes access away never does (AP KeyLife v1.3, D22-A).
+The table names every write route of the people,
+the sign-ins and the server's backups, with what of it asks and what never does;
+a test holds it to the server's own table (`askRoutes`,
+`internal/server/asks.go`) and to the routes registered.
+Reads never ask, nor do the calls an open server and a server without a store answer;
+the command line on the box asks nothing either.
+
+| Route | Asks | Never |
+|---|---|---|
+| `POST /api/v1/users` | with a password or a record (S); without, a session | a key used directly, a user without a password |
+| `PUT /api/v1/users/{name}` | a password or a record, one's own or another's (S for another's); a role beyond the user's, or an enabled one for a disabled (S); a disabled user enabled; an end later, or removed | the display name; disabling; a narrower role; an earlier end; a password removed |
+| `DELETE /api/v1/users/{name}` | – | always |
+| `POST /api/v1/users/{name}/register` | – | always: it stores nothing |
+| `POST /api/v1/users/{name}/tokens` | a session; idle_exempt true; manages_users true | a key used directly otherwise |
+| `PUT /api/v1/users/{name}/tokens/{id}` | always | – |
+| `POST /api/v1/users/{name}/tokens/{id}/rekey` | always | – |
+| `DELETE /api/v1/users/{name}/tokens/{id}` | – | always |
+| `POST /api/v1/users/{name}/identities` | always | – |
+| `PUT /api/v1/users/{name}/identities/{id}` | always | – |
+| `DELETE /api/v1/users/{name}/identities/{id}` | – | always |
+| `POST /api/v1/users/{name}/identities/link/{key}` | – | always: the confirmation asks |
+| `POST /api/v1/users/{name}/identities/link/pending/{code}` | always | – |
+| `DELETE /api/v1/users/{name}/identities/link/pending/{code}` | – | always |
+| `POST /api/v1/providers` | always | – |
+| `PUT /api/v1/providers/{key}` | unless its one field is enabled false | disabling |
+| `DELETE /api/v1/providers/{key}` | – | always |
+| `POST /api/v1/roles` | always | – |
+| `PUT /api/v1/roles/{key}` | a capability added | the name; capabilities removed |
+| `DELETE /api/v1/roles/{key}` | – | always |
+| `PUT /api/v1/roles/{key}/disabled` | false | true |
+| `PUT /api/v1/capabilities/{key}` | enabling | disabling |
+| `POST /api/v1/integrations/{uuid}/approve` | always | – |
+| `POST /api/v1/integrations/{uuid}/refuse` | – | always |
+| `POST /api/v1/integrations/{uuid}/accept-instance` | always | – |
+| `PUT /api/v1/integrations/{uuid}` | a capability added to max_caps; state active from disabled | the name; a narrower maximum; disabling |
+| `PUT /api/v1/integrations/{uuid}/users/{id}` | a user linked | null |
+| `DELETE /api/v1/integrations/{uuid}` | – | always |
+| `PUT /api/v1/settings` | auth.key_idle_days changed; auth.password_login turned on | every other key |
+| `POST /api/v1/server-backups` | – | always |
+| `POST /api/v1/server-backups/upload` | always | – |
+| `PUT /api/v1/server-backups/{id}/pin` | – | always |
+| `POST /api/v1/server-backups/{id}/check` | – | always |
+| `DELETE /api/v1/server-backups/{id}` | – | always |
+| `PUT /api/v1/server-backups/{id}/copies/{target}` | – | always |
+| `DELETE /api/v1/server-backups/{id}/copies/{target}` | – | always |
+| `POST /api/v1/server-backups/{id}/copies/{target}/pull` | always | – |
+| `POST /api/v1/server-backups/{id}/retry` | a failed copy on a local target where none on a local target is there, put again from another | a copy from one on a local target; a copy to another target; a backup made again |
+| `POST /api/v1/server-backup-targets` | – | always |
+| `PUT /api/v1/server-backup-targets/{uuid}` | – | always |
+| `DELETE /api/v1/server-backup-targets/{uuid}` | – | always |
+| `POST /api/v1/server-backup-targets/{uuid}/test` | – | always |
+| `POST /api/v1/server-backup-keys` | always | – |
+| `POST /api/v1/server-backup-keys/{uuid}/confirm` | – | always |
+| `PUT /api/v1/server-backup-keys/{uuid}` | – | always |
+| `DELETE /api/v1/server-backup-keys/{uuid}` | – | always |
+| `POST /api/v1/server-backups/{id}/restore/plan` | – | always |
+| `POST /api/v1/server-backups/{id}/restore` | always | the plan |
+| `POST /api/v1/server-backups/{id}/check-key` | – | always |
+| `POST /api/v1/setup/backup` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/list` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/fetch` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/plan` | – | always: the open server alone |
+| `POST /api/v1/setup/backup/restore` | – | always: the open server alone |
+
+- **A session** is not asked within 5 minutes after a password was entered on it:
+  a sign-in by a password (OPAQUE included) or through a provider marks the
+  session it makes, and a proof sent with one of its requests marks it again,
+  from when the proof was issued, its password entered, not from its use.
+  A session made from a key (`POST /api/v1/login/key`) starts unmarked.
+  The mark is kept in memory: a restart forgets every mark,
+  a sign-out and a revoke end the session's,
+  and `DELETE /api/v1/me/password-mark` forgets the caller's (`204`,
+  a key `204` with nothing to forget),
+  which the web UI sends in the app as it leaves the screen.
+  `GET /api/v1/me` says until when it stands (`password_until`).
+- **An API key used directly** is asked at every such change;
+  it makes a key unasked, since it could make one by its session as well.
+- **S, a key switched to manage users:**
+  an API key held to addresses whose `manages_users` is on, used directly,
+  passes the asks marked S unasked: a user added with a password,
+  another user's password set, a role beyond the user's given (AP KeyLife v1.3,
+  Block 12, D26-A, D45-A).
+  Everything else still asks it: its own user's password and sign-in,
+  a user enabled, a later end, identities, providers, roles and capabilities,
+  integrations, any key's list, switch, secret and life,
+  and the server's backups;
+  a session made from such a key is asked as any ("Tokens").
+- **The proof** of the password goes with the request in the header
+  `X-Massimo-Password-Proof`, on any route and method:
+  the one `POST /api/v1/login/start` with `"purpose": "proof"` answers,
+  or for a user still of version 1 `POST /api/v1/login` with it,
+  good once, for its user alone, for 5 minutes.
+  It is spent at the ask, even where the write then fails; one that is wrong,
+  used, too old or another user's is `403 password_proof_wrong`.
+  `PUT /api/v1/users/{own}` takes its body's `proof` or a right
+  `current_password` as the ask's proof as well,
+  and the header's proof in place of `current_password`;
+  a wrong `current_password` counts as a failed sign-in towards the lockout,
+  of the address and of the user (`429 address_locked_out`, `user_locked_out`).
+- **The refusal** is `403` with the code `password_needed` and the params `user`,
+  the caller's user, and `way`, how it can answer: `password`,
+  with its password; `provider`, by a sign-in through its provider again,
+  which marks the new session, the change then being made again; `first`,
+  while the server has never had a password or a provider's account,
+  by setting the user's first password, which asks nothing, and then its proof;
+  `none`, a user without either, whom a manager gives a password,
+  or `massimo user passwd` on the box.
+  Never `401`, which would sign a page out.
+  The ask comes after the request is read and the caller's rights and the target
+  are checked, before anything is written: a refused request writes nothing.
+- **The first way in:**
+  while the server has never had a password or an account at a provider (the
+  setting `auth.way_in`, which the first one latches,
+  a removed user's password counting too), a password, one's own or another's,
+  a user added with one, an account at a provider assigned or a link confirmed,
+  and a provider added or changed ask nothing,
+  so that the first password is set with the settings file's key,
+  or a server of providers alone gets its first account;
+  a sign-in through a provider that binds an account or makes a user latches it too.
+- **An integration's calls,** with its key or for one of its users,
+  are never asked, it having no password to give;
+  a change of `auth.key_idle_days`, and `auth.password_login` turned on,
+  are then refused (`403 setting_not_integrations`).
+- **One ask a request:**
+  a request that gives access in several ways,
+  a role and an end date of a user say, asks once, a proof being good once.
+- **Judged as it is written:**
+  a user's, a role's and an integration's change that was not asked is judged
+  again on the row it writes, and asked where a change made meanwhile,
+  a user disabled say, makes it give; a setting,
+  right before the settings are written.
+- **A retry with the same `Idempotency-Key`** replays the `403`:
+  a client sends the proof with a new key.
+
 ## Identifiers
 
 - `{sn}` is a Cube's serial number, as printed on it (`KEQ0000100`);
@@ -486,12 +645,41 @@ has the same three fields beside the result's own:
   a room configuration's devices, a repair's steps,
   the log's lines and the stream's events,
   and the last failed reboot (`GET /api/v1/reboot`).
+- So do the server's backups: a backup's and a copy's `error`,
+  kept in the store, a job's steps, a target's test,
+  and a restore's answer ("Server backups").
+  Where the error's words are a field beside others,
+  a target added's `scan_error` and a restore plan's `refused`,
+  `env_refused` and `tls_refused`,
+  its code and params stand beside it as `<field>_code` and `<field>_params`.
 - Why an action is refused now, `blocked` of `GET /api/v1/reboot`,
   `GET /api/v1/restart` and `GET /api/v1/update`,
   has its code and params beside it as `blocked_code` and `blocked_params`:
   the refusal a `POST` meets.
+- So has every field that is a string beside other fields,
+  `check_error` and `source_error` of `GET /api/v1/update`,
+  its code and params beside it as `<field>_code` and `<field>_params`;
+  its `start_error` and `backup` have `code` and `params` beside their `error`.
+- What the next start refuses of the settings,
+  `refused` of `GET /api/v1/restart` and `POST /api/v1/reload`,
+  has its code and params beside its `error` where the server knows it.
 - One kept before the server gave codes has its `error` alone,
   which a client shows as it is.
+
+**An error from outside the server's own code**,
+of the network, the system, TLS or an HTTP server,
+is known by its cause (AP ErrorCauses):
+where the server gives such an error a code,
+the code is its cause's (the causes in "Error codes" below),
+and `params` holds the values the cause's text names,
+among them always `detail`, the error's English text.
+The code stands beside that text, which stays the error,
+or, where the error stopped what a refusal refuses,
+in the refusal's `reason`;
+a `500` of `POST /api/v1/update` whose helper could not be asked or started
+keeps its own words as `error`, with the cause's code.
+An error of no cause the server knows keeps no code,
+and a client shows its text.
 
 The web UI says each code in the page's language (docs/ui.md,
 "Signs, texts and buttons").
@@ -711,6 +899,7 @@ is refused with `503` and `cube_not_connected`.
 | `restart_open` | 403 | – | the server is open, and the request does not come from the box itself |
 | `update_running` | 409 | – | an update is running, which a second update, a restart and a reboot wait for; `error` names the helper's state where it knows it |
 | `reload_no_settings_file` | 409 | – | `POST /api/v1/reload`: the server reads no settings file |
+| `settings_reload_failed` | 500 | `reason` | `POST /api/v1/reload`: the settings file could not be read, for `reason`, its error as `refused` of `GET /api/v1/restart` has it: with the code of the file's refusal or of its cause where it has one |
 | `reboot_failed` | – | `reason` | `GET /api/v1/reboot`, the last reboot's `error`: the helper refused it, for `reason` |
 | `reboot_not_done` | – | `after` | `GET /api/v1/reboot`, the last reboot's `error`: the computer is still up after `after` |
 
@@ -719,13 +908,18 @@ first why this box starts none from the API, then why not now:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
-| `update_managed` | 403 | – | a package manager updates the server, or apt follows another suite than `MASSIMO_UPDATE_CHANNEL`; `error` says which |
+| `update_managed` | 403 | – | a package manager updates the server, for a cause with no code of its own; `error` says it |
+| `update_managed_by` | 403 | `manager`, `command` | the package manager `manager` updates the server, with `command` |
+| `update_managed_brew` | 403 | `command`, `reason` | Homebrew owns the server, which cannot start `brew`'s update, for `reason`, the error with its code where it has one, `update_no_health_url` among them; `command` updates it |
+| `update_managed_apt_source` | 403 | `source` | apt owns the server, and the apt source the update helper upgrades from, `source`, is missing or names no suite |
+| `update_managed_apt_channel` | 403 | `suite`, `source`, `channel` | apt follows the suite `suite` of `source`, and `MASSIMO_UPDATE_CHANNEL` names another, `channel` |
 | `update_open` | 403 | – | the server is open: it starts no update |
 | `update_from_service` | 403 | – | on Windows, only the installed service starts updates |
 | `update_no_helper` | 403 | – | no update helper is installed |
 | `update_helper_off` | 403 | – | the update helper the package installed is off; `error` says how to turn it on |
 | `update_job_object` | 403 | – | on Windows, the server runs in a job object that would end the update helper with it |
-| `update_no_health_url` | 403 | `listen`, `detail` | on Windows, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `detail`, the reason it cannot be read |
+| `update_no_health_url` | 403 | `listen`, `reason` | on Windows, and in `update_managed_brew`'s `reason` under brew, the listen address `listen` has no `/healthz` the update helper could ask (port 0, a service name, no port), for `reason`, why it cannot be read: `listen_port_bad`, or the address's cause |
+| `listen_port_bad` | – | – | `update_no_health_url`'s `reason`: the port of the listen address is no number from 1 to 65535 |
 | `update_helper_unstartable` | 403 | – | the server cannot start a helper that outlives it, for a cause `serve` does not name; `error` says it |
 | `update_no_channel` | 403 | – | no update channel is set, and the build has no flavour |
 | `update_dev_build` | 403 | – | a development or modified build, which is updated by hand |
@@ -736,12 +930,13 @@ first why this box starts none from the API, then why not now:
 | `update_not_offered` | 409 | `version`, `offered` | `PUT …/update/answer`: the answer's `version` is not the one offered, `offered` |
 | `update_none_offered` | 409 | `version` | `PUT …/update/answer`: no version is offered |
 | `update_auto_off` | 409 | `setting` | `PUT …/update/answer`, `tonight` or `skip`, while automatic updates are off by the setting `setting` |
-| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, and no release is known |
-| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason` |
+| `update_check_failed` | 502 | `reason` | the check for a release failed, for `reason`, the check's error with its cause's code where it has one, and no release is known |
+| `update_source_failed` | 502 | `source`, `reason` | reading the package source `source` failed, for `reason`, its error with its cause's code where it has one |
 | `update_starting` | 409 | – | an update is being started already, the server's backup before it running; `error` names its version where it knows it |
 | `update_backup_same_version` | 409 | `version` | `POST …/update/backup` for `version`, the one that runs |
 | `update_backup_no_local_target` | 409 | – | the server's backup before the update failed, so the update did not start: no local target is switched on |
-| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer: `503` where its time ran out |
+| `update_backup_failed` | 503, 500 | `reason` | the server's backup before the update failed, so the update did not start, for `reason`, the backup's error as an error answer, with its code where it has one: `503` where its time ran out |
+| `update_no_local_target` | – | – | `GET /api/v1/update`, the failed `backup`'s `error`: no local target is switched on |
 
 **The server's backups, their targets and keys**
 (see "Server backups"); an error of a job keeps its own words as `error`:
@@ -770,7 +965,7 @@ first why this box starts none from the API, then why not now:
 | `backup_target_no_copy` | 404 | – | `POST …/server-backups/{id}/check` of the copy on a target that holds none of the backup, one deleted meanwhile |
 | `backup_target_exists` | 409 | – | a target of that name exists |
 | `backup_target_keeps_file` | 409 | – | the target keeps the file, as an S3 bucket's object lock does |
-| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know |
+| `backup_target_kind_unknown` | 409 | `kind` | `PUT …/server-backup-targets/{uuid}` of a target whose kind this server does not know; kept too with the error of a job or a test of such a target |
 | `backup_target_name_bad` | 400 | `max` | the name is empty, longer than `max` bytes, or holds a control character |
 | `backup_target_settings_bad` | 400 | `reason` | the kind does not take the target's settings, for `reason` |
 | `backup_target_secret_again` | 400 | – | a change to the settings that say where the secret goes, without the secret |
@@ -809,14 +1004,44 @@ first why this box starts none from the API, then why not now:
 A restart or an update under way is `restart_under_way` and `update_running`;
 a request without a store `server_no_store`.
 
+**The errors of the server's backups kept with a result** (see "Server backups"):
+a backup's and a copy's `error`, a job's step, a target's test and its scan,
+and a restore's plan and answer, whose codes are these,
+those of the refusals above, or a cause's (below).
+A restore refused before the store changed for a file it cannot put in place
+answers its code with `502`:
+
+| Code | Status | Params | The error |
+|------|--------|--------|-----------|
+| `server_backup_copies_broken_off` | – | – | the backup was made and no target holds it yet: a stop or a crash broke its copies off |
+| `backup_copy_missing_at_scan` | – | – | the target did not hold the copy at its scan |
+| `backup_copy_missing_at_check` | – | – | the target did not hold the copy at its check |
+| `backup_copy_wrong_size` | – | `path`, `target`, `size`, `want` | a check found the file `path` on the target `target` of `size` bytes, not the backup's `want` |
+| `backup_copy_other_backup` | – | `path`, `target`, `backup` | a check found the file `path` on `target` to be the backup `backup` |
+| `backup_copy_changed` | – | `path`, `target` | a check found the file `path` on `target` not the one of its hash |
+| `backup_target_secret_lost` | – | `target` | the target's sealed secret does not open (`opaque.key` changed): enter it again |
+| `backup_target_host_key_unconfirmed` | – | `key_type`, `key` | an SFTP host's key, `key`, is not confirmed yet as the target's `host_key` |
+| `backup_target_host_key_changed` | – | `key_type`, `key`, `pinned` | an SFTP host shows the key `key`, not the one confirmed, `pinned` |
+| `backup_target_key_refused` | – | `user`, `detail` | an SFTP host refused the target's key for `user` |
+| `server_restore_no_node_key` | 502 | – | the identity asked of a backup that holds no `node.key` |
+| `server_restore_no_env_file` | 502 | – | the env file asked of a backup that holds none |
+| `server_restore_no_env_place` | 502 | – | the server reads no env file the backup's could go into |
+| `server_restore_no_tls_files` | 502 | – | the TLS files asked of a backup that holds none |
+| `server_restore_no_tls_place` | 502 | `file`, `role` | the server has no place for the backup's TLS file `file`, of the role `role` |
+| `server_restore_unwritable` | 502 | `path`, `reason` | the server cannot write `path`, for `reason`, as an error kept with a result |
+| `server_restore_files_failed` | – | `reason` | after the store's commit, not every file was put in place, for `reason` |
+| `server_restore_restart_failed` | – | `reason` | the restart after a restore did not start, for `reason`: the restore's `restart.blocked` |
+
 **The log and the server's facts**:
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `log_after_beyond` | 409 | `after` | `after` is beyond the log's newest line: the client reads the log again |
-| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's (no line of that id, one settled already, or an audit's line for a caller without `audit`) |
+| `alert_unknown` | 404 | `line` | `POST …/log/alerts/{id}/settle`: the line is no open alert of the caller's and no open failed sign-in on their own name (no line of that id, one settled already, or an audit's line that the caller does not see) |
+| `alert_settle_forbidden` | 403 | `line` | `POST …/log/alerts/{id}/settle`: the line is a failed sign-in among the caller's alerts that the caller may not settle, having neither `users`, nor `guests` for a guest's name, nor the name itself |
 | `alert_settled_otherwise` | 409 | `line`, `kind` | `POST …/log/alerts/{id}/settle`: the alert's kind is settled by a later event or its end, or a device's flag by its clearing, not by a person |
 | `config_not_shown` | 503 | – | `GET /api/v1/config`: the server does not show its settings in effect |
+| `proxy_no_certificate` | – | – | `GET /api/v1/system`, the `error_code` of `proxy.certificate`: the proxy presented no certificate |
 | `integrations_lan_not_asked` | 502 | `reason` | `GET /api/v1/integrations/found?refresh=1`: the LAN was not asked, for `reason` |
 
 **A call through an integration** (see "Acting for an integration's users"),
@@ -919,6 +1144,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `role_owner_only` | 403 | – | the role `owner` given by one who is no owner |
 | `capability_required_to_give` | 403 | `capability`, `role` | the role given needs `capability` of the caller |
 | `capability_required_to_create` | 403 | `capability`, `role` | the user created with the role needs `capability` of the caller |
+| `password_needed` | 403 | `user`, `way` | a change that gives access, without a password entered on the session in the last 5 minutes or a proof in `X-Massimo-Password-Proof`; `way` is `password`, `provider`, `first` or `none` (Authentication, "The password asked again") |
 | `password_proof_wrong` | 403 | – | the proof of the current password is wrong, used or too old |
 | `password_current_wrong` | 403 | – | `current_password` is wrong |
 | `token_label_length` | 400 | `max` | the key's label is empty or longer than `max` bytes |
@@ -931,6 +1157,7 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | `user_expires_at_bad` | 400 | – | `expires_at` is no time in RFC 3339, nor `null` |
 | `password_too_short` | 400 | `min` | the new password has fewer than `min` characters |
 | `password_too_long` | 400 | `max` | the new password has more than `max` characters |
+| `password_common` | 400 | – | the new password is one of the commonest (see "Users") |
 | `password_has_name` | 400 | – | the new password contains the user's or the server's name, which it does not name |
 | `token_not_found` | 404 | – | the store has no such token |
 
@@ -990,10 +1217,12 @@ a wrong name and a wrong password are one code, as their `error` is one:
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `setting_keep_open_users` | 409 | `setting` | `auth.keep_open` on a server with users |
+| `setting_not_integrations` | 403 | `setting` | a call through an integration that changes `auth.key_idle_days`, which gives access and asks for a password an integration cannot give |
 | `setting_choice_bad` | 400 | `setting`, `choices` | a value not among the setting's `choices`, joined by commas |
 | `setting_duration_range` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range |
 | `setting_duration_range_off` | 400 | `setting`, `value`, `min`, `max` | a duration outside the setting's range, which `0` switches off |
 | `setting_alert_under_warning` | 400 | `alert`, `warning` | `window_alert_after`, its duration `alert`, under `window_warn_after`, its duration `warning`, each as the request leaves it in effect |
+| `setting_error_not_above_warning` | 400 | `error`, `warning` | `clock_error`, its duration `error`, not above `clock_warn`, its duration `warning`, each as the request leaves it in effect |
 | `capability_required_to_set` | 403 | `capability`, `setting` | the request sets `setting`, a value or `null`, which needs `capability` of the caller besides `settings`: `audit.keep_days` needs `audit`; refused before any of its keys is written |
 | `update_window_bad` | 400 | `window`, `example` | `update.auto_window` is no window `HH:MM-HH:MM`, such as `example` |
 | `update_window_short` | 400 | `window`, `min` | `update.auto_window` is shorter than `min` minutes |
@@ -1022,20 +1251,99 @@ a wrong name and a wrong password are one code, as their `error` is one:
 |------|--------|--------|-----------------|
 | `key_end_passed` | 400 | `expires_at` | `POST …/tokens` or `PUT …/tokens/{id}` with an end date not in the future, `expires_at` as the server read it |
 | `end_date_year_one` | 400 | `expires_at` | an `expires_at` that reads as the zero time (`0001-01-01T00:00:00Z`), which would else mean none: a key's or a user's |
+| `key_end_later` | 403 | `user` | `PUT …/tokens/{id}` moving a key's end date later, or removing it, from a caller that does not manage the key's user |
 | `key_keep_forbidden` | 403 | `user` | `idle_exempt` at `POST …/tokens` or `PUT …/tokens/{id}` from a caller that does not manage the key's user |
 | `key_life_session` | 400 | `token` | `PUT …/tokens/{id}` of a session, whose life is its own 30 days |
 | `key_life_integration_kept` | 400 | – | `idle_exempt: true` for an integration's key, always held to the idle limit |
-| `key_life_own_key` | 403 | – | `PUT …/tokens/{id}` whose bearer is that very key |
 | `new_secret_session` | 400 | `token` | `POST …/tokens/{id}/rekey` of a session |
 | `new_secret_integration` | 403 | – | `POST …/tokens/{id}/rekey` of an integration's key |
-| `new_secret_own_key` | 403 | – | `POST …/tokens/{id}/rekey` whose bearer is that very key |
+| `new_secret_kept` | 403 | `key`, `user` | `POST …/tokens/{id}/rekey` of a key kept from the idle limit, from a caller that does not manage the key's user |
 | `new_secret_ended` | 409 | `key` | `POST …/tokens/{id}/rekey` of a key that has ended, by its end date or unused |
+| `key_from_bad` | 400 | `entry` | an `allowed_from` entry at `POST …/tokens` or `PUT …/tokens/{id}` that is neither an address nor a CIDR range without a zone |
+| `key_from_wider` | 403 | `entry` | `POST …/tokens` by a key held to a list, or its session, naming an `allowed_from` entry not within that list |
+| `key_switch_needs_from` | 400 | – | `manages_users: true` at `POST …/tokens` or `PUT …/tokens/{id}` for a key without `allowed_from`, or `allowed_from: []` while the switch is on |
+| `clock_off` | 401 | `offset` | a request whose `X-Massimo-Key-Proof`, or a `bind_proof` at `POST …/tokens`, names a time more than 30 s from the server's, whatever its token, known or not; `offset` the difference in seconds, the `t` of the header less the server's time, signed; counted toward no lockout |
+| `key_bind_bad` | 400 | – | `bind_key` at `POST …/tokens` that is no EC P-256 public key as an SPKI in base64url, or whose `bind_proof` of purpose `make` is missing or does not match it |
+| `key_bind_list` | 400 | – | `bind_key` at `POST …/tokens` beside `allowed_from` or `manages_users`, whatever their value, or with the list a bearer held to addresses would give the key |
+| `key_bound` | 409 | `key` | `PUT …/tokens/{id}` with `allowed_from` or `manages_users`, or `POST …/tokens/{id}/rekey`, for a key bound to its phone |
+
+**What the next start refuses of the settings**
+(`refused` of `GET /api/v1/restart` and `POST /api/v1/reload`),
+which come with no status of their own.
+`variable` names the setting refused and `value` its value, or the entry of it,
+that the start does not take;
+`cert_variable` and `key_variable` name the settings of a certificate and a key,
+and `detail` is the check's English text.
+A secret's value, the path of `MASSIMO_TLS_KEY`,
+is never among the params, `detail` included:
+it is named by its variable.
+A refusal of the settings file itself comes without a setting:
+one of its text has a code of its own,
+`path` being the file and `line` the number of the line,
+and one of a file that cannot be read has the code of its cause, below,
+where there is one.
+A refusal of another kind has no code:
+
+| Code | Status | Params | Refused because |
+|------|--------|--------|-----------------|
+| `settings_file_not_key_value` | – | `path`, `line` | line `line` of the settings file `path` is not `KEY=VALUE` |
+| `settings_file_encoding` | – | `path`, `line` | the settings file `path` holds UTF-16 text, as PowerShell 5.1's `>` or `>>` writes it, at line `line`: 1 for a file that is so as a whole |
+| `settings_file_line_too_long` | – | `path`, `line` | line `line` of the settings file `path` is too long to be read |
+| `start_log_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_FORMAT` or `MASSIMO_LOG_FILE_FORMAT` is neither `json` nor `plain` |
+| `start_log_process_format_bad` | – | `variable`, `value` | `MASSIMO_LOG_PROCESS_FORMAT` is none of `json`, `plain` and `none` |
+| `start_log_size_bad` | – | `variable`, `value` | `MASSIMO_LOG_ROTATE_SIZE` or `MASSIMO_LOG_KEEP_MIN` is no size |
+| `start_log_keep_bad` | – | `variable`, `value` | `MASSIMO_LOG_KEEP` is no number of files |
+| `start_log_level_bad` | – | `variable`, `value` | `MASSIMO_LOG_LEVEL` is none of `debug`, `info`, `warn` and `error` |
+| `start_hsts_bad` | – | `variable`, `value` | `MASSIMO_HSTS` is no number of days, 0 or more |
+| `start_trusted_proxy_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_TRUSTED_PROXIES`, is neither an address nor a CIDR |
+| `start_restart_bad` | – | `variable`, `value` | `MASSIMO_RESTART` is none of `auto`, `exit` and `off` |
+| `start_sighup_bad` | – | `variable`, `value` | `MASSIMO_SIGHUP` is none of `auto`, `reload` and `stop` |
+| `start_switch_bad` | – | `variable`, `value` | the switch `MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE` or `MASSIMO_COMMON_PASSWORDS` is neither on nor off |
+| `start_cube_hidden_bad` | – | `variable`, `value` | `value`, an entry of `MASSIMO_CUBE_IGNORE` or of a Cube's own, is no radio address of six hex digits |
+| `start_tls_mode_bad` | – | `variable`, `value` | `MASSIMO_TLS` is none of `off`, `files`, `self-signed` and `acme` |
+| `start_needs_acme` | – | `variable`, `value` | `MASSIMO_TLS_HTTP` or `MASSIMO_ACME_DNS_HOOK` is set without TLS by ACME |
+| `start_tls_http_with_dns_hook` | – | `variable`, `value` | `MASSIMO_TLS_HTTP`, the port of the HTTP-01 challenge, is set beside `MASSIMO_ACME_DNS_HOOK` |
+| `start_tls_files_missing` | – | – | TLS from files without both `MASSIMO_TLS_CERT` and `MASSIMO_TLS_KEY` |
+| `start_tls_names_missing` | – | – | TLS by ACME without `MASSIMO_TLS_NAMES` |
+| `start_tls_name_address` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is an IP address, which gets no certificate |
+| `start_tls_name_wildcard` | – | `variable`, `value` | `value`, a wildcard name, without `MASSIMO_ACME_DNS_HOOK`, whose DNS-01 challenge it needs |
+| `start_tls_name_not_public` | – | `variable`, `value` | `value`, a name of `MASSIMO_TLS_NAMES`, is no public DNS name |
+| `start_dns_hook_not_executable` | – | `variable`, `value` | `value`, the file of `MASSIMO_ACME_DNS_HOOK`, is not executable (not checked on Windows) |
+| `start_file_unusable` | – | `variable`, `reason` | the file of `MASSIMO_TLS_CERT`, `MASSIMO_TLS_KEY` or `MASSIMO_ACME_DNS_HOOK` cannot be used; `reason` is its cause, with its code and params |
+| `start_tls_key_mismatch` | – | `cert_variable`, `key_variable`, `detail` | TLS from files whose private key does not belong to the certificate |
+| `start_tls_pair_unusable` | – | `cert_variable`, `key_variable`, `detail` | TLS from files whose certificate and key do not load otherwise: no PEM, the two files switched, one that does not parse, or one that cannot be read for no cause known |
 
 **A revoke by code** (`POST /api/v1/tokens/revoke`):
 
 | Code | Status | Params | Refused because |
 |------|--------|--------|-----------------|
 | `revoke_code_malformed` | 400 | – | the body is not `{"code": …}` with 64 lower-case hex digits |
+
+**The causes of an error from outside the server** (see "Errors"),
+which come with no status of their own;
+each has `detail`, the error's English text:
+
+| Code | Status | Params | The cause |
+|------|--------|--------|-----------|
+| `dns_unresolved` | – | `host`, `detail` | the name `host` could not be resolved |
+| `connection_refused` | – | `address`, `detail` | `address` refused the connection |
+| `host_unreachable` | – | `address`, `detail` | the host or the network of `address` cannot be reached |
+| `timed_out` | – | `detail` | no answer came in time |
+| `tls_untrusted` | – | `detail` | the certificate's authority is not trusted |
+| `tls_name_mismatch` | – | `host`, `detail` | the certificate is not for the name `host` |
+| `tls_expired` | – | `detail` | the certificate's validity has ended |
+| `tls_not_yet_valid` | – | `detail` | the certificate's validity has not begun |
+| `http_status` | – | `status`, `detail` | an HTTP answer of a status the server's client does not take, `status`, among them a 401 or 403 to a request without credentials and a 403 of GitHub's rate limit |
+| `sign_in_refused` | – | `detail` | an HTTP answer of status 401 or 403 to a request that carried credentials, a rate limit's aside |
+| `address_in_use` | – | `address`, `detail` | something listens at `address` already |
+| `address_not_permitted` | – | `address`, `detail` | the system does not permit the server to use `address`, as a privileged port |
+| `address_blocked` | – | `address`, `detail` | Windows does not let the server listen at `address`: another program holds it, or Windows has reserved the port |
+| `address_not_available` | – | `address`, `detail` | the system cannot assign `address`, as one a Cube proxy listens at that the host does not carry |
+| `permission_denied` | – | `path`, `detail` | the system does not permit the server to access the file or directory `path` |
+| `file_missing` | – | `path`, `detail` | the file or directory `path` does not exist |
+| `no_space` | – | `detail` | no space is left on the disk |
+| `address_port_missing` | – | `address`, `detail` | `address` names no port |
+| `address_too_many_colons` | – | `address`, `detail` | `address` has more colons than a host and a port take, as an IPv6 address without brackets |
 
 ## Routes
 
@@ -1068,6 +1376,7 @@ without a store (`serve -addr`) the features that need one are left out.
 | `proxy_virtual` | the Cube option `proxy_virtual` | yes | the release after 0.15.0-alpha.1 |
 | `integration` | registered integrations (`/api/v1/integrations`) acting for their users (`X-MassimoHA-On-Behalf-Of`), `integration` and `acts_for` in `/api/v1/me` | yes | the release after 0.15.0-alpha.1 |
 | `log_after` | `after=<id>` on the log's routes, the forward cursor; an `id` on every line of the log kept in memory; `409` for a cursor beyond the newest line | no | the release after 0.16.0-alpha.1 |
+| `key_proof` | keys bound to their phone: `bind_key` at `POST …/tokens`, the header `X-Massimo-Key-Proof`, `401` `clock_off` ("A key bound to its phone") | yes | the release after 0.18.0-alpha.2 |
 
 What a key may do is not here but in `GET /api/v1/me`.
 `node_id` is the box's identifier from its store (`node.id`,
@@ -1077,6 +1386,16 @@ it stays the same across restarts and updates.
 `true` without a store: whether the web UI's password fields offer their eye;
 the page reads it here, before anyone signs in,
 so that the sign-in card shows the eye or not from its first drawing.
+`common_passwords` is whether a new password that is one of the commonest
+is to be refused (see "Users"):
+`false` where `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+turned that list off;
+the web UI's check follows it.
+It stays `true` where the server itself cannot check,
+SHA-1, which the list is looked up by,
+being refused (`GODEBUG=fips140=only`):
+the web UI still checks, the start's log warns,
+and `GET /api/v1/system` says why.
 `tls`, with TLS, describes the certificate served:
 `{"source": "files", "names": ["massimo.example.net"], "not_after": "2027-02-01T00:00:00Z", "fingerprint": "SHA256:…", "self_signed": false}`;
 `source` is `files` (the owner's files, re-read when they change),
@@ -1087,7 +1406,7 @@ and `warning` is set while something needs the owner:
 a certificate within two weeks of its end,
 or an order from Let's Encrypt that has not succeeded yet.
 
-### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me
+### POST /api/v1/login, POST /api/v1/logout, DELETE /api/v1/me/token, GET /api/v1/me, DELETE /api/v1/me/password-mark
 
 `POST /api/v1/login` with `{"user": "anna", "password": "…"}`,
 and an optional `label` that names the session under the user's tokens
@@ -1106,6 +1425,9 @@ answers a session:
 ```
 
 The token is shown once; the client sends it as the bearer header.
+Where failed sign-ins on the name are open,
+the answer has `failed_sign_ins` too, as `GET /api/v1/me` lists them (below),
+and so has the answer of a sign-in by OPAQUE, through a provider or by a key.
 A session lasts 30 days from its last use;
 its end and its last use are written at most once an hour.
 Case does not matter in the name.
@@ -1139,6 +1461,12 @@ For a user still of `auth_version` 1, the answer then adds `upgrade`,
 a proof good once for five minutes,
 with which the client sets the user's own record (`PUT /api/v1/users/{name}`
 with `record`, `ksf` and `proof`) without the password.
+With `"purpose": "proof"`, with or without `login`,
+it answers `{"proof": "…", "expires_at": "…"}` in place of a session and makes none:
+a proof of the password, good once for five minutes,
+for the header `X-Massimo-Password-Proof` of a change that asks for it (Authentication,
+"The password asked again"; AP KeyLife v1.3, D31-A),
+its failures counted and cleared as a sign-in's; any other `purpose` is `400`.
 
 `POST /api/v1/logout` revokes the session that makes the call, `{"ok": true}`.
 An API key answers `400`; a key is revoked under the user's tokens,
@@ -1239,6 +1567,35 @@ room or integration, and absent otherwise:
 the server may start from a backup instead ("A new box from a backup").
 `auth_version` 1 says the server hashes the password;
 2, that the user signs in by OPAQUE (below) and the server never sees it.
+`password_until` is when the caller's session stops being taken as having just
+entered a password, absent for none and for a key;
+`first_password` is true while the server has never had a password or an account
+at a provider, and absent otherwise (Authentication,
+"The password asked again").
+
+`DELETE /api/v1/me/password-mark` forgets that a password was entered on the
+caller's session, so that its next change that gives access asks for it,
+`204`; a key has nothing to forget, `204` too.
+The web UI sends it in the app as the app leaves the screen.
+It is audited as `password.forget`.
+
+`failed_sign_ins` lists the failed sign-ins on the user's own name
+that nobody has settled yet, newest first,
+each with the `id` of its line in the log,
+its `time` and the address it came from, `remote`:
+
+```json
+"failed_sign_ins": [{"id": 4731, "time": "…", "remote": "192.0.2.10"}]
+```
+
+They are the log's `login_failed` lines of the user's name since the account was made,
+so that a name taken again inherits nothing of a removed user's.
+The user may settle each (`POST /api/v1/log/alerts/{id}/settle`),
+with `audit` or without;
+a later sign-in settles none.
+Only a regular user signed in has them:
+the field is absent where there are none, through an integration,
+for an integration's user and outside users mode.
 
 ### POST /api/v1/login/key
 
@@ -1384,6 +1741,10 @@ The session's token so never sits in a URL, a history or a proxy's log.
 
 ### Users: /api/v1/users and /api/v1/users/{name}
 
+A user added with a password, another's password set, a role beyond the user's,
+a disabled user enabled and an end moved later or removed ask for the password
+("The password asked again"); a user added without one asks a session alone.
+
 `GET` and `POST /api/v1/users`; `GET`, `PUT` and `DELETE /api/v1/users/{name}`.
 The users of the store (docs/store.md section 6), each with one role.
 The routes need `users`;
@@ -1430,6 +1791,21 @@ A new `password` has 8 to 64 characters, counted in Unicode code points as sent,
 not normalised;
 outside that it is `400` with `password: at least 8 characters`
 or `password: at most 64 characters`, and nothing is written.
+Nor is it one of the commonest passwords:
+the 10,000 seen most often in Have I Been Pwned's
+[Pwned Passwords](https://haveibeenpwned.com/Passwords),
+but those known to be shorter than 8 characters,
+compared whole, as sent and lower-cased.
+Such a password is `400` with `password: a common password`,
+unless `serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`
+turned that list off (`common_passwords` of `/healthz`);
+`massimo user` follows the variable.
+A server under `GODEBUG=fips140=only` cannot check and takes it
+(`common_passwords_unavailable` of `GET /api/v1/system`);
+the web UI still refuses it.
+The server serves the list at `GET /ui/common-passwords.bin`, without a key:
+the first 5 bytes of each one's SHA-1, sorted, with nothing between them.
+The length is checked first, then the list, then the names.
 Nor does it contain a name, whatever the case of either:
 the user's login name and display name (in `PUT` the new one too),
 each and each run of letters in them,
@@ -1447,7 +1823,8 @@ the web UI, which sends a `record`,
 checks against the host it was opened by and, in the app,
 the name the app gives the server, not the host's own name (docs/ui.md).
 A `record` is not checked: the server never sees the password in it,
-so a client that registers by OPAQUE holds its users to the rule itself.
+so a client that registers by OPAQUE holds its users to the rule itself,
+the list included.
 A password set before the rule signs in as it is.
 A `guests` holder creates guests only (`403` otherwise),
 and a call through an integration none:
@@ -1481,16 +1858,19 @@ From then on the server is in users mode (Authentication).
 absent fields stay, an unknown one is `400`,
 and so is an `expires_at` that reads as the zero time (`0001-01-01T00:00:00Z`),
 here and at `POST`, rather than clearing the end.
-A user changes its own `display_name` and, with `current_password`
-or a `proof` from the sign-in by OPAQUE, its own `password` or `record`;
-a user with keys only (`has_password` false) sets its first one without,
-as its key could as well make another key;
+A user changes its own `display_name` and,
+with `current_password` or a `proof` from the sign-in by OPAQUE,
+its own `password` or `record`; a user with keys only (`has_password` false),
+and a holder of `users`, set it without, and are asked for the password then,
+the body's `proof` or a right `current_password` being the ask's proof too,
+but while the server has never had a password or a provider's account (Authentication,
+"The password asked again"; AP KeyLife v1.3, D35-A, D36-A);
+one's own password removed (`"password": ""`) is not asked;
 the rest needs `users` (`guests` for a guest it reaches, above),
 a password `passwords` too,
 each for a user the caller outranks ("Authentication");
 a holder of `integrations` changes an integration's user's `display_name`,
-`disabled` and `expires_at`, and removes it,
-whatever its role but `owner`,
+`disabled` and `expires_at`, and removes it, whatever its role but `owner`,
 and gives it a `role` it outranks within the integration's maximum,
 any beyond it `403` (AP AccessEnds, D47-A, D48-A);
 the answer is the user with its `may`, as the list gives it.
@@ -1567,7 +1947,12 @@ an RFC 3339 time in the future, `null` or absent for none,
 one that has passed or is no time `400`, and no key made;
 `"idle_exempt": true` keeps it from the idle limit (below),
 from who manages the user alone (`403` for anyone else);
-an integration's user gets none (`403`, "Acting for an integration's users"):
+`"allowed_from"` holds it to a list of addresses and ranges (below),
+and `"manages_users": true` switches such a key to manage users (below);
+an integration's user gets none (`403`, "Acting for an integration's users").
+A key made asks for the password of a session not marked,
+and one kept from the idle limit of every bearer, an API key used directly too
+(Authentication, "The password asked again"; AP KeyLife v1.3, D21-A):
 
 ```json
 {"token": "…", "id": 4, "kind": "api", "label": "Loxone", "created_at": "…"}
@@ -1618,6 +2003,7 @@ An API key unused for the days of the setting `auth.key_idle_days` (GET and PUT
 /api/v1/settings; off by default) ends (AP KeyLife v1.0, Block 3),
 and its session with it: the idle clock is the key's last use,
 a use of its session included, or its making where it was never used,
+or its last new secret where that came later (AP KeyLife, D12-A, D16-A),
 so a phone that signs in by fingerprint and uses its session keeps its key.
 An ended key and its session are refused as ended tokens,
 which do not count toward the lockout (Authentication);
@@ -1635,19 +2021,39 @@ which the limit passes over (D3-A); `idle_ends_at`, when it ends unused,
 absent where the limit is off or the key is kept from it;
 and for a key that has ended `ended`, `idle`, or `expired` past its end date,
 listed to be revoked.
+For a key that took a new secret the list shows `secret_at`, when,
+and where the audit still has its `token.rekey` row (kept `audit.keep_days`),
+`secret_by`, the name of who gave it (the user, or whoever manages the user),
+and `secret_from`, the address it came from (AP MobileApp, D143-A);
+the list is the user's and the manager's alone, and so are these facts,
+and a key that never took a new secret has none of them.
 `PUT …/tokens/{id}` with `{"idle_exempt": true}` keeps a key from the limit,
 `false` holds it to it again, for who manages the key's user alone (`users`,
 or `guests` for a guest it reaches, within the rank rule: D7-A),
 the key's own user not, unless it manages itself;
 it answers the key as the list shows it, and is audited as `token.update`,
 its change line from and to.
-A body without `idle_exempt` or `expires_at`, or with another field, is `400`,
+A body without `idle_exempt`, `expires_at`, `allowed_from` or `manages_users`,
+or with another field, is `400`,
 a session `400`,
 an integration's key kept from the limit `400` (it is always held to it,
 and its integration registers again once it ended),
-the settings file's key `409`, a token of another user `404`,
-and the bearer that very key `403`: a key changes nothing of its own life,
-and a session made from it is not the key.
+the settings file's key `409`, a token of another user `404`.
+Every `PUT …/tokens/{id}` asks for the password, a shorter end included,
+of every bearer, the key itself and a session made from it among them,
+which so change that key's life with the password alone (Authentication,
+"The password asked again"; AP KeyLife v1.3, D18-C, D39-A);
+a refusal of the rules above comes before the ask.
+
+What binding a key and its sessions covers:
+a key, and a session made from it, changes a key's life,
+its own included, and gives one a new secret, with the password alone,
+and sets its own user's password or confirms a link to a provider with it too;
+every other change that gives access asks the same ("The password asked again").
+What it leaves open is what D22-A leaves free:
+a key used directly makes a key, and a user without a password or an account
+at a provider, unasked (D21-A), the keys so made going with the key's revoke;
+and a key switched to manage users (below) passes the rows its table marks S.
 
 An API key may take an end date (AP KeyLife v1.0, Block 4; AP MobileApp, D75),
 at its `POST` or later with `PUT …/tokens/{id}` and
@@ -1661,10 +2067,13 @@ an end is no revoke, so the keys it made live on (D5-A).
 Nothing is written when it ends (D6-A):
 moved later or removed, the key lives again,
 its session with it while the session's own 30 days last.
-The end date is the key's user's to move, signed in or with another of its keys,
-or a session made from the key,
-and that of who manages the user (`users`, or `guests` for a guest it reaches,
-within the rank rule);
+The key's user, signed in or with another of its keys,
+sets an end date on a key without one or moves it earlier;
+who manages the user (`users`, or `guests` for a guest it reaches,
+within the rank rule) also moves it later or removes it,
+judged against the end as it stands, whoever set it,
+and anyone else is `403` (`key_end_later`, D10-A),
+so that a key's user cannot undo an end that who manages it chose;
 an integration's key's that of a holder of `users` or `integrations`,
 on its row in the integration's user's panel;
 the integration registers again once its key ended.
@@ -1672,20 +2081,197 @@ A time that has passed, or now, is `400` and changes nothing:
 a key ends now by its revoke;
 so is one that reads as the zero time (`0001-01-01T00:00:00Z`),
 which is neither an end date nor none, here as for a user's `expires_at`.
+It asks for the password as every `PUT …/tokens/{id}` does (above).
 The settings file's key takes none (`409`, D3-A), in any state of it:
 an ended one would lock the owner out,
 since the bootstrap adds it back only where its hash is unknown.
 A key that becomes the settings file's loses its end date at the bootstrap,
 and the file's key never ends by one, whatever its row holds.
-The bearer that very key is `403` (D4-A):
-a request whose bearer is the key never moves that key's end date.
-That alone does not stop the end date from being moved later:
-a session made from the key is not the key and may move it,
-and so may the key's user, signed in or with another of its keys,
-an end date that who manages the user set included.
+The bearer that very key, or a session made from it, moves that key's end
+date with the password alone (D4-A, D39-A).
 A user or a key with no right to the user is `403`, as for its other fields.
 The change is audited as `token.update`,
 its change line from and to (`null` for none).
+
+An API key may be held to the addresses it is used from (AP KeyLife v1.3,
+Block 11; D25-A, D44-A):
+`"allowed_from": ["192.0.2.10", "2001:db8::/64"]` at its `POST`,
+or later with `PUT …/tokens/{id}`, which sets the list or, with `[]`, clears it,
+so that the key is let in from anywhere again;
+the list shows it as the key's `allowed_from`,
+each entry a CIDR range (an address alone as `/32` or `/128`), absent for none.
+An entry is an IPv4 or IPv6 address or a CIDR range without a zone,
+at most 32 of them; one that is neither is `400` `key_from_bad`,
+a range of every address (`/0`) and more entries `400`.
+The key is checked at every request against the client's address as the server reads it,
+the client a trusted proxy names (Authentication):
+from an address in none of its ranges it is `401` `token_wrong`, as a token
+that ended is (AP MobileApp v1.7, D150-F; v0.18.0-alpha.1 answered `403`
+`key_address_refused`, a code that is gone),
+which counts toward no lockout and writes no use,
+logged as a warning with the key's id and the address,
+and written on the key's row as `refused_from` and `refused_at`,
+at most once a minute per key;
+and so is a request forwarded (`X-Forwarded-For`,
+`Forwarded`) through a peer that is no trusted proxy, wherever it came from,
+as the open server's check of the local network refuses one,
+and a request through a trusted proxy whose `X-Real-IP` names another client
+than its `X-Forwarded-For`, that client being no trusted proxy itself:
+a proxy that writes `X-Real-IP` alone and passes the client's own
+`X-Forwarded-For` on lets the client pick its address,
+so the key takes neither (docs/reverse-proxy.md).
+A session made from the key (`POST /api/v1/login/key`) is held to the key's list,
+as it stands at each request: a list narrowed refuses it at once.
+A key made by a key held to a list, or by its session,
+takes that list where its `POST` names none,
+and one it names must lie within it (`403` `key_from_wider`),
+so that no key a limited key makes at its `POST` is let in from further;
+a later `PUT` of its `allowed_from`, which asks for the password, may widen it.
+The keys so made keep their own list afterwards,
+a later change of the maker's not reaching them.
+An event stream opened by a key held to a list ends at its next keep-alive
+once its address is no longer in the list,
+and a stream ticket taken at an allowed address opens no stream from another.
+Setting or clearing the list asks for the password as every `PUT …/tokens/{id}` does;
+the settings file's key takes none (`409`).
+An integration's key takes the address of its request where its approval says so
+("Integrations").
+
+The list holds a key to where it is used; what it does not do:
+a host at an allowed address that is itself compromised uses the key as it may;
+a reverse proxy in front of the server must be one of its trusted proxies
+(`-trusted-proxies`, `MASSIMO_TRUSTED_PROXIES`, none by default),
+or every request it forwards is refused for a key held to a list;
+a proxy or port forward that adds no header is itself the address the server sees,
+so the list must name it;
+an address that DHCP hands out anew locks the key out until the list follows it;
+an IPv6 host often changes its address within its /64,
+which the list then names;
+the push deliveries of the key's user's subscriptions go where they were registered,
+not held by the list; and it is not meant for the phone app's key,
+which moves between networks and, bound to its phone, holds no list at all
+("A key bound to its phone").
+
+A key held to addresses may carry a switch by which, used directly,
+it manages other users without the password (AP KeyLife v1.3, Block 12; D26-A,
+D45-A): `"manages_users": true` at its `POST` or with `PUT …/tokens/{id}`,
+`false` turning it off; the list shows it as the key's `manages_users`,
+absent for off.
+So switched, the key adds users with a password,
+sets other users' passwords and gives them roles beyond their own unasked,
+the rows marked S in "The password asked again";
+its user's rights and the rank rule still bound it as any caller.
+The switch stays on through later changes of its user's role:
+a user given a wider role, owner included, has a switched key that does more
+until the switch is turned off or the key revoked.
+Everything else stays the password's:
+its own user's password and sign-in, a user enabled again, a later end,
+identities, sign-in providers, roles and capabilities, integrations,
+any key's list, switch, secret and life, and the server's backups.
+A session made from the key is asked as any,
+and a key the key makes does not take the switch.
+Setting it asks for the password, at `POST` as at `PUT`, of every bearer;
+a key without `allowed_from` takes no switch,
+and a list removed while it is on is refused,
+both `400` `key_switch_needs_from`, judged on the key as it is written.
+Whoever controls an allowed address can use the key
+to make a sign-in that works from anywhere:
+a password set for a user it may manage, or a user it adds.
+So give a script its own user with a narrow role,
+such as one with `guests` alone, which manages nothing but guests,
+rather than switching a key of an owner's.
+
+**A key bound to its phone** (AP MobileApp v1.7, Block 22; D147-E, D150-F,
+D151-D, D152-C, D156-C, D161-C; the feature `key_proof` of `GET /healthz`).
+The phone app keeps a login with an API key, and gives the key a key pair of its
+own in the phone's Keystore, EC P-256, whose private key never leaves the phone.
+`"bind_key": "<SPKI>"` at `POST …/tokens`, the phone's public key as an SPKI
+in base64url, binds the key to it; the server keeps that public key alone,
+and the key's view shows `bound: true`.
+A key that is bound, and a session made from it (`POST /api/v1/login/key`),
+answer a request only with the phone's signature in a header:
+
+```
+X-Massimo-Key-Proof: t=<server time>, d=<correction>, w=<window>, s=<signature>
+```
+
+The phone signs by the server's clock, not its own (D161-C), which may be any
+amount off: every answer of the server carries its `Date` header, the errors
+and `clock_off` included, and the app keeps the difference between that and
+its own clock, correcting its estimate of the server's time with each answer.
+`t` is the Unix time in seconds of the server's clock as the phone estimates
+it, and `d` the correction it applied, its own clock less the server's in
+signed seconds (optional; the server only logs it, in the warning of a
+refusal or at debug level, for diagnosis).
+`t` and `d` are not signed and go fresh with every request.
+`w` is the 30-second window the phone signs, the window of `t` less 30 s
+(`floor((t - 30) / 30)`), and `s` the signature in base64url, ES256: ECDSA
+over P-256 and SHA-256, the signature in DER, over the text
+
+```
+"massimo key proof v1\n" ‖ purpose ‖ "\n" ‖ window ‖ "\n" ‖ key id
+```
+
+with the window as decimal text, no line feed after the key id,
+and the purpose `request` for every request, the key id that of the key,
+a session's being its key's.
+The time is not in the text, since one signature serves its whole window:
+the app signs once per window and sends it with each request.
+The server takes the windows `cur - 2` to `cur`, where `cur` is
+`floor(now / 30)` of its own clock, so that a phone whose estimate is within
+30 s of the server's time is taken at every moment of the window it reuses,
+and a signature lives 90 s at most; it checks one signature per key
+and window, keeping it in memory; an older window, a later one,
+another key's signature or none is `401` `token_wrong`,
+counted toward no lockout, and written on the key's row as `refused_from`
+and `refused_at`, at most once a minute per key, with a warning in the log.
+It tells a thief nothing about whether the key lives, and nothing depends on
+the client's address.
+The header is the proof of every request, with one exception: a ticket for
+the event stream (`POST …/events/ticket`) is taken by a request that carries
+it, and the ticket, single-use and good for a minute, opens the stream
+without it, since the page's `EventSource` sends no header; the deprecated
+`?token=` of a bound key or session is refused, for it carries none.
+A header whose `t` is more than 30 s from the server's time is `401`
+`clock_off`, naming the offset in seconds with its sign (`t` less the
+server's time, so what is left after the phone's correction), before the
+token is read, so for an unknown token too; it counts toward no lockout,
+since no token was checked.
+The app corrects its estimate from the `Date` of the refusal and retries
+once; a second `clock_off` it shows its user.
+`t`, `w` and the signature are digits and base64url alone, with no sign and no
+leading zero; `d` alone may carry a minus sign.
+A header that does not read counts as none.
+Within its window a signature is taken again, by design: no nonce is kept.
+`internal/server/testdata/keyproof_vector.json` holds a public key, the text
+of a proof and a valid signature of it, with the edge seconds of a window,
+which the server's and the app's tests both read.
+
+The key is made with one proof of purpose `make`, in the body of the `POST`
+that carries `bind_key`, as `"bind_proof": "t=…, d=…, w=…, s=…"` in the
+header's form with the same text and window rule, its key id `0` since the
+key has none yet.
+The header `X-Massimo-Key-Proof` of that request stays the caller's own proof,
+which a bound key or session that makes a bound key sends as on any request:
+the two never share a field.
+The `bind_proof`'s time is judged as a request's: more than 30 s off is `401`
+`clock_off`, before the proof is checked, so that the app corrects itself from
+the refusal's `Date` and tries again.
+A `bind_key` that is no P-256 public key, or a `bind_proof` that is missing,
+of another window or does not match it, is `400` `key_bind_bad`.
+A bound key holds no list and no switch, and takes no new secret:
+`bind_key` beside `allowed_from` or `manages_users`, whatever their value,
+an empty list and `false` included (`null` is as absent),
+or beside the list a bearer held to addresses would give the key,
+is `400` `key_bind_list`; `PUT …/tokens/{id}` with `allowed_from` or
+`manages_users`, and `POST …/tokens/{id}/rekey`, are `409` `key_bound`.
+Its end date and its exclusion from the idle limit change as any key's.
+The phone renews its key by keeping its login anew.
+The key's view, in the list and in the answers of `POST`, adds `bound`,
+and `refused_from` and `refused_at` once a request of the key or of its
+session was refused, whether for a signature or for an address outside a list.
+A server taken back to a version before migration 0200 takes a bound key as a
+bearer until it is updated again.
 
 `POST …/tokens/{id}/rekey`, with no body, gives a live API key a new secret
 (AP KeyLife v1.0, Block 5; AP MobileApp, D76-A, D81-A),
@@ -1703,6 +2289,10 @@ and a retry with its `Idempotency-Key` answering without it and giving no other:
 
 The key keeps its row: its id, label, making, last use, end date,
 exclusion from the idle limit, maker and heirs stay.
+The new secret counts as a use for the idle limit (AP KeyLife, D12-A, D16-A):
+the idle clock starts again from it, and the list's `idle_ends_at`,
+and that of `GET /api/v1/me` for the key, is the limit's days after it,
+while its last use and that use's address stay what the key's uses were.
 Its revoke code is the new secret's (`POST /api/v1/tokens/revoke`),
 which ends the key and its heirs;
 the old secret's code ends nothing (`204`), and the key lives on.
@@ -1714,12 +2304,15 @@ and such a ticket redeemed after the new secret opens none (`401`),
 and a request let in with it just before the new secret
 makes no session (`POST /api/v1/login/key`) and no key (`POST …/tokens`) after it,
 answered `401`;
-the key's session ends, with what it subscribed to push,
-unless it is the caller's own, made from that key,
-which stays; what the key itself subscribed to push goes.
+every session of the key ends, with what it subscribed to push,
+and so does what the key itself subscribed to push.
 The key's user may, signed in or with another of its keys,
-or a session made from the key, and so may who manages the user;
-never the bearer that very key (`403`): a key changes nothing of its own life.
+and so may who manages the user; a key kept from the idle limit,
+who manages the user alone (`403`, `new_secret_kept`, D10-A),
+since its user could else hand on a key that a manager chose to keep;
+the bearer that very key, or a session made from it, with the password alone:
+every new secret asks for it, of every bearer (Authentication,
+"The password asked again"; AP KeyLife v1.3, D39-A).
 A session is `400`;
 the settings file's key `409`,
 since the next start would not add the file's token back, its hash being taken;
@@ -1728,6 +2321,8 @@ the integration learns its key by its approval's code alone,
 and registers again once it is revoked;
 a key that has ended, by its end date or unused, `409`:
 it takes one once it lives again (D6-A);
+a key bound to its phone `409`, `key_bound`:
+a new secret would go to someone without the phone's private key;
 a token of another user, or one revoked, `404`.
 It is audited as `token.rekey`, with a change line naming the key,
 and logged, neither with a secret.
@@ -1735,6 +2330,9 @@ In the app, a key given a new secret elsewhere ends the login by fingerprint
 at its next use, as a revoked one does (docs/app.md).
 
 ### Identities: /api/v1/users/{name}/identities
+
+An account assigned or changed asks for the password ("The password asked again"),
+but while the server has never had a way in; a removal never does.
 
 `GET` and `POST /api/v1/users/{name}/identities`;
 `DELETE /api/v1/users/{name}/identities/{id}`.
@@ -1783,13 +2381,19 @@ No session is made, and nothing counts against the address.
 before anything is stored: `provider`, `provider_name`, the account's `subject`,
 `email`, `name`, `username` and `groups`,
 and `replaces`, the user's identities at the provider the link would replace.
-`POST` on it stores the link, replacing those, and answers the identity;
+`POST` on it stores the link, replacing those, and answers the identity,
+and asks for the password once the server has had a password or a provider's
+account (Authentication, "The password asked again"; AP KeyLife v1.3, D36-A);
 `DELETE` drops it.
 A pending link is the user's own (`403` for another's),
 from the address that started it, for ten minutes and once;
 an unknown, used or old code is `404`, and a restart drops it.
 
 ### Roles: /api/v1/roles and /api/v1/roles/{key}
+
+A role added, a capability added to one and a role enabled again ask for the password
+("The password asked again");
+a name, a capability taken away, disabling and a removal never do.
 
 `GET` and `POST /api/v1/roles`; `PUT` and `DELETE /api/v1/roles/{key}`;
 `PUT /api/v1/roles/{key}/disabled`.
@@ -1828,6 +2432,9 @@ until it is enabled again.
 
 ### Capabilities: /api/v1/capabilities
 
+A capability enabled again asks for the password ("The password asked again");
+disabling one never does.
+
 `GET /api/v1/capabilities`; `PUT /api/v1/capabilities/{key}`.
 `GET` lists every capability in the order of the table under Authentication,
 with whether it is disabled; `PUT …/{key}` with `{"disabled": true}` disables
@@ -1837,6 +2444,11 @@ or `update` on a box the owner updates by hand), and `false` enables it again.
 Both need `capabilities`, which only `owner` has by default.
 
 ### Integrations: /api/v1/integrations
+
+An approval, an installation accepted, a capability added to the maximum,
+an integration made active again and its user linked to a Massimo user ask for
+the password ("The password asked again"); a refusal, a narrower maximum,
+disabling, an unlink and a removal never do.
 
 An integration, Home Assistant first,
 is a program that acts for users of its own:
@@ -1855,7 +2467,7 @@ An integration is registered by the owner, without a key typed anywhere:
 1. The integration asks: `POST /api/v1/integrations/requests`, without a key,
 
    ```json
-   {"kind": "homeassistant", "name": "Casa Leone", "instance_id": "<32 hex>",
+   {"kind": "homeassistant", "name": "Casa Esempio", "instance_id": "<32 hex>",
     "url": "http://homeassistant.local:8123", "version": "2026.11.1"}
    ```
 
@@ -1877,7 +2489,15 @@ An integration is registered by the owner, without a key typed anywhere:
    the approval revokes the integration's keys as `DELETE` does,
    with their sessions, the keys they made and their push subscriptions,
    so that the old key stops working, also where the integration was switched
-   off (AP IntegrationLeftovers, D5-A).
+   off (AP IntegrationLeftovers, D5-A),
+   each key a row `token.revoke` of the audit ("GET /api/v1/audit").
+   `"key_from_request": true` holds the key it collects to the address
+   the request came from, as `allowed_from` holds a key ("Tokens";
+   AP KeyLife v1.3, D25-A, D44-A), off by default;
+   the integration then shows it as `key_from`, and a request
+   whose address is not known is `400`.
+   The key is refused from any other address, so an installation that moves
+   registers again.
    `POST …/refuse` refuses it.
 3. The integration collects its key:
    `GET /api/v1/integrations/requests/{id}?code=K7Q2PX`,
@@ -1916,7 +2536,8 @@ a request with its code and the address it came from;
 answers the integration with `"name": "Home"` and `reported_name` as it was;
 `name` is 1 to 64 bytes, its spaces at either end dropped;
 `DELETE` revokes it: its key revoked and the integration disabled,
-its users, links and maximum kept for a request from the same installation.
+its users, links and maximum kept for a request from the same installation;
+the audit has a row `token.revoke` for each key it revoked.
 A call that came with another installation id than the accepted one is refused
 and the id recorded as `pending_instance`,
 which `POST …/accept-instance` accepts.
@@ -2110,6 +2731,10 @@ and for one of its users `id`, `name`,
 
 ### Providers: /api/v1/providers
 
+A provider added or changed asks for the password ("The password asked again"),
+but while the server has never had a way in;
+switching one off (`{"enabled": false}` alone) and a removal never do.
+
 `GET` and `POST /api/v1/providers`; `PUT` and `DELETE /api/v1/providers/{key}`.
 The OpenID Connect providers users sign in through
 ("Sign-in through OpenID Connect" above).
@@ -2171,7 +2796,8 @@ The page keeps these keys, and `notify` (below):
 {
   "ui": {"poll": 10, "expert": false, "clock": "browser", "lang": "auto", "theme": "system", "scheme": "custom:Mine"},
   "schemes": {"format": "massimo-schemes/1", "schemes": [{"format": "massimo-scheme/1", "name": "Mine", "light": {…}, "dark": {…}}]},
-  "log.seen": {"all": 4711, "lines": [4720]}
+  "log.seen": {"all": 4711, "lines": [4720]},
+  "signins.hidden": {"all": 4730}
 }
 ```
 
@@ -2179,6 +2805,12 @@ The page keeps these keys, and `notify` (below):
 `all` marks every line up to that id seen, **Mark all as seen**,
 and `lines` up to 500 lines marked one by one, **Mark seen**;
 a document of another form is `400`.
+
+`signins.hidden` is what the user hid in the page's notice of the failed sign-ins
+on their name (**Hide**):
+`all` takes every attempt up to that line of the log off their page alone.
+The server keeps it and reads nothing of it;
+the attempts stay open (`GET /api/v1/me`, `failed_sign_ins`).
 
 `GET /api/v1/me/preferences` is every key the user has, `{}` for none;
 `GET …/{key}` the document, `404` when the key is not set.
@@ -2227,7 +2859,8 @@ pushed to the user's subscriptions by Web Push (see Delivery below),
 and sent on the user's own event streams as a `notification` event.
 A regular user is told only while she holds `notifications`,
 wherever it goes (AP IntegrationLeftovers, D7-C, D9-A):
-one whose role lacks it, or who is disabled or of a disabled role,
+one whose role lacks it, or who is disabled, past her end date
+or of a disabled role (D37-A),
 is told nothing, neither in the log nor on her streams,
 the replay of one that resumes included, nor by push,
 so an open page shows her no toast;
@@ -2345,11 +2978,19 @@ which takes what its chain holds when it opens and again at each keep-alive:
 `server_backup_failed` never goes through an integration (D4-A).
 A notification for an integration's own user,
 or for one of its users linked to nobody,
-is asked of no capability of that user's own role:
-it has its line in the server's log,
+has its line in the server's log,
 and an app that embeds the server takes it (below),
-every kind but `server_backup_failed`,
-while its subscriptions and event streams follow the chain as above.
+only while a call of that user could be told it,
+but for the call's key and level (D33-A, D36-A):
+the integration active,
+its maximum and that user's role holding `read`,
+which its event stream and its push need,
+`notifications` and what the kind needs beside it,
+and that user enabled, not past its end and of a role not disabled,
+and for one of its users the integration's own user as well,
+whose role bounds the call too;
+so `server_backup_failed` never.
+Its subscriptions and event streams follow the whole chain as above.
 One an earlier version made through an integration for one of its users,
 which names nobody, is never sent to (D1-A).
 The user's own event streams get the same notification at once,
@@ -2498,6 +3139,24 @@ the count of each status in `statuses`, and the time of the `last`:
 {"id": 43, "time": "…", "remote": "192.0.2.10", "action": "setpoint", "cube": "KEQ0000000", "target": "room:6",
  "detail": {"method": "PUT", "path": "/api/v1/cubes/KEQ0000000/rooms/6/setpoint", "status": 401, "count": 20, "statuses": {"401": 10, "429": 10}, "last": "…"},
  "result": "refused"}
+```
+
+The keys an approval with `attach` and an integration's `DELETE` revoke
+("Integrations") are rows of their own (AP IntegrationLeftovers, D29-A),
+`token.revoke` for each key, beside the request's row,
+with its time, its user, its token and its `remote`, `result` `ok`,
+`target` the key, and in `detail` no method or path but `cause`,
+the request's action (`integration.approve`, `integration.revoke`),
+`integration`, the integration's uuid,
+`key`, the key's `id`, `uuid` and label as `name`,
+and `heirs`, the keys revoked with it, `[]` for none;
+an approval refused, its keys left alive, has none,
+and a request answered with an error once its keys went has them all the same:
+
+```json
+{"id": 44, "time": "…", "user": "owner", "token_id": 1, "remote": "192.168.1.20", "action": "token.revoke", "target": "token:7",
+ "detail": {"cause": "integration.approve", "integration": "<uuid>", "key": {"id": 7, "uuid": "…", "name": "integration Casa Esempio"}, "heirs": []},
+ "result": "ok"}
 ```
 
 Nothing in a row is a secret.
@@ -2760,6 +3419,39 @@ or `refresh_interval` in the settings) among them.
   "free_slots": 1, "logged": "2026-11-14T09:02:00+01:00"}
 ```
 
+`clock_off` says that the Cube's clock is off the server's (AP ClockWakeup v1.1,
+Block 3):
+a Cube that reaches its NTP servers is right again within minutes,
+so a difference at a greeting says that it does not,
+and a wrong Cube clock shifts every programme of the Cube.
+At each greeting the server compares the `H` line's date and time,
+the Cube's local time to the minute,
+with its own clock in the Cube's time zone,
+by the Cube's own rules (`config`'s `tz_winter` and `tz_summer`).
+The Cube's clock lies somewhere in the `H` line's minute,
+so it is off where that whole minute lies more than 5 minutes from the server's:
+the Cube's log event `cube_clock` at `warn`, once in a run (see the log, below),
+and `clock_off`, while the warning stands.
+A later greeting within the 5 minutes gives `cube_clock` at `info`,
+which settles the warning and drops `clock_off`.
+`clock_off` has `offset_s`, how far the Cube's clock is ahead of the server's,
+in seconds and negative behind, to about 30 s,
+the `H` line's `cube_time` and the server's `server_time` in the Cube's time zone,
+both at the newest greeting,
+`since`, the first greeting of the run that found it off,
+and `logged`, when the warning was logged.
+After a restart a warning in the store stands, with its `since`,
+and is not logged again.
+`POST …/clock` (below) gives the Cube and its devices the server's time;
+`clock_estimate_pct` is what it is expected to cost of the Cube's duty cycle,
+in points: about 8 per device the Cube shows (`devices`).
+
+```json
+"clock_off": {"offset_s": 390, "cube_time": "2026-11-03 19:51", "server_time": "2026-11-03 19:45:00",
+  "since": "2026-11-03T20:45:00+01:00", "logged": "2026-11-03T20:45:01+01:00"},
+"clock_estimate_pct": 48
+```
+
 `problems` lists, where there are any,
 the Cube's visible devices with a problem, as `GET …/devices` shows them,
 each with its room's name (`room`): a communication or link error,
@@ -2873,11 +3565,19 @@ Until then it is in `proxy_failing`, not in `proxy_listening`:
 
 ```json
 "proxy_failing": [{"addr": "192.0.2.10:62910",
-  "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+  "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+  "error_code": "address_in_use",
+  "error_params": {"address": "192.0.2.10:62910",
+    "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
   "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T08:02:30+01:00", "tries": 9}]
 ```
 
-`error` is the last try's, `since` the first failure's time,
+`error` is the last try's, in English,
+with `error_code` and `error_params`,
+its cause's code and params (see "Errors"),
+both absent for an error of no cause the server knows,
+as of an address the host does not carry yet;
+`since` is the first failure's time,
 `next_try` when it is tried again, `tries` the tries so far.
 
 `budget` is what the Cube last reported:
@@ -2911,6 +3611,7 @@ acknowledged a write, which took one to four minutes on hardware:
 after a configuration,
 programme or room write the server reads the device's configuration again after 15 s,
 30 s, 1, 2 and 2 minutes, until it changed,
+a write that changes nothing once only ("Writes confirmed by the devices"),
 and the stream sends a `config` event when it does.
 Until then `GET …/devices/{rf}` and the room configuration show the old values.
 
@@ -2974,6 +3675,10 @@ runs without a store, so these routes answer `503` there.
 
 ### GET and PUT /api/v1/settings
 
+A change of `auth.key_idle_days`, and `auth.password_login` turned on,
+ask for the password ("The password asked again"),
+and are refused through an integration (`403 setting_not_integrations`).
+
 The server's settings in the store:
 
 ```json
@@ -2986,6 +3691,8 @@ The server's settings in the store:
   "duty_wait":         {"value": "10m", "default": "10m", "set": false, "in_effect": "10m", "applies": "restart"},
   "window_warn_after": {"value": "5m",  "default": "5m",  "set": false, "in_effect": "5m",  "applies": "now"},
   "window_alert_after": {"value": "10m", "default": "10m", "set": false, "in_effect": "10m", "applies": "now"},
+  "clock_warn":        {"value": "15m", "default": "15m", "set": false, "in_effect": "15m", "applies": "now"},
+  "clock_error":       {"value": "30m", "default": "30m", "set": false, "in_effect": "30m", "applies": "now"},
   "update.channel":    {"value": "alpha", "default": "alpha", "set": false, "in_effect": "alpha", "applies": "now"},
   "update.auto":       {"value": "off", "default": "off", "set": false, "in_effect": "off", "applies": "now"},
   "update.auto_window": {"value": "03:00-05:00", "default": "03:00-05:00", "set": false, "in_effect": "03:00-05:00", "applies": "now"},
@@ -3027,6 +3734,10 @@ both apply at once, the intervals at the next start.
 before it counts as open too long,
 a warning and then an alert (5 and 10 minutes, 1m to 24h,
 the alert not under the warning, at once; a device's `window`, above).
+`clock_warn` and `clock_error` are how far off a device's clock may be
+before it counts as a warning and then an error (15 and 30 minutes, 5m to 3h,
+the error above the warning, at once; a device's `clock`, above):
+a device's level follows a change at once, its log at its next switch point.
 `commands.keep_days` is how many days finished commands are kept (see Commands),
 a number, 0 for ever, the default, at most 3650, and applies at once:
 a lower value removes the older finished commands within moments;
@@ -3058,6 +3769,10 @@ counted from its last use, its session's included, or its making (Tokens, above;
 AP KeyLife, Block 3, D2-A); it applies at once,
 so a key unused for longer ends at its next check,
 and a key kept from it and the settings file's key never end by it.
+A value other than the stored one asks for the password (Authentication,
+"The password asked again"; AP KeyLife v1.3, D22-A),
+and a call through an integration that changes it is `403`
+`setting_not_integrations` (D34-A), since it keeps leaked keys alive.
 `auth.password_login`, true by default, says whether `POST /api/v1/login`
 takes a password, and applies at once:
 off, it answers `403`, the start of a sign-in by OPAQUE says `"v1": false`,
@@ -3121,7 +3836,8 @@ and `serverbackup.time` a time `HH:MM`.
 The ranges: `stale_after` and `stale_after_wall` 1h to 720h,
 `poll_interval` 10s to 1h, `refresh_interval` 10m to 168h,
 `discover_interval` 1m to 24h, `duty_wait` 1m to 1h,
-`window_warn_after` and `window_alert_after` 1m to 24h.
+`window_warn_after` and `window_alert_after` 1m to 24h,
+`clock_warn` and `clock_error` 5m to 3h.
 Every value is checked before any is written.
 The answer is that of `GET`.
 
@@ -3193,6 +3909,58 @@ the Cube did not greet again within the minute, as when it is not reachable
 or another client holds it (`link` `busy`),
 or the server still holds a lost connection to it (`link` `held`).
 The error names the reconnect's error and the `link` after it.
+
+### POST /api/v1/cubes/{sn}/clock
+
+Sets the Cube's clock to the server's time, with the capability `cubes`
+(AP ClockWakeup v1.1, D2-A):
+a wrong Cube clock shifts every programme of the Cube.
+The server sends `v:<rules>,<time>`:
+the Cube's own time-zone rules, as its `config` has them (`tz_winter`,
+then `tz_summer`), in base64,
+and the server's time as the line goes,
+in seconds since 2000-01-01 00:00 UTC as 8 hex digits.
+On the test Cube (firmware 1.1.3, docs/cube-protocol.md) the Cube answered `A:`,
+its `H` line showed the time set,
+and on its own it then used 15 points of its duty cycle within a minute
+for its two devices, after which the wall thermostat showed the new time.
+So the request is expected to cost about 8 points per device the Cube shows
+(`estimate_pct`, the Cube's `clock_estimate_pct`, D13-A),
+and the Cube's queue holds the line until the duty cycle leaves room for it
+below the queue's limit, 95 %:
+the log's `hold` with `reason` `duty_cycle` names the room it waits for (`cost_pct`),
+and the budget is read again after each wait (`duty_wait`).
+An estimate above the limit waits for an empty duty cycle.
+The line is built again as it is sent,
+so that a hold does not make it carry an old time;
+one still held when the request ends, after two minutes, is not sent.
+A second request replaces one still waiting in the queue, which answers `409`.
+It needs no body, and answers `200`:
+
+```json
+{"ok": true, "accepted": true, "line": "v:R01UAAAKAAMAAAAAQlNUAAADAAIAAA4Q,327cf7b8",
+ "time": "2026-11-03T19:51:20Z", "devices": 6, "estimate_pct": 48,
+ "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
+```
+
+`accepted` says whether the Cube answered the line with `A:`;
+`time` is the server's time the line carries;
+`budget` is the one the Cube last reported, an `A:` carrying none.
+Once the Cube took the line,
+the Cube's log has `clock_set` (see the log, below),
+the push to its devices, which can change their clocks,
+and the server reads the Cube again 15 s later, as `POST …/refresh` does:
+its greeting's clock settles a `cube_clock` warning where it agrees.
+The Cube's NTP, where it reaches its servers,
+sets its clock again within minutes,
+and that sends nothing to the devices (docs/cube-protocol.md).
+`409` comes while the Cube reboots (`link` `rebooting`),
+while its serial or address is not known yet,
+and when a newer request took the request's place before its turn;
+`503` `cube_not_connected_yet` before the Cube's greeting brought its rules;
+`502` when the line could not be sent,
+or the request ended while the line was held.
+The audit row's action is `cube.clock`, and the log shows a **change** line.
 
 ### POST /api/v1/cubes/discover
 
@@ -3399,12 +4167,57 @@ or for a device without a valve a day;
 a low one an hour after the flag went, with new batteries.
 A low or weak device is also `ok` at once when someone marks its new batteries
 once its flag is off (`POST …/devices/{rf}/battery`, below).
-The levels outlive a restart: the server reads them back from its log
-(docs/cube-protocol.md, "How devices report").
+The levels outlive a restart:
+the server reads back from its log the levels it recorded, as they were,
+and the flag's history (docs/cube-protocol.md, "How devices report").
+Time the server did not see does not count:
+while it was down, or the Cube was lost for over a minute,
+a level stays as it was;
+after it, a flag needs 15 minutes seen to make a device `low`,
+a low one is `ok` after an hour seen without the flag,
+and a weak one needs a long valve move or its decalcification after it.
 A change of a device's level is a `battery` event in the log,
 its `summary` the `level` and the one before (`from`); `low` at warn.
 Where someone marked new batteries, its `summary` has `cause` `replaced` too,
 and `by` names who marked them.
+
+`clock`, beside `state`, is a radiator or wall thermostat's clock
+as the server estimates it (AP ClockWakeup v1.1, Block 5);
+no line of the Cube carries a device's time.
+In auto mode, a device changes its setpoint from one period's temperature
+to the next at the switch points of its week programme, by its own clock:
+a change seen within 3 hours of such a switch point,
+read by the server's clock in the Cube's time zone,
+says how far the device's clock is off,
+`offset_s`, ahead positive, behind negative, in whole minutes.
+Two such offsets within 5 minutes of each other make it known.
+The poll and a wall thermostat's 3 minutes between reports leave a few minutes of doubt,
+so a smaller offset says nothing.
+A change by hand to a temperature the programme does not switch between
+says nothing either.
+`level` is `ok`, or `warn` and `error` once the offset reaches
+`clock_warn` and `clock_error` (15 and 30 minutes, see the settings);
+`seen` is when the server saw the switch point that told it.
+A clock not known is `unknown`, with `why`:
+since an event that can change it, with its `since`,
+new batteries marked or a low level `ok` again (`batteries`),
+a wall thermostat back after 5 minutes or more without reports (`wall_return`),
+the Cube's change of summer or winter time for a device that does not switch
+by itself (`time_change`), a Cube restart (`cube_restart`),
+the clocks set through the server (`clock_set`, `POST …/clock`);
+else what gives no estimate yet:
+no current report (`no_report`), not in auto mode (`not_auto`),
+a programme of one temperature (`no_switch`),
+or no two switch points that agree yet (`waiting`).
+A clock not known alarms no one.
+The server keeps the estimates in memory
+and rebuilds them at a start from its log's last week.
+At `warn` and `error` the device is among its Cube's `problems` (`GET /api/v1/cubes`),
+and the web UI marks its row and tile;
+the remedy is Set the clocks on the Cube's page (`POST …/clock`).
+An offset that changes a device's level from its last `clock` event's
+is a `clock` event in the log (below).
+Absent for a virtual wall thermostat and a device that is no thermostat.
 
 How old the values are: a device with state also has `received`,
 the time per value of `state` (same names) at which the server saw its current
@@ -3460,7 +4273,7 @@ a list of what it found, absent where nothing:
 | `unlisted` | a C line in a room (`cube_room`) for a device the room list does not have, which can block the room's commands |
 | `no_config` | a device the room list has in `list_room`, that the Cube has no C line for, whatever its device list says: one it no longer holds, as a Cube sends a C line for every device it has |
 | `type` | the C line's type (`cube_type`) and the room list's (`list_type`) differ |
-| `master` | the room's master in the room list, the address of its entry (`device`), is no device of the Cube (`why` `no_device`), a device of another room (`other_room`, that room in `cube_room`) or no thermostat (`not_thermostat`); a room without a thermostat is not looked at |
+| `master` | the room's master in the room list, the address of its entry (`device`), is none at all, 000000 (`why` `none`, no `device`), no device of the Cube (`no_device`), a device of another room (`other_room`, that room in `cube_room`) or no thermostat (`not_thermostat`); a room without a thermostat is not looked at |
 | `programme`, `temperatures` | a thermostat of the room, by its C line, with a day of its week programme, or a comfort, eco, maximum, minimum or window-open temperature, that differs from the room's, as the copy (`PUT …/devices/{rf}`) and the configuration's repair decide it (RoomMajority.D9): each day and the temperatures what more than half of the room's thermostats share, else what the first of the room's order has (the master where it is a thermostat of the room, else the wall thermostat, else the first radiator thermostat), one the Cube holds no valid state for passed over; so a thermostat fresh from its copy is none. While a thermostat of the room has not reported since the Cube's restart, its entry neither valid nor initialized (`reported` false and not `out_of_date`), every finding of the room's thermostats stays as it was, neither found nor cleared, so that a restart of the Cube clears nothing and warns of nothing again as they report one by one; then one the Cube marks out of date (`out_of_date`) is passed over and its finding stays as it was, as do those of a room with fewer than two thermostats with a valid state, which has no reference; the others are judged. The window-open minutes, which a wall thermostat does not keep, are not compared |
 
 Each finding has its `device` (the device concerned, a room's master for
@@ -4147,6 +4960,17 @@ descaling and valve limits).
 Each device written is a write of its own:
 not confirmed after the last re-read, its line names the device and the values
 that differ.
+A write that changes nothing is re-read once only:
+one whose every radiogram is a configuration radiogram that decodes,
+whose values the device's configuration held already before the write,
+to a device no earlier write is still awaited from (a configuration write not shown yet,
+before or after its last re-read,
+a follow-up still running for a write that changed something or for another reason,
+such as a pairing, a restore or a repair,
+or a follow-up that ended without seeing the configuration change).
+Every other write keeps all its re-reads,
+a value changed and changed back before the device took the first change among them;
+the reconnect for the budget waits as long as before.
 
 The write's answer says `"confirmation": "pending"`,
 or `confirmed` where each device shows it already.
@@ -4248,7 +5072,8 @@ one to each window contact among its partners,
 and one to the device for each partner;
 then, after a wakeup of the new room and of the device,
 the same with 0x20 add link partner and 0x22 set group;
-then the metadata is written.
+then the metadata is written,
+with the masters of the room left and of the room entered set by the rule below.
 The Cube takes a 0x23 only for the room the device's C line names,
 and a room's wakeup reaches only the devices whose C line names the room
 (seen on the test Cube on 2026-11-26, docs/cube-protocol.md):
@@ -4271,6 +5096,7 @@ one to each window contact among its partners,
 and one to the new device for each partner
 (two shutter contacts are not linked with each other), then 0x22 set group,
 then the metadata with the device listed under its name in the room,
+the room's master set by the rule below,
 then a re-read of its C line.
 Without `name` it is listed under the default a repair's listing gives (D200-A):
 `<room name> <type> <n>`, such as `Bath radiator thermostat 2`
@@ -4280,6 +5106,20 @@ under Repairs).
 A device whose C line names another room (paired long ago and never listed) is
 first unlinked from that room with 0x23 remove group and 0x21 remove link partner,
 as in a move.
+
+**The rooms' masters.**
+A move, an add and a removal (`DELETE …/devices/{rf}`)
+set the master of each room whose members they change,
+by one rule (FakeGroup v1.1, Block 6):
+a master that is still a radiator or wall thermostat of the room stays;
+else the room's wall thermostat,
+else its first radiator thermostat in the list's order,
+never a window contact or an eco switch;
+000000 where the room has neither left.
+So a radiator or wall thermostat put into a room at 000000 becomes its master,
+and a room left with its wall thermostat alone gets the wall thermostat,
+where the original software writes 000000.
+The other rooms keep their masters.
 
 A thermostat put into a room, by an add or a move,
 then gets the room's state and settings, in the order of the copy
@@ -4403,7 +5243,8 @@ Hidden devices are no partners,
 and a device whose C line names room 255 is not unlinked at all.
 Then `t:01,1,<rf>`, delete with the force flag,
 which the Cube answers `A:` and which makes it send the device a factory reset;
-then, for a device the metadata lists, the metadata without it.
+then, for a device the metadata lists, the metadata without it,
+its room's master set as "The rooms' masters" under `PUT …/devices/{rf}` says.
 The server's copy forgets the device at once:
 it is gone from the devices, the rooms and the counts,
 and the stream reports `metadata` (for a listed device) and `device_forgotten`.
@@ -4426,7 +5267,8 @@ or when the change left a member of the rooms concerned with the error flag
 or a link error it did not have before.
 
 A device the metadata lists without a C line, a leftover,
-loses its entry in the metadata, and nothing is sent by radio.
+loses its entry in the metadata, its room's master set as above,
+and nothing is sent by radio.
 
 The answer is `{"ok": true, "budget": {…}}`.
 A hidden device and an unknown address are `404`, the Cube itself `400`,
@@ -4652,6 +5494,8 @@ The answer is the pairing state:
 
 `409` while pairing already runs, `503` while the Cube is not connected,
 `400` for a bad `seconds`.
+A `POST` or `DELETE` whose command to the Cube fails answers `502`,
+with the code `cube_not_connected` where it met no connection.
 `GET` returns the same state at any time; after the end `active` is false,
 `ended` says when,
 and `paired` keeps the devices of the last pairing until the next one starts:
@@ -5139,6 +5983,47 @@ The log's **device change** names a re-link `relink`, "unlink all and re-link"
 `unlink_relink`, a re-sent configuration `config` and a placement `move`;
 one of a room has no device and names its `rooms`.
 
+### Wakeups: POST …/rooms/{id}/wakeup and …/devices/{rf}/wakeup
+
+A wakeup on demand of a room or of one device,
+with the capability `repair` (AP ClockWakeup, D1-A):
+a wakeup keeps the devices it reaches listening for about a minute,
+so that what follows reaches them at once,
+for a diagnosis or before commands to a device that answers late.
+
+- `POST …/rooms/{id}/wakeup` sends `z:1e,G,<room>`,
+  the room's id in two hex digits:
+  it reaches the devices whose C line names the room.
+- `POST …/devices/{rf}/wakeup` sends `z:1e,D,<rf>`:
+  the device, named by its radio address or its serial, in a room or in none.
+  A virtual wall thermostat is no device of the Cube (wake its room),
+  nor is the Cube itself: both `400`.
+
+The value is always `1e` (D3-A):
+measured on hardware, the devices listen for about a minute whatever it is,
+and a wakeup ends with the Cube's LAN connection (docs/cube-protocol.md).
+A room's costs about 3 % of the duty cycle, a device's 2 to 3 %.
+The line goes through the Cube's queue as every radio command does,
+held while the duty cycle is used up or fewer than 5 memory slots are free
+(the log's `hold`);
+a second wakeup of the same room or device replaces one still waiting there,
+which answers `409`.
+There is no preview and no plan: one line of a known cost.
+An unknown room answers `404` `room_unknown`,
+an unknown device `404` `device_unknown`,
+a Cube not yet connected `503` `cube_not_connected_yet`.
+
+```json
+{"ok": true, "accepted": true, "line": "z:1e,G,06",
+ "budget": {"duty_cycle_pct": 4, "free_memory_slots": 50, "updated_at": "…"}}
+```
+
+`accepted` says whether the Cube answered the line with `A:`,
+which says nothing of which devices heard it;
+`budget` is the one the Cube last reported, an `A:` carrying none.
+The audit row's action is `room.wakeup` or `device.wakeup`,
+and the log shows a **change** line for each.
+
 ### GET /api/v1/cubes/{sn}/log?after=&before=&since=&limit=&kind=&source=&level=&device=&user=&command=
 
 A page of the Cube's events, oldest first,
@@ -5196,8 +6081,11 @@ by its id (`GET /api/v1/commands/{id}`): its attempt, a discard and a retry,
 its outcome.
 An event of a command names it in `command`,
 until `commands.keep_days` prunes the command.
-The events only a user with `audit` sees (sign-ins, lockouts)
-are on such a user's pages alone.
+The events only a user with `audit` sees,
+sign-ins, lockouts and a failed sign-in's settle,
+are on such a user's pages alone;
+the log's alerts show a failed sign-in also to who may settle it
+(`GET /api/v1/log/alerts`).
 The page holds the server's own events too, kept once with no Cube,
 in every Cube's log.
 Each event says its `source` and its `level`, and `by` names who started it,
@@ -5316,12 +6204,14 @@ of the same Cube, or of the server for the server's own:
 | `proxy_warning`, a pairing not stopped or not started | `pairing_ended`; `pairing_started` or `proxy_pairing` |
 | `disagree`, a room's thermostats differing or its state not sent again | a `disagree` of the same `room` whose `outcome` is `agree` |
 | `drift`, a thermostat off its week programme | a `drift` of the same device whose `outcome` is `follows` or `left_auto` |
-| `login_failed` | a `login` of the same name |
+| `login_failed`, a failed sign-in | a person's settle alone, of who may settle it (below) |
 | `locked_out` | its end |
 | `restart`, `reboot`, `update` not started | `server_started`; for `update`, also an `update` started |
 | `error_watch` `back` or `lasting` | the same device's `error_watch` `clear` of the same `flag` |
 | `unconfirmed`, a write not confirmed, a room setpoint's re-send not confirmed or failed | an `unconfirmed` of the same `target` whose `outcome` is `resend_confirmed`, for a room's setpoint, or a person's settle |
 | `battery`, a device's battery level `low` | a `battery` of the same device whose `level` is `ok`: new batteries marked, or the server's rules (see the devices' `battery`) |
+| `cube_clock`, the Cube's clock more than 5 minutes off the server's at a greeting | the next `cube_clock`, at `info` with `state` `ok` once a greeting has the clock within 5 minutes |
+| `clock`, a device's clock off by `clock_warn` or `clock_error` | the same device's next `clock`: at `info` with `level` `ok`, or at the other level, which is the alert then |
 | `wall_reset`, a wall thermostat back on another mode | a `disagree` of the same `room` whose `outcome` is `agree`, which the room checks write only after a `disagree` warning, or a person's settle: a room put right within 10 minutes, or a line without a `room`, by the settle alone |
 | `device_returned`, a replaced device back with a new life | a `metadata` line that puts the same device into a room other than its `room` (`device_moved`, `device_added`) or takes it out of the list (`device_left`), a `device_forgotten` of the same device, or a person's settle ("Device lives") |
 
@@ -5337,6 +6227,19 @@ a write other than a room's setpoint is not sent again,
 a re-send may never come,
 and a room put right within 10 minutes, or a line without a `room`,
 has no agreement that settles it.
+A failed sign-in stays open until someone who may settles it:
+a later sign-in of the same name does not,
+since whoever signs in need not be who failed.
+Who may settle it goes by the name in the line's `user`:
+a holder of `users` any name's, one that is no user's among them;
+a holder of `guests` one on the name of a guest it reaches ("Users", above);
+and the user of that name, signed in and not through an integration,
+one since the account was made.
+It is an alert for a holder of `audit`, and, also without `audit`,
+for whoever may settle it through `users` or `guests`;
+it carries `"settle": true` for a caller who may settle it.
+The ones on a user's own name, where none of these shows them,
+are not among the user's alerts but in `GET /api/v1/me` (`failed_sign_ins`).
 A Cube removed (`DELETE /api/v1/cubes/{sn}`) takes its row,
 and its alerts go with it, its disconnect among them.
 The alerts the signed-in user marked seen are left out:
@@ -5376,7 +6279,8 @@ and still set when a setpoint (0x40) fails at 14:00 names the setpoint's,
 and a removal's link (0x21) failing after that names the link's.
 `after` leaves out the alerts up to that id.
 The audit's lines (`login_failed`,
-`locked_out`) are there for a holder of `audit` only.
+`locked_out`) are there for a holder of `audit` only,
+but for the failed sign-ins that a holder of `users` or `guests` may settle (above).
 A Cube without a row in the store yet adds nothing;
 without a store, there are none.
 `400` for a bad `after`, `seen` or `lines`;
@@ -5402,9 +6306,16 @@ and in its `summary` the alert's `line` (its id) and `kind`:
 
 That line settles the alert in every user's alerts,
 the marks of none changed.
-`404` (`alert_unknown`) for an id that is no open alert of the caller's:
-no line of that id, an alert settled already, or an audit's line
-for a caller without `audit`;
+A failed sign-in is settled by who may (above),
+a user's own also where it is not among their alerts;
+its `settled` line is the audit's, as its own line is,
+and settles it for every reader, with `audit` or without.
+`404` (`alert_unknown`) for an id that is no open alert of the caller's
+and no open failed sign-in on their own name:
+no line of that id, an alert settled already,
+or an audit's line that the caller does not see;
+`403` (`alert_settle_forbidden`) for a failed sign-in
+among the caller's alerts that the caller may not settle;
 `409` (`alert_settled_otherwise`) for an alert
 whose kind only something else settles (the table above),
 a disconnect by the next connect, a device's flag by its clearing:
@@ -5517,7 +6428,8 @@ and after the refusals where both stand:
 `the next start refuses: -hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more; the settings file: MASSIMO_HSTS is given on lines 3 and 4; the first wins`, each list joined by "; ", one line holding all that its read found; a read whose settings did not change writes its `settings_read` where its notes differ from the last read's, and GET /api/v1/restart's `refused` never names a note; a start whose read found notes writes a `settings_read` of them, `why` `start`, after its `server_started`, which settles every earlier warning of the kind, so that a note that stands stays a warning across a restart), `restart`, `reboot`, `reboot_cancelled`, `update` (`from`, `to`, `channel`, and `auto` for one the server started itself at night, by nobody; `backup`, the uuid of the server's backup it took first, or `backup_skipped`, `asked` or `no_key`, where it took none; one whose backup failed at `error`, with its `error`, and not started), `update_result` (the helper's outcome after the restart, once: `state`, `from`, `to`; a failure at `warn` with its `error`), `update_postponed` (the night's window closed while the radio, or a settings file the next start refuses, held a due automatic update back: `version`, `why`, `window`), `backup` (`reason`, `id`, `bytes`; an automatic one that failed at `warn`), `backup_deleted` (`id`), `backups_pruned`, `log_pruned` and `audit_pruned` (`removed`), `log_rotated` (serve's `-log` file rotated: `why`, `size`, `format`, `sighup` or `reload`; `previous`, the name the old file has now; `kept` and `removed`, the rotated files kept and those deleted; at `warn` with its `error` where a step failed), `restore_started` (`id`, `steps`, `radio_commands`), `open_setup` at `warn`, what was set up before the first regular user and still works (Authentication): the `user` and its `role`, the lists of `open_setup` where it holds any, and `via` `cli` where `massimo user add` made the user;
 `settled`, an alert settled by a person (POST /api/v1/log/alerts/{id}/settle):
 the `line` and its `kind`, with `by`, in the log of the alert's line,
-a Cube's or the server's.
+a Cube's or the server's;
+a failed sign-in's is for a user with `audit` alone, as its line is.
 A Cube's own: `address_changed` (`from`, `to`,
 for a Cube that follows discovery) and `cube_gone` (with `cube`,
 a Cube found before that no longer answers).
@@ -5541,7 +6453,9 @@ discarded it, the communication error of the devices it reaches was reset
 and it was sent again),
 `dropped` and `failed` with their `error`;
 `hold` at `warn`, the radio commands waiting (`reason` `duty_cycle` with
-`duty_pct` and `until`, or `memory_slots` with `free_slots` and `wait_s`).
+`duty_pct` and `until`, and `cost_pct` where a command's expected cost,
+the Cube's clock set (`POST …/clock`), finds no room for it,
+or `memory_slots` with `free_slots` and `wait_s`).
 `structure`, source `cube`, a removal,
 placement or move read back (see "Structure changes read back"),
 or a repair's radiograms ("Repairs"),
@@ -5564,6 +6478,36 @@ each settles the one before it, so that the newest is the alert;
 its `summary` has the `free_slots` of the reading,
 the `since` of the first reading below 5 and, below 2,
 the `full_since` of the first.
+`cube_clock`, source `cube`,
+the Cube's clock at a greeting against the server's
+(see `clock_off` under `GET /api/v1/cubes`):
+at `warn` with `state` `off`, more than 5 minutes apart, once in a run,
+and at `info` with `state` `ok` at the first greeting within them,
+which settles it, so that the newest is the alert;
+its `summary` has the `offset_s` (the Cube's clock ahead, negative behind,
+to about 30 s), the `H` line's `cube_time`,
+the server's `server_time` in the Cube's time zone,
+and the `since` of the first greeting found off.
+`clock_set`, source `cube`, at `info`,
+the Cube took the server's time (`POST …/clock`),
+which it sends on to its devices by radio, and which can change their clocks;
+with the request's user and `command`,
+and in its `summary` the `line`, the `time` it carries,
+the `devices` and the `estimate_pct` of the duty cycle,
+and the `duty_pct` the Cube last reported before it,
+against which the read-back's greeting shows what the push cost.
+`clock`, source `device`, a device's clock at its switch points
+(see the devices' `clock`), written when an offset changes the device's level
+from its last `clock` event's, none counting as `ok`:
+at `warn` for `warn` and `error`, an alert,
+at `info` for `ok`, which settles it;
+the same device's next `clock` settles it at any level,
+so that the newest is the alert.
+A clock not known writes nothing.
+Its `summary` has the `level`, the one before (`from`),
+the `offset_s` in whole minutes, ahead positive,
+when the switch point was `seen`, and the switch point itself, `switch_at`,
+`YYYY-MM-DD HH:MM` by the Cube's time.
 `mismatch`, source `cube`, a C line and the room list, or the members of a room,
 that differ (see "The Cube's lines against its room list" under the devices):
 at `warn` with `state` `found`, once, a room master's again once read,
@@ -5615,6 +6559,11 @@ and every write's warning by a person's settle (POST /api/v1/log/alerts/{id}/set
 The server's sign-ins, source `server`, only on the pages and streams of a
 user with `audit`: `login` (`user`, `remote`), `login_failed` at `warn`,
 and `locked_out` at `warn` (`remote`, `for`, `after`: `logins` or `tokens`).
+A `login_failed` has in `user` the name its sign-in gave,
+which need be no user's:
+the name typed, or, through a provider, the user's name,
+else the account's e-mail or `<provider>:<subject>`,
+and nothing where the sign-in failed before the provider named an account.
 The LAN proxy's, source `proxy`, with the client's `remote`: `proxy_connected`,
 `proxy_disconnected` (`why`: `cube_lost` where the proxy closed the client,
 the Cube lost for two minutes),
@@ -5785,7 +6734,9 @@ how the server was installed, the computer it runs on, its clock,
 its full name, the interfaces it listens on,
 the caller's address as the server sees it,
 the client a trusted proxy names (`serve -trusted-proxies`),
-and that proxy, where the request came through one.
+that proxy, where the request came through one,
+whether common passwords are refused,
+and why the server cannot check them where it cannot.
 
 ```json
 {
@@ -5808,12 +6759,16 @@ and that proxy, where the request came through one.
   "cube_proxies": [
     {"serial": "KEQ0000000", "discovery_serial": "LEQ0000000", "addr": "192.168.1.31:62910", "listening": true},
     {"serial": "KEQ0000001", "discovery_serial": "KEQ0000001", "addr": "192.0.2.10:62910", "listening": false,
-     "error": "listen tcp 192.0.2.10:62910: bind: cannot assign requested address",
+     "error": "listen tcp 192.0.2.10:62910: bind: address already in use",
+     "error_code": "address_in_use",
+     "error_params": {"address": "192.0.2.10:62910",
+       "detail": "listen tcp 192.0.2.10:62910: bind: address already in use"},
      "since": "2026-11-13T08:00:00+01:00", "next_try": "2026-11-13T09:53:30+01:00", "tries": 230}
   ],
   "proxy": {"proto": "https", "host": "massimo.example.net", "port": 443,
     "certificate": {"source": "proxy", "names": ["massimo.example.net"], "not_after": "2027-02-10T12:00:00Z", "fingerprint": "…",
-      "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}}
+      "self_signed": false, "issuer": "R11", "trusted": true, "checked_at": "2026-11-13T09:50:02+01:00"}},
+  "common_passwords": true
 }
 ```
 
@@ -5825,6 +6780,14 @@ the units of `massimo install` or others;
 `amd64`, `arm64`, `arm`);
 `os_name` is the distribution's name from `/etc/os-release`, absent elsewhere.
 `tls` is absent without TLS.
+`common_passwords` is as `/healthz` has it:
+`false` where the list of common passwords is turned off,
+which System Info warns of.
+`common_passwords_unavailable`, absent but where the list is on
+and the server cannot check it, is why, as Go says it:
+under `GODEBUG=fips140=only`,
+`crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode`.
+The web UI still checks there, and System Info warns of it too.
 `now` is the server's clock with its offset, `time_zone` its zone's name:
 `TZ` where set, else the zone `/etc/localtime` links to,
 else the zone's abbreviation, as on Windows.
@@ -5861,7 +6824,11 @@ read through a TLS handshake with the proxy at the request's peer address and th
 for that host, best effort, within five seconds:
 at the first proxied request after the server's start, once a day after,
 and again when the proxy's address changes.
-It is absent until the first check has read it; `error` says why one failed.
+It is absent until the first check has read it; `error` says why one failed,
+in English, with `error_code` and `error_params`:
+its cause's (see "Errors"), as `connection_refused` or `timed_out`,
+or `proxy_no_certificate` where the proxy presented none;
+both absent for an error of no cause the server knows.
 `trusted` says whether it is valid for the host against the system's roots,
 `issuer` names who issued it.
 
@@ -5922,6 +6889,8 @@ and `released` the signed release where the source has it not yet.
 The source is read with the release check,
 where the release is newer than the running version.
 `source_error` says why the source could not be read,
+with `source_error_code` and `source_error_params` where the server knows its cause
+("Errors"),
 and nothing is available then: apt could not fetch it either.
 After the helper's `up-to-date` ("apt has nothing newer yet")
 for the version an update asked for,
@@ -5930,7 +6899,12 @@ until a check made after that answer finds it in the source,
 or in the signed release on a box without one;
 a newer version is not held.
 The hold is kept in memory: a restart is followed by a check.
-`check_error` says why a check failed.
+`check_error` says why a check failed,
+with `check_error_code` and `check_error_params` where the server knows its cause.
+GitHub is asked without credentials unless `MASSIMO_GITHUB_TOKEN` is set,
+so that its `403` is then `http_status`, not `sign_in_refused`;
+with a token the `403` of a rate limit is `http_status` too,
+told by its `X-RateLimit-Remaining: 0` or `Retry-After`.
 `manager` is the package manager that owns the binary, `apt`,
 where the Debian package installed it, or `brew` under Homebrew's service;
 absent on a box `massimo install` set up.
@@ -5944,9 +6918,13 @@ a Windows job object that would end the helper with the server (`update_job_obje
 on Windows and under brew, a listen address the helper cannot ask `/healthz` at,
 port 0 or a service name, named by its setting,
 `-listen or MASSIMO_LISTEN: the update helper cannot ask "127.0.0.1:0" for /healthz: bad port`,
-on Windows as `update_no_health_url` with the address and the reason as its params,
-under brew in brackets after the manager's text;
+on Windows as `update_no_health_url` with the address and why as its params,
+under brew in brackets after the manager's text,
+as `update_managed_brew`'s `reason`;
 a development build).
+A package manager's reason has a code of its own as `blocked_code` (`update_managed_by`,
+`update_managed_brew`, `update_managed_apt_source`,
+`update_managed_apt_channel`; "Error codes").
 `helper` is the update helper's last run: `state` is one of `checking`,
 `installing`, `restarting`, `done`, `up-to-date`, `failed`, `rolled-back`,
 with `message` on failure.
@@ -6022,14 +7000,23 @@ absent without a store or with one opened read-only:
 `state` `ready`, where it takes one;
 `no_key`, where no key is set and an update goes on without one;
 or `failed`, where the last update's backup failed,
-and no update has started since, with its `error` and `at`;
+and no update has started since, with its `error`, its `code` and `params`
+where it has them, and `at`;
+the code is the server's own where the error is (`update_no_local_target`,
+a server backup's as in "Error codes"),
+else its cause's;
 the server keeps that in memory,
 and after a restart the next update tries again.
 `starting` is an update being started, until the helper is asked:
 `step` `backup` while the server's backup runs,
 the `version` it asks for and `since`; `can_update` is false meanwhile.
 `start_error` is the last start that failed before the helper was asked,
-its backup's among them, with its `error` and `at`, until an update starts.
+its backup's among them,
+with its `error`, its `code` and `params` where it has them, and `at`,
+until an update starts:
+`update_backup_failed` or `update_backup_no_local_target` for its backup,
+and for a helper that could not be asked or started the code of the cause,
+`update_job_object` among them.
 
 ### POST /api/v1/update
 
@@ -6089,9 +7076,12 @@ and with GET's `blocked` as the error wherever that names a reason;
 when the channel has no release, while an update is running (on Windows also
 in the moment between the start of the helper and its first status) or being started,
 when the package source has the release not yet, or while it is held;
-`500` on Windows when the helper could not be started (the request is withdrawn),
+`500` when the helper could not be asked, its request not written,
+or, on Windows and under brew, could not be started (the request is withdrawn),
+with the cause's code where the server knows it,
 where no backup ran first; after one, GET's `start_error` says it;
-`502` when GitHub or the package source could not be asked.
+`502` when GitHub or the package source could not be asked,
+why as the refusal's `reason`, with its cause's code where the server knows it.
 
 ### POST /api/v1/update/backup
 
@@ -6151,7 +7141,8 @@ as the log's `settings_read` says it (POST /api/v1/reload):
 
 ```json
 {"available": true, "by": "systemd", "pending": ["MASSIMO_HSTS"], "refused": [
-  {"settings": ["MASSIMO_HSTS"], "error": "-hsts or MASSIMO_HSTS \"-1\": want a number of days, 0 or more"}
+  {"settings": ["MASSIMO_HSTS"], "error": "-hsts or MASSIMO_HSTS \"-1\": want a number of days, 0 or more",
+   "code": "start_hsts_bad", "params": {"variable": "MASSIMO_HSTS", "value": "-1"}}
 ]}
 ```
 
@@ -6167,7 +7158,13 @@ which may quote a value,
 a secret's (the path of `MASSIMO_TLS_KEY`) named by its variable;
 without `settings` for the file itself,
 one that does not parse or is there but cannot be read,
-its error naming the file and the line by its number, never the line.
+its error naming the file and the line by its number, never the line,
+and its `code`, where the file's text is refused,
+`settings_file_not_key_value`,
+`settings_file_encoding` or `settings_file_line_too_long`.
+Where the server knows the refusal's kind,
+`code` and `params` say it ("Error codes"),
+and no secret's value is among the params either.
 A read that finds nothing refused clears it,
 and the start has none, since it would have refused it.
 It blocks nothing: the restart is offered all the same,
@@ -6226,7 +7223,8 @@ Needs the capability `restart`, and answers what it found:
 differ from the start and wait for the next one; names, never values.
 A setting the next start would refuse is not refused here:
 `refused` says it, as GET /api/v1/restart does from then on,
-each with its settings and the start's own text, `[]` for none;
+each with its settings and the start's own text,
+and its code and params where it has them, `[]` for none;
 the log's `settings_read` (under GET /api/v1/cubes/{sn}/events) is then at `warn`,
 its `error` those texts after "the next start refuses: ", joined by "; ",
 and a reboot's switch the start would refuse is off.
@@ -6237,7 +7235,9 @@ after the refusals where both stand.
 It sends nothing to a Cube,
 and is an audit row (`server.reload`) but no command, so a retry is harmless.
 `409` when the server reads no settings file,
-`500` when the file could not be read, with the error,
+`500` `settings_reload_failed` when the file could not be read,
+with the error, and as its `reason` that error
+with its own code and params where it has them,
 after the rotation and the checkpoint:
 nothing is applied, and what waits for the next start stays as it was,
 and the log's `settings_read` is at `warn`
@@ -6340,6 +7340,12 @@ such as `MASSIMO_API_TOKEN_OLD`.
 
 ### Server backups
 
+An upload, a pull, a restore and a backup key added ask for the password ("The
+password asked again"): each brings, or reads,
+the users and their password records;
+so does a retry that puts a failed copy on a local target again from another target,
+none on a local target being there.
+
 The server's own backups (docs/store.md, "Server backups"):
 the whole store and the files beside it, encrypted for the owner's keys,
 made once each night at `serverbackup.time` (`03:30` by default, the box's time;
@@ -6375,6 +7381,15 @@ each with its copies, and each target's state:
   `before-restore`, or `uploaded` for a file uploaded,
   whose manifest keeps the trigger it was made with.
   A backup that `failed` is a row too, with its `error`, `tries` and `next_try`.
+  Its `error`, and a failed or missing copy's, have their `code` and `params`
+  beside them where the server knows the error's kind ("Error codes"):
+  one of its own,
+  such as `server_backup_no_key` or `backup_copy_missing_at_scan`,
+  or its cause's,
+  such as `sign_in_refused` for a password a WebDAV server refuses,
+  the English text its `detail`.
+  One of no kind known has its text alone,
+  as has one kept before schema 107.
 - A copy is `there`, `failed` (a copy that did not go through, or that a check
   found changed) or `missing` (gone from the target at its scan).
   `pulled` is a copy put on the local target by hand, kept until it is deleted.
@@ -6382,8 +7397,8 @@ each with its copies, and each target's state:
   `full_path` on this box too, for a holder of `backup.server`,
   who sees the targets' fields, here and in a job's answer.
   To any other reader the `error` of the backup, of a local copy and of a
-  job's step names no directory of the box: each absolute path in it is cut
-  to its last element, `…/massimo-….zip`.
+  job's step names no directory of the box, nor do its `params`:
+  each absolute path in them is cut to its last element, `…/massimo-….zip`.
 - A target is `behind` where its newest copy, or without one its creation,
   is older than two of its periods:
   a day where it takes `every` or `daily` backup, a week for `weekly`,
@@ -6396,6 +7411,8 @@ or where none does to the local ones; `409` without a key.
 Each answer of a job is
 `{"backup": {…}, "steps": [{"step": "copy", "target": "local", "ok": true}, …]}`:
 what it made, copied, pruned, scanned or checked.
+A step that failed has its `error`,
+and its `code` and `params` where it has them.
 A copy that failed is in the backup's copies, and the answer is still `201`.
 
 The schedule:
@@ -6494,7 +7511,9 @@ is added or changed (`backup_target_settings_bad`, its reason with an example).
 "enabled": true}`,
 a name unique without regard to case (`409`), and scans it at once:
 `{"target": {…}, "found": 2, "skipped": ["notes.zip"]}`, the backups it holds
-added to the catalogue by their manifests, read without the key.
+added to the catalogue by their manifests, read without the key,
+or `scan_error`, with `scan_error_code` and `scan_error_params`,
+where it could not be scanned.
 `PUT …/server-backup-targets/{uuid}` changes what it is given,
 `secret` replaced, `""` removing it, left out kept;
 a change to `config` that gives a field of a `where` another place
@@ -6506,7 +7525,7 @@ and so does any change of an S3 target, whose secret key signs and is never sent
 (docs/store.md, "The catalogue");
 `DELETE` removes the target and its copies from the catalogue,
 the files staying; `POST …/{uuid}/test` reaches and writes to it,
-`{"ok": false, "error": "…"}` where not.
+`{"ok": false, "error": "…", "code": "…", "params": {…}}` where not.
 A target's list (`GET /api/v1/server-backup-targets`) shows its fields,
 never its secret, but whether it has one (`has_secret`)
 and whether that does not open (`secret_lost`), to be entered again.
@@ -6592,7 +7611,10 @@ and so is a backup whose store is newer than this server's: update first.
   asked for or not (`env_refused`, `tls_refused`, empty where it could),
   the `files` the options would put in place (`role`, `to`),
   whether this server can `restart` itself (`available`, `by`, `blocked`),
-  the `report` and, where the restore would be refused, why (`refused`):
+  the `report` and, where the restore would be refused, why (`refused`),
+  each of `refused`,
+  `env_refused` and `tls_refused` with its `_code` and `_params`,
+  and `restart.blocked` with `blocked_code` and `blocked_params`:
   what is missing,
   a place this server cannot write (the systemd unit keeps `/etc/massimo`
   read-only to it),
@@ -6602,13 +7624,15 @@ and so is a backup whose store is newer than this server's: update first.
   renames the files into place,
   and restarts the server as `POST /api/v1/restart` does,
   also where a file failed after the commit: then `500`,
-  with the answer and its `error`.
+  with the answer and its `error`,
+  `code` and `params` (`server_restore_files_failed`).
   What the server wrote between the backup taken first and the commit is in neither:
   the answer names both times, `before_backup_time` and `restored_at`.
   Users and sign-in, or the identity,
   are `409` on a server that cannot restart itself.
   The answer says so first,
-  `{"restart": {"started": true, "by": "systemd"}, …}`, or why not (`blocked`):
+  `{"restart": {"started": true, "by": "systemd"}, …}`,
+  or why not (`blocked`, with `blocked_code` and `blocked_params`):
   the server is then to be restarted by hand,
   since it keeps `opaque.key` and its node in memory.
   It names the backup taken first (`before_backup`), the `report`, the `files`,

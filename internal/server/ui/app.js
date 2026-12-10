@@ -33,6 +33,7 @@ const state = {
   version: null, // the server version the page was loaded with
   newVersion: false,
   serverDown: false, // the last poll got no answer (renderServerSign)
+  cannotSign: "", // the notice where that was the app's refusal to sign the request, not a server that is gone
   repliedAt: 0, // when the server last answered a request (Date.now()), for the pile's Refresh now
   updateAt: 0, // when the page last asked whether an update is out (updateDue)
   lastPoll: null, // time of the last successful poll (browser time)
@@ -80,6 +81,134 @@ async function readToken() {
   } catch (e) {
     return null;
   }
+}
+
+// --- the phone's signature of a bound login ---------------------------
+
+// A login the app keeps bound to its phone (AP MobileApp v1.7, Block 22;
+// docs/app.md, contract version 8) answers a request only with the phone's
+// signature in X-Massimo-Key-Proof: t=<the server's time as the phone
+// estimates it>, d=<the correction the phone applied>, w=<window>,
+// s=<signature>. The bridge's proof() gives the window, its signature and
+// the server's clock less the phone's in ms; one signature serves its whole
+// 30-second window, so the page asks once per window and makes each
+// request's header itself, with a fresh t and d. A browser sends none.
+const KEY_PROOF_HEADER = "X-Massimo-Key-Proof";
+const KEY_PROOF_WINDOW_S = 30;
+const KEY_PROOF_NONE_MS = 30000; // how long an answer "not bound" is kept
+let keyProof = null; // {w, s, off} of the last proof(), or {none: until} for a login not bound
+let keyProofAsk = null; // the proof() running, shared by the requests meanwhile
+
+// keyProofWindow is the window of t, the server's time in seconds: the one
+// of t less 30 s (floor division, as the server has it).
+function keyProofWindow(t) {
+  return Math.floor((t - KEY_PROOF_WINDOW_S) / KEY_PROOF_WINDOW_S);
+}
+
+// keyProofNow is the header of a request now from the proof kept, "" where
+// there is none or its window has passed.
+function keyProofNow() {
+  if (!keyProof || keyProof.none) return "";
+  const now = Date.now();
+  const t = Math.floor((now + keyProof.off) / 1000);
+  if (keyProofWindow(t) !== keyProof.w) return "";
+  return "t=" + t + ", d=" + (Math.floor(now / 1000) - t) + ", w=" + keyProof.w + ", s=" + keyProof.s;
+}
+
+// keyProofHide is the header of a keepalive request, as the page hides,
+// which cannot wait for the bridge: the newest proof kept, while the server
+// still takes its window. The server takes the windows of its time from two
+// before the current one to the current one, with t checked on its own
+// (the 90-second bound of D152-C), so the kept proof serves until its window
+// is two behind, as counted with a 2-second margin against the page's
+// estimate of the server's time running late: a hide a few seconds into a
+// new window still has its proof. Every other request asks for a new proof
+// in each new window as before.
+function keyProofHide() {
+  if (!keyProof || keyProof.none) return "";
+  const now = Date.now();
+  const t = Math.floor((now + keyProof.off) / 1000);
+  if (keyProof.w < Math.floor((t + 2) / KEY_PROOF_WINDOW_S) - 2 || keyProof.w > Math.floor(t / KEY_PROOF_WINDOW_S)) return "";
+  return "t=" + t + ", d=" + (Math.floor(now / 1000) - t) + ", w=" + keyProof.w + ", s=" + keyProof.s;
+}
+
+// keyProofBound says whether this page may be a bound login's: in the app
+// with a bridge that signs, and not told "not bound" (whether or not that
+// answer has lapsed, which only decides when the bridge is asked again). A
+// request of such a page that cannot be signed is not sent (keepalive ones).
+function keyProofBound() {
+  const b = appBridge();
+  return !!b && typeof b.proof === "function" && !(keyProof && keyProof.none);
+}
+
+// keyProofAsked asks the bridge for the proof, one ask shared by the requests
+// meanwhile; resync is the page's clock_off: the app learns the server's clock
+// again itself (never from the page), and a proof kept is dropped first.
+// keyProofFailure is the error of a request the app could not sign (a locked phone): its own plain notice, naming
+// the server, never a dead server's; keyProofFailed marks it for the server's sign.
+async function keyProofFailure(b, cause) {
+  let name = "";
+  try {
+    const st = b.login && typeof b.login.status === "function" ? await b.login.status() : null;
+    name = (st && st.server && st.server.name) || "";
+  } catch (e) {
+    // no name: the address says it
+  }
+  const err = new Error(t("api.cannotSign", { server: name || location.host }));
+  err.keyProofFailed = true;
+  err.cause = cause;
+  return err;
+}
+
+async function keyProofAsked(b, resync) {
+  if (resync) {
+    if (keyProofAsk) await keyProofAsk.catch(() => {});
+    keyProof = null;
+  }
+  if (!keyProofAsk) {
+    keyProofAsk = (async () => {
+      try {
+        const p = await b.proof(resync ? true : undefined);
+        keyProof = p && typeof p.w === "number" && typeof p.s === "string" && typeof p.off === "number" ? p : { none: Date.now() + KEY_PROOF_NONE_MS };
+      } finally {
+        keyProofAsk = null;
+      }
+    })();
+  }
+  try {
+    await keyProofAsk;
+  } catch (e) {
+    throw await keyProofFailure(b, e);
+  }
+}
+
+// keyProofHeader is the header for a request of the page's own session, ""
+// in a browser and for a login not bound. A bound session's request is never
+// sent unsigned: where the bridge fails (a locked phone, a key gone) the
+// error is thrown and the request fails here, as a broken connection does,
+// so that no 401 signs the page out and no refusal is written on the key's
+// row. resync is the page's clock_off, with which the proof is asked anew.
+async function keyProofHeader(resync) {
+  const b = appBridge();
+  if (!b || typeof b.proof !== "function") return "";
+  if (resync) keyProof = null;
+  for (let n = 0; n < 2; n++) {
+    if (keyProof && keyProof.none && keyProof.none > Date.now()) return "";
+    const kept = keyProofNow();
+    if (kept) return kept;
+    await keyProofAsked(b, resync && n === 0); // twice, where a window's end passed while it was signed
+  }
+  if (keyProof && keyProof.none && keyProof.none > Date.now()) return "";
+  const last = keyProofNow();
+  if (last) return last;
+  throw new TypeError("the app could not sign the request");
+}
+
+// clockOffSent says whether an answer is a 401 clock_off of a request that
+// carried the phone's signature: the proof is then made again after the app
+// learnt the server's clock, and the request sent once more.
+function clockOffSent(resp, data, sent) {
+  return !!sent && resp.status === 401 && !!data && data.code === "clock_off";
 }
 
 // --- the scopes of the settings ----------------------------------------
@@ -228,6 +357,7 @@ function setSetting(key, v) {
     return;
   }
   noteHeld("ui"); // login.js: the settings before the change, where the page knows none that hold
+  noteMade("ui", key); // login.js: when it was changed
   storeUserSetting(key, v);
   schedulePreferences("ui");
 }
@@ -322,10 +452,18 @@ function noAnswer(method) {
 // its limit (waitOf), and fails as no answer (noAnswer). api() adds the
 // sign-in on a 401; the sign-in itself and the last preferences sent as
 // the page is left use it as it is (login.js).
-async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {} } = {}) {
+async function apiRequest(method, path, body, { auth = true, keepalive = false, token = "", headers: extra = {}, retried = false } = {}) {
   const headers = { ...extra };
   const bearer = token || (auth && state.token);
   if (bearer) headers.Authorization = "Bearer " + bearer;
+  // the phone's signature, for the page's own session alone, with the retry's corrected clock
+  if (bearer && bearer === state.token) {
+    // a keepalive request, as the page hides, cannot wait for the bridge: it goes with a proof the server still takes, else
+    // not at all, never unsigned where the login may be bound
+    const proof = keepalive ? keyProofHide() : await keyProofHeader(retried);
+    if (keepalive && !proof && keyProofBound()) return null;
+    if (proof) headers[KEY_PROOF_HEADER] = proof;
+  }
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const stop = keepalive ? null : new AbortController();
   const timer = stop ? setTimeout(() => stop.abort(), waitOf(method, path)) : null;
@@ -349,6 +487,8 @@ async function apiRequest(method, path, body, { auth = true, keepalive = false, 
       data = { error: text };
     }
   }
+  // a clock found off: the proof made again from the answer's Date, the request sent once more (D161-C)
+  if (!retried && clockOffSent(resp, data, !!headers[KEY_PROOF_HEADER])) return apiRequest(method, path, body, { auth, keepalive, token, headers: extra, retried: true });
   if (!resp.ok) {
     const err = refusalError(resp, data, path);
     err.sentWith = bearer || ""; // the token it carried, for dropToken
@@ -386,7 +526,7 @@ function cubeOfPath(path) {
 // durations as the API writes them ("2m"), which its text names as the
 // page's lists name them ("2 min", MassimoParts.apiDuration of
 // shared/duration.ts; AP ServerLimits v1.1, Block 4).
-const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"] };
+const REFUSAL_DURATIONS = { setting_alert_under_warning: ["alert", "warning"], setting_error_not_above_warning: ["error", "warning"] };
 
 // refusalText is the page's text of a refusal of the server (AP
 // ErrorCodes): an error answer's {error, code, params}, or one kept with
@@ -547,43 +687,93 @@ function lateNotSent() {
   return err;
 }
 
+// PROOF_HEADER carries a proof of the password with a request the server
+// asked it of (AP KeyLife v1.3, Block 9, D28-A; asks.go's ProofHeader).
+const PROOF_HEADER = "X-Massimo-Password-Proof";
+
+// askedAgain answers a refusal password_needed, err: the page's dialog
+// asks for the password (MassimoParts.askPassword, shared/passwordask.tsx),
+// and its proof sends the request once more through again, which adds it
+// as PROOF_HEADER; Cancel, and a way the dialog cannot answer at once (a
+// provider's sign-in, after which the change is made again), throw the
+// refusal, said in the page's language (AP KeyLife v1.3, D30-A, D37-A).
+async function askedAgain(err, again) {
+  const ask = window.MassimoParts && MassimoParts.askPassword;
+  const answer = ask ? await ask(err.params || {}) : null;
+  if (!answer || !answer.proof) throw err;
+  return again(answer.proof);
+}
+
+// passwordAsked reports whether a refusal is the password's ask, which a request
+// that carried no proof yet answers through the dialog (askedAgain).
+function passwordAsked(e, proof) {
+  return e.status === 403 && e.code === "password_needed" && !proof;
+}
+
 // api is apiRequest with the token, asking for a sign-in on a 401: a read
 // is sent again once one is in, a write fails at once (sentAgain); a 401
 // of an earlier sign-in asks for none (earlierSignIn); headers are added
-// to the request's own.
-async function api(method, path, body, headers) {
+// to the request's own. A 403 password_needed asks for the password in
+// the page's dialog and sends the request once more with its proof
+// (askedAgain). again, where given, answers in place of the read sent
+// again after the sign-in: the read of who is in, which the sign-in read
+// before its card closed (loadMe, login.js).
+async function api(method, path, body, headers, again) {
   try {
     return await apiRequest(method, path, body, { headers });
   } catch (e) {
-    if (e.status !== 401) throw e;
+    if (passwordAsked(e, headers && headers[PROOF_HEADER])) {
+      return askedAgain(e, (proof) => api(method, path, body, { ...headers, [PROOF_HEADER]: proof }, again)); // its 401 takes again too
+    }
+    // a clock the server found off, which the request's one retry did not mend: the session is not at fault, and stays
+    if (e.status !== 401 || e.code === "clock_off") throw e;
     if (earlierSignIn(e.sentWith)) {
       if (!sentAgain(method, path)) throw lateNotSent();
-      return api(method, path, body, headers);
+      return api(method, path, body, headers, again);
     }
     dropToken(e.sentWith);
     if (!sentAgain(method, path)) throw notSent();
-    if (await askLogin()) return api(method, path, body, headers); // login.js
+    if (await askLogin()) return again ? again() : api(method, path, body, headers); // login.js
     throw new Error(t("api.badToken"));
   }
 }
 
 // apiRaw is api for what is not JSON, a backup file: body goes as it is,
 // with contentType, and the answer is the Response; an error is thrown
-// as api throws it, a write that met a 401 not sent again.
-async function apiRaw(method, path, body, contentType) {
+// as api throws it, a write that met a 401 not sent again, and a 403
+// password_needed asked as api asks it, proof its once more's.
+async function apiRaw(method, path, body, contentType, proof, retried = false) {
   const headers = {};
   const sentWith = state.token;
-  if (sentWith) headers.Authorization = "Bearer " + sentWith;
+  if (sentWith) {
+    headers.Authorization = "Bearer " + sentWith;
+    const keyed = await keyProofHeader(retried);
+    if (keyed) headers[KEY_PROOF_HEADER] = keyed;
+  }
   if (body !== undefined) headers["Content-Type"] = contentType || "application/octet-stream";
+  if (proof) headers[PROOF_HEADER] = proof;
   const resp = await fetch(path, { method, headers, body });
-  if (resp.status === 401) {
+  // a clock found off: the proof made again from the answer's Date, sent once more; a second one is the error, and the
+  // session is not at fault
+  let clockOff = false;
+  if (headers[KEY_PROOF_HEADER] && resp.status === 401) {
+    let said = null;
+    try {
+      said = JSON.parse(await resp.clone().text());
+    } catch (e) {
+      // not JSON: no clock_off
+    }
+    clockOff = clockOffSent(resp, said, true);
+    if (clockOff && !retried) return apiRaw(method, path, body, contentType, proof, true);
+  }
+  if (resp.status === 401 && !clockOff) {
     if (earlierSignIn(sentWith || "")) {
       if (!sentAgain(method, path)) throw lateNotSent();
-      return apiRaw(method, path, body, contentType);
+      return apiRaw(method, path, body, contentType, proof);
     }
     dropToken(sentWith);
     if (!sentAgain(method, path)) throw notSent();
-    if (await askLogin()) return apiRaw(method, path, body, contentType); // login.js
+    if (await askLogin()) return apiRaw(method, path, body, contentType, proof); // login.js
     throw new Error(t("api.badToken"));
   }
   if (!resp.ok) {
@@ -593,7 +783,9 @@ async function apiRaw(method, path, body, contentType) {
     } catch (e) {
       // not JSON: the status says it
     }
-    throw refusalError(resp, data, path);
+    const err = refusalError(resp, data, path);
+    if (passwordAsked(err, proof)) return askedAgain(err, (p) => apiRaw(method, path, body, contentType, p));
+    throw err;
   }
   return resp;
 }
@@ -1240,6 +1432,17 @@ async function connectEvents() {
   on("disconnected", logged(() => loadCubes()));
   // the Cube's memory slots full, or free again: its panel says so
   on("slots", logged(() => loadCubes()));
+  // the Cube's clock off the server's, or right again: its panel says so
+  on("cube_clock", logged(() => loadCubes()));
+  // a device's clock off at its switch points, or right again, and every
+  // device's clock not known once the clocks are set: its row, its tile
+  // and its Cube's problems (AP ClockWakeup v1.1, Block 5)
+  on("clock", logged(() => { loadRooms(); loadCubes(); }));
+  on("clock_set", logged((data) => {
+    loadRooms();
+    loadCubes();
+    MassimoParts.serverEvent(data);
+  }));
   // a C line and the room list, or a room's members, that differ or
   // agree again: the tiles' marks
   on("mismatch", logged(() => loadRooms()));
@@ -1272,7 +1475,7 @@ async function connectEvents() {
   // for the parts that follow the server while their page is shown
   // (MassimoParts.serverEvent).
   const handled = new Set(["state", "hello", "metadata", "pairing_started", "pairing_ended", "paired", "device_forgotten", "battery",
-    "connected", "disconnected", "slots", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
+    "connected", "disconnected", "slots", "cube_clock", "clock", "clock_set", "mismatch", "config", "cube_found", "restore_step", "restore_done", "unconfirmed"]);
   for (const kind of MassimoParts.log.kinds) if (!handled.has(kind)) on(kind, logged((data) => MassimoParts.serverEvent(data)));
   es.onerror = () => {
     if (gen !== eventsGen) return;

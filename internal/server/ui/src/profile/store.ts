@@ -17,6 +17,7 @@
 
 import type { LoginProvider, PendingLink, User } from "../api";
 import type { Outcome } from "../shared/action";
+import { focusForm } from "../shared/forms";
 import { live } from "../shared/live";
 
 /** A link of the own account come back from a provider, before it is stored: its code and what the provider said (GET …/identities/link/pending/{code}). */
@@ -59,6 +60,12 @@ export function forgetProfile(): void {
   profile.confirm = null;
   profile.passwordOpen = false;
   said.profile = said.password = null;
+}
+
+/** askPassword opens Change password (or Set a password) and asks for the focus in its form once it is shown, as the card's address #profile?password asks (index.tsx). */
+export function askPassword(): void {
+  profile.passwordOpen = true;
+  focusForm(PASSWORD_FORM);
 }
 
 /** Whether My profile's keys were drawn since the mark was set (markKey): its row was brought into view then, and the next page shown takes the mark away. */

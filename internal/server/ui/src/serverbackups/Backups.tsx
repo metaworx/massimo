@@ -111,7 +111,7 @@ function CopyRow({ b, target, c, alone, last, localThere }: {
   const tone = COPY_TONE[state] || "warn";
   const name = target?.name || c?.target_name || c?.target || "";
   const word = t("serverbackup.copy." + state);
-  const error = state !== "there" && c?.error ? c.error : "";
+  const error = state !== "there" ? refusalText(c) : "";
   const next = state === "failed" && c?.next_try ? t("serverbackup.nextTry", { when: fmtWhen(c.next_try) }) : "";
   const made = b.state === "made";
   const canPush = server && !!target && state !== "there" && made;
@@ -312,7 +312,7 @@ function BackupRow({ b, targets }: { b: ServerBackup; targets: ServerBackupTarge
       {facts(b).map((x, i) => <p key={i} class="muted small sb-fact">{x}</p>)}
       {b.state === "failed" && (
         <p class="small sb-backup-error">
-          {[b.error || "", b.next_try ? t("serverbackup.nextTry", { when: fmtWhen(b.next_try) }) : ""].filter(Boolean).join(" · ")}
+          {[refusalText(b), b.next_try ? t("serverbackup.nextTry", { when: fmtWhen(b.next_try) }) : ""].filter(Boolean).join(" · ")}
         </p>
       )}
       {b.state !== "failed" && (

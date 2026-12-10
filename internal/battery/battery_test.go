@@ -189,6 +189,218 @@ func TestReplaced(t *testing.T) {
 	}
 }
 
+// line is one reported state of the radiator thermostat "rad", its valve
+// closed: when, and its flag.
+type line struct {
+	at   time.Time
+	flag bool
+}
+
+// replay feeds lines to a new tracker, as the live server does with a
+// Tick every minute between them where ticking, and as the rebuild at a
+// start replays the log, with none, where not.
+func replay(lines []line, ticking bool) *Tracker {
+	tr := tracker()
+	for i, l := range lines {
+		if ticking && i > 0 {
+			for at := lines[i-1].at.Add(time.Minute); at.Before(l.at); at = at.Add(time.Minute) {
+				tr.Tick(at)
+			}
+		}
+		tr.Report("rad", l.at, Report{Flag: l.flag, Valve: valve(0)})
+	}
+	return tr
+}
+
+// on18 is a time of Wednesday 2026-11-18, UTC.
+func on18(h, m int) time.Time {
+	return time.Date(2026, 11, 18, h, m, 0, 0, time.UTC)
+}
+
+// A battery's hourly flag on the owner's Cube (2026-11-18, AP
+// BatteryReplay v1.0), replayed without a Tick, as the rebuild replays
+// the log, is low, as live: the report that ended the flag held 20
+// minutes applied the hold before it took the flag away.
+func TestReplayedHoldIsLow(t *testing.T) {
+	lines := []line{{on18(10, 2), true}, {on18(10, 14), false}, {on18(11, 2), true}, {on18(11, 22), false}, {on18(12, 2), true}}
+	for _, ticking := range []bool{true, false} {
+		if got := replay(lines, ticking).Level("rad"); got != Low {
+			t.Fatalf("ticking %v: %s, want low", ticking, got)
+		}
+	}
+}
+
+// A low device whose flag stayed off over an hour, then came back,
+// replayed without a Tick, is weak, as live: the report that brought the
+// flag back applied the hour before it took the flag.
+func TestReplayedClearIsWeak(t *testing.T) {
+	lines := []line{{on18(10, 0), true}, {on18(10, 20), false}, {on18(11, 30), true}}
+	for _, ticking := range []bool{true, false} {
+		if got := replay(lines, ticking).Level("rad"); got != Weak {
+			t.Fatalf("ticking %v: %s, want weak", ticking, got)
+		}
+	}
+}
+
+// A report applies the rules of time up to its time before it takes the
+// flag, and returns every change in its order: the end of a flag held
+// makes the device low, and the flag after a decalcification that
+// passed without it makes a weak device ok, then weak again.
+func TestReportAppliesTimeFirst(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	off := t0.Add(20 * time.Minute)
+	if c := tr.Report("rad", off, Report{Valve: valve(0)}); len(c) != 1 || c[0] != (Change{Device: "rad", From: Weak, To: Low, At: off}) {
+		t.Fatalf("the end of a flag held 20 minutes: %+v", c)
+	}
+
+	tr = tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	tr.Report("rad", t0.Add(3*time.Minute), Report{Valve: valve(0)})
+	at := time.Date(2026, 11, 14, 13, 0, 0, 0, time.UTC) // after Saturday's decalcification
+	c := tr.Report("rad", at, Report{Flag: true, Valve: valve(0)})
+	if len(c) != 2 || c[0] != (Change{Device: "rad", From: Weak, To: OK, At: at}) || c[1] != (Change{Device: "rad", From: OK, To: Weak, At: at}) {
+		t.Fatalf("the flag after the decalcification: %+v", c)
+	}
+}
+
+// Restore sets the level the log recorded and returns nothing; a device
+// it makes has no history until its first report, which starts its
+// clocks; a level that is none of the three changes nothing.
+func TestRestore(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	tr.Report("rad", t0.Add(5*time.Minute), Report{Valve: valve(0)})
+	tr.Restore("rad", Low)
+	want(t, tr, "restored low", Low)
+	tr.Restore("rad", "empty")
+	want(t, tr, "an unknown level", Low)
+
+	tr = tracker()
+	tr.Restore("new", "empty")
+	if tr.Level("new") != OK || len(tr.devs) != 0 {
+		t.Fatalf("an unknown level made a device: %+v", tr.devs)
+	}
+	tr.Restore("new", Low)
+	if c := tr.Tick(t0.Add(48 * time.Hour)); len(c) != 0 || tr.Level("new") != Low {
+		t.Fatalf("a restored device before its first report: %+v, %s", c, tr.Level("new"))
+	}
+	off := t0.Add(49 * time.Hour)
+	if c := tr.Report("new", off, Report{Valve: valve(0)}); len(c) != 0 {
+		t.Fatalf("its first report, the flag off: %+v", c)
+	}
+	if c := tr.Tick(off.Add(ClearLow - time.Minute)); len(c) != 0 {
+		t.Fatalf("59 minutes after its first report: %+v", c)
+	}
+	if c := tr.Tick(off.Add(ClearLow)); len(c) != 1 || c[0].Device != "new" || c[0].To != OK {
+		t.Fatalf("an hour after its first report: %+v", c)
+	}
+}
+
+// A flag on through a gap of two hours makes the device low 15 minutes
+// after the resumption, not at it (AP BatteryReplay v1.0, D4-A); Tick
+// changes nothing while paused.
+func TestGapHoldsFromResumption(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	if c := tr.Pause(t0.Add(5 * time.Minute)); len(c) != 0 {
+		t.Fatalf("the pause after 5 minutes: %+v", c)
+	}
+	if c := tr.Tick(t0.Add(time.Hour)); len(c) != 0 {
+		t.Fatalf("a Tick while paused: %+v", c)
+	}
+	back := t0.Add(2*time.Hour + 5*time.Minute)
+	tr.Resume(back)
+	if c := tr.Tick(back); len(c) != 0 {
+		t.Fatalf("at the resumption: %+v", c)
+	}
+	if c := tr.Tick(back.Add(HoldLow - time.Minute)); len(c) != 0 {
+		t.Fatalf("14 minutes after it: %+v", c)
+	}
+	if c := tr.Tick(back.Add(HoldLow)); len(c) != 1 || c[0].To != Low {
+		t.Fatalf("15 minutes after it: %+v", c)
+	}
+}
+
+// Pause applies the rules up to its time and returns the changes; a
+// second Pause does nothing, the gap counting from the first.
+func TestPauseEvaluates(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	at := t0.Add(20 * time.Minute)
+	if c := tr.Pause(at); len(c) != 1 || c[0] != (Change{Device: "rad", From: Weak, To: Low, At: at}) {
+		t.Fatalf("the pause of a flag held 20 minutes: %+v", c)
+	}
+
+	tr = tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	first := t0.Add(5 * time.Minute)
+	tr.Pause(first)
+	if c := tr.Pause(first.Add(50 * time.Second)); len(c) != 0 {
+		t.Fatalf("a second pause: %+v", c)
+	}
+	back := first.Add(100 * time.Second) // GapMin and more after the first
+	tr.Resume(back)
+	if c := tr.Tick(t0.Add(HoldLow)); len(c) != 0 {
+		t.Fatalf("15 minutes after the flag, through a gap of 100 s: %+v", c)
+	}
+	if c := tr.Tick(back.Add(HoldLow)); len(c) != 1 || c[0].To != Low {
+		t.Fatalf("15 minutes after the gap: %+v", c)
+	}
+}
+
+// A low device whose flag went off before a gap stays low until an hour
+// after the gap; a report while paused resumes the tracker first.
+func TestGapClearsFromResumption(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	tr.Tick(t0.Add(HoldLow))
+	tr.Report("rad", t0.Add(20*time.Minute), Report{Valve: valve(0)})
+	want(t, tr, "the flag gone", Low)
+	tr.Pause(t0.Add(30 * time.Minute))
+	back := t0.Add(3 * time.Hour)
+	if c := tr.Report("rad", back, Report{Valve: valve(0)}); len(c) != 0 {
+		t.Fatalf("the report that ends the gap: %+v", c)
+	}
+	if c := tr.Tick(back.Add(ClearLow - time.Minute)); len(c) != 0 {
+		t.Fatalf("59 minutes after the gap: %+v", c)
+	}
+	if c := tr.Tick(back.Add(ClearLow)); len(c) != 1 || c[0].To != OK {
+		t.Fatalf("an hour after the gap: %+v", c)
+	}
+}
+
+// A weak device whose decalcification, or a long valve move, falls in a
+// gap stays weak: only those after the gap count.
+func TestGapHidesDecalcification(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	tr.Report("rad", t0.Add(3*time.Minute), Report{Valve: valve(0)})
+	sat := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+	tr.Pause(sat.Add(-time.Hour))
+	back := sat.Add(time.Hour)
+	if c := tr.Report("rad", back, Report{Valve: valve(100)}); len(c) != 0 {
+		t.Fatalf("the report after the gap, the valve moved in it: %+v", c)
+	}
+	tr.Tick(back.Add(MoveQuiet))
+	want(t, tr, "the decalcification and a valve move in the gap", Weak)
+	tr.Tick(sat.Add(7*24*time.Hour + DecalcRun))
+	want(t, tr, "the next decalcification", OK)
+}
+
+// A gap of GapMin or less counts as seen: no clock starts again, and a
+// Resume without a Pause does nothing.
+func TestShortGapCountsAsSeen(t *testing.T) {
+	tr := tracker()
+	tr.Report("rad", t0, Report{Flag: true, Valve: valve(0)})
+	tr.Pause(t0.Add(10 * time.Minute))
+	tr.Resume(t0.Add(10*time.Minute + 30*time.Second))
+	tr.Resume(t0.Add(11 * time.Minute))
+	if c := tr.Tick(t0.Add(HoldLow)); len(c) != 1 || c[0].To != Low {
+		t.Fatalf("15 minutes after the flag, through 30 s unseen: %+v", c)
+	}
+}
+
 // The next decalcification is after the time given, in its time zone.
 func TestNextDecalc(t *testing.T) {
 	sat := Decalc{Day: time.Saturday, Hour: 12}

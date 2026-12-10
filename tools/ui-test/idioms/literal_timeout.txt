@@ -1,0 +1,21 @@
+# The literal timeouts of 1000 ms or more in the UI suite's files, the
+# kit's among them (helpers.py, conftest.py, screenshots.py): a timeout=
+# of a Playwright call or a set_default_timeout stated as a number, in
+# milliseconds, and urllib's urlopen's timeout, in seconds
+# (idioms_test.go; AP SteadyTests v1.9, Block 46): a file and its count a
+# line. A number does not follow UI_TEST_SCALE; a test leaves it out
+# where the page's default, scaled, covers it (helpers.PAGE_SECONDS),
+# states a longer one with scaled_ms and a look's with look_ms or
+# open_details, and sends a request of its own through api_call or
+# api_open of conftest.py (docs/ui-testing.md, section 1). A count may
+# fall and may not rise, as in the other lists. None is left.
+#
+# Not counted here, and unscaled on purpose: a time that waits for
+# nothing to come, which a scale would only lengthen (the fixed pauses of
+# wait_for_timeout.txt, the looks for something that must not come, such
+# as test_sign_in_resend.py's second card, ApiReads.answered's quiet
+# time, scroll_settled's still frames, KEY_QUIET, a page script's own
+# pause, such as test_header.py's TIMES_STILL), a delay that a test plants
+# (test_unsaved.py's held page), a time of the page under test that a
+# test sets (test_connect.py's probeMs), and a number below 1000, a
+# window within a step.

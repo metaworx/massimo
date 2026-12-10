@@ -9,7 +9,10 @@ import json
 
 import pytest
 
-from helpers import VIEWER, frames, safe_route, show_view, update_json, wait_held, wait_until
+from helpers import VIEWER, frames, hold, safe_route, scaled_ms, show_view, unhold, update_json, wait_held, wait_until
+
+# The update's routes: its state, its check and the request to update.
+UPDATE = "**/api/v1/update*"
 
 
 def test_busy_while_the_helper_installs(page):
@@ -18,13 +21,13 @@ def test_busy_while_the_helper_installs(page):
     /api/v1/update (a reload during an update, or an update started from
     another browser), and come back once the helper reports done."""
     show_view(page, "maint")
-    page.route("**/api/v1/update*", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=update_json("installing", "v0.0.1-test", True)))
     page.locator("#update-check").click()
     assert wait_until(page, "document.getElementById('update-check').disabled && document.getElementById('update-btn').disabled", 5), \
         "Software buttons greyed out while the helper installs"
     page.unroute("**/api/v1/update*")
-    page.route("**/api/v1/update*", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=update_json("done", "v0.0.1-test", False)))
     assert wait_until(page, "!document.getElementById('update-check').disabled && !document.getElementById('update-btn').disabled", 10), \
         "Software buttons back once the helper is done"
@@ -33,21 +36,27 @@ def test_busy_while_the_helper_installs(page):
 
 def test_update_asks_in_the_page(page):
     """Update asks in the Software section, not in a browser dialog, and
-    Cancel takes the question back without a request."""
+    Cancel takes the question back without a request. A POST the page
+    sent would be held, its route kept (hold), and aborted at the end
+    (unhold), so that it never reaches the test's server, where it would
+    ask for an update (AP SteadyTests v1.11, Block 55)."""
     show_view(page, "maint")
-    posts = []
-    page.route("**/api/v1/update*", lambda route: posts.append(1) if route.request.method == "POST" else route.fulfill(
+    held, posts = [], []
+    hold(page, UPDATE, "POST", held, posts)
+    safe_route(page, UPDATE, lambda route: route.fallback() if route.request.method == "POST" else route.fulfill(
         status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True)))
-    page.locator("#update-check").click()
-    btn = page.locator("#update-btn")
-    btn.wait_for(state="visible")
-    btn.click()
-    box = page.locator(".update .confirm-box")
-    box.wait_for()  # once Update has read whether the next start refuses the settings file
-    assert box.is_visible() and "v0.0.1-test" in box.inner_text() and btn.is_hidden(), "Update asks in the page"
-    box.locator(".confirm-no").click()
-    assert page.locator(".update .confirm-box").count() == 0 and btn.is_visible() and not posts, "Cancel takes it back, nothing sent"
-    page.unroute("**/api/v1/update*")
+    try:
+        page.locator("#update-check").click()
+        btn = page.locator("#update-btn")
+        btn.wait_for(state="visible")
+        btn.click()
+        box = page.locator(".update .confirm-box")
+        box.wait_for()  # once Update has read whether the next start refuses the settings file
+        assert box.is_visible() and "v0.0.1-test" in box.inner_text() and btn.is_hidden(), "Update asks in the page"
+        box.locator(".confirm-no").click()
+        assert page.locator(".update .confirm-box").count() == 0 and btn.is_visible() and not posts, "Cancel takes it back, nothing sent"
+    finally:
+        unhold(page, UPDATE, held)  # the stub's route with the hold's
 
 
 def test_update_through_apt(page):
@@ -55,7 +64,7 @@ def test_update_through_apt(page):
     the version, and Update asks without promising the old version back:
     apt puts nothing back."""
     show_view(page, "maint")
-    page.route("**/api/v1/update*", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True, "apt")))
     page.locator("#update-check").click()
     assert wait_until(page, "document.getElementById('update-text').textContent.includes('apt')", 5), \
@@ -81,7 +90,7 @@ def test_version_line_from_the_source(page):
     body = json.loads(update_json("up-to-date", "v0.0.1-test", False, "apt"))
     body.update({"current": "v0.0.1-test", "latest": "v0.0.1-test", "released": "v0.0.2-test",
                  "release_url": "https://example.invalid/releases/v0.0.2-test"})
-    page.route("**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
     page.locator("#update-check").click()
     text = page.locator("#update-text")
     released = page.evaluate("t('update.released', {version: 'v0.0.2-test', manager: 'apt'})")
@@ -94,7 +103,7 @@ def test_version_line_from_the_source(page):
 
     body.update({"latest": "v0.0.2-test", "held": "v0.0.2-test"})
     del body["released"]
-    page.route("**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
     page.locator("#update-check").click()
     held = page.evaluate("t('update.held', {version: 'v0.0.2-test'})")
     assert wait_until(page, "document.getElementById('update-text').textContent.includes(%s)" % json.dumps(held), 5), \
@@ -104,7 +113,7 @@ def test_version_line_from_the_source(page):
 
     del body["held"], body["latest"]
     body["source_error"] = "GET https://massimo.example.invalid/apt/dists/alpha/main/binary-armhf/Packages.gz: 503"
-    page.route("**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
     page.locator("#update-check").click()
     failed = page.evaluate("t('update.sourceFailed', {manager: 'apt', error: %s})" % json.dumps(body["source_error"]))
     assert wait_until(page, "document.getElementById('update-text').textContent.includes(%s)" % json.dumps(failed), 5), \
@@ -138,8 +147,8 @@ def channel_routes(page, manager=None, variable=None, suite=None):
                 "in_effect": effect(), "applies": "now"}
         route.fulfill(status=200, content_type="application/json", body=json.dumps({"update.channel": view}))
 
-    page.route("**/api/v1/update*", update)
-    page.route("**/api/v1/settings", settings)
+    safe_route(page, "**/api/v1/update*", update)
+    safe_route(page, "**/api/v1/settings", settings)
     return puts
 
 
@@ -222,7 +231,7 @@ def test_last_updates(page):
     ]
     body = json.loads(update_json("up-to-date", "v0.0.1-test", False))
     body["history"] = history
-    page.route("**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
     page.locator("#update-check").click()
     lines = page.locator("#update-history-list li")
     assert wait_until(page, "document.querySelectorAll('#update-history-list li').length === 3", 5), "three lines"
@@ -243,7 +252,7 @@ def test_last_updates(page):
     assert page.locator("#update-history h4").is_visible(), "the heading"
 
     page.unroute("**/api/v1/update*")
-    page.route("**/api/v1/update*", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", False)))
     page.locator("#update-check").click()
     assert wait_until(page, "document.getElementById('update-history').classList.contains('hidden')", 5), \
@@ -383,8 +392,8 @@ def auto_routes(page, blocked=None, waits=None):
                     state[key] = v
         route.fulfill(status=200, content_type="application/json", body=json.dumps(views()))
 
-    page.route("**/api/v1/update*", update)
-    page.route("**/api/v1/settings", settings)
+    safe_route(page, "**/api/v1/update*", update)
+    safe_route(page, "**/api/v1/settings", settings)
     return puts
 
 
@@ -464,7 +473,7 @@ def test_automatic_line(page):
     body = json.loads(update_json("up-to-date", "v0.0.1-test", False))
     body["history"] = [{"at": "2026-11-25T02:00:00Z", "auto": True, "from": "v0.0.1", "to": "v0.0.2", "channel": "alpha",
                         "reached": "v0.0.2", "reached_at": "2026-11-25T02:01:00Z"}]
-    page.route("**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body)))
     page.locator("#update-check").click()
     assert wait_until(page, "document.querySelectorAll('#update-history-list li').length === 1", 5), "one line"
     want = page.evaluate("""[fmtInstant(new Date(Date.parse('2026-11-25T02:01:00Z'))),
@@ -501,8 +510,8 @@ def ask_routes(page):
         b["auto"]["answer"] = {"version": a["version"], "answer": a["answer"], "at": "2026-11-24T20:00:00Z"}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(b))
 
-    page.route("**/api/v1/update*", handle)
-    page.route("**/api/v1/update/answer", handle)
+    safe_route(page, "**/api/v1/update*", handle)
+    safe_route(page, "**/api/v1/update/answer", handle)
     return puts
 
 
@@ -558,7 +567,7 @@ def test_update_question_in_software(page):
 
 def test_update_question_not_for_viewer(page):
     """A user without update is asked nothing, though the server asks."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     page.evaluate("loadMe()")
     assert wait_until(page, "!hasCap('update') && !hasCap('settings')", 5), "the viewer's capabilities"
     ask_routes(page)
@@ -590,7 +599,7 @@ def restart_route(page, answer, held=None):
             return
         restart_answer(route, answer["refused"])
 
-    page.route("**/api/v1/restart", handle)
+    safe_route(page, "**/api/v1/restart", handle)
 
 
 def restart_answer(route, refused):
@@ -636,7 +645,7 @@ def test_update_question_says_the_server_stays_down(page, watch):
     answer = {"refused": REFUSAL}
     held = []
     restart_route(page, answer, held)
-    page.route("**/api/v1/update*", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True)))
     try:
         maint_read(page)
@@ -676,7 +685,7 @@ def test_update_question_through_apt_says_the_server_stays_down(page):
     settings file: apt puts nothing back, and the old version would not
     start either."""
     restart_route(page, {"refused": REFUSAL})
-    page.route("**/api/v1/update*", lambda route: route.fulfill(
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(
         status=200, content_type="application/json", body=update_json("up-to-date", "v0.0.1-test", True, "apt")))
     try:
         maint_read(page)
@@ -727,7 +736,7 @@ def test_install_now_asks_in_the_banner_while_refused(page):
         page.locator("#update-ask .confirm-yes").click()
         assert wait_held(page, puts), "Install now sent: %r" % puts
         assert puts == [{"version": "v0.0.2-test", "answer": "now"}], "Install now answered: %r" % puts
-        page.locator("#update-ask").wait_for(state="hidden", timeout=10000)  # at the following's first read, 3 s on
+        page.locator("#update-ask").wait_for(state="hidden", timeout=scaled_ms(10))  # at the following's first read, 3 s on
     finally:
         unroute_ask(page)
         page.unroute("**/api/v1/restart")

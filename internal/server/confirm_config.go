@@ -16,7 +16,11 @@ package server
 // event as a setpoint's names the fields, and the device's confirmation
 // holds them until a later C line shows them, a line at info then, or a
 // newer write sets them. A write whose radiograms do not decode, a room
-// group's among them, keeps the follow-up's "changed at all".
+// group's among them, keeps the follow-up's "changed at all". A write
+// that changes nothing, whose every radiogram decodes to values the C line
+// held already before it, to a device with no configuration write still
+// open, has its follow-up end at the first re-read (changesNothing, AP
+// SteadyTests v1.12, Block 58, D59-B).
 
 import (
 	"context"
@@ -192,23 +196,34 @@ func combineAnswers(a, b string) string {
 // configConfirm starts confirming the configuration lines the Cube took
 // for rf by its C line, one write of each kind: the presets and valve
 // settings as config, the days as program. It returns the answer, ""
-// where no line is one the C line confirms.
-func (rt *runtime) configConfirm(ctx context.Context, rf cube.RFAddress, lines []cube.Message, target string, room uint8) string {
+// where no line is one the C line confirms. Before is rf's configuration
+// from before the write: where each line decodes, it held every value
+// already, the C line still does and no configuration write to rf is
+// open, the write changes nothing, and its follow-up ends early.
+func (rt *runtime) configConfirm(ctx context.Context, rf cube.RFAddress, lines []cube.Message, target string, room uint8, before *cube.DeviceConfig) string {
 	snap := rt.client.Snapshot()
+	awaited := rt.confirms.awaitsConfig(rf) // before this write replaces them
+	nothing := len(lines) > 0
 	byWhat := map[string]map[string]any{}
 	for _, m := range lines {
 		c, err := cube.ParseRadioCommand(m.Data)
 		if err != nil || m.Type != 's' {
+			nothing = false
 			continue
 		}
 		what, want, ok := configWant(c)
 		if !ok {
+			nothing = false
 			continue
+		}
+		want = forDevice(snap, rf, want)
+		if len(want) == 0 || len(missingConfig(before, want)) > 0 {
+			nothing = false
 		}
 		if byWhat[what] == nil {
 			byWhat[what] = map[string]any{}
 		}
-		maps.Copy(byWhat[what], forDevice(snap, rf, want))
+		maps.Copy(byWhat[what], want)
 	}
 	answer := ""
 	for _, what := range slices.Sorted(maps.Keys(byWhat)) {
@@ -217,12 +232,18 @@ func (rt *runtime) configConfirm(ctx context.Context, rf cube.RFAddress, lines [
 			answer = combineAnswers(answer, rt.beginConfirm(w, []cube.RFAddress{rf}))
 		}
 	}
+	if nothing && !awaited && answer == confirmConfirmed {
+		rt.follow.changesNothing(rf)
+	}
 	return answer
 }
 
 // proxyConfigConfirm starts confirming a LAN proxy client's configuration
 // radiogram whose payload decodes, by the C line of each device it
-// reaches: each visible thermostat of the room for a room-flagged one.
+// reaches: each visible thermostat of the room for a room-flagged one. A
+// device whose C line shows it already, with no configuration write to it
+// open, is one it changes nothing for, whose follow-up ends early
+// (changesNothing).
 func (rt *runtime) proxyConfigConfirm(c cube.RadioCommand) {
 	what, want, ok := configWant(c)
 	if !ok {
@@ -236,7 +257,11 @@ func (rt *runtime) proxyConfigConfirm(c cube.RadioCommand) {
 	snap := rt.client.Snapshot()
 	for _, rf := range devices {
 		if w := forDevice(snap, rf, want); len(w) > 0 {
-			rt.beginConfirm(&confirmWrite{what: what, byConfig: true, target: target, room: room, source: "proxy", want: w}, []cube.RFAddress{rf})
+			awaited := rt.confirms.awaitsConfig(rf) // before this write replaces them
+			answer := rt.beginConfirm(&confirmWrite{what: what, byConfig: true, target: target, room: room, source: "proxy", want: w}, []cube.RFAddress{rf})
+			if !awaited && answer == confirmConfirmed {
+				rt.follow.changesNothing(rf)
+			}
 		}
 	}
 }
@@ -244,10 +269,12 @@ func (rt *runtime) proxyConfigConfirm(c cube.RadioCommand) {
 // configCheck is how a device's C line compared with the configuration
 // writes to it: expected, some were open and not yet judged; waiting,
 // some of those are still not shown; failed, the last re-read judged some
-// not confirmed. The events are the lines to emit.
+// not confirmed. The events are the lines to emit, made from late and due
+// (configEvents).
 type configCheck struct {
 	expected, waiting, failed bool
 	events                    []event
+	late, due                 []confirmReport
 }
 
 // checkConfig compares the open configuration writes to rf with its C
@@ -256,6 +283,14 @@ type configCheck struct {
 // before; at the follow-up's last re-read (end) the rest are not
 // confirmed, a warning each.
 func (s *Server) checkConfig(rt *runtime, rf cube.RFAddress, end bool) configCheck {
+	out := s.judgeConfig(rt, rf, end)
+	s.configEvents(rt, &out)
+	return out
+}
+
+// judgeConfig is checkConfig without the events, which configEvents makes
+// once the follow-up's lock is released (followUpStep holds it here).
+func (s *Server) judgeConfig(rt *runtime, rf cube.RFAddress, end bool) configCheck {
 	snap := rt.client.Snapshot()
 	c := &rt.confirms
 	var out configCheck
@@ -287,11 +322,17 @@ func (s *Server) checkConfig(rt *runtime, rf cube.RFAddress, end bool) configChe
 		return len(w.open) == 0
 	})
 	c.mu.Unlock()
-	for _, r := range due {
+	out.late, out.due = late, due
+	return out
+}
+
+// configEvents makes the lines of what judgeConfig judged.
+func (s *Server) configEvents(rt *runtime, out *configCheck) {
+	for _, r := range out.due {
 		out.events = append(out.events, s.unconfirmed(rt, r))
 	}
-	for _, r := range late {
+	for _, r := range out.late {
 		out.events = append(out.events, s.confirmedLate(rt, r))
 	}
-	return out
+	out.late, out.due = nil, nil
 }

@@ -58,6 +58,13 @@ env:
   # All tests passed's report, and Code result, which takes such a job for
   # no verdict on the code. retry.yml names the same jobs.
   UNRUN_JOBS: '{"Platforms / macOS LaunchDaemon": "platforms", "Platforms / Windows service": "platforms"}'
+  # Every wait of the tests at its own length (AP SteadyTests, Blocks 28
+  # and 33): where neither is set, the Go kit and the UI suite's run.sh
+  # take the host's load per core, and a runner's own load is no reason
+  # to wait longer. make race (2) and QEMU's make test-armv6 (4) set theirs in
+  # the Makefile, and the UI suite's retry runs at four times this one.
+  MASSIMO_TEST_SCALE: '1'
+  UI_TEST_SCALE: '1'
 
 jobs:
   # What the run tests, the one job every test job waits for
@@ -112,10 +119,11 @@ jobs:
   # the macOS LaunchDaemon and Windows service jobs, are true for a push
   # and a tag; for a pull request when it touches the announcement (one
   # list, which lan reads too: AP TestSpeed, D3-A) or the job's own paths:
-  # the installer, the update, internal/safefile, the command line's
-  # install, update, service, restart and reboot files and its files for
-  # the platform, the server's update route, packaging/embed.go and the
-  # settings template, the Go module, this file or the UI bundle's action
+  # the installer, the update, internal/safefile, internal/cause, the
+  # command line's install, update, service, restart and reboot files and
+  # its files for the platform, the server's update route,
+  # packaging/embed.go and the settings template, the Go module, this file
+  # or the UI bundle's action
   # and bundler, which run on the platform's runner, and the Go files
   # built for the platform but not for Linux; for macOS also the
   # LaunchDaemons' plists and the Homebrew formula, for Windows also
@@ -294,9 +302,9 @@ jobs:
             # built there and does not count (notmac, notwin): _unix by its
             # build tag, not by Go's file names, which that test checks too.
             notmac='_(windows|linux)[^/]*\.go$' notwin='_(darwin|linux|unix)[^/]*\.go$'
-            macfiles="$(grep -vE "$notmac" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile)/|internal/server/update_api[^/]*\.go$|cmd/massimo/(install|update|service|serve_brew|serve_packaged|restart|reboot)[^/]*\.go$|(cmd|internal)/.*_(darwin|other)[^/]*\.go$|packaging/(launchd|homebrew)/|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
+            macfiles="$(grep -vE "$notmac" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cause)/|internal/server/update_api[^/]*\.go$|cmd/massimo/(install|update|service|serve_brew|serve_packaged|restart|reboot)[^/]*\.go$|(cmd|internal)/.*_(darwin|other)[^/]*\.go$|packaging/(launchd|homebrew)/|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$macfiles" ] || macos=false
-            winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env)/|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
+            winfiles="$(grep -vE "$notwin" <<<"$changed" | grep -E "^(${announce}|internal/(install|update|safefile|cubelan|env|cause)/|internal/server/(discovery|hostnets|runtimes|update_api|update_history)[^/]*\.go$|internal/proxy/proxy\.go$|cmd/massimo/(install|update|service|restart|reboot|discover|startchecks|notes|reload)[^/]*\.go$|cmd/massimo/serve_stop_test\.go$|(cmd|internal)/.*_(windows|other)[^/]*\.go$|packaging/(embed\.go|env\.template)$|\.github/workflows/(ci|platforms)\.yml$|\.github/actions/|tools/uibundle/)" || true)"
             [ -n "$winfiles" ] || windows=false
             appfiles="$(grep -E '^(app/|packaging/app-[a-z-]+\.sh$|tools/app-emulator/|tools/workdir/|\.github/workflows/(ci|build|release)\.yml$)' <<<"$changed" || true)"
             bundled="$(grep -E '^internal/server/ui/' <<<"$changed" | grep -vE '^internal/server/ui/(index\.html$|partials/|src/|parts\.js$|vendor/)' || true)"
@@ -579,15 +587,19 @@ jobs:
 
   # Every package's tests on 32-bit ARM (make test-armv6,
   # GUIDELINES/project/CI.md, section 2): the armv6 binary the armhf
-  # package ships, run with -short by Ubuntu's qemu-user as the Raspberry
-  # Pi 1's core, beside Vet and test; make cross-check only builds it. The
+  # package ships, run with -short on GitHub's 64-bit ARM runner, whose
+  # cores run 32-bit ARM programs as they are (QEMU_ARM empty; AP
+  # SteadyTests, Block 23), beside Vet and test; make cross-check only
+  # builds it. Then make test-armv6-qemu, a few packages' tests run by
+  # Ubuntu's qemu-user as the Raspberry Pi 1's core, so that an
+  # instruction it lacks, which the runner's core runs, still fails. The
   # tests' -json for the summary of the skipped and the slowest tests, as
-  # in Vet and test.
+  # in Vet and test. A step that failed leaves the other to run.
   armv6:
-    name: Test (armv6, QEMU)
+    name: armv6 (ARM runner)
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.tested != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -617,15 +629,22 @@ jobs:
 
       - uses: ./.github/actions/ui-bundle
 
+      - name: make test-armv6
+        run: |
+          set -o pipefail
+          make test-armv6 QEMU_ARM= TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6"
+
       - name: qemu-user
+        if: ${{ !cancelled() }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends qemu-user
 
-      - name: make test-armv6
+      - name: make test-armv6-qemu
+        if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          make test-armv6 TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6"
+          make test-armv6-qemu TESTFLAGS=-json | packaging/go-test-report.sh "make test-armv6-qemu"
 
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.gocache.outputs.save == 'true' && steps.gocache-restore.outputs.cache-hit != 'true'
@@ -665,16 +684,19 @@ jobs:
           if-no-files-found: ignore
 
   # The web UI in Chromium against the fake Cube (tools/ui-test/README.md):
-  # the pytest suite, a job per case (UI_TEST_CASES) on a runner of its
-  # own, and the screenshot set in a job of its own beside them, uploaded
-  # as the artifact ui-screenshots (AP TestSpeed, D7-A). Nothing is
+  # the pytest suite, two jobs per case (UI_TEST_CASES), each with half
+  # of its tests (UI_TEST_HALF, conftest.py: every test in exactly one
+  # half, which test_halves.py holds; AP SteadyTests, Block 22), each on
+  # a runner of its own, and the screenshot set in a job of its own
+  # beside them, uploaded as the artifact ui-screenshots (AP TestSpeed,
+  # D7-A). Nothing is
   # compared with the committed set: a job fails when a test fails or a
   # shot cannot be taken, not when a picture changed. A failed test's
   # screenshot, and the video and the trace of its run once more (the
   # first pass records neither, D8-A), kept in tools/ui-test/results/,
-  # are uploaded as ui-test-results-<case>. The five jobs keep the id
-  # screenshots, which All tests passed needs and reads as one, passed
-  # where all five passed. They
+  # are uploaded as ui-test-results-<case>-<half>. The nine jobs keep the
+  # id screenshots, which All tests passed needs and reads as one, passed
+  # where all nine passed. They
   # run in Microsoft's Playwright image, which holds the browsers and
   # their system libraries, so that nothing goes
   # through apt (which took up to 11 minutes on the runner). The image's
@@ -685,20 +707,24 @@ jobs:
   # What to test answered ui=true; skipped by this condition, the
   # required check counts as passed. Until the jobs have runs of their
   # own, their limits are about three times what they are estimated to
-  # take from the two-case jobs' longest run, 15.4 minutes: a case about
-  # half of it, 30, and the set, its minute and the job's set-up, 15.
+  # take: a case's half some 7 minutes of the 12 to 14 a whole case's job
+  # took (2026-12-09), 20, and the set, its minute and the job's set-up,
+  # 15.
   screenshots:
-    name: UI test (${{ matrix.case }})
+    name: UI test (${{ matrix.case }}${{ matrix.half && format(', {0}/2', matrix.half) || '' }})
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.suite != 'false' && needs.changes.outputs.code != 'false' && needs.changes.outputs.ui != 'false' && needs.changes.outputs.ui_done != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        # The suite's four cases, as conftest.py names them, and the
-        # screenshot set.
-        case: [ 1100-en, 1100-de, 390-en, 390-de, screenshots ]
+        # The suite's four cases, as conftest.py names them, each in its
+        # two halves, and the screenshot set, which has none.
+        case: [ 1100-en, 1100-de, 390-en, 390-de ]
+        half: [ 1, 2 ]
+        include:
+          - case: screenshots
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.case == 'screenshots' && 15 || 30 }}
+    timeout-minutes: ${{ matrix.case == 'screenshots' && 15 || 20 }}
     container:
       image: mcr.microsoft.com/playwright/python:v1.64.1-noble
     env:
@@ -725,15 +751,16 @@ jobs:
       - name: Playwright
         run: pip install "playwright==1.64.1" -r tools/ui-test/requirements.txt
 
-      # run.sh runs the job's case in four workers, one per CPU of the
-      # runner, each against a server set of its own, on a push and a
-      # pull request; the log names the 20 slowest phases of the tests
-      # (--durations=20).
+      # run.sh runs the job's half of its case in four workers, one per
+      # CPU of the runner, each against a server set of its own, on a push
+      # and a pull request; the log names the 20 slowest phases of the
+      # tests (--durations=20).
       - name: Smoke test
         if: ${{ matrix.case != 'screenshots' }}
         run: tools/ui-test/run.sh
         env:
           UI_TEST_CASES: ${{ matrix.case }}
+          UI_TEST_HALF: ${{ matrix.half }}
 
       - name: Screenshots
         if: ${{ matrix.case == 'screenshots' }}
@@ -750,7 +777,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ failure() && matrix.case != 'screenshots' }}
         with:
-          name: ui-test-results-${{ matrix.case }}
+          name: ui-test-results-${{ matrix.case }}-${{ matrix.half }}
           path: tools/ui-test/results/
           if-no-files-found: ignore
 
@@ -956,8 +983,12 @@ jobs:
   # It runs where Android app runs (What
   # to test's app and app_done), and All tests passed counts both under the
   # Tested record's app=, which has no room for a word of its own
-  # (GUIDELINES/project/CI.md, section 2). Until it has runs of its own,
-  # its limit is about three times what it is estimated to take.
+  # (GUIDELINES/project/CI.md, section 2). On the present image, without
+  # Google Play services (AP MobileApp, D122-A), its 17 passing runs of
+  # 2026-12-05 and 2026-12-06 took 11 to 14 minutes, the suite's step 10
+  # to 14; its 63 of 2026-11-28 to 2026-12-04, on the Google APIs image
+  # before it, took 7 to 18, run.sh's run 6 to 17
+  # (tools/app-emulator/README.md): the limits are about twice the longest.
   emulator:
     name: Android emulator
     needs: changes

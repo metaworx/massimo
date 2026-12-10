@@ -22,7 +22,10 @@ what no API takes back (LEFT_FOR_GOOD, with its reasons).
 Every test runs four times, at 1100 and 390 px wide and in English and
 German, the language from the browser context's locale (`case`, with the
 ids 1100-en, 390-en, 1100-de and 390-de); UI_TEST_CASES, comma-separated
-ids, runs only those cases, as CI's jobs do, a case each. A test marked
+ids, runs only those cases, as CI's jobs do, a case each, and
+UI_TEST_HALF, 1 or 2, half of the tests, as each of a case's two jobs
+does (deselect_half; every test in exactly one half, test_halves.py
+holds). A test marked
 cases (ids) runs in those cases alone: in the others it is deselected as
 the suite is collected, before a fixture loads a page for it
 (test_parts_guard.py). Each run gets a
@@ -33,9 +36,13 @@ so a test that changes the server's store puts it back; the settings the page
 keeps on the server for the token's user are removed before every page,
 and every warning of the log there is marked seen (clear_preferences)
 and left out of the page's reads of the alerts (helpers.alerts_after).
-The page fixture's default timeout and its waits, as every wait of
-helpers.py, last their seconds times UI_TEST_SCALE (helpers.scaled),
-which run.sh passes on and raises for its retry.
+Every page of the suite's contexts has the default timeout of
+helpers.PAGE_SECONDS from its start (new_context, helpers.page_defaults),
+which a wait of Playwright's takes that states no other; that default,
+the longer waits a test states in seconds, a request of the test's own
+(api_call, api_open) and every wait of helpers.py last their seconds
+times UI_TEST_SCALE (helpers.scaled), which run.sh passes on and raises
+for its retry.
 
 UI_TEST_REPEAT=<n>, a whole number from 1, runs every collected test n
 times, its ids ending in 1of<n> to <n>of<n>; UI_TEST_SHUFFLE=<seed>, a
@@ -87,6 +94,11 @@ massimo.db beside UI_TEST_SERVE_LOG, has none counted against an address,
 or the test errors at teardown. A sign-in a test makes leaves a session
 on the server where its context closes without a sign-out: after every
 test the sessions it made are ended (the autouse fixture ended_sessions).
+A refused sign-in stays open in the server's log until a person settles
+it, and the page tells its user of it: after every test the failed
+sign-ins the server holds open are settled (the autouse fixture
+failed_sign_ins_settled), so that no later page signed in as that user
+shows their notice.
 
 The guard (autouse) fails a test on any console error, page error or a
 horizontal scroll left at its end; the refused stream of a used_ticket
@@ -98,6 +110,7 @@ under the directory run.sh names with --output, tools/ui-test/results/,
 and the screenshot, the video and the trace of a failed test that run.sh
 runs once more under results/retry/.
 """
+import functools
 import hashlib
 import io
 import json
@@ -110,6 +123,7 @@ import tokenize
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -123,8 +137,8 @@ if _WORKER.startswith("gw"):
 
 pytest.register_assert_rewrite("helpers")
 
-from helpers import (PAGE_KIT, USED, ApiReads, Stream, alerts_after, cleanup, reads_of, report_to, scaled, scroll_width,  # noqa: E402
-                     undo, used_ticket_first, wait_started, wait_until)
+from helpers import (safe_route, OWNER_PASSWORD, PAGE_KIT, PROOF_HEADER, USED, Stream, alerts_after, cleanup, page_defaults,  # noqa: E402
+                     reads_of, report_to, scaled, scroll_width, undo, used_ticket_first, wait_rooms, wait_until)
 
 URL = os.environ.get("UI_TEST_URL", "http://127.0.0.1:8119/")
 TOKEN = os.environ.get("UI_TEST_TOKEN", "")
@@ -194,6 +208,9 @@ def case(request):
 # set), read once by pytest_configure.
 REPEAT = pytest.StashKey[int]()
 SHUFFLE = pytest.StashKey[int | None]()
+# The half of the suite a run takes (UI_TEST_HALF, 1 or 2; None, where it
+# is not set, for the whole), read once by pytest_configure.
+HALF = pytest.StashKey[int | None]()
 
 
 def env_number(name, least, what):
@@ -214,6 +231,10 @@ def pytest_configure(config):
     before its workers start."""
     config.stash[REPEAT] = env_number("UI_TEST_REPEAT", 1, "a whole number from 1, the times each test runs") or 1
     config.stash[SHUFFLE] = env_number("UI_TEST_SHUFFLE", 0, "a seed, a whole number such as 42")
+    half = env_number("UI_TEST_HALF", 1, "1 or 2, the half of the suite to run")
+    if half is not None and half > 2:
+        raise pytest.UsageError(f"UI_TEST_HALF is 1 or 2, the half of the suite to run, not {half!r}")
+    config.stash[HALF] = half
 
 
 def pytest_report_header(config):
@@ -226,6 +247,9 @@ def pytest_report_header(config):
     seed = config.stash[SHUFFLE]
     if seed is not None:
         lines.append(f"UI_TEST_SHUFFLE={seed}: the files and each file's tests in the seed's order")
+    half = config.stash[HALF]
+    if half is not None:
+        lines.append(f"UI_TEST_HALF={half}: half {half} of the suite's tests, the other half deselected")
     return lines
 
 
@@ -266,11 +290,69 @@ def pytest_collection_modifyitems(config, items):
     """Under UI_TEST_SHUFFLE, the collected tests in the seed's order
     (shuffled), after pytest's own order, which moves a file's tests
     without a browser behind all others (test_parts_guard.py), so that a
-    file's tests stay together; then the cases (deselect_cases)."""
+    file's tests stay together; then the cases (deselect_cases) and the
+    half (deselect_half)."""
     seed = config.stash[SHUFFLE]
     if seed is not None:
         items[:] = shuffled(items, seed)
     deselect_cases(config, items)
+    deselect_half(config, items)
+
+
+# The files whose tests go to the halves one by one, by the index of the
+# parameter named, even to the first and odd to the second, rather than
+# as a whole file: a file whose tests together would hold one worker of
+# a half longer than its other three take for the rest. The parts guard
+# took some 480 s of a case's 2700 in CI's four workers, on one worker
+# (2026-12-09).
+HALVES_BY_TEST = {"test_parts_guard.py": "region"}
+
+
+@functools.cache
+def file_halves(directory):
+    """Each test file of the directory (test_*.py) and its half, 1 or 2:
+    the files dealt out the longest first, by their lines, each to the
+    half with fewer lines so far, the first where both have as many; the
+    files of HALVES_BY_TEST count half their lines in each. The halves
+    depend on the files alone, never on what a run selects, so that a -k,
+    a file named or the retry's --last-failed finds each test in the
+    half it ran in."""
+    sizes = {p.name: len(p.read_text(encoding="utf-8").splitlines()) for p in Path(directory).glob("test_*.py")}
+    lines = [0, 0]
+    for name in HALVES_BY_TEST:
+        n = sizes.pop(name, 0)
+        lines = [lines[0] + n / 2, lines[1] + n / 2]
+    halves = {}
+    for name in sorted(sizes, key=lambda name: (-sizes[name], name)):
+        k = 0 if lines[0] <= lines[1] else 1
+        halves[name] = k + 1
+        lines[k] += sizes[name]
+    return halves
+
+
+def half_of(item):
+    """The half a collected test belongs to, 1 or 2 (file_halves,
+    HALVES_BY_TEST): every test to exactly one, test_halves.py holds."""
+    param = HALVES_BY_TEST.get(item.path.name)
+    indices = getattr(getattr(item, "callspec", None), "indices", {})
+    if param in indices:
+        return indices[param] % 2 + 1
+    return file_halves(str(item.path.parent)).get(item.path.name, 1)
+
+
+def deselect_half(config, items):
+    """Under UI_TEST_HALF, the tests of the other half deselected (AP
+    SteadyTests, Block 22): CI runs each case in two jobs, a half each,
+    which take about as long."""
+    half = config.stash[HALF]
+    if half is None:
+        return
+    kept, dropped = [], []
+    for item in items:
+        (kept if half_of(item) == half else dropped).append(item)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = kept
 
 
 def deselect_cases(config, items):
@@ -360,25 +442,93 @@ def browser_context_args(browser_context_args, case):
 
 
 @pytest.fixture
+def new_context(new_context):
+    """pytest-playwright's new_context, whose contexts, the context
+    fixture's among them, give every page of theirs the suite's default
+    timeout and count its reads from its start (helpers.page_defaults)."""
+    def made(**kwargs):
+        context = new_context(**kwargs)
+        page_defaults(context)
+        return context
+    return made
+
+
+@pytest.fixture
 def watch():
     return Watch()
 
 
-def api_call(method, path, body=None, token=None, timeout=5):
-    """A request to the server's API from the test itself, with the test
-    token unless another is given, answered within timeout seconds; the
-    answer's JSON, None for none."""
+# How long a request of the test's own may take to be answered, before
+# the scale.
+API_SECONDS = 5
+
+
+def api_open(req, seconds=API_SECONDS):
+    """urllib's urlopen of a request of the test's own, to the server's API
+    or to the fake Cube's control, the server's certificate not checked,
+    answered within seconds, scaled (helpers.scaled)."""
     tls = ssl.create_default_context()
     tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
-    headers = {"Authorization": "Bearer " + (token or TOKEN)}
+    return urllib.request.urlopen(req, timeout=scaled(seconds), context=tls)
+
+
+def _api_request(method, path, body, headers, seconds):
+    """The request of api_call and of password_proof, answered within
+    seconds, scaled (api_open); its answer's JSON, None for none."""
+    headers = dict(headers)
     data = None
     if body is not None:
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(URL.rstrip("/") + "/" + path.lstrip("/"), method=method, headers=headers, data=data)
-    with urllib.request.urlopen(req, timeout=timeout, context=tls) as resp:
+    with api_open(req, seconds) as resp:
         text = resp.read()
     return json.loads(text) if text else None
+
+
+def password_proof(user, password, seconds=API_SECONDS):
+    """A proof of user's password (POST /api/v1/login with the purpose
+    proof), good once, for X-Massimo-Password-Proof (docs/api-v1.md, "The
+    password asked again"), answered within seconds, scaled."""
+    return _api_request("POST", "api/v1/login", {"user": user, "password": password, "purpose": "proof"}, {}, seconds)["proof"]
+
+
+def _asked_user(err):
+    """The user a 403 password_needed asks the password of, None for
+    another answer, and the error again with its body unread, for the
+    caller's reading."""
+    if err.code != 403:
+        return None, err
+    raw = err.read()
+    again = urllib.error.HTTPError(err.url, err.code, err.msg, err.hdrs, io.BytesIO(raw))
+    try:
+        answer = json.loads(raw)
+    except ValueError:
+        return None, again
+    if not isinstance(answer, dict) or answer.get("code") != "password_needed":
+        return None, again
+    return (answer.get("params") or {}).get("user"), again
+
+
+def api_call(method, path, body=None, token=None, seconds=API_SECONDS, password=None):
+    """A request to the server's API from the test itself, with the test
+    token unless another is given, answered within seconds, scaled
+    (api_open); the answer's JSON, None for none. A change the server asks the password
+    for (403 password_needed, AP KeyLife v1.3, Block 9) is sent once more
+    with a proof of it: password, or the owner's, OWNER_PASSWORD, for the
+    test token; a token of another's without password, or password "",
+    is answered by the refusal, as a page without the password is."""
+    headers = {"Authorization": "Bearer " + (token or TOKEN)}
+    if password is None and not token:
+        password = OWNER_PASSWORD
+    try:
+        return _api_request(method, path, body, headers, seconds)
+    except urllib.error.HTTPError as e:
+        user, again = _asked_user(e)
+        if user is None or not password:
+            raise again from None
+    headers[PROOF_HEADER] = password_proof(user, password, seconds)
+    return _api_request(method, path, body, headers, seconds)
 
 
 # The fake Cube's control of the worker's set (massimo fakecube -control),
@@ -442,7 +592,7 @@ def writes_shown():
         return
     limit = scaled(SHOWN_SECONDS)
     try:
-        api_call("POST", f"api/v1/cubes/{CUBE}/refresh", {}, timeout=limit)
+        api_call("POST", f"api/v1/cubes/{CUBE}/refresh", {}, seconds=SHOWN_SECONDS)
     except (OSError, ValueError) as e:  # urllib's errors, a timeout among them
         raise RuntimeError(f"the refresh to show the writes on their way before the fake Cube's reset failed ({e}): "
                            f"{'; '.join(left)}") from e
@@ -464,7 +614,7 @@ def reset_cube():
     what it waited for and what it saw."""
     before = newest_connected()
     req = urllib.request.Request(CONTROL.rstrip("/") + "/reset", method="POST")
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with api_open(req) as resp:
         if resp.status != 204:
             raise RuntimeError(f"the fake Cube's reset (POST {CONTROL}/reset) answered {resp.status}")
     limit = scaled(RESET_SECONDS)
@@ -489,9 +639,9 @@ def reset_cube():
 LEFT_FOR_GOOD = {
     "the log's lines": "the server keeps every line it logs; no API removes one",
     "the log's warnings": "a warning stays until a later event or a person settles it, a login_failed until a "
-                          "sign-in of the same name (docs/api-v1.md, GET /api/v1/log/alerts); clear_preferences marks every "
-                          "one present seen before every page, and the page fixture leaves them out of its page's "
-                          "alerts (helpers.alerts_after)",
+                          "person does (docs/api-v1.md, GET /api/v1/log/alerts), as failed_sign_ins_settled does after every test; "
+                          "clear_preferences marks every one present seen before every page, and the page fixture leaves "
+                          "them out of its page's alerts (helpers.alerts_after)",
     "an integration registered, disabled, with its users and its role's count of them": "DELETE …/integrations/{uuid} "
                           "revokes its key and disables it, its users, links and maximum kept for a request from the same "
                           "installation, and no route removes them: a test registers it with an installation of its own "
@@ -560,6 +710,29 @@ def server_left(before):
                            + " (what no API takes back is not counted: conftest.py, LEFT_FOR_GOOD)")
 
 
+# WINDOW_LIMITS are the window limits the kit gives every test file (AP
+# SteadyTests, Block 37): the longest the server takes, so that the open
+# window contact of the fake Cube's greeting, open from its set's start,
+# neither warns nor alerts within a run. With the defaults, 5 and 10 min,
+# its times came in whichever test ran then, every problem list naming
+# the window drawn again in a test that counted the page's drawings
+# (docs/ui-testing.md, section 1, "The server sets").
+WINDOW_LIMITS = {"window_warn_after": "24h", "window_alert_after": "24h"}
+
+
+def window_limits_kept():
+    """Puts the window limits of the worker's server to the kit's
+    (WINDOW_LIMITS) where it holds others: a test that checks a window's
+    warning sets its own, through the API or the page's reads, and this
+    takes them back after its file. A server that holds them already is
+    sent nothing, so that no file but the worker's first, and one after a
+    file that set them, gets the change's line in the log."""
+    have = api_call("GET", "api/v1/settings") or {}
+    if all((have.get(k) or {}).get("set") and (have.get(k) or {}).get("value") == v for k, v in WINDOW_LIMITS.items()):
+        return
+    api_call("PUT", "api/v1/settings", WINDOW_LIMITS)
+
+
 @pytest.fixture(scope="module", autouse=True)
 def known_cube():
     """Each test file starts from the recorded Cube and leaves no write
@@ -575,6 +748,9 @@ def known_cube():
     and after the file's last test the file fails, at that test's
     tear-down, where it shows otherwise, naming what the file left
     (server_left); LEFT_FOR_GOOD lists what is not counted, and why.
+    The window limits are the kit's before the note and again before the
+    check (window_limits_kept, AP SteadyTests, Block 37), as the fake
+    Cube's greeting is, whatever a test of the file set.
     Without the control (UI_TEST_CONTROL_URL) or the token, as against a
     server started by hand, nothing is reset or checked."""
     if not (CONTROL and TOKEN):
@@ -582,9 +758,10 @@ def known_cube():
         return
     writes_shown()
     reset_cube()
+    window_limits_kept()
     found = server_as_found()
     yield
-    cleanup(writes_shown, lambda: server_left(found))
+    cleanup(writes_shown, window_limits_kept, lambda: server_left(found))
 
 
 def address_failures():
@@ -601,8 +778,34 @@ def address_failures():
         db.close()
 
 
+def settle_failed_sign_ins():
+    """Settles, with the token, every failed sign-in the set's server
+    holds open, the ones marked seen too (POST
+    /api/v1/log/alerts/{id}/settle, undo)."""
+    alerts = (api_call("GET", "api/v1/log/alerts?seen=true") or {}).get("alerts") or []
+    cleanup(*[lambda line=a["id"]: undo(f"the failed sign-in of line {line}", lambda: api_call("POST", f"api/v1/log/alerts/{line}/settle"))
+              for a in alerts if a.get("kind") == "login_failed"])
+
+
 @pytest.fixture(autouse=True)
-def failed_checks_forgotten(request):
+def failed_sign_ins_settled():
+    """After every test, the failed sign-ins the server holds open are
+    settled (settle_failed_sign_ins; AP FailedSignIns v1.0, Block 2): a
+    failed sign-in stays open until a person settles it, and the page
+    tells its user of it, so that one a test provoked, a wrong password
+    of the operator's say, would put the notice at the top of every
+    later page signed in as that user on the worker. Set up before
+    failed_checks_forgotten, which asks for it, this is torn down after
+    it, so that its requests with the token, which forget the address's
+    failed checks, hide none from that fixture's check. Without the
+    token, nothing."""
+    yield
+    if TOKEN:
+        settle_failed_sign_ins()
+
+
+@pytest.fixture(autouse=True)
+def failed_checks_forgotten(request, failed_sign_ins_settled):
     """After a test that opened a context without the token (new_context),
     whose page's requests each counted a failed token check against the
     address, a request with the token forgets them; then, after every
@@ -660,21 +863,22 @@ def ended_sessions():
 def clear_preferences():
     """The token's user keeps the page's settings on the server, and the
     four cases share the server: its preferences are removed before
-    every page, its notification rules and its marks of the log among
-    them, so that a test starts from the defaults as a fresh browser
-    does. Then every warning of the log the server holds is marked seen,
-    log.seen up to the newest alert's id (AP SteadyTests, Block 11): a
-    warning stays until a later event or a person settles it,
-    a refused sign-in's login_failed until a sign-in of the same name,
-    and one an earlier test left put the amber mark on ☰ for every later
-    page of the worker. A warning made once the page has loaded is
-    newer, and shows. Since a seen alert stays open and keeps ☰'s count
+    every page, its notification rules, its marks of the log and its
+    hiding of failed sign-ins among them, so that a test starts from the
+    defaults as a fresh browser does. Then every warning of the log the
+    server holds is marked seen, log.seen up to the newest alert's id (AP
+    SteadyTests, Block 11): a warning stays until a later event or a
+    person settles it (a refused sign-in's login_failed until a person
+    does, which failed_sign_ins_settled does after every test), and one
+    an earlier test left put the amber mark on ☰ for every later page of
+    the worker. A warning made once the page has loaded is newer, and
+    shows. Since a seen alert stays open and keeps ☰'s count
     and mark (AP OpenAlerts, D2-B), it returns the newest alert's id, 0
     for none, below which the page fixture leaves the alerts out of its
     page's reads (helpers.alerts_after)."""
     if not TOKEN:
         return 0
-    for key in ("ui", "schemes", "notify", "log.seen"):
+    for key in ("ui", "schemes", "notify", "log.seen", "signins.hidden"):
         api_call("DELETE", "api/v1/me/preferences/" + key)
     alerts = (api_call("GET", "api/v1/log/alerts") or {}).get("alerts") or []
     if not alerts:
@@ -713,6 +917,46 @@ def server_holds_settings(holds, token=None, schemes=(), **values):
             api_call("DELETE", "api/v1/me/preferences/" + key, token=token)
 
 
+def token_user():
+    """The name of the test token's user."""
+    return api_call("GET", "api/v1/me")["user"]["name"]
+
+
+def fresh_session():
+    """The token of a new session of the test token's user, signed in by
+    its password (POST /api/v1/login): one on which the password was just
+    entered, which the server does not ask for it for five minutes (AP
+    KeyLife v1.3, D17-A)."""
+    return _api_request("POST", "api/v1/login", {"user": token_user(), "password": OWNER_PASSWORD, "label": "ui-test"}, {}, 5)["token"]
+
+
+@pytest.fixture(scope="session", autouse=True)
+def owner_password():
+    """The test token's user has its password, OWNER_PASSWORD, which
+    run.sh sets before it adds a user with a password: one set here
+    where it has none, for a server started by hand on a store that has
+    had no way in, its first password not asked (AP KeyLife v1.3,
+    D23-A, D41-A). A user with another password, or a server that has
+    had a way in before its owner, stops the run, saying so. Without the
+    token, nothing."""
+    if not TOKEN:
+        return
+    name = token_user()
+    user = api_call("GET", f"api/v1/users/{_quoted(name)}")
+    if not user.get("has_password"):
+        try:
+            api_call("PUT", f"api/v1/users/{_quoted(name)}", {"password": OWNER_PASSWORD}, password="")
+        except urllib.error.HTTPError as e:
+            pytest.exit(f"the token's user {name} has no password, and the server does not take its first one "
+                        f"(HTTP {e.code}: {e.read().decode(errors='replace')}): start it on a new store, as run.sh does", returncode=1)
+    try:
+        password_proof(name, OWNER_PASSWORD)
+    except urllib.error.HTTPError as e:
+        pytest.exit(f"the token's user {name} signs in by another password than OWNER_PASSWORD (HTTP {e.code}), "
+                    "or by one of version 2, which POST /api/v1/login does not take: start the server on a new store, "
+                    "as run.sh does", returncode=1)
+
+
 @pytest.fixture
 def page(context, case, watch, request):
     """The page loaded, with the token, the room tiles shown
@@ -725,20 +969,25 @@ def page(context, case, watch, request):
     clock, under Playwright's clock. helpers.PAGE_KIT is in it before
     its own scripts, for the fixture stream, isolate_log and
     wait_log_live; what a route of safe_route's raises goes to the
-    guard. Its default timeout and its waits take UI_TEST_SCALE
-    (helpers.scaled)."""
+    guard. Marked fresh_session, it holds a session of the
+    token's user signed in by its password (OWNER_PASSWORD) in place of
+    the token, so that its changes that give access are not asked for
+    the password for five minutes (AP KeyLife v1.3, D41-A); the session
+    ends after the test (ended_sessions)."""
     floor = clear_preferences()
-    if TOKEN:
-        context.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
+    token = TOKEN
+    if TOKEN and request.node.get_closest_marker("fresh_session") is not None:
+        token = fresh_session()
+    if token:
+        context.add_init_script(f"localStorage.setItem('massimo.token', {token!r})")
     context.add_init_script(PAGE_KIT)
     if request.node.get_closest_marker("clock") is not None:
         context.clock.install()
     page = context.new_page()
     report_to(page, watch.problems)
-    page.set_default_timeout(scaled(5) * 1000)
     used = request.node.get_closest_marker("used_ticket") is not None
     if used:
-        page.route("**/events/ticket", used_ticket_first(watch.refused))
+        safe_route(page, "**/events/ticket", used_ticket_first(watch.refused))
 
     def on_console(m):
         src = m.location.get("url", "")
@@ -756,9 +1005,8 @@ def page(context, case, watch, request):
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     if floor:
         alerts_after(page, floor, URL)
-    api = ApiReads(page)
     page.goto(URL)
-    wait_started(page, api)
+    wait_rooms(page)
     if not used and not wait_until(page, "state.eventsOpen", 10):
         raise RuntimeError("the event stream did not open")
     return page

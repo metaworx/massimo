@@ -7,8 +7,9 @@
  * A Cube's panel, in System settings → Cubes and on Cube settings: its
  * head (its network sign, name, serial, host and radio budget, its
  * problem list, where its settings come from), its own badges as its top
- * line, the notices of its link, of an address found elsewhere and of
- * its memory slots, then its facts, its settings and its actions. Built
+ * line, the notices of its link, of an address found elsewhere, of its
+ * memory slots and of its clock, then its facts, its settings and its
+ * actions. Built
  * once per Cube and place and updated in place, so that an open problem
  * list, a focused button and what is typed stay when data comes in.
  */
@@ -17,6 +18,7 @@ import type { TargetedMouseEvent } from "preact";
 import type { Cube, FoundCube } from "../api";
 import { CubeIcon, CubeLink, CubeSign, cubeEntry, hostPort, problemsLabelOf } from "../model/cube";
 import { Badge, Notice } from "../shared/badge";
+import { durationLabel } from "../shared/duration";
 import { Fold } from "../shared/fold";
 import { Island } from "../shared/island";
 import { Problems } from "../shared/problems";
@@ -37,7 +39,8 @@ function proxyFailing(c: Cube): number {
  * TopLine is the open panel's first line, the Cube's own badges: its
  * link where it is not connected, a proxy that does not listen, a
  * settings file that differs, a fixed address it is found elsewhere
- * than, its memory slots held, where its settings come from.
+ * than, its memory slots held, its clock off, where its settings come
+ * from.
  */
 function TopLine({ c }: { c: Cube }) {
   const st = linkSign(c);
@@ -51,6 +54,7 @@ function TopLine({ c }: { c: Cube }) {
       {differs > 0 && <Badge key="file" kind="warn" text={tn("cubes.differsCount", differs)} />}
       {c.found_elsewhere && <Badge key="elsewhere" kind="warn" text={t("cubes.elsewhereBadge")} />}
       {c.slots_low && <Badge key="slots" kind={full ? "bad" : "warn"} text={t(full ? "cubes.slotsBadge" : "cubes.slotsLowBadge")} />}
+      {c.clock_off && <Badge key="clock" kind="warn" text={t("cubes.clockBadge")} />}
       {c.source && <Badge key="source" kind="mode" text={t("cubes.source." + c.source)} />}
     </div>
   );
@@ -115,6 +119,24 @@ function SlotsState({ c }: { c: Cube }) {
   return (
     <div class="cube-slots-state">
       {f && <Notice text={t(full ? "cubes.slotsFull" : "cubes.slotsLow", { slots: f.free_slots })} since={full ? f.full_since : f.since} />}
+    </div>
+  );
+}
+
+/**
+ * ClockState says that the Cube's clock was more than 5 minutes off the
+ * server's at its greeting, by about how much and which way, what each
+ * said, and since when, and that Set the clocks below sets it (AP
+ * ClockWakeup v1.1, Block 3): the H line has minutes only, so the
+ * difference is said in whole minutes.
+ */
+function ClockState({ c }: { c: Cube }) {
+  const f = c.clock_off;
+  const by = f ? durationLabel(Math.max(1, Math.round(Math.abs(f.offset_s) / 60)) * 60) : "";
+  return (
+    <div class="cube-clock-state">
+      {f && <Notice text={t(f.offset_s > 0 ? "cubes.clockAhead" : "cubes.clockBehind", { by, cube: f.cube_time, server: f.server_time.slice(0, 16) })}
+        since={f.since} />}
     </div>
   );
 }
@@ -190,6 +212,7 @@ export function Panel({ c, page }: { c: Cube; page: boolean }) {
       <LinkState c={c} />
       <AddressState c={c} />
       <SlotsState c={c} />
+      <ClockState c={c} />
       <div class="cube-cols">
         <Facts c={c} />
         {editable ? <Form c={c} /> : <p class="muted small needs-cubes">{t("cubes.flagNote")}</p>}

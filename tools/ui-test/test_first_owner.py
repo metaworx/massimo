@@ -12,9 +12,9 @@ import json
 
 import pytest
 
-from conftest import TOKEN, URL
-from helpers import NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers, pause_clock, scroll_width, \
-    wait_bubble_at, wait_held, wait_until
+from conftest import TOKEN, URL, server_holds_settings
+from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers, pause_clock, scroll_width,
+                     wait_bubble_at, wait_held, wait_rooms, wait_until)
 from test_connect import FAKE_BRIDGE
 
 OPEN = {"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True}
@@ -31,7 +31,7 @@ def me_route(page, answer):
         if body is None:
             return route.continue_()
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    page.route("**/api/v1/me", handle)
+    safe_route(page, "**/api/v1/me", handle)
 
 
 def start_page(new_context, guard, watch, me, app=None, init=None, clock=False, url=URL, **ctx_args):
@@ -52,7 +52,6 @@ def start_page(new_context, guard, watch, me, app=None, init=None, clock=False, 
         ctx.add_init_script(init)
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.requests = []
     page.on("request", lambda r: page.requests.append((r.method, r.url)))
@@ -122,7 +121,7 @@ def test_the_card_asks_at_the_start(new_context, case, watch, guard):
     assert set(api) <= {"me", "update"}, f"behind the card only who is in and the update's state, none of the page's data: {api}"
     page.locator("#setup-skip").click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 5), "Skip for now closes the card"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert len(sent(page, "POST", "/events/ticket")) == 1, "started once"
     assert page.locator("#open-banner").is_visible(), "the open server's banner"
@@ -143,7 +142,11 @@ def test_no_poll_behind_the_owner_card(new_context, case, watch, guard):
     closed it, the page's start reads each once, and the poll reads the
     Cubes again at its interval (AP LooseEnds, Block 3). Fails on the page
     before: the start started the poll before the card, which read both at
-    each interval behind it."""
+    each interval behind it. The server holds the poll of 10 s, the
+    browser's, that the test counts by (AP SteadyTests, Block 37): the
+    start takes the server's, which an earlier test's page may have left
+    at another, and no page fixture cleared it before this context."""
+    server_holds_settings(True, poll=10)
     page = start_page(new_context, guard, watch, OPEN, clock=True)
     owner_card(page)
     pause_clock(page)
@@ -152,11 +155,11 @@ def test_no_poll_behind_the_owner_card(new_context, case, watch, guard):
         page.clock.run_for(2 * every + 1000)
         page.locator("#setup-skip").click()
         assert wait_until(page, f"!({DIALOG_OPEN})", 5), "Skip for now closes the card"
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "state.eventsOpen", 10), "the page started"
         counts = (len(sent(page, "GET", "/api/v1/cubes")), len(sent(page, "GET", "/api/v1/log/alerts")))
         assert counts == (1, 1), f"the Cubes and the alerts read once, by the start, none behind the card: {counts}"
-        with page.expect_request(is_read("GET", "/api/v1/cubes"), timeout=5000):
+        with page.expect_request(is_read("GET", "/api/v1/cubes")):
             page.clock.run_for(every)
         assert len(sent(page, "GET", "/api/v1/cubes")) == 2, "the poll reads the Cubes once the card has closed"
     finally:
@@ -173,7 +176,7 @@ def test_a_setting_applied_behind_the_card_starts_no_poll(new_context, case, wat
     page = start_page(new_context, guard, watch, OPEN, clock=True)
     owner_card(page)
     page.locator("#setup-skip").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     page.locator("#open-banner-create").click()
     owner_card(page)
@@ -185,7 +188,7 @@ def test_a_setting_applied_behind_the_card_starts_no_poll(new_context, case, wat
         page.locator("#setup-skip").click()
         assert wait_until(page, f"!({DIALOG_OPEN})", 5), "Back to the page closes the card"
         assert len(sent(page, "GET", "/api/v1/cubes")) == before, "no read of the Cubes behind the card"
-        with page.expect_request(is_read("GET", "/api/v1/cubes"), timeout=5000):
+        with page.expect_request(is_read("GET", "/api/v1/cubes")):
             page.clock.run_for(5100)
         assert len(sent(page, "GET", "/api/v1/cubes")) == before + 1, "the poll at the new pace once the card is left"
     finally:
@@ -202,7 +205,7 @@ def test_no_card_where_not_asked(new_context, case, watch, guard, me):
     stub = {"kept": dict(OPEN, kept_open=True), "none": {"mode": "none", "user": None, "role": None, "capabilities": []}, "users": None}[me]
     shown = "HTMLDialogElement.prototype.show = ((show) => function () { window.__shown = (window.__shown || 0) + 1; return show.call(this); })(HTMLDialogElement.prototype.show);"
     page = start_page(new_context, guard, watch, stub, init=shown)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert page.evaluate("window.__shown || 0") == 0, "the card never shown"
     assert page.locator("#open-banner").is_visible() == (me != "users"), "the banner where the server is open"
@@ -217,7 +220,7 @@ def stub_creation(page, posts):
             return route.continue_()
         posts.append(route.request.url)
         route.fulfill(status=201, content_type="application/json", body="{}")
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""(token) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
       signIn = async () => ({ token });
@@ -249,11 +252,10 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     mes = []
     page.on("request", lambda r: mes.append(r.url) if r.method == "GET" and r.url.endswith("/api/v1/me") else None)
-    page.route("**/api/v1/me", me_answer)
+    safe_route(page, "**/api/v1/me", me_answer)
     page.goto(URL)
     owner_card(page)
     stub_creation(page, made)
@@ -272,7 +274,7 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
     stage["me"] = None
     held.pop().continue_()
     assert wait_until(page, f"!({DIALOG_OPEN})", 5), "the card closes"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert len(made) == 1, f"a second submit while it turned created nothing: {made}"
     assert len(mes) - before == 1, f"one read of who is in from the click to the page: {mes[before:]}"
@@ -296,11 +298,11 @@ def test_a_refusal_turns_the_card_to_the_sign_in(new_context, case, watch, guard
     page = start_page(new_context, guard, watch, OPEN)
     owner_card(page)
     if refusal == "401":
-        page.route("**/api/v1/users/*/register", lambda route: route.fulfill(
+        safe_route(page, "**/api/v1/users/*/register", lambda route: route.fulfill(
             status=401, content_type="application/json", body='{"error":"authentication required"}'))
     else:
         page.evaluate("""() => { registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" }); }""")
-        page.route("**/api/v1/users", lambda route: route.fulfill(
+        safe_route(page, "**/api/v1/users", lambda route: route.fulfill(
             status=409, content_type="application/json", body='{"error":"the first owner exists already: sign in"}'))
     page.locator("#setup-user").fill("owner")
     page.locator("#setup-password").fill("own-secret-1")
@@ -315,7 +317,7 @@ def test_a_refusal_turns_the_card_to_the_sign_in(new_context, case, watch, guard
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "as the one who signed in"
     assert not page.evaluate("!document.getElementById('message').classList.contains('hidden') && "
@@ -338,7 +340,7 @@ def test_a_page_left_open_learns_of_the_owner(new_context, case, watch, guard, w
     page = start_page(new_context, guard, watch, lambda: stage["me"])
     if where == "card":
         # the card opened on a running page, at a read of who is in that finds the server open
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "state.eventsOpen", 10), "the page started"
         stage["me"] = OPEN
         page.evaluate("() => { loadMe(); }")
@@ -346,11 +348,11 @@ def test_a_page_left_open_learns_of_the_owner(new_context, case, watch, guard, w
     else:
         owner_card(page)
         page.locator("#setup-skip").click()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "state.eventsOpen", 10), "the page started"
-    page.route("**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
+    safe_route(page, "**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     if where == "card":
-        page.route("**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json",
+        safe_route(page, "**/api/v1/me?again=1", lambda route: route.fulfill(status=401, content_type="application/json",
                                                                      body='{"error":"authentication required"}'))
         page.evaluate("() => { api('GET', 'api/v1/me?again=1').catch(() => {}); }")
         turned(page)
@@ -367,7 +369,7 @@ def test_a_page_left_open_learns_of_the_owner(new_context, case, watch, guard, w
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the stream open again"
 
 
@@ -500,7 +502,7 @@ def held_creation(page, keep=None):
         if route.request.method != "POST":
             return route.continue_()
         route.fulfill(status=201, content_type="application/json", body="{}")
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""([token, keep]) => {
       registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
       window.__signIn = signIn;
@@ -555,7 +557,7 @@ def test_skip_and_cancel_are_off_while_create_turns(new_context, case, watch, gu
         "Skip for now and Cancel off while Create the owner turns"
     assert page.evaluate("document.getElementById('login-menu-servers').disabled"), "and the card's Select server"
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     reads = ApiReads(page)
     page.evaluate("() => { window.__letSignIn(); }")
@@ -579,9 +581,9 @@ def test_a_late_creation_leaves_a_later_sign_in_open(new_context, case, watch, g
     page.locator("#setup-form button[type=submit]").click()
     assert wait_until(page, "typeof window.__letSignIn === 'function'", 5), "the sign-in reached"
     page.evaluate("() => { document.getElementById('login-dialog').close(); }")
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
-    page.route("**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
+    safe_route(page, "**/events/ticket", lambda route: route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}'))
     page.evaluate("() => { connectEvents(); }")
     assert wait_until(page, DIALOG_OPEN, 5), "a sign-in opens for the 401"
     page.evaluate("() => { window.__p = loginPromise; window.__p.then((ok) => { window.__answered = ok; }); }")
@@ -665,7 +667,7 @@ def test_the_owner_card_empties_its_passwords_after_the_owner(new_context, case,
             return
         route.continue_()
 
-    page.route("**/api/v1/me/preferences", prefs)
+    safe_route(page, "**/api/v1/me/preferences", prefs)
     fill_owner(page, password="own-secret-1", again="other")
     page.locator("#setup-form button[type=submit]").click()
     mismatch_said_once(page, "setup-again", "#setup-msg", "the passwords differ")
@@ -816,7 +818,7 @@ def created_with(new_context, case, watch, guard, setup):
             return route.continue_()
         made.append(route.request.url)
         route.fulfill(status=201, content_type="application/json", body=json.dumps(answer))
-    page.route("**/api/v1/users", users)
+    safe_route(page, "**/api/v1/users", users)
     page.evaluate("""() => {
       window.__toasts = [];
       const show = showToast;
@@ -826,7 +828,7 @@ def created_with(new_context, case, watch, guard, setup):
     stage["me"] = None
     page.locator("#setup-form button[type=submit]").click()
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert len(made) == 1, f"the owner created once: {made}"
     assert page.locator("#toast").is_visible(), "a toast"
     return page, name

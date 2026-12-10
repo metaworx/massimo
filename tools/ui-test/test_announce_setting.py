@@ -10,7 +10,7 @@ case puts the setting back."""
 import json
 
 from conftest import api_call
-from helpers import named_buttons, scroll_width, show_view, wait_until
+from helpers import fixed_read, named_buttons, scroll_width, show_view, wait_until
 from test_limits import saved
 
 
@@ -64,8 +64,8 @@ def test_announce_fixed(page, case, reads):
     reads.change("**/api/v1/settings", fixed)
     try:
         show_view(page, "maint")
-        assert wait_until(page, "document.querySelector('#announce-mode').disabled", 5), "read-only where the variable decides"
-        assert "MASSIMO_ANNOUNCE" in page.locator("#announce-text").inner_text(), "the hint names what decides"
+        # disabled before the settings' read too: the hint naming the variable is the read's
+        assert fixed_read(page, "#announce-mode", "MASSIMO_ANNOUNCE"), "read-only where the variable decides, the hint naming it"
     finally:
         show_view(page, "tiles")
         reads.clear("**/api/v1/settings")

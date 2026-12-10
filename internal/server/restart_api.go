@@ -61,10 +61,15 @@ type restartView struct {
 // the start reads, by name, and the start's own text, which may quote a
 // value, a secret's named by its variable; no settings where the file
 // itself does not parse, or is there but cannot be read, the text then
-// naming the file and the line by its number.
+// naming the file and the line by its number. Code and Params, where the
+// refusal is of a kind the server knows (NewRefusal), are as an error
+// answer's, which a page says in its language, no secret's value among
+// them either.
 type Refusal struct {
-	Settings []string `json:"settings,omitempty"`
-	Error    string   `json:"error"`
+	Settings []string       `json:"settings,omitempty"`
+	Error    string         `json:"error"`
+	Code     string         `json:"code,omitempty"`
+	Params   map[string]any `json:"params,omitempty"`
 }
 
 // ReloadResult is what reading the settings file again found: the
@@ -105,7 +110,9 @@ func (s *Server) settingsState() (file string, at *time.Time, reload func(contex
 }
 
 // reloadSettings reads the settings file again at once and answers what
-// changed; it sends nothing to a Cube, so a retry is harmless.
+// changed; it sends nothing to a Cube, so a retry is harmless. A read
+// that fails is refused with its error as the reason, by the code
+// NewRefusal gives it (AP ErrorCauses, D6-A).
 func (s *Server) reloadSettings(w http.ResponseWriter, r *http.Request) error {
 	_, _, reload := s.settingsState()
 	if reload == nil {
@@ -113,7 +120,10 @@ func (s *Server) reloadSettings(w http.ResponseWriter, r *http.Request) error {
 	}
 	res, err := reload(r.Context())
 	if err != nil {
-		return fail(http.StatusInternalServerError, "reading the settings file: %v", err)
+		// The error is the file's read alone (env.ReloadFile), no check's:
+		// it names the file, no secret, and a line by its number only.
+		return refuseSaying(http.StatusInternalServerError, "reading the settings file: "+err.Error(),
+			codeSettingsReloadFailed, reasonOf(startFailure(err)))
 	}
 	writeJSON(w, http.StatusOK, res)
 	return nil
@@ -156,7 +166,23 @@ func (s *Server) refusedAtNextStart() []Refusal {
 func cloneRefusals(refused []Refusal) []Refusal {
 	var out []Refusal
 	for _, f := range refused {
-		out = append(out, Refusal{Settings: slices.Clone(f.Settings), Error: f.Error})
+		out = append(out, Refusal{Settings: slices.Clone(f.Settings), Error: f.Error, Code: f.Code, Params: cloneParams(f.Params)})
+	}
+	return out
+}
+
+// cloneParams is a copy of a refusal's params that shares no map with
+// them, a nested reason's among them; nil for nil.
+func cloneParams(params map[string]any) map[string]any {
+	if params == nil {
+		return nil
+	}
+	out := make(map[string]any, len(params))
+	for name, v := range params {
+		if m, ok := v.(map[string]any); ok {
+			v = cloneParams(m)
+		}
+		out[name] = v
 	}
 	return out
 }

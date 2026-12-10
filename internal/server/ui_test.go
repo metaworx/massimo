@@ -29,6 +29,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/credits"
 	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -106,6 +107,21 @@ func TestUIServed(t *testing.T) {
 	// The credits, without a token: the bytes internal/credits serves.
 	if code, ct, body := get("/ui/credits.json"); code != 200 || !strings.HasPrefix(ct, "application/json") || body != string(credits.JSON()) {
 		t.Fatalf("GET /ui/credits.json: %d %s, %d bytes, want the %d of internal/credits", code, ct, len(body), len(credits.JSON()))
+	}
+	// The list of common passwords, without a token: the bytes the
+	// server checks against, its ETag holding their digest.
+	if resp, err := http.Get(ts.URL + "/ui/common-passwords.bin"); err != nil {
+		t.Fatal(err)
+	} else {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		listSum := sha256.Sum256(password.Common())
+		if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "application/octet-stream" || !bytes.Equal(body, password.Common()) {
+			t.Fatalf("GET /ui/common-passwords.bin: %d %s, %d bytes", resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
+		}
+		if tag := resp.Header.Get("ETag"); !strings.HasSuffix(tag, "/common-passwords.bin/"+hex.EncodeToString(listSum[:8])+`"`) {
+			t.Fatalf("GET /ui/common-passwords.bin: ETag %q, want the list's digest %x in it", tag, listSum[:8])
+		}
 	}
 	// The word list a suggested password draws from, a file as the others.
 	if code, ct, body := get("/ui/words-en.txt"); code != 200 || !strings.HasPrefix(ct, "text/plain") || !strings.HasPrefix(body, "abacus\nabdomen\n") {

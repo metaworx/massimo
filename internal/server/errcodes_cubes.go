@@ -85,7 +85,9 @@ var (
 
 // The server's restart and the settings file's reload (restart_api.go):
 // the causes cmd/massimo names (blocked.go), each with its code, and
-// restart_unavailable for one it does not name.
+// restart_unavailable for one it does not name; and a reload whose read
+// of the file failed, for reason, its error as refused of GET
+// /api/v1/restart says it (NewRefusal).
 var (
 	codeRestartUnavailable      = errorCode("restart_unavailable", "no service manager would start this server again")
 	codeRestartSwitchedOff      = errorCode("restart_switched_off", restartSwitchedOff)
@@ -93,14 +95,16 @@ var (
 	codeRestartJobObject        = errorCode("restart_job_object", restartJobObject)
 	codeRestartOpen             = errorCode("restart_open", openRestartRefused)
 	codeReloadNoSettingsFile    = errorCode("reload_no_settings_file", "this server reads no settings file")
+	codeSettingsReloadFailed    = errorCode("settings_reload_failed", "reading the settings file: %s", "reason")
 )
 
 // Why updates cannot be started from the API on this box (updateBlocked):
 // its set-up, in the server's words, or in those of the package manager
-// and the helper's start, which name the box's own; the causes
-// cmd/massimo names for the helper's start (blocked.go), each with its
-// code, the listen address and the reason it cannot be read as params,
-// and update_helper_unstartable for one it does not name.
+// and the helper's start, which name the box's own; update_managed for a
+// package manager's cause with no code of its own (errcodes_update.go);
+// the causes cmd/massimo names for the helper's start (blocked.go), each
+// with its code, the listen address and the reason it cannot be read as
+// params, and update_helper_unstartable for one it does not name.
 var (
 	codeUpdateManaged     = errorCode("update_managed", "managed by a package manager")
 	codeUpdateOpen        = errorCode("update_open", "set MASSIMO_API_TOKEN or create a user to start updates from the API")
@@ -109,7 +113,7 @@ var (
 	codeUpdateHelperOff   = errorCode("update_helper_off", "the update helper is off: sudo massimo install turns it on")
 	codeUpdateUnstartable = errorCode("update_helper_unstartable", "this process cannot start an update helper that would outlive it")
 	codeUpdateJobObject   = errorCode("update_job_object", updateJobObject)
-	codeUpdateNoHealthURL = errorCode("update_no_health_url", updateNoHealthURL, "listen", "detail")
+	codeUpdateNoHealthURL = errorCode("update_no_health_url", updateNoHealthURL, "listen", "reason")
 	codeUpdateNoChannel   = errorCode("update_no_channel",
 		"no update channel: set the setting update.channel or MASSIMO_UPDATE_CHANNEL (a build without the Makefile has no flavour)")
 	codeUpdateDevBuild = errorCode("update_dev_build", "this is a development or modified build; update it by hand (massimo update -force)")
@@ -139,10 +143,12 @@ var (
 )
 
 // A settle of the log's alerts (logalerts.go, settleLogAlert): an id
-// that is no open alert of the signed-in person's, and an alert whose
-// kind something else settles, a later event, its end or a device's
-// flag clear again (AP OpenAlerts, D12-A).
+// that is no open alert of the signed-in person's, an alert whose kind
+// something else settles, a later event, its end or a device's flag
+// clear again (AP OpenAlerts, D12-A), and a failed sign-in the person
+// sees and may not settle (AP FailedSignIns v1.0, D1-C).
 var (
 	codeAlertUnknown          = errorCode("alert_unknown", "no open alert %d", "line")
 	codeAlertSettledOtherwise = errorCode("alert_settled_otherwise", "alert %d (%s) is settled once what it says is over, not by hand", "line", "kind")
+	codeAlertSettleForbidden  = errorCode("alert_settle_forbidden", "the failed sign-in of line %d is not yours to settle", "line")
 )

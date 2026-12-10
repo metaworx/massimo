@@ -67,6 +67,43 @@ class TapTest : EmulatorTest() {
         Prompt.pass(Prompt.unlock(A))
         page.waitCovered(false)
         signedIn(t)
+        Prompt.none(3_000) // D125-A: one prompt per return
+    }
+
+    @Test
+    fun aCoveredPageMadeAnewWhileHiddenStaysCoveredUntilTheFingerprint() {
+        // AP MobileApp, D129-A: a new dark theme made while the app is hidden makes the activity anew at the return
+        val t = Rig.a
+        val id = add(t, A, ask = "return")
+        keepLogin(t, A, id)
+        tap(id)
+        Prompt.pass(Prompt.login(A))
+        signedIn(t)
+        val before = activity()
+        Rig.device.pressHome()
+        gone()
+        page.waitCovered(true)
+        try {
+            Rig.say("the night mode on, the app hidden")
+            Rig.device.executeShellCommand("cmd uimode night yes")
+            Rig.bringBack()
+            anew(before)
+            page.waitCovered(true)
+            Prompt.pass(Prompt.unlock(A))
+            page.waitCovered(false)
+            signedIn(t)
+            Prompt.none(NO_MORE_MS) // one prompt per return
+            // the switch back, made while the app is shown: the activity anew, nothing covered
+            val shown = activity()
+            Rig.say("the night mode off, the app shown")
+            Rig.device.executeShellCommand("cmd uimode night no")
+            anew(shown)
+            signedIn(t)
+            assertFalse("the page was covered by a change made in front", page.covered())
+            Prompt.none(NO_MORE_MS)
+        } finally {
+            Rig.device.executeShellCommand("cmd uimode night no")
+        }
     }
 
     @Test
@@ -102,6 +139,31 @@ class TapTest : EmulatorTest() {
         ready(id)
         assertEquals("the session not ended at the server", 401, h.status(token))
         assertTrue("the app still holds a session there: ${server(id)}", server(id).isNull("session"))
+    }
+
+    // The list calls the bridge in tasks after the open's answer, before the
+    // server's page commits and while the list's page is still live (AP
+    // MobileApp, D128-A). Once the open swapped the bridge's listener for
+    // the server's origin, and the list's next post reached a reply proxy
+    // with no native side and crashed the app. The listener is added once
+    // for each WebView now. Nothing is read back from the list: the server's
+    // page takes its place, so the card and a live process are the check.
+    @Test
+    fun theListsCallsAfterItOpensAServerDoNotCrashTheApp() {
+        val t = Rig.a
+        val id = add(t, A)
+        ready(id)
+        // not awaited: the page it opens takes the list's place
+        page.eval(
+            """
+            massimo.open(${q(id)}, ${q(t.url)}, { signIn: true }).then(() => {
+              for (const ms of [0, 5, 10, 25, 50, 100, 200]) setTimeout(() => { massimo.about().catch(() => {}); }, ms);
+            });
+            1
+            """.trimIndent(),
+            "the list's calls after the open",
+        )
+        card(t)
     }
 
     @Test

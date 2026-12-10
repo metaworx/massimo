@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"strings"
 	"time"
@@ -53,6 +54,10 @@ var (
 	ErrRequestGone     = errors.New("store: the request was refused, expired, or its key collected and used")
 	ErrNotPending      = errors.New("store: the integration is not a pending request")
 	ErrBadInstance     = errors.New("store: bad installation id")
+	// ErrRequestFromUnknown is an approval that holds the key to the
+	// address its request came from where that is not known (AP KeyLife
+	// v1.3, D44-A).
+	ErrRequestFromUnknown = errors.New("key_from_request: the address the request came from is not known")
 )
 
 // instanceID is an installation id: 32 hex digits, lower case.
@@ -87,6 +92,10 @@ type Integration struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int64
+	// KeyFrom is the list of addresses its approval holds its key to
+	// (key_from, migration 0108; AP KeyLife v1.3, D25-A, D44-A), given to
+	// the key it collects; nil for anywhere.
+	KeyFrom []netip.Prefix
 }
 
 // integrationColumns are the columns scanIntegration reads, of
@@ -98,7 +107,7 @@ const integrationColumns = `g.id, g.uuid, g.kind, g.name, g.instance_id, g.pendi
 	coalesce((SELECT u.id FROM users u WHERE u.integration_id = g.id AND u.name = g.uuid || ':' AND u.deleted_at IS NULL), 0),
 	coalesce((SELECT u.id FROM users u WHERE u.integration_id = g.id AND u.name = g.uuid || ':system' AND u.deleted_at IS NULL), 0),
 	g.state, g.request_code, g.request_expires_at, g.request_remote, g.key_issued_at,
-	coalesce(g.merged_into, 0), g.created_at, g.updated_at, g.version`
+	coalesce(g.merged_into, 0), g.created_at, g.updated_at, g.version, g.key_from`
 
 // integrationName matches the name of an integration's user:
 // <integrations.uuid>:, its own, <uuid>:system, and <uuid>:<subject>,
@@ -114,12 +123,13 @@ func integrationUserName(uuid, subject string) string { return uuid + ":" + subj
 func scanIntegration(row scanner) (Integration, error) {
 	var i Integration
 	var caps string
-	var expires, issued, created, updated sql.NullString
+	var expires, issued, created, updated, keyFrom sql.NullString
 	if err := row.Scan(&i.ID, &i.UUID, &i.Kind, &i.Name, &i.InstanceID, &i.PendingInstance, &i.URL, &i.AppVersion, &caps, &i.DisplayName,
 		&i.UserID, &i.SystemUserID, &i.State, &i.RequestCode, &expires, &i.RequestRemote, &issued,
-		&i.MergedInto, &created, &updated, &i.Version); err != nil {
+		&i.MergedInto, &created, &updated, &i.Version, &keyFrom); err != nil {
 		return Integration{}, err
 	}
+	i.KeyFrom = parsePrefixes(keyFrom)
 	if json.Unmarshal([]byte(caps), &i.MaxCaps) != nil || i.MaxCaps == nil {
 		i.MaxCaps = []string{}
 	}
@@ -237,49 +247,78 @@ func (s *Store) integrationBy(ctx context.Context, q queryer, col string, v any)
 // revokes them, and it takes the request's installation id, address and
 // version and is active again, with its users, links and maximum (caps,
 // where given, replacing it). Either way the key is collected with the
-// request's code within RequestLife from now.
+// request's code within RequestLife from now. It leaves out the keys an
+// attach revoked, which ApproveIntegrationFrom returns (AP
+// IntegrationLeftovers, D40-A).
 func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []string, attach string, by int64) (Integration, error) {
+	i, _, err := s.ApproveIntegrationFrom(ctx, uuid, caps, attach, by, false)
+	return i, err
+}
+
+// ApproveIntegrationFrom is ApproveIntegration that, with fromRequest,
+// holds the integration's key to the address its request came from, read
+// from the request's row in the approval's own transaction (AP KeyLife
+// v1.3, D25-A, D44-A): kept as the integration's key_from, an attached
+// one's replaced, and given to the key the request collects
+// (CollectIntegrationKey); ErrRequestFromUnknown where that address does
+// not read. Without fromRequest the key is let in from anywhere. It
+// returns the keys an attach revoked, read in its transaction
+// (revokeTokensOf): none without attach and none where the transaction
+// rolls back, and with the error where only the read after the commit
+// failed, as the keys are gone all the same (AP IntegrationLeftovers,
+// D39-A, D40-A).
+func (s *Store) ApproveIntegrationFrom(ctx context.Context, uuid string, caps []string, attach string, by int64, fromRequest bool) (Integration, []RevokedKey, error) {
 	if err := s.writable(); err != nil {
-		return Integration{}, err
+		return Integration{}, nil, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+		return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 	}
 	defer tx.Rollback()
 	req, ok, err := s.integrationBy(ctx, tx, "uuid", uuid)
 	if err != nil {
-		return Integration{}, err
+		return Integration{}, nil, err
 	}
 	now := s.now()
 	if !ok || req.State != IntegrationPending || !now.Before(req.RequestExpires) {
-		return Integration{}, ErrNotPending
+		return Integration{}, nil, ErrNotPending
+	}
+	var keyFrom []netip.Prefix
+	if fromRequest {
+		a, err := netip.ParseAddr(strings.TrimSpace(req.RequestRemote))
+		if err != nil || a.Zone() != "" {
+			return Integration{}, nil, ErrRequestFromUnknown
+		}
+		a = a.Unmap()
+		keyFrom = []netip.Prefix{netip.PrefixFrom(a, a.BitLen())}
 	}
 	expires := formatTime(now.Add(RequestLife))
 	result := uuid
+	var revoked []RevokedKey
 	if attach != "" {
 		target, ok, err := s.integrationBy(ctx, tx, "uuid", attach)
 		if err != nil {
-			return Integration{}, err
+			return Integration{}, nil, err
 		}
 		if !ok || target.Kind != req.Kind || (target.State != IntegrationActive && target.State != IntegrationDisabled) {
-			return Integration{}, fmt.Errorf("%w: %s", ErrNoIntegration, attach)
+			return Integration{}, nil, fmt.Errorf("%w: %s", ErrNoIntegration, attach)
 		}
 		// The old installation's keys go before the integration is active
 		// again, as at a revoke: the request collects a key of its own, and
 		// none of before works again (AP IntegrationLeftovers, D5-A).
-		if err := s.revokeTokensOf(ctx, tx, target.UserID); err != nil {
-			return Integration{}, err
+		if revoked, err = s.revokeTokensOf(ctx, tx, target.UserID); err != nil {
+			return Integration{}, nil, err
 		}
-		set := `instance_id = ?, pending_instance = '', url = ?, app_version = ?, state = ?, request_code = ?, request_expires_at = ?, key_issued_at = NULL`
-		args := []any{req.InstanceID, req.URL, req.AppVersion, IntegrationActive, req.RequestCode, expires}
+		set := `instance_id = ?, pending_instance = '', url = ?, app_version = ?, state = ?, request_code = ?, request_expires_at = ?, key_issued_at = NULL, key_from = ?`
+		args := []any{req.InstanceID, req.URL, req.AppVersion, IntegrationActive, req.RequestCode, expires, prefixesText(keyFrom)}
 		if req.Name != "" && req.Name != target.Name {
 			// The name the installation reports now; its own user's
 			// display name follows while it is the one reported before.
 			set += `, name = ?`
 			args = append(args, req.Name)
 			if err := copyReportedName(ctx, tx, target.UserID, target.Name, req.Name, now); err != nil {
-				return Integration{}, err
+				return Integration{}, nil, err
 			}
 		}
 		if caps != nil {
@@ -289,77 +328,97 @@ func (s *Store) ApproveIntegration(ctx context.Context, uuid string, caps []stri
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE integrations SET `+set+`, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 			append(args, formatTime(now), nullID(by), s.nodeID, target.ID)...); err != nil {
-			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+			return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE integrations SET state = ?, merged_into = ?, updated_at = ?, updated_by = ?, version = version + 1 WHERE id = ?`,
 			IntegrationRefused, target.ID, formatTime(now), nullID(by), req.ID); err != nil {
-			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+			return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 		}
 		if err := enableUsers(ctx, tx, target.UserID, target.SystemUserID); err != nil {
-			return Integration{}, err
+			return Integration{}, nil, err
 		}
 		result = target.UUID
 	} else {
 		if _, err := s.addUserTx(ctx, tx, User{Name: integrationUserName(req.UUID, ""), DisplayName: req.Name, Role: RoleIntegration, IntegrationID: req.ID}, by); err != nil {
-			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+			return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 		}
 		sys, err := s.addUserTx(ctx, tx, User{Name: integrationUserName(req.UUID, "system"), DisplayName: "system", Role: RoleIntegration, IntegrationID: req.ID}, by)
 		if err != nil {
-			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+			return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 		}
 		if caps == nil {
 			caps = []string{}
 		}
 		raw, _ := json.Marshal(normalCaps(caps))
-		if _, err := tx.ExecContext(ctx, `UPDATE integrations SET state = ?, max_caps = ?, request_expires_at = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE integrations SET state = ?, max_caps = ?, request_expires_at = ?, key_from = ?,
 			updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
-			IntegrationActive, string(raw), expires, formatTime(now), nullID(by), s.nodeID, req.ID); err != nil {
-			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+			IntegrationActive, string(raw), expires, prefixesText(keyFrom), formatTime(now), nullID(by), s.nodeID, req.ID); err != nil {
+			return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO user_identities (uuid, effective_user_id, integration_id, subject, name, real_user_id, created_at, created_by,
 			bound_at, updated_at, origin) VALUES (?, ?, ?, 'system', 'system', ?, ?, ?, ?, ?, ?)`,
 			newUUID(), sys.ID, req.ID, sys.ID, formatTime(now), nullID(by), formatTime(now), formatTime(now), s.nodeID); err != nil {
-			return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+			return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return Integration{}, fmt.Errorf("store: approve integration: %w", err)
+		return Integration{}, nil, fmt.Errorf("store: approve integration: %w", err)
 	}
 	i, _, err := s.IntegrationByUUID(ctx, result)
-	return i, err
+	return i, revoked, err
+}
+
+// RevokedKey is a key that an approval with attach or an integration's
+// revoke revoked (revokeTokensOf): its id, uuid and label, read in that
+// transaction, and the heirs revoked with it, oldest first, [] for none
+// (RevokeToken's), for the audit's row of each (AP IntegrationLeftovers,
+// D29-A, D39-A).
+type RevokedKey struct {
+	ID    int64
+	UUID  string
+	Label string
+	Heirs []int64
 }
 
 // revokeTokensOf revokes in tx every token of the user userID not
 // revoked yet, as RevokeToken does each: with the sessions made from it,
 // the keys it made and what they subscribed to push. A token revoked
 // already with an earlier one, as a session made from it or as its heir,
-// is passed over.
-func (s *Store) revokeTokensOf(ctx context.Context, tx *sql.Tx, userID int64) error {
+// is passed over. It returns those it revoked, oldest first, [] for
+// none.
+func (s *Store) revokeTokensOf(ctx context.Context, tx *sql.Tx, userID int64) ([]RevokedKey, error) {
 	live, err := liveTokensOf(ctx, tx, userID, "")
 	if err != nil {
-		return err
+		return nil, err
 	}
+	out := []RevokedKey{}
 	for _, t := range live {
-		if _, err := s.revokeToken(ctx, tx, t.id); err != nil && !errors.Is(err, ErrNoToken) {
-			return err
+		heirs, err := s.revokeToken(ctx, tx, t.id)
+		if errors.Is(err, ErrNoToken) {
+			continue
 		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, RevokedKey{ID: t.id, UUID: t.uuid, Label: t.label, Heirs: heirs})
 	}
-	return nil
+	return out, nil
 }
 
-// tokenUse is a token as liveTokensOf lists it: its id, and whether it
-// was ever used.
+// tokenUse is a token as liveTokensOf lists it: its id, uuid and label,
+// and whether it was ever used.
 type tokenUse struct {
-	id   int64
-	used bool
+	id          int64
+	uuid, label string
+	used        bool
 }
 
 // liveTokensOf lists in tx the tokens of the user userID not revoked yet,
 // oldest first: those of kind, or every kind where kind is "". Read in
 // tx, as the store's one connection is the transaction's.
 func liveTokensOf(ctx context.Context, tx *sql.Tx, userID int64, kind string) ([]tokenUse, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id, coalesce(last_used_at, '') <> '' FROM tokens WHERE user_id = ? AND deleted_at IS NULL AND (? = '' OR kind = ?)
-		ORDER BY id`, userID, kind, kind)
+	rows, err := tx.QueryContext(ctx, `SELECT id, uuid, label, coalesce(last_used_at, '') <> '' FROM tokens WHERE user_id = ? AND deleted_at IS NULL
+		AND (? = '' OR kind = ?) ORDER BY id`, userID, kind, kind)
 	if err != nil {
 		return nil, fmt.Errorf("store: tokens of user %d: %w", userID, err)
 	}
@@ -367,7 +426,7 @@ func liveTokensOf(ctx context.Context, tx *sql.Tx, userID int64, kind string) ([
 	var out []tokenUse
 	for rows.Next() {
 		var t tokenUse
-		if err := rows.Scan(&t.id, &t.used); err != nil {
+		if err := rows.Scan(&t.id, &t.uuid, &t.label, &t.used); err != nil {
 			return nil, fmt.Errorf("store: tokens of user %d: %w", userID, err)
 		}
 		out = append(out, t)
@@ -443,7 +502,8 @@ func (s *Store) RefuseIntegration(ctx context.Context, uuid string, by int64) er
 // check, which then refuses the code it replaced, or after the key,
 // which it then revokes. A request still waiting is ErrRequestPending;
 // one refused or expired, or whose key was used, ErrRequestGone; an
-// unknown uuid or a wrong code ErrNoIntegration.
+// unknown uuid or a wrong code ErrNoIntegration. The key is held to the
+// integration's key_from, as its approval chose (AP KeyLife v1.3, D44-A).
 func (s *Store) CollectIntegrationKey(ctx context.Context, uuid, code string) (string, Integration, error) {
 	if err := s.writable(); err != nil {
 		return "", Integration{}, err
@@ -489,7 +549,7 @@ func (s *Store) CollectIntegrationKey(ctx context.Context, uuid, code string) (s
 			return "", Integration{}, err
 		}
 	}
-	if _, err := s.insertToken(ctx, tx, lifeRule{}, i.UserID, TokenAPI, HashToken(secret), revokeHashOf(secret), time.Time{}, KeyOptions{Label: "integration " + i.Name}, true); err != nil {
+	if _, err := s.insertToken(ctx, tx, lifeRule{}, i.UserID, TokenAPI, HashToken(secret), revokeHashOf(secret), time.Time{}, KeyOptions{Label: "integration " + i.Name, AllowedFrom: i.KeyFrom}, true); err != nil {
 		return "", Integration{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE integrations SET key_issued_at = ?, version = version + 1 WHERE id = ?`, formatTime(now), i.ID); err != nil {
@@ -506,61 +566,64 @@ func (s *Store) CollectIntegrationKey(ctx context.Context, uuid, code string) (s
 // display name), MaxCaps and State (active or disabled) with change; Name
 // is the one the integration reports, which change does not set.
 func (s *Store) SetIntegration(ctx context.Context, uuid string, change func(*Integration) error, by int64) (Integration, error) {
-	return s.setIntegration(ctx, uuid, change, by, nil)
+	i, _, err := s.setIntegration(ctx, uuid, change, by, nil)
+	return i, err
 }
 
 // setIntegration is SetIntegration; also, where not nil, runs in its
 // transaction after the change is written, with the integration as
-// changed, and its error undoes the change.
-func (s *Store) setIntegration(ctx context.Context, uuid string, change func(*Integration) error, by int64, also func(*sql.Tx, Integration) error) (Integration, error) {
+// changed, and its error undoes the change. committed says whether the
+// change was committed, also where the read after it failed.
+func (s *Store) setIntegration(ctx context.Context, uuid string, change func(*Integration) error, by int64,
+	also func(*sql.Tx, Integration) error) (out Integration, committed bool, err error) {
 	if err := s.writable(); err != nil {
-		return Integration{}, err
+		return Integration{}, false, err
 	}
 	i, ok, err := s.IntegrationByUUID(ctx, uuid)
 	if err != nil {
-		return Integration{}, err
+		return Integration{}, false, err
 	}
 	if !ok || i.State == IntegrationPending || i.State == IntegrationRefused {
-		return Integration{}, fmt.Errorf("%w: %s", ErrNoIntegration, uuid)
+		return Integration{}, false, fmt.Errorf("%w: %s", ErrNoIntegration, uuid)
 	}
 	was := i
 	if err := change(&i); err != nil {
-		return Integration{}, err
+		return Integration{}, false, err
 	}
 	if i.State != IntegrationActive && i.State != IntegrationDisabled {
-		return Integration{}, fmt.Errorf("store: integration state %q: active or disabled", i.State)
+		return Integration{}, false, fmt.Errorf("store: integration state %q: active or disabled", i.State)
 	}
 	display := strings.TrimSpace(i.DisplayName)
 	if display != was.DisplayName && (display == "" || i.UserID == 0) {
-		return Integration{}, fmt.Errorf("%w: integration %s: a name of its own user", ErrBadName, uuid)
+		return Integration{}, false, fmt.Errorf("%w: integration %s: a name of its own user", ErrBadName, uuid)
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return Integration{}, fmt.Errorf("store: integration %s: %w", uuid, err)
+		return Integration{}, false, fmt.Errorf("store: integration %s: %w", uuid, err)
 	}
 	defer tx.Rollback()
 	now := s.nowText()
 	raw, _ := json.Marshal(normalCaps(i.MaxCaps))
 	if _, err := tx.ExecContext(ctx, `UPDATE integrations SET max_caps = ?, state = ?, updated_at = ?, updated_by = ?, origin = ?,
 		version = version + 1 WHERE id = ?`, string(raw), i.State, now, nullID(by), s.nodeID, i.ID); err != nil {
-		return Integration{}, fmt.Errorf("store: integration %s: %w", uuid, err)
+		return Integration{}, false, fmt.Errorf("store: integration %s: %w", uuid, err)
 	}
 	if display != was.DisplayName {
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET display_name = ?, updated_at = ?, updated_by = ?, origin = ?, version = version + 1 WHERE id = ?`,
 			display, now, nullID(by), s.nodeID, i.UserID); err != nil {
-			return Integration{}, fmt.Errorf("store: integration %s: %w", uuid, err)
+			return Integration{}, false, fmt.Errorf("store: integration %s: %w", uuid, err)
 		}
 	}
 	if also != nil {
 		if err := also(tx, i); err != nil {
-			return Integration{}, err
+			return Integration{}, false, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return Integration{}, fmt.Errorf("store: integration %s: %w", uuid, err)
+		return Integration{}, false, fmt.Errorf("store: integration %s: %w", uuid, err)
 	}
-	out, _, err := s.IntegrationByUUID(ctx, uuid)
-	return out, err
+	out, _, err = s.IntegrationByUUID(ctx, uuid)
+	return out, true, err
 }
 
 // NotePendingInstance records an installation id other than the accepted
@@ -592,11 +655,23 @@ func (s *Store) AcceptInstance(ctx context.Context, uuid string, by int64) (Inte
 
 // RevokeIntegration revokes an integration's keys and disables it, in
 // one transaction; its users, links and maximum stay, for a request from
-// the same installation to be attached to it later.
-func (s *Store) RevokeIntegration(ctx context.Context, uuid string, by int64) error {
-	_, err := s.setIntegration(ctx, uuid, func(i *Integration) error { i.State = IntegrationDisabled; return nil }, by,
-		func(tx *sql.Tx, i Integration) error { return s.revokeTokensOf(ctx, tx, i.UserID) })
-	return err
+// the same installation to be attached to it later. It returns the keys
+// it revoked, read in that transaction (revokeTokensOf): none where the
+// transaction rolls back, and with the error where only the read after
+// the commit failed, as the keys are gone all the same (AP
+// IntegrationLeftovers, D39-A).
+func (s *Store) RevokeIntegration(ctx context.Context, uuid string, by int64) ([]RevokedKey, error) {
+	var revoked []RevokedKey
+	_, committed, err := s.setIntegration(ctx, uuid, func(i *Integration) error { i.State = IntegrationDisabled; return nil }, by,
+		func(tx *sql.Tx, i Integration) error {
+			var err error
+			revoked, err = s.revokeTokensOf(ctx, tx, i.UserID)
+			return err
+		})
+	if !committed {
+		return nil, err
+	}
+	return revoked, err
 }
 
 // addUserTx adds a user without a password inside tx, for an integration

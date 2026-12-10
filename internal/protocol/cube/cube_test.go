@@ -238,6 +238,85 @@ func TestParseCubeConfig(t *testing.T) {
 	}
 }
 
+// The Cube's clock by its own rules (AP ClockWakeup v1.1, Block 3): the
+// example's CET and CEST switch on the last Sundays of March and October,
+// at 02:00 winter time and 03:00 summer time, 01:00 UTC both in 2026; rules
+// without months keep the winter offset; a southern summer spans the new
+// year.
+func TestCubeConfigLocal(t *testing.T) {
+	t.Parallel()
+	c, err := ParseConfig("03f25d," + cubeConfigExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	south := CubeConfig{Winter: TimeZoneRule{"AEST", 4, 0, 3, 36000}, Summer: TimeZoneRule{"AEDT", 10, 0, 2, 39600}}
+	for _, k := range []struct {
+		name string
+		cfg  CubeConfig
+		utc  string
+		want string
+	}{
+		{"winter", *c.Cube, "2026-11-27T10:00:00Z", "2026-11-27 11:00:00"},
+		{"before summer", *c.Cube, "2026-03-29T00:59:59Z", "2026-03-29 01:59:59"},
+		{"summer from its start", *c.Cube, "2026-03-29T01:00:00Z", "2026-03-29 03:00:00"},
+		{"summer", *c.Cube, "2026-07-01T12:00:00Z", "2026-07-01 14:00:00"},
+		{"before winter", *c.Cube, "2026-10-25T00:59:59Z", "2026-10-25 02:59:59"},
+		{"winter from its start", *c.Cube, "2026-10-25T01:00:00Z", "2026-10-25 02:00:00"},
+		{"no months", CubeConfig{Winter: TimeZoneRule{Name: "UTC"}, Summer: TimeZoneRule{Name: "UTC", OffsetSeconds: 3600}}, "2026-07-01T12:00:00Z", "2026-07-01 12:00:00"},
+		{"southern summer", south, "2026-01-15T00:00:00Z", "2026-01-15 11:00:00"},
+		{"southern winter", south, "2026-06-15T00:00:00Z", "2026-06-15 10:00:00"},
+		{"southern summer again", south, "2026-10-24T16:00:00Z", "2026-10-25 03:00:00"},
+	} {
+		at, err := time.Parse(time.RFC3339, k.utc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := k.cfg.Local(at).Format(time.DateTime); got != k.want {
+			t.Errorf("%s: %s reads %s, want %s", k.name, k.utc, got, k.want)
+		}
+	}
+}
+
+// The Cube's last change of summer or winter time (AP ClockWakeup v1.1,
+// Block 5): the example's at 01:00 UTC on the last Sundays of March and
+// October 2026, the one before a new year in the year before; none
+// without months; a southern rule's on the last Sundays of October and
+// April.
+func TestCubeConfigLastSwitch(t *testing.T) {
+	t.Parallel()
+	c, err := ParseConfig("03f25d," + cubeConfigExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	south := CubeConfig{Winter: TimeZoneRule{"AEST", 4, 0, 3, 36000}, Summer: TimeZoneRule{"AEDT", 10, 0, 2, 39600}}
+	for _, k := range []struct {
+		name string
+		cfg  CubeConfig
+		utc  string
+		want string // "" for none
+	}{
+		{"winter's start", *c.Cube, "2026-10-25T01:00:00Z", "2026-10-25T01:00:00Z"},
+		{"in winter", *c.Cube, "2026-12-09T12:00:00Z", "2026-10-25T01:00:00Z"},
+		{"a second before summer", *c.Cube, "2026-03-29T00:59:59Z", "2025-10-26T01:00:00Z"},
+		{"in summer", *c.Cube, "2026-07-01T12:00:00Z", "2026-03-29T01:00:00Z"},
+		{"no months", CubeConfig{Winter: TimeZoneRule{Name: "UTC"}, Summer: TimeZoneRule{Name: "UTC", OffsetSeconds: 3600}}, "2026-07-01T12:00:00Z", ""},
+		{"southern summer", south, "2026-01-15T00:00:00Z", "2025-10-25T16:00:00Z"},
+		{"southern winter", south, "2026-06-15T00:00:00Z", "2026-04-25T16:00:00Z"},
+	} {
+		at, err := time.Parse(time.RFC3339, k.utc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := k.cfg.LastSwitch(at)
+		switch {
+		case k.want == "" && ok:
+			t.Errorf("%s: %s gives %s, want none", k.name, k.utc, got.Format(time.RFC3339))
+		case k.want != "" && (!ok || got.Format(time.RFC3339) != k.want):
+			t.Errorf("%s: %s gives %s (%v), want %s", k.name, k.utc, got.Format(time.RFC3339), ok, k.want)
+		}
+	}
+}
+
 // thermostatConfig builds a radiator thermostat C payload using the example
 // values from the protocol docs.
 func thermostatConfig() []byte {
@@ -415,6 +494,33 @@ func TestCommandExamples(t *testing.T) {
 	for _, c := range cases {
 		if c.got.String() != c.want {
 			t.Errorf("%s: got %s want %s", c.name, c.got, c.want)
+		}
+	}
+}
+
+// The commands no captured line of testdata holds, byte for byte on the
+// wire, CR LF included, each against the form docs/cube-protocol.md
+// records, its doc naming the form and the section: documented forms,
+// not lines captured from a Cube or the original software. f: without
+// data, which reads the NTP servers, is recorded nowhere in the
+// document, so its case checks the builder's own form.
+func TestDocumentedCommands(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, doc string
+		got       Message
+		want      string
+	}{
+		{"quit", "`q:`, LAN commands verified against the original software (1.4.6)", CmdQuit, "q:\r\n"},
+		{"get ntp", "not recorded; the builder's form", CmdGetNTP, "f:\r\n"},
+		{"cancel inclusion", "`x:`, Pairing a device, as the original software does it", CmdCancelInclusion, "x:\r\n"},
+		{"set portal url", "`u:<url>`, Local commands involved", CmdSetPortalURL("http://192.0.2.10:8080"), "u:http://192.0.2.10:8080\r\n"},
+		{"encrypt", "`e:AAAA…AAA=` of 32 zero bytes, Recovering the IV from a Cube", CmdEncrypt(make([]byte, 32)), "e:" + strings.Repeat("A", 43) + "=\r\n"},
+		{"decrypt", "`d:<base64>`, Local commands involved", CmdDecrypt([]byte("massimo")), "d:bWFzc2ltbw==\r\n"},
+		{"config", "`c:0a010e`, Pairing a device, as the original software does it", CmdConfig(0x0a010e), "c:0a010e\r\n"},
+	} {
+		if got := c.got.Wire(); got != c.want {
+			t.Errorf("%s (docs/cube-protocol.md: %s): got %q want %q", c.name, c.doc, got, c.want)
 		}
 	}
 }

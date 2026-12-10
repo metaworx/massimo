@@ -127,7 +127,7 @@ func TestSearchFromAFeed(t *testing.T) {
 			feed <- Packet{Data: append([]byte(nil), buf[:n]...), From: u}
 		}
 	}()
-	found, err := Search(context.Background(), pc, SearchOptions{Targets: []*net.UDPAddr{udpAddr(t, fake.Addr())}, Wait: 200 * time.Millisecond, Packets: feed})
+	found, err := Search(context.Background(), pc, SearchOptions{Targets: []*net.UDPAddr{udpAddr(t, fake.Addr())}, Wait: testkit.Scale(200 * time.Millisecond), Packets: feed})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +136,17 @@ func TestSearchFromAFeed(t *testing.T) {
 	}
 }
 
-// A Cube that answers just before the wait ends, and its N and c only
-// after it, still has them: the search waits a second more.
+// A Cube whose N and c come only after the wait has ended, as do those
+// of a Cube that answered just before it, still has them: the search
+// waits a second more from the answer.
+//
+// The fake times nothing to fall within the wait: it answers the
+// identify request at once, and holds N and c for a whole wait from the
+// first of them, which the search sends only once its wait has begun,
+// so that they come after the wait's end however late the fake runs.
+// The second is the product's, the length the test checks ("The scale"
+// in docs/testing.md), so the wait is half of it: the answer gets half
+// a second to come, and N and c half a second to spare.
 func TestSearchWaitsForALateAnswer(t *testing.T) {
 	t.Parallel()
 	cube, err := net.ListenPacket("udp4", "127.0.0.1:0")
@@ -145,7 +154,7 @@ func TestSearchWaitsForALateAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cube.Close()
-	const wait = 300 * time.Millisecond
+	const wait = lateWait / 2
 	reply := func(op byte, data []byte) []byte {
 		b := append([]byte("eQ3MaxAp"), fmt.Sprintf("%-10.10s", "KEQ0000000")...)
 		return append(append(b, '>', op), data...)
@@ -153,6 +162,7 @@ func TestSearchWaitsForALateAnswer(t *testing.T) {
 	go func() {
 		buf := make([]byte, 1024)
 		identified := false
+		var asked time.Time // when the first of N and c came
 		for {
 			n, from, err := cube.ReadFrom(buf)
 			if err != nil {
@@ -164,11 +174,13 @@ func TestSearchWaitsForALateAnswer(t *testing.T) {
 			switch op := buf[18]; {
 			case op == 'I' && !identified:
 				identified = true
-				time.Sleep(wait - 50*time.Millisecond)
 				data := binary.BigEndian.AppendUint32(nil, 0x0a0107)
 				cube.WriteTo(reply('I', binary.BigEndian.AppendUint16(data, 0x0113)), from)
 			case op == 'N' || op == 'c':
-				time.Sleep(200 * time.Millisecond) // past the wait
+				if asked.IsZero() {
+					asked = time.Now()
+				}
+				time.Sleep(time.Until(asked.Add(wait))) // past the wait
 				if op == 'N' {
 					cube.WriteTo(reply('N', []byte{127, 0, 0, 1, 127, 0, 0, 1, 255, 255, 255, 0}), from)
 				} else {

@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"filippo.io/age"
 	"github.com/google/uuid"
@@ -445,7 +446,7 @@ func emptyDir(dir string) (bool, error) {
 // open.
 func copyPayload(a archive, dir string) (*os.File, error) {
 	if free, err := freeSpace(dir); err == nil && free < uint64(a.m.Payload.Size) {
-		return nil, fmt.Errorf("serverbackup: %s has %s free; the backup's payload needs %s", dir, bytesText(int64(free)), bytesText(a.m.Payload.Size))
+		return nil, fault(syscall.ENOSPC, nil, "serverbackup: %s has %s free; the backup's payload needs %s", dir, bytesText(int64(free)), bytesText(a.m.Payload.Size))
 	}
 	pr, err := a.payload.Open()
 	if err != nil {
@@ -523,12 +524,12 @@ func extract(zr *zip.Reader, dir string, written *[]string) error {
 		case n > math.MaxInt64 || total+n < total:
 			return fmt.Errorf("%w: the payload's sizes are not ones", ErrNotABackup)
 		case ferr == nil && n > free:
-			return fmt.Errorf("serverbackup: %s has %s free; the backup's %s alone needs %s", dir, bytesText(int64(free)), f.Name, bytesText(int64(n)))
+			return fault(syscall.ENOSPC, nil, "serverbackup: %s has %s free; the backup's %s alone needs %s", dir, bytesText(int64(free)), f.Name, bytesText(int64(n)))
 		}
 		total += n
 	}
 	if ferr == nil && total > free {
-		return fmt.Errorf("serverbackup: %s has %s free; the backup's files need %s", dir, bytesText(int64(free)), bytesText(int64(total)))
+		return fault(syscall.ENOSPC, nil, "serverbackup: %s has %s free; the backup's files need %s", dir, bytesText(int64(free)), bytesText(int64(total)))
 	}
 	tls := filepath.Join(dir, TLSDir)
 	tlsMade := false

@@ -38,8 +38,8 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import (CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, open_cube_panel, describe_event, focus_in_turn, found_only, held_poll, held_timers, hold,
-                     open_personal_page, show_view, sign_out, wait_held, wait_until)
+from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll, held_stream,
+                     held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until)
 from test_login import sign_in
 
 pytestmark = pytest.mark.clock
@@ -74,11 +74,8 @@ def item(page, where):
 
 def wait_save(page, form, want, what):
     """Waits until Save is in the state want (save_state), what naming it."""
-    for _ in range(25):
-        if save_state(form) == want:
-            return
-        page.wait_for_timeout(200)
-    assert save_state(form) == want, f"{what}: Save is {save_state(form)}, not {want}"
+    ok, got = settled(page, lambda: save_state(form), lambda state: state == want)
+    assert ok, f"{what}: Save is {got}, not {want}"
 
 
 def test_save_shows_the_state(page, case):
@@ -118,7 +115,7 @@ def test_save_shows_the_state(page, case):
         page.clock.fast_forward(5100)
         wait_save(page, form, [True, False, False, ""], "five seconds after the save")
     finally:
-        page.unroute(CUBE_PATH)
+        unhold(page, CUBE_PATH, held)
 
 
 def test_unsaved_a_minute_after_the_last_change(page, case):
@@ -159,7 +156,7 @@ def test_failed_save_turns_red(page, case, watch, how):
             route.fulfill(status=400, content_type="application/json", body=json.dumps({"error": REFUSED}))
 
     watch.expected.append(("/cubes/KEQ0000100", "ERR_FAILED" if how == "not reached" else 400))
-    page.route(CUBE_PATH, handle)
+    safe_route(page, CUBE_PATH, handle)
     try:
         address.fill("not an address")
         form.locator("button[type=submit]").click()
@@ -248,7 +245,7 @@ def test_taken_away_after_reset_or_save(page, case, how):
     form.locator("input[name=name]").fill("Typed, then " + how)
     leave(page)
     wait_save(page, form, [False, True, False, "warn"], "left")
-    page.route(CUBE_PATH, lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
+    safe_route(page, CUBE_PATH, lambda route: route.fulfill(status=200, content_type="application/json", body="{}")
                if route.request.method == "PUT" else route.continue_())
     try:
         if how == "reset":
@@ -384,9 +381,9 @@ def stored_elsewhere(detail):
     return detail
 
 
-def hold_detail(page, room, method=None):
+def hold_detail(page, room, method):
     """Holds the GETs of the virtual thermostat's detail; release() lets
-    them go, the method stored set to method where given."""
+    them go, the method stored set to method."""
     held = []
 
     def handle(route):
@@ -400,12 +397,11 @@ def hold_detail(page, room, method=None):
         for route in list(held):
             res = route.fetch()
             body = res.json()
-            if method:
-                body.setdefault("settings", {})["temp_method"] = method
+            body.setdefault("settings", {})["temp_method"] = method
             route.fulfill(response=res, body=json.dumps(body))
         held.clear()
 
-    page.route(room["path"], handle)
+    safe_route(page, room["path"], handle)
     return release
 
 
@@ -413,8 +409,9 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
     """The virtual thermostat's settings: Save off while clean, Reset
     beside it; changed, then unsaved once the focus left, with the disk in
     the row's pill and the tile's; the page settles while it shows, the
-    page's poll held: nothing draws them with nothing changed, a poll a
-    few times and then nothing; what is typed stays when a device reports
+    page's poll, its clock and the server's events held: nothing draws
+    them with nothing changed, a poll a few times and then nothing; what
+    is typed stays when a device reports
     and the rooms load again with the address stored elsewhere meanwhile,
     which the form then says under the field, and when the device list
     closes and opens; a click on the tile's disk opens the list with the
@@ -440,9 +437,12 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
             assert disk.count() == 1 and disk.text_content().strip() == want, f"the disk in the {where}'s pill: {disk.all_text_contents()}"
         # the page's poll held while the drawings are counted, so that the
         # count does not depend on its period: a poll draws the pills again;
-        # and the parts' clock, whose window time, 5 and 10 min after the
-        # set's start, draws every problem list that names the open window
-        with held_poll(page), held_timers(page, *CLOCK):
+        # the parts' clock, whose window time, 5 and 10 min after the
+        # set's start, draws every problem list that names the open window;
+        # and the server's events, such as a follow-up's re-read of a
+        # thermostat of the room after an earlier file's write, whose config
+        # event draws the room's tile, the form with it
+        with held_poll(page), held_timers(page, *CLOCK), held_stream(page):
             mark = stream.mark()
             n = drawings(page, 2000)
             assert not n, f"the page settles while the form is unsaved: drawn {n} in 2 s with nothing changed; {came(stream, mark)}"
@@ -539,8 +539,8 @@ def test_vwt_settings_saved_and_failed(page, case, watch):
         page.unroute(config)
         # taken, its detail not had again: what was sent
         watch.expected.append(("/" + room["path"].rsplit("/", 1)[1], "ERR_FAILED"))
-        page.route(config, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
-        page.route(room["path"], lambda route: route.abort() if route.request.method == "GET" else route.continue_())
+        safe_route(page, config, lambda route: route.fulfill(status=200, content_type="application/json", body="{}"))
+        safe_route(page, room["path"], lambda route: route.abort() if route.request.method == "GET" else route.continue_())
         page.clock.fast_forward(5100)
         method.select_option(other)
         form.locator("button[type=submit]").click()
@@ -550,7 +550,7 @@ def test_vwt_settings_saved_and_failed(page, case, watch):
         page.unroute(room["path"])
         page.unroute(config)
         watch.expected.append(("/config", "ERR_FAILED"))
-        page.route(config, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+        safe_route(page, config, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
         form.locator("input[name=rf_address]").fill(OTHER_ADDRESS)
         form.locator("button[type=submit]").click()
         wait_save(page, form, [False, True, False, "bad"], "failed")
@@ -563,7 +563,7 @@ def test_vwt_settings_saved_and_failed(page, case, watch):
         wait_save(page, form, [True, False, False, ""], "reset")
         assert tile_disk(page, room).count() == 0, "no disk after Reset"
     finally:
-        page.unroute(config)
+        unhold(page, config, held)
         page.unroute(room["path"])
         expert(page, False)
 
@@ -850,9 +850,9 @@ def test_config_tab_saved_and_failed(page, case, watch):
         assert comfort.input_value() == other, "the field as the server has it now"
         assert tile_disk(page, room).count() == 0, "no disk once saved"
     finally:
-        page.unroute(CFG_PATH)
+        unhold(page, CFG_PATH, held)
     watch.expected.append(("/config", "ERR_FAILED"))
-    page.route(CFG_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    safe_route(page, CFG_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     try:
         comfort.fill(stored)
         form.locator("button[type=submit]").click()
@@ -885,7 +885,7 @@ def test_config_programme_kept_and_cancelled(page, case):
     cfg_close(page, room)
     want = CFG_UNSAVED[case.lang].format(room=room["name"], tab=tab_name(page, "program"))
     disk = tile_disk(page, room)
-    disk.first.wait_for(state="attached", timeout=5000)  # the form taken away is unsaved at its next drawing
+    disk.first.wait_for(state="attached")  # the form taken away is unsaved at its next drawing
     assert disk.count() == 1 and disk.text_content().strip() == want, f"the disk in the tile's pill: {disk.all_text_contents()}"
     page.locator(at(room, ".tile-cog")).click()
     page.locator(at(room, ".prog-days")).wait_for(state="visible")
@@ -919,7 +919,7 @@ def test_config_discarded_save_stays_failed(page, case):
         route.fulfill(status=200, content_type="application/json",
                       body=json.dumps({"ok": False, "devices": [{"rf_address": "0a0101", "discarded": True}]}))
 
-    page.route(CFG_PATH, discard)
+    safe_route(page, CFG_PATH, discard)
     try:
         comfort.fill(other)
         form.locator("button[type=submit]").click()
@@ -969,7 +969,7 @@ def test_config_copy_takes_the_programme_sent(page, case):
         body = {"etag": "psent"} if route.request.url.endswith("/program") else {"ok": True, "devices": []}
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
 
-    page.route("**/api/v1/cubes/*/rooms/*/*", answer)
+    safe_route(page, "**/api/v1/cubes/*/rooms/*/*", answer)
     try:
         page.locator(at(room, ".config-body form button[type=submit]")).first.click()
         assert wait_until(page, "!document.querySelector(%s)" % json.dumps(at(room, ".prog-days .day.dirty")), 5), "the days sent"
@@ -1035,7 +1035,7 @@ def test_config_move_waits_for_another_write(page, case):
     question = device.locator(".confirm-box")
     question.wait_for(state="visible")
     moved = []
-    page.route("**/api/v1/cubes/*/devices/**", lambda route: (moved.append(route.request.url), route.abort())
+    safe_route(page, "**/api/v1/cubes/*/devices/**", lambda route: (moved.append(route.request.url), route.abort())
                if route.request.method == "PUT" else route.continue_())
     held, sent = [], []
     hold(page, CFG_PATH, "PUT", held, sent)
@@ -1059,7 +1059,7 @@ def test_config_move_waits_for_another_write(page, case):
         assert select.input_value() == str(room["id"]), "Keep puts the room back"
         assert not moved, f"nothing moved: {moved}"
     finally:
-        page.unroute(CFG_PATH)
+        unhold(page, CFG_PATH, held)
         page.unroute("**/api/v1/cubes/*/devices/**")
     cfg_close(page, room)
 
@@ -1096,10 +1096,7 @@ def stay_after_prompt(page, seen):
     and the page's dialog shows."""
     n = len(seen)
     page.close(run_before_unload=True)
-    for _ in range(25):
-        if len(seen) > n:
-            break
-        page.wait_for_timeout(200)
+    wait_held(page, seen, n=n + 1)
     assert seen[n:] == ["beforeunload"], f"the browser's prompt asks: {seen}"
     assert not dialog_open(page), "not at once: a moment after the prompt"
     assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the page's dialog shows where the user stays"
@@ -1255,7 +1252,7 @@ def test_leaving_dialog_waits_for_a_page_that_goes(page, case):
         time.sleep(0.5)
         route.continue_()
 
-    page.route(re.compile(r"/(#.*)?$"), slow)
+    safe_route(page, re.compile(r"/(#.*)?$"), slow)
     try:
         page.reload()
         reloaded(page)
@@ -1278,7 +1275,7 @@ def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch)
     while the dialog is open closes it, and so does a Reset."""
     seen = prompts(page)
     watch.expected.append(("/cubes/KEQ0000100", "ERR_FAILED"))
-    page.route(CUBE_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
+    safe_route(page, CUBE_PATH, lambda route: route.abort() if route.request.method == "PUT" else route.continue_())
     try:
         form = changed_cube_form(page, " failed")
         form.locator("button[type=submit]").click()
@@ -1303,7 +1300,7 @@ def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch)
             route.fulfill(status=200, content_type="application/json", body="{}")
         assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(DIALOG), 5), "a save that went through closes it"
     finally:
-        page.unroute(CUBE_PATH)
+        unhold(page, CUBE_PATH, held)
 
 
 def test_sign_out_with_a_key_says_forget_key(page, case):
@@ -1334,7 +1331,6 @@ def test_sign_in_after_a_401_keeps_drafts_for_the_same_user(new_context, case, w
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1360,7 +1356,6 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
     ctx = new_context()  # the case's viewport and locale
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     seen = prompts(page)
     page.goto(URL)
@@ -1416,5 +1411,5 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "saved: the sign-out goes on"
         assert not dialog_open(page), "the dialog gone"
     finally:
-        page.unroute(room["path"] + "/config")
+        unhold(page, room["path"] + "/config", held)
     assert seen == [], f"no browser prompt: {seen}"

@@ -25,7 +25,8 @@
 # adb reverse for both servers' ports, the owner's key written to a file
 # on the emulator, the helper started; a guard that keeps the lock
 # screen away while Gradle runs (keyguard.log); the finger enrolled by
-# EnrollTest alone, the run stopped where that fails;
+# EnrollTest alone, the run stopped where that did not run and pass
+# (judge.sh);
 # then Gradle's :app:connectedFossDebugAndroidTest on that one emulator
 # (ANDROID_SERIAL), the servers, the user, the PIN and the key's file as
 # the instrumentation's arguments; after each of the two Gradle runs, what
@@ -35,13 +36,14 @@
 # passed, a warning for the system's remove-task timer in that log, which
 # kills a test as it starts (Rig.removeTasks in the app's androidTest);
 # then everything stopped, and what the run leaves kept in results/ next
-# to this script (the emulator's log with the kernel's, the device's and
-# its crash buffer, the helper's, the servers', the screen of a failed
+# to this script (the emulator's log with the kernel's, the device's with
+# its radio's, its crash buffer, the helper's, the servers', the screen of a failed
 # test, Gradle's report and results).
 #
 # Gradle passes a run whose tests were skipped, or that ran fewer than
-# declared: strict (APP_EMU_STRICT=1, or CI=true as GitHub sets it), the
-# run fails there too.
+# declared, or that gave no results: strict (APP_EMU_STRICT=1, or CI=true
+# as GitHub sets it), the run fails there too. The enrollment is judged
+# strictly in every run (AP SteadyTests, D40-A).
 #
 # A run stopped by a signal (INT, TERM), as a CI runner stops a step at
 # its time limit, keeps them too: Gradle is waited for in the background,
@@ -87,7 +89,7 @@
 # that never ended there waited for a SIM that the emulator's modem never
 # gave; at the deadline, a SIM the system itself does not have is no
 # longer waited for, since SystemUI then has no SIM events to bring the
-# lock screen back with, and the radio's log is kept. On a loaded host
+# lock screen back with; the device's log holds the radio's. On a loaded host
 # the emulator waits for the host's CPUs, and the system kills a SystemUI
 # that misses its own fixed limits, for its keyguard's start (an ANR) or
 # its content providers' (10 s), and starts it again; so the deadline,
@@ -114,8 +116,11 @@
 # 420 in CI; where it is not given, 420 times the host's load per core
 # where that is above 1, the highest one-minute load average since the
 # builds' end);
-# APP_EMU_STRICT (1: a test skipped or not run fails the run, as under
-# CI=true; 0 or empty: it is said only); APP_EMU_CLASS (a test class, or
+# APP_EMU_CORES (the emulator's CPUs, hw.cpu.ncore, default 2: 4 paid
+# neither on a quiet host nor on a loaded one, README.md, "The first
+# boot's time"); APP_EMU_STRICT (1: a test of the suite skipped or not
+# run fails the run, as under CI=true; 0 or empty: it is said only; the
+# enrollment's fails every run); APP_EMU_CLASS (a test class, or
 # a class#method, as the instrumentation's -e class takes it);
 # APP_EMU_API_PORT_A and _B (the servers' ports, default the slot's,
 # 9443 + 2k and 9444 + 2k), APP_EMU_CUBE_PORT_A and _B (their fake
@@ -123,7 +128,8 @@
 # (23941 + 2k and 23942 + 2k), each given replacing that port alone;
 # APP_EMU_LOCK_DIR (the slots' lock files, default /tmp, not TMPDIR, so
 # that runs with other TMPDIRs see them); KEEP (1 keeps the work
-# directory, the AVD in it, about 1.2 GB after a run, with a file kept in
+# directory, the AVD in it, about 1.2 GB after a run on the Google APIs
+# image, with a file kept in
 # it from the start, which a later run leaves alone, and prints its path;
 # AP CleanRuns, D4-A, and the file kept, AP EmulatorRuns, D3-B).
 # JAVA_HOME as Gradle wants it (app/README.md).
@@ -137,6 +143,8 @@ root=$(cd "$here/../.." && pwd)
 . "$here/servers.sh"
 # shellcheck source=slots.sh
 . "$here/slots.sh"
+# shellcheck source=judge.sh
+. "$here/judge.sh"
 # shellcheck source=../workdir/workdir.sh
 . "$here/../workdir/workdir.sh"
 
@@ -157,6 +165,8 @@ out="$here/results"
 boot_given=${APP_EMU_BOOT_TIMEOUT:+1}
 boot_s=${APP_EMU_BOOT_TIMEOUT:-420}
 cores=$(nproc 2>/dev/null || echo 1)
+# the emulator's CPUs (hw.cpu.ncore; AP SteadyTests, D36-A)
+emu_cores=${APP_EMU_CORES:-2}
 peak=0
 avd=massimo-test
 user=tester
@@ -180,6 +190,9 @@ timer_re='Destroy timeout of remove-task, attempt to kill Task\{[^}]* A=[0-9]+:c
 slot_port_given || exit 1
 if ! [[ $boot_s =~ ^[0-9]+$ ]]; then
 	die "APP_EMU_BOOT_TIMEOUT is a number of seconds, not '$boot_s'"
+fi
+if ! [[ $emu_cores =~ ^[1-9][0-9]*$ ]]; then
+	die "APP_EMU_CORES is a number of CPUs, not '$emu_cores'"
 fi
 case "${APP_EMU_STRICT:-}" in
 1) strict=1 ;;
@@ -467,7 +480,9 @@ step() {
 }
 
 # devlog prints the device's log from the moment adb sees the emulator,
-# its boot included; a logcat that ends while adb still sees the emulator
+# its boot included, the radio's buffer with logcat's own three (main,
+# system, crash), so that how the modem and the SIM came up is there in
+# every run; a logcat that ends while adb still sees the emulator
 # is started again, the lines it had given repeated. Stopped, it stops its
 # adb too.
 devlog() {
@@ -477,7 +492,7 @@ devlog() {
 	c=$!
 	wait "$c" || return 0
 	while :; do
-		"$adb" -s "$serial" logcat -v threadtime </dev/null &
+		"$adb" -s "$serial" logcat -b main,system,crash,radio -v threadtime </dev/null &
 		c=$!
 		wait "$c" || true
 		[ "$(timeout 10 "$adb" -s "$serial" get-state </dev/null 2>/dev/null)" = device ] || return 0
@@ -500,7 +515,7 @@ avd.ini.displayname=Massimo test
 PlayStore.enabled=no
 abi.type=$APP_EMU_ABI
 hw.cpu.arch=$APP_EMU_ABI
-hw.cpu.ncore=2
+hw.cpu.ncore=$emu_cores
 hw.ramSize=2G
 vm.heapSize=228M
 disk.dataPartition.size=4G
@@ -522,11 +537,11 @@ showDeviceFrame=no
 fastboot.forceColdBoot=yes
 image.sysdir.1=system-images/android-$APP_EMU_API/$APP_EMU_TAG/$APP_EMU_ABI/
 tag.id=$APP_EMU_TAG
-tag.display=Google APIs
+tag.display=$APP_EMU_TAG_DISPLAY
 target=android-$APP_EMU_API
 EOF
 
-echo "app-emulator: the emulator $serial"
+echo "app-emulator: the emulator $serial, its CPUs $emu_cores"
 ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk" ANDROID_AVD_HOME="$avd_home" "$emulator" -avd "$avd" -port "$port" \
 	-no-window -no-audio -no-snapshot -no-boot-anim -no-metrics -wipe-data -accel on -gpu swiftshader_indirect \
 	-camera-back none -camera-front none -skip-adb-auth -show-kernel </dev/null >"$out/emulator.log" 2>&1 &
@@ -592,7 +607,7 @@ adbs shell wm dismiss-keyguard || true
 # again without it. At the deadline, where SystemUI waits for a SIM that
 # the system itself does not have, as a modem that never answered leaves
 # it (once in CI), there are no SIM events to bring the lock screen back,
-# and the run goes on without them, the radio's log kept.
+# and the run goes on without them, the radio's log in the device's.
 setup_wait="" setup_said="" ended=0 ended_at="" no_sim=""
 while :; do
 	if setup_ended; then
@@ -615,8 +630,7 @@ while :; do
 	sleep 3
 done
 if [ -n "$no_sim" ]; then
-	timeout 15 "$adb" -s "$serial" logcat -d -b radio </dev/null >"$out/radio.txt" 2>/dev/null || true
-	echo "app-emulator: warning: the emulator's system has no SIM $((SECONDS - booted_at)) s after its boot (gsm.sim.state is '$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r' || true)'), so its modem gave none, and SystemUI has no SIM events to come; the run goes on without them, the radio's log in $out/radio.txt" >&2
+	echo "app-emulator: warning: the emulator's system has no SIM $((SECONDS - booted_at)) s after its boot (gsm.sim.state is '$(timeout 10 "$adb" -s "$serial" shell getprop gsm.sim.state </dev/null 2>/dev/null | tr -d '\r' || true)'), so its modem gave none, and SystemUI has no SIM events to come; the run goes on without them, the radio's log in $out/logcat.txt" >&2
 else
 	echo "app-emulator: its first setup ended $((ended_at - booted_at)) s after its boot, as the system and SystemUI see it, and the second look agreed $((SECONDS - ended_at)) s later"
 fi
@@ -647,17 +661,6 @@ connected() {
 	step env -C "$root/app/android" ANDROID_SERIAL="$serial" ./gradlew --no-daemon --console=plain :app:connectedFossDebugAndroidTest "${given[@]}" "$@"
 }
 
-# tally what dir [class] says what the Gradle run named what ran, from its
-# results moved into dir, against the tests the sources declare, narrowed
-# by the class filter; strict, it fails where a test was skipped, failed
-# or not run.
-tally() {
-	local a=(-what "$1" -tests "$root/app/android/app/src/androidTest/kotlin")
-	[ -z "${3:-}" ] || a+=(-class "$3")
-	[ "$strict" = 0 ] || a+=(-strict)
-	"$work/tally" "${a[@]}" "$2"
-}
-
 # deaths says what the device's log holds on how the app's processes
 # ended, beyond the orchestrator's own end of each test (finished inst,
 # clear data) and the uninstall after a Gradle run (deletePackageX): a
@@ -667,8 +670,9 @@ tally() {
 # was killed before the test began holds none of it. A kill that "depends
 # on provider ... in dying proc ..." went with the process of a provider
 # the app held: Google Play services' font provider, which the WebView
-# holds some 10 s as it starts, and androidx.emoji2 did before AP
-# MobileApp's D120-A (tools/app-emulator/README.md, "The results").
+# held some 10 s as it started, and androidx.emoji2 did before AP
+# MobileApp's D120-A; the image has no such provider since AP MobileApp's
+# D122-A (tools/app-emulator/README.md, "The results").
 deaths() {
 	local lines=()
 	mapfile -t lines < <(grep -E "ActivityManager: Killing [0-9]+:$app_re(\.test)?/|$timer_re|$app_re(\.test)?/u0a[0-9]+\} failed to attach|AndroidRuntime: Process: $app_re|Fatal signal .*massimo|ANR in $app_re|lowmemorykiller: Kill '$app_re" "$out/logcat.txt" 2>/dev/null |
@@ -684,21 +688,10 @@ deaths() {
 # The finger once, before the suite: a finger not enrolled is this one
 # failure, and not a wait in each case.
 echo "app-emulator: the finger, enrolled by EnrollTest alone"
-enroll=ch.metaworx.massimo.EnrollTest
 unlocked pin || die "the emulator's lock screen stays before the enrollment; the device's log: $out/logcat.txt"
 guard >"$out/keyguard.log" 2>&1 &
 pids+=("$!")
-if ! connected "$arg.class=$enroll"; then
-	reports "$out/enroll"
-	tally "the enrollment" "$out/enroll/test-results" "$enroll" || true
-	deaths
-	die "no finger was enrolled, which every case needs, so the suite did not start; Settings' screen is kept in $out/shots, the steps in $out/logcat.txt (MassimoEmu), Gradle's report in $out/enroll/report"
-fi
-reports "$out/enroll"
-if ! tally "the enrollment" "$out/enroll/test-results" "$enroll"; then
-	deaths
-	die "the enrollment did not run as it should (above), so the suite did not start"
-fi
+enrollment
 
 echo "app-emulator: the suite"
 unlocked pin || die "the emulator's lock screen stays before the suite; the device's log: $out/logcat.txt"
@@ -708,7 +701,7 @@ rc=0
 connected "${suite[@]}" || rc=$?
 reports "$out"
 counted=0
-tally "the suite" "$out/test-results" "${APP_EMU_CLASS:-}" || counted=$?
+tally "the suite" "$out/test-results" "${APP_EMU_CLASS:-}" "$strict" || counted=$?
 if [ "$rc" -ne 0 ] || [ "$counted" -ne 0 ]; then
 	deaths
 fi

@@ -18,7 +18,7 @@ Block 4).
 import json
 import re
 
-from helpers import ECO_BUTTON, OPEN, STALE, named_buttons, scroll_width, settled, wait_held, wait_until
+from helpers import ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until
 from test_new_batteries import Device
 from test_room_more import open_list
 
@@ -44,11 +44,11 @@ def test_tiles_device_list_configuration(page, case):
     named_buttons(page, "the rooms")
     tile = page.locator(".room").first
     tile.locator(".room-name-btn").click()
-    page.wait_for_selector(".room .device", timeout=5000)
+    page.wait_for_selector(".room .device")
     assert tile.locator(".device").count() > 0, "device list opens"
     named_buttons(page, "a device list")
     tile.locator(".tile-cog").click()
-    page.wait_for_selector(".room .config-body", timeout=5000)
+    page.wait_for_selector(".room .config-body")
     tabs = tile.locator(".config-tabs [role=tab]")
     assert tabs.count() >= 4, "configuration opens with its tabs"
     for name in tabs.all_text_contents():
@@ -77,7 +77,7 @@ def head_shows(room, want, what, tone=None):
     in tone where given (settled)."""
     def look():
         icons = head_icons(room)
-        first = room.locator(".tile-head .problems-sum svg").first.get_attribute("class", timeout=1000) or "" if tone else ""
+        first = room.locator(".tile-head .problems-sum svg").first.get_attribute("class", timeout=look_ms()) or "" if tone else ""
         return icons, first
     ok, got = settled(room.page, look, lambda g: (g[0] == want if not callable(want) else want(g[0])) and (tone is None or tone in g[1]))
     assert ok, f"{what}: {got}"
@@ -112,11 +112,10 @@ def window_badge(room):
     closed again."""
     details = room.locator(".tile-head details.problems")
     try:
-        if not details.evaluate("(d) => d.open", timeout=1000):
-            details.locator(":scope > summary").click(timeout=1000)
+        open_details(details)
         got = details.evaluate("""(d) => { const f = d.open && d.querySelector('.problem-entry .flag');
           return f ? [f.getAttribute('class'), [...f.querySelectorAll('svg.mark-sign use')].map((u) => u.getAttribute('href'))] : null; }""",
-                               timeout=1000)
+                               timeout=look_ms())
     finally:
         room.page.keyboard.press("Escape")
     return tuple(got) if got else None
@@ -204,10 +203,9 @@ FLAGS = """(d, name) => {
 
 def flags_of(details, name=None):
     """A problem list's badges (FLAGS), opened by its summary where it is
-    closed."""
-    if not details.evaluate("(d) => d.open", timeout=1000):
-        details.locator(":scope > summary").click(timeout=1000)
-    return details.evaluate(FLAGS, name, timeout=1000)
+    closed (open_details)."""
+    open_details(details)
+    return details.evaluate(FLAGS, name, timeout=look_ms())
 
 
 def radio_faults(page, reads, failed, link):
@@ -257,7 +255,7 @@ def test_radio_fault_badges(page, case, reads):
     # The device list's badge, the same title.
     room = page.locator(".room", has=page.locator(".room-name", has_text=faults["room"])).first
     room.locator(".room-name-btn").click()
-    page.wait_for_selector(".room .device", timeout=5000)
+    page.wait_for_selector(".room .device")
     dev = room.locator(".device:not(.virtual)", has=page.locator(".device-name", has_text=faults["name"])).first
     ok, got = settled(page, lambda: flags_of(dev.locator(".device-badges details.problems")),
                       lambda g: g is not None and g.get(comm) == failed("TimeInformation (0x03)"))
@@ -326,7 +324,7 @@ def test_problems_in_the_heads(page, case, reads):
     listed = entries.count()
     page.keyboard.press("Escape")
     room.locator(".room-name-btn").click()
-    page.wait_for_selector(".room .device", timeout=5000)
+    page.wait_for_selector(".room .device")
     for dev in room.locator(".device:not(.virtual)").all():
         assert dev.locator(".device-type-icon[aria-label] svg use").count() == 1, "every device its type's icon"
     sick = room.locator(".device:not(.virtual)", has=page.locator(".problems-sum")).first
@@ -374,7 +372,7 @@ def test_stale_and_expert(page, case, reads):
         reads.keep(rf)
     page.evaluate("loadRooms()")
     tile = page.locator(".room").first
-    tile.locator(".room-problems .problems-sum use[href='#icon-set-dial']").wait_for(state="attached", timeout=5000)
+    tile.locator(".room-problems .problems-sum use[href='#icon-set-dial']").wait_for(state="attached")
     assert tile.locator(".tile-notices").is_hidden(), "no line on the tile: the room's commands are not refused"
     open_list(tile, "(d) => d.querySelector('.problems-list').innerText.includes(%s)" % json.dumps(STALE[case.lang]),
               "the pill lists the devices not seen for long")
@@ -469,7 +467,7 @@ def test_an_age_does_not_widen_its_cell(page, case, reads):
     sel = '.room[data-id="%s"]' % rid
     tile = page.locator(sel)
     tile.locator(".room-name-btn").click()
-    page.wait_for_selector(sel + " .device .device-vals .cell.aged", timeout=5000)
+    page.wait_for_selector(sel + " .device .device-vals .cell.aged")
     try:
         for expert in (False, True):
             page.evaluate("(x) => { state.settings.expert = x; applySettings(); }", expert)
@@ -507,7 +505,7 @@ def test_eco_button(page, case):
     tile = page.locator(".room", has=page.locator(".room-name", has_text=room["name"])).first
     tile.locator(".room-name-btn").click()
     dev = tile.locator(".device[data-rf='0a010e']")
-    dev.wait_for(state="visible", timeout=5000)
+    dev.wait_for(state="visible")
     icon = dev.locator(".device-type-icon")
     assert icon.get_attribute("aria-label") == ECO_BUTTON[case.lang], f"its type's name ({icon.get_attribute('aria-label')!r})"
     assert icon.get_attribute("title") == ECO_BUTTON[case.lang], "and as the icon's title"
@@ -526,7 +524,7 @@ def test_typing_in_the_configuration_survives_a_state_event(page, case):
     sent."""
     tile = page.locator(".room").first
     tile.locator(".tile-cog").click()
-    page.wait_for_selector(".room .config-body", timeout=5000)
+    page.wait_for_selector(".room .config-body")
     tile.locator(".config-tabs [role=tab][data-tab=devices]").click()
     name = tile.locator(".config-area .cfg-device input[type=text]").first
     name.fill("Typed")
@@ -555,7 +553,7 @@ def test_a_switch_point_takes_a_full_time(page, case):
     it sends the time; the PUT is stubbed, nothing reaches the Cube."""
     tile = page.locator(".room").first
     tile.locator(".tile-cog").click()
-    page.wait_for_selector(".room .config-body", timeout=5000)
+    page.wait_for_selector(".room .config-body")
     tile.locator(".config-tabs [role=tab][data-tab=program]").click()
     time_input = tile.locator(".prog-point input[type=time]").first
     time_input.wait_for()
@@ -565,7 +563,7 @@ def test_a_switch_point_takes_a_full_time(page, case):
         sent.append(route.request.post_data_json)
         route.fulfill(status=200, content_type="application/json", body="{}")
 
-    page.route("**/rooms/*/program", answer)
+    safe_route(page, "**/rooms/*/program", answer)
     try:
         before = time_input.input_value()
         time_input.focus()  # the hour part
@@ -595,7 +593,7 @@ def test_virtual_wall_thermostat(page, case):
         shown = tile.locator(".temp-is").text_content().replace(",", ".")
         assert ("%.1f" % actual) in shown, f"the tile shows the room's temperature {actual} ({shown!r})"
     tile.locator(".room-name-btn").click()
-    page.wait_for_selector(".room .device", timeout=5000)
+    page.wait_for_selector(".room .device")
     assert tile.locator(".device.virtual").is_hidden(), "not shown outside expert mode"
     page.evaluate("() => { state.settings.expert = true; applySettings(); }")
     virtual = tile.locator(".device.virtual")
@@ -622,7 +620,7 @@ def test_battery_levels(page, case, reads):
 
         def look():
             icons = room.locator(".tile-head .problems-sum svg", has=page.locator("use[href='#icon-battery']"))
-            return icons.first.get_attribute("class", timeout=1000) or "" if icons.count() else None
+            return icons.first.get_attribute("class", timeout=look_ms()) or "" if icons.count() else None
         ok, got = settled(page, look, lambda g: g is None if want is None else g is not None and want in g)
         assert ok, f"{level}, flag {flag}: the battery's icon {want}: {got}"
 
@@ -660,11 +658,11 @@ def test_out_of_date_device(page, case, reads):
     name = page.evaluate("window.__room")
     room = page.locator(".room", has=page.locator(".room-name", has_text=name)).first
     room.locator(".room-name-btn").click()
-    page.wait_for_selector(".room .device", timeout=5000)
+    page.wait_for_selector(".room .device")
     dev = room.locator(".device:not(.virtual)", has=page.locator(".device-name", has_text=page.evaluate("window.__name"))).first
     out_of_date, not_reported = page.evaluate("[t('badge.outOfDate'), t('badge.notReported')]")
     ok, got = settled(page, lambda: dev.evaluate("""(r) => ({ badges: r.querySelector('.device-badges').innerText,
-      cls: r.querySelector('.device-vals').getAttribute('class') || '', vals: r.querySelector('.device-vals').innerText })""", timeout=1000),
+      cls: r.querySelector('.device-vals').getAttribute('class') || '', vals: r.querySelector('.device-vals').innerText })""", timeout=look_ms()),
                       lambda g: out_of_date in g["badges"] and not_reported not in g["badges"] and "out-of-date" in g["cls"] and "18" in g["vals"])
     assert ok, f"the badge out of date, not 'not reported'; the values greyed, the last report's setpoint: {got}"
     page.evaluate("() => updateDevice(window.__dev)")
@@ -699,7 +697,7 @@ def test_not_ready_line(page, case, reads):
     tile = page.locator(".room", has=page.locator(".room-name", has_text=names["room"])).first
     line = tile.locator(".tile-notices")
     not_ready = page.evaluate("t('room.notReady')")
-    line.wait_for(state="visible", timeout=5000)
+    line.wait_for(state="visible")
     assert line.inner_text().startswith(not_ready), f"the line says the commands are discarded: {line.inner_text()!r}"
     line.locator(".tile-notices-show").click()
     listed = tile.locator(".room-problems .problems-list")
@@ -718,7 +716,7 @@ def test_not_ready_line(page, case, reads):
     page.keyboard.press("Escape")
     reads.clear(ROOMS)
     page.evaluate("loadRooms()")
-    line.wait_for(state="hidden", timeout=5000)
+    line.wait_for(state="hidden")
 
 
 MISMATCH_NOTE = {
@@ -759,7 +757,7 @@ def test_mismatch_marks(page, case, reads):
     page.evaluate("loadRooms()")
     tile = page.locator(".room", has=page.locator(".room-name", has_text=names["room"])).first
     sliders = tile.locator(".room-problems .problems-sum use[href='#icon-sliders']")
-    sliders.wait_for(state="attached", timeout=5000)
+    sliders.wait_for(state="attached")
     assert tile.locator(".tile-notices").is_hidden(), "no line on the tile: the room's commands are not refused"
     tile.locator(".room-problems .problems-sum").click()
     tile.locator(".room-problems .problems-list").wait_for(state="visible")
@@ -780,7 +778,7 @@ def test_mismatch_marks(page, case, reads):
     assert scroll_width(page) <= case.width, "no horizontal scroll with the badges"
     reads.clear(ROOMS)
     page.evaluate("loadRooms()")
-    sliders.wait_for(state="detached", timeout=5000)
+    sliders.wait_for(state="detached")
     assert tile.locator(".device .mismatch-badge").count() == 0, "the device's badges gone with the findings"
 
 

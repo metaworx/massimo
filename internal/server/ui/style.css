@@ -954,6 +954,13 @@ dialog.sb-restore-dialog { width: min(92vw, 560px); }
 .sb-restore-dialog h3 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-restore-dialog p, .sb-restore-dialog .notice { margin: 0 0 8px; overflow-wrap: anywhere; }
 .sb-restore-dialog .field > label:not(.switch), .sb-restore-dialog label.switch { margin-bottom: 0; }
+/* the password asked again (shared/passwordask.tsx, AP KeyLife v1.3):
+   its words, the field or the providers' buttons, a failure's line,
+   which keeps no place while empty */
+.password-ask h3 { margin: 0 0 8px; }
+.password-ask p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.password-ask .password-ask-error:empty { display: none; }
+.password-ask .password-ask-providers { display: flex; flex-wrap: wrap; gap: 8px; }
 .sb-restore-dialog textarea { resize: vertical; min-height: 5.5em; word-break: break-all; }
 .sb-restore-h { margin: 4px 0 8px; font-size: 1rem; }
 .sb-restore-h.ok { color: var(--ok); }
@@ -1576,6 +1583,11 @@ html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.
 /* In the right column (.end) the name's track takes the room its value
    does not need, as a plain cell's name does (.device-vals, below). */
 .device-vals > .cell.aged.end { grid-template-columns: 1fr auto auto auto; }
+/* An aged cell without a gauge (a valve's, Devices.tsx Cell) has no
+   fourth track, whose gap cost 8 px of a narrow row (AP SteadyTests
+   v2.3, Block 12). */
+.device-vals .cell.aged.no-icon { grid-template-columns: auto auto auto; }
+.device-vals > .cell.aged.end.no-icon { grid-template-columns: 1fr auto auto; }
 .device-vals .cell.aged .age { display: contents; }
 /* How old grows all day, and from two digits on ("≥ 17 Min.") it
    widened its cell and pushed the right column out of a narrow row. It
@@ -1588,7 +1600,11 @@ html.blink-first .server-icon.state-new use.mark, html.blink-first .server-icon.
 .device-vals .cell.aged .age-text { grid-column: 1 / -1; grid-row: 2; line-height: 1.2; contain: inline-size; white-space: normal; }
 body.expert .device-vals .cell.aged { min-width: min-content; }
 body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
-.device-vals .cell.aged .age-exact { grid-column: 2 / -1; grid-row: 2; line-height: 1.2; white-space: nowrap; }
+/* The exact time under the value keeps its line where the row has room,
+   and wraps between date and time where it has none, so that in a font
+   of wider digits it does not push the right column out of a narrow row
+   (AP SteadyTests v2.3, Block 12). */
+.device-vals .cell.aged .age-exact { grid-column: 2 / -1; grid-row: 2; line-height: 1.2; white-space: normal; }
 .device-vals .age .age-exact::before { content: none; }
 .device-sub .device-seen { flex-basis: 100%; }
 .stepper {
@@ -1661,6 +1677,10 @@ body.expert .device-vals .cell.aged .age-text { grid-column: 1; contain: none; }
   border-color: var(--line);
   background: var(--card);
 }
+/* More's label wraps inside the modes where it is wider than they are,
+   in a font of wider letters, rather than widening them and putting the
+   tools on a line of their own (AP SteadyTests v2.3, Block 12). */
+.mode-group .more-label { white-space: normal; text-align: start; }
 .mode-group .more-sum:hover, .more-menu[open] > .more-sum { border-color: var(--accent); }
 .mode-group .more-sum.active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .mode-group .more-sum.partial { border-color: var(--accent); border-style: dashed; }
@@ -1977,6 +1997,10 @@ button.pw-dice .ni { width: 20px; height: 20px; }
 .pw-problem { display: grid; flex-basis: 100%; margin: 2px 0 0; color: var(--bad); }
 .pw-problem > span { grid-area: 1 / 1; }
 .pw-problem-room { visibility: hidden; }
+/* the question where a new password could not be checked against the common ones (ListQuestion) */
+.pw-ask { margin: 0 0 10px; overflow-wrap: anywhere; }
+.pw-ask-text { margin: 0 0 8px; }
+.pw-ask-answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 /* a switch's label beside it, the switch at the left */
 dialog label.switch { flex-direction: row; align-items: center; align-self: flex-start; gap: 8px; }
 dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
@@ -2184,42 +2208,39 @@ massimo-week-program { display: contents; }
 .log-check-all p { margin: 0; }
 .menu-items button > .ni.sign.tone-warn { color: var(--warn-mark); }
 .menu-items button > .ni.sign.tone-bad { color: var(--bad); }
-/* the log's mark on ☰, the worse of it and the unsaved settings'
-   (ui/src/chrome/, its span.menu-mark in #nav-menu-mark), at its corner
-   on a disc of the card's colour, so that amber and red read on the
-   filled ☰ too (D172-A) */
+/* ☰'s badge (ui/src/chrome/Menu.tsx, its span.menu-badge, AP
+   FailedSignIns, D3-A): the mark, the worse of the log's and the unsaved
+   settings', then the log's count, at ☰'s bottom corner on the card's
+   colour with a border, so that amber and red read on the filled ☰ too
+   (D172-A); a disc where the mark is alone. It hangs below ☰'s lines, and
+   a long count grows to the left, under the icon of the button beside ☰ */
 #nav-menu > summary { position: relative; }
-#nav-menu > summary .menu-mark { display: contents; }
-#nav-menu > summary .menu-mark > .mark-sign {
+#nav-menu > summary .menu-badge {
   position: absolute;
   right: -5px;
-  bottom: -5px;
-  width: 18px;
-  height: 18px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--card);
-  stroke-width: 2.6;
-}
-/* the log's open alerts counted (ui/src/chrome/Menu.tsx LogCount, AP
-   OpenAlerts, D9-A): "2/5" unseen of open, "5" once all are seen, in the
-   worst open alert's tone; on ☰ at its top corner, on a pill of the card's
-   colour as the mark below it, in the Log entry at the item's right end */
-.menu-count { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
-.menu-count.tone-warn { color: var(--warn); }
-.menu-count.tone-bad { color: var(--bad); }
-#nav-menu > summary .menu-mark > .menu-count {
-  position: absolute;
-  right: -5px;
-  top: -6px;
+  bottom: -8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: max-content;
   min-width: 18px;
-  padding: 2px 4px;
+  height: 18px;
+  padding: 0 2px;
   border: 1px solid var(--line);
   border-radius: 9px;
   background: var(--card);
-  text-align: center;
+  color: var(--fg);
 }
+#nav-menu > summary .menu-badge > .mark-sign { flex: none; width: 12px; height: 12px; stroke-width: 2.6; }
+#nav-menu > summary .menu-badge > .menu-count { padding-right: 3px; }
+/* the log's open alerts counted (ui/src/chrome/Menu.tsx LogCount, AP
+   OpenAlerts, D9-A): "2/5" unseen of open, "5" once all are seen, in the
+   worst open alert's tone; on ☰ in its badge after the mark, in the Log
+   entry at the item's right end */
+.menu-count { font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap; }
+.menu-count.tone-warn { color: var(--warn); }
+.menu-count.tone-bad { color: var(--bad); }
 .menu-items button > .menu-count { margin-left: auto; padding-left: 8px; }
 /* a menu item's disk where a page it leads to has settings unsaved
    (ui/src/chrome/ ItemMark), at the item's right end */
@@ -2636,6 +2657,32 @@ massimo-week-program { display: contents; }
    configuration's devices tab (config.js renderDeviceForm). */
 .notice.device-unconfirmed { display: flex; gap: 6px; align-items: flex-start; }
 .notice.device-unconfirmed .ni { flex: none; margin-top: 2px; }
+/* The failed sign-ins on the person's own name, at the top of every page
+   (ui/src/signin/FailedSignIns.tsx): a notice edged as the open server's
+   warning is, a line per attempt with That was me after it, in a column
+   where there is room; on a phone the address goes under the time, the
+   button staying beside both. Hide and Change password below. */
+.notice.failed-sign-ins { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
+.failed-sign-ins-list { list-style: none; margin: 6px 0; padding: 0; }
+.failed-sign-ins-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.failed-sign-in-what { display: flex; flex-wrap: wrap; flex: 1 1 11em; max-width: 24em; gap: 0 10px; min-width: 0; font-variant-numeric: tabular-nums; }
+.failed-sign-ins-list button { white-space: nowrap; }
+.failed-sign-ins-older { margin: 0 0 8px; }
+.failed-sign-ins-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+/* The changes from before a sign-in that it did not save, at the top of
+   every page (ui/src/signin/KeptChanges.tsx): edged as the failed
+   sign-ins' notice, a line per change, Hide below. */
+.notice.kept-changes { border: 1px solid var(--warn); border-left-width: 4px; margin: 12px 0; overflow-wrap: anywhere; }
+.kept-changes-list { margin: 6px 0 8px; padding-left: 1.25em; }
+.kept-changes-list li { padding: 2px 0; }
+.kept-changes-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 /* the open server's warning's buttons (ui/src/signin/Banner.tsx): Create the
    owner… and Hide after its text, wrapping under it on a phone */
 .open-banner-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; vertical-align: middle; }

@@ -25,8 +25,8 @@ func TestProxySendsNothingUnasked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ports := &heldPorts{}
-	proxyAddr := ports.hold(t)
+	ports := &testkit.Ports{}
+	proxyAddr := ports.Hold(t)
 	rg := startServer(t, withGreeting(greeting), withOptions(Options{PollInterval: 50 * time.Millisecond, RefreshInterval: time.Hour,
 		Proxy: []ProxyListener{{Addr: proxyAddr}}}), listenOn(ports))
 	fc, ts := rg.fc, rg.ts

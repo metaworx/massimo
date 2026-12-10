@@ -37,6 +37,7 @@
 //	GET  /api/v1/cubes/{sn}/pairing                  pairing state and the devices that joined
 //	DELETE /api/v1/cubes/{sn}/pairing                stop pairing
 //	POST /api/v1/cubes/{sn}/reboot                   restart the Cube with a UDP R (cube_reboot.go)
+//	POST /api/v1/cubes/{sn}/clock                    set the Cube's clock and its devices' to the server's (cube_clock.go)
 //	GET  /api/v1/system                              how the server is installed, the computer, the caller's address (system_api.go)
 //	GET  /api/v1/update                              newest signed release on the update channel
 //	POST /api/v1/update                              ask the update helper to install it (needs a token), a backup of the server first (update_backup.go)
@@ -55,6 +56,7 @@
 //	POST /api/v1/login/key                           a session from the API key that calls, the apps' login by fingerprint
 //	POST /api/v1/logout                              end the session
 //	DELETE /api/v1/me/token                          revoke the token that calls, a session or a key with its sessions
+//	DELETE /api/v1/me/password-mark                  the session forgets its password entered: its next change asks (asks.go)
 //	GET  /api/v1/me                                  who the caller is and what the caller may do
 //	GET|POST /api/v1/users, /users/{name}, /users/{name}/tokens    the users and their tokens (users_api.go)
 //	POST /api/v1/users/{name}/tokens/{id}/rekey      a new secret for an API key, shown once, its id and label kept
@@ -105,8 +107,10 @@ import (
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/cubeio"
 	"go.metaworx.ch/massimo/internal/cubelan"
+	"go.metaworx.ch/massimo/internal/devclock"
 	"go.metaworx.ch/massimo/internal/engine"
 	"go.metaworx.ch/massimo/internal/notify"
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/proxy"
 	"go.metaworx.ch/massimo/internal/push"
@@ -319,6 +323,15 @@ type Options struct {
 	// readings of the Cubes' free slots (slots.go), for the tests; nil is
 	// the real one.
 	checkClock func() time.Time
+	// cubeClock is the server's clock the Cubes' clocks are checked
+	// against at their greetings and set to (cube_clock.go), for the
+	// tests; nil is the real one. noClockCheck leaves the check out, for
+	// the tests, whose recorded greeting's clock is weeks behind theirs;
+	// clockReadBack is how long after a Cube took its time it is read
+	// back: 0 for clockReadBackAfter, negative never.
+	cubeClock     func() time.Time
+	noClockCheck  bool
+	clockReadBack time.Duration
 	// Deliverers take a user's notifications beside Web Push: an app
 	// embedding the server shows them itself (push.Local).
 	Deliverers []push.Deliverer
@@ -329,9 +342,11 @@ type Options struct {
 	// proxyRetry is the first and the longest wait between a proxy
 	// listener's tries, for the tests; zero for 1 s and 30 s.
 	proxyRetry [2]time.Duration
-	// proxyListen opens a proxy listener in place of net.Listen, for
-	// the tests.
-	proxyListen func(addr string) (net.Listener, error)
+	// ProxyListen opens a proxy listener in place of net.Listen: for a
+	// test that holds the proxy's port (testkit.Ports), so that no
+	// other program takes it before the proxy listens; nil is
+	// net.Listen.
+	ProxyListen func(addr string) (net.Listener, error)
 	// hostNets returns this host's networks in place of its interfaces',
 	// for the tests of other_network (hostnets.go).
 	hostNets func() []*net.IPNet
@@ -389,6 +404,18 @@ type Options struct {
 	// time.Local.
 	serverBackupClock notify.Clock
 	serverBackupZone  *time.Location
+	// asksOff keeps the password's asks off (asks.go; AP KeyLife, D40-A):
+	// for the tests that predate the asks alone, which storeOptions
+	// builds. Nothing outside the package sets it: no flag, setting or
+	// variable reaches it, and every server serve builds asks.
+	asksOff bool
+	// askClock is the clock of the password's marks and of the proofs the
+	// asks redeem (asks.go), for the tests; nil is the real one.
+	askClock func() time.Time
+	// proofClock is the clock of the phone's signatures: the windows taken,
+	// the phone's time judged and the refusals' minute (keyproof.go), for
+	// the tests; nil is the real one.
+	proofClock func() time.Time
 }
 
 // ProxyListener describes one Cube-protocol listener of the server.
@@ -439,9 +466,15 @@ type Server struct {
 	integrationRequests requestLimit
 	integFound          foundIntegrations // integrations_found.go
 	logins              opaqueLogins      // the sign-ins by OPAQUE started, and the proofs given
+	marks               passwordMarks     // when a password was last entered on each session (asks.go)
 	oidc                oidcFlows         // the sign-ins through a provider started, and their codes (oidc.go)
 	tickets             *ticketStore
 	refusals            *refusalAudit // nil without a store
+	// keyProofs and keyRefusals are the phone's signatures checked per
+	// key and the throttle of the refusals written to a key's row
+	// (keyproof.go).
+	keyProofs   keyProofs
+	keyRefusals keyRefusals
 	// codeRefusals are the revokes by code that matched no token, or were
 	// refused: one row per address and minute of their own, apart from
 	// the other refused requests (quietAudit); nil without a store.
@@ -521,6 +554,10 @@ type Server struct {
 	// windowWarn and windowAlert are how long a window may stay open
 	// before it counts as open too long, in nanoseconds (SetWindowLimits).
 	windowWarn, windowAlert atomic.Int64
+	// clockWarn and clockError are how far off a device's clock may be
+	// before it counts as a warning, then an error, in nanoseconds
+	// (SetClockLimits, device_clock.go).
+	clockWarn, clockError atomic.Int64
 
 	// fileCubes is Options.FileCubes, by serial in upper case; "" is the
 	// plain MASSIMO_CUBE_ADDRESS Cube until it reports its serial.
@@ -566,6 +603,10 @@ type runtime struct {
 	last map[cube.RFAddress]*view.State
 	// battery keeps the devices' battery levels (battery.go).
 	battery *battery.Tracker
+	// devClocks estimates the devices' clocks, and devClockLog keeps
+	// whether it was rebuilt and the levels the log has (device_clock.go).
+	devClocks   *devclock.Tracker
+	devClockLog deviceClocks
 	// walls is each wall thermostat's last mode, for wall_reset; only the
 	// pump uses it (wallreset.go).
 	walls map[cube.RFAddress]*wallMemo
@@ -633,6 +674,9 @@ type runtime struct {
 	// slots is the readings of the Cube's free slots, for the warning
 	// of slots that stay full (slots.go).
 	slots slotWatch
+	// clockCheck is the Cube's clock as its greetings showed it, for the
+	// warning of a clock that is off (cube_clock.go).
+	clockCheck clockWatch
 	// cong is the findings of the Cube's C lines against its metadata
 	// (congruence.go).
 	cong congruence
@@ -951,8 +995,10 @@ func New(opts Options) *Server {
 	s.SetStaleAfter(opts.StaleAfter)
 	s.SetStaleAfterWall(opts.StaleAfterWall)
 	s.SetWindowLimits(0, 0)
+	s.SetClockLimits(0, 0)
 	if opts.Store != nil {
 		s.loadWindowLimits(context.Background())
+		s.loadClockLimits(context.Background())
 		if !opts.Store.ReadOnly() {
 			removeNewBoxLeft(opts.Store.Dir(), s.log) // a new box's window ended with the server before (newbox.go)
 		}
@@ -969,6 +1015,11 @@ func New(opts Options) *Server {
 			s.log.Error("store: bootstrap failed", "error", err)
 		} else if res.OwnerCreated {
 			s.tellOpenSetup(context.Background(), store.BootstrapUser, store.RoleOwner)
+		}
+		// A store that already has a way in is latched at the start, so a
+		// password removed later does not make the next one free (AP KeyLife, D36-A).
+		if _, err := opts.Store.WayInEver(context.Background()); err != nil {
+			s.log.Error("store: way in not read", "error", err)
 		}
 		s.DropKeepOpen(context.Background())
 		s.warnIntegrationUsersOnly(context.Background())
@@ -1149,12 +1200,19 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 	// each turn, once its handling is over: a hidden device's continue
 	// included.
 	var seq uint64
+	// greeting says the states that come are a greeting's, from its hello
+	// or a loss to its connected event: a change in them may be older
+	// than their time (device_clock.go).
+	greeting := true
 	for ; ; rt.pumped.Store(seq) {
 		select {
 		case <-ctx.Done():
 			return
 		case e := <-rt.client.Events():
 			seq = e.Seq()
+			if e.Kind == cubelan.EventHello && e.Greeting || e.Kind == cubelan.EventDisconnected {
+				greeting = true
+			}
 			if e.Kind == cubelan.EventConnected {
 				if h := rt.client.Snapshot().Hello(); h != nil && rt.learnSerial(h.Serial) {
 					key := strings.ToLower(h.Serial)
@@ -1201,7 +1259,17 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			ev := event{Kind: e.Kind.String(), Time: s.now()}
 			var batteryChanges []battery.Change
-			var wallBack *event
+			switch e.Kind {
+			case cubelan.EventDisconnected:
+				// Time the server does not see the Cube does not count
+				// for the battery levels, a held connection's included
+				// (AP BatteryReplay v1.0, Block 3).
+				batteryChanges = rt.battery.Pause(ev.Time)
+			case cubelan.EventConnected:
+				rt.battery.Resume(ev.Time)
+			}
+			var wallBack, clockBack *event
+			clocked := false      // the state gave an offset of the device's clock (device_clock.go)
 			var confirmed []event // writes the state shows after their deadline (confirm.go)
 			if e.Device != 0 {
 				ev.Device = e.Device.String()
@@ -1232,11 +1300,16 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 					if e.Kind == cubelan.EventState {
 						wallBack = rt.wallReset(dv, ev.Time)
 						confirmed = s.confirmState(rt, e.Device)
+						clocked = s.clockState(rt, dv, ev.Time, greeting)
 					}
 					rt.setBattery(&dv)
+					s.setClock(rt, &dv)
 					rt.setConfirmation(&dv)
 					rt.setMismatches(&dv)
 					ev.State = dv
+					if clocked {
+						clockBack = s.clockEvent(rt, dv, ev.Time)
+					}
 					if e.Kind == cubelan.EventState {
 						if prev, had := rt.last[e.Device]; had {
 							ev.Changes = view.Changes(prev, dv.State)
@@ -1255,6 +1328,7 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 				delete(rt.last, e.Device)
 				delete(rt.walls, e.Device)
 				rt.battery.Forget(e.Device.String())
+				rt.forgetClock(e.Device.String())
 				rt.follow.forget(e.Device)
 				rt.confirms.forget(e.Device)
 				rt.errWatch.forget(e.Device)
@@ -1283,6 +1357,9 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			if wallBack != nil {
 				rt.emit(*wallBack)
 			}
+			if clockBack != nil {
+				rt.emit(*clockBack)
+			}
 			for _, c := range confirmed {
 				rt.emit(c)
 			}
@@ -1295,6 +1372,9 @@ func (s *Server) pump(ctx context.Context, rt *runtime) {
 			}
 			if e.Kind == cubelan.EventConnected {
 				s.slotsGreeting(ctx, rt) // the greeting's free slots (slots.go)
+				s.clockGreeting(ctx, rt) // the greeting's clock (cube_clock.go)
+				s.rebuildClocks(ctx, rt) // the devices' clocks, once (device_clock.go)
+				greeting = false
 			}
 			_, reported := ev.Changes["reported"] // the Cube gained or lost the device's state
 			switch {
@@ -1538,7 +1618,10 @@ func (s *Server) Handler() http.Handler { return s.handler }
 func (s *Server) routes() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true}
+		h := map[string]any{"ok": true, "version": s.opts.Version, "started_at": s.started, "features": s.featuresOf(), "password_reveal": true,
+			// whether the switch leaves the list of common passwords on, which the page's check follows, also where
+			// the server cannot ask it (password.CommonWanted)
+			"common_passwords": password.CommonWanted()}
 		if s.opts.Store != nil {
 			h["node_id"] = s.opts.Store.NodeID()
 			// the web UI's sign-in learns it here, before anyone signs in (store.PasswordRevealKey)
@@ -1620,6 +1703,7 @@ func (s *Server) routes() {
 	api("POST /api/v1/login/key", "any", s.loginKey)
 	api("POST /api/v1/logout", "any", s.logout)
 	api("DELETE /api/v1/me/token", "any", s.deleteMyToken)
+	api("DELETE /api/v1/me/password-mark", "any", s.forgetPasswordMark)
 	api("POST /api/v1/tokens/revoke", "none", s.revokeByCode)
 	api("GET /api/v1/me", "any", s.me)
 	api("GET /api/v1/audit", "audit", s.getAudit)
@@ -1685,6 +1769,7 @@ func (s *Server) routes() {
 	api("DELETE /api/v1/cubes/{sn}", "cubes", s.deleteCube)
 	api("POST /api/v1/cubes/{sn}/reboot", "cubes.reboot", s.rebootCube)
 	api("POST /api/v1/cubes/{sn}/refresh", "restart", s.refreshCube)
+	api("POST /api/v1/cubes/{sn}/clock", "cubes", s.setCubeClock)
 	api("GET /api/v1/settings", "settings", s.getSettings)
 	api("PUT /api/v1/settings", "settings", s.putSettings)
 	api("POST /api/v1/cubes/discover", "discover", s.postDiscover)
@@ -1932,13 +2017,21 @@ type cubeView struct {
 	// (slots.go): radiograms held for devices that do not answer, which a
 	// reboot of the Cube drops; absent otherwise.
 	SlotsLow *slotsLow `json:"slots_low,omitempty"`
+	// ClockOff says that the Cube's clock was more than 5 minutes off the
+	// server's at a greeting, and the warning stands (cube_clock.go);
+	// absent otherwise. ClockEstimatePct is what setting the Cube's clock
+	// and its devices' (POST …/clock) is expected to cost of its duty
+	// cycle, in points: about 8 per device it shows (D13-A).
+	ClockOff         *clockOff `json:"clock_off,omitempty"`
+	ClockEstimatePct int       `json:"clock_estimate_pct"`
 	// MAC and LastSeen come from discovery: the Cube's MAC address and
 	// when it last answered.
 	MAC      string     `json:"mac,omitempty"`
 	LastSeen *time.Time `json:"last_seen,omitempty"`
 	// Problems are the Cube's devices with a problem, for a client that
 	// shows every Cube's (the web UI's header): a radio fault, a weak or
-	// low battery, a window open, with its times (problems.go).
+	// low battery, a clock off (device_clock.go), a window open, with its
+	// times (problems.go).
 	Problems []cubeProblem `json:"problems,omitempty"`
 	// FoundAddress is the host discovery last found the Cube at, which
 	// may differ from Address: the server connects through a proxy, or
@@ -2025,6 +2118,7 @@ func (s *Server) summary(rt *runtime, counts map[string]int) cubeView {
 	v.Rooms, v.Devices = view.Counts(snap, rt.hidden())
 	v.Problems = s.problemsOf(rt)
 	v.SlotsLow = rt.slotsState()
+	v.ClockOff, v.ClockEstimatePct = rt.clockState(), clockEstimate(v.Devices)
 	return v
 }
 
@@ -2130,6 +2224,7 @@ func (s *Server) getDevice(w http.ResponseWriter, r *http.Request) error {
 	d.Life = s.lifeView(r.Context(), rt, rf)
 	d.SetWindow(s.windowLimits())
 	rt.setBattery(&d.Device)
+	s.setClock(rt, &d.Device)
 	rt.setConfirmation(&d.Device)
 	rt.setMismatches(&d.Device)
 	if c != nil {
@@ -2453,9 +2548,13 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	// keepAlive asks whether the caller would be let in now, and sends
 	// the keep-alive where it would: false where the stream ends. A
 	// stream outlives neither a key revoked nor the first user of an
-	// open server (auth.go).
+	// open server (auth.go), nor a key's list of addresses narrowed past
+	// the stream's (AP KeyLife v1.3, D44-A).
 	keepAlive := func() bool {
 		q, ok := s.admittedNow(r.Context(), p)
+		if ok && s.keyFromRefused(r.Context(), q.token, s.fromOf(r)) != nil {
+			ok = false
+		}
 		if !ok {
 			s.log.Info("event stream ended: its caller is not let in any more", "cube", rt.cubeSerial(), "remote", s.clientIP(r))
 			return false

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,6 +31,121 @@ func openClocked(t *testing.T) (*Store, *atomic.Int64) {
 	}
 	t.Cleanup(func() { s.Close() })
 	return s, &at
+}
+
+// Migration 0107 is additive: a backup's and a copy's error kept before
+// it read back with their text alone, the code and params saved after it
+// read back across a reopen, a row without an error has no code, and a
+// binary for 106 opens the file; its down part takes it back to the one
+// at 106, its schema and every row.
+func TestServerBackupErrorsMigration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clock := fixedClock()
+	at106 := t.TempDir()
+	migrateOnly(t, at106, migrationsUpTo(t, 106), clock)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(at106)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := formatTime(clock())
+	for _, q := range []string{
+		`INSERT INTO server_backup_targets (uuid, name, kind, created_at, updated_at) VALUES ('t1', 'nas', 'webdav', '` + now + `', '` + now + `')`,
+		`INSERT INTO server_backups (uuid, time, trigger, state, error, tries) VALUES ('f1', '` + now + `', 'scheduled', 'failed', 'disk full', 1)`,
+		`INSERT INTO server_backup_copies (backup_id, target_id, state, error, tries) SELECT b.id, t.id, 'failed', '401', 1 FROM server_backups b, server_backup_targets t`,
+	} {
+		if _, err := db.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%v: %s", err, q)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := copyStore(t, at106)
+	migrateOnly(t, dir, migrationsUpTo(t, 107), clock)
+
+	old, err := Open(copyStore(t, dir), Options{Logger: quiet(), migrations: migrationsUpTo(t, 106), readerVersion: 106})
+	if err != nil {
+		t.Fatalf("a binary for 106: %v", err)
+	}
+	if v, mr := old.SchemaVersion(); v != 107 || mr != 24 {
+		t.Fatalf("a binary for 106 reads version %d, min_reader %d", v, mr)
+	}
+	old.Close()
+
+	down, err := fs.ReadFile(embeddedMigrations(), "0107_server_backup_errors.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	back := copyStore(t, dir)
+	w, err := sql.Open("sqlite", "file:"+filepath.ToSlash(Path(back)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{string(down), `DELETE FROM schema_version WHERE version = 107`} {
+		if _, err := w.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sameFile(t, at106, back, nil)
+
+	open := func() *Store {
+		t.Helper()
+		s, err := Open(dir, Options{Version: "test", Logger: quiet(), Now: clock})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	read := func(s *Store) (ServerBackup, ServerBackupCopy) {
+		t.Helper()
+		b, ok, err := s.ServerBackup(ctx, "f1")
+		if err != nil || !ok {
+			t.Fatalf("f1: %v %v", ok, err)
+		}
+		c, ok := b.Copy("t1")
+		if !ok {
+			t.Fatalf("f1 without its copy: %+v", b)
+		}
+		list, err := s.ServerBackups(ctx)
+		if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0], b) {
+			t.Fatalf("the list %+v %v, the backup %+v", list, err, b)
+		}
+		return b, c
+	}
+	s := open()
+	b, c := read(s)
+	if b.Error != "disk full" || b.ErrorCode != "" || b.ErrorParams != nil || c.Error != "401" || c.ErrorCode != "" || c.ErrorParams != nil {
+		t.Fatalf("rows of before: %+v %+v", b, c)
+	}
+	b.ErrorCode, b.ErrorParams = "no_space", map[string]any{"detail": "disk full"}
+	if _, err := s.SaveServerBackup(ctx, b); err != nil {
+		t.Fatal(err)
+	}
+	c.ErrorCode, c.ErrorParams = "http_status", map[string]any{"status": 507, "reason": map[string]any{"error": "x"}}
+	if err := s.SaveServerBackupCopy(ctx, "f1", c); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	s = open()
+	defer s.Close()
+	b, c = read(s)
+	if b.ErrorCode != "no_space" || !reflect.DeepEqual(b.ErrorParams, map[string]any{"detail": "disk full"}) {
+		t.Fatalf("the backup's code: %q %v", b.ErrorCode, b.ErrorParams)
+	}
+	if want := map[string]any{"status": float64(507), "reason": map[string]any{"error": "x"}}; c.ErrorCode != "http_status" || !reflect.DeepEqual(c.ErrorParams, want) {
+		t.Fatalf("the copy's code: %q %v", c.ErrorCode, c.ErrorParams)
+	}
+	// A binary of before takes a row's error away: no code without one.
+	if _, err := s.db.ExecContext(ctx, `UPDATE server_backups SET error = ''`); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := read(s); b.ErrorCode != "" || b.ErrorParams != nil {
+		t.Fatalf("a code without an error: %q %v", b.ErrorCode, b.ErrorParams)
+	}
 }
 
 // Migration 0103 is additive: a binary for 26 opens the file it made and

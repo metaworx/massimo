@@ -13,8 +13,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -28,6 +30,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cause"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
 
@@ -900,6 +903,74 @@ func TestNoRetryOfAnAnswer(t *testing.T) {
 	}
 }
 
+// A status the check does not take is known by its cause: a 403 to a
+// request without a token, as GitHub's rate limit answers, the status
+// alone, and one to a request with a token the sign-in refused; the
+// error's text as it was.
+func TestStatusCause(t *testing.T) {
+	pub, _ := testKey(t)
+	list := "/repos/" + Repo + "/releases"
+	for _, tc := range []struct {
+		token, code string
+		params      map[string]any
+	}{
+		{"", cause.UnexpectedStatus, map[string]any{"status": http.StatusForbidden}},
+		{"test-token", cause.SignInRefused, map[string]any{}},
+	} {
+		gh := newFakeGitHub(t)
+		gh.failFirst(list, http.StatusForbidden)
+		c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub, Token: tc.token}
+		_, err := c.Latest(context.Background(), "alpha")
+		want := "GET " + gh.srv.URL + list + "?per_page=100: 403 Forbidden"
+		tc.params["detail"] = want
+		if got, ok := cause.Of(err); !ok || err.Error() != want || got.Code != tc.code || !maps.Equal(got.Params, tc.params) {
+			t.Errorf("token %q: %v, cause %+v; want %q, %s %v", tc.token, err, got, want, tc.code, tc.params)
+		}
+	}
+}
+
+// A rate limit's 403 or 429 to a request with a token, which says so
+// with X-RateLimit-Remaining: 0 or Retry-After, is the status alone and
+// not the sign-in refused; a 403 with requests left, and a 401, are the
+// sign-in refused. The error's text is as it was.
+func TestStatusCauseRateLimited(t *testing.T) {
+	pub, _ := testKey(t)
+	list := "/repos/" + Repo + "/releases"
+	for _, tc := range []struct {
+		status        int
+		header, value string
+		limited       bool
+		code          string
+	}{
+		{http.StatusForbidden, "X-RateLimit-Remaining", "0", true, cause.UnexpectedStatus},
+		{http.StatusForbidden, "Retry-After", "60", true, cause.UnexpectedStatus},
+		{http.StatusTooManyRequests, "X-RateLimit-Remaining", "0", true, cause.UnexpectedStatus},
+		{http.StatusTooManyRequests, "Retry-After", "60", true, cause.UnexpectedStatus},
+		{http.StatusForbidden, "X-RateLimit-Remaining", "4999", false, cause.SignInRefused},
+		{http.StatusUnauthorized, "Retry-After", "60", false, cause.SignInRefused},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set(tc.header, tc.value)
+			w.WriteHeader(tc.status)
+		}))
+		c := &Client{API: srv.URL, Repo: Repo, HTTP: srv.Client(), Key: pub, Token: "test-token"}
+		_, err := c.Latest(context.Background(), "alpha")
+		srv.Close()
+		want := fmt.Sprintf("GET %s%s?per_page=100: %d %s", srv.URL, list, tc.status, http.StatusText(tc.status))
+		params := map[string]any{"detail": want}
+		if tc.code == cause.UnexpectedStatus {
+			params["status"] = tc.status
+		}
+		var status *cause.HTTPStatus
+		if !errors.As(err, &status) || status.RateLimited != tc.limited {
+			t.Errorf("%d, %s: %s: %v, rate limited want %v", tc.status, tc.header, tc.value, err, tc.limited)
+		}
+		if got, ok := cause.Of(err); !ok || err.Error() != want || got.Code != tc.code || !maps.Equal(got.Params, params) {
+			t.Errorf("%d, %s: %s: %v, cause %+v; want %q, %s %v", tc.status, tc.header, tc.value, err, got, want, tc.code, params)
+		}
+	}
+}
+
 // A wait between attempts ends with the context, and the answer that
 // came is the error.
 func TestRetryWaitEndsWithTheContext(t *testing.T) {
@@ -911,7 +982,8 @@ func TestRetryWaitEndsWithTheContext(t *testing.T) {
 	list := "/repos/" + Repo + "/releases"
 	gh.failFirst(list, 503, 503, 503)
 	c := &Client{API: gh.srv.URL, Repo: Repo, HTTP: gh.srv.Client(), Key: pub}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	// The first answer must come within the context: scaled.
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(200*time.Millisecond))
 	defer cancel()
 	start := time.Now()
 	_, err := c.Latest(ctx, "alpha")
@@ -977,6 +1049,9 @@ func TestNoAnswerGivesUp(t *testing.T) {
 	_, err := c.Latest(context.Background(), "alpha")
 	if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("no answer within %v (3 attempts)", answerWait)) || gh.count(list) != 3 {
 		t.Fatalf("got %v after %d requests", err, gh.count(list))
+	}
+	if got, ok := cause.Of(err); !ok || got.Code != cause.TimedOut {
+		t.Errorf("the cause of %v: %+v, want %s", err, got, cause.TimedOut)
 	}
 }
 

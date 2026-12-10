@@ -5,16 +5,20 @@ package server
 
 // The log's unsettled warnings and errors (AP LogAlerts v1.0, Block 1):
 // each kind settled by its counterpart for the same Cube, a hold by its
-// end, one without a counterpart left; a device's flag while it is set.
+// end, one without a counterpart left; a device's flag while it is set;
+// a failed sign-in until someone who may settles it (AP FailedSignIns
+// v1.0, Block 1).
 
 import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -303,6 +307,7 @@ func TestLogAlertsRoute(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored(), withOptions(Options{PollInterval: 100 * time.Millisecond}))
 	fc, ts, st := r.fc, r.ts, r.st
+	fc.KeepErrors(true) // the transmit error lasts through the automatic reset of its report, until the test clears it
 	ctx := t.Context()
 	row, _, _ := st.Cube(ctx, "KEQ0000100")
 	add := func(ev event, cubeID int64) {
@@ -642,8 +647,9 @@ func TestLogAlertsSeenAndLines(t *testing.T) {
 // settles too, carry settle and are settled so as well (Block 4,
 // D15-A), and so is a wall thermostat's mode reset, which its room's
 // agreement settles too (Block 5, D16-A). A disconnect, which the next
-// connect settles, is 409; an unknown id 404, and so is an audit line
-// for a person without audit.
+// connect settles, is 409; an unknown id 404, and so is a failed sign-in
+// on another's name for a person who does not see it, which an owner
+// settles (AP FailedSignIns v1.0, D1-C: TestSettleFailedSignIn).
 func TestLogAlertSettle(t *testing.T) {
 	t.Parallel()
 	r := startServer(t, stored())
@@ -669,7 +675,7 @@ func TestLogAlertSettle(t *testing.T) {
 		t.Fatalf("the alerts: %v", ids)
 	}
 	for _, a := range open {
-		want := a.Kind != "disconnected" && a.Kind != "login_failed"
+		want := a.Kind != "disconnected"
 		if settle := a.Settle != nil && *a.Settle; settle != want {
 			t.Errorf("%s: settle %v, want %v", a.Kind, a.Settle, want)
 		}
@@ -752,8 +758,8 @@ func TestLogAlertSettle(t *testing.T) {
 	if code, body := settleID(ben, failed); code != 404 || codeOf(body) != "alert_unknown" {
 		t.Errorf("the audit's line for ben, without audit: %d %s, want 404 alert_unknown", code, body)
 	}
-	if code, body := settleID(anna, failed); code != 409 {
-		t.Errorf("the audit's line for anna, with audit: %d %s, want 409: a sign-in settles it", code, body)
+	if code, body := settleID(anna, failed); code != 200 {
+		t.Errorf("the failed sign-in for anna, an owner: %d %s, want 200", code, body)
 	}
 	if code, _ := settle(anna, "x"); code != 400 {
 		t.Errorf("a bad id: %d, want 400", code)
@@ -842,6 +848,379 @@ func TestSettledSettles(t *testing.T) {
 	}
 	if want := []int64{3, 8, 10, 12, 24, 34}; !slices.Equal(got, want) {
 		t.Fatalf("unsettled %v, want %v", got, want)
+	}
+}
+
+// An alert is settled by a line logged after it whatever their times,
+// as where the server's clock was set back between them (AP ClockWakeup
+// v1.1, Block 5): a disconnect by a connect stamped an hour before it,
+// and a failed sign-in stamped an hour ahead by its settle, among the
+// alerts and among the person's own (GET /api/v1/me).
+func TestAlertsSettledByOrder(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	row, _, _ := st.Cube(t.Context(), "KEQ0000100")
+	anna := userToken(t, st, "anna", store.RoleOwner)
+	now := time.Now()
+	insertLine(t, st, row.ID, event{Kind: "disconnected", Time: now})
+	if got, _ := alertsOf(t, ts, anna, ""); len(got) != 1 || got[0].Kind != "disconnected" {
+		t.Fatalf("the alerts: %+v, want the disconnect", got)
+	}
+	insertLine(t, st, row.ID, event{Kind: "connected", Time: now.Add(-time.Hour), Summary: map[string]any{"cause": "loss"}})
+	if got, _ := alertsOf(t, ts, anna, ""); len(got) != 0 {
+		t.Errorf("the alerts: %+v, want the disconnect settled by the connect logged after it, an hour earlier by its time", got)
+	}
+
+	own := func() []failedSignIn {
+		t.Helper()
+		code, body := callAPI(t, ts, "GET", "/api/v1/me", anna, "")
+		var me struct {
+			FailedSignIns []failedSignIn `json:"failed_sign_ins"`
+		}
+		if err := json.Unmarshal([]byte(body), &me); code != 200 || err != nil {
+			t.Fatalf("GET /api/v1/me: %d %v %s", code, err, body)
+		}
+		return me.FailedSignIns
+	}
+	failed := addFailedSignIn(t, st, "anna", now.Add(time.Hour))
+	if got := own(); len(got) != 1 || got[0].ID != failed {
+		t.Fatalf("anna's own failed sign-ins: %+v, want %d", got, failed)
+	}
+	if code, e := settleAlert(t, ts, anna, failed); code != 200 {
+		t.Fatalf("anna settles her failed sign-in: %d %s", code, e)
+	}
+	if got, _ := alertsOf(t, ts, anna, ""); slices.Contains(alertIDs(got), failed) {
+		t.Errorf("the alerts after the settle: %+v, want no %d", got, failed)
+	}
+	if got := own(); len(got) != 0 {
+		t.Errorf("anna's own failed sign-ins after the settle: %+v, want none: the settle is logged after it, an hour earlier by its time", got)
+	}
+}
+
+// addFailedSignIn writes into the store a failed sign-in on name, at at
+// or now for the zero time, as logSignIn writes one, and answers its
+// line's id.
+func addFailedSignIn(t *testing.T, st *store.Store, name string, at time.Time) int64 {
+	t.Helper()
+	insertLine(t, st, 0, event{Kind: "login_failed", Source: "server", Level: "warn", Time: at,
+		Summary: map[string]any{"user": name, "remote": "192.0.2.10"}, audit: true})
+	return storekit.Events(t, st, store.EventQuery{Kind: "login_failed", Audit: true, Limit: 1})[0].ID
+}
+
+// signInAlerts are the alerts of token's user, each a failed sign-in, by
+// their lines' ids: whether each has settle.
+func signInAlerts(t *testing.T, ts *httptest.Server, token string) map[int64]bool {
+	t.Helper()
+	alerts, _ := alertsOf(t, ts, token, "")
+	out := map[int64]bool{}
+	for _, a := range alerts {
+		if a.Kind != "login_failed" {
+			t.Fatalf("an alert %+v, want failed sign-ins alone", a)
+		}
+		out[a.ID] = a.Settle != nil && *a.Settle
+	}
+	return out
+}
+
+// settleAlert asks token's user to settle the alert of line id, and
+// answers the status and the error's code.
+func settleAlert(t *testing.T, ts *httptest.Server, token string, id int64) (int, string) {
+	t.Helper()
+	status, body := callAPI(t, ts, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(id, 10)+"/settle", token, "")
+	var e struct {
+		Code string `json:"code"`
+	}
+	json.Unmarshal([]byte(body), &e)
+	return status, e.Code
+}
+
+// A failed sign-in stays open: a later sign-in of the same name, which
+// the log keeps too, settles it no more (AP FailedSignIns v1.0, Block 1:
+// D1-C), also for the one who signed in.
+func TestFailedSignInStays(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	if _, err := st.AddUser(t.Context(), store.User{Name: "anna", Role: store.RoleOwner}, "anna-pass", 0); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"wrong"}`); code != 401 {
+		t.Fatalf("a wrong password: %d %s", code, body)
+	}
+	code, body := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"anna-pass"}`)
+	if code != 200 {
+		t.Fatalf("the right one: %d %s", code, body)
+	}
+	var sess struct {
+		Token string `json:"token"`
+	}
+	json.Unmarshal([]byte(body), &sess)
+	var lines []event
+	if code := getJSON(t, ts, sess.Token, "/api/v1/log?kind=login", &lines); code != 200 || len(lines) != 1 {
+		t.Fatalf("the sign-in's line: %d %+v", code, lines)
+	}
+	alerts, level := alertsOf(t, ts, sess.Token, "")
+	if len(alerts) != 1 || alerts[0].Kind != "login_failed" || alerts[0].ID >= lines[0].ID || level != "warn" || alerts[0].Settle == nil || !*alerts[0].Settle {
+		t.Fatalf("the alerts after the sign-in %d: %+v at %q, want the failed one before it, to settle", lines[0].ID, alerts, level)
+	}
+}
+
+// A failed sign-in is settled by hand by who may (AP FailedSignIns v1.0,
+// Block 1: D1-C, D9-A, D10-A, D11-A). A holder of users settles any
+// name's, an unknown name's among them, and has them among its alerts
+// also without audit; a holder of guests a guest's, which it sees without
+// audit, and no other: 404 where it does not see it, 403 where audit
+// shows it; a person their own, without audit and without it among their
+// alerts, but none from before their account was made. The settled line
+// is the audit's, and settles the alert for every reader, with audit or
+// without.
+func TestSettleFailedSignIn(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	for _, role := range []store.Role{
+		{Key: "keeper", Capabilities: []string{"read", "users"}},
+		{Key: "host", Capabilities: []string{"read", "guests", "audit"}},
+		{Key: "auditor", Capabilities: []string{"read", "audit"}},
+	} {
+		if _, err := st.AddRole(t.Context(), role, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// on ben's name before his account was made, as on a removed user's
+	before := addFailedSignIn(t, st, "ben", time.Now().Add(-time.Hour))
+	olga := userToken(t, st, "olga", store.RoleOwner)
+	kim := userToken(t, st, "kim", "keeper")            // users, without audit
+	mona := userToken(t, st, "mona", store.RoleManager) // guests, without audit
+	hugo := userToken(t, st, "hugo", "host")            // guests and audit
+	ada := userToken(t, st, "ada", "auditor")           // audit alone
+	ben := userToken(t, st, "ben", store.RoleViewer)    // none of them
+	gina := userToken(t, st, "gina", store.RoleGuest)
+	nobody := addFailedSignIn(t, st, "nobody", time.Time{}) // no user's name
+	guest1 := addFailedSignIn(t, st, "gina", time.Time{})
+	guest2 := addFailedSignIn(t, st, "gina", time.Time{})
+	ben1 := addFailedSignIn(t, st, "ben", time.Time{})
+	ben2 := addFailedSignIn(t, st, "ben", time.Time{})
+	adas := addFailedSignIn(t, st, "ada", time.Time{})
+
+	sees := func(who, token string, want map[int64]bool) {
+		t.Helper()
+		if got := signInAlerts(t, ts, token); !maps.Equal(got, want) {
+			t.Errorf("%s's alerts %v, want %v (line: settle)", who, got, want)
+		}
+	}
+	all := map[int64]bool{before: true, nobody: true, guest1: true, guest2: true, ben1: true, ben2: true, adas: true}
+	sees("olga", olga, all)
+	sees("kim", kim, all)
+	sees("mona", mona, map[int64]bool{guest1: true, guest2: true})
+	sees("hugo", hugo, map[int64]bool{before: false, nobody: false, guest1: true, guest2: true, ben1: false, ben2: false, adas: false})
+	sees("ada", ada, map[int64]bool{before: false, nobody: false, guest1: false, guest2: false, ben1: false, ben2: false, adas: true})
+	sees("ben", ben, map[int64]bool{})
+	sees("gina", gina, map[int64]bool{})
+
+	for _, c := range []struct {
+		what, token string
+		line        int64
+		status      int
+		code        string
+	}{
+		{"ben, a guest's", ben, guest1, 404, "alert_unknown"},
+		{"ben, an unknown name's", ben, nobody, 404, "alert_unknown"},
+		{"ben, one on his name from before his account", ben, before, 404, "alert_unknown"},
+		{"mona, an unknown name's", mona, nobody, 404, "alert_unknown"},
+		{"mona, no guest's", mona, ben1, 404, "alert_unknown"},
+		{"hugo, an unknown name's that he sees", hugo, nobody, 403, "alert_settle_forbidden"},
+		{"hugo, no guest's that he sees", hugo, ben1, 403, "alert_settle_forbidden"},
+		{"ada, a guest's that she sees", ada, guest1, 403, "alert_settle_forbidden"},
+	} {
+		if status, code := settleAlert(t, ts, c.token, c.line); status != c.status || code != c.code {
+			t.Errorf("%s: %d %s, want %d %s", c.what, status, code, c.status, c.code)
+		}
+	}
+	settles := []struct {
+		by, token string
+		line      int64
+	}{
+		{"ben", ben, ben1},     // his own, without audit and not among his alerts
+		{"ada", ada, adas},     // her own, among her alerts
+		{"mona", mona, guest1}, // a guest's, without audit
+		{"hugo", hugo, guest2}, // a guest's
+		{"kim", kim, nobody},   // an unknown name's, without audit
+		{"olga", olga, before}, // a user's
+	}
+	for _, c := range settles {
+		if status, code := settleAlert(t, ts, c.token, c.line); status != 200 {
+			t.Fatalf("%s settles line %d: %d %s", c.by, c.line, status, code)
+		}
+	}
+	for _, token := range []string{ben, olga} {
+		if status, code := settleAlert(t, ts, token, ben1); status != 404 || code != "alert_unknown" {
+			t.Errorf("a failed sign-in settled again: %d %s, want 404 alert_unknown", status, code)
+		}
+	}
+	sees("olga after the settles", olga, map[int64]bool{ben2: true})
+	sees("kim after the settles", kim, map[int64]bool{ben2: true})
+	sees("mona after the settles", mona, map[int64]bool{})
+	sees("hugo after the settles", hugo, map[int64]bool{ben2: false})
+	sees("ada after the settles", ada, map[int64]bool{ben2: false})
+
+	var lines []event
+	if code := getJSON(t, ts, olga, "/api/v1/log?kind=settled", &lines); code != 200 || len(lines) != len(settles) {
+		t.Fatalf("the settled lines: %d %+v", code, lines)
+	}
+	for i, want := range settles {
+		l := lines[i]
+		if l.Level != "info" || l.Source != "system" || l.CubeSerial != "" || summaryID(&l, "line") != want.line || summaryText(&l, "kind") != "login_failed" ||
+			l.By == nil || l.By.Name != want.by {
+			t.Errorf("settled line %d: %+v, want line %d, kind login_failed, by %s, the server's at info", i, l, want.line, want.by)
+		}
+	}
+	for who, token := range map[string]string{"kim": kim, "ben": ben} {
+		var unseen []event
+		if code := getJSON(t, ts, token, "/api/v1/log?kind=settled", &unseen); code != 200 || len(unseen) != 0 {
+			t.Errorf("%s's settled lines, without audit: %d %+v, want none: they are the audit's", who, code, unseen)
+		}
+	}
+}
+
+// GET /api/v1/me, and the answer a sign-in gives, list the failed
+// sign-ins on a regular user's own name since the account was made that
+// nobody has settled, newest first (AP FailedSignIns v1.0, Block 1: D5-B,
+// D11-A): none of another name, none from before the account, none once
+// settled, and then no field; none through an integration, and none on an
+// open server, where anyone settles them.
+func TestMeFailedSignIns(t *testing.T) {
+	t.Parallel()
+	r := startServer(t, stored())
+	ts, st := r.ts, r.st
+	ctx := t.Context()
+	addFailedSignIn(t, st, "anna", time.Now().Add(-time.Hour)) // before her account
+	userToken(t, st, "olga", store.RoleOwner)
+	anna, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleViewer}, "anna-pass", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, err := st.AddToken(ctx, anna.ID, store.TokenAPI, "test", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	userToken(t, st, "ben", store.RoleViewer)
+	signIn := func(name, password string) (int, string) {
+		t.Helper()
+		return callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"`+name+`","password":"`+password+`"}`)
+	}
+	for _, name := range []string{"anna", "ben", " Anna"} {
+		if code, body := signIn(name, "wrong"); code != 401 {
+			t.Fatalf("a wrong password of %q: %d %s", name, code, body)
+		}
+	}
+	rows := storekit.Events(t, st, store.EventQuery{Kind: "login_failed", Audit: true, Limit: 10})
+	if len(rows) != 4 {
+		t.Fatalf("the failed sign-ins: %v", rows)
+	}
+	both := []int64{rows[0].ID, rows[2].ID} // " Anna", then "anna": ben's between
+	listed := func(what, body string) []int64 {
+		t.Helper()
+		var out struct {
+			FailedSignIns []failedSignIn `json:"failed_sign_ins"`
+		}
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatalf("%s: %v: %s", what, err, body)
+		}
+		var ids []int64
+		for _, f := range out.FailedSignIns {
+			if f.Remote != "127.0.0.1" || f.Time.Before(anna.CreatedAt) {
+				t.Errorf("%s: %+v, want it from 127.0.0.1, since the account", what, f)
+			}
+			ids = append(ids, f.ID)
+		}
+		if len(ids) == 0 && strings.Contains(body, "failed_sign_ins") {
+			t.Errorf("%s: an empty failed_sign_ins, want none: %s", what, body)
+		}
+		return ids
+	}
+	me := func(token string) string {
+		t.Helper()
+		code, body := callAPI(t, ts, "GET", "/api/v1/me", token, "")
+		if code != 200 {
+			t.Fatalf("GET /api/v1/me: %d %s", code, body)
+		}
+		return body
+	}
+	if got := listed("me", me(key)); !slices.Equal(got, both) {
+		t.Fatalf("me: %v, want %v, newest first", got, both)
+	}
+	if got := signInAlerts(t, ts, key); len(got) != 0 {
+		t.Errorf("anna's alerts, without users, guests or audit: %v, want none", got)
+	}
+	code, body := signIn("anna", "anna-pass")
+	if code != 200 {
+		t.Fatalf("anna signs in: %d %s", code, body)
+	}
+	var sess struct {
+		Token string `json:"token"`
+	}
+	json.Unmarshal([]byte(body), &sess)
+	if got := listed("the sign-in's answer", body); !slices.Equal(got, both) {
+		t.Errorf("the sign-in's answer: %v, want %v", got, both)
+	}
+	if got := listed("me after the sign-in", me(sess.Token)); !slices.Equal(got, both) {
+		t.Errorf("me after the sign-in: %v, want %v: a sign-in settles nothing", got, both)
+	}
+
+	// Through an integration: its key, and a call for its user linked to
+	// anna, which neither sees nor settles hers.
+	i, ikey := registerHA(t, st, []string{"read"})
+	if _, err := st.IntegrationUser(ctx, i, store.IntegrationSeen{Subject: haAnna, Name: "Anna", Level: LevelView}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.LinkIntegrationUser(ctx, i.ID, haAnna, anna.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	for what, headers := range map[string]map[string]string{"the integration's key": nil, "a call for anna's": as(haAnna, LevelView)} {
+		resp, body := callWith(t, ts, "GET", "/api/v1/me", ikey, "", headers)
+		if resp.StatusCode != 200 || strings.Contains(body, "failed_sign_ins") {
+			t.Errorf("me through %s: %d %s, want no failed_sign_ins", what, resp.StatusCode, body)
+		}
+	}
+	resp, body := callWith(t, ts, "POST", "/api/v1/log/alerts/"+strconv.FormatInt(both[0], 10)+"/settle", ikey, "", as(haAnna, LevelView))
+	if resp.StatusCode != 404 || !strings.Contains(body, "alert_unknown") {
+		t.Errorf("anna's settled through an integration: %d %s, want 404 alert_unknown", resp.StatusCode, body)
+	}
+
+	if status, code := settleAlert(t, ts, sess.Token, both[0]); status != 200 {
+		t.Fatalf("anna settles the newer: %d %s", status, code)
+	}
+	if got := listed("me after one settle", me(sess.Token)); !slices.Equal(got, both[1:]) {
+		t.Errorf("me after one settle: %v, want %v", got, both[1:])
+	}
+	if status, code := settleAlert(t, ts, key, both[1]); status != 200 {
+		t.Fatalf("anna settles the older: %d %s", status, code)
+	}
+	if got := listed("me after both settles", me(sess.Token)); len(got) != 0 {
+		t.Errorf("me after both settles: %v, want none", got)
+	}
+	code, body = signIn("anna", "anna-pass")
+	if got := listed("a sign-in after both settles", body); code != 200 || len(got) != 0 {
+		t.Errorf("a sign-in after both settles: %d %v", code, got)
+	}
+
+	// An open server, which has no regular user: nobody's own, and anyone
+	// from the local network settles them.
+	open := startServer(t, stored())
+	line := addFailedSignIn(t, open.st, "anna", time.Time{})
+	if code, body := callAPI(t, open.ts, "GET", "/api/v1/me", "", ""); code != 200 || strings.Contains(body, "failed_sign_ins") {
+		t.Errorf("me on an open server: %d %s, want no failed_sign_ins", code, body)
+	}
+	if got := signInAlerts(t, open.ts, ""); !maps.Equal(got, map[int64]bool{line: true}) {
+		t.Errorf("the open server's alerts: %v, want %d to settle", got, line)
+	}
+	if status, code := settleAlert(t, open.ts, "", line); status != 200 {
+		t.Errorf("the settle on the open server: %d %s", status, code)
+	}
+	if got := signInAlerts(t, open.ts, ""); len(got) != 0 {
+		t.Errorf("the open server's alerts after the settle: %v, want none", got)
 	}
 }
 

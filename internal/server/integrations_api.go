@@ -94,7 +94,10 @@ type integrationView struct {
 	RequestExpires  time.Time `json:"request_expires,omitzero"`
 	RequestRemote   string    `json:"request_remote,omitempty"`
 	KeyIssuedAt     time.Time `json:"key_issued_at,omitzero"`
-	CreatedAt       time.Time `json:"created_at"`
+	// KeyFrom is the list of addresses its approval held its key to (AP
+	// KeyLife v1.3, D25-A, D44-A), absent for anywhere.
+	KeyFrom   []string  `json:"key_from,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
 	// Seen says the last look at the LAN saw its installation id: the
 	// confirmation of a request's.
 	Seen bool `json:"seen,omitempty"`
@@ -106,7 +109,7 @@ type integrationView struct {
 // where it came from.
 func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrationView {
 	v := integrationView{UUID: i.UUID, Kind: i.Kind, Name: store.IntegrationName(i), ReportedName: i.Name, State: i.State, InstanceID: i.InstanceID, PendingInstance: i.PendingInstance,
-		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, KeyIssuedAt: i.KeyIssuedAt, CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
+		URL: i.URL, Version: i.AppVersion, MaxCaps: i.MaxCaps, KeyIssuedAt: i.KeyIssuedAt, KeyFrom: prefixStrings(i.KeyFrom), CreatedAt: i.CreatedAt, Seen: s.instanceSeen(i.InstanceID)}
 	if i.State == store.IntegrationPending {
 		v.RequestCode, v.RequestExpires, v.RequestRemote = i.RequestCode, i.RequestExpires, i.RequestRemote
 	} else {
@@ -127,6 +130,10 @@ func (s *Server) viewIntegration(r *http.Request, i store.Integration) integrati
 // requests waiting with its Retry-After; a bad installation id, which
 // the integration sends and no page, without a code.
 func integrationFail(err error) error {
+	var he *httpError
+	if errors.As(err, &he) {
+		return err // a refusal of the handler's own change, the password's ask say
+	}
 	switch {
 	case errors.Is(err, store.ErrTooManyRequests):
 		return withRetryAfter(refuseSaying(http.StatusTooManyRequests, err.Error(), codeIntegrationsWaiting), 60)
@@ -233,16 +240,20 @@ func checkMaxCaps(caps []string) error {
 }
 
 // approveIntegration handles POST /api/v1/integrations/{uuid}/approve:
-// {"max_caps": [...], "attach": "<uuid>"}, both optional; the maximum is
-// the whole role integration by default.
+// {"max_caps": [...], "attach": "<uuid>", "key_from_request": true}, each
+// optional; the maximum is the whole role integration by default, and
+// key_from_request holds the key the integration collects to the address
+// its request came from (AP KeyLife v1.3, D25-A, D44-A), 400 where that
+// is not known; without it the key is let in from anywhere.
 func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
 		return err
 	}
 	var req struct {
-		MaxCaps *[]string `json:"max_caps"`
-		Attach  string    `json:"attach"`
+		MaxCaps        *[]string `json:"max_caps"`
+		Attach         string    `json:"attach"`
+		KeyFromRequest bool      `json:"key_from_request"`
 	}
 	if r.ContentLength != 0 {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -258,7 +269,21 @@ func (s *Server) approveIntegration(w http.ResponseWriter, r *http.Request) erro
 	} else if req.Attach == "" {
 		caps = slices.Clone(integrationCeiling)
 	}
-	i, err := st.ApproveIntegration(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID())
+	// An integration approved gets a key and its rights (AP KeyLife v1.3,
+	// Block 10).
+	if err := s.asks(r, askGive); err != nil {
+		return err
+	}
+	// key_from_request: the store reads the request's address in the
+	// approval's transaction (AP KeyLife v1.3, D25-A, D44-A).
+	i, revoked, err := st.ApproveIntegrationFrom(r.Context(), r.PathValue("uuid"), caps, req.Attach, principalOf(r).userID(), req.KeyFromRequest)
+	// The keys an attach revoked, each a row of the audit (AP
+	// IntegrationLeftovers, D29-A), also where the read after the commit
+	// failed: attach names the integration, which i then does not.
+	s.auditRevokedKeys(r, req.Attach, revoked)
+	if errors.Is(err, store.ErrRequestFromUnknown) {
+		return fail(http.StatusBadRequest, "%v", err)
+	}
 	if err != nil {
 		return integrationFail(err)
 	}
@@ -284,6 +309,11 @@ func (s *Server) refuseIntegration(w http.ResponseWriter, r *http.Request) error
 func (s *Server) acceptInstance(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
+		return err
+	}
+	// Another installation takes the integration's rights (AP KeyLife v1.3,
+	// Block 10).
+	if err := s.asks(r, askGive); err != nil {
 		return err
 	}
 	i, err := st.AcceptInstance(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
@@ -323,7 +353,36 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 	if req.Name != nil && (strings.TrimSpace(*req.Name) == "" || len(*req.Name) > maxDisplayName) {
 		return refuse(http.StatusBadRequest, codeIntegrationNameLength, maxDisplayName)
 	}
+	// A capability added to the maximum, or the integration made active
+	// again, gives rights (AP KeyLife v1.3, Block 10); the name, a
+	// narrower maximum and disabling take them away, unasked. One not found
+	// is the write's 404. Judged on the row read, and again on the row
+	// written, so that a narrower maximum or a disabling made meanwhile is
+	// not undone unasked.
+	gives := func(was store.Integration) bool {
+		return req.MaxCaps != nil && slices.ContainsFunc(*req.MaxCaps, func(c string) bool { return !slices.Contains(was.MaxCaps, c) }) ||
+			req.State != nil && *req.State == store.IntegrationActive && was.State == store.IntegrationDisabled
+	}
+	passed := false
+	if req.MaxCaps != nil || req.State != nil {
+		was, ok, err := st.IntegrationByUUID(r.Context(), r.PathValue("uuid"))
+		if err != nil {
+			return integrationFail(err)
+		}
+		if ok && gives(was) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
+	}
 	i, err := st.SetIntegration(r.Context(), r.PathValue("uuid"), func(i *store.Integration) error {
+		if !passed && gives(*i) {
+			if err := s.asks(r, askGive); err != nil {
+				return err
+			}
+			passed = true
+		}
 		if req.Name != nil {
 			i.DisplayName = strings.TrimSpace(*req.Name)
 		}
@@ -343,13 +402,17 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request) error {
 }
 
 // deleteIntegration handles DELETE /api/v1/integrations/{uuid}: its key
-// revoked, the integration disabled; its users and links stay.
+// revoked, the integration disabled; its users and links stay. Each key
+// it revoked is a row of the audit (AP IntegrationLeftovers, D29-A).
 func (s *Server) deleteIntegration(w http.ResponseWriter, r *http.Request) error {
 	st, err := s.userStore()
 	if err != nil {
 		return err
 	}
-	if err := st.RevokeIntegration(r.Context(), r.PathValue("uuid"), principalOf(r).userID()); err != nil {
+	revoked, err := st.RevokeIntegration(r.Context(), r.PathValue("uuid"), principalOf(r).userID())
+	// Also where only the read after the commit failed: the keys are gone.
+	s.auditRevokedKeys(r, r.PathValue("uuid"), revoked)
+	if err != nil {
 		return integrationFail(err)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -473,6 +536,11 @@ func (s *Server) putIntegrationUser(w http.ResponseWriter, r *http.Request) erro
 			return a.rankFail(u.Role, "integrations")
 		}
 		to = u.ID
+		// The integration's user then acts with the user's role (AP KeyLife
+		// v1.3, Block 10); an unlink takes that away, unasked.
+		if err := s.asks(r, askGive); err != nil {
+			return err
+		}
 	}
 	id, err := st.LinkIntegrationUser(r.Context(), i.ID, strings.ToLower(r.PathValue("id")), to, principalOf(r).userID())
 	switch {

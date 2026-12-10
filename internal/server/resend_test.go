@@ -100,6 +100,7 @@ func TestUnconfirmedRoomCommandResent(t *testing.T) {
 	t.Parallel()
 	r := startDrift(t, nil, resendOptions(400*time.Millisecond, 0))
 	r.fc.SetDeaf(0x0a0205, true)
+	r.fc.KeepErrors(true) // the Cube flags the deaf member again at each radiogram
 	r.flag(0x0a0205)
 	reset := cube.CmdResetError(0x0a0205).String()
 	sent := r.lines.Mark()

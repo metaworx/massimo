@@ -34,10 +34,33 @@ var roleSets = map[string][]string{
 
 // storeOptions are the options of a server over a store in dir with a
 // bootstrap token: discovery answers at once, so a run of every route
-// stays quick.
+// stays quick. The password's asks are off (asksOff; AP KeyLife, D40-A),
+// as these tests predate them; askingOptions turns them on.
 func storeOptions(t *testing.T, dir, token string) Options {
 	t.Helper()
 	return storeOptionsAt(t, dir, token, nil)
+}
+
+// askingOptions are storeOptions with the password's asks on, as every
+// server serve builds has them (asks.go; AP KeyLife v1.3, Block 9).
+func askingOptions(t *testing.T, dir, token string) Options {
+	t.Helper()
+	o := storeOptions(t, dir, token)
+	o.asksOff = false
+	return o
+}
+
+// proofFor is a proof of the password of the user of id userID, as the
+// sign-in with the purpose proof gives it (issueProof), for the header
+// ProofHeader of a request that asks; good once, for 5 minutes of the
+// server's ask clock.
+func proofFor(t *testing.T, s *Server, userID int64) string {
+	t.Helper()
+	proof, _ := s.logins.issueProof(userID, s.askNow())
+	if proof == "" {
+		t.Fatal("no proof issued")
+	}
+	return proof
 }
 
 // storeOptionsAt is storeOptions with the store's clock now (nil for the
@@ -54,7 +77,7 @@ func storeOptionsAt(t *testing.T, dir, token string, now func() time.Time) Optio
 		}
 	}
 	return Options{Store: st, Token: token, DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{"127.0.0.1:9"}, DiscoveryWait: 20 * time.Millisecond,
-		pushClient: loopbackOnly, pushRetry: []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}}
+		pushClient: loopbackOnly, pushRetry: []time.Duration{10 * time.Millisecond, 10 * time.Millisecond, 10 * time.Millisecond}, asksOff: true}
 }
 
 // userToken adds a user with a role and returns an API key of it.
@@ -65,6 +88,35 @@ func userToken(t *testing.T, st *store.Store, name, role string) string {
 		t.Fatal(err)
 	}
 	_, secret, err := st.AddToken(t.Context(), u.ID, store.TokenAPI, "test", time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
+// signedIn returns a session of the user name as a sign-in by a password
+// or a provider makes it, made from no key: the bearer that may keep a
+// key from the idle limit, which an API key and a session made from one
+// may not (AP KeyLife, D9-A, D15-A).
+func signedIn(t *testing.T, st *store.Store, name string) string {
+	t.Helper()
+	u, ok, err := st.User(t.Context(), name)
+	if err != nil || !ok {
+		t.Fatalf("user %s: %v %v", name, ok, err)
+	}
+	_, secret, err := st.AddToken(t.Context(), u.ID, store.TokenSession, "Firefox", time.Now().Add(SessionLifetime))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return secret
+}
+
+// keySession returns a session made from the API key keyID, as
+// POST /api/v1/login/key makes it (its key_id): it counts as the key for
+// that key's life (AP KeyLife, D9-A).
+func keySession(t *testing.T, st *store.Store, keyID int64) string {
+	t.Helper()
+	_, secret, err := st.AddKeySession(t.Context(), keyID, "phone", time.Now().Add(SessionLifetime))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -127,10 +127,10 @@ type Event struct {
 	CommandID int64
 	// RoomID is the room the row belongs to, the rooms.id of the device's
 	// room when the event was emitted, or of the room itself for a room's
-	// own event; 0 for none (migration 0106).
+	// own event; 0 for none (migration 0300).
 	RoomID int64
 	// DeviceID is the device's life the row belongs to, the devices.id;
-	// 0 for none (migration 0106).
+	// 0 for none (migration 0300).
 	DeviceID int64
 	// Visibility is VisibilityRead or VisibilityAudit; "" is read.
 	Visibility string

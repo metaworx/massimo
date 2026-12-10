@@ -42,7 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, busy_state, hold, scroll_width, settled, wait_held, wait_until
+from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until
 from test_room_more import open_list
 
 # The room of the id given, else the first with two reported
@@ -518,7 +518,7 @@ def test_the_rooms_presets_over_a_wall_thermostats(page, case, reads):
             assert sent[-1]["temp"] == 21, f"the room's comfort sent: {sent}"
             answer_all(page, held, PENDING)
         finally:
-            page.unroute(PUT)
+            unhold(page, PUT, held)
         assert not asked, f"no detail asked for: {asked}"
     finally:
         told.close()
@@ -605,7 +605,7 @@ def test_marks_and_off(page, case, reads):
             tile.locator(".pending-cancel").click()
             assert not sent, f"nothing sent: {sent}"
         finally:
-            page.unroute(PUT)
+            unhold(page, PUT, held)
 
         # The marks' colour: the accent, as SET's icon and the row's
         # Actual, in light and in dark.
@@ -1267,7 +1267,7 @@ def test_a_choice_or_a_typed_value_sends_the_setpoint(page, case, reads):
         assert len(sent) == 4, f"one PUT each: {sent}"
     finally:
         answer_all(page, held, '{"ok": true, "devices": []}')
-        page.unroute(PUT)
+        unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
 
@@ -1334,7 +1334,7 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
         assert len(sent) == 4, f"one PUT for each case that sends, none for the stepped value dropped: {sent}"
     finally:
         answer_all(page, held, '{"ok": true, "devices": []}')
-        page.unroute(PUT)
+        unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
 
@@ -1378,7 +1378,7 @@ def test_a_value_outside_the_list_is_marked_and_not_sent(page, case, reads):
         assert sent == [], f"nothing sent: {sent}"
     finally:
         answer_all(page, held, '{"ok": true, "devices": []}')
-        page.unroute(PUT)
+        unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
 
@@ -1480,7 +1480,7 @@ def test_sets_list_by_keyboard(page, case, reads):
         assert not m["shown"] and m["btnFocus"], f"Escape closes it, the focus on the chevron: {m}"
     finally:
         answer_all(page, held, '{"ok": true, "devices": []}')
-        page.unroute(PUT)
+        unhold(page, PUT, held)
         page.keyboard.press("Escape")
         page.set_viewport_size(size)
         told.close()
@@ -1755,7 +1755,7 @@ def test_a_cube_change_reads_its_rooms_at_once(page, case):
         body = [{"id": 1, "name": "Other Cube's room", "ready": True, "devices": []}] if "/rooms" in route.request.url else []
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
     hold(page, pattern, "GET", held, sent)
-    page.route("**/api/v1/cubes/%s/**" % other, answer_other)
+    safe_route(page, "**/api/v1/cubes/%s/**" % other, answer_other)
     try:
         page.evaluate("() => { loadRooms().catch(() => {}); }")
         assert wait_held(page, held), "the first Cube's read is on its way"
@@ -1870,7 +1870,7 @@ def test_members_line(page, case, reads):
         told.set({b["rf"]: {"setpoint": 18, "mode": "manual"}})
         assert wait_until(page, line_shown(page, sel), 5), "a change by hand after the write shows at once"
     finally:
-        page.unroute(PUT)
+        unhold(page, PUT, held)
 
 
 def test_auto_into_auto_waits_for_the_setpoints(page, case, reads):
@@ -1906,7 +1906,7 @@ def test_auto_into_auto_waits_for_the_setpoints(page, case, reads):
         told.set({b["rf"]: {"setpoint": 19, "mode": "auto"}})
         assert wait_until(page, line_shown(page, sel), 5), "a later difference shows at once"
     finally:
-        page.unroute(PUT)
+        unhold(page, PUT, held)
 
 
 def test_the_house_holds_the_line(page, case, reads):
@@ -1925,11 +1925,11 @@ def test_the_house_holds_the_line(page, case, reads):
         page.locator("#house-rooms .check-all input").check()
         page.locator("#house-panel button[type=submit]").click()
         assert wait_held(page, held), "the House sends"
-        for _ in range(40):
+        def answered_all():
             answer_all(page, held, PENDING)
-            if busy_state(page, "#house-panel button[type=submit]")[1] is False and not held:
-                break
-            page.wait_for_timeout(200)
+            return busy_state(page, "#house-panel button[type=submit]")[1] is False and not held
+
+        settled(page, answered_all, bool, 8)
         assert busy_state(page, "#house-panel button[type=submit]")[1] is False, "every room answered"
         assert (awaiting(page, rid) or {}).get("mode") == "auto", "the House's write waits for the room's thermostats"
         told.set({a["rf"]: {"setpoint": 17, "mode": "auto"}})
@@ -1938,7 +1938,7 @@ def test_the_house_holds_the_line(page, case, reads):
         told.set({b["rf"]: {"setpoint": 17, "mode": "auto"}})
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting === null" % rid, 5), "the wait ends once they agree"
     finally:
-        page.unroute(PUT)
+        unhold(page, PUT, held)
         page.locator("#house-panel .form-cancel").click()
 
 
@@ -1980,7 +1980,7 @@ def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):
             assert awaiting(page, rid) == want, f"{what} leaves the wait"
             assert members_line(tile) is None, f"after {what}, no line while MANU waits"
     finally:
-        page.unroute(PUT)
+        unhold(page, PUT, held)
 
 
 def test_a_boost_waits_for_nothing(page, case, reads):
@@ -1997,7 +1997,7 @@ def test_a_boost_waits_for_nothing(page, case, reads):
         assert wait_until(page, line_shown(page, '.room[data-id="%s"]' % rid), 5), "the line once it is answered"
         assert awaiting(page, rid) is None, "no wait"
     finally:
-        page.unroute(PUT)
+        unhold(page, PUT, held)
 
 
 def test_a_pending_write_or_an_open_window_hides_the_line(page, case, reads):
@@ -2053,7 +2053,7 @@ def test_members_line_after_the_deadline(page, case, reads):
         page.clock.fast_forward(61 * 1000)
         assert wait_until(page, line_shown(page, sel), 5), "the line after them"
     finally:
-        page.unroute(PUT)
+        unhold(page, PUT, held)
 
 
 def test_shows_off_of_a_write_not_confirmed(page, case, reads):

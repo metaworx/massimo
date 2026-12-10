@@ -30,11 +30,21 @@
     <string name="err_no_login">No login is kept for this server.</string>
     <string name="err_login_changed">The server is not the one the login was kept for: the app forgot it. Sign in with your password.</string>
     <string name="err_key_invalidated">The phone no longer opens the kept login (a new fingerprint, or the screen lock changed): the app forgot it. Sign in with your password.</string>
-    <string name="err_key_refused">The server no longer takes the kept login (its key was revoked): the app forgot it. Sign in with your password.</string>
+    <string name="err_key_refused">The server no longer takes the kept login: the app forgot it. Sign in with your password.</string>
+    <string name="err_rebind">Sign in with your password once: the app then binds the login to this phone.</string>
+    <string name="err_bound_keep">The login is bound to this phone already. Turn it off in the server\'s settings, then keep it again.</string>
+    <string name="err_clock_ahead">The phone\'s time for the server is %1$d s ahead of the server\'s clock. Try again.</string>
+    <string name="err_clock_behind">The phone\'s time for the server is %1$d s behind the server\'s clock. Try again.</string>
     <string name="err_server">The server did not answer as expected: %1$s</string>
     <string name="err_internal">Something went wrong in the app: %1$s</string>
     <string name="probe_unreachable">Not reachable: %1$s</string>
     <string name="probe_timeout">No answer within four seconds.</string>
     <string name="probe_not_massimo">This is not a Massimo server.</string>
     <string name="probe_status">The server answered with status %1$d.</string>
+    <string name="ask_revoke_full">Key %1$d of this phone still works at %2$s: %3$s gave it a new secret on %4$s from %5$s. Revoke it?</string>
+    <string name="ask_revoke_date">Key %1$d of this phone still works at %2$s: it was given a new secret on %3$s. Revoke it?</string>
+    <string name="ask_revoke_none">Key %1$d of this phone still works at %2$s: it has a new secret. Revoke it?</string>
+    <string name="ask_revoke_yes">Revoke</string>
+    <string name="ask_revoke_no">Keep</string>
+    <string name="ask_revoke_later">You can also revoke it later under My profile.</string>
 </resources>

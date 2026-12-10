@@ -6,8 +6,8 @@ page 👤 opens, the page shown in the address, each page's own scroll
 position, and expert mode's line of the chosen Cube's radio budget."""
 import json
 
-from helpers import (CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled, scroll_settled, scroll_width,
-                     scrolled_to, settled, show_view, wait_held, wait_until)
+from helpers import (safe_route, CUBES, VIEWER, assert_busy, boxes, css_hidden, held_poll, hold, open_personal_page, scaled_ms, scroll_settled, scroll_width, scrolled_to,
+                     settled, show_view, wait_held, wait_rooms, wait_until)
 
 # The symbol a page button shows, drawn in an svg of its own outside the
 # header, so that its size does not depend on whether the button is shown;
@@ -79,7 +79,7 @@ def test_personal_page_on_an_open_server(page, case):
     """On an open server (/me stubbed) the personal page says that it is
     open to everyone and has My settings and Notifications, without My
     profile and without Sign out."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open"}'))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body='{"mode": "open"}'))
     try:
         page.evaluate("loadMe()")
         open_personal_page(page)
@@ -135,18 +135,18 @@ def test_the_address_names_the_page(page, case):
     page.go_forward()
     assert wait_until(page, "!document.getElementById('logview').classList.contains('hidden')", 5), "forward: the log"
     page.reload()
-    page.locator("#logview").wait_for(state="visible", timeout=scaled(10) * 1000)
+    page.locator("#logview").wait_for(state="visible", timeout=scaled_ms(10))
     assert wait_until(page, "location.hash === '#log' && window.scrollY === 0", 5), "a reload opens the log again, the header in view"
     assert wait_until(page, "document.querySelectorAll('#logview .log-line').length > 0", 10), "with its lines"
     page.evaluate("history.replaceState(null, '', location.pathname + '#profile')")
     page.reload()
-    page.locator("#me").wait_for(state="visible", timeout=scaled(10) * 1000)
+    page.locator("#me").wait_for(state="visible", timeout=scaled_ms(10))
     assert settled(page, lambda: shown(page, "#profile-display-name"), bool)[0], \
         "My profile's address opens the personal page, My profile loaded"
     assert page.evaluate("location.hash") == "#profile", "and stays in the address"
     page.evaluate("history.replaceState(null, '', location.pathname + '#notify')")
     page.reload()
-    page.locator("#me").wait_for(state="visible", timeout=scaled(10) * 1000)
+    page.locator("#me").wait_for(state="visible", timeout=scaled_ms(10))
     assert wait_until(page, """(() => {
         const bar = document.querySelector('#me .page-bar').getBoundingClientRect().bottom;
         const y = document.getElementById('notify').getBoundingClientRect().top;
@@ -159,11 +159,11 @@ def test_the_address_names_the_page(page, case):
 def test_an_address_the_user_may_not_open_shows_rooms(page, case):
     """System settings in the address of a viewer (/me stubbed) shows
     Rooms, and the address drops it."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     try:
         page.evaluate("history.replaceState(null, '', location.pathname + '#system')")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, "location.hash === ''", 5), "the address drops System settings"
         assert page.locator("#system").is_hidden() and css_hidden(page, "#menu-system"), "Rooms, and no System settings in ☰"
     finally:
@@ -273,7 +273,7 @@ def test_version_in_the_menu(page, case, reads):
     server for one that runs another; the page closes with it."""
     reads.change("**/healthz", lambda health: dict(health, version=BUILD))
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.version === %r" % BUILD, 5), "the page loaded with the build's version"
     page.locator("#nav-menu > summary").click()
     v = page.locator("#version-short")
@@ -394,12 +394,12 @@ def test_no_buttons_before_the_session_is_known(page, case, watch):
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "shown once the server has answered"
     assert page.locator(".top-line > .nav").is_visible() and page.locator(".top-line .cube").is_visible(), "the buttons once signed in"
     watch.expected.append(("/api/v1/me", 500))
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"test"}'))
     page.reload()
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 10), "a server that cannot say shows the page all the same"
     page.unroute("**/api/v1/me")
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
 
 
 # Room to scroll on every page, whatever the window's height: a spacer at

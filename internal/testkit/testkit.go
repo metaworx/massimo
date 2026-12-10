@@ -7,17 +7,24 @@
 // records, a stream's events, a channel's values - that waits for the
 // next one of a kind (Watch), a clock the test moves on in place of
 // waiting for the real one (Clock), a gate that holds a wait of the
-// product's until the test lets it go (Gate), a port the test holds
-// while it hands its listener on (Listen, ListenPacket), the rule of
-// parallel tests, which a package's guard holds its tests to
-// (ParallelOrListed, Swapping), and a file made once per test binary, of
-// which each test writes a copy (FileTemplate, WriteNew). Of its
-// subpackages, cubewatch watches the lines a fake Cube receives, and
-// storekit opens a copy of a store the migrations made once per test
-// binary.
+// product's until the test lets it go (Gate), the wait for a Cube
+// client's first greeting (Ready), a check of a time the product set
+// between the moments the test saw (Between), and of a date it took from
+// its clock (DayBetween), a request held half sent while the test acts
+// on the server that holds it (HoldRequest) and the moments of a test's
+// steps, logged as it ends (Moments), a port the test holds while it
+// hands its listener on (Listen, ListenPacket), the rule of parallel
+// tests, which a package's guard holds its tests to
+// (ParallelOrListed, Swapping), a file made once per test binary, of
+// which each test writes a copy (FileTemplate, WriteNew), the short
+// timings of a quick test Cube client (QuickReplyTimeout,
+// QuickPollInterval), and the reply timeout of one whose connection must
+// stay up (LiveReplyTimeout). Of its subpackages, cubewatch watches the
+// lines a fake Cube receives, and storekit opens a copy of a store the
+// migrations made once per test binary.
 //
 // Every wait is scaled by MASSIMO_TEST_SCALE, a positive number: make
-// race sets 2 and make test-armv6 4, so that a slow runner waits longer
+// race sets 2 and make test-armv6 under QEMU 4, so that a slow runner waits longer
 // and a fast one no longer than it needs. Where it is not set, the scale
 // is the host's load per core where that is above 1, at most 8, so that
 // a run beside others on a loaded host waits as long as the load needs;
@@ -49,6 +56,32 @@ const Wait = 5 * time.Second
 // otherwise: often enough to go on soon after it holds, seldom enough
 // that a condition asking the server's API does not load a busy runner.
 const Tick = 10 * time.Millisecond
+
+// QuickReplyTimeout is the reply timeout of a quick test Cube client
+// (cubelan.Options.ReplyTimeout), so short that a fake that answers
+// nothing is soon lost. It is a deadline for the fake's answers too, one
+// a loaded runner misses. Only a test that waits it out against a silent
+// fake, and goes on without that connection, takes it, as it is: the test
+// checks the loss it brings. A connection that must stay up takes
+// LiveReplyTimeout.
+const QuickReplyTimeout = 50 * time.Millisecond
+
+// LiveReplyTimeout is the reply timeout of a test Cube client
+// (cubelan.Options.ReplyTimeout) whose connection must stay up: one that
+// the test uses, or checks, once the fake speaks, a held one that is to
+// resume among them. It is a deadline for answers that come, so it is a
+// second and takes the scale, as a wait does: two answers a slow runner
+// delays past a short timeout would end a connection, or count it lost
+// once more, and a command's late answer fails its Send. A silent fake is
+// then lost after two polls of that length.
+func LiveReplyTimeout() time.Duration { return Scale(time.Second) }
+
+// QuickPollInterval is the poll interval of a quick test Cube client
+// (cubelan.Options.PollInterval, or the server's option of that name),
+// so short that the two polls whose silence loses the Cube soon come. It
+// is the client's own pace and no wait of the test's, so it takes no
+// scale.
+const QuickPollInterval = 100 * time.Millisecond
 
 // ScaleVar is the environment variable that scales every wait.
 const ScaleVar = "MASSIMO_TEST_SCALE"

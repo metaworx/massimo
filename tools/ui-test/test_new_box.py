@@ -13,7 +13,7 @@ has users, whose operator signs in after the turn; the kinds of target are
 the server's own."""
 import json
 
-from helpers import OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, assert_login_card_placed, frames, safe_route, scroll_width, settled, wait_held, wait_rooms, wait_until
 from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page
 
 KEY = "# created: 2026-11-20T02:30:00Z\n# public key: age1placeholder\nAGE-SECRET-KEY-1NOTAREALKEY\n"
@@ -158,7 +158,7 @@ def test_start_from_a_file(new_context, case, watch, guard):
     page.locator("#login-user").fill("operator")
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "as the one who signed in"
 
@@ -246,6 +246,10 @@ def test_refusals_and_back(new_context, case, watch, guard):
     page.locator("#new-box-open").click()
     page.locator("#new-box-refused").wait_for(state="visible")
     assert page.locator("#new-box-start").is_disabled(), "Start off with the plan's refusal"
+    answers["plan"] = dict(PLAN, refused="store: the backup holds no owner", refused_code="server_restore_no_owner")
+    page.locator("#new-box-open").click()
+    assert wait_until(page, "document.getElementById('new-box-refused')?.textContent === t('err.server_restore_no_owner')", 5), \
+        "the refusal in the page's language, by its code"
     answers["plan"] = PLAN
     answers["restore"] = (409, {"error": "an update is running"})
     page.locator("#new-box-open").click()

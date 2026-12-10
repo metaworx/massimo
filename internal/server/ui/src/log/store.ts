@@ -624,20 +624,35 @@ async function logLoadCubeRooms(): Promise<void> {
   else renderLog();
 }
 
-/** Whom the who choice's users were read for, by login name, "" for nobody. */
+/** Whom the who choice's users were read for (whoKey), "" before the first read. */
 let usersFor = "";
+
+/**
+ * whoKey names who is in as far as the who choice goes: the mode, the
+ * user by login name and whether the users may be listed; "" for nobody
+ * known (before who is in is read, after a sign-out, and between another
+ * user's sign-in and its read of who is in).
+ */
+function whoKey(): string {
+  const m = me.peek();
+  if (!m) return "";
+  return m.mode + ":" + (m.user?.name || "") + ":" + (m.mode === "users" && can("users", m) ? "lists" : "");
+}
 
 /**
  * logLoadUsers fills the who choice once per user signed in,
  * for a caller who may list the users; for others, and on a server
- * without users, it stays hidden.
+ * without users, it stays hidden. While nobody is known it reads and
+ * records nothing: the log shown asks again once who is in is known or
+ * changes (logWhoChanged), a log opened later as it opens.
  */
 export async function logLoadUsers(): Promise<void> {
-  const who = me.peek()?.user?.name || "";
+  const who = whoKey();
+  if (!who) return; // nobody known: nothing is read for nobody, nor recorded as read
   if (logState.users !== null && usersFor === who) return;
   usersFor = who; // another user signed in without a sign-out before (a key pasted, the first owner made): asked again
   logState.users = [];
-  if (!me.value || me.value.mode !== "users" || !can("users")) return;
+  if (!who.endsWith(":lists")) return;
   const n = session();
   let users: LogUser[];
   try {
@@ -645,9 +660,20 @@ export async function logLoadUsers(): Promise<void> {
   } catch {
     users = [];
   }
-  if (!stillSession(n)) return;
+  if (!stillSession(n) || usersFor !== who) return; // a sign-out, or another user in meanwhile, whose own read fills it
   logState.users = users;
   fillLogSelects();
+}
+
+/**
+ * logWhoChanged follows who is in while the log is shown (index.tsx, at
+ * each change of who is in): the who choice is read for the user known
+ * now where it was not read for them, so that it is neither missing for
+ * a log opened before who is in was known nor kept from another user;
+ * for the same user nothing is read again.
+ */
+export function logWhoChanged(): void {
+  if (logState.open) void logLoadUsers();
 }
 
 /**

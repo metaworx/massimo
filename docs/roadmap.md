@@ -79,9 +79,6 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     before the Update button works;
     `install` warning that the API is open to the LAN
     while the server signs users in (AuthWarning);
-    a UI test's plain `page.route` handler that answers a request failing
-    with "Route is already handled!" where the page's last route goes while
-    a request is in it, as the reboot stub did before `safe_route`;
     the fake Cube applying a set group (0x22) and a remove group (0x23)
     to a device's room in its C line, so that a device the UI suite puts
     into a room shows no room mismatch across reconnects;
@@ -108,6 +105,12 @@ GUIDELINES/wip/HANDOVER.md is the context a session needs to work here.
     published on F-Droid and on Google Play.
 17. **An iOS app**:
     the same as the Android app; published on the App Store.
-18. **Rooms in the page, for v0.18**:
+18. **Rooms in the page, for v0.19**:
     create a room, and move a device into a new room;
-    the page offers neither today (the owner, 2026-11-26).
+    the page offers neither today (the owner, 2026-11-26;
+    moved from v0.18 to v0.19 on 2026-12-09).
+19. **A check of the browser at the page's load**:
+    test for what the page needs, not for a list of versions, and warn,
+    without blocking, where it lacks some of it;
+    a plain script of old JavaScript, since a browser too old cannot load the
+    parts (the owner, 2026-12-09).

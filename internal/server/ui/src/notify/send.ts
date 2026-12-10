@@ -18,7 +18,7 @@
 
 import type { PushSubscription } from "../api";
 import { session, stillSession } from "../shared/session";
-import { defaults, notify, rulesOf, type Rules, say } from "./store";
+import { defaults, KINDS, notify, rulesOf, type Rule, type Rules, say } from "./store";
 import { can, me } from "../shared/me";
 
 /** How long a change waits for the next before it goes to the server, as My settings' do. */
@@ -26,6 +26,17 @@ const SAVE_DELAY = 1000;
 
 /** The save of the rules, waiting, and the session it was asked for in. */
 let timer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * held are the rules that hold: as the server gave them last (loadNotify)
+ * or took them (saveRules), null before the first read; madeAt is when
+ * each kind's rule was last changed on this page (saveRules with a kind).
+ * A change the sign-in holds is judged against them, by its age, and
+ * only the changed ones go over the server's (AP SteadyTests v2.5, Block
+ * 18).
+ */
+let held: Rules | null = null;
+let madeAt: Record<string, number> = {};
 
 /** unavailable says why the signed-in user has no notifications, "" where it has: they are a user's, with the capability notifications (AP IntegrationLeftovers, D7-C). */
 export function unavailable(): string {
@@ -89,6 +100,7 @@ export async function loadNotify(): Promise<void> {
     ]);
     if (!stillSession(n)) return;
     if (!timer) notify.rules = rulesOf((prefs || {}).notify);
+    held = rulesOf((prefs || {}).notify);
     notify.loaded = true;
     notify.subs = subs || [];
     notify.endpoint = sub ? sub.endpoint : "";
@@ -113,20 +125,52 @@ export function rules(): Rules {
   return notify.rules;
 }
 
-/** saveRules sends the rules shortly, the next change waiting a second, as My settings do. */
-export function saveRules(): void {
+/**
+ * saveRules sends the rules shortly, the next change waiting a second, as
+ * My settings do; a kind given is the rule just changed, whose time it
+ * notes (madeAt). The rules sent then hold; a 401, which the page says
+ * was not sent, takes their change back (takeBackRules).
+ */
+export function saveRules(kind?: string): void {
+  if (kind) madeAt = { ...madeAt, [kind]: Date.now() };
   if (timer) clearTimeout(timer);
   const n = session();
   timer = setTimeout(async () => {
     timer = null;
     if (!stillSession(n)) return;
+    const sent = rulesOf(notify.rules);
     try {
-      await api("PUT", "api/v1/me/preferences/notify", notify.rules);
-      if (stillSession(n)) say("save", "", true);
+      await api("PUT", "api/v1/me/preferences/notify", sent);
+      if (!stillSession(n)) return;
+      held = sent;
+      say("save", "", true);
     } catch (e) {
-      if (stillSession(n)) say("save", t("notify.saveFailed", { error: (e as Error).message }), false);
+      if (!stillSession(n)) return;
+      if ((e as Error & { status?: number }).status === 401) takeBackRules(sent);
+      say("save", t("notify.saveFailed", { error: (e as Error).message }), false);
     }
   }, SAVE_DELAY);
+}
+
+/**
+ * takeBackRules takes back each rule a save sent otherwise than the one
+ * that holds, where the card still has it as sent: said not sent, it is
+ * not sent later either, by a later save or a sign-in (AP SteadyTests
+ * v1.1, D14-A, as login.js takeBack does for the settings).
+ */
+function takeBackRules(sent: Rules): void {
+  if (!held || !notify.rules) return;
+  const rules = rulesOf(notify.rules);
+  let back = false;
+  for (const [kind] of KINDS) {
+    if (!sameRule(sent[kind], held[kind]) && sameRule(rules[kind], sent[kind])) {
+      rules[kind] = { ...held[kind] };
+      back = true;
+    }
+  }
+  if (!back) return;
+  notify.rules = rules;
+  notify.ver++;
 }
 
 /** takeSave ends the wait of saveRules and says whether a save waited, for the sign-in to hold it (holdPushes, login.js). */
@@ -135,6 +179,59 @@ export function takeSave(): boolean {
   clearTimeout(timer);
   timer = null;
   return true;
+}
+
+/** sameRule says whether two rules are the same: the switch, the delay and the threshold. */
+function sameRule(a: Rule | undefined, b: Rule | undefined): boolean {
+  return !!a && !!b && a.on === b.on && a.after_min === b.after_min && a.below_c === b.below_c;
+}
+
+/** A rule's change: the rule it replaced, its own, and when it was made. */
+export interface RuleChange {
+  from: Rule;
+  to: Rule;
+  at: number;
+}
+
+/**
+ * ruleChanges are the rules changed against those that hold, by kind,
+ * each as the rule it replaced, its own and when it was made, for
+ * login.js to judge at the same user's next sign-in and to keep as the
+ * page is left (markOf, keepHeld; AP SteadyTests v2.3, Block 11; v2.5,
+ * Block 18): rulesOf's fields alone, nothing else; none where the rules
+ * that hold are not known.
+ */
+export function ruleChanges(): Record<string, RuleChange> {
+  const out: Record<string, RuleChange> = {};
+  if (!notify.rules || !held) return out;
+  const now = rulesOf(notify.rules);
+  for (const [kind] of KINDS) {
+    if (!sameRule(now[kind], held[kind])) out[kind] = { from: { ...held[kind] }, to: { ...now[kind] }, at: madeAt[kind] || Date.now() };
+  }
+  return out;
+}
+
+/** canKeep says whether the signed-in user has notifications, whose changes a sign-in may send (login.js loadPreferences). */
+export function canKeep(): boolean {
+  return !unavailable();
+}
+
+/**
+ * keepRules takes, at the same user's sign-in, the server's rules (its
+ * notify preference, read by login.js loadPreferences) as those that
+ * hold, with the changes the sign-in judged may go over them, by kind,
+ * each kind's rule and the time it was made (AP SteadyTests v2.5, Block
+ * 18), and sends them a second from now where there are any; the card
+ * shows them. The other kinds stay as the server has them.
+ */
+export function keepRules(doc: unknown, changes: Record<string, unknown>, times: Record<string, number>): void {
+  if (unavailable()) return;
+  held = rulesOf(doc);
+  const rules = rulesOf({ ...held, ...changes });
+  notify.rules = rules;
+  madeAt = { ...madeAt, ...times };
+  notify.ver++;
+  if (Object.keys(changes).length) saveRules();
 }
 
 /**
@@ -223,7 +320,10 @@ export async function sendNow(): Promise<void> {
  * safety alone: logout has sent it already (sendNow), and for another
  * user signed in after an expired session login.js holdPushes took it
  * and dropped it; sent later, it would go under whoever signs in next.
+ * The rules that held and the times of the changes go with it.
  */
 export function dropSave(): void {
   takeSave();
+  held = null;
+  madeAt = {};
 }

@@ -71,6 +71,7 @@ make ui-test                                          # the whole suite
 PYTEST_ADDOPTS='-k cubes' make ui-test                # the tests whose names match
 PYTEST_ADDOPTS='-k "hidden and 390-de"' make ui-test  # one test in one case
 UI_TEST_CASES=390-en,390-de make ui-test              # some cases; a CI job runs one
+UI_TEST_CASES=390-en UI_TEST_HALF=2 make ui-test      # one case's second half, as a CI job
 tools/ui-test/run.sh smoke test_log.py                # one file
 tools/ui-test/run.sh smoke 'test_log.py::test_log_changes[1100-en-chromium]' -x
 UI_TEST_WORKERS=1 make ui-test                        # in one process
@@ -127,11 +128,18 @@ the retry lists none of its own.
 with the page's DOM, console and network at every step.
 
 `UI_TEST_SCALE` stretches every wait of the suite:
-each wait of `helpers.py`, and the page fixture's,
-lasts its seconds times the scale,
-a positive number, 1 where it is not set,
+each wait of `helpers.py`, every page's default timeout,
+each time a test states (`scaled_ms`) and each request of a test's own
+(`api_call`) lasts its seconds times the scale,
+a positive number,
 as `MASSIMO_TEST_SCALE` does for the Go tests.
-A slow or loaded machine sets more;
+Where it is not set, `run.sh` takes the host's load per core,
+the one-minute load average over the CPUs where that is above 1,
+to the hundredth and at most 8, and 1 otherwise,
+by the Go kit's rule (`docs/testing.md`, "The scale");
+the run's first line names the scale and where it came from,
+and CI sets 1.
+A slow machine sets more;
 `run.sh` refuses a value that is not a positive number.
 Its retry runs at four times the scale given,
 since the trace and the video slow the page as well: a test's set-up,
@@ -139,6 +147,17 @@ which loads the page, took up to 3.8 times as long with them as without,
 a test's call twice as long at the median (1100-en, three files, 2026-11-26).
 A window that waits for nothing to come is not scaled (`docs/ui-testing.md`,
 section 1, "The scale").
+
+`TEST_NICE` is the run's niceness, so that a local run gives way to the
+host's normal work (`docs/testing.md`, "The suites"):
+10 where it is not set, 0 where `CI` is set, as GitHub sets it,
+and 0 runs at normal priority.
+`run.sh` takes it itself, whether `make ui-test` starts it or not:
+where it runs below that niceness it starts itself again under `nice`, once,
+and its servers, fake Cubes, pytest and Chromium inherit it;
+it keeps a higher niceness it was started with,
+and the run's first line names the niceness and where it came from
+(`niceness 10 (TEST_NICE unset)`).
 
 `UI_TEST_REPEAT=<n>` runs every test n times,
 each repeat a test of its own, its id ending in `1of<n>` to `<n>of<n>`
@@ -160,6 +179,20 @@ which worker takes which file still depends on when each is free.
 Without a seed the order is pytest's, the files' and their tests' own.
 A value that is not a whole number, or a repeat of 0, stops the run.
 No plugin is needed: `conftest.py` parametrizes and sorts the tests itself.
+`UI_TEST_HALF=1` or `2` runs half of the tests, as CI's jobs do,
+two a case (AP SteadyTests, Block 22), the other half deselected:
+the test files dealt out the longest first, by their lines,
+each to the half with fewer lines so far,
+and the tests of a file of `HALVES_BY_TEST` (`conftest.py`), the parts guard's,
+one by one, by the index of their region, even to the first.
+A half depends on the files alone, never on what a run selects,
+so a `-k`, a file named or the retry's `--last-failed`
+finds each test in the half it ran in,
+and a new file goes to one of them.
+`test_halves.py` collects the suite whole and as each half, in all four cases,
+and fails where a test is in both halves or in neither;
+it runs in 1100-en alone.
+Any other value stops the run.
 `UI_TEST_JUNIT=<file>`, from the caller's directory,
 has the first pass write its JUnit XML report there (`--junitxml`),
 and the retry its own beside it, the name's `.xml` turned into `.retry.xml`;
@@ -205,10 +238,12 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   with `browser_context_args` set from `case`),
   the token put into `localStorage` before the page loads,
   the page loaded with its room tiles and its event stream open;
-  it waits 30 s for the tiles (`helpers.wait_started`, scaled),
+  it waits 30 s for the tiles (`helpers.wait_rooms`, scaled),
   longer than the page's own limit of a read, 20 s,
   so that a late read fails as the page fails it;
   on a timeout it names the API reads still open and the page's message line;
+  its default timeout, as every page's of a context of the suite, is 5 s,
+  scaled (`helpers.page_defaults`);
 - `watch`:
   what the page did, for a test or the guard to look at: the stream requests,
   the used ticket handed out, console and page errors,
@@ -242,10 +277,36 @@ makes, sweeps and keeps it (`tools/workdir/README.md`; AP EmulatorRuns, D3-B).
   a test module that calls `clock.pause_at` itself fails its collection with the
   helper's name (`conftest.py`), where the call is written `….clock.pause_at(`,
   not through another name for the clock;
+- the owner's password, `OWNER_PASSWORD` of `helpers.py` (AP KeyLife v1.3,
+  D41-A): `run.sh` sets it through the API on both servers of every set,
+  before it adds the users below,
+  while the store has had no way in and the first password is not asked;
+  the session-scoped autouse fixture `owner_password` sets it on a server
+  started by hand where the owner has none, and stops the run where it cannot;
+  `api_call` answers a `403 password_needed` with a proof (`POST api/v1/login`
+  with `"purpose": "proof"`) of `password`, the owner's for the suite's token,
+  and sends the request once more with `X-Massimo-Password-Proof`;
+- the users `run.sh` adds to every set by `massimo user add`,
+  after the owner's password:
+  `operator` (password `op-password`, `OPERATOR_PASSWORD`),
+  `guest1` (`visit-pass`) and `viewer1`, a viewer with a password,
+  the user whose `/me` `stub_me` answers,
+  so that the personal page of a test that stubs a capability set
+  reads a user the store holds (AP IntegrationLeftovers, D38-A);
+- the mark `fresh_session`: the page holds a session of the owner's
+  signed in by its password (`POST api/v1/login`) in place of the key,
+  so that a change that gives access made in the page within five minutes
+  is not asked for the password; `ended_sessions` ends it after the test;
+  a test that saves a change of a key, of the idle limit or of its own sign-in
+  in the page with the key is asked, as a pasted key is at every such change;
 - the mark `browser_context_args`, pytest-playwright's own:
   the test's context gets those arguments on top of the case's viewport and locale,
   `timezone_id` for a page in a zone of the test's own (`test_room_updates.py`,
   in `Europe/Zurich`);
+- `failed_sign_ins_settled` (autouse): after every test,
+  the failed sign-ins the server holds open are settled with the token,
+  so that the notice of a wrong password one test typed
+  stands over no later page of that user (`docs/ui-testing.md`, section 1);
 - `failed_checks_forgotten` (autouse): after a test that opened a context
   without the token (`new_context`), one request with the token forgets the
   failed token checks its pages counted against 127.0.0.1;
@@ -322,7 +383,7 @@ the first error raised at the end).
 What several test files did alike is there too:
 `load_cubes` (a load of the Cubes' list, its reads answered),
 `same_and_open` (a list that `mark` marked, still the same and open),
-`stub_me` (the page signed in with given capabilities),
+`stub_me` (the page signed in as `viewer1` with given capabilities),
 `open_cube_panel` (the fake Cube's panel in System settings, open),
 `same_box` (the sign-in card where it was, by `LOGIN_BOX`),
 `scrolled_to` (the window scrolled at once, and at rest),
@@ -676,7 +737,11 @@ hence `failed_checks_forgotten`.
   My profile lists the own keys, the suite's among them,
   and Create key and Revoke work there;
   a viewer (`/me` stubbed) has no ⚙, and System settings open as it signs in
-  gives way to Rooms.
+  gives way to Rooms;
+  the kit's `hold` lets be a request that the page's last route,
+  removed meanwhile, has let through already (its handler met on purpose);
+  no file of the suite removes a route by the function it handed to `safe_route`,
+  whose removal would remove nothing (a check of the files, in one case).
 - `test_backup.py`, Cube settings → Backup and restore and Maintenance → Cube backups
   against the fake Cube's store:
   the Cube's backup downloads as YAML,
@@ -701,6 +766,21 @@ hence `failed_checks_forgotten`.
   Playwright's clock, and then says that no answer came;
   every row of the sessions and keys shows its id, inside its list at
   390 px in six languages, and so do My profile's.
+- `test_failed_sign_ins.py`, the notice of the failed sign-ins on one's own name
+  (AP FailedSignIns v1.0, Block 2), each test on a user of its own:
+  after a sign-in it lists each attempt with its time and address,
+  over the rooms, and goes at a sign-out;
+  of seven the newest five are listed and two counted,
+  **That was me** settles one,
+  the next older one appearing and the focus in its place,
+  and one settled elsewhere meanwhile is refused, said, and goes too;
+  **Hide** hides those shown, kept as the preference `signins.hidden`
+  for a viewer and in the browser for a guest:
+  loaded anew no notice shows, not even for a moment,
+  and a newer attempt shows alone;
+  a **Hide** the server does not take is said on the message line;
+  a user without attempts has no notice;
+  **Change password** opens My profile with the focus in the current password.
 - `test_login.py`, in a fresh browser context without the stored token:
   the sign-in dialog opens in the middle of the window, its title centred,
   refuses a wrong password, signs in as the operator,
@@ -728,6 +808,15 @@ hence `failed_checks_forgotten`.
   that key and scrolls a row below the first screen into view,
   marks nothing for an id that is not one of the user's keys,
   and nothing once the address or the page shown changes.
+- `test_password_ask.py`, the password asked again (AP KeyLife v1.3, Block 9):
+  with the suite's key a key's change is asked in the password dialog,
+  a wrong password said there,
+  the right one sending the change once more with its proof,
+  and the next change asked again; with the password sign-in off,
+  the owner's password of the old kind is said to be changed in My profile first;
+  a page marked `fresh_session` changes unasked;
+  in the app a page leaving the screen sends `DELETE api/v1/me/password-mark`;
+  a user with keys alone is told who can give it a password.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
   the sign-in's password, My profile's current one and the new user's have it,
   and a new password typed twice, the first owner's and My profile's,
@@ -903,7 +992,9 @@ hence `failed_checks_forgotten`.
   with a page of 200 lines a new line adds one element and removes none,
   every line drawn again and a load of the same events add and remove none;
   a line that came live keeps its element, with the focus,
-  when a load brings it.
+  when a load brings it;
+  the log shown while nobody is known, the page's read of who is in failed,
+  reads no users, and reads them once when who is in is read.
 - `test_pairing.py`, pairing and removal:
   in System settings → Cubes, Pair a device with 5 seconds,
   the fake Cube's device joins with its serial,
@@ -1114,16 +1205,17 @@ It needs ImageMagick;
 It lives here, next to what takes the pictures,
 because the repository keeps its developer tools under `tools/`.
 
-CI runs the suite (with `UI_TEST_REQUIRED=1`) in a job per case,
-"UI test (1100-en)" to "UI test (390-de)",
+CI runs the suite (with `UI_TEST_REQUIRED=1`) in two jobs per case,
+each with half of its tests (`UI_TEST_HALF`, above),
+"UI test (1100-en, 1/2)" to "UI test (390-de, 2/2)",
 and takes the set in a job of its own beside them, "UI test (screenshots)",
 on every push to `main` and every pull request that changes the UI's paths,
 in Microsoft's Playwright image,
 and uploads the PNGs as the artifact `ui-screenshots` (`GUIDELINES/project/CI.md`);
-when a case's step fails it also uploads `tools/ui-test/results/`,
+when a half's step fails it also uploads `tools/ui-test/results/`,
 the failed tests' screenshots, the retry's screenshots, videos and traces,
 and the servers' logs,
-as the artifact `ui-test-results-<case>`.
+as the artifact `ui-test-results-<case>-<half>`.
 It does not make the slideshow, which needs ImageMagick:
 `slideshow.sh` is run where the set is taken, and the GIF committed with it.
 
@@ -1169,6 +1261,9 @@ Node is not needed.
   and a page without routes stops intercepting:
   a request held in a route handler is released (`route.continue_()`)
   before its route is removed, or Playwright lets it through itself.
+  A route that held writes is removed with `unhold(page, pattern, held)`,
+  which aborts those not answered,
+  so that a failing test stores nothing.
 - A test starts on a fresh page, so it opens what it needs (the settings,
   a panel) and does not rely on an earlier test;
   what it changes on the server it puts back;
@@ -1183,7 +1278,9 @@ Node is not needed.
   a device that joined by `pairingJoined`, is told to `reads` too,
   so that the page's next read keeps it (`test_pairing_updates.py`).
   A route handler of the test's is routed with `safe_route`,
-  never wrapped in `try`/`except Exception`.
+  never with a plain `page.route` and never wrapped in `try`/`except Exception`:
+  a handler that takes up a request while the page's last route goes
+  answers one that Playwright has let through already.
 - A test of the log that sends events opens the log, calls
   `isolate_log(page, reads)` and `wait_log_live(page)`, then sends them;
   a test that waits for an event the server sends marks the stream before
@@ -1192,8 +1289,10 @@ Node is not needed.
 - `go test ./...` counts per test file its fixed pauses (`wait_for_timeout`),
   its plain routes (`.route(`, not `safe_route`),
   its own definitions of a name `helpers.py` defines, its page scripts'
-  writes of the page's `state` and its fills followed by a change event of
-  its own (not `commit_field`), against the lists in `idioms/`,
+  writes of the page's `state`, its fills followed by a change event of
+  its own (not `commit_field`) and its deadlines of its own on the host's clock,
+  and per file of the suite its literal timeouts of 1000 ms or more,
+  against the lists in `idioms/`,
   which may only fall: a new one fails it, and so does one taken out,
   until its line there is lowered in the same commit (`docs/ui-testing.md`,
   section 1, "The old idioms counted" and "The page's state written").
@@ -1211,9 +1310,13 @@ Node is not needed.
   tells them (`reads.age`),
   since the page counts them from the server's start,
   and a long run's ages have two digits where a short one's have one.
-- A test's own wait loop ends at `scaled(seconds)` of `helpers.py`,
-  so that `UI_TEST_SCALE` stretches it as it does the kit's waits;
-  a window that waits for nothing to come does not take it.
+- A test states no time as a number and writes no wait loop of its own:
+  a Playwright call takes the page's default, a longer one `scaled_ms`,
+  a look's within `settled` `look_ms`, the page's start `wait_rooms`,
+  and a loop is one of the kit's waits,
+  so that `UI_TEST_SCALE` stretches every one;
+  a window that waits for nothing to come does not take it (`docs/ui-testing.md`,
+  section 1, "The scale").
 - A check that compares where elements are reads their boxes at one moment,
   with `boxes(page, …)` of `helpers.py`, not with a `bounding_box()` each:
   the page may draw between two calls (`docs/ui-testing.md`, section 1).
@@ -1269,3 +1372,8 @@ Node is not needed.
   5 and 10 minutes after the set's start,
   at which every problem list that names the window is drawn again,
   whichever test runs then (`test_unsaved.py`, AP SteadyTests v1.5, Block 32).
+  A count of what the page draws or reads holds the server's events too
+  (`with held_stream(page):`): a follow-up's re-read of a C line,
+  up to 345 s after a configuration write, an earlier file's among them,
+  is a `config` event that draws the device's room again (`test_unsaved.py`,
+  AP SteadyTests v1.10, Block 52).

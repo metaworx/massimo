@@ -16,7 +16,7 @@ import json
 import pytest
 
 from conftest import URL
-from helpers import LOGIN_BOX, ApiReads, assert_login_card_placed, frames, same_box, scroll_width, show_view, wait_bubble_at, wait_held, wait_until
+from helpers import ApiReads, LOGIN_BOX, assert_login_card_placed, frames, safe_route, same_box, scroll_width, show_view, wait_bubble_at, wait_held, wait_rooms, wait_until
 from test_first_owner import APP, DIALOG_OPEN, IN_FIELD, OPEN, dice_pressed, each_language, owner_card, sent, start_page, turned, wrapped
 
 KEPT = dict(OPEN, kept_open=True)
@@ -40,7 +40,7 @@ def put_route(page, bodies, answer=None):
         if answer:
             return answer(route)
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/settings", handle)
+    safe_route(page, "**/api/v1/settings", handle)
 
 
 def rows(origin):
@@ -160,14 +160,14 @@ def test_confirm_keeps_the_server_open(new_context, case, watch, guard):
     reads = ApiReads(page)
     held.pop().fulfill(status=200, content_type="application/json", body="{}")
     assert wait_until(page, f"!({DIALOG_OPEN})", 5), "the card closes"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert reads.answered(), f"the page's reads answered: {reads.open}"
     assert bodies == [{"auth.keep_open": True}], f"the setting sent once: {bodies}"
     assert len(sent(page, "POST", "/events/ticket")) == 1, "the page started once"
     assert page.locator("#open-banner").is_visible(), "the open server's banner stays (FirstOwner D30)"
     page.reload()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert not page.evaluate(DIALOG_OPEN), "no card at the next load"
 
 
@@ -223,7 +223,7 @@ def test_no_keep_open_where_kept_open(new_context, case, watch, guard):
     on the page before: the button did not exist, so nothing is hidden;
     a forward guard for the opening of the block after."""
     page = start_page(new_context, guard, watch, KEPT)
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert not page.evaluate(DIALOG_OPEN), "no card on a server kept open"
     page.evaluate("() => { askLogin('owner'); }")
     owner_card(page)
@@ -253,7 +253,7 @@ def test_the_switch_undoes_keep_open(new_context, case, watch, guard):
     page before that: no switch."""
     stage = {"me": KEPT}
     page = start_page(new_context, guard, watch, lambda: stage["me"])
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     bodies = []
 
     def answer(route):
@@ -289,7 +289,7 @@ def test_the_switch_refused_and_where_it_is_not(new_context, case, watch, guard)
     on the page before: no switch."""
     stage = {"me": KEPT}
     page = start_page(new_context, guard, watch, lambda: stage["me"])
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     watch.expected.append(("/api/v1/settings", 500))
     put_route(page, [], lambda route: route.fulfill(status=500, content_type="application/json", body='{"error":"refused"}'))
     users_section(page)
@@ -320,7 +320,7 @@ def test_the_switch_and_the_card_agree(new_context, case, watch, guard):
     until a reload."""
     stage = {"me": KEPT}
     page = start_page(new_context, guard, watch, lambda: stage["me"])
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
 
     def answer(route):
         body = json.loads(route.request.post_data or "{}")
@@ -363,7 +363,7 @@ def test_the_turn_lets_the_card_go(new_context, case, watch, guard):
             return route.fulfill(status=401, content_type="application/json", body='{"error":"authentication required"}')
         route.fulfill(status=200, content_type="application/json", body=json.dumps(stage["me"]))
     page.unroute("**/api/v1/me")
-    page.route("**/api/v1/me", me)
+    safe_route(page, "**/api/v1/me", me)
     keep_step(page)
     page.locator("#keep-open-address").fill(page.evaluate("location.origin"))
     page.locator(CONFIRM).click()

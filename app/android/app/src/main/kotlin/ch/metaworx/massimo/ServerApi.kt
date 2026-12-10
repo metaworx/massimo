@@ -21,12 +21,28 @@ import javax.net.ssl.SSLContext
  * the probe trusts: a certificate the system trusts, or the server's pinned
  * fingerprint: the login by fingerprint's, and the check and the end of a
  * session the app holds. The page never sees what they carry. No key or
- * token is ever written to a log.
+ * token is ever written to a log. Once [stopped] (the list's Exit, AP
+ * MobileApp D91-A), no request is made: each call throws [StoppedIO] before
+ * it connects (D134-A). A request with a bearer to a server whose kept login
+ * is bound carries the phone's signature ([Proofs], `X-Massimo-Key-Proof`;
+ * AP MobileApp v1.7, Block 22); the `Date` of every answer teaches the
+ * phone the server's clock, and a `401 clock_off` is corrected from it and
+ * sent once more, a second one thrown as [ClockOff] (D161-C).
  */
 class ServerApi(
     private val userAgent: String,
     private val systemTrust: Prober.SystemTrust = AndroidTrust(),
+    private val stopped: () -> Boolean = { false },
+    private val proofs: Proofs = Proofs.NONE,
 ) {
+    /**
+     * StoppedIO is the refusal to send after the list's Exit (D134-A): a
+     * plain broken connection to its callers, never [Refused] or [Failed],
+     * which forget a session or drop a code. Nothing is forgotten on it, and
+     * what a caller noted stays noted for the next start.
+     */
+    class StoppedIO : IOException("stopped: the app has exited")
+
     /** Refused is an answer 401: the server takes the bearer no more. */
     class Refused(message: String) : IOException(message)
 
@@ -47,8 +63,20 @@ class ServerApi(
      */
     data class Me(val user: String, val keyId: Long, val tokenId: Long = 0, val kind: String = "", val createdAt: String = "")
 
-    /** Token is a row of a user's sessions and keys: its id, its kind, `session` or `api`, and when it was made, as the server writes it. */
-    data class Token(val id: Long, val kind: String, val createdAt: String = "")
+    /**
+     * Token is a row of a user's sessions and keys: its id, its kind, `session` or `api`, and when it was made, as the server writes it;
+     * [ended] says why a key has ended (`idle`, `expired`), "" while it lives; [secretAt], [secretBy] and [secretFrom] are, for a key
+     * that took a new secret, when, who gave it and from which address (AP MobileApp, D143-A), "" where the server does not say.
+     */
+    data class Token(
+        val id: Long,
+        val kind: String,
+        val createdAt: String = "",
+        val ended: String = "",
+        val secretAt: String = "",
+        val secretBy: String = "",
+        val secretFrom: String = "",
+    )
 
     /** Taken is how a server answered a revoke code (`POST /api/v1/tokens/revoke`, D112-A). */
     enum class Taken {
@@ -85,7 +113,7 @@ class ServerApi(
 
     /** tokens are the sessions and keys of [user]'s (`GET /api/v1/users/{name}/tokens`), asked with [bearer], the user's. */
     fun tokens(base: String, fp: String, bearer: String, user: String): List<Token> {
-        val text = send("GET", base, "api/v1/users/${segment(user)}/tokens", fp, bearer, null, HttpURLConnection.HTTP_OK)
+        val text = send("GET", base, "api/v1/users/${segment(user)}/tokens", fp, bearer, { null }, HttpURLConnection.HTTP_OK)
         // an empty answer is no list: a list without tokens is "[]"
         if (text.isBlank()) throw Failed(HttpURLConnection.HTTP_OK, "no list of tokens in the answer")
         val a = try {
@@ -94,16 +122,45 @@ class ServerApi(
             throw Failed(HttpURLConnection.HTTP_OK, "no list of tokens in the answer")
         }
         return (0 until a.length()).mapNotNull { i ->
-            a.optJSONObject(i)?.let { Token(it.optLong("id"), ServerStore.str(it, "kind"), ServerStore.str(it, "created_at")) }
+            a.optJSONObject(i)?.let {
+                Token(
+                    it.optLong("id"), ServerStore.str(it, "kind"), ServerStore.str(it, "created_at"), ServerStore.str(it, "ended"),
+                    ServerStore.str(it, "secret_at"), ServerStore.str(it, "secret_by"), ServerStore.str(it, "secret_from"),
+                )
+            }
         }
     }
 
-    /** createKey makes an API key of [user]'s, labelled [label], with the user's [session]. */
-    fun createKey(base: String, fp: String, session: String, user: String, label: String): Key {
-        val o = request("POST", base, "api/v1/users/${segment(user)}/tokens", fp, session, JSONObject().put("label", label), HttpURLConnection.HTTP_CREATED)
+    /**
+     * createKey makes an API key of [user]'s, labelled [label], with the user's [session]. With [bindKey], the
+     * phone's public key as an SPKI in base64url, and [bindAlias], the alias of its pair, the key is bound to the
+     * phone (`bind_key`) with a proof of purpose `make` in the body (`bind_proof`), made anew where a `401 clock_off`
+     * has the request sent once more.
+     */
+    fun createKey(base: String, fp: String, session: String, user: String, label: String, bindKey: String = "", bindAlias: String = ""): Key {
+        val text = send(
+            "POST", base, "api/v1/users/${segment(user)}/tokens", fp, session,
+            {
+                JSONObject().put("label", label).apply {
+                    if (bindKey.isNotEmpty()) put("bind_key", bindKey).put("bind_proof", proofs.make(bindAlias, base))
+                }
+            },
+            HttpURLConnection.HTTP_CREATED, signed = bindKey.isNotEmpty(),
+        )
+        val o = try {
+            JSONObject(text.ifBlank { "{}" })
+        } catch (e: JSONException) {
+            JSONObject()
+        }
         val token = ServerStore.str(o, "token")
         if (token.isEmpty()) throw Failed(HttpURLConnection.HTTP_CREATED, "no key in the answer")
         return Key(token, o.optLong("id"))
+    }
+
+    /** canBind says whether the server at [base] can bind a key to a phone: `key_proof` among the features of `GET /healthz` (D155-C). */
+    fun canBind(base: String, fp: String): Boolean {
+        val o = request("GET", base, "healthz", fp, null, null, HttpURLConnection.HTTP_OK)
+        return o.optJSONObject("features")?.has("key_proof") == true
     }
 
     /** loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more. */
@@ -134,7 +191,7 @@ class ServerApi(
      * 200, [Taken.NONE].
      */
     fun revokeCode(base: String, fp: String, code: String): Taken = try {
-        send("POST", base, "api/v1/tokens/revoke", fp, null, JSONObject().put("code", code), HttpURLConnection.HTTP_NO_CONTENT)
+        send("POST", base, "api/v1/tokens/revoke", fp, null, { JSONObject().put("code", code) }, HttpURLConnection.HTTP_NO_CONTENT)
         Taken.TAKEN
     } catch (e: Refused) {
         Taken.NONE
@@ -164,8 +221,8 @@ class ServerApi(
         }
     }
 
-    private fun request(method: String, base: String, path: String, fp: String, bearer: String, body: JSONObject?, want: Int): JSONObject {
-        val text = send(method, base, path, fp, bearer, body, want)
+    private fun request(method: String, base: String, path: String, fp: String, bearer: String?, body: JSONObject?, want: Int): JSONObject {
+        val text = send(method, base, path, fp, bearer, { body }, want)
         return try {
             if (text.isBlank()) JSONObject() else JSONObject(text)
         } catch (e: JSONException) {
@@ -175,9 +232,44 @@ class ServerApi(
 
     // send makes a request and returns the answer's text where its status
     // is [want]; [Refused] for a 401, [Failed] with the server's words for
-    // any other. A null [bearer] sends no Authorization.
-    private fun send(method: String, base: String, path: String, fp: String, bearer: String?, body: JSONObject?, want: Int): String {
+    // any other. A null [bearer] sends no Authorization. [body] is made
+    // anew for each attempt. With a bearer to a server whose kept login is
+    // bound the header X-Massimo-Key-Proof goes along; every answer's Date
+    // is noted ([Proofs.note]); a 401 clock_off of a request that carried a
+    // proof, in its header or [signed] in its body, is sent once more with
+    // the clock corrected from that answer's Date, and a second is thrown
+    // as [ClockOff] (D161-C).
+    // Once [stopped] it throws [StoppedIO] before anything connects (D134-A).
+    private fun send(method: String, base: String, path: String, fp: String, bearer: String?, body: () -> JSONObject?, want: Int, signed: Boolean = false): String {
+        var again = true
+        while (true) {
+            if (stopped()) throw StoppedIO()
+            val a = exchange(method, base, path, fp, bearer, body(), signed)
+            if (a.code == want) return a.text
+            val o = try {
+                if (a.text.isBlank()) JSONObject() else JSONObject(a.text)
+            } catch (e: JSONException) {
+                JSONObject()
+            }
+            if (a.code == HttpURLConnection.HTTP_UNAUTHORIZED && a.proved && ServerStore.str(o, "code") == "clock_off") {
+                if (again) {
+                    again = false
+                    continue
+                }
+                throw ClockOff(o.optJSONObject("params")?.optLong("offset") ?: 0L)
+            }
+            val said = ServerStore.str(o, "error").ifEmpty { "status ${a.code}" }
+            if (a.code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said)
+            throw Failed(a.code, said)
+        }
+    }
+
+    // Answer is an answer as it came: its status, its text and whether the request carried a proof.
+    private class Answer(val code: Int, val text: String, val proved: Boolean)
+
+    private fun exchange(method: String, base: String, path: String, fp: String, bearer: String?, body: JSONObject?, signed: Boolean): Answer {
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
+        val proof = if (bearer != null) proofs.header(base) else null
         val conn = URL(target).openConnection() as HttpURLConnection
         conn.connectTimeout = TIMEOUT_MS
         conn.readTimeout = TIMEOUT_MS
@@ -187,6 +279,7 @@ class ServerApi(
         conn.setRequestProperty("User-Agent", userAgent)
         conn.setRequestProperty("Accept", "application/json")
         if (bearer != null) conn.setRequestProperty("Authorization", "Bearer $bearer")
+        if (proof != null) conn.setRequestProperty(KeyProof.HEADER, proof)
         (conn as? HttpsURLConnection)?.let { https ->
             val accept = fp.ifEmpty { null }?.let(Fingerprint::canonical)
             val tm = PinningTrustManager(systemTrust, https.url.host.removePrefix("[").removeSuffix("]"), accept)
@@ -200,16 +293,10 @@ class ServerApi(
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
             }
             val code = conn.responseCode
+            // every answer teaches the phone the server's clock
+            conn.getHeaderFieldDate("Date", -1L).takeIf { it >= 0 }?.let { proofs.note(base, it) }
             val text = (if (code < 400) conn.inputStream else conn.errorStream)?.use { readAtMost(it) } ?: ""
-            if (code == want) return text
-            val o = try {
-                if (text.isBlank()) JSONObject() else JSONObject(text)
-            } catch (e: JSONException) {
-                JSONObject()
-            }
-            val said = ServerStore.str(o, "error").ifEmpty { "status $code" }
-            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said)
-            throw Failed(code, said)
+            return Answer(code, text, proof != null || signed)
         } finally {
             conn.disconnect()
         }

@@ -5,10 +5,14 @@ package password
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -29,13 +33,22 @@ type hostCase struct {
 	Why  string `json:"why"`
 }
 
+// hashCase is one text of testdata/cases.json's hashes (the package
+// comment).
+type hashCase struct {
+	Text string `json:"text"`
+	SHA1 string `json:"sha1"`
+	Why  string `json:"why"`
+}
+
 // answers are the answers cases.json names, by their error.
-var answers = map[string]error{"ok": nil, "too_short": ErrTooShort, "too_long": ErrTooLong, "context": ErrContext}
+var answers = map[string]error{"ok": nil, "too_short": ErrTooShort, "too_long": ErrTooLong, "context": ErrContext, "common": ErrCommon}
 
 // casesFile is testdata/cases.json.
 type casesFile struct {
-	Cases []testCase `json:"cases"`
-	Hosts []hostCase `json:"hosts"`
+	Cases  []testCase `json:"cases"`
+	Hosts  []hostCase `json:"hosts"`
+	Hashes []hashCase `json:"hashes"`
 }
 
 func readFile(t *testing.T) casesFile {
@@ -50,8 +63,8 @@ func readFile(t *testing.T) casesFile {
 	if err := dec.Decode(&f); err != nil {
 		t.Fatalf("cases.json: %v", err)
 	}
-	if len(f.Cases) == 0 || len(f.Hosts) == 0 {
-		t.Fatalf("cases.json has %d cases and %d hosts", len(f.Cases), len(f.Hosts))
+	if len(f.Cases) == 0 || len(f.Hosts) == 0 || len(f.Hashes) == 0 {
+		t.Fatalf("cases.json has %d cases, %d hosts and %d hashes", len(f.Cases), len(f.Hosts), len(f.Hashes))
 	}
 	return f
 }
@@ -133,7 +146,7 @@ func TestCasesHoldTheContext(t *testing.T) {
 		}
 		have[c.Answer]++
 	}
-	for _, k := range []string{"ok", "too_short", "too_long", "context", "named ok", "named context"} {
+	for _, k := range []string{"ok", "too_short", "too_long", "common", "context", "named ok", "named common", "named context"} {
 		if have[k] == 0 {
 			t.Errorf("cases.json has no case %q", k)
 		}
@@ -149,6 +162,9 @@ func TestErrorTexts(t *testing.T) {
 	}
 	if ErrContext.Error() != "password: contains the user's or the server's name" {
 		t.Fatalf("the context's text: %q", ErrContext)
+	}
+	if ErrCommon.Error() != "password: a common password" {
+		t.Fatalf("the common password's text: %q", ErrCommon)
 	}
 }
 
@@ -171,5 +187,111 @@ func TestNotUTF8(t *testing.T) {
 	}
 	if err := Check("\xff\xfe\xfd\xfc\xfb\xfa\xf9\xf8"); err != nil {
 		t.Fatalf("eight bad bytes: %v", err)
+	}
+}
+
+// The committed list of common passwords, as tools/pwnedtop wrote it:
+// its SHA-256, its entries and the day of the scan, which
+// third_party/pwned-passwords/MASSIMO.md names too. A new scan changes
+// all three.
+const (
+	commonSHA256  = "1250efdb1039c45c1cdb2c69023eb88ce783f4d3e608309d9caa0fe15a276f07"
+	commonEntries = 10000
+	commonScanned = "2026-12-09"
+)
+
+// TestCommonList pins the list the binary holds: the bytes of the scan,
+// which cannot be had again, 10,000 entries of 5 bytes, strictly
+// ascending, which the binary search needs, and its note saying so.
+func TestCommonList(t *testing.T) {
+	list := Common()
+	if sum := sha256.Sum256(list); hex.EncodeToString(sum[:]) != commonSHA256 {
+		t.Errorf("common.bin has the SHA-256 %x, want %s", sum, commonSHA256)
+	}
+	if len(list) != commonEntries*cut {
+		t.Fatalf("common.bin has %d bytes, want %d entries of %d", len(list), commonEntries, cut)
+	}
+	for i := cut; i < len(list); i += cut {
+		if bytes.Compare(list[i-cut:i], list[i:i+cut]) >= 0 {
+			t.Fatalf("common.bin: the entry %d does not come after the one before", i/cut)
+		}
+	}
+	note, err := os.ReadFile("../../third_party/pwned-passwords/MASSIMO.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{commonSHA256, "10,000", commonScanned} {
+		if !strings.Contains(string(note), want) {
+			t.Errorf("third_party/pwned-passwords/MASSIMO.md does not name %q", want)
+		}
+	}
+}
+
+// TestHashes checks the SHA-1 the list is asked with against every text
+// of cases.json's hashes, which the page's own SHA-1 is held to as well.
+func TestHashes(t *testing.T) {
+	for _, h := range readFile(t).Hashes {
+		if h.Why == "" {
+			t.Fatalf("%q: a hash has a why", h.Text)
+		}
+		got, err := digest(h.Text)
+		if err != nil || hex.EncodeToString(got) != h.SHA1 {
+			t.Errorf("%s: digest(%q) = %x, %v, want %s", h.Why, h.Text, got, err, h.SHA1)
+		}
+	}
+}
+
+// TestCommonWithoutSHA1 runs this test again in a process of its own
+// under GODEBUG=fips140=only, where SHA-1 is not to be had: the list is
+// then reported off, with the reason, and a common password is taken,
+// with no panic.
+func TestCommonWithoutSHA1(t *testing.T) {
+	const child = "MASSIMO_TEST_WITHOUT_SHA1"
+	if os.Getenv(child) == "" {
+		// The armv6 job runs the test binary under QEMU, which cannot
+		// start a copy of it by itself.
+		if testing.Short() {
+			t.Skip("runs the test binary")
+		}
+		cmd := exec.Command(os.Args[0], "-test.run=^TestCommonWithoutSHA1$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestCommonWithoutSHA1") {
+			t.Fatalf("under fips140=only: %v\n%s", err, out)
+		}
+		return
+	}
+	if CommonOn() || CommonUnavailable() == nil {
+		t.Errorf("CommonOn %v, CommonUnavailable %v, want false and why", CommonOn(), CommonUnavailable())
+	}
+	if err := Check("password1"); err != nil {
+		t.Errorf("Check(password1) = %v, want it taken", err)
+	}
+}
+
+// TestCommonOff checks the switch: with the list off, a common password
+// is taken, the rest of the rule holds, and the list is still there to
+// serve; on again, it is refused.
+func TestCommonOff(t *testing.T) {
+	if !CommonOn() {
+		t.Fatal("the list is not on by default")
+	}
+	UseCommon(false)
+	defer UseCommon(true)
+	if err := Check("password1"); err != nil || CommonOn() {
+		t.Errorf("off: Check(password1) = %v, CommonOn %v", err, CommonOn())
+	}
+	if err := Check("seven-7"); !errors.Is(err, ErrTooShort) {
+		t.Errorf("off, seven characters: %v", err)
+	}
+	if err := Check("my-massimo-1"); !errors.Is(err, ErrContext) {
+		t.Errorf("off, a name: %v", err)
+	}
+	if len(Common()) == 0 {
+		t.Error("off: no list")
+	}
+	UseCommon(true)
+	if err := Check("password1"); !errors.Is(err, ErrCommon) {
+		t.Errorf("on again: %v", err)
 	}
 }

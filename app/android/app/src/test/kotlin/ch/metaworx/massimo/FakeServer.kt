@@ -12,7 +12,8 @@ import java.net.InetSocketAddress
 /**
  * FakeServer answers as a Massimo server for the revokes' tests
  * (RevokerTest, KeysLeftTest), on loopback at [base], and records each
- * request as "<method> <path> <bearer>".
+ * request as "<method> <path> <bearer>". Each request is answered on its
+ * own thread, so that a test can hold one answer while others are asked.
  *
  * Anna's sessions: `session-anna` (row 7), made with her password;
  * `session-anna-fp` (row 8), made from her key 42; `session-anna-expiring`
@@ -37,6 +38,7 @@ import java.net.InetSocketAddress
 class FakeServer : Closeable {
     private val seen = mutableListOf<String>()
     private val gone = mutableSetOf(43L)
+    private val ended = mutableSetOf<Long>()
     private val server: HttpServer = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
 
     /** base is the server's address, as a Server keeps it. */
@@ -45,7 +47,11 @@ class FakeServer : Closeable {
     /** closed is an address where nothing answers: the discard port, as tools/ui-test/run.sh takes it. */
     val closed: String = "http://127.0.0.1:9/"
 
+    private val pool = java.util.concurrent.Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
+
     init {
+        // a thread for each request, so that a test can hold one answer while others are asked
+        server.executor = pool
         server.createContext("/massimo/api/v1/") { ex -> handle(ex) }
         server.start()
         base = "http://127.0.0.1:${server.address.port}/massimo/"
@@ -58,7 +64,23 @@ class FakeServer : Closeable {
     @Volatile
     var onRequest: ((String) -> Unit)? = null
 
-    override fun close() = server.stop(0)
+    /** answering is the status a request is answered with instead of its usual answer, by its line as [requests] records it, or null for the usual: a test's refusal or failure of one request. */
+    @Volatile
+    var answering: ((String) -> Int?)? = null
+
+    /** end lists the key [id] as ended (`"ended": "idle"`), as a key past its idle limit is listed (D142-A). */
+    fun end(id: Long) {
+        synchronized(ended) { ended.add(id) }
+    }
+
+    /** dropLogout makes `POST /api/v1/logout` end without an answer, a connection that fails. */
+    @Volatile
+    var dropLogout = false
+
+    override fun close() {
+        server.stop(0)
+        pool.shutdownNow()
+    }
 
     private fun handle(ex: HttpExchange) {
         val bearer = ex.requestHeaders.getFirst("Authorization").orEmpty().removePrefix("Bearer ")
@@ -66,9 +88,23 @@ class FakeServer : Closeable {
         synchronized(seen) { seen.add("${ex.requestMethod} $path $bearer") }
         onRequest?.invoke("${ex.requestMethod} $path $bearer")
         val m = ex.requestMethod
+        answering?.invoke("$m $path $bearer")?.let { code ->
+            answer(ex, code, """{"error":"answered $code on request"}""")
+            return
+        }
+        if (dropLogout && m == "POST" && path == "/api/v1/logout") {
+            ex.close()
+            return
+        }
         val anna = setOf("session-anna", "session-anna-fp", "session-anna-expiring", "key-own", "key-secret")
         when {
             m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")
+            // a key held to addresses, or of a disabled user: its own revoke is refused (403), its revoke code is taken (D141-A)
+            m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-forbidden-") -> answer(ex, 403, """{"error":"address not allowed"}""")
+            m == "POST" && path == "/api/v1/tokens/revoke" -> {
+                ex.sendResponseHeaders(204, -1)
+                ex.close()
+            }
             m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-self-") -> {
                 val id = bearer.removePrefix("key-self-").toLongOrNull() ?: 0
                 if (synchronized(gone) { gone.add(id) }) answer(ex, 200, """{"ok":true,"id":$id}""") else answer(ex, 401, """{"error":"missing or wrong token"}""")
@@ -79,7 +115,12 @@ class FakeServer : Closeable {
                 answer(ex, 200, """{"ok":true}""")
             m == "GET" && path == "/api/v1/users/anna/tokens" && bearer == "session-anna-quiet" -> answer(ex, 200, "")
             m == "GET" && path == "/api/v1/users/anna/tokens" && bearer in anna -> {
-                val keys = (42L..49L).filter { synchronized(gone) { it !in gone } }.joinToString(",") { """{"id":$it,"kind":"api"}""" }
+                // key 49 took a new secret, its facts as the server's list gives them (D143-A); a key told to end is listed ended
+                val keys = (42L..49L).filter { synchronized(gone) { it !in gone } }.joinToString(",") {
+                    val facts = if (it == 49L) ",\"secret_at\":\"2026-12-01T10:00:00Z\",\"secret_by\":\"anna\",\"secret_from\":\"192.0.2.7\"" else ""
+                    val over = if (synchronized(ended) { it in ended }) ",\"ended\":\"idle\"" else ""
+                    """{"id":$it,"kind":"api"$facts$over}"""
+                }
                 val more = if (synchronized(gone) { 52L in gone }) "" else ""","""+session(52)
                 val timeless = if (synchronized(gone) { 53L in gone }) "" else """,{"id":53,"kind":"session"}"""
                 val listed = listOf(session(7), session(8, ""","key_id":42"""), session(10), session(51)).joinToString(",") + timeless
@@ -94,8 +135,8 @@ class FakeServer : Closeable {
                 when {
                     synchronized(gone) { id in gone } -> answer(ex, 404, """{"error":"user anna has no token $id"}""")
                     id in setOf(42L, 45L, 46L, 49L, 52L, 53L) -> {
-                        synchronized(gone) { gone.add(id) }
-                        answer(ex, 200, """{"ok":true,"id":$id}""")
+                        if (synchronized(gone) { gone.add(id) }) answer(ex, 200, """{"ok":true,"id":$id}""")
+                        else answer(ex, 404, """{"error":"user anna has no token $id"}""")
                     }
                     id == 44L -> answer(ex, 500, """{"error":"database is locked"}""")
                     id == 47L -> answer(ex, 403, """{"error":"not yours"}""")

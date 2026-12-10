@@ -385,6 +385,29 @@ func TestGoCacheJobs(t *testing.T) {
 	}
 }
 
+// TestArmv6JobRunsBoth: the armv6 job runs every package's tests on the
+// ARM runner without QEMU, and then the short run under QEMU as the
+// Raspberry Pi 1's core, whatever the first did (AP SteadyTests, Block
+// 23), so that neither the whole nor the Pi 1's check is lost.
+func TestArmv6JobRunsBoth(t *testing.T) {
+	job := workflowJob(t, readWorkflow(t, "ci.yml"), "armv6")
+	wants(t, "ci.yml's job armv6", job,
+		"    runs-on: ubuntu-24.04-arm\n",
+		"          make test-armv6 QEMU_ARM= TESTFLAGS=-json | packaging/go-test-report.sh \"make test-armv6\"\n",
+		"        if: ${{ !cancelled() }}\n        run: |\n          set -o pipefail\n          make test-armv6-qemu TESTFLAGS=-json | ")
+	if native, qemu := strings.Index(job, "make test-armv6 QEMU_ARM="), strings.Index(job, "make test-armv6-qemu"); native < 0 || qemu < native {
+		t.Error("the armv6 job does not run the short run under QEMU after the whole")
+	}
+	mk, err := os.ReadFile("../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wants(t, "the Makefile", string(mk),
+		"QEMU_ARM ?= qemu-arm -cpu arm1176\n",
+		"\t$(if $(QEMU_ARM),MASSIMO_TEST_SCALE=4) $(ARMV6_TEST) $(if $(QEMU_ARM),-exec '$(QEMU_ARM)') ./...\n",
+		"\tMASSIMO_TEST_SCALE=4 $(ARMV6_TEST) -exec '$(or $(QEMU_ARM),qemu-arm -cpu arm1176)' $(ARMV6_QEMU_PKGS)\n")
+}
+
 // TestAppGradleCache: an Android job's Gradle cache key is its own, the
 // build's Gradle files' and the week's, a build script of a new module
 // among the files and gradle.properties not; a run restores the newest

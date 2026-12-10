@@ -363,3 +363,30 @@ func (s *Store) writable() error {
 	}
 	return nil
 }
+
+// beginHeld begins a transaction on conn, a connection the caller holds
+// to change it around the transaction (a database attached, the foreign
+// keys off) and to change it back after. ctx ends the statements run
+// with it, and not the transaction, whose end is the caller's Rollback
+// or commitHeld alone: database/sql rolls a transaction begun with ctx
+// back from a goroutine of its own once ctx ends, and the caller's
+// Rollback then returns at once, maybe before that one is done. What the
+// caller does next on conn would run inside the transaction, where
+// SQLite refuses the DETACH and ignores PRAGMA foreign_keys, and the
+// store's one connection would keep both for every request after.
+func beginHeld(ctx context.Context, conn *sql.Conn) (*sql.Tx, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return conn.BeginTx(context.WithoutCancel(ctx), nil)
+}
+
+// commitHeld commits a transaction of beginHeld, unless ctx has ended
+// meanwhile: then it is ctx's error, and the caller's Rollback takes the
+// transaction back.
+func commitHeld(ctx context.Context, tx *sql.Tx) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

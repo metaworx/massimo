@@ -159,6 +159,36 @@ const headSize = 4096
 // file ReadFile does not read, a missing one too (internal/install).
 var ErrUTF16 = errors.New("UTF-16 text, save it as UTF-8")
 
+// ErrNotKeyValue is the error of a line of the settings file that is
+// not KEY=VALUE, which a start refuses: "<file>:<n>: expected
+// KEY=VALUE".
+var ErrNotKeyValue = errors.New("expected KEY=VALUE")
+
+// FileError is the error of a read of the settings file that was opened
+// and whose text the read does not take, or that it could not read on:
+// Path is the file, Line the number of the line, 0 for the file as a
+// whole, and Err why, which errors.Is finds: ErrNotKeyValue, ErrUTF16,
+// bufio.ErrTooLong for a line too long to read, or the system's error
+// of the read. The server says the first three by a code (AP
+// ErrorCauses, D6-A).
+type FileError struct {
+	Path string
+	Line int
+	Err  error
+}
+
+// Error is "<file>:<n>: <why>", or "<file>: <why>" for the file as a
+// whole. It never quotes the line, which may hold a secret.
+func (e *FileError) Error() string {
+	if e.Line == 0 {
+		return e.Path + ": " + e.Err.Error()
+	}
+	return e.Path + ":" + strconv.Itoa(e.Line) + ": " + e.Err.Error()
+}
+
+// Unwrap is Err.
+func (e *FileError) Unwrap() error { return e.Err }
+
 // utf8BOM is the UTF-8 byte order mark, which Windows' editors and
 // PowerShell write at the start of a file.
 var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
@@ -183,7 +213,8 @@ func utf16Text(head []byte) bool {
 // ReadFileLenient alike, so that a start, a reload and an install take
 // the same lines: the line of each name that wins, in the file's order,
 // and the notes of the lines it set aside, in the order of their first
-// lines (Note). A missing file is os.ErrNotExist. A UTF-8 byte order
+// lines (Note). A missing file is os.ErrNotExist, and every error once
+// the file is open is a *FileError. A UTF-8 byte order
 // mark at the start is skipped; UTF-16 text is refused as ErrUTF16, a
 // file of it (utf16Text) as a line holding a NUL byte, which is named by
 // its number. A line that does not parse, or that the read stops at (one
@@ -213,10 +244,10 @@ func readFile(path string, lenient bool) ([]pair, []Note, error) {
 	r := bufio.NewReader(f)
 	head, err := r.Peek(headSize)
 	if err != nil && err != io.EOF {
-		return nil, nil, fmt.Errorf("%s:1: %w", path, err)
+		return nil, nil, &FileError{Path: path, Line: 1, Err: err}
 	}
 	if utf16Text(head) {
-		return nil, nil, fmt.Errorf("%s: %w", path, ErrUTF16)
+		return nil, nil, &FileError{Path: path, Err: ErrUTF16}
 	}
 	if bytes.HasPrefix(head, utf8BOM) {
 		r.Discard(len(utf8BOM))
@@ -230,7 +261,7 @@ func readFile(path string, lenient bool) ([]pair, []Note, error) {
 	n := 1 // the line read, or the one the read stopped at
 	for ; sc.Scan(); n++ {
 		if bytes.IndexByte(sc.Bytes(), 0) >= 0 {
-			return nil, nil, fmt.Errorf("%s:%d: %w", path, n, ErrUTF16)
+			return nil, nil, &FileError{Path: path, Line: n, Err: ErrUTF16}
 		}
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -243,7 +274,7 @@ func readFile(path string, lenient bool) ([]pair, []Note, error) {
 			notes = append(notes, Note{Lines: []int{n}, Text: fmt.Sprintf("line %d is not KEY=VALUE: serve refuses the file until it is fixed", n)})
 			continue
 		case !ok:
-			return nil, nil, fmt.Errorf("%s:%d: expected KEY=VALUE", path, n)
+			return nil, nil, &FileError{Path: path, Line: n, Err: ErrNotKeyValue}
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		if len(v) >= 2 && (v[0] == '"' && v[len(v)-1] == '"' || v[0] == '\'' && v[len(v)-1] == '\'') {
@@ -266,7 +297,7 @@ func readFile(path string, lenient bool) ([]pair, []Note, error) {
 		}
 	}
 	if err := sc.Err(); err != nil {
-		return nil, nil, fmt.Errorf("%s:%d: %w", path, n, err)
+		return nil, nil, &FileError{Path: path, Line: n, Err: err}
 	}
 	for _, p := range pairs {
 		switch {

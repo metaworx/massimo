@@ -112,6 +112,19 @@ var (
 	codeTokenSettingsKey           = errorCode("token_settings_key", "the token is the settings file's MASSIMO_API_TOKEN: change or remove it in the settings file")
 )
 
+// The password asked again (asks.go; AP KeyLife v1.3, D30-A, D34-A): a
+// change that gives access, without a password entered on the session in
+// the last 5 minutes or a proof with the request, with the user whose
+// password it asks and how that user can answer; and a setting that keeps
+// or gives access, which a call through an integration, never asked,
+// cannot change.
+var (
+	codePasswordNeeded = errorCode("password_needed",
+		"this needs a fresh sign-in of user %s: sign out and sign in again, or send a password's proof in X-Massimo-Password-Proof (way: %s)", "user", "way")
+	codeSettingNotIntegrations = errorCode("setting_not_integrations",
+		"%s is not an integration's to change: it keeps or gives access, and an integration cannot be asked for a password", "setting")
+)
+
 // The roles and the capabilities (roles_api.go): a capability that is
 // none, in a role's set (400) and as a path's (404, in its own words).
 var (
@@ -158,6 +171,7 @@ var (
 	codeSettingDurationRange     = errorCode("setting_duration_range", "%s %s: between %s and %s", "setting", "value", "min", "max")
 	codeSettingDurationRangeOff  = errorCode("setting_duration_range_off", "%s %s: between %s and %s, or 0 for off", "setting", "value", "min", "max")
 	codeSettingAlertUnderWarning = errorCode("setting_alert_under_warning", "window_alert_after (%s) must not be under window_warn_after (%s)", "alert", "warning")
+	codeSettingErrorNotAbove     = errorCode("setting_error_not_above_warning", "clock_error (%s) must be above clock_warn (%s)", "error", "warning")
 	codeCapabilityRequiredToSet  = errorCode("capability_required_to_set", "capability %q required to set %s", "capability", "setting")
 )
 

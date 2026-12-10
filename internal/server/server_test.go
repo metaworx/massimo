@@ -52,9 +52,10 @@ func TestCubeTimeAt(t *testing.T) {
 	if getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100", &c) != 200 || c.CubeTime == "" {
 		t.Fatalf("cube %+v", c)
 	}
-	if c.CubeTimeAt == nil || c.CubeTimeAt.Before(before.Add(-time.Second)) || c.CubeTimeAt.After(time.Now()) {
-		t.Fatalf("cube_time_at %v, want the greeting's time after %v", c.CubeTimeAt, before)
+	if c.CubeTimeAt == nil {
+		t.Fatalf("cube %+v without cube_time_at", c)
 	}
+	testkit.Between(t, "cube_time_at, the greeting's time", *c.CubeTimeAt, before, time.Now(), 0)
 }
 
 func TestServerReadsAndSetpoints(t *testing.T) {
@@ -193,9 +194,10 @@ func TestHealthzStarted(t *testing.T) {
 	if code := getJSON(t, ts, "", "/healthz", &h); code != 200 {
 		t.Fatalf("healthz: %d", code)
 	}
-	if !h.OK || h.StartedAt.Before(before.Add(-time.Second)) || h.StartedAt.After(time.Now()) {
-		t.Fatalf("healthz %+v, want ok and started_at since %v", h, before)
+	if !h.OK {
+		t.Fatalf("healthz %+v, want ok", h)
 	}
+	testkit.Between(t, "started_at", h.StartedAt, before, time.Now(), 0)
 }
 
 // The setting auth.password_reveal (AP MobileApp, D84-A): on by default,
@@ -270,16 +272,17 @@ func TestDeviceValueTimes(t *testing.T) {
 	raw, _ := base64.StdEncoding.DecodeString(l.Data)
 	copy(raw, []byte{0x0b, 0x0a, 0x01, 0x0d, 0x09, 0x12, 0x01, 30, 42, 0, 0, 0})
 	l.Data = base64.StdEncoding.EncodeToString(raw)
-	before := time.Now().Add(-time.Second)
+	before := time.Now()
 	ts := startServer(t, withGreeting(greeting)).ts
 	var c cubeView
 	testkit.Within(5*time.Second, func() bool {
 		getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100", &c)
 		return c.Connected
 	})
-	if !c.Connected || c.ObservedSince.Before(before) {
+	if !c.Connected {
 		t.Fatalf("cube %+v", c)
 	}
+	testkit.Between(t, "observed_since", c.ObservedSince, before, time.Now(), 0)
 	var d map[string]any
 	getJSON(t, ts, "", "/api/v1/cubes/KEQ0000100/devices/0a010d", &d)
 	rec, _ := d["received"].(map[string]any)

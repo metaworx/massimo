@@ -4,13 +4,16 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"maps"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
@@ -46,9 +50,101 @@ func decodeRestart(t *testing.T, text string) restartView {
 }
 
 // sameRefusals reports whether two lists of refusals say the same, each
-// with the same settings.
+// with the same settings, code and params.
 func sameRefusals(a, b []Refusal) bool {
-	return slices.EqualFunc(a, b, func(x, y Refusal) bool { return slices.Equal(x.Settings, y.Settings) && x.Error == y.Error })
+	return slices.EqualFunc(a, b, func(x, y Refusal) bool {
+		return slices.Equal(x.Settings, y.Settings) && x.Error == y.Error && x.Code == y.Code && reflect.DeepEqual(x.Params, y.Params)
+	})
+}
+
+// Every refusal of the start's checks the server knows has a code of its
+// own. NewRefusal keeps a refusal's English text and gives it the code
+// and params of a *StartCheckError, as ParseTrustedProxies' is, or of a
+// refusal of the settings file's text (env.FileError), line 1 for a file
+// that is UTF-16 as a whole, else of its cause, as of a settings file the
+// server may not read, and none for an error of no kind known, as of a
+// read of the file that failed for none (AP ErrorCauses, D2-A, D6-A).
+func TestNewRefusal(t *testing.T) {
+	t.Parallel()
+	seen := map[*errCode]bool{}
+	for check := StartLogFormat; check <= StartTLSPairUnusable; check++ {
+		if c := startCheckCodes[check]; c == nil || seen[c] {
+			t.Errorf("the start's refusal %d has no code of its own", check)
+		} else {
+			seen[c] = true
+		}
+	}
+	if len(startCheckCodes) != len(seen) {
+		t.Errorf("%d codes of the start's refusals, %d refusals", len(startCheckCodes), len(seen))
+	}
+	_, proxy := ParseTrustedProxies("127.0.0.1 proxy.example.net")
+	denied := &fs.PathError{Op: "open", Path: "/etc/massimo/env", Err: fs.ErrPermission}
+	unread := &env.FileError{Path: "/etc/massimo/env", Line: 1, Err: errors.New("read /etc/massimo/env: is a directory")}
+	// file is a refusal of the settings file's text with the code, as
+	// err says it, at line.
+	file := func(err error, code string, line int) Refusal {
+		return Refusal{Error: err.Error(), Code: code, Params: map[string]any{"path": "/etc/massimo/env", "line": line}}
+	}
+	notKeyValue := &env.FileError{Path: "/etc/massimo/env", Line: 3, Err: env.ErrNotKeyValue}
+	utf16 := &env.FileError{Path: "/etc/massimo/env", Err: env.ErrUTF16}
+	utf16Line := &env.FileError{Path: "/etc/massimo/env", Line: 4, Err: env.ErrUTF16}
+	tooLong := &env.FileError{Path: "/etc/massimo/env", Line: 5, Err: bufio.ErrTooLong}
+	mismatch := errors.New("tls: private key does not match public key")
+	badPEM := errors.New("tls: failed to find any PEM data in key input")
+	// pair is the refusal of a certificate and a key that do not load, as
+	// err says it, with the code.
+	pair := func(err error, code string) Refusal {
+		return Refusal{Error: err.Error(), Code: code, Params: map[string]any{"cert_variable": "MASSIMO_TLS_CERT",
+			"key_variable": "MASSIMO_TLS_KEY", "detail": err.Error()}}
+	}
+	for _, c := range []struct {
+		what     string
+		settings []string
+		err      error
+		want     Refusal
+	}{
+		{"a trusted proxy", []string{"MASSIMO_TRUSTED_PROXIES"}, proxy, Refusal{Settings: []string{"MASSIMO_TRUSTED_PROXIES"},
+			Error: `-trusted-proxies or MASSIMO_TRUSTED_PROXIES: "proxy.example.net" is neither an address nor a CIDR`,
+			Code:  "start_trusted_proxy_bad", Params: map[string]any{"variable": "MASSIMO_TRUSTED_PROXIES", "value": "proxy.example.net"}}},
+		{"a settings file not permitted", nil, denied, Refusal{Error: denied.Error(), Code: "permission_denied",
+			Params: map[string]any{"path": "/etc/massimo/env", "detail": denied.Error()}}},
+		{"a line that is not KEY=VALUE", nil, notKeyValue, file(notKeyValue, "settings_file_not_key_value", 3)},
+		{"a UTF-16 file", nil, utf16, file(utf16, "settings_file_encoding", 1)},
+		{"a UTF-16 line", nil, utf16Line, file(utf16Line, "settings_file_encoding", 4)},
+		{"a line too long", nil, tooLong, file(tooLong, "settings_file_line_too_long", 5)},
+		{"a key that is not the certificate's", nil, &StartCheckError{Check: StartTLSKeyMismatch, Err: mismatch}, pair(mismatch, "start_tls_key_mismatch")},
+		{"a pair that does not load", nil, &StartCheckError{Check: StartTLSPairUnusable, Err: badPEM}, pair(badPEM, "start_tls_pair_unusable")},
+		{"a read of the file that failed", nil, unread, Refusal{Error: unread.Error()}},
+		{"an error of no kind known", nil, errors.New("something else"), Refusal{Error: "something else"}},
+	} {
+		if got := NewRefusal(c.settings, c.err); !sameRefusals([]Refusal{got}, []Refusal{c.want}) {
+			t.Errorf("%s: %#v, want %#v", c.what, got, c.want)
+		}
+	}
+}
+
+// GET /api/v1/restart answers each refusal of the next start with its
+// code and params, a nested reason's among them, as they were set: a
+// change of the caller's afterwards changes nothing of them.
+func TestRestartRefusedCodes(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	r := startServer(t, quiet(), withOptions(opts))
+	ts, s := r.ts, r.s
+	const text = "tls: stat MASSIMO_TLS_KEY: no such file or directory"
+	params := func() map[string]any {
+		return map[string]any{"variable": "MASSIMO_TLS_KEY", "reason": map[string]any{"error": text, "code": "file_missing",
+			"params": map[string]any{"path": "MASSIMO_TLS_KEY", "detail": text}}}
+	}
+	given := params()
+	s.SetRefused([]Refusal{{Settings: []string{"MASSIMO_TLS_KEY"}, Error: text, Code: "start_file_unusable", Params: given}})
+	given["variable"] = "changed"
+	given["reason"].(map[string]any)["params"].(map[string]any)["path"] = "changed"
+	want := []Refusal{{Settings: []string{"MASSIMO_TLS_KEY"}, Error: text, Code: "start_file_unusable", Params: params()}}
+	code, body := callAPI(t, ts, "GET", "/api/v1/restart", "secret", "")
+	if v := decodeRestart(t, body); code != 200 || !sameRefusals(v.Refused, want) {
+		t.Fatalf("GET /api/v1/restart: %d %s", code, body)
+	}
 }
 
 // With users, a holder of restart restarts the server once, though the
@@ -620,11 +716,25 @@ func TestReloadRoute(t *testing.T) {
 	if _, text := callAPI(t, ts, "GET", "/api/v1/restart", "secret", ""); strings.Contains(text, "refused") {
 		t.Fatalf("GET /api/v1/restart after a good read: %s", text)
 	}
-	s.SetReloader("/etc/massimo/env", func(context.Context) (ReloadResult, error) {
-		return ReloadResult{}, errors.New("permission denied")
-	})
-	if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 500 || !strings.Contains(errorOf(text), "permission denied") {
-		t.Fatalf("a file that cannot be read: %d %s", code, text)
+	// A read that fails: 500, its error the reason, with the code of the
+	// file's refusal where it is one, and the text alone where the server
+	// knows no kind of it (AP ErrorCauses, D6-A).
+	for _, c := range []struct {
+		err    error
+		params string
+	}{
+		{errors.New("permission denied"), `{"reason":{"error":"permission denied"}}`},
+		{&env.FileError{Path: "/etc/massimo/env", Line: 3, Err: env.ErrNotKeyValue},
+			`{"reason":{"code":"settings_file_not_key_value","error":"/etc/massimo/env:3: expected KEY=VALUE",` +
+				`"params":{"line":3,"path":"/etc/massimo/env"}}}`},
+	} {
+		s.SetReloader("/etc/massimo/env", func(context.Context) (ReloadResult, error) {
+			return ReloadResult{}, c.err
+		})
+		if code, text := callAPI(t, ts, "POST", path, "secret", "{}"); code != 500 || errorOf(text) != "reading the settings file: "+c.err.Error() ||
+			!refusalHas(t, text, "settings_reload_failed", c.params) {
+			t.Fatalf("a file that cannot be read: %d %s", code, text)
+		}
 	}
 	if got := received.Since(before, cubewatch.Except('l')); len(got) != 0 {
 		t.Fatalf("the reload sent the Cube %v", got)

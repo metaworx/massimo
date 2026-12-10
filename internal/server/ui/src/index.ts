@@ -52,7 +52,9 @@ import { iconsChanged } from "./shared/look";
 import { closePopups } from "./shared/popup";
 import { parts, register } from "./shared/region";
 import { forgetRepairs } from "./shared/repair";
-import { hostWord, passwordProblem } from "./shared/password";
+import { commonPasswords, hostWord, passwordProblem } from "./shared/password";
+import { sha1Hex } from "./shared/sha1";
+import { askPassword, closeAsk } from "./shared/passwordask";
 import { suggestPassword } from "./shared/suggest";
 import { newSession, session, stillSession } from "./shared/session";
 
@@ -74,7 +76,7 @@ export interface MassimoParts {
   clock: { hold(kinds: ClockKind[]): boolean; release(): boolean };
   /**
    * A sign-out, or another user's sign-in after a 401 (login.js
-   * forgetSession): the open popup closed, a tip or a room's SET list
+   * forgetSession): the open popup closed, the password's ask answered none (shared/passwordask.tsx), a tip or a room's SET list
    * with what is typed in it (shared/popup.ts), every form's drafts and
    * marks forgotten (shared/forms.ts), every box of repairs
    * (shared/repair.tsx), and
@@ -94,7 +96,8 @@ export interface MassimoParts {
    * and the notifications' rules, devices, the name typed and a save
    * still waiting (notify/), and the log's lines, the filter typed, its
    * users, the commands' details and every Cube's rooms (log/), and the
-   * sign-in card's choice still waited for and its lines (signin/).
+   * sign-in card's choice still waited for and its lines, with what the
+   * notice of failed sign-ins settled and whose hiding it read (signin/).
    */
   signedOut(): void;
   /** The session's number now, which a plain load takes before its request (app.js, rooms.js, login.js; shared/session.ts). */
@@ -108,12 +111,18 @@ export interface MassimoParts {
    * reads the rooms again on every page (maintenance/, AP ServerLimits).
    */
   serverEvent(ev: ServerEvent): void;
-  /** The rule a new password is held to (shared/password.tsx): "too_short", "too_long" or "" for one it takes, as Go's internal/password answers its testdata/cases.json; the UI test gives it every case. */
+  /** The rule a new password is held to (shared/password.tsx): "too_short", "too_long", "common", "context" or "" for one it takes, as Go's internal/password answers its testdata/cases.json; the UI test gives it every case. */
   passwordProblem: typeof passwordProblem;
+  /** The list of common passwords, fetched once (shared/password.tsx); the UI test loads it before it gives the rule its cases. */
+  commonPasswords: typeof commonPasswords;
+  /** The SHA-1 of a text's UTF-8 bytes in hex (shared/sha1.ts), as Go's internal/password hashes; the UI test gives it every text of cases.json's hashes. */
+  sha1Hex: typeof sha1Hex;
   /** The server's name a host gives (shared/password.tsx), as Go's password.HostWord answers the hosts of its testdata/cases.json; the UI test gives it every host. */
   hostWord: typeof hostWord;
   /** A suggested password (shared/suggest.ts): five words of EFF's list or twenty characters, drawn again where the rule given refuses it; the UI test draws a thousand. */
   suggestPassword: typeof suggestPassword;
+  /** The password asked again before a change that gives access (shared/passwordask.tsx): the dialog for a refusal password_needed's params, answering its proof, null for none (app.js api, apiRaw). */
+  askPassword: typeof askPassword;
   /** A duration as the API writes it ("2m") named as the page's lists name it ("2 min", shared/duration.ts): a refusal's durations (app.js refusalText). */
   apiDuration: typeof apiDurationLabel;
   /** The pages of the main area: which is shown, its address, who may open it (shared/pages.ts; app.js, home.js, login.js and header.js call it). */
@@ -155,9 +164,12 @@ register("minute", minuteTick);
 register("clock", { hold: holdClock, release: releaseClock });
 register("pages", pagesPart);
 register("passwordProblem", passwordProblem);
+register("commonPasswords", commonPasswords);
+register("sha1Hex", sha1Hex);
 register("hostWord", hostWord);
 register("suggestPassword", suggestPassword);
 register("apiDuration", apiDurationLabel);
+register("askPassword", askPassword);
 register("serverEvent", (ev: ServerEvent) => {
   logEvent(ev);
   softwareEvent(ev);
@@ -170,6 +182,7 @@ register("stillSession", stillSession);
 register("signedOut", () => {
   newSession(); // first: an answer still on its way for the user who was is dropped
   closePopups();
+  closeAsk();
   forgetForms("");
   forgetRepairs();
   cubesSignedOut();

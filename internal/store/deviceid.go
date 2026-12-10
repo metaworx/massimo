@@ -4,7 +4,7 @@
 package store
 
 // A device's identity (AP Apartments v1.1, Block 1; docs/store.md section
-// 5, migration 0106): a UUIDv8 (RFC 9562) built from three parts, each
+// 5, migration 0300): a UUIDv8 (RFC 9562) built from three parts, each
 // also a column of the devices row, so that a search uses an index and
 // never a LIKE on the uuid.
 //

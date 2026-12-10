@@ -31,18 +31,17 @@ gives twenty characters, which need none; a suggestion that comes after
 the card has opened anew fills nothing."""
 import json
 import os
-import re
 
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
-                     show_view, toggle_fold, wait_bubble_at, wait_held, wait_until)
+from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width, show_view,
+                     toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until)
 from test_first_owner import OPEN, mismatch_said_once, owner_card, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import STATE, eye_of, fresh_page, reopen, say_reveal
 from test_password_rule import REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, line, words
-from test_users import remove_user
+from test_users import keys_only_page, remove_user
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "words-en.txt")
 I18N = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "i18n")
@@ -484,51 +483,54 @@ def test_the_shown_line_ends_as_the_card_closes(new_context, case, watch, guard)
     shown = shown_state(page, "setup-password")
     assert shown is None or shown["text"] == "", f"the card closed: the shown line empty: {shown}"
     assert not page.evaluate("(v) => document.documentElement.textContent.includes(v)", v), "the password in no text of the page"
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     page.locator("#open-banner-create").click()
     owner_card(page)
     assert page.locator("#setup-password-shown").count() == 0, "opened again: no shown line before a press"
 
 
-def test_my_profiles_set_a_password(page, case):
-    """My profile of a user with keys only (the test's owner): Set a
-    password, the fields controlled; the suggestion is saved, registered as
-    suggested, and hidden at the submit, the shown line gone with the save,
-    which is a new start: the next press gives five words again (AP
+def test_my_profiles_set_a_password(new_context, case, watch, guard):
+    """My profile of a user with keys only (test_users.keys_only_page): Set
+    a password, the fields controlled; the suggestion is saved, registered
+    as suggested, and hidden at the submit, the shown line gone with the
+    save, which is a new start: the next press gives five words again (AP
     AccessEnds, D50-A; the PUT stubbed, so that the user stays as it
     was)."""
-    console = watch_console(page)
-    show_view(page, "profile")
-    open_fold(page, "#me-password")
-    page.locator("#me-new").wait_for(state="visible")
-    check_suggest(page, case, "me-new", "me-again", console)
-    edited(page, "me-new")
-    v = press(page, "me-new")
-    if dice_of(page, "me-new").get_attribute("aria-label") != words(page, NEXT["chars"]):
-        v = press(page, "me-new", v)  # so that, but for the save, the next press would give twenty characters
-    says_next(page, "me-new", "chars", "before the save")
-    put = []
-
-    def user(route):
-        if route.request.method != "PUT":
-            return route.continue_()
-        put.append(json.loads(route.request.post_data or "{}"))
-        route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/users/owner", user)
-    page.evaluate(STUB_REGISTER)
+    name = f"suggestkeys-{case.width}-{case.lang}"
     try:
-        page.locator("#me-password-form button[type=submit]").click()
-        assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
-        assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
-        assert page.evaluate(STATE, "me-new")["type"] == "password", "hidden at the submit"
-        assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
-        says_next(page, "me-new", "words", "after the save, a new start")
+        page = keys_only_page(new_context, guard, watch, name)
+        console = watch_console(page)
+        show_view(page, "profile")
+        open_fold(page, "#me-password")
+        page.locator("#me-new").wait_for(state="visible")
+        check_suggest(page, case, "me-new", "me-again", console)
+        edited(page, "me-new")
+        v = press(page, "me-new")
+        if dice_of(page, "me-new").get_attribute("aria-label") != words(page, NEXT["chars"]):
+            v = press(page, "me-new", v)  # so that, but for the save, the next press would give twenty characters
+        says_next(page, "me-new", "chars", "before the save")
+        put = []
+
+        def user(route):
+            if route.request.method != "PUT":
+                return route.continue_()
+            put.append(json.loads(route.request.post_data or "{}"))
+            route.fulfill(status=200, content_type="application/json", body="{}")
+        safe_route(page, f"**/api/v1/users/{name}", user)
+        page.evaluate(STUB_REGISTER)
+        try:
+            page.locator("#me-password-form button[type=submit]").click()
+            assert wait_until(page, "document.getElementById('me-password-msg').classList.contains('ok')", 10), "the suggestion is saved"
+            assert page.evaluate("window.__registered") == [v] and len(put) == 1, f"registered as suggested: {put}"
+            assert page.evaluate(STATE, "me-new")["type"] == "password", "hidden at the submit"
+            assert page.locator("#me-new-shown").count() == 0, "saved: no shown line"
+            says_next(page, "me-new", "words", "after the save, a new start")
+        finally:
+            page.evaluate(REAL_REGISTER)
+            page.unroute(f"**/api/v1/users/{name}")
     finally:
-        page.evaluate(REAL_REGISTER)
-        page.unroute("**/api/v1/users/owner")
-    toggle_fold(page, "#me-password")
-    show_view(page, "tiles")
+        remove_user(name)
 
 
 def test_my_profiles_change_password(new_context, case, watch, guard):
@@ -546,10 +548,13 @@ def test_my_profiles_change_password(new_context, case, watch, guard):
     reset_ends(page, "me-new", "#me-password-form .form-reset")
 
 
+@pytest.mark.fresh_session
 def test_the_users_forms(page, case):
     """System settings → Users: adding a user, whose suggestion creates it
     with that password, and a user's panel, its one field filled; the
-    panel closed and opened is a new start, the next press five words."""
+    panel closed and opened is a new start, the next press five words.
+    The page holds a session of the owner's, its password just entered
+    (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 10)."""
     console = watch_console(page)
     name = f"suggest-{case.width}-{case.lang}"
     remove_user(name)
@@ -751,10 +756,9 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         ctx.add_init_script(lang_init(lang))
         page = ctx.new_page()
         guard.page = page
-        page.set_default_timeout(5000)
         safe_route(page, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
         page.goto(URL)
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
         show_view(page, "system")
         page.locator("#user-add").click()
@@ -952,7 +956,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     failed fetch asked for words again."""
     page = start_page(new_context, guard, watch, OPEN)
     held = []
-    page.route("**/ui/words-en.txt", lambda route: held.append(route))
+    safe_route(page, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(page)
     assert not fetched(page), "not fetched before a press"
     dice_of(page, "setup-password").click()
@@ -974,7 +978,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     assert fetched(page) == 1, "fetched once"
     # a fetch that fails, on a page of its own
     failing = start_page(new_context, guard, watch, OPEN)
-    failing.route("**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
+    safe_route(failing, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
     owner_card(failing)
     dice_of(failing, "setup-password").click()
     assert wait_until(failing, "document.getElementById('setup-password-rule').textContent === t('password.noList')", 5), "the line says so"
@@ -991,7 +995,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     # a suggestion that comes after the card opened anew: nothing filled, no shown line
     late = start_page(new_context, guard, watch, OPEN)
     held = []
-    late.route("**/ui/words-en.txt", lambda route: held.append(route))
+    safe_route(late, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(late)
     dice_of(late, "setup-password").click()
     wait_held(late, held)
@@ -1010,7 +1014,7 @@ def held_list(page):
     """The word list's request held until the test lets it go: the list of
     held routes."""
     held = []
-    page.route("**/ui/words-en.txt", lambda route: held.append(route))
+    safe_route(page, "**/ui/words-en.txt", lambda route: held.append(route))
     return held
 
 
@@ -1070,7 +1074,7 @@ def test_a_late_suggestion_does_not_fill_after_a_save(page, case):
             return route.continue_()
         put.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/users/owner", user)
+    safe_route(page, "**/api/v1/users/owner", user)
     page.evaluate(STUB_REGISTER)
     try:
         dice_of(page, "me-new").click()
@@ -1098,7 +1102,7 @@ def test_a_list_of_another_form_is_refused(new_context, case, watch, guard):
         good = f.read()
     for what, body in (("CRLF", good.replace("\n", "\r\n")), ("a word twice", good.replace("zoom\n", "abacus\n"))):
         page = start_page(new_context, guard, watch, OPEN)
-        page.route("**/ui/words-en.txt", (lambda b: lambda route: route.fulfill(status=200, content_type="text/plain", body=b))(body))
+        safe_route(page, "**/ui/words-en.txt", (lambda b: lambda route: route.fulfill(status=200, content_type="text/plain", body=b))(body))
         owner_card(page)
         dice_of(page, "setup-password").click()
         assert wait_until(page, "document.getElementById('setup-password-rule').textContent === t('password.noList')", 5), f"{what}: not loaded"

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // bash is the shell the scripts run in; the tests are skipped where there
@@ -241,17 +243,127 @@ func pins(t *testing.T) map[string]string {
 	return p
 }
 
+// enrollmentScript runs judge.sh's enrollment as run.sh runs it, then, as
+// run.sh goes on to the suite, says so and judges a suite that gave no
+// results, as strict (1 or 0) says. Gradle's connected run is a stand-in
+// that ends with GRADLE, and reports moves PLANTED, the results it left,
+// where it left any; deaths and die say what they are called for.
+const enrollmentScript = `set -euo pipefail
+. ./judge.sh
+work=$WORK root=$ROOT out=$OUT arg=-Parg
+connected() { echo "connected $*"; return "$GRADLE"; }
+reports() { mkdir -p "$1"; [ ! -d "$PLANTED" ] || cp -r "$PLANTED" "$1/test-results"; }
+deaths() { echo "deaths"; }
+die() { echo "app-emulator: $*"; exit 1; }
+enrollment
+echo "the suite starts"
+rc=0
+tally "the suite" "$out/test-results" "" "$STRICT" || rc=$?
+echo "the suite's tally: $rc"
+`
+
+// TestEnrollmentFailsEveryRunWithoutIt: the run goes on to the suite only
+// where EnrollTest ran and passed, in a run that is not strict as in a
+// strict one: a Gradle run that passes without results, without the test,
+// or with it skipped, which a run's tally passes where it is not strict,
+// stops there, as one that fails does. The suite is judged as the run's
+// strictness says (AP SteadyTests, D40-A).
+func TestEnrollmentFailsEveryRunWithoutIt(t *testing.T) {
+	sh := bash(t)
+	if testing.Short() {
+		t.Skip("builds the tally")
+	}
+	work := t.TempDir()
+	if out, err := exec.Command("go", "build", "-o", filepath.Join(work, "tally"), "./tally").CombinedOutput(); err != nil {
+		t.Fatalf("go build ./tally: %v\n%s", err, out)
+	}
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// results is a JUnit results file of the cases given, as Gradle's
+	// connected run writes it.
+	results := func(cases string) map[string]string {
+		return map[string]string{"fossDebug/TEST-massimo-test(AVD) - 14-_app-.xml": `<testsuite name="x">` + cases + `</testsuite>`}
+	}
+	const enroll = `<testcase name="aFingerIsEnrolled" classname="ch.metaworx.massimo.EnrollTest"`
+	for _, tc := range []struct {
+		name     string
+		gradle   int
+		files    map[string]string // nil: no results at all
+		enrolled bool
+		says     string
+	}{
+		{"enrolled", 0, results(enroll + "/>"), true, "1 tests, 0 skipped, 0 failed; 0 of the 1"},
+		{"no results", 0, nil, false, "the results: "},
+		{"no results file", 0, map[string]string{"fossDebug/test-result.pb": ""}, false, "no TEST-*.xml"},
+		{"no test in the results", 0, results(""), false, "0 tests, 0 skipped, 0 failed; 1 of the 1"},
+		{"the test skipped", 0, results(enroll + "><skipped/></testcase>"), false, "1 tests, 1 skipped"},
+		{"Gradle failed", 1, results(enroll + "><failure>no finger</failure></testcase>"), false, "no finger was enrolled"},
+		{"Gradle failed without results", 1, nil, false, "no finger was enrolled"},
+	} {
+		for _, strict := range []string{"0", "1"} {
+			out, planted := t.TempDir(), filepath.Join(t.TempDir(), "planted")
+			for name, body := range tc.files {
+				p := filepath.Join(planted, name)
+				if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write(t, p, body)
+			}
+			cmd := exec.Command(sh, "-c", enrollmentScript)
+			cmd.Env = append(os.Environ(), "WORK="+work, "ROOT="+root, "OUT="+out, "PLANTED="+planted,
+				"GRADLE="+strconv.Itoa(tc.gradle), "STRICT="+strict)
+			b, err := cmd.CombinedOutput()
+			code := 0
+			var exit *exec.ExitError
+			switch {
+			case errors.As(err, &exit):
+				code = exit.ExitCode()
+			case err != nil:
+				t.Fatal(err)
+			}
+			want := []string{"connected -Parg.class=ch.metaworx.massimo.EnrollTest\n", tc.says}
+			if tc.enrolled {
+				// the suite, which gave no results here, judged as the run is
+				want = append(want, "the suite starts\n", "the suite's tally: "+strict+"\n")
+				if code != 0 || strings.Contains(string(b), "deaths") {
+					t.Errorf("%s, strict %s: exit %d, want the suite to start:\n%s", tc.name, strict, code, b)
+				}
+			} else {
+				want = append(want, "deaths\n", "so the suite did not start")
+				if code != 1 || strings.Contains(string(b), "the suite starts") {
+					t.Errorf("%s, strict %s: exit %d, want the run stopped before the suite:\n%s", tc.name, strict, code, b)
+				}
+			}
+			for _, s := range want {
+				if !strings.Contains(string(b), s) {
+					t.Errorf("%s, strict %s: the output does not say %q:\n%s", tc.name, strict, s, b)
+				}
+			}
+		}
+	}
+}
+
 // TestPinsHoldTogether: the image's archive is the one of its API level,
 // ABI, tag and revision, as Google's repository names it, and each
 // archive has its size and SHA-1, so that a pin moved in part fails here
 // and not on a runner.
 func TestPinsHoldTogether(t *testing.T) {
 	p := pins(t)
+	if _, err := strconv.Atoi(p["APP_EMU_IMAGE_PROPS_REVISION"]); err != nil {
+		t.Fatalf("APP_EMU_IMAGE_PROPS_REVISION: %v", err)
+	}
 	rev, err := strconv.Atoi(p["APP_EMU_IMAGE_REVISION"])
 	if err != nil {
 		t.Fatalf("APP_EMU_IMAGE_REVISION: %v", err)
 	}
-	want := fmt.Sprintf("https://dl.google.com/android/repository/sys-img/%s/%s-%s_r%02d.zip", p["APP_EMU_TAG"], p["APP_EMU_ABI"], p["APP_EMU_API"], rev)
+	// the repository keeps the default tag's images in the directory android
+	dir := p["APP_EMU_TAG"]
+	if dir == "default" {
+		dir = "android"
+	}
+	want := fmt.Sprintf("https://dl.google.com/android/repository/sys-img/%s/%s-%s_r%02d.zip", dir, p["APP_EMU_ABI"], p["APP_EMU_API"], rev)
 	if p["APP_EMU_IMAGE_URL"] != want {
 		t.Errorf("APP_EMU_IMAGE_URL is %q, the pinned image's archive %q", p["APP_EMU_IMAGE_URL"], want)
 	}
@@ -311,11 +423,11 @@ func TestSDKCheck(t *testing.T) {
 		code            int
 		says, lacks     string
 	}{
-		{"pinned", p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_REVISION"], 0, "app-emulator: the emulator " + p["APP_EMU_EMULATOR_REVISION"], "warning"},
-		{"another emulator", "36.1.9", p["APP_EMU_IMAGE_REVISION"], 0, "warning: the emulator is 36.1.9, the pin " + p["APP_EMU_EMULATOR_REVISION"], "no emulator"},
-		{"another image", p["APP_EMU_EMULATOR_REVISION"], "3", 0, "warning: the system image is revision 3", "no system image"},
+		{"pinned", p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_PROPS_REVISION"], 0, "app-emulator: the emulator " + p["APP_EMU_EMULATOR_REVISION"], "warning"},
+		{"another emulator", "36.1.9", p["APP_EMU_IMAGE_PROPS_REVISION"], 0, "warning: the emulator is 36.1.9, the pin " + p["APP_EMU_EMULATOR_REVISION"], "no emulator"},
+		{"another image", p["APP_EMU_EMULATOR_REVISION"], "3", 0, "warning: the system image says revision 3, the pin is the repository's revision " + p["APP_EMU_IMAGE_REVISION"] + ", which says " + p["APP_EMU_IMAGE_PROPS_REVISION"], "no system image"},
 		{"no image", p["APP_EMU_EMULATOR_REVISION"], "", 1, `sdkmanager "` + image + `"`, "app-emulator: the emulator "},
-		{"no emulator", "", p["APP_EMU_IMAGE_REVISION"], 1, "the SDK has no emulator", "app-emulator: the emulator "},
+		{"no emulator", "", p["APP_EMU_IMAGE_PROPS_REVISION"], 1, "the SDK has no emulator", "app-emulator: the emulator "},
 	} {
 		cmd := exec.Command(sh, "sdk.sh", "check")
 		cmd.Env = append(os.Environ(), "APP_EMU_SDK="+sdk(t, tc.emulator, tc.image), "ANDROID_HOME=")
@@ -362,7 +474,7 @@ func TestSDKFetch(t *testing.T) {
 		}
 		return string(b), 0
 	}
-	root := sdk(t, p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_REVISION"])
+	root := sdk(t, p["APP_EMU_EMULATOR_REVISION"], p["APP_EMU_IMAGE_PROPS_REVISION"])
 	if out, code := fetch(root); code != 1 || !strings.Contains(out, "licence is not accepted") {
 		t.Errorf("without the licence: exit %d:\n%s", code, out)
 	}
@@ -379,7 +491,7 @@ func TestSDKFetch(t *testing.T) {
 		}
 	}
 	// a download that fails leaves nothing of its own in the SDK
-	root = sdk(t, "", p["APP_EMU_IMAGE_REVISION"])
+	root = sdk(t, "", p["APP_EMU_IMAGE_PROPS_REVISION"])
 	out, code = fetch(root)
 	if code != 1 || !strings.Contains(out, "was not fetched") {
 		t.Errorf("a failed download: exit %d:\n%s", code, out)
@@ -486,7 +598,7 @@ const slotPrelude = "set -euo pipefail\n. ./slots.sh\nadb=\"$FAKE_ADB/adb\"\n"
 func slotScript(t *testing.T, s slotSetup, body string) (out string, code int, dirs slotDirs) {
 	t.Helper()
 	sh, env, dirs := slotEnv(t, s)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testkit.Scale(30*time.Second))
 	defer cancel()
 	cmd := exec.CommandContext(ctx, sh, "-c", slotPrelude+s.before+"\n"+body)
 	cmd.Env = env
@@ -749,22 +861,17 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// slotFree waits up to 5 s for path's lock to be free, as a fresh flock
-// -n finds it, and says whether it is.
+// slotFree waits up to 5 s, scaled, for path's lock to be free, as a
+// fresh flock -n finds it, and says whether it is.
 func slotFree(t *testing.T, path string) bool {
 	t.Helper()
 	flock, err := exec.LookPath("flock")
 	if err != nil {
 		t.Skip("no flock")
 	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-		if exec.Command(flock, "-n", path, "true").Run() == nil {
-			return true
-		}
-		if time.Now().After(end) {
-			return false
-		}
-	}
+	return testkit.Within(5*time.Second, func() bool {
+		return exec.Command(flock, "-n", path, "true").Run() == nil
+	}, testkit.Every(100*time.Millisecond))
 }
 
 // TestSlotCheckoutStopsASecondRun: slot_checkout locks the suite's
@@ -797,11 +904,9 @@ if "$FLOCK" -n "$CHECKOUT" true; then echo "checkout free"; else echo "checkout 
 		_ = input.Close()
 		_ = holder.Wait()
 	}()
-	for end := time.Now().Add(5 * time.Second); exec.Command(flock, "-n", checkout, "true").Run() == nil; time.Sleep(50 * time.Millisecond) {
-		if time.Now().After(end) {
-			t.Fatal("the other process did not lock the checkout")
-		}
-	}
+	testkit.Eventually(t, "the other process to lock the checkout", func() bool {
+		return exec.Command(flock, "-n", checkout, "true").Run() != nil
+	}, testkit.Every(50*time.Millisecond))
 	out, code, _ = slotScript(t, slotSetup{env: []string{"CHECKOUT=" + checkout}}, `slot_checkout "$CHECKOUT"`)
 	if want := "a run of this checkout is going (it holds " + checkout + ")"; code == 0 || !strings.Contains(out, want) {
 		t.Errorf("a second run: exit %d, want it to say %q:\n%s", code, want, out)
@@ -899,8 +1004,8 @@ echo "not stopped"
 `
 
 // slotStart starts the prelude and body in bash under wrap (a command
-// such as setsid -w, or none), and waits up to 10 s for the line the
-// body writes to $FAKE_ADB/ready (slotWaits), whose fields it returns
+// such as setsid -w, or none), and waits up to 10 s, scaled, for the line
+// the body writes to $FAKE_ADB/ready (slotWaits), whose fields it returns
 // with the running command, its output and the directories; the command
 // is killed at the test's end where it still runs.
 func slotStart(t *testing.T, body string, wrap ...string) (cmd *exec.Cmd, ready []string, out *bytes.Buffer, dirs slotDirs) {
@@ -920,17 +1025,16 @@ func slotStart(t *testing.T, body string, wrap ...string) (cmd *exec.Cmd, ready 
 			_ = cmd.Wait()
 		}
 	})
-	for end := time.Now().Add(10 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		if b, err := os.ReadFile(filepath.Join(dirs.fakes, "ready")); err == nil {
-			if ready = strings.Fields(string(b)); len(ready) == 3 {
-				return cmd, ready, out, dirs
-			}
-			t.Fatalf("the script's ready line is %q", b)
-		}
-		if time.Now().After(end) {
-			t.Fatal("the slot script did not get ready within 10 s")
-		}
+	var line []byte
+	testkit.Eventually(t, "the slot script to get ready", func() bool {
+		var err error
+		line, err = os.ReadFile(filepath.Join(dirs.fakes, "ready"))
+		return err == nil
+	}, testkit.For(10*time.Second), testkit.Every(50*time.Millisecond))
+	if ready = strings.Fields(string(line)); len(ready) != 3 {
+		t.Fatalf("the script's ready line is %q", line)
 	}
+	return cmd, ready, out, dirs
 }
 
 // TestSlotHoldOutlivesASignalToTheGroup: a signal to the shell's whole

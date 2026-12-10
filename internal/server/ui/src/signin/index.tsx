@@ -6,26 +6,55 @@
  *
  * The sign-in as parts (AP UiParts, Block 14): the card into the
  * skeleton's #login-dialog, with the first owner's form in it on a server
- * without users (AP FirstOwner), and the open server's warning into
- * #open-banner-slot, each drawn once as parts.js loads, before any
- * sign-in is asked for, and from then on by their signals: who is in
- * (shared/me.ts, state.me underneath, which login.js applyCaps writes at
- * every read of it), and what askLogin and the plain code
- * hand over through MassimoParts.signIn.
+ * without users (AP FirstOwner), the notice of the failed sign-ins on the
+ * person's own name into #failed-sign-ins-slot (AP FailedSignIns), the
+ * notice of the changes a sign-in did not save into #kept-changes-slot
+ * (AP SteadyTests v2.5, Block 18), and the open server's warning into
+ * #open-banner-slot, each drawn once as
+ * parts.js loads, before any sign-in is asked for, and from then on by
+ * their signals: who is in (shared/me.ts, state.me underneath, which
+ * login.js applyCaps writes at every read of it), and what askLogin and
+ * the plain code hand over through MassimoParts.signIn.
  */
 
+import { effect, untracked } from "@preact/signals";
 import type { LoginProvider } from "../api";
+import { minuteNow } from "../shared/data";
+import { me } from "../shared/me";
 import { register, mounter } from "../shared/region";
 import { readApp } from "../shared/app";
 import { Banner } from "./Banner";
 import { Card } from "./Card";
+import { forgetFailed, readHidden } from "./failed";
+import { FailedSignIns } from "./FailedSignIns";
+import { forgetKept, type KeptChange, tellKept } from "./kept";
+import { KeptChanges } from "./KeptChanges";
 import { asksOwner, card, closed, forgetCard, open, settled, toSignIn, type Way } from "./store";
 
 mounter("login-dialog", () => <Card />)();
+mounter("failed-sign-ins-slot", () => <FailedSignIns />)();
+mounter("kept-changes-slot", () => <KeptChanges />)();
 mounter("open-banner-slot", () => <Banner />)();
 
-/** signedOut forgets what the card holds of the last opening (MassimoParts.signedOut, index.ts): a choice it waits for, its lines. */
-export const signedOut = forgetCard;
+// Where who is in lists failed sign-ins, up to which line the person hid
+// them is read at once, before any is drawn, and again at each minute of
+// the page while it could not be read (failed.ts, which reads it once).
+effect(() => {
+  void minuteNow.value;
+  if (me.value?.failed_sign_ins?.length) untracked(() => { readHidden(); });
+});
+
+/**
+ * signedOut forgets what the card holds of the last opening, a choice it
+ * waits for and its lines, what the notice of the failed sign-ins kept
+ * of the user who was, and the notice of the changes not saved
+ * (MassimoParts.signedOut, index.ts).
+ */
+export function signedOut(): void {
+  forgetCard();
+  forgetFailed();
+  forgetKept();
+}
 
 /** The functions the plain code calls, MassimoParts.signIn. */
 const signIn = register("signIn", {
@@ -56,6 +85,10 @@ const signIn = register("signIn", {
   /** readApp asks the app for its status of the login by fingerprint (login.js askLogin, not awaited). */
   readApp(): Promise<void> {
     return readApp();
+  },
+  /** keptNotice tells, on the notice of the changes not saved, of those of who's that the sign-in did not send (login.js loadPreferences). */
+  keptNotice(who: string, list: KeptChange[]): void {
+    tellKept(who, list);
   },
   /** selfSigned takes whether the card asks to compare the certificate's fingerprint first (header.js renderTLS). */
   selfSigned(on: boolean): void {

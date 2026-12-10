@@ -361,7 +361,7 @@ func TestNewBoxNeedsAnEnabledOwner(t *testing.T) {
 			id := handBackup(t, r, file)
 			body := string(jsonBody(map[string]any{"backup": id, "key_file": keyFile}))
 			code, text := callAPI(t, r.ts, "POST", "/api/v1/setup/backup/plan", "", body)
-			if code != 200 || !strings.Contains(text, "enabled owner") {
+			if code != 200 || !strings.Contains(text, "enabled owner") || !strings.Contains(text, `"refused_code": "server_restore_no_owner"`) {
 				t.Fatalf("%s, try %d: plan %d %s", name, try, code, text)
 			}
 			if code, text := callAPI(t, r.ts, "POST", "/api/v1/setup/backup/restore", "", body); code != 409 || !strings.Contains(text, `"report"`) ||

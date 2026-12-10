@@ -57,6 +57,7 @@ var actions = map[string]string{
 	"POST /api/v1/login/key":                                     "login.key",
 	"POST /api/v1/logout":                                        "logout",
 	"DELETE /api/v1/me/token":                                    "token.revoke",
+	"DELETE /api/v1/me/password-mark":                            "password.forget",
 	"POST /api/v1/tokens/revoke":                                 "token.revoke_code",
 	"POST /api/v1/cubes":                                         "cube.add",
 	"PUT /api/v1/cubes/{sn}":                                     "cube.update",
@@ -86,6 +87,8 @@ var actions = map[string]string{
 	"POST /api/v1/cubes/{sn}/devices/{rf}/repair/config":         "repair.config",
 	"POST /api/v1/cubes/{sn}/devices/{rf}/repair/place":          "repair.place",
 	"POST /api/v1/cubes/{sn}/devices/{rf}/repair/list":           "repair.list",
+	"POST /api/v1/cubes/{sn}/rooms/{id}/wakeup":                  "room.wakeup",
+	"POST /api/v1/cubes/{sn}/devices/{rf}/wakeup":                "device.wakeup",
 	"POST /api/v1/cubes/{sn}/restore/plan":                       "restore.plan",
 	"POST /api/v1/cubes/{sn}/restore":                            "restore.start",
 	"POST /api/v1/cubes/{sn}/backups":                            "backup.take",
@@ -100,6 +103,7 @@ var actions = map[string]string{
 	"POST /api/v1/reload":                                        "server.reload",
 	"POST /api/v1/cubes/{sn}/reboot":                             "cube.reboot",
 	"POST /api/v1/cubes/{sn}/refresh":                            "cube.refresh",
+	"POST /api/v1/cubes/{sn}/clock":                              "cube.clock",
 	"POST /api/v1/reboot":                                        "server.reboot",
 	"DELETE /api/v1/reboot":                                      "server.reboot.cancel",
 	"POST /api/v1/users":                                         "user.add",
@@ -177,16 +181,16 @@ var streamedBodies = map[string]bool{"POST /api/v1/server-backups/upload": true,
 // sign-in, a preference or a push subscription, a search, a restore's
 // plan. TestEveryActionHasALine holds it to actions.
 var changeLines = map[string]string{
-	"login": "", "login.start": "", "login.key": "", "logout": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
+	"login": "", "login.start": "", "login.key": "", "logout": "", "password.forget": "", "preference.set": "", "preference.delete": "", "discover": "", "restore.plan": "",
 	"push.subscribe": "", "push.unsubscribe": "", "identity.link.start": "", "identity.link.cancel": "",
 	"update.start": "system", "update.answer": "change", "update.backup": "system", "server.restart": "system", "server.reload": "system", "server.reboot": "system",
 	"server.reboot.cancel": "system", "backup.take": "system", "backup.delete": "system", "restore.start": "system", "log.settle": "system",
-	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "settings.update": "change",
+	"cube.add": "change", "cube.update": "change", "cube.remove": "change", "cube.reboot": "change", "cube.refresh": "change", "cube.clock": "change", "settings.update": "change",
 	"setpoint": "change", "room.delete": "change", "room.rename": "change", "device.update": "change", "device.remove": "change",
 	"device.lock": "change", "device.battery": "change", "room.config": "change", "device.config": "change", "room.program": "change", "device.program": "change",
 	"pairing.start": "change", "pairing.stop": "change", "device.life": "change", "device.life_restore": "change", "device.life_replace": "change",
 	"repair.reset": "change", "repair.master": "change", "repair.relink": "change", "repair.unlink_relink": "change",
-	"repair.config": "change", "repair.place": "change", "repair.list": "change",
+	"repair.config": "change", "repair.place": "change", "repair.list": "change", "room.wakeup": "change", "device.wakeup": "change",
 	"user.add": "change", "user.update": "change", "user.remove": "change", "token.add": "change", "token.update": "change", "token.rekey": "change", "token.revoke": "change", "token.revoke_code": "change",
 	"identity.add": "change", "identity.update": "change", "identity.link": "change", "identity.remove": "change", "provider.add": "change", "provider.update": "change", "provider.remove": "change",
 	"integration.request": "change", "integration.approve": "change", "integration.refuse": "change", "integration.accept_instance": "change",
@@ -213,7 +217,7 @@ var changeLines = map[string]string{
 // send nothing to a Cube and a retry of them is harmless (commands.go).
 // A revoke by code is among them: anyone may post one, and its retry
 // is the same 204.
-var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "integration.request": true, "preference.set": true, "preference.delete": true,
+var noCommand = map[string]bool{"login": true, "login.start": true, "login.key": true, "logout": true, "password.forget": true, "integration.request": true, "preference.set": true, "preference.delete": true,
 	"push.subscribe": true, "push.unsubscribe": true, "server.reload": true, "identity.link.start": true,
 	"identity.link.cancel": true, "serverbackup.upload": true, "serverbackup.target_test": true, "token.revoke_code": true,
 	// a restore replaces the commands themselves, and its plan and a
@@ -534,6 +538,48 @@ func (s *Server) endAudit(ctx context.Context, a *auditInfo, remote string) {
 	}
 	if result == store.ResultOK && changeLines[a.action] == "change" {
 		s.logChange(a)
+	}
+}
+
+// auditRevokedKeys writes a row token.revoke for each key the request
+// revoked on its way, an approval with attach or an integration's revoke,
+// beside the request's own row (AP IntegrationLeftovers, D29-A, D39-A):
+// the request's principal, address and time, the result ok and the key as
+// its target, as a revoke of that key through the API has them, and in
+// detail the cause, which is the request's action, the integration's
+// uuid, the key's id, uuid and label (name, as tokenSubject names a key)
+// and its heirs, [] for none. Each key has the Info line token revoked,
+// as that revoke writes it. It is called with the keys the store's call
+// returned, whatever it answers: none where its transaction rolled back,
+// and those it revoked where only its read after the commit failed.
+func (s *Server) auditRevokedKeys(r *http.Request, integration string, keys []store.RevokedKey) {
+	st := s.opts.Store
+	a := auditOf(r)
+	if st == nil || a == nil {
+		return
+	}
+	remote := s.clientIP(r)
+	for _, k := range keys {
+		heirs := k.Heirs
+		if heirs == nil {
+			heirs = []int64{}
+		}
+		raw, _ := json.Marshal(map[string]any{"cause": a.action, "integration": integration,
+			"key": map[string]any{"id": k.ID, "uuid": k.UUID, "name": k.Label}, "heirs": heirs})
+		e := store.AuditEntry{Time: a.started, Remote: remote, Action: "token.revoke", Target: "token:" + strconv.FormatInt(k.ID, 10), Detail: raw,
+			Result: store.ResultOK}
+		if a.p.named() {
+			e.EffectiveUserID, e.RealUserID, e.TokenID = a.p.user.ID, a.p.realUserID(), a.p.token.ID
+		}
+		// The request's context may be over; the row is written anyway.
+		if _, err := st.Audit(context.WithoutCancel(r.Context()), e); err != nil {
+			s.log.Error("api: audit row of a revoked key not written", "token", k.ID, "cause", a.action, "error", err)
+		}
+		line := []any{"token", k.ID, "cause", a.action, "integration", integration, "remote", remote}
+		if len(k.Heirs) > 0 {
+			line = append(line, "heirs", k.Heirs)
+		}
+		s.log.Info("token revoked", line...)
 	}
 }
 

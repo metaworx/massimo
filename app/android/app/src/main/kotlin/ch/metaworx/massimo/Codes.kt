@@ -28,18 +28,22 @@ class Codes(
     private val log: Logger,
     private val stopped: () -> Boolean = { false },
     private val revoke: (url: String, fp: String, code: String) -> ServerApi.Taken = api::revokeCode,
+    private val leaving: Leaving = Leaving(),
 ) {
     /**
      * post posts the codes waiting for [s] at [url], an address of the
      * server's that answered with its node, and reports whether one was
      * taken or dropped, so that the list is read again; nothing at another
-     * address.
+     * address. The code of a session whose sign-out is running in this
+     * process ([leaving]) is left out: it waits until the logout has answered
+     * (AP MobileApp, D126-A); [removing] and [postGone] leave such codes out too.
      */
     fun post(s: Server, url: String): Boolean {
         if (!s.has(url)) return false
         val now = servers.get(s.id) ?: return false
         var changed = false
         for (code in now.codes()) {
+            if (leaving.has(code)) continue
             if (stopped()) return changed // the list's Exit meanwhile: nothing more posted
             when (revoke(url, now.fp, code)) {
                 ServerApi.Taken.TAKEN -> changed = servers.took(s.id, code) || changed
@@ -74,8 +78,16 @@ class Codes(
         val rest = mutableListOf<GoneCode>()
         var later = false
         for (c in left) {
+            if (leaving.has(c.code)) {
+                rest.add(c) // its sign-out is running: the code waits (D126-A)
+                continue
+            }
             if (later) {
                 rest.add(c)
+                continue
+            }
+            if (stopped()) {
+                rest.add(c) // D134-A: the list's Exit meanwhile: nothing posted, the code is kept
                 continue
             }
             when (revoke(url, s.fp, c.code)) {
@@ -109,9 +121,11 @@ class Codes(
         }
         try {
             for (g in gone.list()) {
+                if (stopped()) return // D134-A: the list's Exit meanwhile: not even a probe
                 val (url, fp) = found(g) ?: continue
                 for (c in g.codes) {
                     if (stopped()) return // the list's Exit meanwhile: nothing more posted
+                    if (leaving.has(c.code)) continue // its sign-out is running: the code waits (D126-A)
                     when (revoke(url, fp, c.code)) {
                         ServerApi.Taken.TAKEN, ServerApi.Taken.NONE -> gone.drop(g.id, c.code)
                         ServerApi.Taken.MALFORMED -> {
@@ -132,6 +146,7 @@ class Codes(
     // else, where it has a node, a server of the list with that node at its
     // addresses with its own pin (D117-A); null where none answers.
     private fun found(g: GoneServer): Pair<String, String>? {
+        if (stopped()) return null // D134-A: no probe after the list's Exit
         val own = g.server()
         answering(own)?.let { return it to own.fp }
         if (g.node.isEmpty()) return null

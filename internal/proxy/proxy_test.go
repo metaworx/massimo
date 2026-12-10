@@ -50,22 +50,12 @@ func setupWith(t *testing.T, mod func(*fakecube.Server)) (*fakecube.Server, *Pro
 	// again soon after its Resume.
 	c := cubelan.New(cubelan.Options{Addr: addr, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
 	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second})
 	t.Cleanup(func() { cancel(); fc.Close() })
 	return fc, p, c, ctx
-}
-
-// ready waits for the client's first complete greeting (Ready).
-func ready(t *testing.T, c *cubelan.Client) {
-	t.Helper()
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Scale(testkit.Wait)):
-		t.Fatalf("%s waiting for the client's first greeting", testkit.TimedOut(testkit.Scale(testkit.Wait)))
-	}
 }
 
 // proxyEvents is the watch of what p tells OnEvent, which it sets.
@@ -159,7 +149,8 @@ func TestProxyGreetingReadsAndPassthrough(t *testing.T) {
 	}
 	go p.ServeTCP(ctx, ln)
 
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	before := time.Now() // before the greeting, which takes its date
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,9 +174,7 @@ func TestProxyGreetingReadsAndPassthrough(t *testing.T) {
 	if hello.ConnectionID == real.ConnectionID || len(hello.ConnectionID) != 8 {
 		t.Fatalf("connection id %q not fresh", hello.ConnectionID)
 	}
-	if hello.CubeDate != time.Now().Format("2006-01-02") {
-		t.Fatalf("cube date %s", hello.CubeDate)
-	}
+	testkit.DayBetween(t, "the cube date", hello.CubeDate, before, time.Now())
 	var seen []byte
 	var last cube.Message
 	for last.Type != 'L' {
@@ -261,7 +250,7 @@ func TestProxyDiscardsWhenBudgetExhausted(t *testing.T) {
 		t.Fatal(err)
 	}
 	go p.ServeTCP(ctx, ln)
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +329,7 @@ func TestProxyDiscoverySilentWhileCubeLost(t *testing.T) {
 	t.Cleanup(cancel)
 	c := cubelan.New(cubelan.Options{Addr: addr, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	p := New(Options{Client: c})
 	pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {
@@ -665,12 +654,14 @@ func TestProxyKeepsClientsThroughAResumedHold(t *testing.T) {
 	t.Cleanup(func() { fc.Close() })
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	// Short polls, so that two missed ones begin a hold quickly, as the
-	// Cube client's heldClient has them.
-	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: 100 * time.Millisecond, ReplyTimeout: 50 * time.Millisecond,
+	// Short polls and the reply timeout of a connection that must stay up,
+	// as the held one must once the fake speaks again, so that two missed
+	// polls begin a hold and no late answer does, as the Cube client's
+	// heldClient has them.
+	c := cubelan.New(cubelan.Options{Addr: addr, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.LiveReplyTimeout(),
 		Hold: time.Minute, Backoff: 10 * time.Millisecond})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	// A deadline for the resumption, which comes: scaled.
 	p := New(Options{Client: c, LostGrace: testkit.Scale(time.Second)})
 	evs := proxyEvents(p)
@@ -920,7 +911,7 @@ func TestProxyPairing(t *testing.T) {
 	lines := cubewatch.Lines(fc)
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
-	ready(t, c)
+	testkit.Ready(t, c)
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
 	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second})
@@ -1055,7 +1046,7 @@ func TestProxyPairingCapped(t *testing.T) {
 		t.Fatal(err)
 	}
 	go p.ServeTCP(ctx, ln)
-	conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+	conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1115,7 +1106,7 @@ func TestProxyReportsWrites(t *testing.T) {
 			t.Fatal(err)
 		}
 		go p.ServeTCP(ctx, ln)
-		conn, err := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+		conn, err := net.DialTimeout("tcp", ln.Addr().String(), testkit.Scale(5*time.Second))
 		if err != nil {
 			t.Fatal(err)
 		}

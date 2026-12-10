@@ -19,10 +19,11 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-// heldClient starts a client against a fake with short polls, so that
-// two missed polls begin a hold quickly, and waits for its greeting; it
-// returns the watches of the client's log, Debug included, and of its
-// events.
+// heldClient starts a client against a fake with short polls and the
+// reply timeout of a connection that must stay up, as the held one must
+// once the fake speaks again, so that two missed polls begin a hold, and
+// waits for its greeting; it returns the watches of the client's log,
+// Debug included, and of its events.
 func heldClient(t *testing.T, opts Options) (*Client, *fakecube.Server, *testkit.Watch[testkit.Record], *testkit.Watch[Event]) {
 	t.Helper()
 	srv, addr := startFake(t)
@@ -31,9 +32,9 @@ func heldClient(t *testing.T, opts Options) (*Client, *fakecube.Server, *testkit
 	t.Cleanup(cancel)
 	opts.Addr = addr
 	if opts.PollInterval == 0 {
-		opts.PollInterval = 100 * time.Millisecond
+		opts.PollInterval = testkit.QuickPollInterval
 	}
-	opts.ReplyTimeout = 50 * time.Millisecond
+	opts.ReplyTimeout = testkit.LiveReplyTimeout()
 	opts.Backoff = 10 * time.Millisecond
 	opts.Logger = logger
 	c := New(opts)
@@ -52,14 +53,16 @@ func TestAHeldConnectionResumes(t *testing.T) {
 	c, srv, logs, evs := heldClient(t, Options{Hold: time.Minute})
 	lines := cubewatch.Lines(srv)
 	at := evs.Mark()
+	before := time.Now()
 	srv.SetSilent(true)
 	testkit.Eventually(t, "the loss", func() bool { return c.Lost() && c.Held() })
+	seen := time.Now()
 	if c.Connected() {
 		t.Error("connected while held")
 	}
-	if u := c.HeldUntil(); u.Before(time.Now().Add(50*time.Second)) || u.After(time.Now().Add(time.Minute)) {
-		t.Errorf("held until %v, want about a minute from now", u)
-	}
+	// The hold began between the silence and the wait's end, and lasts
+	// the minute of Options.Hold from its beginning.
+	testkit.Between(t, "the hold's end", c.HeldUntil(), before, seen, time.Minute)
 	ctx := context.Background()
 	if _, err := c.Send(ctx, cube.CmdList); !errors.Is(err, ErrNotConnected) {
 		t.Errorf("Send while held: %v", err)
@@ -138,8 +141,9 @@ func TestLostSinceAtAHoldAndItsResumption(t *testing.T) {
 	srv.SetSilent(true)
 	changedUntil(t, c, "the hold's beginning", c.Lost)
 	first := c.LostSince()
-	if seen := time.Now(); !c.Held() || first.Before(before) || first.After(seen) {
-		t.Fatalf("held %v, lost since %v, want the hold's beginning, from %v to %v", c.Held(), first, before, seen)
+	testkit.Between(t, "the hold's beginning", first, before, time.Now(), 0)
+	if !c.Held() {
+		t.Fatal("not held at the hold's beginning")
 	}
 
 	srv.SetSilent(false)
@@ -162,7 +166,8 @@ func TestLostSinceAtAHoldAndItsResumption(t *testing.T) {
 // second loss warning, and the next greeting says the Cube is back.
 func TestAHoldEndsAtItsTime(t *testing.T) {
 	t.Parallel()
-	c, srv, logs, evs := heldClient(t, Options{Hold: 300 * time.Millisecond})
+	// The hold is a window the wait for it must catch: scaled.
+	c, srv, logs, evs := heldClient(t, Options{Hold: testkit.Scale(300 * time.Millisecond)})
 	at := evs.Mark()
 	srv.SetSilent(true)
 	testkit.Eventually(t, "the loss", c.Held)

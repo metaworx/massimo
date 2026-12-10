@@ -17,7 +17,7 @@ import time
 import pytest
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, show_view, sign_out, wait_held, wait_until
+from helpers import OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until
 from test_login import sign_in
 from test_sign_out_late import nothing_waits
 
@@ -72,7 +72,7 @@ def test_system_info_of_a_debian_box(page, case):
     the Debian package, the distribution with the processor; a package
     manager the page has no text for is named as the server names it."""
     box = dict(BOX)
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent === '192.0.2.20'", 5), "System Info filled"
     assert cell(page, "version") == "v0.0.1-test", "the short version"
@@ -112,7 +112,7 @@ def test_system_details_behind_a_proxy(page, case):
                                       "fingerprint": "00", "self_signed": False, "issuer": "Example CA", "trusted": False,
                                       "checked_at": "2026-11-13T09:50:02+01:00"}})
     box.pop("tls")
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent === '192.0.2.20'", 5), "System Info filled"
     clock = cell(page, "now")
@@ -162,12 +162,14 @@ UNREAD = {"en": "could not be read", "de": "konnte nicht gelesen werden"}
 
 def run_reads(page, asked, n, seconds=5):
     """The page's clock moved on, one reading's pace (2 s) at a time,
-    until asked has n entries."""
-    end = time.time() + seconds
-    while len(asked) < n and time.time() < end:
-        page.clock.run_for(2000)
-        page.wait_for_timeout(50)
-    return len(asked) >= n
+    until asked has n entries, for seconds (scaled)."""
+    def look():
+        if len(asked) < n:
+            page.clock.run_for(2000)
+        return len(asked)
+
+    came, _ = settled(page, look, lambda got: got >= n, seconds)
+    return came
 
 
 @pytest.mark.clock
@@ -188,7 +190,7 @@ def test_proxy_certificate_followed(page, case):
         asked.append(1)
         body = dict(box, proxy=dict(box["proxy"], certificate=read)) if len(asked) >= 3 else box
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    page.route("**/api/v1/system", answer)
+    safe_route(page, "**/api/v1/system", answer)
     try:
         show_view(page, "info")
         assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % PENDING[case.lang], 5), \
@@ -208,7 +210,7 @@ def test_proxy_certificate_followed(page, case):
         show_view(page, "tiles")
         page.unroute("**/api/v1/system")
         asked.clear()
-        page.route("**/api/v1/system", lambda route: (asked.append(1), route.fulfill(status=200, content_type="application/json", body=json.dumps(box))))
+        safe_route(page, "**/api/v1/system", lambda route: (asked.append(1), route.fulfill(status=200, content_type="application/json", body=json.dumps(box))))
         show_view(page, "info")
         assert run_reads(page, asked, 16, 20), f"the first read and 15 tries ({len(asked)})"
         assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%r)" % UNREAD[case.lang], 5), \
@@ -230,7 +232,7 @@ def test_proxy_without_a_scheme(page, case):
     box = dict(BOX, now=time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()), time_zone="UTC", interfaces=[],
                proxy={"host": "massimo.example.net"})
     box.pop("tls")
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-client').textContent === '192.0.2.20'", 5), "System Info filled"
     lines = tls_lines(page)
@@ -254,7 +256,7 @@ def test_system_info_cube_proxies(page, case):
     counted in the page's badge, in its row; none listed, a dash and no
     badge."""
     box = dict(BOX, cube_proxies=[{"serial": "KEQ0000100", "addr": "192.0.2.5:62910", "listening": True}, FAILING])
-    page.route("**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
     show_view(page, "info")
     assert wait_until(page, "document.querySelectorAll('#info-proxies .sys-proxy').length === 2", 5), "two listeners listed"
     lines = page.locator("#info-proxies .sys-proxy")
@@ -272,6 +274,95 @@ def test_system_info_cube_proxies(page, case):
     show_view(page, "info")
     assert wait_until(page, "document.getElementById('info-proxies').textContent === '–'", 5), "none listed: a dash"
     assert page.locator("#info-page .section-badges .flag").count() == 0, "no badge"
+    show_view(page, "tiles")
+
+
+IN_USE = "listen tcp 192.0.2.10:62910: bind: address already in use"
+DIAL = "dial tcp 192.0.2.40:443: connect: connection refused"
+HELD_SAID = {"en": "The proxy does not listen on 192.0.2.10:62910: the address 192.0.2.10:62910 is in use already (%s). "
+                   "It is tried again until it does." % IN_USE,
+             "de": "Der Proxy horcht nicht auf 192.0.2.10:62910: die Adresse 192.0.2.10:62910 ist schon belegt (%s). "
+                   "Er wird erneut versucht, bis er horcht." % IN_USE}
+REFUSED_SAID = {"en": "not readable: 192.0.2.40:443 refused the connection (%s)" % DIAL,
+                "de": "nicht lesbar: 192.0.2.40:443 hat die Verbindung abgelehnt (%s)" % DIAL}
+NONE_SAID = {"en": "not readable: the proxy presented no certificate",
+             "de": "nicht lesbar: der Proxy hat kein Zertifikat vorgelegt"}
+
+
+def test_system_info_proxy_errors_by_their_cause(page, case):
+    """A Cube proxy's listener that does not listen, and a reverse proxy's
+    certificate that was not read, each with the code of its error
+    (error_code, error_params): said in the page's language, the English
+    error in brackets as the cause's detail, in the page's own frames; a
+    proxy that presented no certificate by the server's own code."""
+    held = dict(FAILING, error=IN_USE, error_code="address_in_use", error_params={"address": "192.0.2.10:62910", "detail": IN_USE})
+    unread = {"trusted": False, "checked_at": "2026-11-13T09:50:02+01:00", "error": DIAL, "error_code": "connection_refused",
+              "error_params": {"address": "192.0.2.40:443", "detail": DIAL}}
+    proxy = {"proto": "https", "host": "massimo.example.net", "port": 443, "certificate": unread}
+    box = dict(BOX, cube_proxies=[held], proxy=proxy)
+    box.pop("tls")
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    try:
+        show_view(page, "info")
+        assert wait_until(page, "document.querySelectorAll('#info-proxies .sys-proxy .notice').length === 1", 5), "the listener's notice"
+        notice = page.locator("#info-proxies .sys-proxy .notice").inner_text()
+        assert HELD_SAID[case.lang] in notice, f"the listener's error by its cause ({notice!r})"
+        cert = tls_lines(page)[0]
+        assert cert == REFUSED_SAID[case.lang] + " " + PROXIED[case.lang], f"why the certificate was not read, by its cause ({cert!r})"
+        assert scroll_width(page) <= case.width, "no horizontal scroll with the errors by their causes"
+        show_view(page, "tiles")
+        proxy["certificate"] = {"trusted": False, "checked_at": "2026-11-13T09:50:02+01:00",
+                                "error": "the proxy presented no certificate", "error_code": "proxy_no_certificate"}
+        show_view(page, "info")
+        assert wait_until(page, "document.getElementById('info-tls').textContent.includes(%s)" % json.dumps(NONE_SAID[case.lang]), 5), \
+            "no certificate presented, by the server's own code"
+    finally:
+        page.unroute("**/api/v1/system")
+        show_view(page, "tiles")
+
+
+OPTION = "-common-passwords=off, MASSIMO_COMMON_PASSWORDS=off"
+
+
+def test_system_info_common_passwords(page, case):
+    """The test server holds new passwords to the list of common ones: no
+    warning and no badge. A server whose switch turned the list off: a
+    line that says so, naming the option and the variable, and the page's
+    badge, in its row; nothing overflowing."""
+    show_view(page, "info")
+    assert wait_until(page, "document.getElementById('info-client').textContent !== '–'", 5), "System Info filled"
+    frames(page)
+    assert page.locator("#info-common").count() == 0, "the list on: no warning"
+    assert page.locator("#info-page .section-badges .flag").count() == 0, "and no badge"
+    show_view(page, "tiles")
+    box = dict(BOX, common_passwords=False)
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    show_view(page, "info")
+    assert wait_until(page, "!!document.getElementById('info-common')", 5), "the list off: the warning"
+    said = page.locator("#info-common").inner_text().strip()
+    assert said == page.evaluate("(option) => t('sysinfo.commonOff', { option })", OPTION), f"what it says: {said!r}"
+    assert "-common-passwords=off" in said and "MASSIMO_COMMON_PASSWORDS=off" in said, "naming the option and the variable"
+    assert page.locator("#info-page .section-badges").inner_text().strip() == page.evaluate("t('sysinfo.commonBadge')"), "the page's badge"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
+    page.unroute("**/api/v1/system")
+    show_view(page, "tiles")
+
+
+def test_system_info_server_cannot_check(page, case):
+    """A server that cannot check a password against the common ones, as
+    under GODEBUG=fips140=only, with the list left on: a line that says so,
+    why, and that the browser still does, and the page's badge; nothing
+    overflowing. Fails on the page before: no word of it."""
+    box = dict(BOX, common_passwords=True, common_passwords_unavailable="crypto/sha1: use of SHA-1 is not allowed in FIPS 140-only mode")
+    safe_route(page, "**/api/v1/system", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(box)))
+    show_view(page, "info")
+    assert wait_until(page, "!!document.getElementById('info-common')", 5), "the server cannot check: the warning"
+    said = page.locator("#info-common").inner_text().strip()
+    assert said == page.evaluate("t('sysinfo.commonUnchecked', { option: 'GODEBUG=fips140=only' })"), f"what it says: {said!r}"
+    assert "GODEBUG=fips140=only" in said, "naming why"
+    assert page.locator("#info-page .section-badges").inner_text().strip() == page.evaluate("t('sysinfo.commonUncheckedBadge')"), "the page's badge"
+    assert scroll_width(page) <= case.width, "no horizontal scroll with the warning"
+    page.unroute("**/api/v1/system")
     show_view(page, "tiles")
 
 
@@ -356,6 +447,9 @@ def test_credits_fetched_once(page, case):
     assert names[:2] == ["Massimo", "Go"], f"Massimo first, then Go: {names[:3]}"
     assert {"golang.org/x/crypto", "modernc.org/sqlite", "@preact/signals", "@tabler/icons", "@serenity-kit/opaque"} <= set(names), \
         "the modules, the vendored packages, the icons and the OPAQUE client"
+    assert "pwned-passwords" in names, f"the list of common passwords: {names}"
+    assert entry(page, "pwned-passwords").locator(".credit-licence").inner_text() == page.evaluate("t('credits.seeText')"), \
+        "its terms in its text, under no licence named"
     assert str(len(names)) in page.locator("#credits-info-sum").inner_text(), "the number of entries in the fold's head"
     off = page.evaluate("""[...document.querySelectorAll('#credits-info .credit-head')].filter((h) => {
       const beside = h.parentElement.getBoundingClientRect().left + 4;

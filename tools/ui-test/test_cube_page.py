@@ -9,7 +9,7 @@ sees the pairing."""
 import json
 
 from conftest import api_call
-from helpers import VIEWER, boxes, choose_cube, scroll_width, show_view, wait_until
+from helpers import VIEWER, boxes, choose_cube, safe_route, scroll_width, show_view, wait_until
 
 PAGE_PANEL = "#cube-page .cube-panel"
 SECOND = "KEQ0000200"
@@ -120,7 +120,7 @@ def test_cube_page_pairing_alone_with_pair(page, case):
     """A role with pair and without cubes (/me stubbed): ⚙ offers Cube
     settings, which shows the pairing and not the Cube's settings."""
     me = dict(VIEWER, capabilities=["read", "preferences", "pair"])
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
         page.evaluate("loadMe()")
         assert wait_until(page, "document.body.classList.contains('no-cubes') && !document.body.classList.contains('no-pair')", 5), \

@@ -7,10 +7,9 @@ nothing reaches the fake Cube; the routes have their Go tests
 (internal/server/repair_api_test.go)."""
 import json
 import re
-import time
 from urllib.parse import parse_qs, urlparse
 
-from helpers import REPAIR_BUDGET, RepairStub, boxes, focus_in_turn, named_buttons, repair_nothing, safe_route, scroll_width, show_view, wait_until
+from helpers import REPAIR_BUDGET, RepairStub, boxes, focus_in_turn, named_buttons, repair_nothing, safe_route, scroll_width, settled, show_view, wait_until
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -202,18 +201,21 @@ def listing_offering(page, room, name, want):
     tile.locator(".room-name-btn").click()
     device = tile.locator(".device").first
     device.wait_for(state="visible")
-    end = time.time() + 15
-    while True:
+
+    def offer():
         assert wait_until(page, "state.rooms.find((r) => r.id === %d).devices.some((d) => d.name === %s)" % (room, json.dumps(name)), 5), \
             "the room's devices as renamed"
         device.locator(".repair-open").click()
         assert wait_until(page, "(%s)() !== ''" % OFFERED, 5), "a name offered"
         got = page.evaluate(OFFERED)
-        if got == want:
-            return page.locator(".device .repair-box:not(.hidden) .repair-item[data-repair=list]").first
-        assert time.time() < end, f"the name offered: {got!r}, want {want!r}"
-        device.locator(".repair-open").click()  # closed, to be opened anew
-        assert wait_until(page, "(%s)() === ''" % OFFERED, 5), "the repairs closed"
+        if got != want:
+            device.locator(".repair-open").click()  # closed, to be opened anew
+            assert wait_until(page, "(%s)() === ''" % OFFERED, 5), "the repairs closed"
+        return got
+
+    ok, got = settled(page, offer, lambda got: got == want, 15)
+    assert ok, f"the name offered: {got!r}, want {want!r}"
+    return page.locator(".device .repair-box:not(.hidden) .repair-item[data-repair=list]").first
 
 
 def open_device_listing(page):

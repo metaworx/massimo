@@ -344,7 +344,7 @@ func TestIntegrationLeavesAnOpenServerOpen(t *testing.T) {
 		t.Fatalf("kept open: %d %s", rec.Code, rec.Body.String())
 	}
 	rec := sendFrom(s, "POST", "/api/v1/integrations/requests", lan, "",
-		`{"kind":"homeassistant","name":"Casa Leone","instance_id":"0123456789ABCDEF0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`)
+		`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789ABCDEF0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`)
 	if rec.Code != 201 {
 		t.Fatalf("the request: %d %s", rec.Code, rec.Body.String())
 	}
@@ -433,7 +433,7 @@ func TestOpenWarningAtTheStart(t *testing.T) {
 		}},
 		{name: "a revoked integration's users", integration: true, mode: "open", warns: true, make: func(t *testing.T, st *store.Store) {
 			list, _ := st.Integrations(t.Context())
-			if err := st.RevokeIntegration(t.Context(), list[0].UUID, 0); err != nil {
+			if _, err := st.RevokeIntegration(t.Context(), list[0].UUID, 0); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -534,10 +534,10 @@ func TestTokenOwnerSaysWhatWasSetUp(t *testing.T) {
 				return
 			}
 			summary, _ := json.Marshal(lines)
-			if len(lines) != 1 || lines[0]["level"] != "warn" || !alerted || !strings.Contains(string(summary), `"user":"owner"`) || !strings.Contains(string(summary), `"name":"Casa Leone"`) {
+			if len(lines) != 1 || lines[0]["level"] != "warn" || !alerted || !strings.Contains(string(summary), `"user":"owner"`) || !strings.Contains(string(summary), `"name":"Casa Esempio"`) {
 				t.Fatalf("the log %s, alerted %v", summary, alerted)
 			}
-			if said[0].Attrs["integrations"] != "Casa Leone" {
+			if said[0].Attrs["integrations"] != "Casa Esempio" {
 				t.Fatalf("serve's line: %s", said[0].Line)
 			}
 			for _, secret := range []string{key, token} {

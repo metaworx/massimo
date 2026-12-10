@@ -54,6 +54,9 @@ import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.text.DateFormat
+import java.time.Instant
+import java.util.Date
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -91,11 +94,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var biometric: Biometric
     private lateinit var cover: View
     private var covered = false
+    private val returnAsk = ReturnAsk()
     private var shown: String? = null // the origin of the page the WebView shows
     private var listLoading = false // the list's own load started, not yet finished (onPageFinished)
     private var serverScript: ScriptHandler? = null
-    private var channelFor: String? = null
-    private var listening = false
+    private var scriptFor: String? = null
     private var warned = false
     @Volatile private var networkSince = 0L
     private var files: ValueCallback<Array<Uri>>? = null
@@ -151,12 +154,51 @@ class MainActivity : AppCompatActivity() {
         val log = Logger { Log.w(LOG_TAG, it) }
         val keeper = process.keeper
         val logins = LoginStore(File(filesDir, "logins.json"))
-        val api = ServerApi(agent)
-        prober = Prober(agent, texts)
-        val left = KeysLeft(servers, logins, api, log)
-        // set by the list's Exit (D91-A): nothing more of this activity's goes to a server
+        // set by the list's Exit (D91-A): nothing more of this activity's goes to a server;
+        // made before the requests' two choke points, which test it (D134-A)
         val exited = AtomicBoolean(false)
-        val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get)
+        // the phone's signing keys of the bound logins, and their signature on every request (AP MobileApp v1.7, Block 22)
+        val bindKeys = process.bindKeys
+        val proofs = LoginProofs(servers, logins, process.keyProof, bindKeys)
+        val api = ServerApi(agent, stopped = exited::get, proofs = proofs)
+        prober = Prober(agent, texts, stopped = exited::get)
+        // the question about a refused key at the next sign-in (D142-A): a dialog on the main thread, one at a time, its
+        // answer carried out on io; none once the list's Exit is pressed (D134-A); one dismissed without a choice is
+        // put again at the next sign-in (KeysLeft). On a destroyed activity nothing is touched, io being shut down
+        // by then: the note stays for the next check of the activity made anew.
+        val waiting = ArrayDeque<Pair<RefusedKey, (Choice) -> Unit>>()
+        var showing = false
+        lateinit var showNext: () -> Unit
+        showNext = {
+            val w = waiting.removeFirstOrNull()
+            if (w == null) {
+                showing = false
+            } else if (exited.get()) {
+                w.second(Choice.LATER) // no thread needed: it only frees the question
+                showNext()
+            } else if (isFinishing || isDestroyed) {
+                waiting.clear()
+                showing = false
+            } else {
+                showing = true
+                askRevoke(w.first) { c ->
+                    runCatching { io.execute { w.second(c) } }
+                    showNext()
+                }
+            }
+        }
+        val ask = Ask { q, answer ->
+            if (exited.get()) {
+                answer(Choice.LATER)
+            } else {
+                main.post {
+                    waiting.addLast(q to answer)
+                    if (!showing) showNext()
+                }
+            }
+        }
+        val left = KeysLeft(servers, logins, api, log, process.checks.leaving, ask)
+        val codes = Codes(servers, process.gone, api, prober::probe, log, exited::get, leaving = process.checks.leaving)
         bridge = Bridge(
             host = object : Bridge.Host {
                 override fun open(url: String) = openServer(url)
@@ -186,6 +228,8 @@ class MainActivity : AppCompatActivity() {
             gone = process.gone,
             logins = logins,
             keys = LoginKey(),
+            bindKeys = bindKeys,
+            proofs = proofs,
             api = api,
             prober = prober,
             discovery = discovery,
@@ -202,6 +246,7 @@ class MainActivity : AppCompatActivity() {
         web = WebView(this)
         web.id = R.id.web
         setUp(web, agent)
+        listen() // once for this WebView, before any page loads or is restored
         swipe = pullDown(web)
         cover = coverView()
         setContentView(insetted(swipe, cover))
@@ -218,8 +263,24 @@ class MainActivity : AppCompatActivity() {
         // a page opened at its card stays there when the activity is made anew (a new appearance), its session still withheld
         val withheld = savedInstanceState?.getBoolean(KEY_WITHHELD) == true
         bridge.opened = if (id != null && origin != null && url != null) Bridge.Opened(id, origin, url, withheld) else null
-        channel(bridge.opened?.origin)
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
+        serverScriptFor(bridge.opened?.origin)
+        // The WebView's state is restored first: a cover is kept only over the
+        // page it covered. Where the state is gone (a renderer crash, then
+        // recreate()), the list loads and nothing is covered.
+        val restored = savedInstanceState != null && web.restoreState(savedInstanceState) != null
+        // A page covered when the activity was made anew stays covered where
+        // its server still covers it (D129-A); onStart then arms the prompt.
+        // Bridge.covers is told the opened server's origin: nothing is shown yet.
+        if (restored && savedInstanceState?.getBoolean(KEY_COVERED) == true && bridge.covers(bridge.opened?.origin)) {
+            covered = true
+            cover.visibility = View.VISIBLE
+            // The prompt showing at the rebuild stays up (androidx.biometric keeps
+            // it in the activity's ViewModel, and BiometricFragment shows no second
+            // one while one is up): asked for here, this activity's callback is the
+            // one it answers to, and onStart arms no ask over it.
+            if (savedInstanceState?.getBoolean(KEY_ASKING) == true) unlock()
+        }
+        if (!restored) {
             val first = if (savedInstanceState == null) servers.atStart() else null
             if (first == null) {
                 web.loadUrl(Origins.CONNECT_URL)
@@ -257,31 +318,76 @@ class MainActivity : AppCompatActivity() {
     // phone answers late, and which the main thread does not wait for.
     override fun onStart() {
         super.onStart()
+        // the page's timers run again: a bound login's requests can be signed only while the phone is unlocked
+        if (::web.isInitialized) web.resumeTimers()
         if (!::bridge.isInitialized) return
         later {
             networkSince = SystemClock.elapsedRealtime()
             runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
         }
-        if (covered) unlock()
+        // The prompt waits for the resume and the window's focus (D125-A):
+        // asked here, with the launcher's task still on top, the system
+        // evicts it and goes on drawing it, and the touches reach nothing.
+        returnAsk.returned(covered && !biometric.asking)
+    }
+
+    // Below API 29 the resume is the activity at the front; from API 29 it
+    // is onTopResumedActivityChanged, the system's word that it is the
+    // focused app.
+    override fun onResume() {
+        super.onResume()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) ask(returnAsk.resumed(true))
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) returnAsk.resumed(false)
+    }
+
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        ask(returnAsk.resumed(isTopResumedActivity))
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        ask(returnAsk.focus(hasFocus))
+    }
+
+    private fun ask(now: Boolean) {
+        if (now && ::bridge.isInitialized) unlock()
     }
 
     override fun onStop() {
         super.onStop()
+        // out of sight, or the phone locked: no timer of the page sends a request the Keystore could not sign (Block 22)
+        if (::web.isInitialized) web.pauseTimers()
+        returnAsk.hidden()
         if (!::bridge.isInitialized) return
         later { runCatching { applicationContext.getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) } }
         discovery.stop()
-        // Hidden: a page asked at each return is covered, but for the app's
-        // own prompt and file chooser, which hide nothing.
-        if (!biometric.asking && files == null && bridge.covers(shown)) {
+        if (hides()) {
             covered = true
             cover.visibility = View.VISIBLE
         }
     }
 
+    // hides says whether the app's going out of sight covers its page: one
+    // asked at each return is covered but for the app's own prompt and file
+    // chooser, which hide nothing, and for the activity made anew while it is
+    // shown (the phone's dark theme switched from the quick settings, or
+    // recreate() after a renderer crash), which hides nothing either. A cover
+    // already shown stays (D129-A).
+    private fun hides() = !isChangingConfigurations && !biometric.asking && files == null && bridge.covers(shown)
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!::web.isInitialized) return
         web.saveState(outState)
+        // Below Android 9 the state is saved before onStop covers the page, so
+        // the cover onStop is about to make is saved too.
+        outState.putBoolean(KEY_COVERED, covered || hides())
+        outState.putBoolean(KEY_ASKING, biometric.asking)
         bridge.opened?.let {
             outState.putString(KEY_ID, it.id)
             outState.putString(KEY_ORIGIN, it.origin)
@@ -351,25 +457,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // channel adds the bridge's channel for the connect page and for the
-    // server opened, and the server's script for the server's origin alone;
-    // onCreate made sure the WebView has both features.
+    // listen adds the bridge's channel to this WebView, once for each
+    // WebView, when the activity makes it, for every origin. A listener
+    // added or removed while a page it matches is live leaves a reply proxy
+    // with no native side, and the page's next post crashes the app
+    // (WebView up to at least 160, where Chromium 161 guards it; from 147
+    // on the crash comes at the page's own post, before the app answers;
+    // AP MobileApp, D128-A). So the rule is "*" and the listener is never
+    // touched again: the bridge itself refuses every caller but the list
+    // and the opened server's main frame (Origins.caller). A new WebView,
+    // as after onRenderProcessGone, comes with a new activity and gets its
+    // own listener here.
     @SuppressLint("RequiresFeature")
-    private fun channel(serverOrigin: String?) {
-        if (listening && channelFor == serverOrigin) return
-        if (listening) WebViewCompat.removeWebMessageListener(web, CHANNEL)
-        WebViewCompat.addWebMessageListener(web, CHANNEL, setOfNotNull(Origins.APP, serverOrigin)) { _, message, source, isMainFrame, proxy ->
+    private fun listen() {
+        WebViewCompat.addWebMessageListener(web, CHANNEL, setOf("*")) { _, message, source, isMainFrame, proxy ->
             val data = message.data ?: return@addWebMessageListener
             bridge.onMessage(data, source.toString(), isMainFrame) { proxy.postMessage(it) }
         }
-        listening = true
+    }
+
+    // serverScriptFor swaps the server's script for the one of the server
+    // opened, for its origin alone; onCreate made sure the WebView has the
+    // feature.
+    @SuppressLint("RequiresFeature")
+    private fun serverScriptFor(serverOrigin: String?) {
+        if (scriptFor == serverOrigin) return
         serverScript?.remove()
         serverScript = serverOrigin?.let { WebViewCompat.addDocumentStartJavaScript(web, script("server"), setOf(it)) }
-        channelFor = serverOrigin
+        scriptFor = serverOrigin
     }
 
     private fun openServer(url: String) {
-        channel(Origins.of(url))
+        serverScriptFor(Origins.of(url))
         web.loadUrl(url)
     }
 
@@ -544,6 +663,37 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // askRevoke asks whether to revoke the key [q] of this phone that still works (D142-A), with the facts of its new secret
+    // where the server gives them; the buttons are Revoke and Keep, a dismissal is no choice.
+    private fun askRevoke(q: RefusedKey, answer: (Choice) -> Unit) {
+        var chosen = false
+        val choose = { c: Choice ->
+            if (!chosen) {
+                chosen = true
+                answer(c)
+            }
+        }
+        val date = q.secretAt.takeIf { it.isNotEmpty() }?.let {
+            runCatching { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date.from(Instant.parse(it))) }.getOrNull()
+        }
+        val question = when {
+            date != null && q.secretBy.isNotEmpty() && q.secretFrom.isNotEmpty() ->
+                getString(R.string.ask_revoke_full, q.id, q.server, q.secretBy, date, q.secretFrom)
+            date != null -> getString(R.string.ask_revoke_date, q.id, q.server, date)
+            else -> getString(R.string.ask_revoke_none, q.id, q.server)
+        }
+        try {
+            AlertDialog.Builder(this)
+                .setMessage(question + "\n\n" + getString(R.string.ask_revoke_later))
+                .setPositiveButton(R.string.ask_revoke_yes) { _, _ -> choose(Choice.REVOKE) }
+                .setNegativeButton(R.string.ask_revoke_no) { _, _ -> choose(Choice.KEEP) }
+                .setOnDismissListener { choose(Choice.LATER) }
+                .show()
+        } catch (e: RuntimeException) {
+            choose(Choice.LATER) // no window to show it in
+        }
+    }
+
     private fun certificateChanged(name: String) {
         if (warned) return
         warned = true
@@ -620,6 +770,8 @@ class MainActivity : AppCompatActivity() {
         const val KEY_ORIGIN = "massimo.opened.origin"
         const val KEY_URL = "massimo.opened.url"
         const val KEY_WITHHELD = "massimo.opened.withheld"
+        const val KEY_COVERED = "massimo.opened.covered"
+        const val KEY_ASKING = "massimo.opened.asking"
         const val SETTLE_MS = 2000L
 
         // agent names the app and the phone first: the server labels a

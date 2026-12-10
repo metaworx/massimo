@@ -16,8 +16,8 @@ entries (AP ServerLimits, D16-A)."""
 import json
 
 from conftest import URL
-from helpers import (OPERATOR_PASSWORD, VIEWER, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, show_view, wait_bubble_foot,
-                     wait_until)
+from helpers import (safe_route, OPERATOR_PASSWORD, VIEWER, boxes, click_aside, css_hidden, held_timers, open_by_key, open_main_menu, scaled_ms, show_view,
+                     wait_bubble_foot, wait_until)
 from test_login import sign_in
 
 ORDER = ["#menu-log", "hr", "#menu-cube", "#menu-system", "#menu-maint", "#menu-info", "hr", "#menu-me", "#menu-app-sep", "#menu-app-settings",
@@ -147,14 +147,14 @@ def test_an_address_opens_its_settings_page(page, case):
         section, address, _ = PAGES[view]
         page.evaluate(f"history.replaceState(null, '', location.pathname + '{address}')")
         page.reload()
-        page.locator(section).wait_for(state="visible", timeout=10000)
+        page.locator(section).wait_for(state="visible", timeout=scaled_ms(10))
 
 
 def test_a_viewer_has_its_entries_alone(page, case):
     """A viewer (/me stubbed) has the log, System info, Personal settings
     and Sign out in ☰; Cube settings, System settings and Maintenance
     neither there nor by their address, which shows Rooms."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(VIEWER)))
     try:
         page.evaluate("loadMe()")
         assert wait_until(page, "document.body.classList.contains('no-system')", 5), "a viewer"
@@ -178,7 +178,7 @@ def test_an_open_server_has_no_sign_out(page, case):
     """On an open server (/me stubbed) there is nothing to sign out of:
     ☰ has no Sign out, as the personal page has no button, and no rule
     stands at its end."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json",
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json",
                                                            body=json.dumps({"mode": "open", "capabilities": ["read"]})))
     try:
         page.evaluate("loadMe()")
@@ -197,7 +197,6 @@ def test_sign_out_from_the_menu(new_context, case, watch, guard):
     ctx = new_context()  # the case's viewport and locale
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)

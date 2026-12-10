@@ -27,8 +27,13 @@
 # retry, whose few tests carry the video and the trace, lists none of
 # its own.
 # UI_TEST_SCALE stretches every wait of the suite (helpers.py, scaled;
-# AP SteadyTests, Block 3): a positive number, 1 where it is not set,
-# passed on to pytest; a value that is not one stops the run. The retry
+# AP SteadyTests, Block 3): a positive number, passed on to pytest; a
+# value that is not one stops the run. Where it is not set, it is the
+# host's load per core, by the Go kit's rule (AP SteadyTests, Block 33):
+# the one-minute load average over the CPUs where that is above 1, to
+# the hundredth and at most 8, and 1 otherwise or where the load cannot
+# be read; the run's first line names the scale and where it came from,
+# and CI sets 1 (.github/workflows/ci.yml, ui-soak.yml). The retry
 # runs at four times it, since the trace slows the page as well: a
 # test's set-up, which loads the page, took up to 3.8 times as long with
 # the trace and the video as without them (2026-11-26).
@@ -60,9 +65,11 @@
 # UI_TEST_SERVE_LOG; worker gw<n> takes set n's from UI_TEST_URL_<n>,
 # UI_TEST_DOWN_URL_<n> and UI_TEST_SERVE_LOG_<n> (conftest.py). A set has
 # started when each of its programs says it listens on its own port and
-# the server is connected to its fake Cube; every program started must
-# still run then, since a server of another run on one of the ports would
-# answer the same token. For the suite, each set's Cube then gets a
+# the server is connected to its fake Cube, each waited for as long as
+# the program runs, for two minutes at most, and one that has exited
+# fails the run at once (workdir_until, AP SteadyTests v2.8, Block 25);
+# every program started must still run then, since a server of another
+# run on one of the ports would answer the same token. For the suite, each set's Cube then gets a
 # backup taken by hand, so that its server takes no automatic one while
 # the tests run (backed_up).
 #
@@ -115,14 +122,49 @@
 # Environment: UI_TEST_PYTHON (default tools/ui-test/.venv/bin/python
 # when present, else python3), UI_TEST_REQUIRED, UI_TEST_WORKERS (4),
 # UI_TEST_CASES (the cases to run, such as 390-en,390-de; all four),
-# UI_TEST_SCALE (1; the retry four times it), UI_TEST_REPEAT,
-# UI_TEST_SHUFFLE, UI_TEST_JUNIT, and
+# UI_TEST_HALF (1 or 2, half of the tests, as each of CI's two jobs of a
+# case runs; all of them),
+# UI_TEST_SCALE (the host's load's; the retry four times it), UI_TEST_REPEAT,
+# UI_TEST_SHUFFLE, UI_TEST_JUNIT, TEST_NICE (the run's niceness: 10, 0 where
+# CI is set), and
 # set 0's ports: UI_TEST_CUBE_PORT (62919), UI_TEST_API_PORT (8119),
 # UI_TEST_DISCOVERY_PORT (23919), UI_TEST_CONTROL_PORT (the fake Cube's
 # control, UI_TEST_CUBE_PORT + 100), UI_TEST_DOWN_PORT (the second
 # server's, UI_TEST_API_PORT + 1); set n takes the fake Cube's three
 # ports + n and the servers' two + 2n; KEEP (1 keeps the work directory).
 set -eu
+
+# The run gives way to the host's normal work (AP SteadyTests, Block 44,
+# D37-A): it runs at the niceness TEST_NICE gives, 10 where it is not set
+# and 0 where CI is set, and so do the servers, the fake Cubes, pytest and
+# Chromium it starts. It starts itself again under nice once, where it
+# runs below that niceness, so that make ui-test, which passes its
+# TEST_NICE, adds none of its own, and a run under a higher niceness
+# keeps it; the run's first line names it.
+if [ -n "${TEST_NICE:-}" ]; then
+	nice_want=$TEST_NICE
+	nice_said="from TEST_NICE"
+elif [ -n "${CI:-}" ]; then
+	nice_want=0
+	nice_said="TEST_NICE unset, CI set"
+else
+	nice_want=10
+	nice_said="TEST_NICE unset"
+fi
+case "$nice_want" in
+	[0-9] | 1[0-9]) ;;
+	*) echo "ui-test: TEST_NICE is a niceness from 0 to 19, not '$nice_want'" >&2; exit 2 ;;
+esac
+nice_now=$(ps -o nice= -p $$ 2>/dev/null | tr -d ' ') || nice_now=
+case "$nice_now" in
+	'' | *[!0-9-]*) nice_now=0 ;;
+esac
+if [ "$nice_now" -lt "$nice_want" ] && [ -z "${UI_TEST_RENICED:-}" ]; then
+	UI_TEST_RENICED=1
+	export UI_TEST_RENICED
+	exec nice -n "$((nice_want - nice_now))" "$0" "$@"
+fi
+if [ "$nice_now" -gt "$nice_want" ]; then nice_said="the caller's, above $nice_want"; fi
 
 mode=${1:-smoke}
 [ $# -gt 0 ] && shift
@@ -152,15 +194,44 @@ workers=${UI_TEST_WORKERS:-4}
 case "$workers" in
 	'' | *[!0-9]* | 0*) echo "ui-test: UI_TEST_WORKERS is a number from 1, not '$workers'" >&2; exit 2 ;;
 esac
+# load_scale prints the scale of the host's load and, after a tab, where
+# it came from, by the Go kit's rule (internal/testkit, loadScale; AP
+# SteadyTests, Block 33): the one-minute load average of $loadavg over
+# the CPUs, where that is above 1, to the hundredth and at most 8; 1
+# otherwise, and where the load cannot be read.
+loadavg=/proc/loadavg
+load_scale() {
+	cpus=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 0)
+	avg=$(cut -d ' ' -f 1 "$loadavg" 2>/dev/null || true)
+	awk -v avg="$avg" -v cpus="$cpus" 'BEGIN {
+		if (avg !~ /^[0-9]+([.][0-9]*)?$/ || cpus !~ /^[0-9]+$/ || cpus < 1) {
+			printf "1\t: UI_TEST_SCALE unset, the host\047s load not read\n"; exit
+		}
+		per = avg / cpus
+		if (per <= 1) { printf "1\t: UI_TEST_SCALE unset, the host\047s load per core %.2f\n", per; exit }
+		if (per >= 8) { printf "8\t from the host\047s load per core, %.2f, at its ceiling\n", per; exit }
+		s = sprintf("%.2f", per); sub(/0+$/, "", s); sub(/[.]$/, "", s)
+		printf "%s\t from the host\047s load per core\n", s
+	}'
+}
 # the scale of every wait, as helpers.py takes it: a positive number,
-# such as 2 or 1.5; the retry's, four times it
-scale=${UI_TEST_SCALE:-1}
+# such as 2 or 1.5, or where it is not set the host's load's; the
+# retry's, four times it
+if [ -n "${UI_TEST_SCALE:-}" ]; then
+	scale=$UI_TEST_SCALE
+	scale_said=" from UI_TEST_SCALE"
+else
+	scale_load=$(load_scale)
+	scale=${scale_load%%"$(printf '\t')"*}
+	scale_said=${scale_load#*"$(printf '\t')"}
+fi
 if ! awk -v s="$scale" 'BEGIN { exit !(s ~ /^([0-9]+[.]?[0-9]*|[.][0-9]+)$/ && s + 0 > 0) }'; then
 	echo "ui-test: UI_TEST_SCALE is a positive number, such as 2 or 1.5, not '$scale'" >&2
 	exit 2
 fi
 retry_scale=$(awk -v s="$scale" 'BEGIN { print s * 4 }')
 export UI_TEST_SCALE="$scale"
+echo "ui-test: scale $scale$scale_said; a retry's, $retry_scale; niceness $nice_now ($nice_said)"
 # the first pass's JUnit report, from the caller's directory
 junit=${UI_TEST_JUNIT:-}
 case "$junit" in
@@ -209,15 +280,17 @@ start_set() {
 	mkdir -p "$d/down"
 	cd "$d"
 	env -i PATH="$PATH" HOME="$HOME" "$work/massimo" fakecube -greeting "$here/greeting.txt" \
-		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 \
+		-listen "$cube" -discovery "$disc" -control "127.0.0.1:$((control_port + $1))" -free-slots 50 -clock \
 		-pair 0a010d,0abcde,TEQ0000001 > fakecube.log 2>&1 &
 	pids="$pids $!"
+	echo "$!" > fakecube.pid
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000100_ADDRESS="$cube" MASSIMO_CUBE_KEQ0000100_NAME="Fake Cube" \
 		"$work/massimo" serve -proxy off -poll 0 \
 		-listen "127.0.0.1:$((api_port + 2 * $1))" -update-status "$d/no-update-status.json" \
 		-discover-target "$disc" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > serve.log 2>&1 &
 	pids="$pids $!"
+	echo "$!" > serve.pid
 	cd "$d/down"
 	env -i PATH="$PATH" HOME="$HOME" MASSIMO_API_TOKEN="$token" \
 		MASSIMO_CUBE_KEQ0000200_ADDRESS="127.0.0.1:9" MASSIMO_CUBE_KEQ0000200_NAME="Cellar Cube" \
@@ -225,43 +298,57 @@ start_set() {
 		-listen "127.0.0.1:$((down_port + 2 * $1))" -update-status "$d/no-update-status.json" \
 		-discover-target "127.0.0.1:9" -discover-listen 127.0.0.1:0 -discover-interval 0 -backup-catch-up=false > ../serve-down.log 2>&1 &
 	pids="$pids $!"
+	echo "$!" > ../serve-down.pid
 }
 
-# listening log line what: waits up to 10 s for the line in which a
-# program says it listens on its own port.
+# START_SECONDS is how long a program of a set may take to start while it
+# runs: two minutes, since a busy runner took more than 20 s to migrate a
+# server's new store (AP SteadyTests v2.8, Block 25).
+START_SECONDS=120
+
+# started rc what log: says why the program what did not start, from
+# workdir_until's code rc (1: it has exited, 2: the limit), shows its log
+# and stops the run.
+started() {
+	if [ "$1" -eq 1 ]; then
+		echo "ui-test: $2 did not start: it has exited (its port in use?); its log:" >&2
+	else
+		echo "ui-test: $2 did not start within $START_SECONDS s; its log:" >&2
+	fi
+	cat "$3" >&2
+	exit 1
+}
+
+# listening log line what pidfile: waits for the line in which a program
+# says it listens on its own port as long as it runs, its PID in pidfile,
+# for START_SECONDS at most (workdir_until of workdir.sh): one that has
+# exited stops the run at once.
 listening() {
-	i=0
-	until grep -qF "$2" "$1" 2>/dev/null; do
-		i=$((i + 1))
-		if [ $i -gt 50 ]; then
-			echo "ui-test: $3 did not start (its port in use?); its log:" >&2
-			cat "$1" >&2
-			exit 1
-		fi
-		sleep 0.2
-	done
+	rc=0
+	workdir_until "$(cat "$4")" "$START_SECONDS" grep -qF "$2" "$1" || rc=$?
+	if [ $rc -ne 0 ]; then started $rc "$3" "$1"; fi
+}
+
+# connected api: whether the server at api is connected to its fake Cube.
+# workdir_until runs it, which shellcheck takes for unreachable.
+# shellcheck disable=SC2317
+connected() {
+	curl -sf -H "Authorization: Bearer $token" "http://$1/api/v1/cubes" 2>/dev/null | grep -q '"connected": *true'
 }
 
 # ready_set n: set n's programs listen on their own ports, and its server
-# is connected to its fake Cube.
+# is connected to its fake Cube, waited for as long as each runs.
 ready_set() {
 	d="$work/set$1"
 	api="127.0.0.1:$((api_port + 2 * $1))"
-	listening "$d/fakecube.log" "fake cube listening on 127.0.0.1:$((cube_port + $1)) " "the fake Cube of set $1"
-	listening "$d/fakecube.log" "answering discovery on 127.0.0.1:$((discovery_port + $1)) " "the fake Cube's discovery of set $1"
-	listening "$d/fakecube.log" "control listening on 127.0.0.1:$((control_port + $1))" "the fake Cube's control of set $1"
-	listening "$d/serve.log" "msg=\"api listening\" source=system addr=$api " "the server of set $1"
-	listening "$d/serve-down.log" "msg=\"api listening\" source=system addr=127.0.0.1:$((down_port + 2 * $1)) " "the second server of set $1"
-	i=0
-	until curl -sf -H "Authorization: Bearer $token" "http://$api/api/v1/cubes" 2>/dev/null | grep -q '"connected": *true'; do
-		i=$((i + 1))
-		if [ $i -gt 50 ]; then
-			echo "ui-test: the server of set $1 did not connect to its fake Cube; its log:" >&2
-			cat "$d/serve.log" >&2
-			exit 1
-		fi
-		sleep 0.2
-	done
+	listening "$d/fakecube.log" "fake cube listening on 127.0.0.1:$((cube_port + $1)) " "the fake Cube of set $1" "$d/fakecube.pid"
+	listening "$d/fakecube.log" "answering discovery on 127.0.0.1:$((discovery_port + $1)) " "the fake Cube's discovery of set $1" "$d/fakecube.pid"
+	listening "$d/fakecube.log" "control listening on 127.0.0.1:$((control_port + $1))" "the fake Cube's control of set $1" "$d/fakecube.pid"
+	listening "$d/serve.log" "msg=\"api listening\" source=system addr=$api " "the server of set $1" "$d/serve.pid"
+	listening "$d/serve-down.log" "msg=\"api listening\" source=system addr=127.0.0.1:$((down_port + 2 * $1)) " "the second server of set $1" "$d/serve-down.pid"
+	rc=0
+	workdir_until "$(cat "$d/serve.pid")" "$START_SECONDS" connected "$api" || rc=$?
+	if [ $rc -ne 0 ]; then started $rc "the server of set $1 (its connection to its fake Cube)" "$d/serve.log"; fi
 }
 
 n=0
@@ -276,15 +363,35 @@ for p in $pids; do
 	fi
 done
 
+# The owner's password on both servers of every set, OWNER_PASSWORD of
+# helpers.py, with which the suite answers the server's asks for it (AP
+# KeyLife v1.3, D41-A): set through the API, a password of version 1,
+# which POST /api/v1/login takes, before the users below, while the store
+# has had no way in and the first password is not asked (D23-A).
+owner_password() {
+	if ! curl -sf -X PUT -H "Authorization: Bearer $token" -H "Content-Type: application/json" \
+		-d '{"password": "bolted-gate-1"}' "http://$1/api/v1/users/owner" >/dev/null; then
+		echo "ui-test: the owner's password not set on $1; its log:" >&2
+		cat "$2" >&2
+		exit 1
+	fi
+}
+
 # An operator and a guest with passwords in every set, for the sign-in
-# and the preferences tests: user add opens the store beside the running
-# server.
+# and the preferences tests, and viewer1, a viewer with a password, the
+# user whose /me helpers.py's stub_me answers, so that the personal page
+# of a test that stubs a capability set reads a user the store holds (AP
+# IntegrationLeftovers, D23-A, D38-A): user add opens the store beside the
+# running server.
 n=0
 while [ $n -lt "$workers" ]; do
 	d="$work/set$n"
+	owner_password "127.0.0.1:$((api_port + 2 * n))" "$d/serve.log"
+	owner_password "127.0.0.1:$((down_port + 2 * n))" "$d/serve-down.log"
 	cd "$d"
 	printf 'op-password\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add operator -role operator -password-stdin >/dev/null 2>>serve.log
 	printf 'visit-pass\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add guest1 -role guest -password-stdin >/dev/null 2>>serve.log
+	printf 'still-pane-3\n' | env -i PATH="$PATH" HOME="$HOME" "$work/massimo" -data "$d" user add viewer1 -role viewer -password-stdin >/dev/null 2>>serve.log
 	n=$((n + 1))
 done
 

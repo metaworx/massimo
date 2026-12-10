@@ -13,6 +13,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -25,6 +26,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/certs"
 	"go.metaworx.ch/massimo/internal/server"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // testPair writes a self-signed certificate for localhost into dir.
@@ -140,6 +142,33 @@ func TestCheckTLS(t *testing.T) {
 	}
 }
 
+// CheckTLS's error of files that do not load is a certs.PairError, and
+// certs.ErrKeyMismatch for a key that is not the certificate's, by which
+// a reload says each by a code (cmd/massimo).
+func TestCheckTLSPair(t *testing.T) {
+	t.Parallel()
+	certPath, keyPath, _ := testPair(t, t.TempDir())
+	_, otherKey, _ := testPair(t, t.TempDir())
+	bad := filepath.Join(t.TempDir(), "bad.pem")
+	if err := os.WriteFile(bad, []byte("no PEM\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		what, cert, key string
+		mismatch        bool
+	}{
+		{"a key that is not the certificate's", certPath, otherKey, true},
+		{"a bad PEM as the certificate", bad, keyPath, false},
+		{"a bad PEM as the key", certPath, bad, false},
+	} {
+		err := CheckTLS(TLS{Mode: "files", Cert: c.cert, Key: c.key})
+		var pair *certs.PairError
+		if !errors.As(err, &pair) || errors.Is(err, certs.ErrKeyMismatch) != c.mismatch {
+			t.Errorf("%s: %v; want a certs.PairError, a mismatch %v", c.what, err, c.mismatch)
+		}
+	}
+}
+
 // TestServeTLS serves the API over the listener serve builds and reads
 // /healthz over https.
 func TestServeTLS(t *testing.T) {
@@ -159,7 +188,7 @@ func TestServeTLS(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- serveHTTP(ctx, hs, ln) }()
 
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, Timeout: 5 * time.Second}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}, Timeout: testkit.Scale(5 * time.Second)}
 	resp, err := client.Get("https://" + ln.Addr().String() + "/healthz")
 	if err != nil {
 		t.Fatal(err)

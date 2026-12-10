@@ -199,9 +199,10 @@ export interface UserCreate {
   /** A role's key; viewer when absent, owner for the first owner */
   role?: string;
   /**
-   * 8 to 64 characters, Unicode code points as sent, without the user's or the
-   * server's name. Absent for a user with keys only, and an empty one counts as
-   * absent; this or record for the first owner
+   * 8 to 64 characters, Unicode code points as sent, none of the commonest
+   * passwords, without the user's or the server's name. Absent for a user with
+   * keys only, and an empty one counts as absent; this or record for the first
+   * owner
    */
   password?: string;
   /**
@@ -233,7 +234,8 @@ export interface UserChange {
   expires_at?: string | null;
   /**
    * Empty removes the password; any other has 8 to 64 characters, Unicode code
-   * points as sent, without the user's or the server's name
+   * points as sent, none of the commonest passwords, without the user's or the
+   * server's name
    */
   password?: string;
   /** Required when a user sets its own password, unless proof is given */
@@ -300,6 +302,11 @@ export interface Login {
   password: string;
   /** Names the session under the user's tokens; the User-Agent when absent */
   label?: string;
+  /**
+   * A proof of the password, {proof, expires_at}, in place of a session, for
+   * X-Massimo-Password-Proof (docs/api-v1.md, "The password asked again")
+   */
+  purpose?: "proof";
   /**
    * A sign-in by OPAQUE for the name, started from this address, that the
    * client could not finish: this request takes it over, so that the attempt
@@ -519,6 +526,8 @@ export interface Session {
   upgrade?: string;
   /** After a sign-in through an OpenID Connect provider: the provider's key */
   provider?: string;
+  /** As GET /api/v1/me lists them; absent where there are none */
+  failed_sign_ins?: FailedSignIn[];
 }
 
 /**
@@ -723,9 +732,10 @@ export interface Token {
   idle_exempt?: boolean;
   /**
    * When an API key ends unused: its last use, its session's included, or its
-   * making where it was never used, plus the limit's days. Absent where the
-   * limit is off, the key kept from it, and for a session; in the past for a
-   * key that ended so
+   * making where it was never used, or its last new secret where that came
+   * later (AP KeyLife, D12-A), plus the limit's days. Absent where the limit is
+   * off, the key kept from it, and for a session; in the past for a key that
+   * ended so
    * @format date-time
    */
   idle_ends_at?: string;
@@ -737,6 +747,56 @@ export interface Token {
    * back
    */
   ended?: "idle" | "expired";
+  /**
+   * The addresses and CIDR ranges an API key is let in from (AP KeyLife v1.3,
+   * D25-A, D44-A), an address as a range of its whole length (192.0.2.10/32);
+   * absent for anywhere. A session made from a key shows its key's in GET
+   * /api/v1/me, and none in a user's list
+   */
+  allowed_from?: string[];
+  /**
+   * The switch of a key held to addresses by which, used directly, it adds
+   * users, sets other users' passwords and gives them roles without the
+   * password (AP KeyLife v1.3, D26-A, D45-A); absent for off
+   */
+  manages_users?: boolean;
+  /**
+   * An API key bound to the phone that made it (AP MobileApp v1.7, D147-E): it
+   * answers, and so does its session, only with the phone's signature in
+   * X-Massimo-Key-Proof; absent for off and for a session, whose key says it
+   */
+  bound?: boolean;
+  /**
+   * The address of the last request of an API key, or of a session made from
+   * it, refused for a missing or wrong signature or for an address outside the
+   * key's list (AP MobileApp v1.7, D150-F); written at most once a minute per
+   * key; absent until one was
+   */
+  refused_from?: string;
+  /**
+   * When that request was refused; absent until one was
+   * @format date-time
+   */
+  refused_at?: string;
+  /**
+   * When an API key last took a new secret (POST …/tokens/{id}/rekey, AP
+   * KeyLife, Block 5); absent for a key that never did and for a session
+   * @format date-time
+   */
+  secret_at?: string;
+  /**
+   * Who gave the key that new secret: the name of the user, or of whoever
+   * manages the user and did it (AP MobileApp, D143-A). Only in a user's own
+   * list of tokens (GET /api/v1/users/{name}/tokens), for the user and whoever
+   * may manage it; from the latest token.rekey row of the audit, so absent
+   * where none is left
+   */
+  secret_by?: string;
+  /**
+   * The address the new secret was asked for from (AP MobileApp, D143-A); as
+   * secret_by
+   */
+  secret_from?: string;
 }
 
 /**
@@ -756,6 +816,20 @@ export interface NewKey {
    * @format date-time
    */
   created_at: string;
+  /**
+   * The addresses the key is held to, the list a bearer held to addresses gave
+   * it included (AP KeyLife v1.3, D44-A); absent for anywhere
+   */
+  allowed_from?: string[];
+  /**
+   * The key's switch to manage other users without the password (AP KeyLife
+   * v1.3, D45-A); absent for off
+   */
+  manages_users?: boolean;
+  /**
+   * The key is bound to its phone (AP MobileApp v1.7, D147-E); absent for off
+   */
+  bound?: boolean;
 }
 
 /**
@@ -763,6 +837,18 @@ export interface NewKey {
  * (made_by), oldest first; [] for none
  */
 export type TokenHeirs = number[];
+
+/** A failed sign-in on the user's own name that nobody has settled yet */
+export interface FailedSignIn {
+  /**
+   * Its line's id in the log, which POST /api/v1/log/alerts/{id}/settle settles
+   */
+  id: number;
+  /** @format date-time */
+  time: string;
+  /** The address it came from */
+  remote: string;
+}
 
 export interface Me {
   /** How the server authenticates */
@@ -786,7 +872,25 @@ export interface Me {
    * server may start from a backup (POST /api/v1/setup/backup)
    */
   new_box?: boolean;
+  /**
+   * Until when the caller's session is taken as having just entered a password,
+   * so that a change that gives access does not ask for it; absent for none and
+   * for a key
+   * @format date-time
+   */
+  password_until?: string;
+  /**
+   * The server has never had a password or an account at a sign-in provider:
+   * one's own first password is set unasked
+   */
+  first_password?: boolean;
   token?: Token;
+  /**
+   * The failed sign-ins on a regular user's own name since the account was made
+   * that nobody has settled yet, newest first; absent where there are none,
+   * through an integration, for an integration's user and outside users mode
+   */
+  failed_sign_ins?: FailedSignIn[];
   /**
    * The registered integration whose key it is; null for any other key, and on
    * an open server, which does not look at the key (mode open)
@@ -970,6 +1074,46 @@ export interface RepairResult {
   predecessor_left?: "unchanged" | "unlinked" | "unpaired" | "parked" | "removed";
 }
 
+/**
+ * A wakeup on demand of a room or a device: whether the Cube answered its line
+ * with A:, which says nothing of who heard it, the line, and the budget the
+ * Cube last reported, an A: carrying none
+ */
+export interface WakeupResult {
+  ok: boolean;
+  /** Whether the Cube answered the line with A: */
+  accepted: boolean;
+  /** The line sent, such as z:1e,G,06 or z:1e,D,0abcde */
+  line: string;
+  budget?: Budget;
+}
+
+/**
+ * The Cube's clock set (POST …/clock): whether the Cube answered the line
+ * with A:, the line and the time it carries, the devices the estimate counts
+ * and the estimate, and the budget the Cube last reported, an A: carrying none
+ */
+export interface ClockResult {
+  ok: boolean;
+  /** Whether the Cube answered the line with A: */
+  accepted: boolean;
+  /** The line sent, such as v:Q0VUAAAKAAMAAA4QQ0VTVAADAAIAABwg,327cf7b8 */
+  line: string;
+  /**
+   * The server's time the line carries, as it was sent
+   * @format date-time
+   */
+  time: string;
+  /** The devices the Cube shows, which the estimate counts */
+  devices: number;
+  /**
+   * What the Cube's sending of the time to its devices is expected to cost of
+   * its duty cycle, in points: about 8 per device
+   */
+  estimate_pct: number;
+  budget?: Budget;
+}
+
 export interface RestorePlan {
   /**
    * SHA-256 over the step list (texts and command lines); POST …/restore
@@ -1100,6 +1244,16 @@ export interface Refusal {
    * number
    */
   error: string;
+  /**
+   * The refusal's code (docs/api-v1.md, "Error codes"), or its error's cause;
+   * absent where the server knows neither
+   */
+  code?: string;
+  /**
+   * The params of code, by name, a secret's value never among them but its
+   * variable's name
+   */
+  params?: Record<string, unknown>;
 }
 
 export interface RebootInfo {
@@ -1146,6 +1300,19 @@ export interface ReloadResult {
 export interface SystemInfo {
   /** The build version with the Go details, as /healthz has it */
   version: string;
+  /**
+   * Whether a new password that is one of the commonest is to be refused, as
+   * /healthz has it; System info warns where it is false.
+   */
+  common_passwords: boolean;
+  /**
+   * Why the server itself cannot check a password against the common ones
+   * although common_passwords is true, SHA-1 being refused
+   * (GODEBUG=fips140=only): the web UI still checks, the users' API takes such
+   * a password. Absent where the server checks, or the list is turned off.
+   * System info warns where it is there.
+   */
+  common_passwords_unavailable?: string;
   /**
    * When the server process started.
    * @format date-time
@@ -1208,6 +1375,13 @@ export interface SystemInfo {
     /** The last try's error; absent while it listens. */
     error?: string;
     /**
+     * The code of error's cause (docs/api-v1.md, "Error codes"); absent for a
+     * cause not known, and while it listens.
+     */
+    error_code?: string;
+    /** The params of error_code, by name. */
+    error_params?: Record<string, unknown>;
+    /**
      * The first failure; absent while it listens.
      * @format date-time
      */
@@ -1245,6 +1419,13 @@ export interface SystemInfo {
       checked_at: string;
       /** Why the last check failed. */
       error?: string;
+      /**
+       * The code of error, its cause's or the server's own (docs/api-v1.md,
+       * "Error codes"); absent for a cause not known.
+       */
+      error_code?: string;
+      /** The params of error_code, by name. */
+      error_params?: Record<string, unknown>;
     };
   };
 }
@@ -1269,6 +1450,13 @@ export interface ProxyFailure {
   addr: string;
   /** The last try's error */
   error: string;
+  /**
+   * The code of error's cause (docs/api-v1.md, "Error codes"); absent for a
+   * cause not known
+   */
+  error_code?: string;
+  /** The params of error_code, by name */
+  error_params?: Record<string, unknown>;
   /**
    * The first failure
    * @format date-time
@@ -1360,6 +1548,13 @@ export interface UpdateInfo {
    */
   source_error?: string;
   /**
+   * The code of source_error's cause (docs/api-v1.md, "Error codes"); absent
+   * for an error of no cause the server knows
+   */
+  source_error_code?: string;
+  /** The params of source_error_code, by name */
+  source_error_params?: Record<string, unknown>;
+  /**
    * A version the update helper found nothing to install for (up-to-date), held
    * back until a check made after it finds it in the package source
    */
@@ -1370,7 +1565,15 @@ export interface UpdateInfo {
   available: boolean;
   /** @format date-time */
   checked_at: string;
+  /** Why the check for a release failed */
   check_error?: string;
+  /**
+   * The code of check_error's cause (docs/api-v1.md, "Error codes"); absent for
+   * an error of no cause the server knows
+   */
+  check_error_code?: string;
+  /** The params of check_error_code, by name */
+  check_error_params?: Record<string, unknown>;
   /** POST would start an update */
   can_update: boolean;
   /**
@@ -1443,6 +1646,13 @@ export interface UpdateInfo {
     /** Why it failed, for failed */
     error?: string;
     /**
+     * The code of error, the server's own or its cause's (docs/api-v1.md,
+     * "Error codes"); absent for an error without one
+     */
+    code?: string;
+    /** The params of code, by name */
+    params?: Record<string, unknown>;
+    /**
      * When it failed, for failed
      * @format date-time
      */
@@ -1455,6 +1665,13 @@ export interface UpdateInfo {
    */
   start_error?: {
     error: string;
+    /**
+     * The code of error, the server's own or its cause's (docs/api-v1.md,
+     * "Error codes"); absent for an error without one
+     */
+    code?: string;
+    /** The params of code, by name */
+    params?: Record<string, unknown>;
     /** @format date-time */
     at: string;
   };
@@ -1779,6 +1996,40 @@ export interface Cube {
     logged: string;
   };
   /**
+   * The Cube's clock more than 5 minutes off the server's at a greeting, by its
+   * H line, while the log's cube_clock warning stands; absent otherwise
+   * (docs/api-v1.md, GET /api/v1/cubes)
+   */
+  clock_off?: {
+    /**
+     * How far the Cube's clock is ahead of the server's, in seconds, negative
+     * behind: to about 30 s, the H line having minutes only
+     */
+    offset_s: number;
+    /**
+     * The H line's date and time at the newest greeting, the Cube's own time
+     * zone
+     */
+    cube_time: string;
+    /** The server's clock at that greeting in the Cube's time zone */
+    server_time: string;
+    /**
+     * The first greeting of the run that found it off, or the stored warning's
+     * @format date-time
+     */
+    since: string;
+    /**
+     * When the log's cube_clock warning was given
+     * @format date-time
+     */
+    logged: string;
+  };
+  /**
+   * What setting the Cube's clock and its devices' (POST …/clock) is expected
+   * to cost of its duty cycle, in points: about 8 per device it shows
+   */
+  clock_estimate_pct?: number;
+  /**
    * The Cube's visible devices with a problem (a communication or link error, a
    * battery level weak or low, or the battery flag where the server keeps no
    * level, a window open), each with its room's name; absent where none
@@ -2027,7 +2278,7 @@ export interface Mismatch {
   cube_type?: DeviceType;
   list_type?: DeviceType;
   /** A master's finding */
-  why?: "no_device" | "other_room" | "not_thermostat";
+  why?: "none" | "no_device" | "other_room" | "not_thermostat";
   /**
    * When the server first found it
    * @format date-time
@@ -2095,7 +2346,8 @@ export interface LogAlert {
   /**
    * True where a person settles it (POST /api/v1/log/alerts/{id}/settle): a
    * kind that no later event and no end settles, or a command, an unconfirmed
-   * write or a wall_reset, beside its counterpart; absent otherwise
+   * write or a wall_reset, beside its counterpart; of a failed sign-in only
+   * where the caller may settle it; absent otherwise
    */
   settle?: boolean;
   /**
@@ -2199,6 +2451,37 @@ export interface Device {
    * virtual wall thermostat and a device without state
    */
   battery?: "ok" | "weak" | "low";
+  /**
+   * A radiator or wall thermostat's clock as the server estimates it at the
+   * switch points of its week programme in auto mode: known, with its offset
+   * and level by clock_warn and clock_error, or unknown with why. Absent for a
+   * virtual wall thermostat and a device that is no thermostat
+   */
+  clock?: {
+    level: "ok" | "warn" | "error" | "unknown";
+    /**
+     * How far the device's clock is ahead of the server's, negative behind, in
+     * whole minutes as seconds; with a known level only
+     */
+    offset_s?: number;
+    /**
+     * When the server saw the switch point that told it; with a known level
+     * only
+     * @format date-time
+     */
+    seen?: string;
+    /**
+     * With unknown: the event since which it is not known (batteries,
+     * wall_return, time_change, cube_restart, clock_set), or what gives no
+     * estimate yet (no_report, not_auto, no_switch, waiting)
+     */
+    why?: "batteries" | "wall_return" | "time_change" | "cube_restart" | "clock_set" | "no_report" | "not_auto" | "no_switch" | "waiting";
+    /**
+     * With an event's why, when it came
+     * @format date-time
+     */
+    since?: string;
+  };
   /**
    * A radiator or wall thermostat's comfort temperature, from its configuration
    * (C line); absent for another device and where the Cube sent none
@@ -2434,6 +2717,11 @@ export interface Integration {
   request_remote?: string;
   /** @format date-time */
   key_issued_at?: string;
+  /**
+   * The addresses its approval held its key to (key_from_request; AP KeyLife
+   * v1.3, D25-A), absent for anywhere
+   */
+  key_from?: string[];
   /** @format date-time */
   created_at: string;
   /** The last look at the LAN saw its installation id */
@@ -2577,7 +2865,12 @@ export interface ServerBackupStep {
   /** The target's name */
   target?: string;
   ok?: boolean;
+  /** Why the step failed */
   error?: string;
+  /** The code of error, where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   /** What a prune removed */
   removed?: number;
   /** What a scan added */
@@ -2609,6 +2902,13 @@ export interface ServerBackup {
   pinned_until?: string | null;
   /** A failed one's last error */
   error?: string;
+  /**
+   * The code of error, where it has one (docs/api-v1.md, "Error codes"); an
+   * error kept before the server gave codes has none
+   */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   tries?: number;
   /** @format date-time */
   next_try?: string | null;
@@ -2633,7 +2933,15 @@ export interface ServerBackupCopy {
   pushed_at?: string | null;
   /** @format date-time */
   checked_at?: string | null;
+  /** Why a copy failed or is missing */
   error?: string;
+  /**
+   * The code of error, where it has one (docs/api-v1.md, "Error codes"); an
+   * error kept before the server gave codes has none
+   */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   tries?: number;
   /** @format date-time */
   next_try?: string | null;
@@ -2852,16 +3160,32 @@ export interface ServerRestorePlan {
    */
   env_refused?: string;
   /**
+   * The code of env_refused, where it has one (docs/api-v1.md, "Error codes")
+   */
+  env_refused_code?: string;
+  /** The params of env_refused_code, by name */
+  env_refused_params?: Record<string, unknown>;
+  /**
    * Why the TLS files could not be put in place on this server, asked for or
    * not; empty where they could or the backup holds none
    */
   tls_refused?: string;
+  /**
+   * The code of tls_refused, where it has one (docs/api-v1.md, "Error codes")
+   */
+  tls_refused_code?: string;
+  /** The params of tls_refused_code, by name */
+  tls_refused_params?: Record<string, unknown>;
   files?: ServerRestoreFile[];
   restart?: {
     /** This server can restart itself */
     available?: boolean;
     by?: string;
     blocked?: string;
+    /** The code of blocked, where it has one (docs/api-v1.md, "Error codes") */
+    blocked_code?: string;
+    /** The params of blocked_code, by name */
+    blocked_params?: Record<string, unknown>;
   };
   report?: ServerRestoreReport;
   /**
@@ -2869,6 +3193,10 @@ export interface ServerRestorePlan {
    * write, or no restart for users or the identity; empty for not
    */
   refused?: string;
+  /** The code of refused, where it has one (docs/api-v1.md, "Error codes") */
+  refused_code?: string;
+  /** The params of refused_code, by name */
+  refused_params?: Record<string, unknown>;
 }
 
 export interface ServerRestoreResult {
@@ -2877,12 +3205,20 @@ export interface ServerRestoreResult {
     by?: string;
     /** Why the server did not restart; restart it by hand */
     blocked?: string;
+    /** The code of blocked, where it has one (docs/api-v1.md, "Error codes") */
+    blocked_code?: string;
+    /** The params of blocked_code, by name */
+    blocked_params?: Record<string, unknown>;
   };
   /**
    * A failure after the store's commit, a file not put in place; the server
    * restarts all the same
    */
   error?: string;
+  /** The code of error, where it has one (docs/api-v1.md, "Error codes") */
+  code?: string;
+  /** The params of code, by name */
+  params?: Record<string, unknown>;
   /** The pinned local backup taken first */
   before_backup?: string;
   /**

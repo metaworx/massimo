@@ -11,7 +11,7 @@ POST is held and answered by the test, and the route has its Go tests.
 The log says new batteries in the level's line and the change line."""
 import json
 
-from helpers import css_hidden, isolate_log, named_buttons, scroll_width, show_view, stub_me, wait_log_live, wait_until
+from helpers import css_hidden, isolate_log, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_log_live, wait_until
 
 # The page's read of the chosen Cube's rooms (fetchRooms of app.js).
 ROOMS = "**/rooms?devices=all"
@@ -107,7 +107,7 @@ class Held:
 
     def __init__(self, page):
         self.page, self.routes, self.paths, self.bodies = page, [], [], []
-        page.route(BATTERY, self.handle)
+        safe_route(page, BATTERY, self.handle)
 
     def handle(self, route):
         self.paths.append(route.request.url.split("/api/v1/")[-1])
@@ -115,18 +115,14 @@ class Held:
         self.routes.append(route)
 
     def wait(self, n, seconds=5):
-        """Waits until n marks have been sent."""
-        for _ in range(seconds * 10):
-            if len(self.routes) >= n:
-                return True
-            self.page.wait_for_timeout(100)
-        return len(self.routes) >= n
+        """Waits until n marks have been sent (wait_held)."""
+        return wait_held(self.page, self.routes, seconds, n)
 
     def answer(self, i, status, body):
         self.routes[i].fulfill(status=status, content_type="application/json", body=json.dumps(body))
 
     def close(self):
-        self.page.unroute(BATTERY)
+        unhold(self.page, BATTERY, self.routes)
 
 
 def test_new_batteries_offered(page, case, reads):

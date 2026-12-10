@@ -6,7 +6,7 @@ server gone, each its icon in its colour, named in the pile's label; what
 the state offers to do is the second item of the pile's list."""
 import json
 
-from helpers import show_view, wait_until
+from helpers import safe_route, show_view, wait_until
 
 SUM = "#cube-problems .problems-sum"
 ITEM = "#cube-problems .problems-list .server-item"
@@ -46,7 +46,7 @@ def test_server_connected_and_update(page, case):
     page.keyboard.press("Escape")
     real = page.evaluate("api('GET', 'api/v1/update')")
     out = dict(real, available=True, latest="v9.9.9")
-    page.route("**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(out)))
+    safe_route(page, "**/api/v1/update*", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(out)))
     try:
         page.evaluate("state.updateAt = 0; updateDue()")
         assert wait_until(page, "document.querySelector('.pile').dataset.server === 'info'", 5), "an update out"
@@ -70,7 +70,7 @@ def test_server_new_version(page, case):
     triangle that blinks, and the list's second item reloads the page."""
     show_view(page, "prefs")  # something open: no reload by itself
     real = page.evaluate("api('GET', 'healthz')")
-    page.route("**/healthz", lambda route: route.fulfill(status=200, content_type="application/json",
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=200, content_type="application/json",
                                                          body=json.dumps(dict(real, version="massimo v9.9.9-test"))))
     page.evaluate("checkVersion()")
     assert wait_until(page, "document.querySelector('.pile').dataset.server === 'new'", 5), "a new version"
@@ -96,7 +96,7 @@ def test_server_gone(page, case, watch):
       d.state.window_open = true;
       updateDevice(d);
     }""")
-    page.route("**/healthz", lambda route: route.fulfill(status=503, body="gone"))
+    safe_route(page, "**/healthz", lambda route: route.fulfill(status=503, body="gone"))
     try:
         page.evaluate("checkVersion()")
         assert wait_until(page, "document.querySelector('.pile').dataset.server === 'down'", 5), "gone"

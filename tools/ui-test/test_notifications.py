@@ -22,7 +22,7 @@ import urllib.error
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import api_call
-from helpers import commit_field, held_timers, own_id, safe_route, show_view, wait_until
+from helpers import commit_field, held_timers, own_id, safe_route, scaled_ms, settled, show_view, stub_me, wait_rooms, wait_until
 
 # The fake push of a browser: a service worker container whose register
 # and ready give a registration with a pushManager, whose subscription
@@ -93,7 +93,7 @@ def reload_with(page, script=None):
     if script:
         page.context.add_init_script(script)
     page.reload()
-    page.wait_for_selector(".room", state="attached", timeout=10000)
+    wait_rooms(page, state="attached")
     assert wait_until(page, "state.eventsOpen", 10), "the event stream opens again"
 
 
@@ -117,13 +117,10 @@ def server_rules():
 
 def wait_rules(page, check, seconds=5):
     """Waits until the server's rules satisfy check, the page's writes
-    waiting a second for the next."""
-    for _ in range(seconds * 5):
-        rules = server_rules()
-        if rules is not None and check(rules):
-            return rules
-        page.wait_for_timeout(200)
-    return server_rules()
+    waiting a second for the next, for seconds (scaled), and returns them
+    as last read."""
+    _, rules = settled(page, server_rules, lambda rules: rules is not None and check(rules), seconds)
+    return rules
 
 
 def rule_row(page, kind):
@@ -192,7 +189,7 @@ def test_rules_kept_on_the_server(page, case):
     # comes first (a save once cleared the range error, 390-de)
     msg = page.locator("#notify-msg")
     minutes = win.locator("input[type=number]")
-    with page.expect_request_finished(frost_off_saved, timeout=10000):
+    with page.expect_request_finished(frost_off_saved, timeout=scaled_ms(10)):
         frost.locator(".switch").click()
         assert below.is_disabled(), "the threshold is off with its kind"
         commit_field(minutes, "2000")
@@ -343,7 +340,7 @@ def test_guest_has_none(page, case):
     """A guest has no notifications: the page says why, naming the
     capability notifications (AP IntegrationLeftovers, D7-C), and shows
     no rules."""
-    page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
+    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(GUEST)))
     reload_with(page)
     show_view(page, "notify")
     none = page.locator("#notify-none")
@@ -359,10 +356,8 @@ def test_preferences_without_notifications(page, case):
     """A role with preferences and without notifications has no
     notifications: the card says why and shows no rules, while the
     settings still follow the user (AP IntegrationLeftovers, D7-C)."""
-    me = dict(GUEST, capabilities=["read", "preferences"])
-    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
-        page.evaluate("loadMe()")
+        stub_me(page, ["read", "preferences"])
         show_view(page, "notify")
         none = page.locator("#notify-none")
         none.wait_for(state="visible")
@@ -381,16 +376,14 @@ def test_notifications_without_preferences(page, case):
     settings stay in the browser (AP IntegrationLeftovers, D7-C, D14-A).
     Only /me is stubbed, so the owner's session makes the write: the
     capability the route asks is the Go tests' (TestNotificationsRoutes)."""
-    me = dict(GUEST, capabilities=["read", "notifications"])
-    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
-        page.evaluate("loadMe()")
+        stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
         assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
         assert page.locator("#notify-none").is_hidden() and page.locator("#notify-body").is_visible()
         assert page.evaluate("document.body.classList.contains('no-sync')"), "the settings stay in the browser"
         stale = rule_row(page, "device_stale")
-        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify"), timeout=10000):
+        with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify"), timeout=scaled_ms(10)):
             stale.locator(".switch").click()
         rules = wait_rules(page, lambda r: r.get("device_stale", {}).get("on"))
         assert rules is not None and rules["device_stale"]["on"] is True, rules
@@ -404,10 +397,8 @@ def test_server_backup_failed_for_backup_retry_alone(page, case):
     """A server backup that failed is told only to a holder of
     backup.retry (AP ServerBackup, Block 2), and offered to them alone: a
     user with notifications and no backup.retry has every other row."""
-    me = dict(GUEST, capabilities=["read", "notifications"])
-    safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     try:
-        page.evaluate("loadMe()")
+        stub_me(page, ["read", "notifications"])
         show_view(page, "notify")
         assert wait_until(page, "document.querySelectorAll('#notify-rules .notify-row').length === 11", 5), "every kind but one"
         assert rule_row(page, "server_backup_failed").count() == 0, "not offered without backup.retry"
@@ -438,16 +429,11 @@ def test_service_worker_shows_a_push(page, case, context):
     cdp.on("ServiceWorker.workerRegistrationUpdated", lambda e: regs.update({r["scopeURL"]: r["registrationId"] for r in e["registrations"]}))
     cdp.send("ServiceWorker.enable")
     scope = page.evaluate("new URL('.', location.href).href")
-    for _ in range(50):
-        if scope in regs and context.service_workers:
-            break
-        page.wait_for_timeout(100)
-    assert scope in regs and context.service_workers, f"the worker at {scope}: {regs}"
+    ok, _ = settled(page, lambda: scope in regs and context.service_workers, bool)
+    assert ok, f"the worker at {scope}: {regs}"
     worker = context.service_workers[0]
-    for _ in range(50):  # the worker keeps the language it was told
-        if worker.evaluate("caches.open('massimo-notify').then((c) => c.match(scoped('massimo-lang'))).then((r) => (r ? r.text() : ''))") == case.lang:
-            break
-        page.wait_for_timeout(100)
+    told = "caches.open('massimo-notify').then((c) => c.match(scoped('massimo-lang'))).then((r) => (r ? r.text() : ''))"
+    settled(page, lambda: worker.evaluate(told), lambda lang: lang == case.lang)  # the worker keeps the language it was told
 
     def push(minutes, when):
         n = notification(minutes, when)
@@ -464,10 +450,5 @@ def test_service_worker_shows_a_push(page, case, context):
       self.registration.showNotification = async (title, opts) => { self.__shown.push([title, opts.body, opts.lang, opts.tag]); };
     }""")
     want = push(45, "2026-11-09T07:15:00Z")
-    shown = []
-    for _ in range(50):
-        shown = worker.evaluate("self.__shown")
-        if shown:
-            break
-        page.wait_for_timeout(100)
+    _, shown = settled(page, lambda: worker.evaluate("self.__shown"), bool)
     assert shown == [[want[0], want[1], case.lang, "window_open-0a0102"]], shown

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/battery"
+	"go.metaworx.ch/massimo/internal/cubelan"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/view"
@@ -18,10 +19,11 @@ import (
 
 // The devices' battery levels (AP LegacyLogs v1.0, Block 11, D137-C):
 // each runtime keeps a battery.Tracker, fed with every reported state
-// of a device by the pump, evaluated every minute by batteryTicks, and
-// rebuilt at the start from the log's state rows of the last
-// batteryHistory. A change of a level is an event of the kind battery,
-// in the log, on the stream and for the notification rules. New
+// of a device by the pump, evaluated every minute by batteryTicks,
+// paused by the pump while the Cube is lost (AP BatteryReplay v1.0,
+// Block 3), and rebuilt at the start from the log's rows of the last
+// batteryHistory. A change of a level is an event of the kind
+// battery, in the log, on the stream and for the notification rules. New
 // batteries marked through the API (battery_api.go, AP RefreshBatteries
 // v1.0, Block 3) make a weak or low device ok at once; their event says
 // so (causeReplaced), and the rebuild replays it.
@@ -97,6 +99,7 @@ func (s *Server) batteryEvent(rt *runtime, c battery.Change) (event, bool) {
 	if _, ok := snap.State(rf); ok {
 		dv := view.DeviceOf(snap, rf, s.staleness())
 		rt.setBattery(&dv)
+		s.setClock(rt, &dv)
 		ev.State = dv
 	}
 	return ev, true
@@ -106,6 +109,7 @@ func (s *Server) batteryEvent(rt *runtime, c battery.Change) (event, bool) {
 // the stream and for the notification rules.
 func (s *Server) emitBattery(rt *runtime, changes []battery.Change) {
 	for _, c := range changes {
+		rt.clockBatteries(c, false) // a low level ok again, before the event shows the clock (device_clock.go)
 		if ev, ok := s.batteryEvent(rt, c); ok {
 			rt.emit(ev)
 			s.notifyEvent(rt, ev)
@@ -127,37 +131,72 @@ func (s *Server) batteryTicks(ctx context.Context, rt *runtime) {
 	}
 }
 
+// batteryRows are the kinds of the log's rows the rebuild reads, with
+// their source: the devices' states and levels, and the Cube's
+// greetings (hello, the first line of each), connections and losses.
+var batteryRows = []struct{ kind, source string }{
+	{"state", "device"}, {"battery", "device"},
+	{"hello", "cube"}, {"connected", "cube"}, {"disconnected", "cube"},
+}
+
+// batteryRow is a row of the log the rebuild replays, its data read.
+type batteryRow struct {
+	store.Event
+	State   view.Device
+	Summary map[string]any
+}
+
+// cause is a connected row's cause; a row without one is a start's, as
+// connectedSummary writes it.
+func (r batteryRow) cause() string {
+	if c, _ := r.Summary["cause"].(string); c != "" {
+		return c
+	}
+	return cubelan.CauseStart
+}
+
 // rebuildBattery replays the log's state rows of the Cube's devices of
-// the last batteryHistory into the tracker, and its battery rows of new
-// batteries marked (causeReplaced), in the order of their times, the
-// oldest first, so that a level outlives a restart; its changes make no
-// events, as they are not news. A Cube without a row in the store has no
-// log to replay.
+// the last batteryHistory into the tracker, and its battery rows, in the
+// order of their times, the oldest first, so that a level outlives a
+// restart: a battery row of new batteries marked (causeReplaced) is
+// replayed as the mark, any other restores the level it recorded, as the
+// live tracker decided it (AP BatteryReplay v1.0, Block 2).
+//
+// The time the server did not see the Cube does not count (Block 3): a
+// disconnected row pauses the tracker; a start pauses it at the row
+// replayed before the start's greeting (startGreetings), where it is not
+// paused, as the server was down from then; the greeting's first state,
+// or else the connected row, resumes it, a loss whose down_for_s is
+// GapMin or less counting as seen; a reconnect resumes it where paused.
+// The rebuild ends paused at its last row, so that the first connection
+// after this start resumes it.
+//
+// Its changes make no events, as they are not news. A Cube without a
+// row in the store has no log to replay.
 func (s *Server) rebuildBattery(ctx context.Context, rt *runtime) {
 	id := rt.storeID.Load()
 	if rt.store == nil || id == 0 {
 		return
 	}
-	now := time.Now()
-	since := now.Add(-batteryHistory)
-	states, err := eventRows(ctx, rt.store, store.EventQuery{CubeID: id, Kind: "state", Source: "device", Since: since})
-	var marks []store.Event
-	if err == nil {
-		marks, err = eventRows(ctx, rt.store, store.EventQuery{CubeID: id, Kind: "battery", Source: "device", Since: since})
+	since := time.Now().Add(-batteryHistory)
+	var rows []store.Event
+	for _, k := range batteryRows {
+		page, err := eventRows(ctx, rt.store, store.EventQuery{CubeID: id, Kind: k.kind, Source: k.source, Since: since})
+		if err != nil {
+			s.log.Warn("battery levels not rebuilt from the log", "cube", rt.cubeSerial(), "error", err)
+			return
+		}
+		rows = append(rows, page...)
 	}
-	if err != nil {
-		s.log.Warn("battery levels not rebuilt from the log", "cube", rt.cubeSerial(), "error", err)
-		return
-	}
-	rows := append(states, marks...)
 	slices.SortStableFunc(rows, func(a, b store.Event) int {
 		if c := a.Time.Compare(b.Time); c != 0 {
 			return c
 		}
 		return cmp.Compare(a.ID, b.ID)
 	})
+	replay := make([]batteryRow, 0, len(rows))
 	for _, row := range rows {
-		if row.Device == "" {
+		if row.Source == "device" && row.Device == "" {
 			continue
 		}
 		var data struct {
@@ -167,18 +206,83 @@ func (s *Server) rebuildBattery(ctx context.Context, rt *runtime) {
 		if json.Unmarshal(row.Data, &data) != nil {
 			continue
 		}
-		switch row.Kind {
-		case "state":
-			if r, ok := batteryReport(data.State); ok {
-				rt.battery.Report(row.Device, row.Time, r)
-			}
-		case "battery":
-			if data.Summary["cause"] == causeReplaced {
-				rt.battery.Replaced(row.Device, row.Time)
-			}
+		replay = append(replay, batteryRow{Event: row, State: data.State, Summary: data.Summary})
+	}
+	starts := startGreetings(replay)
+	// prev is the row replayed last, pausedAt the time of the pause,
+	// zero while the tracker is not paused.
+	var prev, pausedAt time.Time
+	pause := func(at time.Time) {
+		if pausedAt.IsZero() {
+			rt.battery.Pause(at)
+			pausedAt = at
 		}
 	}
-	rt.battery.Tick(now)
+	for i, row := range replay {
+		if starts[i] && !prev.IsZero() {
+			pause(prev) // the server was down from its last row
+		}
+		switch row.Kind {
+		case "state":
+			if r, ok := batteryReport(row.State); ok {
+				rt.battery.Report(row.Device, row.Time, r) // resumes where paused
+				pausedAt = time.Time{}
+			}
+		case "battery":
+			if row.Summary["cause"] == causeReplaced {
+				rt.battery.Replaced(row.Device, row.Time)
+			} else if level, ok := row.Summary["level"].(string); ok {
+				rt.battery.Restore(row.Device, battery.Level(level))
+			}
+		case "disconnected":
+			pause(row.Time)
+		case "connected":
+			at := row.Time
+			down, ok := row.Summary["down_for_s"].(float64)
+			if ok && row.cause() == cubelan.CauseLoss && down <= battery.GapMin.Seconds() && !pausedAt.IsZero() {
+				at = pausedAt // a short loss counts as seen, whatever the rows' times
+			}
+			rt.battery.Resume(at)
+			pausedAt = time.Time{}
+		}
+		prev = row.Time
+	}
+	if !prev.IsZero() {
+		pause(prev)
+	}
+}
+
+// startGreetings marks, of the rows the rebuild replays, where each start
+// of the server begins. A start's greeting comes before its connected
+// row: its hello row, then the states of its devices, all within
+// seconds. So a start begins at the first hello row within GapMin before
+// its connected row, or where the log has none at the first row of that
+// minute, or else at the connected row itself; a row up to the connected
+// row of the greeting before is never the start's.
+func startGreetings(rows []batteryRow) map[int]bool {
+	starts := map[int]bool{}
+	after := 0 // the first row after the connected row before
+	for j, row := range rows {
+		if row.Kind != "connected" {
+			continue
+		}
+		if row.cause() == cubelan.CauseStart {
+			from := row.Time.Add(-battery.GapMin)
+			first, hello := j, -1
+			for k := j - 1; k >= after && !rows[k].Time.Before(from); k-- {
+				first = k
+				if rows[k].Kind == "hello" {
+					hello = k
+				}
+			}
+			if hello >= 0 {
+				first = hello
+			}
+			starts[first] = true
+		}
+		after = j + 1
+	}
+	return starts
 }
 
 // eventRows reads every row of the log that q asks for, page by page,

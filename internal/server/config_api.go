@@ -423,11 +423,12 @@ func (b before) hold(rt *runtime, reached bool) {
 }
 
 // moveDevice renames a device the metadata lists, md.Devices[idx],
-// and moves it to another room as the original software does; withCopy
-// says that the copy follows, which needs configure. A thermostat's new
-// room's state is read before the links and held once they reached a
-// member of the room (roomBefore). It returns the placement, its room 0
-// when the room stayed.
+// and moves it to another room as the original software does, the
+// masters of the rooms it leaves and enters settled in the metadata
+// (cubeio.SettleMasters); withCopy says that the copy follows, which
+// needs configure. A thermostat's new room's state is read before the
+// links and held once they reached a member of the room (roomBefore).
+// It returns the placement, its room 0 when the room stayed.
 func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, md *cube.Metadata, idx int, c *cube.DeviceConfig, name *string, roomID *int, withCopy bool) (placement, error) {
 	rf, cur := c.RFAddress, md.Devices[idx]
 	var at placement
@@ -483,6 +484,9 @@ func (s *Server) moveDevice(ctx context.Context, r *http.Request, rt *runtime, m
 		cp.Devices[idx].Name = strings.TrimSpace(*name)
 	}
 	cp.Devices[idx].RoomID = newRoom
+	if newRoom != cur.RoomID {
+		cubeio.SettleMasters(&cp, cur.RoomID, newRoom) // the rooms left and entered
+	}
 	if err := s.writeMetadata(ctx, rt, &cp); err != nil {
 		return placement{}, err
 	}
@@ -599,9 +603,11 @@ func (s *Server) addDevice(ctx context.Context, r *http.Request, rt *runtime, md
 // the Cube as the original software deletes it
 // (cubeio.Writer.RemoveDevice, the hidden devices left out), unlinked
 // from its room's partners, t:, and the metadata without it; a device
-// only the metadata lists, without a C line, loses its entry alone. The
-// metadata write's event, or the device_forgotten one of a device in no
-// room, tells the clients. It runs under the Cube's structure lock.
+// only the metadata lists, without a C line, loses its entry alone.
+// Either metadata settles the master of the room left
+// (cubeio.SettleMasters). The metadata write's event, or the
+// device_forgotten one of a device in no room, tells the clients. It
+// runs under the Cube's structure lock.
 func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) error {
 	rt, err := s.cube(r)
 	if err != nil {
@@ -650,6 +656,7 @@ func (s *Server) removeDevice(w http.ResponseWriter, r *http.Request) error {
 				cp.Devices = append(cp.Devices, d)
 			}
 		}
+		cubeio.SettleMasters(&cp, listed.RoomID) // the room left
 		if err := s.writeMetadata(ctx, rt, &cp); err != nil {
 			return err
 		}
@@ -878,7 +885,7 @@ func (s *Server) setDeviceConfig(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The C line shows the presets and the valve settings, the L entry the
 	// display mode, once the device took them (confirm_config.go, confirm.go).
-	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0)
+	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0, c)
 	if q.DisplayActual != nil {
 		confirmation = combineAnswers(confirmation, rt.beginConfirm(&confirmWrite{what: writeDisplay, target: "device:" + rf.String(), source: "api",
 			command: commandOf(ctx), want: map[string]any{fieldDisplay: *q.DisplayActual}}, []cube.RFAddress{rf}))
@@ -934,9 +941,11 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 		names[d.RFAddress] = d.Name
 	}
 	var lines []cube.Message
-	var per []cube.RFAddress // device of each line
+	var per []cube.RFAddress                          // device of each line
+	before := map[cube.RFAddress]*cube.DeviceConfig{} // what each held before the write
 	for _, rf := range append(append([]cube.RFAddress(nil), radiators...), walls...) {
 		c := snap.Config(rf)
+		before[rf] = c
 		dq := q
 		if c.Wall != nil {
 			// Wall thermostats take the temperatures; boost too, but not
@@ -1006,7 +1015,7 @@ func (s *Server) setRoomConfig(w http.ResponseWriter, r *http.Request) error {
 				own = append(own, m)
 			}
 		}
-		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, own, roomTarget(room.ID), room.ID))
+		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, own, roomTarget(room.ID), room.ID, before[rf]))
 	}
 	if confirmation != "" {
 		answer["confirmation"] = confirmation
@@ -1211,7 +1220,7 @@ func (s *Server) setDeviceProgram(w http.ResponseWriter, r *http.Request) error 
 	if prog, _, ok := rt.programOf(rf); ok && !res.Discarded {
 		rt.programs.note(rf, withDays(prog, body))
 	}
-	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0) // confirm_config.go
+	confirmation := rt.configConfirm(ctx, rf, lines, "device:"+rf.String(), 0, c) // confirm_config.go
 	after, _ := rt.programOfDevice(rf, c)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "discarded": res.Discarded, "budget": res.Budget, "etag": after.etag, "confirmation": confirmation})
 	return nil
@@ -1246,6 +1255,10 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	held := map[cube.RFAddress]*cube.DeviceConfig{} // what the thermostats held before the write
+	for _, rf := range append(radiators, walls...) {
+		held[rf] = rt.client.Snapshot().Config(rf)
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	res := rt.writerOf(ctx).Do(ctx, engine.Command{Key: fmt.Sprintf("program:room:%d", room.ID), RoomID: room.ID, Wakeup: true, Lines: lines}, append(radiators, walls...)...)
@@ -1264,7 +1277,7 @@ func (s *Server) setRoomProgram(w http.ResponseWriter, r *http.Request) error {
 	// line (confirm_config.go).
 	confirmation := ""
 	for _, rf := range append(radiators, walls...) {
-		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, lines, roomTarget(room.ID), room.ID))
+		confirmation = combineAnswers(confirmation, rt.configConfirm(ctx, rf, lines, roomTarget(room.ID), room.ID, held[rf]))
 	}
 	after, _ := rt.programOfRoom(room.ID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "discarded": res.Discarded, "budget": res.Budget, "etag": after.etag, "confirmation": confirmation})

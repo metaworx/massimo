@@ -21,6 +21,7 @@ import (
 	"github.com/bytemare/opaque"
 
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
@@ -347,7 +348,7 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 		var key, uuid string
 		if setUp {
 			// a name with an escape sequence, as a request without a credential may report one
-			req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa \x1b[2J\u202eLe\u2066one\u2069", InstanceID: "0123456789abcdef0123456789abcdef"}, "ABCDEF")
+			req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa \x1b[2J\u202eEs\u2066empio\u2069", InstanceID: "0123456789abcdef0123456789abcdef"}, "ABCDEF")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -381,7 +382,7 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 			t.Fatal(err)
 		}
 		lines := strings.Split(strings.TrimSpace(first), "\n")
-		const told = "still in effect from before this user: 1 integration (Casa [2JLeone); sign-in providers: cloud (creates users), work; " +
+		const told = "still in effect from before this user: 1 integration (Casa [2JEsempio); sign-in providers: cloud (creates users), work; " +
 			"roles added or changed: viewer; capabilities off: update; check them in System settings"
 		if setUp && (len(lines) != 2 || !strings.HasPrefix(lines[0], "user anna added with the role viewer") || lines[1] != told) ||
 			!setUp && len(lines) != 1 || strings.Count(second, "\n") != 1 {
@@ -402,10 +403,10 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 			}
 			continue
 		}
-		if list, err := runUserWith(t, "", "list"); err != nil || strings.ContainsAny(list, "\x1b\u202e\u2066\u2069") || !strings.Contains(list, "Casa [2JLeone") {
+		if list, err := runUserWith(t, "", "list"); err != nil || strings.ContainsAny(list, "\x1b\u202e\u2066\u2069") || !strings.Contains(list, "Casa [2JEsempio") {
 			t.Fatalf("user list: %q %v", list, err)
 		}
-		if tokens, err := runUserWith(t, "", "tokens", uuid+":"); err != nil || strings.ContainsAny(tokens, "\x1b\u202e\u2066\u2069") || !strings.Contains(tokens, "integration Casa [2JLeone") {
+		if tokens, err := runUserWith(t, "", "tokens", uuid+":"); err != nil || strings.ContainsAny(tokens, "\x1b\u202e\u2066\u2069") || !strings.Contains(tokens, "integration Casa [2JEsempio") {
 			t.Fatalf("user tokens: %q %v", tokens, err)
 		}
 		if len(rows) != 1 || rows[0].Level != store.LevelWarn || rows[0].Source != "system" || rows[0].CubeID != 0 {
@@ -424,7 +425,7 @@ func TestUserAddSaysWhatWasSetUp(t *testing.T) {
 			named = integs[0].(map[string]any)["name"]
 		}
 		if ev.Kind != "open_setup" || ev.Level != "warn" || ev.Summary["user"] != "anna" || ev.Summary["role"] != "viewer" || ev.Summary["via"] != "cli" ||
-			named != "Casa \x1b[2J\u202eLe\u2066one\u2069" || strings.Contains(string(rows[0].Data), key) || strings.Contains(string(rows[0].Data), "a-long-secret-1") {
+			named != "Casa \x1b[2J\u202eEs\u2066empio\u2069" || strings.Contains(string(rows[0].Data), key) || strings.Contains(string(rows[0].Data), "a-long-secret-1") {
 			t.Fatalf("the line: %s", rows[0].Data)
 		}
 	}
@@ -650,6 +651,25 @@ func TestUserPasswordRule(t *testing.T) {
 	}
 	_, err = runUserWith(t, short, "passwd", "anna", "-password-stdin")
 	refused("passwd, 7", err, "user passwd: password: at least 8 characters")
+	_, err = runUserWith(t, "password1\n", "passwd", "anna", "-password-stdin")
+	refused("passwd, a common one", err, "user passwd: password: a common password")
+	_, err = runUserWith(t, "password1\n", "add", "erin", "-password-stdin")
+	refused("add, a common one", err, "user add: password: a common password")
+	_, err = runUserWith(t, "password1\n", "rename", "anna", "annabel", "-password-stdin")
+	refused("rename, a common one", err, "user rename: password: a common password; a rename sets the password again, under the new name: give a new one, or -no-password, which leaves the user with its keys only")
+	// MASSIMO_COMMON_PASSWORDS turns the list off, and a value that is
+	// neither on nor off stops the command.
+	t.Cleanup(func() { password.UseCommon(true) })
+	t.Setenv(env.CommonPasswords, "maybe")
+	_, err = runUserWith(t, eight, "add", "erin", "-password-stdin")
+	refused("add, a bad switch", err, `user add: MASSIMO_COMMON_PASSWORDS "maybe": want on or off`)
+	t.Setenv(env.CommonPasswords, "off")
+	if _, err := runUserWith(t, "password1\n", "add", "erin", "-password-stdin"); err != nil {
+		t.Fatalf("add, a common one with the list off: %v", err)
+	}
+	t.Setenv(env.CommonPasswords, "")
+	_, err = runUserWith(t, "password1\n", "passwd", "erin", "-password-stdin")
+	refused("passwd, the list on again", err, "user passwd: password: a common password")
 	st, err := store.Open(dir, store.Options{})
 	if err != nil {
 		t.Fatal(err)

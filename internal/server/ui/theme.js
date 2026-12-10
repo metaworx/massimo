@@ -227,6 +227,7 @@ function loadCustomSchemes() {
 // 401 goes back to them (takeBack).
 function storeCustomSchemes() {
   noteHeld("schemes"); // login.js: the browser's schemes before the change
+  for (const name of Object.keys(schemeChanges(schemesDocument(storedSchemes())))) noteMade("schemes", name); // login.js: when each was changed
   store("massimo.schemes", themeState.custom.length ? JSON.stringify(themeState.custom) : null);
   schedulePreferences("schemes"); // login.js: the user's schemes follow the user
 }
@@ -270,6 +271,63 @@ function takeBackSchemes(sent, held) {
     back = true;
   }
   if (!back) return false;
+  themeState.custom = list;
+  store("massimo.schemes", list.length ? JSON.stringify(list) : null);
+  return true;
+}
+
+// schemeColours are a scheme's colours, {light, dark}, by name in a list
+// of schemes as themeState.custom and schemesDocument have them, a copy;
+// null where the list has none of that name.
+function schemeColours(list, name) {
+  const s = (list || []).find((c) => c.name === name);
+  return s ? { light: { ...s.light }, dark: { ...s.dark } } : null;
+}
+
+// sameScheme says whether two schemes' colours, as schemeColours has
+// them, are the same, null for none being the same as null alone.
+function sameScheme(a, b) {
+  const colours = (s) => (s && s.light && s.dark ? THEME_TOKENS.map((k) => s.light[k] + "/" + s.dark[k]).join(",") : "");
+  return colours(a) === colours(b);
+}
+
+// schemeChanges are the schemes of list (the page's) changed against
+// held, the schemes that hold as schemesDocument has them, by name, each
+// as {from, to}: its colours in held and in list, null where it has none
+// (one added, one deleted); none where held is null. What the sign-in
+// card holds of the schemes (login.js heldSchemeChanges; AP SteadyTests
+// v2.3, Block 11; v2.5, Block 18), and which a change made (theme.js
+// storeCustomSchemes, its time).
+function schemeChanges(held, list = themeState.custom) {
+  const changes = {};
+  if (!held) return changes;
+  const names = new Set([...list, ...held.schemes].map((s) => s.name));
+  for (const name of names) {
+    const from = schemeColours(held.schemes, name);
+    const to = schemeColours(list, name);
+    if (!sameScheme(from, to)) changes[name] = { from, to };
+  }
+  return changes;
+}
+
+// takeSchemeChanges applies changes, by name the colours a scheme takes,
+// null for one that goes (a change's to or from of schemeChanges), to the
+// page's schemes, each checked as a stored one is (storedSchemes), and
+// keeps the list in the browser; it sends nothing and returns whether a
+// scheme changed (login.js loadPreferences).
+function takeSchemeChanges(changes) {
+  let list = themeState.custom;
+  let changed = false;
+  for (const [key, s] of Object.entries(changes || {})) {
+    const name = schemeName(key, "");
+    if (!name) continue;
+    const entry = s && typeof s === "object" ? { name, light: tokenSet(s.light, "light"), dark: tokenSet(s.dark, "dark") } : null;
+    const i = list.findIndex((c) => c.name === name);
+    if (!entry && i < 0) continue;
+    list = !entry ? list.filter((c) => c.name !== name) : i >= 0 ? list.map((c, j) => (j === i ? entry : c)) : [...list, entry];
+    changed = true;
+  }
+  if (!changed) return false;
   themeState.custom = list;
   store("massimo.schemes", list.length ? JSON.stringify(list) : null);
   return true;

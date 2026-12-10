@@ -11,11 +11,21 @@ package server
 // own or one a client of the LAN proxy sent (proxyWrote), the server
 // therefore re-reads the device's C line a few times with growing
 // pauses until it shows what was written (confirm_config.go), or for a
-// write that does not decode until it changes; after any radio write, once those re-reads
-// are done, it reconnects once to get a fresh H line if radiograms were
+// write that does not decode until it changes. A write that changes
+// nothing, whose every radiogram decodes to values the C line held
+// already before it, to a device no earlier write is still awaited from,
+// is re-read once only (AP SteadyTests v1.12, Block 58, D59-B): every
+// other write keeps all its re-reads. After any radio write, once those
+// re-reads are done, or when they would have been for a write re-read
+// once, it reconnects once to get a fresh H line if radiograms were
 // still pending, at most every FollowUpReconnectGap and only with the
 // periodic refresh switched on. The changes reach the event stream as
 // config and hello events.
+//
+// A re-read counts only for the write it was due for: a newer write to
+// the device that arrives while it is on its way keeps all its own
+// re-reads, and its expectation is not judged as at the older write's
+// last re-read (AP SteadyTests v1.13, Block 59, D62-B).
 
 import (
 	"context"
@@ -48,8 +58,12 @@ type followUp struct {
 
 	checks []time.Duration // when a structure change's budget is read back
 
-	mu            sync.Mutex
-	devices       map[cube.RFAddress]*followed
+	mu      sync.Mutex
+	devices map[cube.RFAddress]*followed
+	// unseen are the devices whose last follow-up ended at its last
+	// re-read without their C line changing: what was written to them may
+	// still be on its way.
+	unseen        map[cube.RFAddress]bool
 	budgetAfter   time.Time // a radio write wants a budget refresh after this
 	lastReconnect time.Time
 	watches       []*structureWatch // structure changes read back (structure.go)
@@ -60,6 +74,14 @@ type followed struct {
 	baseline string // the C line right after the write
 	step     int
 	next     time.Time
+	until    time.Time // when the last re-read is due, from the write on
+	// earlier marks a write after one the device may still take: the
+	// follow-up of a write that changed something, or of one for another
+	// reason, was still running at it, or the device was unseen.
+	earlier bool
+	// unchanged marks a write that changes nothing (changesNothing): its
+	// follow-up ends at the first re-read.
+	unchanged bool
 }
 
 func newFollowUp(delays []time.Duration, gap time.Duration, reconnect bool, checks []time.Duration) *followUp {
@@ -69,17 +91,22 @@ func newFollowUp(delays []time.Duration, gap time.Duration, reconnect bool, chec
 	if gap <= 0 {
 		gap = DefaultFollowUpReconnectGap
 	}
-	settle := budgetSettle
-	var total time.Duration
-	for _, d := range delays {
-		total += d
-	}
-	settle = min(settle, total)
 	if len(checks) == 0 {
 		checks = DefaultStructureChecks
 	}
-	return &followUp{delays: delays, gap: gap, settle: settle, reconnect: reconnect, checks: checks,
-		devices: map[cube.RFAddress]*followed{}, wake: make(chan struct{}, 1)}
+	f := &followUp{delays: delays, gap: gap, reconnect: reconnect, checks: checks,
+		devices: map[cube.RFAddress]*followed{}, unseen: map[cube.RFAddress]bool{}, wake: make(chan struct{}, 1)}
+	f.settle = min(budgetSettle, f.total())
+	return f
+}
+
+// total is how long a follow-up runs from the write to its last re-read.
+func (f *followUp) total() time.Duration {
+	var total time.Duration
+	for _, d := range f.delays {
+		total += d
+	}
+	return total
 }
 
 // afterWrite records a radio write to the Cube and, for each device in
@@ -94,7 +121,9 @@ func (rt *runtime) afterWrite(configured ...cube.RFAddress) {
 	f.mu.Lock()
 	for _, rf := range configured {
 		line, _ := snap.ConfigLine(rf)
-		f.devices[rf] = &followed{baseline: line.Data, next: now.Add(f.delays[0])}
+		prior := f.devices[rf]
+		f.devices[rf] = &followed{baseline: line.Data, next: now.Add(f.delays[0]), until: now.Add(f.total()),
+			earlier: prior != nil && !prior.unchanged || f.unseen[rf]}
 	}
 	f.budgetAfter = now.Add(f.settle)
 	f.mu.Unlock()
@@ -102,6 +131,23 @@ func (rt *runtime) afterWrite(configured ...cube.RFAddress) {
 	case f.wake <- struct{}{}:
 	default:
 	}
+}
+
+// changesNothing marks the write to rf just followed (afterWrite) as one
+// that changes nothing: each of its radiograms decoded, the C line held
+// every value written already before it, and no earlier write to rf is
+// still awaited (confirm_config.go). Its follow-up ends at the first
+// re-read, unless an earlier write's follow-up was still running or rf is
+// unseen: the device may still take that write, and its C line change.
+func (f *followUp) changesNothing(rf cube.RFAddress) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	if d := f.devices[rf]; d != nil && !d.earlier {
+		d.unchanged = true
+	}
+	f.mu.Unlock()
 }
 
 // forget stops following a device the Cube deleted, whose C line a
@@ -112,6 +158,7 @@ func (f *followUp) forget(rf cube.RFAddress) {
 	}
 	f.mu.Lock()
 	delete(f.devices, rf)
+	delete(f.unseen, rf)
 	f.mu.Unlock()
 }
 
@@ -192,51 +239,75 @@ func (f *followUp) nextDue(now time.Time, rt *runtime) time.Time {
 }
 
 // followUpStep re-reads the C lines that are due, and reconnects for the
-// budget when nothing else is left.
+// budget when nothing else is left. A re-read counts for the entry that
+// was due for it only: a write that arrived meanwhile has replaced the
+// entry (afterWrite), and its follow-up is neither counted nor ended. The
+// entry is looked up, the open writes judged (judgeConfig) and the
+// re-read counted under f.mu, so that no newer write comes in between:
+// f.mu is taken before rt.confirms.mu, as in nextDue.
 func (s *Server) followUpStep(ctx context.Context, rt *runtime) {
 	s.structureStep(ctx, rt)
 	s.confirmStep(ctx, rt)
 	f := rt.follow
 	now := time.Now()
+	type dueEntry struct {
+		rf cube.RFAddress
+		d  *followed
+	}
 	f.mu.Lock()
-	var due []cube.RFAddress
+	var due []dueEntry
 	for rf, d := range f.devices {
 		if !d.next.After(now) {
-			due = append(due, rf)
+			due = append(due, dueEntry{rf, d})
 		}
 	}
 	f.mu.Unlock()
 	w := rt.writer()
-	for _, rf := range due {
+	for _, e := range due {
+		rf := e.rf
 		w.Reread(ctx, rf)
 		line, _ := rt.client.Snapshot().ConfigLine(rf)
 		f.mu.Lock()
 		d := f.devices[rf]
-		last := d != nil && d.step+1 >= len(f.delays)
-		f.mu.Unlock()
+		if d != e.d {
+			// A newer write, or the device deleted (forget): the newer
+			// write's own re-reads judge what is open.
+			f.mu.Unlock()
+			continue
+		}
+		last := d.step+1 >= len(f.delays)
 		// What was written, compared field by field where it decoded; else
 		// whether the line changed at all.
-		check := s.checkConfig(rt, rf, last)
-		f.mu.Lock()
-		d = f.devices[rf]
+		check := s.judgeConfig(rt, rf, last)
 		switch {
-		case d == nil:
 		case check.expected && !check.waiting && !check.failed:
 			delete(f.devices, rf)
+			delete(f.unseen, rf)
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
 		case check.expected && !check.waiting:
 			delete(f.devices, rf) // not confirmed: its unconfirmed event says so
 		case !check.expected && line.Data != d.baseline:
 			delete(f.devices, rf)
+			delete(f.unseen, rf)
 			s.log.Info("device configuration taken over by the device", "cube", rt.cubeSerial(), "device", rf)
+		case d.unchanged:
+			// Nothing to wait for: the budget's reconnect still waits
+			// for when the last re-read would have been.
+			delete(f.devices, rf)
+			if d.until.After(f.budgetAfter) {
+				f.budgetAfter = d.until
+			}
+			s.log.Info("device configuration unchanged by the write, its follow-up ended", "cube", rt.cubeSerial(), "device", rf)
 		case last:
 			delete(f.devices, rf)
+			f.unseen[rf] = true
 			s.log.Info("device configuration unchanged after the follow-up", "cube", rt.cubeSerial(), "device", rf)
 		default:
 			d.step++
 			d.next = time.Now().Add(f.delays[d.step])
 		}
 		f.mu.Unlock()
+		s.configEvents(rt, &check)
 		for _, ev := range check.events {
 			rt.emit(ev)
 		}

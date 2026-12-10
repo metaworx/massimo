@@ -48,8 +48,39 @@ var (
 	// dispatch_event of "change", a locator's or a page's with a selector,
 	// or a page script's new Event("change").
 	syntheticChangeRE = regexp.MustCompile(`dispatch_event\([^\n]*["']change["']|new Event\(\s*["']change["']`)
-	listLineRE        = regexp.MustCompile(`^(test_\w+\.py)\s+([0-9]+)$`)
+	// dispatchRE is Playwright's dispatch_event called, of any event.
+	dispatchRE = regexp.MustCompile(`\.dispatch_event\(`)
+	// commitRE is helpers.py's commit_field called.
+	commitRE = regexp.MustCompile(`\bcommit_field\(`)
+	// changeArgRE is the event "change" as an argument.
+	changeArgRE = regexp.MustCompile(`^["']change["']$`)
+	// timeoutRE is a time stated as a number, or numbers multiplied: a
+	// call's timeout=, or a page's or a context's default
+	// (set_default_timeout, set_default_navigation_timeout), Playwright's in
+	// milliseconds; its group is the number.
+	timeoutRE = regexp.MustCompile(`(?:\btimeout\s*=\s*|\bset_default(?:_navigation)?_timeout\(\s*)(` + product + `)`)
+	// urlopenRE is a timeout stated as a number in urllib's urlopen, which
+	// takes seconds, among its arguments, over one level of brackets and the
+	// lines they take; its group is the number.
+	urlopenRE = regexp.MustCompile(`\burlopen\((?:[^()]|\([^()]*\))*?\btimeout\s*=\s*(` + product + `)`)
+	// deadlineRE is a wait written on the host's clock: a name set to
+	// time.time() or time.monotonic() and a time more, or a while that runs
+	// while less than a time has passed since.
+	deadlineRE = regexp.MustCompile(`\b\w+\s*=\s*time\.(?:time|monotonic)\(\)\s*\+|\bwhile\b[^\n#]*\btime\.(?:time|monotonic)\(\)\s*-`)
+	// defRE is a function's definition, with its indentation.
+	defRE      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
+	listLineRE = regexp.MustCompile(`^(\w+\.py)\s+([0-9]+)$`)
 )
+
+// number is a number as Python writes it, and product numbers multiplied.
+const (
+	number  = `[0-9][0-9_]*(?:\.[0-9]*)?`
+	product = number + `(?:\s*\*\s*` + number + `)*`
+)
+
+// longWait is the time in milliseconds from which a number is a wait: a
+// shorter one is a window within a step.
+const longWait = 1000
 
 // mutators are the methods that change an array in place.
 var mutators = map[string]bool{"push": true, "pop": true, "shift": true, "unshift": true, "splice": true, "sort": true,
@@ -63,6 +94,38 @@ type idiom struct {
 	instead string                     // what a test does instead
 	find    func(text string) []string // its uses in a file's text
 	named   bool                       // whether a failure names the uses found
+	kit     bool                       // whether it is counted in the kit's files too, every .py of the suite
+}
+
+// literalTimeouts is find for a timeout stated as a number of longWait
+// milliseconds or more (timeoutRE, urlopenRE), each as written, once.
+func literalTimeouts(text string) []string {
+	var out []string
+	// count takes a match whose number counts unit milliseconds each.
+	count := func(m []int, unit float64) {
+		ms := unit
+		for _, f := range strings.Split(text[m[2]:m[3]], "*") {
+			n, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(f), "_", ""), 64)
+			if err != nil {
+				return
+			}
+			ms *= n
+		}
+		if ms >= longWait {
+			out = append(out, strings.Join(strings.Fields(text[m[0]:m[1]]), " "))
+		}
+	}
+	seconds := map[int]bool{} // where urlopen's numbers begin
+	for _, m := range urlopenRE.FindAllStringSubmatchIndex(text, -1) {
+		seconds[m[2]] = true
+		count(m, 1000)
+	}
+	for _, m := range timeoutRE.FindAllStringSubmatchIndex(text, -1) {
+		if !seconds[m[2]] {
+			count(m, 1)
+		}
+	}
+	return out
 }
 
 // matches is find for a regular expression: each match, as matched.
@@ -117,10 +180,13 @@ func stateWrites(text string) []string {
 	return append(out, assignStateRE.FindAllString(text, -1)...)
 }
 
-// filledThenChanged is find for a fill followed by a synthetic change: a
-// line with a .fill( that sends a synthetic change after the fill, or
-// whose next line of code does (blank lines and comments skipped); each
-// as the fill's line, "line n".
+// filledThenChanged is find for a fill followed by a synthetic change:
+// a line with a .fill( that sends a synthetic change after the fill, or
+// whose next line of code does (blank lines and comments skipped); or a
+// fill whose locator expression gets a dispatch_event of "change" later
+// in the same function, other statements between, before another fill
+// or a commit_field of it (AP SteadyTests v1.6, Block 39). Each as the
+// fill's line, "line n", once.
 func filledThenChanged(text string) []string {
 	var out []string
 	lines := strings.Split(text, "\n")
@@ -136,11 +202,188 @@ func filledThenChanged(text string) []string {
 				break
 			}
 		}
-		if syntheticChangeRE.MatchString(line[at[1]:]) || syntheticChangeRE.MatchString(next) {
+		if syntheticChangeRE.MatchString(line[at[1]:]) || syntheticChangeRE.MatchString(next) || changedLater(lines, i, at) {
 			out = append(out, fmt.Sprintf("line %d", i+1))
 		}
 	}
 	return out
+}
+
+// changedLater reports whether the fill at at of line i is followed, in
+// the function that holds it, by a dispatch_event of "change" on the
+// same locator expression, before another fill or a commit_field of it.
+func changedLater(lines []string, i int, at []int) bool {
+	key, ok := callKey(lines[i], at, false)
+	if !ok {
+		return false
+	}
+	end := functionEnd(lines, i)
+	for j := i; j < end; j++ {
+		l := lines[j]
+		from := 0
+		if j == i {
+			from = at[1] // after the fill's own call
+		}
+		for _, m := range dispatchRE.FindAllStringIndex(l, -1) {
+			if m[0] >= from {
+				if k, ok := callKey(l, m, true); ok && k == key {
+					return true
+				}
+			}
+		}
+		for _, m := range fillRE.FindAllStringIndex(l, -1) {
+			if m[0] >= from {
+				if k, ok := callKey(l, m, false); ok && k == key {
+					return false
+				}
+			}
+		}
+		for _, m := range commitRE.FindAllStringIndex(l, -1) {
+			if m[0] >= from {
+				if args := callArgs(l[m[1]:]); len(args) > 0 && normalized(args[0]) == key {
+					return false
+				}
+			}
+		}
+	}
+	return false
+}
+
+// callKey is the locator expression of the call to a method at at of
+// line, .fill( or .dispatch_event(: its receiver, and where its first
+// argument is a selector (page.fill("#a", v), page.dispatch_event("#a",
+// "change")) the receiver and that selector. For a dispatch_event, ok is
+// false unless its event is "change".
+func callKey(line string, at []int, dispatch bool) (string, bool) {
+	recv := receiver(line[:at[0]])
+	if recv == "" {
+		return "", false
+	}
+	args := callArgs(line[at[1]:])
+	switch {
+	case dispatch && len(args) >= 1 && changeArgRE.MatchString(args[0]):
+		return recv, true
+	case dispatch && len(args) >= 2 && changeArgRE.MatchString(args[1]):
+		return recv + "(" + normalized(args[0]) + ")", true
+	case dispatch:
+		return "", false
+	case len(args) >= 2:
+		return recv + "(" + normalized(args[0]) + ")", true
+	}
+	return recv, true
+}
+
+// receiver is the expression that ends before: names, member accesses,
+// calls and subscripts, string literals inside them; "" for none.
+func receiver(before string) string {
+	k := len(before)
+	for k > 0 {
+		c := before[k-1]
+		switch {
+		case c == ')' || c == ']':
+			o := opener(before[:k])
+			if o < 0 {
+				return ""
+			}
+			k = o
+		case identOrDot(c):
+			k--
+		default:
+			return normalized(before[k:])
+		}
+	}
+	return normalized(before[k:])
+}
+
+// opener is the index of the bracket that opens the one s ends with,
+// string literals skipped; -1 where there is none.
+func opener(s string) int {
+	depth := 0
+	for k := len(s) - 1; k >= 0; k-- {
+		switch c := s[k]; c {
+		case '"', '\'':
+			for k--; k >= 0 && (s[k] != c || k > 0 && s[k-1] == '\\'); k-- {
+			}
+			if k < 0 {
+				return -1
+			}
+		case ')', ']':
+			depth++
+		case '(', '[':
+			depth--
+			if depth == 0 {
+				return k
+			}
+		}
+	}
+	return -1
+}
+
+// callArgs splits the arguments of a call whose text after its "(" is s,
+// on the same line, at the commas outside brackets and string literals.
+func callArgs(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for k := 0; k < len(s); k++ {
+		switch c := s[k]; c {
+		case '"', '\'':
+			for k++; k < len(s) && (s[k] != c || s[k-1] == '\\'); k++ {
+			}
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth == 0 {
+				if a := strings.TrimSpace(s[start:k]); a != "" {
+					out = append(out, a)
+				}
+				return out
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(s[start:k]))
+				start = k + 1
+			}
+		}
+	}
+	if a := strings.TrimSpace(s[start:]); a != "" {
+		out = append(out, a)
+	}
+	return out
+}
+
+// normalized is an expression without its blanks and with one kind of
+// quote, so that two spellings of a locator compare equal.
+func normalized(s string) string {
+	return strings.ReplaceAll(strings.Join(strings.Fields(s), ""), "'", `"`)
+}
+
+// functionEnd is the index of the first line after the function that
+// holds line i: the next line of code indented no deeper than its def;
+// the file's end for a line outside any function.
+func functionEnd(lines []string, i int) int {
+	indent := -1
+	for j := i; j >= 0; j-- {
+		if m := defRE.FindStringSubmatch(lines[j]); m != nil && (j == i || len(m[1]) < indentOf(lines[i])) {
+			indent = len(m[1])
+			break
+		}
+	}
+	if indent < 0 {
+		return len(lines)
+	}
+	for j := i + 1; j < len(lines); j++ {
+		t := strings.TrimSpace(lines[j])
+		if t != "" && !strings.HasPrefix(t, "#") && indentOf(lines[j]) <= indent {
+			return j
+		}
+	}
+	return len(lines)
+}
+
+// indentOf is the width of a line's leading blanks.
+func indentOf(line string) int {
+	return len(line) - len(strings.TrimLeft(line, " \t"))
 }
 
 // kitNames are the public names helpers.py defines at its top level,
@@ -163,26 +406,36 @@ func kitNames(t *testing.T) map[string]bool {
 // idioms are the old idioms, each with its list.
 func idioms(t *testing.T) []idiom {
 	return []idiom{
-		{"wait_for_timeout( calls", "wait_for_timeout.txt",
-			"a fixed pause outlasts nothing on a slow runner and waits for nothing in particular: " +
+		{what: "wait_for_timeout( calls", list: "wait_for_timeout.txt",
+			instead: "a fixed pause outlasts nothing on a slow runner and waits for nothing in particular: " +
 				"wait for what the test checks, with wait_until, settled, Stream.wait, wait_held or answered of helpers.py",
-			matches(fixedWaitRE), false},
-		{"plain .route( calls", "page_route.txt",
-			"a plain route handler races the page that closes with a request on its way: " +
+			find: matches(fixedWaitRE)},
+		{what: "plain .route( calls", list: "page_route.txt",
+			instead: "a plain route handler races the page that closes with a request on its way: " +
 				"route with safe_route of helpers.py, or tell the page's own reads through Reads",
-			matches(plainRouteRE), false},
-		{"local definitions of a name helpers.py defines", "kit_names.txt",
-			"a local copy of a helper of the kit drifts from it: " +
+			find: matches(plainRouteRE)},
+		{what: "local definitions of a name helpers.py defines", list: "kit_names.txt",
+			instead: "a local copy of a helper of the kit drifts from it: " +
 				"import the name from helpers.py, and a helper several files need goes there under its own name",
-			localKitDefs(kitNames(t)), true},
-		{"writes of the page's state", "state_writes.txt",
-			"data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
+			find: localKitDefs(kitNames(t)), named: true},
+		{what: "writes of the page's state", list: "state_writes.txt",
+			instead: "data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
 				"through Reads of helpers.py (reads.cube, reads.device, reads.room, reads.change), or the fake Cube",
-			stateWrites, true},
-		{"fills followed by a synthetic change", "fill_change.txt",
-			"a change the test sends after a fill is a second one for the same value, since the field's blur sends its own, " +
+			find: stateWrites, named: true},
+		{what: "fills followed by a synthetic change", list: "fill_change.txt",
+			instead: "a change the test sends after a fill is a second one for the same value, since the field's blur sends its own, " +
 				"and the page saves or pushes twice: type and commit it with commit_field of helpers.py",
-			filledThenChanged, true},
+			find: filledThenChanged, named: true},
+		{what: "literal timeouts of 1000 ms or more", list: "literal_timeout.txt",
+			instead: "a number does not follow UI_TEST_SCALE, nor so the host's load: leave it out where the page's default, " +
+				"scaled, covers it (helpers.PAGE_SECONDS), state a longer one with scaled_ms and a look's with look_ms or " +
+				"open_details, wait for the page's start with wait_rooms, and send a request of the test's own with " +
+				"api_call or api_open of conftest.py",
+			find: literalTimeouts, named: true, kit: true},
+		{what: "deadlines of a test's own", list: "deadline.txt",
+			instead: "a wait written on the host's clock states a time no scale reaches and waits in its own way: " +
+				"wait with wait_until, settled, wait_held, Stream.wait or answered of helpers.py",
+			find: matches(deadlineRE), named: true},
 	}
 }
 
@@ -212,11 +465,13 @@ func readList(t *testing.T, name string) map[string]int {
 	return out
 }
 
-// testFiles are the suite's test files, by name, with their text.
-func testFiles(t *testing.T) map[string]string {
-	paths, err := filepath.Glob(filepath.Join(suite, "test_*.py"))
+// suiteFiles are the suite's files that pattern names, by name, with
+// their text: its test files (test_*.py), or every Python file of it, the
+// kit's among them (*.py).
+func suiteFiles(t *testing.T, pattern string) map[string]string {
+	paths, err := filepath.Glob(filepath.Join(suite, pattern))
 	if err != nil || len(paths) == 0 {
-		t.Fatalf("no test file in %s: %v", suite, err)
+		t.Fatalf("no %s in %s: %v", pattern, suite, err)
 	}
 	out := map[string]string{}
 	for _, p := range paths {
@@ -264,12 +519,17 @@ func check(files map[string]string, id idiom, listed map[string]int) []string {
 	return out
 }
 
-// No test file of the UI suite holds more of an old idiom than its list
-// says, and none holds fewer: a list falls with the commit that lowered
-// the count, and never rises.
+// No test file of the UI suite, nor for an idiom of the kit's files any
+// Python file of it, holds more of an old idiom than its list says, and
+// none holds fewer: a list falls with the commit that lowered the count,
+// and never rises.
 func TestOldIdioms(t *testing.T) {
-	files := testFiles(t)
+	tests, all := suiteFiles(t, "test_*.py"), suiteFiles(t, "*.py")
 	for _, id := range idioms(t) {
+		files := tests
+		if id.kit {
+			files = all
+		}
 		listed := readList(t, id.list)
 		for _, problem := range check(files, id, listed) {
 			t.Error(problem)
@@ -314,6 +574,38 @@ func TestFind(t *testing.T) {
 		{filledThenChanged, "commit_field(box, \"30\")\nbox.fill(\"1\")\nbox.press(\"Tab\")\nbox.fill(\"2\")\nbox.blur()\n", 0},
 		{filledThenChanged, "page.evaluate(\"() => { f.value = 'bert'; f.dispatchEvent(new Event('change', {bubbles: true})); }\")\n", 0},
 		{filledThenChanged, "box.fill(\"1\")\nbox.dispatch_event(\"input\")\nsend(\"change\", {})\n", 0},
+		// the same locator filled and changed with other statements between (Block 39)
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 1},
+		{filledThenChanged, "def t(page):\n    page.locator(\"#a b\").fill(v)\n    other.click()\n\n    # left\n    x = 1\n" +
+			"    page.locator('#a  b').dispatch_event('change')\n", 1},
+		{filledThenChanged, "def t(page):\n    page.fill(\"#a\", v)\n    frames(page)\n    page.dispatch_event(\"#a\", \"change\")\n", 1},
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    if ok:\n        box.dispatch_event(\"change\", {\"bubbles\": True})\n", 1},
+		{filledThenChanged, "def t(page):\n    rows[0].locator(\"input\").fill(\"1\")\n    frames(page)\n    rows[0].locator(\"input\").dispatch_event(\"change\")\n", 1},
+		// another locator, another event, another function, or a fill or commit of it between
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n    other.dispatch_event(\"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    page.fill(\"#a\", v)\n    frames(page)\n    page.dispatch_event(\"#b\", \"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n    box.dispatch_event(\"input\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"30\")\n    frames(page)\n\n\ndef u(page):\n    frames(page)\n    box.dispatch_event(\"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"1\")\n    frames(page)\n    commit_field(box, \"2\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 0},
+		{filledThenChanged, "def t(page):\n    box.fill(\"1\")\n    frames(page)\n    box.fill(\"2\")\n    frames(page)\n    box.dispatch_event(\"change\")\n", 1},
+		{filledThenChanged, "def t(page):\n    box.dispatch_event(\"change\")\n    frames(page)\n    box.fill(\"2\")\n    frames(page)\n", 0},
+		{filledThenChanged, "def t(page):\n    x = page.locator(\"a(b)\").fill(\")\")\n    frames(page)\n    page.locator(\"a(b)\").dispatch_event(\"change\")\n", 1},
+		// a time stated as a number, of 1000 ms or more
+		{literalTimeouts, `page.wait_for_selector(".room", timeout=10000); row.wait_for(timeout = 5_000)`, 2},
+		{literalTimeouts, `x.wait_for(timeout=1000); y.wait_for(timeout=5 * 1000); z.click(timeout=1500.5)`, 3},
+		{literalTimeouts, `page.set_default_timeout(5000); ctx.set_default_navigation_timeout(30000)`, 2},
+		{literalTimeouts, `urllib.request.urlopen(req, timeout=5, context=tls); urlopen(Request(u), timeout=1)`, 2},
+		{literalTimeouts, "with urllib.request.urlopen(req,\n        context=tls,\n        timeout=60) as resp:\n", 1},
+		{literalTimeouts, `urllib.request.urlopen(req, timeout=5000)`, 1},
+		{literalTimeouts, `urlopen(req, timeout=scaled(10)); x.wait_for(timeout=999); urlopen(req, timeout=0.5)`, 0},
+		{literalTimeouts, `x.wait_for(timeout=scaled_ms(10)); y.click(timeout=look_ms()); z.wait_for(timeout=limit)`, 0},
+		{literalTimeouts, `page.set_default_timeout(scaled_ms(5)); launch_timeout=5000; if timeout == 5000:`, 0},
+		// a wait written on the host's clock
+		{matches(deadlineRE), "end = time.time() + 5\nwhile time.time() < end:\n    pass\n", 1},
+		{matches(deadlineRE), `deadline = time.monotonic() + scaled(5); end=time.time()+seconds`, 2},
+		{matches(deadlineRE), "while time.monotonic() - began < 5:\n", 1},
+		{matches(deadlineRE), `began = time.monotonic(); took = time.monotonic() - began`, 0},
+		{matches(deadlineRE), `{"exp": int(time.time()) + 300}; at = time.strftime(F, time.gmtime(time.time() + 180))`, 0},
 	} {
 		if got := len(c.find(c.text)); got != c.want {
 			t.Errorf("%q: found %d, want %d", c.text, got, c.want)
@@ -325,7 +617,7 @@ func TestFind(t *testing.T) {
 // instead and the section; a fall asks for the list to be lowered; a
 // file gone asks for its line to go.
 func TestCheck(t *testing.T) {
-	id := idiom{"wait_for_timeout( calls", "wait_for_timeout.txt", "wait for what the test checks", matches(fixedWaitRE), false}
+	id := idiom{what: "wait_for_timeout( calls", list: "wait_for_timeout.txt", instead: "wait for what the test checks", find: matches(fixedWaitRE)}
 	files := map[string]string{
 		"test_a.py": "page.wait_for_timeout(1)\npage.wait_for_timeout(2)\n",
 		"test_b.py": "page.wait_for_timeout(1)\n",

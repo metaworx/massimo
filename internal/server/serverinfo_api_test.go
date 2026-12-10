@@ -69,6 +69,8 @@ func TestSecretVariableInAnyCase(t *testing.T) {
 		"MASSIMO_API_TOKEN": true, "MASSIMO_API_Token": true, "massimo_api_token": true, "massimo_tls_key": true,
 		"Massimo_Cube_Iv": true, "MASSIMO_SMTP_Password": true, "massimo_oidc_secret": true,
 		"MASSIMO_LISTEN": false, "massimo_listen": false, "MASSIMO_TLS_NAMES": false,
+		// a switch, on or off, though its name speaks of passwords
+		"MASSIMO_COMMON_PASSWORDS": false, "Massimo_Common_Passwords": false,
 	} {
 		if got := SecretVariable(name); got != want {
 			t.Errorf("SecretVariable(%q) = %v, want %v", name, got, want)

@@ -59,8 +59,8 @@ const UNREACHABLE_HASH = /^#unreachable=([A-Za-z0-9_.~-]{1,64})$/;
 
 const conn = {
   bridge: null, // window.massimo
-  servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, ask, push, start, session, trusted_at, unrevoked, unended}
-  probes: {}, // by server id: {state, url, fingerprint, cert, error}, the state probing, lan, remote, cert or offline
+  servers: [], // as the app keeps them: {id, name, node, lan, remote, fp, login, login_key, login_bound, clock_off, ask, push, start, session, trusted_at, unrevoked, unended}
+  probes: {}, // by server id: {state, url, fingerprint, cert, bind, error}, the state probing, lan, remote, cert or offline
   probeSeq: {}, // by server id: the latest probe, whose answer alone counts
   seen: {}, // by node: the URL discovery found it at
   heard: {}, // by node: the name discovery heard for it, "" for none
@@ -241,7 +241,8 @@ function certOf(r) {
 // nothing.
 function probeState(s, results) {
   for (const r of results) {
-    if (r && r.ok && (!s.node || r.node === s.node)) return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r) };
+    // bind: the server can bind a login to the phone (healthz's feature key_proof; AP MobileApp v1.7, Block 22)
+    if (r && r.ok && (!s.node || r.node === s.node)) return { state: r.url === s.lan ? "lan" : "remote", url: r.url, cert: certOf(r), bind: r.key_proof === true };
   }
   const cert = results.find((r) => r && r.trusted === false && r.fingerprint);
   if (cert) return { state: "cert", url: cert.url, fingerprint: cert.fingerprint };
@@ -721,10 +722,12 @@ function settingsPanel(s) {
   const form = formEl(() => saveSettings(s.id, form, { name, lan, remote, start, ask, push, msg }), "server-connection");
   const remove = button(t("connect.removeServer"), "server-remove", () => {
     const now = serverById(s.id) || s;
-    const left = keysLeft(now);
+    const left = keysLeft(now).filter((k) => k.refused !== true);
+    const refused = keysLeft(now).filter((k) => k.refused === true);
     const unended = sessionsLeft(now);
     let question = now.login ? t("connect.removeQuestionLogin", { name: s.name }) : t("connect.removeQuestion", { name: s.name });
     if (left.length) question += " " + tn("connect.removeKeysLeft", left.length, { ids: left.map((k) => k.id).join(", ") });
+    if (refused.length) question += " " + tn("connect.removeKeysRefused", refused.length, { ids: refused.map((k) => k.id).join(", "), name: s.name }); // D142-A
     if (unended.length) question += " " + tn("connect.removeSessionsLeft", unended.length, { ids: unended.map((x) => x.id).join(", ") });
     confirmInPlace(removeBox.querySelector(".actions"), question, { yes: t("connect.remove") }, () => removeServer(s.id, msg), ".server-remove");
   });
@@ -828,7 +831,8 @@ const MAX_KEY_ID = 999999999999999;
 
 // keysLeft are the keys of the phone's that Turn off or Forget all could
 // not revoke at a server, each {user, id} (`unrevoked`, contract version
-// 4); none from an app before it.
+// 4), with `refused: true` where the server refused the key's own revoke
+// (AP MobileApp, D139-A); none from an app before it.
 function keysLeft(s) {
   const good = (k) => k && Number.isInteger(k.id) && k.id > 0 && k.id <= MAX_KEY_ID && typeof k.user === "string";
   return s && Array.isArray(s.unrevoked) ? s.unrevoked.filter(good) : [];
@@ -899,12 +903,18 @@ function fillLogin(panel, s) {
   const box = panel.querySelector(".server-login .server-facts");
   if (!box) return;
   const p = conn.probes[s.id] || {};
-  const left = keysLeft(s);
+  // a refused key left has no line (AP MobileApp, D142-A): the app cannot tell whether it lives
+  const left = keysLeft(s).filter((k) => k.refused !== true);
   const unended = sessionsLeft(s);
   const down = shownDown(p);
   const msg = () => panel.querySelector(".server-login .server-msg");
   panel.querySelector(".server-tab-left").classList.toggle("hidden", !left.length && !unended.length);
-  const key = JSON.stringify([s.session || "", s.login || "", s.login_key || 0, storesLogin(s), down, left, unended]);
+  // bound: where the kept login is bound to the phone, kept before binding at a server that can bind it, or at one that cannot
+  // (AP MobileApp v1.7, Block 22); known of the latter two only while the server answers
+  const answers = p.state === "lan" || p.state === "remote";
+  const clock = Number.isInteger(s.clock_off) && s.clock_off !== 0 ? s.clock_off : 0;
+  const bind = !s.login ? "" : s.login_bound === true ? "bound" : answers ? (p.bind === true ? "unbound" : "old") : "";
+  const key = JSON.stringify([s.session || "", s.login || "", s.login_key || 0, storesLogin(s), down, left, unended, bind, clock]);
   if (box.dataset.key === key) {
     showsKeys(box, p);
     return;
@@ -922,6 +932,14 @@ function fillLogin(panel, s) {
     const id = Number.isInteger(s.login_key) && s.login_key > 0 && s.login_key <= MAX_KEY_ID ? s.login_key : 0;
     const text = id ? t("connect.loginKeptKey", { name: s.login, id }) : t("connect.loginKept", { name: s.login });
     box.appendChild(elem("p", "server-login-kept", text, " ", off));
+    if (bind === "bound") box.appendChild(textEl("p", t("connect.loginBound"), "server-fact server-login-bound"));
+    else if (bind === "unbound") box.appendChild(textEl("p", t("connect.loginUnbound"), "muted server-fact server-login-unbound"));
+    else if (bind === "old") box.appendChild(textEl("p", t("connect.bindOld"), "muted server-fact server-login-bind-old"));
+  }
+  // the phone's time for the server found off by the server (a 401 clock_off the app could not correct): said with its sign
+  if (clock) {
+    const how = t(clock > 0 ? "connect.clockAhead" : "connect.clockBehind");
+    box.appendChild(textEl("p", t("connect.clockOff", { offset: Math.abs(clock), how }), "server-fact server-clock-off"));
   }
   if (storesLogin(s)) {
     const store = button(t("connect.storeLogin"), "server-store-login", () => storeLogin(s.id, store, msg()));
@@ -1156,7 +1174,9 @@ function fillCert(panel, s) {
 // what is typed in them, and the toast says whether
 // the server revoked the key, or whether this Turn off left it, to revoke
 // at the next sign-in there (`left`, contract version 4), or by its revoke
-// code the next time the app reaches the server (`pending`, version 6); a
+// code the next time the app reaches the server (`pending`, version 6), or
+// whether the server refused the key, revoked or given a new secret elsewhere,
+// which its words say no more of (`refused`, AP MobileApp D137-A, D142-A); a
 // server that did not revoke it is probed again (AP MobileApp, D108-A).
 async function turnOff(id, btn, msg) {
   const s = serverById(id);
@@ -1173,6 +1193,7 @@ async function turnOff(id, btn, msg) {
   renderServers();
   const name = s ? s.name : "";
   if (res && res.revoked) say(t("connect.loginOffDone", { name }));
+  else if (res && res.refused === true) say(t("connect.loginOffRefused", { name })); // D137-A, D142-A: what happened, no more
   else if (res && res.pending === true) say(t("connect.loginOffPending", { name }));
   else if (res && res.left === true) say(t("connect.loginOffLeft", { name }));
   else say(t("connect.loginOffLocal", { name }));
@@ -1221,7 +1242,8 @@ function askInCard(text, yes, onYes) {
 // server where the app holds no session there, then forgotten on the phone
 // (forgetAll, contract version 4); the toast names the servers that keep a
 // key: left, which the app revokes at its next sign-in there as the same
-// user, or forgotten on the phone alone. An app before version 4 answers
+// user, or forgotten on the phone alone; a key the server refused says nothing
+// here (D142-A). An app before version 4 answers
 // without them, and forgot on the phone alone.
 function forgetAll() {
   askInCard(t("connect.forgetAllQuestion"), t("connect.forgetAll"), async () => {
@@ -1243,8 +1265,9 @@ function forgetAll() {
       say(t("connect.forgotAllPhone"));
       return;
     }
+    // a refused key adds no sentence (AP MobileApp, D142-A), but "its key revoked" is not said where one was refused
     if (!res.left.length && !res.local.length) {
-      say(t("connect.forgotAll"));
+      say(t(Array.isArray(res.refused) && res.refused.length ? "connect.forgotAllPhone" : "connect.forgotAll"));
       return;
     }
     let text = t("connect.forgotAllPhone");
@@ -1285,12 +1308,15 @@ async function removeServer(id, msg) {
   const name = s ? s.name || hostOf(s.lan || s.remote) : "";
   const ids = (list) => (Array.isArray(list) ? list.filter((k) => Number.isInteger(k) && k > 0 && k <= MAX_KEY_ID) : []);
   const keys = ids(res && res.keys);
+  const refused = ids(res && res.refused); // the keys the server refused (D139-A, D142-A)
   const unended = ids(res && res.sessions);
   let text = res && res.revoked === true ? t("connect.removedRevoked", { name }) : t("connect.removed", { name });
   if (keys.length) text += " " + tn("connect.removedKeys", keys.length, { ids: keys.join(", ") });
+  if (refused.length) text += " " + tn("connect.removedKeysRefused", refused.length, { ids: refused.join(", "), name }); // D142-A
   if (unended.length) text += " " + tn("connect.removedSessions", unended.length, { ids: unended.join(", ") });
   if (res && res.pending === true) text += " " + t("connect.removedPending");
   if (res && res.local === true) text += " " + t("connect.removedKeyListed");
+  if (res && res.refusedUnknown === true) text += " " + t("connect.removedKeyRefusedUnknown", { name }); // D142-A
   say(text);
   if (conn.servers.length) menuButton().focus();
   else $("add").focus();
@@ -1384,8 +1410,9 @@ async function saveAppearance() {
 }
 
 // initApp reads the app's settings where it has them and gives the page
-// its appearance; App settings open again where the address says they
-// were open when the app loaded the page anew.
+// its appearance, which App settings offer to change only once the read
+// is over, as the system where it failed; App settings open again where
+// the address says they were open when the app loaded the page anew.
 async function initApp() {
   if (!can("settings")) return;
   try {
@@ -1395,6 +1422,7 @@ async function initApp() {
   }
   if (!APPEARANCES.includes(conn.app.appearance)) conn.app.appearance = "system";
   $("app-appearance").value = conn.app.appearance;
+  $("app-appearance").disabled = false;
   applyAppearance(conn.app.appearance);
   if (location.hash === APP_HASH) openApp();
 }

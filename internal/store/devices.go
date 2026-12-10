@@ -4,7 +4,7 @@
 package store
 
 // Devices (AP Apartments v1.1, Block 1; docs/store.md section 5,
-// migration 0106): one row per device life, a physical device on one Cube
+// migration 0300): one row per device life, a physical device on one Cube
 // from one pairing to its removal. The server keeps the rows in step with
 // the Cube's metadata (SyncDevices): a device the Cube names gets a row,
 // one it forgets is ended, and a device that comes back after a factory
@@ -95,7 +95,7 @@ type Device struct {
 	ReplacesID  int64
 	// ReplacedAs is how a replacement ended the life (ReplacedEnded,
 	// ReplacedHidden, ReplacedRoom0, ReplacedRemove); "" for a life no
-	// replacement ended (migration 0107).
+	// replacement ended (migration 0301).
 	ReplacedAs string
 }
 

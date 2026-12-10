@@ -22,6 +22,7 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/logfile"
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/serve"
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/update"
@@ -90,6 +91,10 @@ func runServe(args []string) error {
 	fs.Var(allowReboot, "allow-reboot", "let the owner reboot the computer from the API and the web UI: under systemd or launchd with the root helper of massimo install -reboot-helper, and as the Windows service (default "+rebootVar+", "+switchHelp("allow-reboot")+"; else off)")
 	announceOn, _ := newSwitchFlag("announce", env.Announce, os.Getenv(env.Announce))
 	fs.Var(announceOn, "announce", "announce the server on the LAN by mDNS as "+announce.ServiceType+", with its node, version and certificate, for massimo discover and the apps (default "+env.Announce+", "+switchHelp("announce")+"; else the setting announce of the store, System settings → Maintenance, whose auto is on when -listen is reachable from the LAN, off on a loopback address)")
+	// On unless the flag or the variable says off.
+	commonOn, _ := newSwitchFlag("common-passwords", env.CommonPasswords, os.Getenv(env.CommonPasswords))
+	commonOn.on = commonOn.on || !commonOn.set
+	fs.Var(commonOn, "common-passwords", "refuse a new password that is one of the commonest, by Have I Been Pwned's Pwned Passwords; off takes them, for a test server, and System info then says so (default "+env.CommonPasswords+", "+switchHelp("common-passwords")+"; else on)")
 	hstsFlag := fs.String("hsts", os.Getenv(hstsVar), "with TLS, tell browsers to use https:// for this host for this many days (Strict-Transport-Security; default "+hstsVar+", else 365); 0 sends max-age=0, which clears it, and is the way before switching TLS off")
 	snFlag(fs)
 	fs.Usage = func() {
@@ -190,6 +195,18 @@ func runServe(args []string) error {
 	// the settings file applies only at the next start (reload.go).
 	startSettings := settings()
 	settingsRead := time.Now() // the settings file as the start read it
+	// The list of common passwords, set once for every check of a new
+	// password this run makes (internal/password).
+	password.UseCommon(commonOn.on)
+	if !commonOn.on {
+		by := env.CommonPasswords
+		if _, ok := given["common-passwords"]; ok {
+			by = "-common-passwords"
+		}
+		logger.Warn("common passwords are not refused: the list is off", "by", by)
+	} else if err := password.CommonUnavailable(); err != nil {
+		logger.Warn("common passwords are not refused: the list cannot be asked", "error", err)
+	}
 	// Given, the flag or the variable decides; otherwise the store's
 	// setting, once serve has opened it (serve.Announce.Auto).
 	announceBy := ""

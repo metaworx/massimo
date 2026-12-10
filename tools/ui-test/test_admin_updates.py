@@ -16,8 +16,8 @@ import re
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, open_main_menu, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
-                     show_view, sign_out, taken, undo, wait_held, wait_until)
+from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, own_id, owner_page, pause_clock, reads_of, released, replaced, safe_route,
+                     scaled_ms, sent_requests, settled, show_view, sign_out, taken, undo, unhold, wait_held, wait_rooms, wait_until)
 from test_log_alerts import alerts_route
 from test_login import sign_in
 from test_oidc import provider  # noqa: F401, the fixture
@@ -100,11 +100,11 @@ def test_a_users_draft_stays_through_another_panel_and_a_reload(page, case):
 
 def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     """The operator's display name typed and the form left: the section's
-    pill shows the disk naming the user, ☰ the amber mark and its System
-    settings the disk; the pill's item opens the panel, closed meanwhile,
-    with the focus in the form. A save that fails turns all three red, and
-    a warning of the log beside it leaves ☰ red; Reset clears them, and
-    the log's warning alone leaves ☰ amber."""
+    pill shows the disk naming the user, ☰ the amber mark, alone on its
+    badge's disc, and its System settings the disk; the pill's item opens
+    the panel, closed meanwhile, with the focus in the form. A save that
+    fails turns all three red, and a warning of the log beside it leaves ☰
+    red; Reset clears them, and the log's warning alone leaves ☰ amber."""
     alerts = []
     alerts_route(page, alerts)
     page.evaluate("MassimoParts.log.loadAlerts()")
@@ -119,6 +119,8 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     menu = "#nav-menu > summary .mark-sign"
     item = "#menu-system .menu-unsaved"
     assert "tone-warn" in (page.locator(menu).get_attribute("class") or ""), "☰ amber"
+    disc = page.locator("#nav-menu > summary .menu-badge").evaluate("(b) => [b.children.length, b.offsetWidth, b.offsetHeight]")
+    assert disc == [1, 18, 18], f"nothing counted: the badge the sign's disc: {disc}"
     assert "tone-warn" in (page.locator(item).get_attribute("class") or ""), "System settings with the disk"
     assert page.evaluate("t('problem.unsaved')") in (page.locator("#nav-menu > summary").get_attribute("aria-label") or ""), "said in ☰'s name"
     panel.locator("> summary").click()
@@ -131,7 +133,7 @@ def test_a_users_pill_and_the_menu_say_unsaved(page, case, watch):
     assert wait_until(page, "document.activeElement && document.activeElement.closest(%r)" % (OP + " form"), 5), "the focus in its form"
     assert name.input_value() == "Unsaved name", "what is typed kept"
 
-    page.route("**/api/v1/users/operator", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"refused"}')
+    safe_route(page, "**/api/v1/users/operator", lambda r: r.fulfill(status=500, content_type="application/json", body='{"error":"refused"}')
                if r.request.method == "PUT" else r.continue_())
     try:
         panel.locator("button[type=submit]").click()
@@ -298,7 +300,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
     shows the user's position while the request runs and the capability as
     stored after it, and the roles' line says why. Nothing is stored."""
     held, sent = [], []
-    page.route("**/api/v1/capabilities/*", lambda r: (sent.append(r), held.append(r)))
+    safe_route(page, "**/api/v1/capabilities/*", lambda r: (sent.append(r), held.append(r)))
     try:
         show_view(page, "system")
         switch = page.locator("#caps-list .switch").first
@@ -311,7 +313,7 @@ def test_a_capability_refused_shows_it_as_stored(page, case, watch):
         assert wait_until(page, "document.getElementById('roles-msg').classList.contains('bad')", 5), "the roles' line says it failed"
         assert switch.locator("input").is_enabled() and switch.locator("input").is_checked() == was, "shown as stored"
     finally:
-        page.unroute("**/api/v1/capabilities/*")
+        unhold(page, "**/api/v1/capabilities/*", held)
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -514,7 +516,7 @@ def drop_backup(bid):
 def first_row(page, where):
     """The box's first row once its list is shown; a manual backup taken last is the newest."""
     row = page.locator(f"{where} .backups-list .backup-row").first
-    row.wait_for(timeout=10000)
+    row.wait_for(timeout=scaled_ms(10))
     return row
 
 
@@ -545,12 +547,12 @@ def test_a_backup_box_keeps_its_question(page, case):
         row.locator(".confirm-no").click()
         assert row.locator(".confirm-box").count() == 0, "No takes the question back"
         row.locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         show_view(page, "maint")
         fold = page.locator(f"#backups-cubes > .backup-fold[data-serial='{SERIAL}']")
         if not fold.evaluate("(d) => d.open"):
             fold.locator("> summary").click()
-        fold.locator(".restore-plan").wait_for(timeout=5000)
+        fold.locator(".restore-plan").wait_for()
         fold.locator(".restore-actions button").first.click()
         assert wait_until(page, "!document.querySelector('.restore-plan')", 5), "Cancel takes the plan away in both"
     finally:
@@ -568,7 +570,7 @@ def test_sign_out_forgets_the_backups(new_context, case, watch, guard):
         show_view(page, "cube")
         row = first_row(page, CUBE_BOX)
         row.locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         sign_out(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         frames(page)
@@ -714,8 +716,12 @@ def test_a_roles_remove_question_stays_and_removes_that_role(page, case):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_a_providers_remove_question_stays_and_removes_that_provider(page, case):
-    """A4: a provider's Remove asking, the same; providers made off."""
+    """A4: a provider's Remove asking, the same; providers made off. The
+    page holds a session of the owner's, its password just entered
+    (fresh_session), so that the other provider's change is not asked (AP
+    KeyLife v1.3, Block 10)."""
     victim, other = f"rmq{case.width}{case.lang}", f"rmo{case.width}{case.lang}"
     for k in (victim, other):
         undo(f"the provider {k}", lambda k=k: api_call("DELETE", f"api/v1/providers/{k}"))
@@ -780,14 +786,16 @@ def test_a_key_made_is_gone_at_the_next_read(page, case):
     show_view(page, "tiles")
 
 
-def switch_saved_at_once(page, switch, pattern, then_refused):
-    """A switch saved at once, its PUT held: Space shows the user's position
-    while it runs and keeps the focus on the switch; a second Space sends
-    nothing and changes nothing shown; refused, the stored position again."""
+def switch_saved_at_once(page, switch, pattern):
+    """A switch saved at once, enabled once its setting is read, its PUT
+    held: Space shows the user's position while it runs and keeps the focus
+    on the switch; a second Space sends nothing and changes nothing shown;
+    refused, the stored position again, the focus still on the switch."""
     held, sent = [], []
     hold(page, pattern, "PUT", held, sent)
     try:
         box = switch.locator("input")
+        assert settled(page, box.is_enabled, bool)[0], "the switch enabled, its setting read"
         was = box.is_checked()
         box.focus()
         page.keyboard.press("Space")
@@ -798,14 +806,11 @@ def switch_saved_at_once(page, switch, pattern, then_refused):
         page.keyboard.press("Space")
         frames(page)
         assert box.is_checked() != was and len(sent) == 1, f"a second press sends nothing and changes nothing shown: {len(sent)}"
-        if then_refused:
-            held[0].fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
-            assert wait_until(page, f"document.activeElement && document.activeElement.checked === {str(was).lower()}", 5), "refused: as stored"
-        else:
-            released(page, held[0])
+        held[0].fulfill(status=403, content_type="application/json", body='{"error":"refused here"}')
+        assert wait_until(page, f"document.activeElement && document.activeElement.checked === {str(was).lower()}", 5), "refused: as stored"
         assert box.evaluate("(e) => e === document.activeElement"), "the focus still on the switch"
     finally:
-        page.unroute(pattern)
+        unhold(page, pattern, held)
 
 
 def test_a_capability_switch_keeps_the_focus(page, case, watch):
@@ -815,7 +820,7 @@ def test_a_capability_switch_keeps_the_focus(page, case, watch):
     show_view(page, "system")
     cap = page.locator("#caps-list .switch").first
     cap.wait_for()
-    switch_saved_at_once(page, cap, "**/api/v1/capabilities/*", True)
+    switch_saved_at_once(page, cap, "**/api/v1/capabilities/*")
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -843,7 +848,7 @@ def test_two_capabilities_switched_while_one_saves(page, case, watch):
         assert wait_until(page, "(() => { const s = document.querySelectorAll('#caps-list .switch input'); return s[0].checked === %s && s[1].checked === %s; })()"
                           % (str(was[0]).lower(), str(was[1]).lower()), 5), "refused: both as stored"
     finally:
-        page.unroute("**/api/v1/capabilities/*")
+        unhold(page, "**/api/v1/capabilities/*", held)
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
@@ -859,7 +864,7 @@ def test_an_identity_form_goes_with_its_provider(page, case, provider):
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"gone-{case.width}{case.lang}@example.org"})
     try:
         page.goto(URL)  # the enabled providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         panel = open_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
@@ -893,7 +898,7 @@ def test_a_closed_panel_reads_no_identities(page, case, provider):
     gets = []
     try:
         page.goto(URL)  # the enabled providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         panel = open_panel(page, f".user-panel[data-name='{user}']")
         panel.locator(".user-identities li[data-id]").wait_for()
         panel.locator("> summary").click()
@@ -916,17 +921,99 @@ def test_integrations_may_ask_keeps_the_focus(page, case, watch):
     show_view(page, "system")
     asks = page.locator("#sys-integrations-body .switch").first
     asks.wait_for()
-    switch_saved_at_once(page, asks, "**/api/v1/settings", True)
+    switch_saved_at_once(page, asks, "**/api/v1/settings")
     watch.problems[:] = [p for p in watch.problems if "403" not in p]
     show_view(page, "tiles")
 
 
+def test_a_held_write_stops_at_the_cleanup(page, case):
+    """unhold, the kit's cleanup of a route that held writes (AP
+    SteadyTests v1.9, D47-A): a write the test did not answer is aborted
+    and stores nothing, where page.unroute alone lets it through to the
+    server; one the test answered is passed over."""
+    pattern, key = "**/api/v1/settings", "integrations.requests"
+    send = "() => { window.__puts = window.__puts || []; api('PUT', 'api/v1/settings', {'%s': false}).then(() => window.__puts.push('taken'), () => window.__puts.push('failed')); }" % key
+    api_call("PUT", "api/v1/settings", {key: None})
+    held, sent = [], []
+    try:
+        hold(page, pattern, "PUT", held, sent)
+        try:
+            page.evaluate(send)
+            page.evaluate(send)
+            assert wait_held(page, held, n=2), "both writes held"
+            held[0].fulfill(status=200, content_type="application/json", body="{}")
+        finally:
+            unhold(page, pattern, held)
+        assert wait_until(page, "(window.__puts || []).slice().sort().join() === 'failed,taken'", 5), "the one answered taken, the other aborted"
+        assert api_call("GET", "api/v1/settings")[key].get("value") != "false", "nothing stored"
+    finally:
+        api_call("PUT", "api/v1/settings", {key: None})
+
+
+@pytest.mark.parametrize("view, controls", [
+    ("system", {"integration-requests": "integrations.requests", "password-login": "auth.password_login",
+                "password-reveal": "auth.password_reveal"}),
+    ("maint", {"announce-mode": "announce", "interval-poll": "poll_interval", "interval-refresh": "refresh_interval",
+               "interval-discover": "discover_interval", "interval-duty": "duty_wait",
+               "limit-window-warn": "window_warn_after", "limit-window-alert": "window_alert_after", "limit-stale": "stale_after",
+               "limit-stale-wall": "stale_after_wall", "limit-log-keep": "log.keep_days", "limit-audit-keep": "audit.keep_days",
+               "limit-commands-keep": "commands.keep_days"}),
+])
+def test_a_setting_saved_at_once_waits_for_its_read(page, case, view, controls):
+    """AP SteadyTests v1.9, D47-A: a setting saved at once whose stored
+    value is read after its control is drawn is disabled until a read has
+    given it: whether integrations may ask, the password sign-in and the
+    password fields' eye; the announcement (useSetRow), the Cube intervals
+    and the Limits card's rows (StepSelect; v1.10, the upward merge). Every
+    read of the settings is held while the controls are looked at; read,
+    each is enabled but where a flag of the server decides, and a press on
+    it meanwhile sends nothing. Fails on the page before, where each was
+    enabled with a position that was not read."""
+    held = []
+    ids = list(controls)
+    disabled = "(ids) => ids.map((id) => { const e = document.getElementById(id); return e && e.disabled; })"
+    hold(page, "**/api/v1/settings", "GET", held, [])
+    try:
+        show_view(page, view)
+        assert wait_held(page, held), "the settings asked for"
+        for i in ids:
+            page.locator("#" + i).wait_for(state="attached")
+        frames(page)
+        assert page.evaluate(disabled, ids) == [True] * len(ids), f"drawn, their settings not read: each disabled ({ids})"
+        puts = sent_requests(page, "PUT", "**/api/v1/settings")
+        for i in ids:
+            box = page.locator("#" + i)
+            # a switch is pressed at its label, as the user does; a list at itself
+            (box.locator("xpath=ancestor::label[1]") if box.get_attribute("type") == "checkbox" else box).click(force=True)
+        frames(page)
+        assert puts == [], f"a press on a control not read sends nothing: {[r.post_data_json for r in puts]}"
+        for route in held:
+            route.continue_()
+    finally:
+        page.unroute("**/api/v1/settings")  # lets a read held since through
+    stored = api_call("GET", "api/v1/settings")
+    fixed = [bool(stored.get(key, {}).get("fixed_by")) for key in controls.values()]
+    assert settled(page, lambda: page.evaluate(disabled, ids), lambda got: got == fixed)[0], \
+        f"read: each enabled but where a flag decides ({dict(zip(ids, fixed))})"
+    if view == "system":
+        for i, key in controls.items():
+            assert page.locator("#" + i).is_checked() == (stored.get(key, {}).get("value") != "false"), f"{i} shows {key} as stored"
+    else:
+        assert page.locator("#announce-mode").input_value() == (stored["announce"].get("value") or "auto"), "the announcement as stored"
+        assert all(page.locator("#" + i).input_value() for i in ids[1:]), "each interval shows its value"
+    show_view(page, "tiles")
+
+
 @pytest.mark.clock
+@pytest.mark.fresh_session
 def test_an_identitys_change(page, case, provider):
     """A2, A3: an identity at an enabled provider, its Change typed and
     left: the pill names it; saved with another e-mail, the form closes;
     changed again and the identity removed, nothing names it any more:
-    no pill, no mark on ☰, nothing for the leaving dialog."""
+    no pill, no mark on ☰, nothing for the leaving dialog. The page holds
+    a session of the owner's, its password just entered (fresh_session),
+    so that the change of the identity is not asked (AP KeyLife v1.3,
+    Block 10)."""
     from test_oidc import CLIENT_ID, SECRET
     user, key = f"idc-{case.width}-{case.lang}", f"idc{case.width}{case.lang}"
     undo(f"the provider {key}", lambda: api_call("DELETE", f"api/v1/providers/{key}"))
@@ -935,7 +1022,7 @@ def test_an_identitys_change(page, case, provider):
     api_call("POST", f"api/v1/users/{user}/identities", {"provider": key, "email": f"first-{case.width}{case.lang}@example.org"})
     try:
         page.goto(URL)  # the enabled providers read again
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         panel = open_panel(page, f".user-panel[data-name='{user}']")
         row = panel.locator(".user-identities li[data-id]")
         row.wait_for()
@@ -986,7 +1073,7 @@ def stub_integrations(page):
     return [GUARD_IG, GUARD_REQ]
 
 
-def made_integrations(case, n=1, approve=True):
+def made_integrations(case, n=1):
     """Requests the test makes, the first approved; their uuids. Each has
     an installation of its own (own_id): an integration revoked at the
     end stays, disabled, and a request from its installation, the next
@@ -1000,8 +1087,7 @@ def made_integrations(case, n=1, approve=True):
                                 "url": "http://192.0.2.33:8123", "version": "2026.11.1"})
         assert status == 201, "the request is taken"
         made.append((req["id"], req["code"]))
-    if approve:
-        api_call("POST", f"api/v1/integrations/{made[0][0]}/approve", {"max_caps": ["read"]})
+    api_call("POST", f"api/v1/integrations/{made[0][0]}/approve", {"max_caps": ["read"]})
     return made
 
 
@@ -1083,7 +1169,7 @@ def test_another_user_after_a_401_finds_no_backups(new_context, case, watch, gua
     try:
         show_view(page, "cube")
         first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         expire(page)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         frames(page)
@@ -1143,7 +1229,7 @@ def test_a_late_plan_reaches_nothing_of_the_next_user(new_context, case, watch, 
         frames(page)
         assert page.locator(".restore-plan").count() == 0, "no plan"
     finally:
-        page.unroute("**/restore/plan*")
+        unhold(page, "**/restore/plan*", plans)
         drop_backup(bid)
 
 
@@ -1228,7 +1314,7 @@ def test_a_plan_goes_with_its_backup(page, case):
     try:
         show_view(page, "cube")
         first_row(page, CUBE_BOX).locator(".backup-actions button").nth(1).click()
-        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=10000)
+        page.locator(CUBE_BOX + " .restore-plan").wait_for(timeout=scaled_ms(10))
         api_call("DELETE", f"api/v1/cubes/{SERIAL}/backups/{bid}")
         show_view(page, "tiles")
         show_view(page, "cube")
@@ -1256,7 +1342,7 @@ def test_own_panel_says_this_device_and_revoke_signs_out(new_context, case, watc
         mine = page.evaluate("state.me.token")
         panel = open_panel(page, f".user-panel[data-name='{name}']")
         row = panel.locator(".user-tokens li.token-current")
-        row.wait_for(timeout=5000)
+        row.wait_for()
         assert row.get_attribute("data-id") == str(mine["id"]), "this device is the token in use"
         assert page.evaluate("t('users.thisDevice')") in row.inner_text(), "named so"
         assert panel.locator(".user-tokens li.token-current").count() == 1, "once"

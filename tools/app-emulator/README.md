@@ -13,8 +13,18 @@ It needs Linux with KVM,
 the Android SDK with the pinned emulator and system image, JDK 17, Go,
 `curl` and `openssl` (and `unzip` and `sha1sum` for `sdk.sh fetch`),
 and says which is missing before it starts anything.
-How long a run takes, its first runs in CI will say;
-the first one on a machine also fetches the test libraries.
+In CI a run takes about 6 to 17 minutes, 12 in the middle,
+from the emulator's start to the suite's end
+(63 passing runs from 2026-11-28 to 2026-12-04, the job about 7 to 18 minutes,
+on the Google APIs image, before AP MobileApp's D122-A):
+about 2 to 4 minutes of builds, while which the emulator boots and sets up,
+the enrollment's 35 to 60 s, and the suite's 4 to 12 minutes;
+a host with its cores busy takes longer (below, "The first boot's time").
+On the present image, without Google Play services,
+the 17 passing runs of 2026-12-05 and 2026-12-06 took 11 to 14 minutes the job,
+12 in the middle, and 10 to 14 its step that runs `make ui` and `run.sh`;
+how those minutes divide was not measured on it.
+The first run on a machine also fetches the test libraries.
 
 ## What it needs
 
@@ -36,7 +46,7 @@ the first one on a machine also fetches the test libraries.
   and the emulator and the image that `pins.sh` names:
 
   ```bash
-  sdkmanager emulator "system-images;android-34;google_apis;x86_64"
+  sdkmanager emulator "system-images;android-34;default;x86_64"
   ```
 
   `sdkmanager` installs the newest revision of each,
@@ -46,12 +56,14 @@ the first one on a machine also fetches the test libraries.
   from Google's SDK repository,
   each archive held to the size and the SHA-1 the repository gives;
   it needs the SDK's licence accepted (`sdkmanager --licenses`) and accepts none itself.
-  The two downloads are about 350 MB and 1.6 GB,
-  some 5 GB once unpacked.
+  The two downloads are about 350 MB and 720 MB,
+  some 3 GB once unpacked.
 - **JDK 17** for Gradle, `JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`
   where another is the default.
 - **Room in `TMPDIR`** (`/tmp` where it is not set) for the run's AVD,
-  about 1.2 GB after a run, its data partition able to grow to 4 GB:
+  about 1.2 GB after a run on the Google APIs image,
+  before AP MobileApp's D122-A, and not measured on the present one,
+  its data partition able to grow to 4 GB:
   where `/tmp` is a tmpfs, that is memory, and `TMPDIR` names another place.
 - **The host's tools**:
   Go, `curl` and `openssl` for the servers;
@@ -72,6 +84,8 @@ the first one on a machine also fetches the test libraries.
 2. The emulator, without a window, audio or snapshots
    (`-no-window -no-audio -no-snapshot`), its data wiped (`-wipe-data`),
    so that every run starts from a phone just set up,
+   with two CPUs, or as many as `APP_EMU_CORES` gives (below,
+   "The first boot's time", on why not four),
    on the slot's console port, 5584 in slot 0,
    or on the one `APP_EMU_PORT` gives, an even port from 5554 to 5584,
    its serial `emulator-<port>` (below, "The ports");
@@ -100,7 +114,8 @@ the first one on a machine also fetches the test libraries.
    as a modem that never answered leaves it,
    is not waited for: SystemUI then has no SIM events to come,
    which would bring the lock screen back,
-   so the run goes on with a warning and keeps the radio's log, `radio.txt`;
+   so the run goes on with a warning,
+   the radio's log in the device's (below, "The results");
    then the PIN `1111` set (`adb shell locksettings set-pin`),
    which a fingerprint needs,
    the lock screen taken away before it and, with the PIN, after it;
@@ -116,7 +131,7 @@ the first one on a machine also fetches the test libraries.
    It reads the window manager's policy and the activities' keyguard state alone,
    since `dumpsys window`'s whole dump opens with the last ANR's copy of the state.
 6. The finger enrolled by `EnrollTest` alone (below, "The fingerprint");
-   where that fails, the run stops there.
+   where that did not run and pass, strict or not, the run stops there.
 7. `:app:connectedFossDebugAndroidTest` on that emulator alone (`ANDROID_SERIAL`),
    given the servers' addresses and fingerprints, the user,
    the PIN and the name of the key's file as the instrumentation's arguments;
@@ -275,7 +290,8 @@ two runs at once want a host with cores to spare.
 
 `APP_EMU_BOOT_TIMEOUT` counts from the builds' end
 until the boot and the first setup have ended, as step 4 waits for them.
-Where its time goes was measured for AP SteadyTests (D25-A, 2026-11-29):
+Where its time goes was measured for AP SteadyTests (D25-A, 2026-11-29),
+on the Google APIs image, before AP MobileApp's D122-A:
 in CI from `run.sh`'s lines in the 196 runs of the job since 2026-11-25
 and from the device's log of 13 passing runs and the failed one;
 on a 16-core workstation at a load of 25 to 54,
@@ -297,7 +313,7 @@ The times are in seconds after the emulator's start, the setup's after the boot.
   and the system broadcast no SIM state in nine minutes.
   No longer deadline would have helped;
   a SIM the system does not have is no longer waited for at the deadline (step 4),
-  and `radio.txt` keeps the radio's log for the cause.
+  and the device's log, `logcat.txt`, holds the radio's for the cause.
 - **On a loaded host the emulator waits for the host's CPUs:**
   at a load of 37 its two CPUs spent three quarters of their time waiting
   (`top`'s host share on the emulator),
@@ -323,6 +339,49 @@ The times are in seconds after the emulator's start, the setup's after the boot.
   the run's message says how often SystemUI was started,
   why the system killed it and the host's load,
   and such a host wants cores to spare before the suite can run.
+
+What two more CPUs would do, and what the radio's log costs,
+was measured for AP SteadyTests (D36-A, 2026-12-04),
+on the Google APIs image too,
+on the same 16-core workstation,
+one run each, `APP_EMU_CORES` 2 and 4,
+the host quiet but for other sessions' Go tests (a load of 3 to 30),
+then with 24 busy loops more (a load of 31 to 49).
+The emulator's share is its process' CPU time on the host
+(its CPUs and SwiftShader's drawing),
+the steal the guest's own count of the time its CPUs waited for the host's.
+
+| Run | Booted | Setup's end after the boot | SystemUI started (killed) | Emulator's share, steal | Run |
+|---|---|---|---|---|---|
+| 2 CPUs, quiet | 146 s | 77 s | 3 (ANR 1, providers 1) | 362 %, 3 % | 31 of 31 passed, 21 min |
+| 4 CPUs, quiet | 88 s | 31 s | 1 | 472 %, 1 % | 31 of 31 passed, 25 min |
+| 2 CPUs, loaded | 335 s | 501 s | 1 (none; an ANR) | 113 %, 55 % | the enrollment gave no results, stopped |
+| 4 CPUs, loaded | 512 s | 449 s | 9 (ANR 7, providers 1, a broadcast 1) | 161 %, 74 % | no finger within 240 s |
+
+- **Four CPUs do not pay:**
+  on the quiet host they booted sooner,
+  but the run took four minutes more,
+  the host's load up to 30 by then against 18;
+  on the loaded host the boot took longer,
+  the CPUs waited for the host's three quarters of their time,
+  and SystemUI went round its kill loop, killed seven times for its ANRs.
+  More CPUs to wait for buy nothing where the host has none to give;
+  CI's runners, four cores for the emulator, the builds and the servers,
+  would only share the same four more ways.
+  So the AVD keeps two (`hw.cpu.ncore=2`),
+  and `APP_EMU_CORES` is there for a host that wants to measure it again.
+- **SystemUI's kill loop** comes with the load and not with the CPUs:
+  in the five passing runs of CI whose device's logs were still kept,
+  of 2026-11-28 and 29,
+  SystemUI was started once and never killed,
+  and the ANRs there were Google Play services' alone.
+  The error dialogs stay off (AP EmulatorRuns, D5-A):
+  a SystemUI that misses its limits is killed for its ANR and started again,
+  where with them on it would stay behind its dialog;
+  its content providers' 10 s kill it whatever the setting.
+- **The radio's lines** (`RILJ`, `RIL`, `Telephony` and the like),
+  some 1,000 to 2,600 a run,
+  are 1 to 3 per cent of the device's log of 80,000 to 140,000 lines.
 
 ## The fingerprint
 
@@ -353,8 +412,14 @@ its More and I agree pressed,
 each touch of the sensor asked of the helper as above,
 until the phone has a strong biometric (`Fingers.enroll`).
 Where it fails, the run stops with Settings' screen kept,
-and the suite does not start;
-each case only checks that a finger is enrolled (`Fingers.check`),
+and the suite does not start.
+So it does where Gradle passes without it:
+on a loaded host the enrollment can end with "No test results",
+which Gradle passes,
+and the suite would then run with no finger enrolled,
+so its results are judged strictly in every run,
+whatever `APP_EMU_STRICT` says (`judge.sh`; AP SteadyTests, D40-A).
+Each case only checks that a finger is enrolled (`Fingers.check`),
 so that a failed enrollment is one failure, not a wait in every case.
 In the suite's own run `EnrollTest` passes at once.
 
@@ -366,10 +431,12 @@ In the suite's own run `EnrollTest` passes at once.
 | `KeepTest.theLoginIsKeptAfterAPasswordSignInWithOnePrompt` | the login kept after a password's sign-in, one prompt, the key made at the server (its audit) | 8, 17 |
 | `TapTest.aTapAsksForTheFingerprintAndItsCancelOpensTheCard` | a tap with no session held asks for the fingerprint and opens the page signed in; cancelled, at its card with the fingerprint button | 15 |
 | `TapTest.aServerAskedAtEachReturnAsksAtEveryTap` | a server asked at each return, opened twice from the list, asks twice | 15 |
-| `TapTest.thePageIsCoveredAfterHomeUntilTheFingerprint` | the cover after Home, taken away by the prompt | 15 |
+| `TapTest.thePageIsCoveredAfterHomeUntilTheFingerprint` | the cover after Home, taken away by the prompt, one prompt per return (D125-A) | 15 |
+| `TapTest.aCoveredPageMadeAnewWhileHiddenStaysCoveredUntilTheFingerprint` | a covered page made anew by a night mode set while the app is hidden stays covered and asks once; the switch back, made in front, covers nothing (D129-A) | 15 |
 | `TapTest.backFromTheListLeavesTheAppAndTheServersPageShowsItsCard` | the list forgets the pages before it, Back from it leaves the app, and the server's page reached again without a tap shows its card | 15 |
 | `TapTest.theCardNamesItsServerAndTheMenuOpensItsSettingsAndTheApps` | the card's server line and its ⓘ, ☰'s This server's settings and App settings | 15 |
 | `TapTest.signOutOnAServersPageShowsTheList` | Sign out on a server's page ends the session at the server (`GET /api/v1/me` refused) and shows the list, the app holding no session there | 20 |
+| `TapTest.theListsCallsAfterItOpensAServerDoNotCrashTheApp` | the list calls the bridge in the tasks after the open's answer, before the server's page commits: the server's card shows and the app lives (D128-A) | 15 |
 | `ForgetAllTest.forgetAllAsksOnceForTwoServers` | Forget all over two servers without a session, one prompt, each key revoking itself (both audits) | 17 |
 | `SessionsTest.turnOffWithASessionRevokesTheKeyWithItAndSignsItOut` | Turn off with a session: no prompt, the key revoked with the session, which is signed out after (the audit) | 16 |
 | `SessionsTest.turnOffWithoutASessionRevokesTheKeyWithItselfAfterThePrompt` | Turn off without a session: the prompt, the key revoking itself (the audit) | 16 |
@@ -389,7 +456,7 @@ In the suite's own run `EnrollTest` passes at once.
 | `CodesTest.aKeyLeftWithoutItsCodeIsRevokedAtTheSignInAndSaidSo` | a key left from a login kept before version 6, without a code, is revoked at the next sign-in, and My profile's toast says so | 21 |
 | `CodesTest.aKeyLeftWithItsCodeIsTakenAtTheProbeAndNoToastShows` | a key left with its code is taken at the probe, and no toast shows | 21 |
 | `CodesTest.aServerAddedAgainWithItsNodeTakesItsCodesBack` | Remove while the server does not answer, then the server added again with its node: `save`'s answer shows the session left waiting, `gone.json` holds it no more, and the next contact ends it by its code (D117-A) | 20 |
-| `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 7, a server's call refused | 3, 19 |
+| `ConnectPageTest` (two tests) | the connect page and the bridge at contract version 8, a server's call refused | 3, 19 |
 | `ConnectPageTest.theConnectPageClosedWhileItSearchesLetsTheLockGoAndTheAppAnswers` | the connect page closed while a search of a minute runs, the page's own search at its start ended first: Wi-Fi's multicast lock let go within 15 s (`dumpsys wifi`), the app in no error state, and the page opened again (D121-A) | 21 |
 | `EnrollTest.aFingerIsEnrolled` | the finger enrolled through Settings, run alone before the others | 18 |
 
@@ -412,6 +479,7 @@ It waits through the suite's kit, never with a loop or a latch of its own:
 | `page.eval(js, what)` | one script and its answer within 15 s: a step, not a wait |
 | `Wait.until(what) { cond }` | checks `cond` every 250 ms until it holds; fails after 30 s, naming `what`: a thing outside the page, such as the activity made anew |
 | `Wait.within { cond }` | the same, failing nothing, and says whether it held, for a caller whose failure says what it saw: the app's tasks gone, the audit's revoke by code (`Host.revokedByCode`) |
+| `Host.stamp()` and `Host.refusedSince(stamp)` | not a wait but a window: the server's clock before a step, and the rows of refused requests that began after it, judged by their time (`stamp` waits a second so that the setup's refusals are before it, and a row that began before the stamp and ended after it fails the test naming it; a row names only its first request's action); the server writes an address's refused requests as one row when their minute ends, so its id comes after later steps and `since(mark)` would blame a refusal of the setup on the step (AP MobileApp, D126-A); every test that reads refused rows takes it, after a sleep past the minute (`HeldTest`) |
 | `Rig.device.wait(Until…, ms)` | UiAutomator's own, for the system's window: the prompt (`Prompt`), a dialog |
 
 `page` is `Page(sc)`, over the test's `ActivityScenario`:
@@ -455,7 +523,9 @@ their `massimo` and `tally` are in the run's work directory,
 `massimo-app-emulator.XXXXXX` under `TMPDIR` (`/tmp` where it is not set),
 the AVD in its `avd/`; the directory goes at the end of the run,
 and `KEEP=1 make app-emulator-test` keeps it, the AVD with it,
-about 1.2 GB after a run, and prints its path (AP CleanRuns, D4-A).
+about 1.2 GB after a run on the Google APIs image (before AP MobileApp's D122-A;
+not measured on the present image),
+and prints its path (AP CleanRuns, D4-A).
 The directory holds the run's PID and the emulator's in `pid`.
 A run that was killed, whose cleanup could not run, leaves its own;
 a later run removes it once neither runs and it is older than a day,
@@ -464,10 +534,12 @@ D1-A, D3-B).
 
 `results/`, emptied at each run and not kept by git:
 `emulator.log` with the kernel's messages,
-the device's `logcat.txt` from the boot on (the suite's steps under `MassimoEmu`,
-and for a failed test the window's hierarchy and the page's text),
+the device's `logcat.txt` from the boot on,
+its main, system, crash and radio buffers (the suite's steps under `MassimoEmu`,
+and for a failed test the window's hierarchy and the page's text;
+the radio's lines, `RILJ` and the like, say how the modem and the SIM came up,
+the more so where the run went on without a SIM, above, step 4),
 its crash buffer `crash.txt` (each crash's stack whole),
-its radio's log `radio.txt` where the run went on without a SIM (above, step 4),
 `fingers.log`, `keyguard.log`, each server's and fake Cube's log,
 `shots/` with the screen of each failed test,
 Gradle's `report/` and `test-results/` (its JUnit results, `TEST-*.xml`),
@@ -487,9 +559,12 @@ each `@Test` of `app/src/androidTest/kotlin/`,
 narrowed by the run's class (`APP_EMU_CLASS`,
 or `EnrollTest` for the enrollment),
 so that a new test is expected as soon as it is written.
-Gradle passes a run whose tests were skipped (an `assume`) or that ran fewer than that;
+Gradle passes a run whose tests were skipped (an `assume`),
+that ran fewer than that or that gave no results;
 strict, under CI (`CI=true`) or with `APP_EMU_STRICT=1`,
 the run fails there too, and says which.
+The enrollment's run is strict in every run (above, "The fingerprint");
+where the suite's is not, it only says so.
 
 A failed test has the first lines of its failure under it.
 Where the instrumentation ended before every test had run,
@@ -539,19 +614,15 @@ in dying proc com.google.android.gms.persistent",
 Google Play services' font provider.
 Two parts of the app took fonts from it as it started:
 androidx.emoji2, which appcompat brings, the emoji font,
-and the WebView, Google Sans in three weights and the emoji font
-(`name=Google Sans&weight=400&besteffort=false` in that process's `FontLog` lines).
+and the WebView, Google Sans in three weights and the emoji font.
 The manifest removes emoji2's initializer (AP MobileApp, D120-A),
 and `ManifestTest`, a JVM test, checks the merged manifest;
 no setting of the app's turns the WebView's off.
-On 2026-11-28, with the initializer removed,
-the app held a stable connection to the provider for some 10 s from its WebView's start,
-and none after,
-and lived through a crash of the process then.
-On a busy host that process died every 30 to 60 s,
-for "bg anr" or "timeout publishing content providers",
-and a whole run still lost one test so, 2 s after its WebView's fonts;
-it passed when run again.
+The suite's image has no Google Play services (AP MobileApp, D122-A),
+so there is no such provider on the emulator,
+and the WebView's fetch finds none to hold:
+this kill cannot come from it there.
+On a phone with Play services it remains, which the app cannot prevent.
 Another provider in such a line is found in the merged manifest
 (`app/build/outputs/logs/manifest-merger-*-report.txt` names each entry's library)
 or in the providing process's log.
@@ -563,11 +634,15 @@ and a step that fails names the script it ran, never its text.
 
 ## Pins
 
-`pins.sh` pins the image, Android 14 with Google's APIs on x86_64,
+`pins.sh` pins the image,
+Android 14 without Google Play services (the `default` tag, AOSP) on x86_64,
 by its revision, and the emulator by its version,
 each with its archive's address,
 size and SHA-1 as Google's SDK repository lists them (`repository2-3.xml`,
-`sys-img/google_apis/sys-img2-3.xml`).
+`sys-img/android/sys-img2-3.xml`).
+The repository lists the image as revision 4,
+but the archive's own `source.properties` says 2,
+which `sdk.sh` compares (`APP_EMU_IMAGE_PROPS_REVISION`).
 A pin moves by a decision, its values together;
 `TestPinsHoldTogether` (`scripts_test.go`) checks that they fit.
 A move of the image also rechecks the three texts that `setup_ended` looks for,
@@ -576,7 +651,13 @@ they are Android 14 SystemUI's dump wording (above, "What it does", step 4).
 
 The image's WebView is the one it was built with, and it never updates,
 as the image has no Play Store:
-Chrome 113 in revision 14 (`com.google.android.webview` 113.0.5672.136).
+the AOSP build, `com.android.webview`.
+It is most likely Chromium 113.0.5672.136,
+as in the Google APIs image's revision 14:
+the image's `build.prop` names build UE1A.230829.036.A1,
+of the `android14-release` branch, which held that version.
+The device log's `cr_WVCFactoryProvider: Loaded version=` line,
+in `results/logcat.txt`, confirms it.
 Page code that needs a newer Chrome fails here first,
 where a phone's updated WebView passes it.
 
@@ -602,8 +683,9 @@ Its result counts with Android app's in the Tested record's `app=`.
 | `run.sh` | the run, as above; its work directory from `../workdir/workdir.sh`, which it sources, the UI suite's helper too (`tools/workdir/README.md`) |
 | `servers.sh` | the two servers, sourced by `run.sh` |
 | `slots.sh` | the checkout's lock, the slot and its ports, and the holder of both locks, sourced by `run.sh` |
+| `judge.sh` | a Gradle run's tally, strict or not, and the enrollment, which stops the run where it did not run and pass, sourced by `run.sh` |
 | `fingers.sh` | the helper that answers each touch a test asks for |
 | `sdk.sh` | `check` and `fetch` of the pinned emulator and image |
 | `pins.sh` | the pins |
 | `tally/` | the command that says what a Gradle run ran, against the tests the sources declare, with its Go tests |
-| `scripts_test.go`, `doc.go` | the Go tests of the helper, of the slots, of `sdk.sh` and of the pins, a part of `go test ./...` |
+| `scripts_test.go`, `doc.go` | the Go tests of the helper, of the slots, of the enrollment's judging, of `sdk.sh` and of the pins, a part of `go test ./...` |

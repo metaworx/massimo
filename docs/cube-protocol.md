@@ -107,6 +107,24 @@ its decompiled code or public analyses, and says so.
   a device wakeup (`z:1e,D,<rf>`) the device itself;
   a wakeup keeps a device awake about a minute, with `05` as with `1e`,
   and only on the LAN connection that sent it.
+- **Moves** (the test Cube, 2026-11-27 to 12-09,
+  a radiator and a wall thermostat):
+  from a clean state a move took out of and into a room with a wall thermostat,
+  and into a new room, with or without the explicit 0x23.
+  The C line is the Cube's record of a device's room,
+  and the device can hold another room:
+  it then takes the 0x23 of that room, the byte going to 0,
+  and refuses the C line's,
+  which the Cube most likely sends itself before a 0x22 to another room,
+  so no such 0x22 reaches it; pairing it again cleared that.
+  A room left with a wall thermostat alone got the master 000000
+  from the original software, and the Cube took it.
+- **The Cube's clock and a device's**
+  (the test Cube, 2026-11-27, read on a wall thermostat's display):
+  `v:<rules>,<seconds>` sets the Cube's clock, the seconds counted from
+  2000-01-01 00:00 UTC, and the Cube then pushes the new time to its devices;
+  NTP pulls the Cube's clock back within minutes and pushes nothing.
+  Radiogram 0x03 TimeInformation in an `s:` from a LAN client is not passed on.
 - **Key lock state** is bit 0x20 of the second flags byte of an L entry.
 - **Network configuration over UDP 23272**:
   `c` reads the stored static configuration and the DHCP flag,
@@ -316,6 +334,10 @@ the owner's Cubes showed in February 2026 (Cube firmware 1.1.3):
 
 The date and time were the PC's local time to the minute at every connect.
 The software shows them and compares nothing with them.
+A Cube that reaches its NTP servers keeps to them:
+set 7 minutes ahead with `v:` on 2026-11-27,
+the test Cube was right again 6 to 8 minutes later
+("LAN commands verified against the original software").
 
 ## How devices report
 
@@ -369,8 +391,18 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
     the valve's full travel is the week's heaviest load.
   - A wall thermostat, with no motor,
     went from clear to steady between two reports.
-  - No device was seen going from flickering to steady in those days; in
-    February five devices had it steady for 4 to 7 days, until new batteries.
+  - From flickering to steady,
+    on the owner's Cubes from 2026-11-11 to 2026-12-08 (Cube firmware 1.1.3):
+    two radiator thermostats of one room flickered for a few minutes about once a day,
+    then, for their last 7 and 40 hours,
+    every hour at the same minute (:02 to :07), each time longer,
+    from 2 minutes to 52 and 54, their valves closed; the next one stayed on.
+    That was at least 5.7 and 4.6 days after their first flicker; they
+    stayed on 6.1 and 4.6 days, until new batteries.
+    A third flickered 26 times in 11 days,
+    never longer than 4 minutes and at no fixed minute,
+    mostly with its valve open, and has not shown it since 2026-11-22.
+    In February five devices had it steady for 4 to 7 days, until new batteries.
   - A wall thermostat whose batteries go back in starts in auto mode on its
     week programme: one that had been on manual 6 °C came back on auto 5.5 °C
     (2026-11-15), its room's radiator thermostat still on manual; Massimo
@@ -378,6 +410,7 @@ and from serve's store on one of the owner's hosts (2026-11-11 to 14):
   - Massimo keeps a level per device from this: weak at the first flag,
     low when it stays 15 minutes,
     weak again ok after the next decalcification without it.
+    On those two, low came 2 and 15 hours before the flag stayed.
 - The duty cycle falls within the hour:
   on one Cube from 21 % at 14:05 to 3 % at 14:42 on 2026-11-13 with no client command,
   and 21 % five minutes after a full hour;
@@ -396,6 +429,10 @@ waits until the first one closes its connection or times out (observed with
 `status` and the original software all hung until `serve` was stopped).
 Every client therefore either shares one connection or takes turns,
 which is why Massimo's server should also act as a Cube for other clients.
+A turn wants a pause (2026-12-08, Cube firmware 1.1.3):
+a client that connected in the second `serve` stopped got the greeting only after 17 s,
+and its `l:` went unanswered for 10 s;
+one that connected 10 s after the stop got both at once.
 
 ## LAN commands verified against the original software (1.4.6)
 
@@ -482,6 +519,53 @@ It reads the next line after a command as its reply (seen 2026-11-14 through
 Massimo's proxy, software 1.4.6): a line it did not ask for comes back as "S:
 expected", "ACK expected" or "device list expected", each reply one line late,
 while the commands themselves still reach the Cube.
+
+Massimo's builder (`cube.CmdSetTime`: the Cube's own time-zone rules,
+then the seconds since 2000-01-01 00:00 UTC as 8 lowercase hex digits)
+was tried on the test Cube on 2026-11-27 (firmware 1.1.3,
+a radiator thermostat and a wall thermostat linked in one room),
+straight to the Cube with serve stopped, with the time 7 minutes ahead:
+
+- The Cube answered `A:`,
+  and its H line 11 s later showed the time 7 minutes ahead.
+- The Cube pushed its new time to the wall thermostat by radio on its own:
+  the duty cycle rose from 57 to 72 % within a minute with nothing else sent,
+  about 5 s of air time,
+  and an hour later the wall thermostat's display was still 7 minutes ahead.
+  Whether the push reached the radiator thermostat, which shows no clock,
+  was not seen.
+- NTP pulled the Cube's clock back 6 to 8 minutes after the `v:`,
+  and the Cube pushed nothing then: the duty cycle stayed,
+  and the wall thermostat kept the wrong time.
+  A device given a wrong time by a `v:` keeps it until the Cube's next push.
+- Radiogram 0x03 TimeInformation from a LAN client is not passed on.
+  After a device wakeup (`z:1e,D,<rf>`, answered `A:`),
+  an `s:` with 0x03 as FHEM's 14_CUL_MAX.pm builds it for its radio stick,
+  with flags 0x04, group 0, the device's address
+  and five bytes of local time 2 hours ahead, got no `S:` within 6 s,
+  and the same with flags 0x00 none within 12 s,
+  where every other `s:` of those days got one at once.
+  Only the wakeups cost duty cycle, one memory slot was held each time,
+  and the wall thermostat's display did not change.
+- The next morning the wall thermostat showed the right time again.
+  Overnight the radiator thermostat's byte 4 had gone to 0x09,
+  the value every device shows after a Cube restart:
+  most likely the Cube restarted and pushed its time, which is not confirmed.
+
+No line of the Cube carries a device's time, so Massimo estimates it:
+AP ClockWakeup v1.1, Block 5, and `docs/api-v1.md`, the devices' `clock`.
+In auto mode a thermostat changes its setpoint from one period's temperature
+to the next at the switch points of its week programme, by its own clock.
+The minutes between a switch point by the server's clock in the Cube's time zone
+and the state that shows the change say how far it is off,
+give or take the poll's 10 s and a wall thermostat's 3 minutes between reports.
+The log of a household's five Cubes from 2026-12-02 to 12-09,
+15,283 state events, gave no estimate:
+every thermostat was in manual mode at 5 to 5.5 °C,
+its 17 setpoint changes were holds and returns from a link error,
+and no switch point was crossed in auto mode.
+A device without an estimate shows nothing alarming:
+its `clock` says it is not known, and why.
 
 ### Verified on hardware with Massimo (2026-11-04, Cube JEQ…, live devices)
 
@@ -618,6 +702,41 @@ then wakeup of the new room,
 Links are therefore the only per-device data that is not readable from the Cube;
 a restore derives them from the room layout.
 
+The original software moved a radiator thermostat (0a0101) much the same way
+on the test Cube (2026-11-28 10:44, firmware 1.1.3, the Cube at .211, its log),
+out of room 7, which it shared with a wall thermostat (0a0102),
+into the empty room 1.
+It sent every line at once; the Cube queued them (free slots 48 down to 37),
+and the move cost 12 points of the duty cycle.
+The lines, in order:
+`z:1e,G,07`; 0x23 of room 7 (`00 00 23 … 0a0101 00 07`);
+the 0x21 to the moving device, then the one to the wall thermostat (both below);
+`m:` without the device;
+`z:1e,G,01`, 0x22 of room 1 (`00 00 22 … 0a0101 00 01`); `c:0a0101`;
+room 1's temperatures (0x11), its week programme (0x10 × 7) and the 0x11 again,
+each after `z:1e,G,01`;
+`m:` with the device in room 1.
+It woke no device itself, and nothing was to be linked in the empty room.
+The move failed as Massimo's had the evening before:
+the device held room 1 already, while its C line named room 7 and kept it
+(set group and remove group, below).
+
+Each room of the room list names its master, a radio address.
+In that move the original software named a room's radiator thermostat as its master:
+its first `m:` gave room 7, left with the wall thermostat alone, 000000,
+and its second gave room 1 the device moved in.
+The Cube took the first with `A:` when it was written again that day (17:10),
+and served the second back byte for byte.
+On 2026-12-09 (the Cube at .7) it took lists with an empty room at 000000,
+and a radiator thermostat moved into room 1 took two room setpoints
+while the list named room 1's master 000000.
+So the Cube takes a master of 000000,
+and the original software's master is most likely a room's radiator thermostat.
+Massimo's rule differs (AP FakeGroup, Block 6):
+a master that is still a radiator or wall thermostat of the room stays,
+else the room's wall thermostat, else its first radiator thermostat,
+and 000000 only where neither is left.
+
 Massimo moves a device the same way (`PUT …/devices/{rf}`, the placement repair,
 a restore whose room differs, and the add of a device whose C line names a room;
 `cubeio.MoveCommands`), but for two things the test Cube showed on 2026-11-26
@@ -639,6 +758,18 @@ into an empty room B sends `z:1e,G,<A>`, an `r:` for each flagged member of A,
 and the copy of the room's settings unless `"copy": false`.
 Whether a device's wakeup right after its room's keeps the room's wakeup for
 the other members is *unverified*.
+
+Both orders took from a clean state,
+as the test Cube showed on 2026-12-09 (firmware 1.1.3, the Cube at .7,
+"Lessons from the hardware days"):
+three moves sent line by line without the 0x23,
+the device's own wakeup and the 0x22 of the new room,
+with the 0x21s and the 0x20s where a room held the wall thermostat,
+and one of Massimo's moves as above, with it;
+each time the C line named the new room, the device without a flag.
+The moves of 2026-11-27 and 28, Massimo's and the original software's (above),
+failed on the device, which held another room than its C line named;
+pairing it again cleared that.
 
 A replacement that keeps its predecessor paired in room 0
 (`…/devices/{rf}/life/replace` with `predecessor=room0`,
@@ -667,6 +798,20 @@ Whether every member then acts on it was not settled:
 the devices pass setpoint changes on among themselves,
 so a member that kept a partner hides one that dropped it.
 Massimo sends one room-flagged link radiogram to each radiator thermostat.
+
+On the test Cube (firmware 1.1.3), on 2026-11-28 and 2026-12-09,
+a move removed a link as it added one:
+0x21 went to both sides, as 0x20 does,
+to the moving radiator thermostat 0a0101 without the room flag
+(`00 00 21 … 0a0101 00 0a0102 03`),
+and to its partner, the wall thermostat 0a0102 of room 7,
+with the room flag and the room's group (`00 04 21 … 0a0102 07 0a0101 01`),
+each naming the other and its type.
+After the two 0x21s the two no longer set each other's setpoints,
+on 2026-11-28 and 2026-12-09 alike;
+after the two 0x20s of the same form they did (2026-12-09),
+as the owner checked at the devices and the service's log showed.
+A removal sends only the room's 0x21 (below).
 
 Boost over the air (2026-11-13, Cube firmware 1.1.3, through Massimo's proxy):
 one room-addressed 0x40 with mode 3 in its top bits
@@ -880,6 +1025,29 @@ What a 0x23 does that names room 0 was not tried.
 Massimo's moves follow it since AP FakeGroup (Block 4, above),
 and `massimo fakecube` does the same (README.md).
 
+The C line is the Cube's record of the device's room,
+and the device can hold another,
+as the test Cube showed (2026-11-27 and 28, firmware 1.1.3, the Cube at .211,
+"Lessons from the hardware days").
+A radiator thermostat whose C line named room 7 held room 1,
+at the latest from 2026-11-27 19:41 until 2026-11-28 14:24:
+it refused the 0x23 of room 7 each time, flagged with 0x23,
+and took the 0x23 of room 1, after which its C line's room byte read 0.
+So a 0x23 must name the room the device holds,
+and the C line shows that room only while the two agree.
+Before a 0x22 that names another room than the C line's,
+the Cube most likely sends the 0x23 of the C line's room itself:
+on 2026-11-28 13:33 only room 1's wakeup and the 0x22 of room 1 were sent,
+yet the queue held two slots where the 0x22 needs one,
+and the device was flagged with byte 4 0x23.
+While that 0x23 failed, no 0x22 of room 1 reached the C line, whoever sent it:
+Massimo's move, the original software's or a 0x22 alone.
+A 0x22 that named the C line's own room went through (2026-11-27),
+as one to a device in no room had (2026-11-26).
+Pairing the device again cleared it;
+from that clean state every move took (2026-12-09, the moves above),
+with the explicit 0x23 or without it.
+
 After a 0x40 set-temperature command the Cube writes the new setpoint into a
 member's L entry when the member acknowledges it,
 within 1 to 19 s in four room commands of 2026-02-19 (Cube firmware 1.1.3,
@@ -914,6 +1082,14 @@ but no class of its two backend jars uses it),
 0x21 RemoveLinkPartner (a room's four radiator thermostats, one of which
 was being removed, after the Cube discarded the removal, 2026-11-15),
 and 0xf6, which the list lacks.
+The test Cube showed five values from 2026-11-27 to 12-09 (firmware 1.1.3,
+"Lessons from the hardware days"):
+0x23 RemoveGroupAddress on a radiator thermostat that refused a 0x23;
+0x21 on a wall thermostat after the original software's move,
+most likely for a link it had dropped already;
+0xF1 on the radiator thermostat after the same move, a wakeup it did not answer;
+0x03 on the wall thermostat after its battery had been out;
+and 0x09 on every device after the Cube's restart of 2026-11-27 18:16.
 After an `r:` the byte kept the failed type (0x03 in four of four resets,
 the original software's logs of 2026-02-19; 0x21 in four of four on 2026-11-15,
 after the reset and a room command the devices took),
@@ -1300,6 +1476,22 @@ kept here because they cost time to learn.
   A room's radio command, which may carry 000000 with the room flag,
   is not refused.
   Clearing the entry is left to the owner, outside Massimo.
+  It was cleared so on 2026-12-08 (Cube firmware 1.1.3, the same Cube),
+  with `serve` stopped and a plain TCP client on the Cube's own address:
+  after the greeting, `l:` was answered at once,
+  `t:01,1,AAAA` with `A:` and nothing else within 30 s,
+  and the next `l:` listed 25 entries instead of 26, none at 000000;
+  the next greeting had neither that entry nor the C line.
+  A paired device that never answers stays after the same `t:` ("Pairing a device,
+  as the original software does it"); this entry went at once.
+  The duty cycle rose from 13 to 24 % within those 34 s,
+  and the free memory slots stayed at 50.
+  The other 25 entries read as before, one's temperature byte aside,
+  their error and link-error flags as they were,
+  and in the 17 minutes after, two devices went on reporting temperatures
+  and none showed a new error.
+  An attempt of 2026-11-30 got no reply and left the entry:
+  its `t:` went out on a timer, before the greeting had ended.
 - Repairs, moves and a pairing through Massimo, read from its log (2026-11-16,
   Cube firmware 1.1.3, two of the owner's Cubes):
   - A room's re-link, adding only (a room of a wall thermostat and two
@@ -1408,6 +1600,112 @@ kept here because they cost time to learn.
     each entry leaving the count an hour after it was spent.
   - **`r:` takes the address in base64**:
     one with the address in hex was refused (`S:…,1,…`).
+- A move out of a room with a wall thermostat failed on the test Cube (2026-11-27 and 28,
+  firmware 1.1.3, the Cube at .211; a radiator thermostat, the RT below,
+  and from 2026-11-27 18:06 a wall thermostat, the WT,
+  which the owner's service paired into the RT's room 7 and linked with it;
+  Massimo's move through the service, the rest straight to the Cube,
+  the service stopped):
+  - **The RT held another room than its C line named.**
+    Two moves of the RT into the empty room 1 left its C line at room 7:
+    Massimo's (2026-11-27 19:41) and the original software's (2026-11-28 10:44,
+    the moves under "Pairing a device, as the original software does it").
+    At each 0x23 of room 7 the RT was flagged with byte 4 0x23,
+    at 19:41, 19:52 and 10:34,
+    the last within 3 s of a plain send, right after it had taken a 0x21:
+    it heard the 0x23 and refused it.
+    It took the 0x22 of room 7 without a flag (20:03, 21:53),
+    and removing its link to the WT first changed nothing (10:34).
+    At 14:24, after an `r:` and its own wakeup, it took the 0x23 of room 1:
+    its C line's room byte read 0 within 3 s, no flag.
+    So it held room 1 while its C line named room 7, at the latest from 19:41.
+    How it came to is not known:
+    that afternoon, alone in room 7,
+    it had taken a radiogram after room 7's wakeup at no cost,
+    and nothing was addressed to it before 19:41
+    but the WT's pairing and placement at 18:06, the links to it among them;
+    the Cube restarted at 18:16.
+  - **The Cube most likely sent the 0x23 of the C line's room itself**
+    before a 0x22 that named another room (13:33):
+    only room 1's wakeup and the 0x22 of room 1 were sent,
+    yet the queue held two slots where the 0x22 needs one,
+    and the RT was flagged with byte 4 0x23, where it had been 0xF1.
+    After an `r:` it was flagged again with no air time spent,
+    two slots still held.
+    The RT showed CAL, its decalcification, from about noon,
+    so whether it refused that 0x23 or did not answer is open.
+    No 0x22 of room 1 reached the C line while room 7's 0x23 failed:
+    neither Massimo's at 19:41, nor the original software's at 10:45,
+    nor this one.
+  - **After the 0x23 of room 1, three 0x22s of room 1 were flagged**,
+    each within 3 s and with no air time after the wakeup, byte 4 staying 0x23:
+    3 s after the 0x23, at 16:53 after an `r:`,
+    and at 17:10 with the RT taken out of the room list first,
+    as the original software writes the list between its 0x23 and its 0x22.
+    Whether the RT refused them or the Cube failed them is not known.
+    The owner then paired the RT again, which cleared it (the next entry).
+  - **The links:**
+    after the 0x21s to both, the RT's taken at 10:34,
+    the WT's most likely at 19:41,
+    the RT and the WT no longer set each other (the owner's check).
+  - **What the radio cost:**
+    one point of the duty cycle is about 0.36 s of air time,
+    100 % being the 36 s an hour allows.
+    From the evening of 2026-11-27 on,
+    the first radiogram to the RT after a wakeup, room 7's or its own,
+    cost 3 points, about a second of air time;
+    that afternoon, the RT alone in room 7, it had cost 0.
+    The next one went plain, at no cost.
+    The original software's move cost 12 points.
+    With nothing sent, the duty cycle rose by 15 points at 17:06 and 17:07,
+    and the slot the 0x22 of 16:53 held came free:
+    the Cube spends air time on a radiogram pending for a flagged device
+    before it gives it up.
+    `r:` clears the flag, but a pending radiogram sets it again (13:34).
+  - **Byte 4** showed 0x23, 0x21, 0xF1, 0x03 and 0x09
+    (the byte at offset 4 of an `L` entry, above).
+- Moves on the test Cube from a clean state (2026-12-09, firmware 1.1.3,
+  the Cube at .7, the one of the entry above;
+  the RT alone in room 1 since it was paired again on 2026-11-28, no flag;
+  the WT in room 7, its battery out until after T1;
+  through the proxy of the owner's service, v0.17.0-alpha.1-671,
+  each C line read from the service's re-reads); each move took:
+  - T1, room 1 into the new room 8:
+    `z:1e,D,<rf>`, 10 s later the 0x22 of room 8;
+    the C line named room 8 at the first re-read, 16 s later, no flag;
+    then one `m:` added room 8, the RT its master,
+    and left room 1 empty at 000000.
+  - T2, room 8 into room 7: `z:1e,D,<rf>`, the 0x22 of room 7, the `m:`,
+    then `z:1e,G,07` and the two 0x20s, the WT's with the room flag;
+    the C line named room 7 in 15 s, no flag,
+    and the RT and the WT set each other's setpoints from then on,
+    as the owner checked.
+  - T3, room 7 back into room 8: `z:1e,G,07` and the two 0x21s, the RT's first,
+    the WT's with the room flag; `z:1e,D,<rf>`, the 0x22 of room 8, the `m:`;
+    the C line named room 8 in 15 s, no flag, and they no longer did.
+  - T4, room 8 into room 1, Massimo's move by the owner in the service's UI
+    (its lines under "Pairing a device, as the original software does it"):
+    `z:1e,G,08`, the 0x23 of room 8;
+    `z:1e,G,01`, `z:1e,D,<rf>`, the 0x22 of room 1;
+    the `m:`; the room's mode alone, room 1 holding no other RT or WT;
+    the C line named room 1, no flag,
+    and the service's read-back said the move was done 12 minutes later,
+    the free slots back at 49.
+  - So a move takes with the explicit 0x23 (T4) and without it (T1 to T3),
+    out of and into a room with a WT and into a new room.
+    Whether the Cube sent a 0x23 itself in T1 to T3 is not visible:
+    the fewest free slots were the wakeup's and the 0x22's.
+  - T4's room list kept every master:
+    room 1 stayed at 000000 with the RT in it,
+    and room 8, left empty, still named the RT.
+    The RT took the owner's two room setpoints of room 1 at 000000,
+    before the owner repaired the master the service's check reported.
+    Massimo's move sets both rooms' masters since AP FakeGroup (Block 6).
+  - A wakeup cost 0 to 3 points of the duty cycle, a radiogram sent plain 0.
+    Between T2 and T3 the duty cycle rose from 13 to 39 %
+    with nothing sent by the proxy's client or the service:
+    radiograms of the Cube's own, one or two pending on and off
+    since the WT's battery was back; which ones is not known.
 
 ## Open questions
 
@@ -1423,3 +1721,11 @@ kept here because they cost time to learn.
   measurements: the first field sets the poll interval (0x51b1 = 20913; in
   tenths of a second that is 34.9 min, in the range of the gaps seen).
 - The third `B:` field is "remote access enabled".
+- Does the Cube's push after a `v:` with the time reach every device,
+  and what does it cost each?
+  A radiator thermostat shows no clock, so it was not seen (2026-11-27).
+- Do radiator thermostats in a room with a wall thermostat switch at their
+  programme's points by their own clocks, or follow the wall thermostat?
+  The estimate of a device's clock takes each device's changes as its own clock's;
+  a radiator thermostat that follows would show the wall thermostat's clock instead
+  (2026-12-09).

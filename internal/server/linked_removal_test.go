@@ -298,9 +298,7 @@ func TestStreamEndsWithItsInstallation(t *testing.T) {
 	if code, text := call(newer); code != 200 {
 		t.Fatalf("a call from the new installation: %d %s", code, text)
 	}
-	if code, text := callAPI(t, ts, "GET", "/api/v1/cubes/KEQ0000100/events?ticket="+late, "", ""); code != 401 {
-		t.Fatalf("a ticket the old installation asked for before the acceptance: %d %s", code, text)
-	}
+	r.lateTicket(late, "a ticket the old installation asked for before the acceptance")
 	r.keepAlive("after the old installation's end and its call", append(slices.Clone(stay), news), nil)
 
 	accept(haInstance)
@@ -325,7 +323,7 @@ func TestStreamEndsAtAnAttach(t *testing.T) {
 	own := openStreamWith(t, ts, key, nil)
 	stays := openStream(t, ts, "secret")
 	r.keepAlive("before the attach: the installation's, the integration's own and the owner's", []eventStream{old, own, stays}, nil)
-	req, err := st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: "abcdef0123456789abcdef0123456789"}, "GHIJKL")
+	req, err := st.AddIntegrationRequest(t.Context(), store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: "abcdef0123456789abcdef0123456789"}, "GHIJKL")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -375,6 +375,7 @@ func TestRepairReset(t *testing.T) {
 	t.Run("cube", func(t *testing.T) {
 		r := startServer(t, repairing(), withFake(flag))
 		fc, ts := r.fc, r.ts
+		fc.KeepErrors(true) // the flags still set after the reset, as of devices the Cube cannot reach
 		received := cubewatch.Lines(fc)
 		sent := received.Mark()
 		p, code, out := runRepairOf(t, ts, "/api/v1/cubes/KEQ0000100/repair/reset", "")
@@ -795,8 +796,10 @@ func TestRepairPreviewsSendNothing(t *testing.T) {
 }
 
 // A role without repair is refused every repair, its preview included,
-// and sends nothing; one with repair alone is let through, but for
-// "unlink all and re-link", which needs structure as well.
+// and the wakeups (AP ClockWakeup v1.1, Block 2), and sends nothing; one
+// with repair alone is let through, but for "unlink all and re-link",
+// which needs structure as well, and sends the wakeups' lines alone:
+// a repair's run is refused for its plan.
 func TestRepairNeedsRepair(t *testing.T) {
 	t.Parallel()
 	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
@@ -808,6 +811,8 @@ func TestRepairNeedsRepair(t *testing.T) {
 	fixer := userToken(t, st, "fixer", "fixer")
 	received := cubewatch.Lines(fc)
 	sent := received.Mark()
+	var woken []string // the fixer's wakeups, of fillRoute's room 6 and device 0a010d
+	wakeups := 0
 	for _, r := range registeredRoutes(t) {
 		if r.capability != "repair" {
 			continue
@@ -816,15 +821,27 @@ func TestRepairNeedsRepair(t *testing.T) {
 		if code != http.StatusForbidden || errorOf(text) != `capability "repair" required` {
 			t.Errorf("builder: %s %s: %d %s", r.method, r.path, code, text)
 		}
+		if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(lineStrings(got), woken) {
+			t.Fatalf("builder: %s %s sent %v", r.method, r.path, lineStrings(got))
+		}
 		code, text = callAPI(t, ts, r.method, fillRoute(r.path)+"?plan=0", fixer, "")
 		needsStructure := strings.HasSuffix(r.path, "/unlink-relink")
 		if refused := code == http.StatusForbidden; refused != needsStructure ||
 			needsStructure && errorOf(text) != `capability "structure" required` {
 			t.Errorf("fixer: %s %s: %d %s", r.method, r.path, code, text)
 		}
+		switch r.path {
+		case "/api/v1/cubes/{sn}/rooms/{id}/wakeup":
+			woken, wakeups = append(woken, "z:1e,G,06"), wakeups+1
+		case "/api/v1/cubes/{sn}/devices/{rf}/wakeup":
+			woken, wakeups = append(woken, "z:1e,D,0a010d"), wakeups+1
+		}
 	}
-	if got := received.Since(sent, cubewatch.Except('l')); len(got) != 0 {
-		t.Fatalf("sent %v", lineStrings(got))
+	if wakeups != 2 {
+		t.Fatalf("%d wakeups under repair, want a room's and a device's", wakeups)
+	}
+	if got := received.Since(sent, cubewatch.Except('l')); !slices.Equal(lineStrings(got), woken) {
+		t.Fatalf("sent %v, want %v", lineStrings(got), woken)
 	}
 }
 

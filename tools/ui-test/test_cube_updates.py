@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from helpers import CUBES, load_cubes, mark, same_and_open, show_view, wait_until
+from helpers import CUBES, load_cubes, mark, safe_route, same_and_open, show_view, wait_until
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 
@@ -73,7 +73,7 @@ def test_reboot_names_the_radiograms_pending_now(page, case, where, reads):
     def reboot(route):
         sent.append(route.request.post_data_json)
         route.fulfill(status=202, content_type="application/json", body='{"sent": true, "answered": true, "status": 2}')
-    page.route("**/api/v1/cubes/KEQ0000100/reboot", reboot)
+    safe_route(page, "**/api/v1/cubes/KEQ0000100/reboot", reboot)
     try:
         if where == "page":
             show_view(page, "cube")

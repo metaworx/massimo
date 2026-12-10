@@ -1,26 +1,25 @@
-# AP MobileApp v1.6: the Android and iOS apps
+# AP MobileApp v1.7: the Android and iOS apps
 
 ## TL;DR
 
 Roadmap items 16 and 17: the web UI in a thin shell for Android and iOS,
 a client or stand-alone.
-On `main`: Blocks 2 to 4, 8 and 12 to 18;
-v1.6 adds a revoke code and a server's settings in sections.
+On `main`: Blocks 2 to 4, 8 and 12 to 21, the fixes D118-A to D136-A,
+and the fix run D137-A to D146-A;
+v1.7 adds Block 22, sessions bound to the phone (D138-A).
 
-- list → ☰ in its header, version row, Exit; full width, by name
-- Back → menu, panel, out; pull down → ↻
-- server's settings → Connection, Login, Certificate; Save in Connection
-- failed load → the list
-- server's ☰ → app entries last, no "…"; a copy → the toast
-- cards → server above the title; command, ⓘ copyable
-- new password → one eye, repetition red
-- session held → recorded, ended after the process
-- token forgotten → its revoke code at the next contact
-- removed server's codes → 90 days
-- no logout the server ended; cancelled revoke → no "password checks"
-- sessions bound to the phone → a plan of its own
-- open → D115, a copy's word: toast or bubble
-- order → 21, 19, 20; first release the client with the login
+- phone's key → a Keystore key pair per kept login; server keeps the public key
+- every request → that 30-s window's signature in a header (D147-E, D151-D)
+- no good signature → `401`, as an ended key; its owner sees it (D150-F)
+- address outside a key's list → that `401` too, not `403` (D150-F, D160-A)
+- phone's clock → sent too; off by over 15 s → the offset named (D152-C)
+- bound key → no list, no switch, no new secret (D156-C)
+- signing key voided → the login ended by its revoke code (D153-C)
+- fingerprint at start → as today (D149-A); browsers → bearers (D154-A)
+- login kept before → the password once, then bound (D155-C)
+- server half → its own commit, by this plan (D157-A)
+- target 0.19, from `main`; v1.7 on `main` alone (D158-B, D159-A)
+- D147 to D160 all decided, nothing open; NOTEs folded
 
 ### Blocks
 
@@ -58,14 +57,18 @@ v1.6 adds a revoke code and a server's settings in sections.
 18. Emulator: an instrumented suite, `make app-emulator-test`, a CI job (done)
 19. The list: ☰ in the header with the version row and Exit, the width,
     the order, Back, a server's settings in three sections, Store login,
-    pull down, a page that fails to load
+    pull down, a page that fails to load (done)
 20. The menu and the cards: the server's ☰ and its version row,
-    the card's server line, the command and ⓘ copyable, the copy's toast,
-    the password pair, Sign out to the list, My profile's failures, the name trimmed
+    the card's server line, the command and ⓘ copyable, the copy's word,
+    the password pair, Sign out to the list, My profile's failures,
+    the name trimmed; a removed server's codes follow its node (done)
 21. The sessions: the sessions held with the process and recorded,
     a forgotten token's revoke code and its route, no refused logout,
     the toast's two test cases, the list while a server does not answer;
-    the server's cancelled request
+    the server's cancelled request (done)
+22. Sessions bound to the phone: a Keystore key pair per kept login,
+    its public key at the server, every request signed per 30-s window,
+    the phone's clock checked, a login kept before bound at its next use
 
 ## Discussion
 
@@ -175,6 +178,52 @@ UnifiedPush.
     the release commit's number is counted before the commit exists,
     and `make release` checks it against the tag before the push;
 - **D22 to D31** at this revision's gate of 2026-11-18, below.
+
+**Revision v1.7 (2026-12-09).**
+Blocks 21, 19 and 20 are on `main` (metaworx/massimo#496, #497 and #506),
+and so are the fixes the owner decided after them, D118-A to D136-A,
+each in a pull request of its own;
+how each went is under its block's or its decision's "As built".
+On 2026-12-09 the owner took D138-A:
+sessions bound to the phone, which D114-A had left to a plan of its own,
+become this plan's Block 22.
+It came with three inputs of the owner's, each a decision of its own below:
+the phone's Keystore key moving the address list of the phone's key,
+in place of signing each request (D147);
+the fingerprint at every start (D149);
+and the answer to a key refused at an address (D150).
+At this revision's gate the same day the owner signalled `EXEC as recommended`
+and decided, a new option taking the next free letter:
+D147-E, every request signed per 30-s window by a key pair of the phone's;
+D152-C, the phone's clock sent and checked;
+D155-C, a login kept before binding asks the password once;
+D157-A, this plan builds the server half;
+and D159-A, v1.7 on `main` alone;
+D158-B, 0.19, was decided before the gate.
+The owner's second signal of the same day, `EXEC D150-F, rest: A`,
+decided D149-A, the fingerprint at a start as today;
+D150-F, a list the user set refused with `401` as a missing signature is;
+and D154-A, a browser's sessions bearers.
+D148, D151, D153 and D156 were recast for D147-E, their A written for D147-A,
+and D160, Turn off's `401` after D150-F, arose from D150-F;
+asked whether the recommended options were meant,
+the owner answered `Yes, recommended`:
+D148-C, the key's own login needing nothing more;
+D151-D, a proof of our own, ES256 over a fixed text;
+D153-C, a voided signing key ending the login by its revoke code;
+D156-C, a bound key holding no list, no switch and no new secret;
+and D160-A, Turn off's `401` answered with the revoke code too.
+Nothing is left open.
+The fix run of the same day, on `claude/mobile-turn-off-new-secret`,
+took D137 to D146 (below), each decided by the owner's `EXEC`,
+and was merged in PR #592 on 2026-12-09, all its decisions built:
+D139-A as far as its mark goes, its words withdrawn;
+D140 folded into D142; D145-A as narrowed to its premise;
+D144-A withdrawn by D146-A.
+This revision folds in every NOTE of the plan, 16 of them,
+as AGENTS.md 5.4 and the owner's word of 2026-12-08 ask:
+what each recorded and still binds is in the body,
+and the NOTEs' files are gone.
 
 **Revision v1.6 (2026-11-28).**
 At v1.5's gate on 2026-11-27 the owner proposed a code that only revokes,
@@ -839,7 +888,17 @@ show an updated PLAN instead", every open decision as recommended:
   and its migrations draw on the same range of numbers:
   whichever lands second adapts.
   Not B, a block of AP KeyLife's, with Block 21 building D110-A's words meanwhile.
-- **D114-A, sessions bound to the phone**: a plan of its own, later,
+- **D114-A, sessions bound to the phone**, revised by D138-A (2026-12-09):
+  this plan's Block 22, its design decided as D147-E,
+  no longer a plan of its own.
+  What it weighed stands as the threat Block 22 answers:
+  a bearer serves whoever reads it.
+  Its design, a key that signs each request, is close to D147-E,
+  which signs once per 30-s window, every request carrying that signature;
+  D112-A stays, its codes still ending what the app drops,
+  a login whose signing key is gone among them (D153-C).
+  As v1.6 recorded it, before D138-A:
+  a plan of its own, later,
   proposed to the roadmap's owner, the coordinating session; not in this plan.
   The client would keep a private key, on Android in the Keystore,
   not exportable and unlocked by the fingerprint, and sign each request
@@ -871,9 +930,9 @@ request merges, as AP KeyLife recorded its D6 to D8:
   and AP KeyLife's idle limit can end it.
   Not B, a key's code kept for as long as the key may live, which is without end.
 
-**Open at this revision's gate**, found writing it, with its options,
-the recommended first; it is to be decided before Block 20 alone,
-which runs last:
+**Open at v1.6's gate**, found writing it, with its options,
+the recommended first, to be decided before Block 20 alone;
+decided since as D115-D, below:
 
 - **D115, a copy's word: D97-A's toast or AP ErrorCodes' bubble.**
   D97-A shows "Copied" in the page's toast, in place of the word drawn at the
@@ -902,7 +961,480 @@ which runs last:
   and #489's test of the bubble above its control,
   so that plan's session is told.
 
-The next free number is D117.
+**Decided at the gate after Blocks 21 and 19** (2026-11-28),
+the owner's `EXEC as recommended`,
+after an `EVAL` of D115 that asked for B with A for the version row,
+and a question on D116: how is a server identified?
+Both were built by Block 20:
+
+- **D115-D, a copy's word**, an option added at that `EVAL`:
+  every copy shows its word through AP ErrorCodes' `showBubble(text, ctrl)`
+  (metaworx/massimo#489, its Block 6):
+  above the control, where the control stays on the screen;
+  at the window's foot, by `showBubble` without a control,
+  where the tap closes the menu that holds the control,
+  the version rows of the list's ☰ (Block 19) and of the server's ☰ (Block 20).
+  D97-A's toast for a copy goes, and a failed copy shows as #489 shows it.
+  It keeps the word beside what was copied;
+  a bubble above a row of a closing menu would vanish at once (`followBubble`,
+  ☰ a `<details>`);
+  and only the version rows share the screen's foot with the clipboard preview
+  Android 13 and later draw there.
+  Not A, every copy at the foot, nor B, above the control everywhere.
+- **D117-A, a removed server's codes follow its node**.
+  As Block 21 built it, the app's id is the list entry's and goes with Remove;
+  a removed server is kept in `gone.json` with its node,
+  its addresses and its pinned fingerprint (`Gone.kt`),
+  and its codes are posted only at those addresses,
+  where `/healthz` answers with that node and, over HTTPS,
+  the certificate matches the pin or the system trusts it (`Addresses.good`).
+  The node proves nothing, `/healthz` telling it to anyone;
+  but a wrong recipient gains nothing a code can give,
+  only a `204` that drops a removed server's code early.
+  Decided: a removed server's codes are also posted wherever a server of the
+  list answers with the same node,
+  through the same check with that server's pin;
+  adding or saving a server whose node is a removed one's takes its codes back
+  into its entry, as the keys and sessions left, and drops the removed entry;
+  one kept without a node keeps the rule above;
+  D116-A's 90 days then bound only a server never seen again.
+  As built (Block 20): the removed entry is dropped by its id (`GoneStore.dropAll`),
+  so that a Remove of the same node meanwhile keeps its own;
+  a code in a `gone.json` written before, by a debug build alone,
+  has no user nor id, stays there and is posted by the node rule;
+  `Bridge.save` alone saves a server, so it alone takes codes back.
+
+**Decided at the completion gate of Blocks 21, 19 and 20,
+and since** (2026-11-28 to 2026-12-08),
+each the owner's `EXEC as recommended` unless said otherwise.
+Each fix was built in a small pull request of its own from `main`, for 0.18,
+from D122-A on by a Sonnet builder with an Opus review before its push,
+no test run locally and CI's run the test.
+A decision a run's review found went to the owner at the run's gate,
+from D131 on at once, with no NOTE before the build:
+
+- **D118-A, a mismatch said once**
+  (Block 20's review): Submit says that the new password and its repetition
+  differ under the repetition alone, the line D98-A draws,
+  the focus there and the form's line empty for that case,
+  on the first owner's form and under My profile.
+  As built (#509): `newPasswordProblem` answers `again`, and My profile's
+  `NewPassword` gains `againRef`; a repetition left empty,
+  which only My profile can submit, is still said on the form's line (D123-A).
+- **D119-A, My profile's toast as built**:
+  every failure its line says shows in the toast too,
+  a check that sends nothing and a failed read among them,
+  as Block 20 built D104-A; nothing built.
+- **D120-A, no font provider of Google Play services**
+  (AP SteadyTests' D21-A, handed to this plan at the owner's word):
+  Android ended the app when that provider's process died.
+  As built (#511): the merged manifest named androidx.emoji2's `EmojiCompatInitializer`,
+  which appcompat brings; the app's manifest removes it,
+  androidx.startup's provider kept with its two other initializers,
+  which `ManifestTest` holds; nothing in the app uses EmojiCompat.
+  The WebView still fetches its own fonts from that provider at every start (Left open,
+  below).
+- **D121-A, no binder call of discovery on the main thread**
+  (SteadyTests' D22-A): an ANR as the connect page closed on a loaded emulator.
+  As built (#512): `Discovery` makes its calls behind `Lan` (`NsdLan`),
+  on one worker for discovery and the network callback,
+  so that a stop runs after its start and the lock goes last;
+  the system's services from the application's context;
+  a search that cannot start fails the page's `discover` with its error,
+  as on the main thread before; `DiscoveryTest`, and a `ConnectPageTest` case
+  that closes the page while a search holds its lock.
+  No ANR's stack was kept, so every such call left the main thread.
+- **D122-A, the emulator suite without Google Play services**
+  (2026-12-05, the owner's "D122A D123A D124A D125A D126A"):
+  the WebView's fonts kept the app tied to that provider after D120-A.
+  As built (#559): the suite pins `system-images;android-34;default;x86_64`,
+  revision 4, locally and in CI;
+  the version of its WebView, and whether the waits tuned on the old image's
+  Chrome 113 still fit, were not confirmed before CI's run.
+- **D123-A, an empty repetition as built**:
+  said on the form's line, there being no line under an empty field;
+  nothing built.
+- **D124-A, no answer through a stale channel**
+  (SteadyTests' D39-A): built and held, never merged.
+  Its review read the CI artifact and WebView's source:
+  the crash came 327 ms after a tap on a server's row,
+  not the fingerprint's touch,
+  from the bridge's listener swapped while a page it matched was live,
+  which a guard on stale channels lets through; D128-A replaced it,
+  and its branch was dropped.
+- **D125-A, the prompt once the window has focus**
+  (SteadyTests' D39-A): SystemUI evicted a prompt asked in `onResume` while the
+  launcher's task was on top, and went on drawing it,
+  so the touches reached nothing.
+  As built (#561): `ReturnAsk` arms at `onStart` and fires once the activity is
+  resumed (`onTopResumedActivityChanged` from API 29) and its window focused,
+  once per return; no re-ask on error 10,
+  which cannot tell a cancel from an eviction: the cover's Unlock asks again.
+- **D126-A, a sign-out and its own revoke code**
+  (SteadyTests' D48-A): a code post from the list's check could end a session
+  between Sign out's note and its logout, which the server then refused.
+  Decided: a code post leaves out a session whose sign-out runs in this process,
+  until its logout has answered; a documented helper of the emulator kit judges
+  a row of refused requests by its time, not its id.
+  As built (#560): `Leaving`, a count of codes in `Checks`,
+  which `Codes` and `Sessions` share, marked before `leave` in Sign out,
+  Sign out of all and a replacement; `removing` and `postGone` honour it;
+  `Host.stamp` reads the server's `Date`,
+  and `refusedSince` fails on a row that straddles the stamp.
+- **D127-A, a replaced session's logout before the check** (2026-12-06),
+  F41's kind of fault in a case D100-A left out.
+  As built (#563): `Sessions.replace` runs `put` and its logout at once,
+  `Bridge.setToken` and `openKept` calling it before `look`;
+  a failed logout leaves the note in `unended`, which `look` revokes;
+  D68-A's "after the answer" no longer holds there:
+  the answer waits for the logout as well as the check.
+- **D128-A, the bridge's listener once, for every origin**:
+  adding or removing a web message listener while a page it matches is live
+  hands the current listener a reply proxy that crashes at its first post,
+  in WebView up to at least 160.
+  As built (#565): `MainActivity.listen()` adds it once per WebView, with `"*"`,
+  never removed or added again, and `channel()` became `serverScriptFor()`;
+  `Origins.caller` still refuses every caller but the list and the opened
+  server's main frame; every page in the app sees `massimoChannel`,
+  and what another posts is refused.
+  A case that calls the bridge from the list just after an open crashed on
+  `main`'s code (SIGSEGV in the WebView) and passed with the fix.
+- **D129-A, the cover kept when the screen is made anew**:
+  a change of dark theme,
+  language or font size showed the page without the fingerprint.
+  As built (#564): `covered`, or `hides()`,
+  and whether the app's own prompt asks,
+  saved and restored where the WebView's state was restored; one rule,
+  `hides()`, for `onStop` and the save,
+  since Android 8.0 and 8.1 save the state before `onStop`.
+- **D130-A, no check revokes a session while its sign-out runs** (2026-12-08):
+  `KeysLeft.revoke` skips a session left whose code is marked as leaving.
+  As built (#580): `KeysLeft` takes the process's `Leaving`, the instance
+  `Sessions` and `Codes` share; the entry stays noted for the next check.
+- **D131-A, a check of a replaced session sends no revoke**:
+  `look` returns before `learnKeyId` and `KeysLeft.revoke` once its token is no
+  longer held, answering what the last check found of the session held now,
+  `null` till that one is checked.
+  As built (#584); `FakeServer` answers each request on its own thread.
+- **D132-A, a refused or failed check spares the new session**:
+  `look`'s `Refused` and `Failed` paths forget or clear only while the token is
+  still held, with D131-A's answer otherwise; built (#587).
+- **D133-A, no replaced user, nothing written after Exit**:
+  after `KeysLeft.revoke`,
+  `look` answers `me.user` only while the token is held;
+  `user(s)` reads the record and the held token under one lock;
+  the `Refused` and `Failed` catches write nothing once the list's Exit came;
+  built (#588).
+- **D134-A, nothing sent after the list's Exit**
+  (D91-A), not even by a run begun before it:
+  an audit of the whole app found five more places that sent after Exit,
+  among them a fingerprint sign-in whose prompt ended at Exit.
+  As built (#590): `ServerApi.send` and `Prober.one` take the Exit flag,
+  `StoppedIO` a broken connection to their callers;
+  `look` tests Exit inside its record step and before `learnKeyId`;
+  the Revoker's runs end quietly and open no prompt;
+  `Codes.postGone` stops before any probe; Exit's own work is not gated.
+- **D135-A, Store login's failed undo noted**, from D134-A's review:
+  a key whose undo fails otherwise than with `404` is noted as left with its revoke code,
+  Exit or not; built with D134-A.
+- **D136-A, a fingerprint sign-in answered after Exit**, the same:
+  its session stays unrecorded,
+  bounded by the key's next session (D31-A) and by Turn off,
+  Forget all and Remove; documented, no code.
+
+**The fix run of 2026-12-09**, on `claude/mobile-turn-off-new-secret`,
+each decided by the owner's `EXEC` of 2026-12-09,
+merged in PR #592 on 2026-12-09, its decisions built as recorded here:
+D137-A, D139-A as far as its mark goes, D141-A to D143-A,
+D145-A as narrowed and D146-A; D144-A withdrawn:
+
+- **D137-A**, Turn off after its key's own revoke was refused.
+- **D139-A**, a refused key everywhere: its words withdrawn by the owner as too
+  complicated; its mark on the note stays, and is built.
+- **D140**, folded into D142.
+- **D141-A, as the owner changed it**:
+  after a `403` on the key's own revoke,
+  the app sends the key's revoke code at once, in a second request;
+  with no answer it says "{name} did not answer: the app revokes the key the
+  next time it reaches {name}."
+- **D142-A, a refused key asked about once**:
+  at the moment, the app says only what happened;
+  a refused fingerprint tap notes the key too;
+  at the next sign-in, a refused key that is still listed gets one question,
+  Revoke or Keep; Remove keeps one line.
+- **D143-A, what the question names**:
+  who gave the new secret, when and from which address,
+  read from the audit by the user's own key list:
+  a server half, in a commit of its own.
+- **D144-A, the integration named, withdrawn by D146-A**:
+  the question named the integration through which a new secret was given;
+  withdrawn, since no call through an integration can give a user's key a new
+  secret under today's server rules,
+  and its code removed from the commits themselves.
+- **D145-A, an old code taken while the key lives**,
+  built narrowed to its premise:
+  a note whose code the server took is asked about only where the list shows
+  that the key took a new secret and still lives;
+  otherwise it is revoked by id, as before.
+- **D146-A, the integration's name dropped** from the question.
+
+**D138-A, sessions bound to the phone as Block 22** (the owner, 2026-12-09),
+with three inputs, each answered by a decision of its own below:
+the phone's Keystore key used only to move the address list (`allowed_from`)
+of the phone's API key to the phone's current address,
+in place of signing each request (D147);
+the fingerprint at every app start, which `ask` decides today (D149);
+and the answer to a key refused at an address,
+`403 key_address_refused` today, which tells a thief that the key lives (D150).
+The Analysis, "Sessions bound to the phone", weighs them in the code.
+
+**Decided at this revision's gate**,
+every decision of this revision, D147 to D160,
+by the owner's `EXEC as recommended` of 2026-12-09;
+then, the same day, by `EXEC D150-F, rest: A`,
+which decided D149-A, D150-F and D154-A;
+and by `Yes, recommended` for D148-C, D151-D, D153-C, D156-C and D160-A,
+asked since the A of D148, D151, D153 and D156 was written for D147-A.
+A revised decision keeps its number,
+and a new option takes the next free letter,
+no letter used twice (the owner's rule of 2026-12-09):
+
+- **D147-E. The design: a key pair of the phone's, a signature per window**,
+  a new option.
+  Which design binds the phone's key and its session to the phone?
+  The threat is D114-A's: a key or a session copied off the phone,
+  used from wherever the thief is.
+  The options as the owner saw them:
+  - **A.**
+    The owner's input: a Keystore key per kept login signs a request that moves
+    the key's address list (`allowed_from`) to the phone's current address,
+    and the session follows; a copy works only where the phone is,
+    each move costs a signed round trip,
+    and a thief behind the same carrier's NAT or Wi-Fi passes.
+  - **B.**
+    D114-A's: every request signed (DPoP, RFC 9449): a copy works nowhere,
+    but the page asks the adapter for a proof before every request,
+    and the server checks a signature and a replay cache on every request.
+  - **C.**
+    The start signed alone: the key is worth nothing off the phone,
+    its session a bearer until it ends.
+  - **D.**
+    A shared secret in the Keystore (HMAC):
+    the phone sends a code per 30-s window in a header;
+    shorter and cheaper, but the server holds the secret.
+  - **E (decided).**
+    The phone makes its own EC key pair in the Keystore per kept login;
+    the private key is never exported and asks no prompt.
+    The public key is sent once, when the phone's API key is made,
+    and the server keeps only that public key.
+    Once per 30-s window the phone signs the window;
+    every request in that window carries that signature in a header.
+    The server checks one signature per key and window, then keeps the result;
+    a request without a valid signature is refused.
+    The page adds the header in one place, beside the bearer
+    (`internal/server/ui/app.js:328`; `apiRaw`'s bearer, line 596,
+    goes through the same helper);
+    an EventSource uses tickets, so the request for its ticket carries it.
+    A copied key or session is worth nothing anywhere without the private key,
+    the phone's own address included; there is no address list and no rebind.
+    A session made by a bound key is bound to the same public key.
+    Over D it gains that a leaked server database gives nothing,
+    that no secret travels when the key is made,
+    and that the server cannot make the phone's code;
+    it costs a longer header, a signature of about 70 bytes.
+- **D148-C. The key's own login: nothing more**, a new option.
+  Does the login with the phone's key need anything of its own?
+  Every request carries the window's signature under D147-E,
+  so the login with the key (`POST /api/v1/login/key`) needs nothing more.
+  Not A, written for D147-A:
+  a bound key let in at `POST /api/v1/login/key` by a proof over a nonce,
+  from any address, which moved its list there too;
+  nor B, written for D147-A: the key a bearer from the phone's address,
+  as its session is.
+- **D149-A. The fingerprint at every start: as today.**
+  Is the fingerprint asked at every start of the app, and what does it guard?
+  `ask` decides per server, `start` the default.
+  The signing key asks no prompt, since a key that asked at every use
+  would ask every 30 s (the Analysis, "The fingerprint at every start"),
+  so nothing new is asked.
+  The words of the three choices say what each guards now: the binding a copy,
+  the fingerprint the phone in another's hand, which no binding guards;
+  `logout` already starts without a prompt.
+  Not B, the app key with a window, the phone's unlock counting as the prompt
+  for some seconds, which changes the app key's spec (D63-A);
+  nor C, `logout` the default for a bound login,
+  anyone holding the unlocked phone opening the server;
+  nor D, a signing key asked at every use, every 30 s.
+- **D150-F. The answer to a refused signature: `401`, a list's too**,
+  a new option.
+  What does a bound key or session answer without a good signature,
+  and who learns why?
+  A thief reads the status and the code as the app does,
+  so a code of its own with the `401`'s words hides nothing.
+  A missing or wrong signature on a bound key or its session is `401 token_wrong`,
+  "missing or wrong token", as an ended token is, counted toward no lockout.
+  So is a key, or its session, used from an address outside a list the user set,
+  so that no refusal tells a thief that a key lives.
+  The key's user and those who manage it see the difference:
+  the last refused use,
+  its time and its address on the key's row under My profile,
+  and the server's Warn line.
+  It changes behaviour released in v0.18.0-alpha.1 (AP KeyLife, D25-A, D44-A),
+  where a list's refusal is `403 key_address_refused`:
+  Block 22, step 1, lists the changes to KeyLife's code,
+  `keyFromRefused`, `key_address_refused` in `errcodes_keys.go`,
+  `TestKeyFromAddress`, `docs/api-v1.md` and `docs/reverse-proxy.md`,
+  and adds a bullet under Changed in 0.19.
+  Its cost: a script or an integration held to a list,
+  whose host's address changes, reads "missing or wrong token"
+  where it read the refused address;
+  the key's user still sees the refused address on the key's row.
+  The `403` of a disabled user or role stays as it is;
+  F changes the list's `403` alone.
+  How the fix run of PR #592 meets it is in the Analysis,
+  "The answer to a refused signature";
+  Turn off answers a `401` at a list, a `403` until now,
+  with the key's revoke code too (D160-A).
+  Not E, the list's `403` kept as released, which its client can act on;
+  nor A to D, written for D147-A, a list moved by the phone.
+- **D151-D. The proof's scheme: one of our own**, a new option.
+  In what form does the phone sign its window?
+  ES256 (ECDSA P-256 with SHA-256) over the fixed text
+  `"massimo key proof v1\n" ‖ purpose ‖ "\n" ‖ window ‖ "\n" ‖ phone's time ‖ "\n" ‖ key id`,
+  the purpose `request`,
+  or `make` for the one proof sent with the key's making,
+  so that a key the server cannot check fails at once;
+  the signature in DER, as the Keystore and the Secure Enclave give it;
+  the public key an SPKI;
+  one test vector shared by the Go and the Kotlin tests,
+  as the revoke code's is.
+  The header: `X-Massimo-Key-Proof: t=<phone's time>, w=<window>,
+  s=<signature in base64url>`.
+  Not A to C, written for D147-A's two signed routes:
+  A, the same kind of text over a nonce;
+  B, DPoP's proof JWT (RFC 9449); C, HTTP Message Signatures (RFC 9421).
+  Under D147-E they cost more and buy nothing,
+  the window's signature naming no method and no URL.
+- **D152-C. Replay: the phone's clock in the header**, a new option.
+  How is a signature kept from serving a thief?
+  The phone sends its own time in the header beside the signature.
+  The server checks the signature against its own clock alone,
+  taking its current 30-s window and the one before.
+  The tolerance is 15 s: the phone signs the window of its own time less 15 s,
+  so a phone within 15 s of the server is always taken.
+  A `401` whose sent time is more than 15 s off the server's names the offset,
+  "this phone's clock is 3 minutes off" (`401 clock_off`),
+  whatever the token, known or not, before the token is read,
+  so it tells a thief nothing about the key; it counts toward no lockout,
+  since no token was checked.
+  Within its window a signature is taken again, by design:
+  no nonce and no record of the proofs used.
+  That is acceptable because a capture needs TLS broken or the phone's memory read, or,
+  where the server answers plain HTTP on the home network (D36-A),
+  someone listening there; whoever can do that reads the bearer too,
+  and the signature serves for at most a minute, with that one key.
+  Not A, a nonce from the server, a round trip per window,
+  nor B, a time with a `jti` kept for minutes.
+- **D153-C. A voided signing key: the login ended by its code**, a new option.
+  What becomes of a binding when its Keystore key is voided,
+  or a fingerprint is added?
+  The signing key is deleted with the kept login,
+  which goes where the app key is taken (D35-A:
+  the screen lock turned off on every version,
+  a new fingerprint on Android 8 to 10);
+  a new fingerprint from Android 11 leaves both.
+  Where the Keystore no longer gives the signing key, the app turns the login
+  off as Turn off does, its key ended by its revoke code (D112-A),
+  which needs no signature;
+  the page shows the sign-in card, and the user signs in with the password
+  and keeps the login anew, bound.
+  Not A, written for D147-A:
+  the key revoked with the session held, else left with its revoke code;
+  nor B, a new fingerprint voiding the binding on every version:
+  the signing key would need a prompt with a window to be invalidated by an enrolment,
+  so a request outside that window would ask,
+  and whoever adds a fingerprint with the PIN opens the app key from Android 11 already.
+- **D154-A. Browser sessions stay bearers.**
+  Are a browser's sessions bound too?
+  As they are: a browser's sessions and keys, and a script's, stay bearers;
+  a list stays the user's choice (KeyLife D25-A), refused with `401` (D150-F).
+  Not B, a browser binding its session with a WebCrypto key it cannot export:
+  no hardware behind it on most computers,
+  and a script in the page could use it; a later plan, if wanted.
+- **D155-C. A login kept before binding asks the password once**, a new option.
+  How does a bound login meet an app or a server older than Block 22?
+  A login kept before Block 22 asks for the password once,
+  at its first use at a server that can bind (`/healthz`'s feature `key_proof`);
+  after that sign-in the app keeps a new, bound login and revokes the old key.
+  Unchanged from A: an old app's keys stay bearers;
+  the new app at a server older than Block 22 keeps the login as today
+  and says that the server cannot bind it.
+  A server taken back to a binary before the migration ignores the signature,
+  so a bound key works there as a bearer until the server is updated again.
+  Not A, a login kept before staying a bearer until the user turns it off,
+  nor B, a key bound after the fact, whose copy's holder could register first.
+- **D156-C. A bound key holds no list, no switch and no new secret**,
+  a new option.
+  May the user set a list,
+  KeyLife's switch or a new secret on a key the phone binds?
+  KeyLife lets a key with a list manage other users without the password (D26-A,
+  D45-A), the list being a host the user chose,
+  and gives a key a new secret (`POST …/tokens/{id}/rekey`) to whoever asks for it.
+  None of them on a bound key:
+  `PUT …/tokens/{id}` refuses `allowed_from` and `manages_users` on it,
+  and `POST …/tokens/{id}/rekey` refuses it (`409 key_bound`);
+  `POST …/tokens` refuses `bind_key` beside either (`400 key_bind_list`).
+  A phone moves between networks, which a list would lock out (KeyLife D25-A);
+  the switch wants a host the user chose;
+  and a new secret would go to someone without the private key,
+  leaving the key of use to nobody.
+  The phone renews its key by keeping the login anew.
+  Not D, a list the user sets on a bound key held beside the signature,
+  both checked;
+  nor A and B, written for D147-A: A, the list the phone's alone;
+  B, a list the user sets as an outer bound the phone's address must lie within.
+- **D157-A. Whose session takes the server half: this plan's.**
+  Block 22 builds it as its first commit, a commit of its own.
+  Nobody is told: AP KeyLife's session is completed and ready to archive,
+  and this plan records what the block changes of KeyLife's code (Block 22,
+  step 1).
+  KeyLife shipped in v0.18.0-alpha.1,
+  so any change to its behaviour changes a released version
+  and takes a bullet under Changed in 0.19; its Block 11's fragment is released.
+  Not B, a block of AP KeyLife's.
+- **D158-B. The release: 0.19**, decided before this gate.
+  0.18 was frozen and v0.18.0-alpha.1 cut on 2026-12-09;
+  `maint/0.18` exists.
+  Block 22 branches from `main` as `claude/mobile-bound-sessions`,
+  one pull request, its server commit first;
+  `main` holds the fix run since PR #592.
+  Not A, 0.18.
+- **D159-A. Where v1.7 goes: `main` alone**, new; `maint/0.18` keeps v1.6.
+  Block 22, v1.7's only new work, merges into `main`,
+  and since 2026-12-09 a plan's own commits go onto the branch its work merges
+  into (AGENTS.md, "Branches and pull requests").
+  Not B, `maint/0.18` first, then merged up at once.
+- **D160-A. Turn off's `401` after D150-F: the revoke code too**, new,
+  arising from D150-F.
+  What does Turn off do when the key's own revoke meets a `401`?
+  Under D150-F, a `401` on the key's own revoke at Turn off,
+  `revokeSelf` from `Sessions.revokeWithKey`,
+  can also mean a key refused at a list the user set, still valid.
+  Until now that case was a `403`,
+  and D141-A then sent the key's revoke code at once.
+  It is a login kept before binding alone,
+  since D156-C refuses lists on bound keys,
+  and D155-C binds a login kept before at its first use.
+  On a `401` at Turn off the app also sends the key's revoke code at once.
+  The server answers `204` to every code, so this proves nothing:
+  the key stays noted and is asked about at the next sign-in,
+  as D137-A and D142-A do today.
+  The words at the moment do not change.
+  Not B, as today: a `401` only noting the key (D137-A),
+  a key refused at its list then valid until the next sign-in asks.
+
+Nothing is left open at this revision's gate.
+The next free number is D161.
 
 **Left open by the runs**, none of them a step of this revision,
 each for a block that touches it or a plan of its own:
@@ -917,7 +1449,8 @@ each for a block that touches it or a plan of its own:
 - `login.keep`'s undo is lost where the activity is made anew during its prompt,
   and its new key stays valid, recorded nowhere (Block 14);
 - the toast covers the open settings' foot at 390 px until it is closed
-  (older than Block 14): Block 19 rebuilds that foot and looks again;
+  (older than Block 14); Block 19 looked again:
+  the foot is Connection's Remove alone, and the toast is as it was;
 - androidx.biometric may cancel a second prompt started while the first closes,
   that key then left, not stuck (Block 14);
 - a used stream ticket that an EventSource sends again still counts toward the
@@ -936,7 +1469,41 @@ each for a block that touches it or a plan of its own:
   and the file then recovers no owner until that is undone; and a store whose
   key was revoked before D86-A keeps Bootstrap's error at each start until the
   file's token changes: left as they are (D89-A);
-- the owner's own server's audit after D101-A's Forget all: not read.
+- the owner's own server's audit after D101-A's Forget all: not read;
+- the owner's phone check of Blocks 19 to 21 and of the fixes after them:
+  not done yet, each block's Verification as written,
+  Block 20's step 9 for D117-A among them;
+  on the phone also the tabs' marks at their corners and the toast over the
+  settings' foot at its width (Block 19);
+  discovery on the home LAN after D121-A, which the emulator cannot hear;
+  the app's pages as before after D120-A;
+- a second Back while the question of a server's settings with changes shows
+  leaves the app: on Android 8 to 11, where leaving ends the activity,
+  the draft is then lost; on 12 and later it is kept (Block 19);
+- the connect page's sprite has no `mark-warn` nor `mark-x`,
+  so a badge of a warning or a failure draws no mark there (Blocks 19 and 20);
+- "Forget all stored credentials" wraps onto two lines in the list's ☰,
+  as it did in the card's head (Block 19);
+- ⓘ's fingerprint wraps over about eight short lines at 390 px,
+  its copy icon beside the middle (Block 20);
+- the WebView fetches its fonts from Google Play services' provider at every start,
+  and no setting of the app's turns that off:
+  a death of that process in the WebView's first seconds can still end the app on a phone,
+  rarely (D120-A); the emulator suite runs without it (D122-A);
+- a load given up for another (`ERR_ABORTED`, Back while a server's page loads)
+  has no reliable emulator case (Block 19);
+- D128-A's hardening, not taken: the caller checked before a message is parsed,
+  and a size cap on messages;
+- D129-A's path on Android 8.0 and 8.1, fixed by reading,
+  CI's emulator running API 34 alone;
+- D130-A's limit: a session without a code, a `held` record from before D112-A
+  that no check has seen, is never marked as leaving;
+- D131-A's limit: a replacement after the check's held step still lets the list
+  and each revoke go with the old token,
+  a `401` on the check's own request alone;
+  closing it would put network I/O under the lock;
+- no test for D133-A's one lock over two reads, nor for `look`'s two tests of
+  Exit (D134-A): neither has a seam.
 
 **Names chosen here**, routine and not decisions of the owner's:
 the directories `app/core`, `app/android`, `app/ios`;
@@ -985,6 +1552,23 @@ the audit's action `token.revoke_code` and its texts `log.action.token.revoke_co
 the app's file `gone.json`; the texts `connect.sessionDown`,
 `connect.sessionPending`, `connect.keyPending`, `connect.signedOutPending`,
 `connect.loginOffPending` and `connect.removedPending`.
+Built with v1.6's fixes: the classes `Leaving`, `ReturnAsk`, `Lan` and `NsdLan`,
+`StoppedIO`, `Sessions.replace` and `MainActivity.listen()`;
+the tests `ManifestTest` and `DiscoveryTest`;
+the emulator kit's `Host.stamp` and `refusedSince`.
+With v1.7: the header `X-Massimo-Key-Proof` and its fields `t`, `w` and `s`;
+the columns `tokens.bind_key`,
+`tokens.refused_from` and `tokens.refused_at` and their migration `<NNNN>_token_bind`;
+a key's `bind_key`, `bound`, `refused_from` and `refused_at`;
+`/healthz`'s feature `key_proof`;
+the error codes `clock_off`, `key_bind_bad`, `key_bind_list` and `key_bound`;
+the proof's label `massimo key proof v1` and its purposes `request` and `make`;
+`internal/server/keyproof.go`; in the app the classes `BindKey` and `KeyProof`,
+and the Keystore alias `massimo.bind.<id>`;
+the bridge's `proof()`, `login.status()`'s `bound` and a server's `bound`;
+the texts `connect.loginBound`, `connect.loginUnbound`, `connect.bindOld`
+and `connect.clockOff`;
+the branch `claude/mobile-bound-sessions`.
 
 **Not in this plan:**
 
@@ -996,9 +1580,12 @@ the app's file `gone.json`; the texts `connect.sessionDown`,
   fingerprint follows whichever sign-in succeeded, but a provider's page in
   the WebView is untested;
 - the life of a key, its idle limit, end date and re-key: AP KeyLife v1.0, above;
-- sessions bound to the phone by proof of possession (D114-A),
-  a key kept in the Keystore signing each request:
-  a plan of its own, proposed to the roadmap's owner;
+- a proof per request over its method and URL (DPoP, RFC 9449, or RFC 9421),
+  D114-A's first design: not in this plan, D147-E signing a window instead;
+  Block 22's key pair would serve it,
+  should a signature ever have to name its request;
+- a browser's session bound by a WebCrypto key (D154-A):
+  a later plan, if wanted;
 - a manual order of the server list (D95-A): a later plan, for the roadmap's owner;
 - showing the user manual in the app (D37-A): a plan of its own;
 - saving a file the page offers (a backup's download): the app says it
@@ -1066,6 +1653,22 @@ Before Block 20 starts, AP ErrorCodes' session is told of D115.
 Block 20 changes shared parts of the server's page (`src/chrome/`, `src/signin/`,
 `src/shared/`, `src/profile/`, `components.js`, `login.js`):
 any session changing them then is told before it starts.
+Blocks 21, 19 and 20 ran so, and merged on 2026-11-28. v1.6's fixes,
+D118-A to D136-A, ran each in a small pull request of its own from `main`,
+for 0.18,
+built by a Sonnet builder and read by an Opus reviewer before its push,
+CI's run the test.
+No builder or reviewer runs `./gradlew --stop`:
+it stops every Gradle daemon of the user, another session's build among them,
+as a reviewer's did on 2026-12-06.
+Block 22 starts from `main`, which holds the fix run since PR #592,
+for 0.19 (D158-B); its server's commit first, of its own, by this plan (D157-A).
+Nobody is told: AP KeyLife's session is completed and ready to archive,
+and Block 22, step 1, records what the block changes of KeyLife's code.
+Its migration's number is asked of the release session at the block's start.
+Its page's change to the bearer's helper and My profile's row is shared code,
+so any session changing `app.js` or `src/shared/tokens.tsx` then is told.
+v1.7 itself goes onto `main` alone, `maint/0.18` keeping v1.6 (D159-A).
 
 ## Analysis
 
@@ -1093,6 +1696,7 @@ so that the connect page gets the server list and a server's page only what is i
 | the phone's key in My profile, the sessions left | `login.status`'s `key_id`, `setToken`'s answer, a server's `login_key` and `unended` | 16 |
 | the list's ☰, Exit, Store login, pull down, a page that fails to load | `about`, `exit`, `keep`, the event `refresh`, the handover `#unreachable=<id>` | 19 |
 | the session held, recorded across the process's end | a server's `held` | 21 |
+| the session bound to the phone, every request signed per window | `proof`, `login.status`'s `bound`, a server's `bound` | 22 |
 | the server on the phone | `core.*`, the event `core` | 7 |
 | push to this phone | `push.*`, the event `notification` | 11 |
 
@@ -2415,6 +3019,211 @@ The emulator suite clicks Turn off and Remove by their classes
 those cases open the section first all the same, as a user does,
 and so do the cases Block 21 adds.
 
+### Sessions bound to the phone (Block 22)
+
+Read on `main` at `merge: maint/0.18 into main, with the store dump's loopback flags`,
+2026-12-09, in the code alone.
+
+**The threat**
+(D114-A).
+A token is a bearer: whoever presents it is let in.
+What the phone holds, and where:
+
+- the kept key, an API key of the user's (D22-A), sealed under the app key,
+  a Keystore key that asks the prompt at every use,
+  sealing included (`LoginKey.kt`;
+  from Android 11
+  `setUserAuthenticationParameters(0, AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL)`):
+  a copy of the app's files opens nothing; the adapter alone sends it,
+  to `POST /api/v1/login/key` and to the revokes;
+- the session, in the app's memory where `ask` is `return` or `start`,
+  sealed under a Keystore key without a prompt where it is `logout` (`KeystoreSealer.kt`);
+  the page holds it in the WebView's memory and sends it with every request,
+  over plain HTTP too at a private address (D36-A);
+- the revoke codes, unsealed, which end tokens and let nothing in (D112-A).
+
+So a copy of the files is not the copy that matters.
+A bearer is read in transit (plain HTTP on the home network,
+a proxy that logs its headers, a certificate the user was made to trust),
+from the page (a script in it), or from the phone's memory (a rooted phone,
+a debugger), and used from wherever the thief is.
+The session is the most exposed, sent with every request;
+the key is worth the most, ending only by KeyLife's idle limit or an end date.
+
+**Five designs**, as the owner saw them at the gate (D147):
+
+- **A, the owner's input (D138-A): the key's address list moved by the phone.**
+  A second Keystore key per kept login signs a request that moves the key's
+  address list (`allowed_from`, AP KeyLife v1.3,
+  Block 11) to wherever the phone is;
+  a session follows its key's list (`liveTokenColumns`).
+  A copy works only from where the phone is now.
+  But each move costs a signed round trip,
+  a thief behind a carrier's NAT or on the same Wi-Fi passes,
+  and a proxy the server does not trust blocks the move.
+- **B, D114-A's: each request signed**
+  (DPoP, RFC 9449, or HTTP Message Signatures, RFC 9421),
+  a proof per request over its method, its URL and a fresh nonce or time.
+  A copy works nowhere;
+  but the page asks the adapter for a proof before every request,
+  and the server checks a signature and a replay cache on every request
+  and rebuilds the URL behind a proxy.
+- **C: the start signed alone.**
+  The key is let in only with a proof over a nonce;
+  its session stays a bearer until it ends.
+- **D: a shared secret in the Keystore (HMAC).**
+  The phone sends a code per 30-s window in a header,
+  as an authenticator app does.
+  Short and cheap; but the server holds the secret too:
+  a leaked server database,
+  or the one request that sends the secret at the key's making,
+  gives the codes away, and the server could make the phone's code.
+- **E, decided (D147-E): a key pair of the phone's, a signature per window.**
+  The phone makes its own EC P-256 key pair in the Keystore per kept login;
+  the private key is never exported and asks no prompt.
+  The public key is sent once, when the phone's API key is made,
+  and the server keeps only that.
+  Once per 30-s window the phone signs the window and its own time,
+  and every request in that window carries that signature in a header
+  (`X-Massimo-Key-Proof`, D151-D).
+  The server checks one signature per key and window and keeps the result;
+  a request of a bound key, or of a session made from it,
+  without a good signature is refused (D150-F).
+  A copied key or session is worth nothing anywhere without the private key,
+  the phone's own address included; there is no address list and no rebind.
+  Over D it gains that a leaked server database gives nothing,
+  that no secret travels when the key is made,
+  and that the server cannot make the phone's signature;
+  it costs a longer header, a signature of about 70 bytes.
+
+**What E asks of each part.**
+
+- **The server.**
+  One ECDSA check per key and window, then a lookup:
+  the cache keeps, per key, the window last checked and its signature.
+  A bound token's request without the header, with a signature that fails,
+  or with a window that is neither the server's current one nor the one before,
+  is refused (D150-F).
+  The phone's time in the header serves one purpose:
+  where it is more than 15 s off the server's,
+  the `401` names the offset (D152-C).
+  Nothing depends on the client's address,
+  so neither a carrier's NAT, the home network nor a proxy changes anything,
+  and `-trusted-proxies` plays no part.
+  A session finds its key's public key as it finds its key's list today
+  (`liveTokenColumns`, `internal/store/tokens.go`).
+- **The page.**
+  It adds the header where it adds the bearer, through one helper:
+  `apiRequest` (`internal/server/ui/app.js:328`) and `apiRaw` (line 596).
+  It asks the adapter for the window's header once per window (the bridge's `proof()`,
+  version 8) and keeps it until the window passes.
+  An EventSource sends no header,
+  but its ticket is taken by a request that carries one;
+  a backup's download goes through `apiRaw`;
+  a `keepalive` request as the page hides takes the header kept.
+- **The adapter.**
+  It signs in Kotlin, once per window,
+  and adds the header to its own requests (`ServerApi`):
+  the checks, the revokes, Turn off and the login with the key.
+- **iOS**
+  (Block 9).
+  The Secure Enclave makes P-256 keys alone, signs ECDSA with SHA-256
+  and gives the signature in DER as the Keystore does,
+  without a prompt where its access control asks `.privateKeyUsage` alone;
+  its public key comes as a bare point, which a fixed prefix makes an SPKI.
+  The page's `proof()` is a reply over `WKScriptMessageHandlerWithReply`.
+- **KeyLife's rules.**
+  A bound key holds no list (D156-C):
+  a phone moves between networks, which a list would lock out (D25-A),
+  and the switch that lets a listed key manage other users (D26-A, D45-A)
+  wants a host the user chose.
+  A new secret given elsewhere would go to someone without the private key,
+  and the key would be of use to nobody (D156-C).
+- **Replay.**
+  Within its window a signature is taken again, by design (D152-C):
+  no nonce, no record of the proofs used.
+  A capture needs TLS broken, the phone's memory read,
+  or a listener on the home network where the server answers plain HTTP (D36-A);
+  whoever can do that reads the bearer too,
+  and the signature serves for at most a minute, with that one key.
+- **The clock.**
+  The phone signs the window of its own time less 15 s,
+  and the server takes its current window and the one before:
+  a phone within 15 s of the server is always taken,
+  and one further off is refused with its offset named.
+
+**The fingerprint at every start**
+(D149-A).
+Today `ask` decides it per server (D24-C, D30-A): `return`, `start`,
+the default, or `logout`; the prompt opens the kept key,
+sealed under a key that asks it at every use.
+
+- Under D147-E the signing key must ask nothing:
+  a key that asked at every use would ask every 30 s.
+  It is made without a prompt,
+  the phone unlocked required where the platform offers it;
+  nothing new is asked at a start.
+- A session kept across starts, as `logout` keeps it,
+  is worth nothing to a thief under D147-E without the private key.
+  What the prompt at a start still guards is the phone in another's hand,
+  which no binding guards.
+- A Keystore key with a window,
+  the phone's unlock counting as the prompt for some seconds,
+  would spare the prompt at a start just after the unlock;
+  it changes the app key's spec (D63-A):
+  every kept login sealed anew with one prompt,
+  and the prompt asked without a crypto object.
+
+D149-A keeps `ask` as it is,
+and the hint of its three choices says what each guards now (Block 22, step 3).
+
+**The answer to a refused signature**
+(D150-F).
+A key held to addresses, or its session,
+used from another address is `403 key_address_refused` today:
+"this key is held to its own addresses, and <address> is not one of them",
+the address the caller's own (`keyFromRefused`, `errcodes_keys.go`).
+A token revoked, logged out or ended is `401 token_wrong`,
+"missing or wrong token".
+Neither counts toward the lockout (`errEndedToken`, `guessed`),
+while a token nobody holds does.
+So a thief holding a copied listed key learns that the key lives.
+A code of its own with the `401`'s words hides nothing:
+the thief reads the code as the app does.
+Under D147-E the phone's key holds no list;
+a copy of it, or of its session, meets a missing signature.
+D150-F answers that as an ended key is answered,
+`401 token_wrong`, counted toward no lockout,
+so the thief cannot tell a live bound key from an ended one;
+and it answers a list the user set alike,
+so that no refusal tells a thief that a key lives.
+The difference stays where only the key's owners look:
+the key's row under My profile, with its last refused use,
+the time and the address, and the server's Warn line.
+KeyLife's `403` for a list has been released behaviour since v0.18.0-alpha.1,
+so D150-F changes a released version,
+with a bullet under Changed in 0.19 (Block 22, step 1).
+Its cost: a script or an integration held to a list,
+whose host's address changes, reads "missing or wrong token"
+where it read the refused address,
+and its user finds that address on the key's row.
+The `403` of a disabled user or role stays.
+
+The phone never sends a bound key's request without its signature,
+so a `401` on a bound login means that its key or its session ended or was revoked,
+or that its clock is off, which the answer names (D152-C).
+The fix run of PR #592 reads it as it reads a refused key today:
+D137-A's Turn off and D142-A's one question at the next sign-in.
+D143-A and D145-A concern a new secret given elsewhere,
+which a bound key does not take (D156-C);
+they stay for logins kept before binding, until D155-C replaces them.
+D141-A's `403` on the key's own revoke now comes from a disabled user or role alone.
+A login kept before binding whose key a user held to a list
+meets a `401` at Turn off from another address where it met that `403`,
+its key still valid;
+the app then sends its revoke code at once (D160-A),
+as D141-A does after a `403`.
+
 ### Risks
 
 - gomobile is experimental by its own README; the core's surface is small,
@@ -2492,6 +3301,26 @@ and so do the cases Block 21 adds.
   and fills neither the store nor the log.
 - The sections (D111-A, Block 19) put Remove and the key's lines one tap deeper;
   the Login tab's dot keeps a key or a session left in sight.
+- Sessions bound to the phone (D147-E, Block 22):
+  a signature is taken again within its window, by design (D152-C),
+  so whoever captures a request's header, where TLS is broken, the phone's
+  memory read or the server answers plain HTTP on the home network,
+  can use it with the token for at most a minute;
+  a script running in the server's page can ask the adapter for the window's
+  header while the page is open, as it can use the session today.
+- The phone's clock (D152-C): a phone more than 15 s off the server is refused
+  until its clock is set right; the answer names the offset.
+- The signing key asks no prompt (D149-A): whatever runs inside the app while
+  the phone is unlocked can sign with it, on a rooted phone too;
+  it cannot take the key away.
+- A server taken back to a binary before the migration takes a bound key as a
+  bearer (D155-C), until it is updated again.
+- A refused signature, or an address outside a key's list,
+  writes the key's row, at most once a minute (D150-F).
+- A list's refusal is `401 token_wrong` (D150-F):
+  a script or an integration whose host's address changes
+  reads "missing or wrong token" where it read the refused address;
+  the key's row under My profile names that address.
 
 What changes, by file, in the blocks still to run:
 
@@ -2500,16 +3329,13 @@ What changes, by file, in the blocks still to run:
 | `app/core/*.go`, `go.mod`, `Makefile` | 1 | the bound package, the `tool` directive, the targets |
 | a merge request to `fdroiddata` | 5 | the recipe; here `app/README.md`'s section |
 | the Play Console | 6 | the owner's; `app/README.md` records the steps |
-| `app/android/**` | 7, 11, 19 to 21 | the service and its server kept open; push; Exit, Back, pull down, Store login, `about`, a page that fails to load; the sessions with the process and `held`, a fingerprint tap's check, the revoke codes, `gone`, no refused logout, the emulator's cases |
-| `app/ios/**`, `.github/workflows/ci.yml` | 9 | the Xcode project, the macOS job |
-| `internal/server/ui/connect.html`, `connect.js`, `components.js`, `style.css`, `i18n/*.json`, `tools/ui-test/` | 19 | ☰ in the header with the version row and Exit, the width, the order, Back, a server's settings in three sections with the certificate in place, `signEl`, Store login, pull down, `#unreachable=<id>`, Show in My profile probing first |
-| `internal/store/tokens.go`, its migration, `internal/server/auth.go`, a route of its own, `internal/server/audit.go`, `internal/server/errcodes.go`, `ui/i18n/*.json` (`err.*`, `log.action.*`), their tests, `docs/api-v1.md`, `docs/api-v1-openapi.yaml`, `docs/store.md` | 21 | the revoke code: `tokens.revoke_hash`, its fill at a token's making and use, `POST /api/v1/tokens/revoke`, its action `token.revoke_code` |
-| `internal/server/ui/src/chrome/Menu.tsx`, `src/shared/server.tsx`, `src/shared/copy.tsx`, `src/shared/password.tsx`, `src/signin/`, `src/profile/`, `components.js`, `login.js`, `style.css`, `i18n/*.json`, `tools/ui-test/`; `internal/server/` where a sign-in route does not trim | 20 | the server's ☰, the version row, the copy's toast, the card's line, the command, the password pair, Sign out to the list, My profile's failures, the name trimmed |
-| `internal/server/users_api.go`, its test, `docs/api-v1.md` | 21 | a cancelled request |
-| `internal/server/ui/connect.js`, `i18n/*.json`, `tools/ui-test/` | 21 | the list while a server does not answer, the codes pending; D103-A's UI case |
-| `docs/app.md`, `docs/ui.md`, `docs/user-manual.md` | 11, 19 to 21 | push; the contract's versions 6 and 7, the list, the menu and the cards, the sessions |
+| `app/android/**` | 7, 11, 22 | the service and its server kept open; push; the key pair, the window's signature on every request, a login kept before bound, the emulator's cases |
+| `app/ios/**`, `.github/workflows/ci.yml` | 9 | the Xcode project, the macOS job; Block 22's key in the Secure Enclave |
+| `internal/store/tokens.go`, its migration, `internal/server/keyproof.go`, `auth.go`, `users_api.go`, `features.go`, `errcodes_keys.go`, `ui/i18n/*.json` (`err.*`), their tests, `docs/api-v1.md`, `docs/api-v1-openapi.yaml`, `docs/store.md` | 22 | `tokens.bind_key`, `refused_from` and `refused_at`; the header checked per key and window; the clock's offset named; a bound key's rules; `key_proof` |
+| `internal/server/ui/app.js`, `src/shared/tokens.tsx`, `connect.js`, `i18n/*.json`, `tools/ui-test/` | 22 | the header beside the bearer through `proof()`; My profile's row; the Login section's lines |
+| `docs/app.md`, `docs/ui.md`, `docs/user-manual.md` | 11, 22 | push; the contract's version 8, the binding |
 | `app/README.md`, `README.md`, `docs/roadmap.md`, `GUIDELINES/wip/HANDOVER.md` | 10 | the documents; the roadmap and the handover by the coordinating session |
-| `CHANGELOG.d/` | 1, 7, 9, 11, 19 to 21 | a fragment per change |
+| `CHANGELOG.d/` | 1, 7, 9, 11, 22 | a fragment per change |
 
 ## Implementation Plan
 
@@ -2534,7 +3360,10 @@ Each new test is seen failing with its fix undone.
 (Block 8, "As built").
 Nothing reaches a real Cube or a box: the fake Cube answers;
 a phone is the owner's, used on the owner's word.
-Every commit cites `AP MobileApp v1.6, Block <n>`;
+No builder or reviewer runs `./gradlew --stop`,
+which stops every Gradle daemon of the user, other sessions' builds among them.
+Every commit cites `AP MobileApp v1.7, Block <n>`,
+a block run under v1.6 having cited v1.6;
 a block's bullet is a fragment, `CHANGELOG.d/<Heading>/<branch>.md`;
 a pull request per block.
 The app's bullets of Blocks 3 to 18 are frozen into 0.17 on `maint/0.17`:
@@ -2817,7 +3646,9 @@ The pull requests' commits:
 
 1. `app/ios`:
    the Xcode project and the adapter of the Analysis,
-   the login by fingerprint through the Keychain;
+   the login by fingerprint through the Keychain,
+   and Block 22's binding through a key of the Secure Enclave (the Analysis,
+   "Sessions bound to the phone", iOS);
    the XCFramework from `make app-core-ios`; the licence exception text.
 2. `.github/workflows/ci.yml`:
    the macOS job.
@@ -3707,6 +4538,59 @@ the connect page's call within 59 s); CI's job passed with the guard.
 
 ### Block 19: The list
 
+Done on 2026-11-28, metaworx/massimo#497, under the owner's `PLAN++` on v1.6,
+in the three commits the plan names and a fourth from the pull request's re-review,
+"fix(app):
+A plain-HTTP server's Certificate section says so while it is probed";
+its phone check is open.
+
+**As built:**
+App settings takes the card's own text, `connect.app`;
+☰ keeps its name, `connect.menu`, and is hidden in a browser, as the list is.
+The version row is in the markup, filled where the bridge has `about`;
+its copy closes ☰ a task after the copy's own listener, the focus on ☰.
+Exit's icon is a power sign of Massimo's own (`icon-power`),
+the connect page having a sprite of its own.
+Store login's failures and a prompt not passed take the sign-in's words
+(`login.keepError`, `login.keepFailed`); off while the server does not answer,
+it takes Show in My profile's title; `connect.storeLoginPlain` says why at
+plain HTTP outside the home network, and `connect.storeLoginNoBiometric`
+without a strong biometric, which `about()` now tells as `can` (version 7).
+The kept login's line is drawn with the session's lines.
+Back: the page pushes its first history entry half a second after its load
+(`BACK_READY_MS`),
+and only once the user has touched it (`navigator.userActivation.hasBeenActive`),
+since Chromium's history intervention has Back pass over an entry a page adds
+before any user activation;
+a panel the handover opens at the start has its entry at the first touch,
+and Back before that leaves the app.
+Back's question takes the place of Connection's Cancel and Save,
+Discard (`connect.discard`) or Stay (`leave.stay`);
+while it shows there is no entry, so a second Back leaves the app.
+Cancel gives the fields what is kept again; Back or ✕ close (D94-A).
+Add server and App settings open beside a server's settings, as before;
+Back closes the panel opened last (`conn.panels`).
+Exit answers the page no more, and its flag stops `Sessions` and `Codes`,
+so that a check answered after Exit writes, revokes and posts nothing.
+Connection's tab panel is a `div` holding the form,
+axe refusing the role on a `form`; the tabs' marks sit at their tab's corner,
+with 8 px of padding, so that German, Dutch and Italian fit at 390 px;
+Login with nothing in it says so (`connect.loginNone`);
+`signEl(kind, state, {cls, key, label})`.
+The Certificate section keeps what the last probe found while the next runs,
+shows a changed certificate (`connect.fpChangedTitle`, `connect.fpOld`,
+`connect.fpNew`),
+says during a first probe that it shows once the server answers,
+and over plain HTTP that there is none.
+A name or a LAN address saved meanwhile reaches the fields the user has not
+changed (`takeKept`).
+Show in My profile and the handover's toast wait for the server's latest probe (`probed`);
+a server without a name is named by its address (`shownName`).
+`onReceivedError` passes over a load while the certificate's dialog shows and
+`ERR_ABORTED`; the opened server's origin decides.
+The emulator stands in a page that fails to load by the address closed after the probe;
+the pull down is a UiAutomator swipe.
+
 D90-A to D95-A, D96-A on the list's menu, D108-A, D109-A, D111-A,
 and the points taken as written for the list:
 the version row, Back, a server's settings, Store login and pull down
@@ -3930,6 +4814,41 @@ each step after what it needs:
 
 ### Block 20: The menu and the cards
 
+Done on 2026-11-28, metaworx/massimo#506, after D115-D and D117-A,
+in two commits: "feat(ui): The menu's app entries last,
+the version's copy at the foot, one eye for a new password" and "feat(app):
+A removed server's revoke codes follow its node to a server of the list";
+its phone check is open, with a ninth step for D117-A: A stopped,
+Remove A with its login kept, A started, A added again:
+its settings list the key and the session left, waiting,
+and A's audit ends them at the first contact.
+
+**As built:**
+Step 4, D115-D: AP ErrorCodes' Block 6 had already made `copied` call
+`showBubble(text, el)` and taken `data-copied`, its CSS and `#copy-status` away,
+so D97-A's removals were done;
+what D115-D adds is the version rows' word at the window's foot (`copied(null, ok)`,
+a `foot` option of `copyable`, `copyIcon` and the parts' `Copy`,
+`CopyIcon` and `CopyPair`); every other copy keeps the bubble above its control,
+and a failed copy its own words.
+Step 3: the server's version row had no copy icon and gets one;
+its copy closes ☰ through `Copy`'s new `after`, with no timer.
+Step 1: the rule after Personal settings goes too where nothing follows it
+(`menu-app-sep`, `menu-out-sep`).
+Step 9: where the app's `connect()` fails, Sign out shows the sign-in card as
+in a browser.
+Step 8: the repetition's line keeps its place, as tall as its text,
+so that the centred card does not move; one eye for the pair is a `shown`
+state `NewPassword` holds, `eye={false}` on the second field.
+Step 11, D107-A: nothing to trim, every path trims already
+(`store.NormalName` at the server); `TestSignInTrimsTheName` and
+`test_opaque.py` show each path.
+The fragments: Block 15's bullets that Block 20 changes ship in 0.17,
+so its changes have bullets of their own;
+D117-A amends Block 21's unreleased bullet.
+D117-A: the step of its own, as decided (the Discussion);
+`Codes` takes `revoke`, a seam the JVM test reads the posted pin through.
+
 The points taken as written for the server's page,
 D96-A, D97-A, D98-A, D104-A and D107-A
 (the Analysis, "The menu and the cards"),
@@ -4053,6 +4972,53 @@ each step after what it needs:
 8. a browser at A: ☰ with one rule where the app's entries are not.
 
 ### Block 21: The sessions
+
+Done on 2026-11-28, metaworx/massimo#496, under the owner's `PLAN++` on v1.6,
+in the four commits the plan names, the server's two first,
+and a fifth from the pull request's re-review, "fix(app):
+A session sealed before a restart keeps the key it was made from";
+the emulator job's first run failed in the emulator's setup, before any test,
+and its rerun passed.
+Its phone check is open: steps 1, 3,
+5 and 7 are what the emulator could only stand in for.
+
+**As built:**
+The migration is `0100_token_revoke`, the first of `main`'s block,
+none of AP KeyLife's nor AP ServerBackup's having merged;
+two store tests that took the schema's version for the number of migrations
+count the migrations now, or migrate up to their own.
+D106-A: `userFail` answers a context that ended `503`,
+its own words and no `Retry-After`;
+the store's `ErrBusy` keeps `passwordBusy`'s answer,
+only a password check or hash raising it;
+`passwordFail` is the password routes' helper;
+the route's test drives the wrapper's steps with the context ended.
+The route's refused requests, a locked-out address's `429` among them,
+are counted per address and minute apart from the address's other refusals
+(`codeRefusals`), so that neither hides in the other's row.
+`RevokeByCode` looks the code up by a plain read and begins the write only for a match;
+it shares `RevokeToken`'s statements (`revokeToken`) and revokes a token past its end too;
+the hash is written by `addToken`, `AddKeySession` and `TouchToken`.
+The servers' store moved into `MassimoApp`, beside the keeper and the checks,
+one store per process writing the `held` records.
+The code is written at an unseal by `AppKey.Step.open`.
+An entry left is equal to another by its token alone,
+so that the notes that end or match it find it whatever its code says.
+Remove looks for the server's address once, before its turn-off.
+An answer's `pending` is the call's own:
+whether what that call left carries its code.
+Sign out and Sign out of all note the session in `unended` before the logout,
+and take it away once the server ended it.
+The `held` record keeps the key the session was made from (the re-review),
+so that D100-A holds after a restart too.
+A probe still running keeps what the last one found;
+the first shows no server down.
+`MassimoApp.exit` did what Exit needs before Block 19 gave it its button.
+The emulator cannot end the app's process, its instrumentation running in it:
+`MassimoApp.exit()` and a relaunch stand in for a new process,
+and a closed address, `https://127.0.0.1:9/`, for a server that does not answer;
+`HeldTest` waits 65 s for the rows of refused requests,
+written once their minute is over; the night mode is `cmd uimode night yes`.
 
 D100-A, D102-A, D103-A's two test cases, D105-A and D112-A's app half in the app,
 D106-A and D112-A's server half in the server
@@ -4333,19 +5299,216 @@ the server's audit read after each, each step after what it needs:
 7. A stopped, Remove A with its login kept; A started, the app started again:
    the key and the session ended, A no longer in the list.
 
+### Block 22: Sessions bound to the phone
+
+D138-A, with every decision of its gate taken:
+D147-E, D148-C, D149-A, D150-F, D151-D, D152-C, D153-C, D154-A, D155-C,
+D156-C, D157-A, D158-B and D160-A (the Analysis, "Sessions bound to the phone").
+**Goal:** a key or a session copied off the phone is worth nothing anywhere
+without the phone's private key;
+the user sees, under My profile, that a copy was tried.
+One pull request on `claude/mobile-bound-sessions`, from `main`,
+for 0.19 (D158-B); its first commit the server's, of its own (D157-A).
+Nobody is told (D157-A): step 1 records what it changes of AP KeyLife's code.
+The bridge's contract goes to version 8.
+
+1. The server (`feat(api): A key bound to its phone answers only with the
+   phone's signature`):
+   - the migration `<NNNN>_token_bind` and its down part;
+     its number is asked of the release session at the block's start,
+     0.19's migrations being 02xx, and 0200 perhaps AP SecondFactor's already:
+     `tokens.bind_key`, the public key an SPKI in base64url, P-256 alone;
+     `tokens.refused_from` and `tokens.refused_at`;
+     added columns, null for every row,
+     the store's reader version raised as the migrations ask;
+   - `internal/server/keyproof.go`:
+     the header `X-Massimo-Key-Proof` read, its window and the phone's time;
+     `ecdsa.VerifyASN1` of the SHA-256 of the fixed text (D151-D),
+     one test vector shared with the app's test; per key,
+     the window last checked and its signature kept in memory;
+   - the wrapper's check of a token (`resolve`, `internal/server/auth.go`):
+     a request of a bound key, or of a session made from it,
+     without a good signature for the server's current window or the one before
+     is `401 token_wrong`, counted toward no lockout (D150-F);
+     the key's row takes the address and the time in `refused_from` and `refused_at`,
+     at most once a minute per key; a Warn line, as for a list's refusal;
+   - a header whose time is more than 15 s off the server's is `401 clock_off`,
+     "this phone's clock is <offset> off", answered before the token is read,
+     counted toward no lockout (D152-C);
+   - `POST …/tokens` takes `bind_key` and one proof of purpose `make` for an API key:
+     a key malformed, not P-256 or whose proof fails is `400 key_bind_bad`;
+     beside `allowed_from` or `manages_users`, `400 key_bind_list` (D156-C);
+   - `PUT …/tokens/{id}` refuses `allowed_from` and `manages_users` on a bound key,
+     and `POST …/tokens/{id}/rekey` refuses a bound key,
+     `409 key_bound` (D156-C);
+   - a key's view gains `bound`, `refused_from` and `refused_at`;
+   - `/healthz`'s features gain `key_proof` (`features.go`);
+   - the error codes with their texts in each language
+     (`internal/server/errcodes_keys.go`, `ui/i18n/*.json`);
+   - `docs/api-v1-openapi.yaml`, then `make api-types`;
+   - a list the user set refuses with `401 token_wrong` (D150-F),
+     a change of what v0.18.0-alpha.1 released:
+     `keyFromRefused` (`auth.go`) answers as for an ended token,
+     counted toward no lockout, its Warn line kept,
+     and writes the key's row, `refused_from` and `refused_at`,
+     at most once a minute, as a refused signature does;
+     the stream's ticket and its keep-alive, which call it, follow;
+     `key_address_refused` withdrawn from `errcodes_keys.go`,
+     from `ui/i18n/*.json` and from `docs/api-v1.md`'s table;
+     `docs/api-v1.md` and `docs/reverse-proxy.md` say `401` for the list,
+     and its cost there:
+     a script or an integration held to a list, its host's address changed,
+     reads "missing or wrong token",
+     its user finding the refused address on the key's row;
+     the `403` of a disabled user or role stays as it is;
+     the bullet under Changed in 0.19, a fragment
+     `CHANGELOG.d/Changed/<slug>.md` of its own;
+   - what this changes of AP KeyLife's code, recorded here (D157-A):
+     `resolve`, `keyFromRefused` and its error code,
+     `postToken`, `putToken`, `rekeyToken`, a key's view,
+     and KeyLife's tests of them, `TestKeyFromAddress` among them;
+     a key without `bind_key` behaves as v0.18.0-alpha.1 released it,
+     but for its list's `401` (D150-F);
+   - tests: `TestKeyFromAddress` and the other cases of `key_from_test.go`
+     that expect the `403`,
+     each now `401 token_wrong`, uncounted, the row written;
+     `keyproof_test.go` (the vector;
+     the current and the previous window taken,
+     an older and a later one refused; another key's signature; no header;
+     the cache; the clock's offset named for an unknown token too),
+     `login_key_test.go` (a bound key's login with and without the header),
+     the token routes' tests (`bind_key`, `key_bind_bad`, `key_bind_list`,
+     `key_bound` for a list, the switch and a new secret),
+     a session made from a bound key refused without the header,
+     the store's migration tests,
+     and `TestOpenAPICoversRoutes` and `TestErrorCodes` as they stand.
+2. The app's key (`feat(app): A kept login signs its every request with a key
+   of the phone's`):
+   - `BindKey.kt`:
+     per kept login a Keystore key pair `massimo.bind.<id>`, EC P-256,
+     `PURPOSE_SIGN`, SHA-256, no user authentication,
+     `setUnlockedDeviceRequired(true)` from Android 9,
+     in StrongBox where the phone has it; its public key as an SPKI;
+     deleted with the kept login, by Turn off, Forget all,
+     Remove and where the app key is taken (D153-C);
+   - `KeyProof.kt`:
+     the text, the signature in DER, the window of the phone's time less 15 s,
+     one signature kept per window, the header; its clock a seam for the tests;
+   - Store login sends `bind_key` and a proof of purpose `make` with the key's making;
+     a server without `key_proof` keeps the login as today (D155-C);
+   - `ServerApi` adds the header to every request of a bound login:
+     the checks, the revokes, Turn off and the login with the key;
+   - a login kept before binding, at a server with `key_proof`:
+     the card asks the password once, at its first use;
+     after that sign-in the app keeps a new,
+     bound login and revokes the old key (D155-C);
+   - a `401 clock_off` says the offset in the app's words;
+   - where the Keystore no longer gives the signing key,
+     the login is turned off as Turn off does,
+     its key ended by its revoke code (D153-C);
+   - a `401` on the key's own revoke at Turn off (`Sessions.revokeWithKey`)
+     sends the key's revoke code at once too, as D141-A does after a `403`;
+     the key stays noted as refused, Turn off's words unchanged (D160-A);
+   - nothing sent after Exit, as D134-A has it;
+   - tests: `KeyProofTest` (the vector, the window's edges),
+     `SessionsTest` (Turn off's `401` and its code too),
+     `ServerApiTest`, `LoginStoreTest`,
+     and the `FakeServer`'s check of the header.
+3. The page and the list (`feat(app): The page sends the phone's signature with
+   its every request`):
+   - the bridge's `proof()` (version 8) on a server's page:
+     the window's header, or none for a login not bound;
+     `login.status()` gains `bound`, the connect page's server its `bound`;
+   - `app.js`:
+     one helper adds the header where the bearer goes,
+     `apiRequest` (line 328) and `apiRaw` (line 596),
+     in the app on a bound login, asked once per window and kept;
+     the stream's ticket is taken with it; a browser is unchanged;
+   - the connect page's Login section:
+     "Bound to this phone" (`connect.loginBound`),
+     "Kept before binding: the next sign-in binds it" (`connect.loginUnbound`),
+     "This server cannot bind the login" (`connect.bindOld`);
+     a clock off: "This phone's clock is <offset> off" (`connect.clockOff`);
+   - the hint of the fingerprint's three choices (`connect.askHint`)
+     says what each guards: the binding a copy,
+     the fingerprint the phone in another's hand (D149-A);
+   - My profile's key row: "bound to its phone",
+     and "last refused <time>, from <address>" where a key or its session was
+     refused (`src/shared/tokens.tsx`);
+   - tests: `test_connect.py` (the lines, version 8),
+     the profile's and the users' tests for the row,
+     the helper's header through a fake bridge;
+     the emulator suite: a kept login binds, its key a Keystore EC key;
+     every request carries the header;
+     a copied session refused without it, and the row written;
+     a clock off, stood in for by an offset given to the signer's clock,
+     its offset named;
+     a signing key deleted under the login, and the login turned off;
+     a login kept before binding asking the password once.
+4. The documents: `docs/app.md` (the binding, the header,
+   the contract's version 8, the Login section's lines;
+   its line that a list on the phone's key refuses with `403` goes;
+   D141-A's `403` a disabled user's or role's alone,
+   and Turn off's `401` answered with the code too, D160-A),
+   `docs/api-v1.md` (the header, `bind_key`, a bound key's rules, `clock_off`,
+   the `401`), `docs/store.md` (the columns),
+   `docs/user-manual.md` (a phone's login bound, what a copy meets, the clock,
+   the fingerprint's three choices, My profile's row),
+   `docs/ui.md` (the row and the lines);
+   the list's `401` in `docs/api-v1.md` and `docs/reverse-proxy.md` is step 1's.
+5. The fragments, for 0.19: the binding under Added, of its own;
+   the list's `401` under Changed is step 1's,
+   a change of what v0.18.0-alpha.1 released (D150-F, D157-A).
+
+**Verification:**
+`make ui`;
+`MASSIMO_ENV_FILE=/dev/null go test ./internal/server/... ./internal/store/...`;
+`go test -race -count=1 -timeout 30m ./internal/server/ ./internal/store/`;
+`gofmt -l .` empty, `go vet` for linux, windows and darwin; `make cross-check`;
+`make ui-check`; the touched UI test files in the four cases,
+at 1100 and 390 px; the Gradle tasks; `make app-emulator-test`;
+`GUIDELINES/shared/tools/check`.
+Each new test seen failing with its fix undone,
+the shared vector broken once on each side.
+The owner's phone check to propose at the block's completion gate,
+the server's audit read after each, each step after what it needs:
+
+1. at A, Turn off and Store login: the Login section says "Bound to this phone";
+   My profile's key row "bound to its phone";
+2. Wi-Fi off, mobile data on, A's page open: the page goes on, nothing asked;
+3. a copy stood in for: the nightly's WebView inspected from the PC,
+   the session's token read, a request with it by `curl` from the PC:
+   `401 token_wrong`; My profile's row says the PC's address and the time;
+   the window's header copied too: taken within its minute, refused after it;
+4. the phone's clock set 3 minutes off by hand: A's page says the offset;
+   set right again: the page goes on;
+5. at B, a login kept before the update: at its first use the password once,
+   then "Bound to this phone"; B's audit shows the old key revoked;
+6. a server older than the block: Store login keeps it,
+   "This server cannot bind the login";
+7. the phone's screen lock turned off and on again: A's login gone,
+   the password sign-in and Store login binding it anew;
+8. `ask` at `start`, then at `logout`: the prompt at each start as chosen,
+   nothing more asked by the binding.
+
 ## Proposed commit message
 
 The revision's registration, a commit of its own on `main`:
 
 ```
-chore(aps): +MobileApp v1.6
+chore(aps): +MobileApp v1.7
 
-At v1.5's gate the owner proposed a code that only revokes a token the app forgets, and sections in a server's settings; with the decisions D109-A to D114-A, taken as recommended, Block 21 builds the revoke code, its server half in a commit of its own, and Block 19 the sections, the certificate dialog's facts in place. A review before the revision was presented is folded in: D116-A, taken under PLAN++, bounds a removed server's codes to 90 days, and the blocks run 21, 19, 20. D115, found writing it, asks before Block 20 how a copy's word meets AP ErrorCodes' bubble.
+AP MobileApp v1.7 (D138-A) takes sessions bound to the phone into the plan as Block 22, with every decision of its gate taken, D147 to D160. Blocks 19 to 21, the fixes D118-A to D136-A and the fix run D137-A to D146-A are recorded as built, and every NOTE of the plan is folded in.
 
 Key changes:
-- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v1.6: D109-A to D114-A and D116-A recorded, D110 settled by D112-A, D115 open; the revoke code and the sections in the Analysis, read in the code, with the migration's number, what the route writes and what AP KeyLife's blocks would change; Block 19 with the three sections, Block 21 with the revoke code's server commit and app half and their tests; the order 21, 19, 20; the contract's versions 6 and 7; AP KeyLife named by its path; sessions bound to the phone among the plans to come.
+- GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md: v1.7: Block 22 with its server commit, its app half, tests, documents and phone check; D147-E to D160-A decided; D114-A revised by D138-A; D115-D and D117-A to D136-A recorded; the fix run's D137 to D146 as merged in PR #592; the Analysis of the binding read in the code; Blocks 19 to 21 as built; Block 9's key in the Secure Enclave; the files table pruned of Blocks 19 to 21.
+- GUIDELINES/wip/: the plan's 16 NOTEs removed, their substance in the plan.
 
-File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v1.6::2026-11-28::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::revoke code and sections in a server's settings
+Block 22's design (D147-E): every request carries a signature per 30-s window, made by a key pair the phone keeps in the Keystore, whose public key alone the server holds; the proof is ES256 over a fixed text of our own (D151-D), the login with the key needs nothing more (D148-C), and the phone's clock is sent and checked (D152-C). A missing signature, and an address outside a list the user set, answer 401 as an ended key does, so that no refusal tells a thief that a key lives (D150-F); that changes what v0.18.0-alpha.1 released, so Block 22's server commit makes the change with a bullet under Changed, and Turn off answers such a 401 with the key's revoke code too (D160-A). A bound key holds no list, no switch and no new secret (D156-C); a voided signing key ends the login by its revoke code (D153-C); a login kept before binding is bound at its next use (D155-C); the fingerprint at a start stays as it is (D149-A), and a browser's sessions stay bearers (D154-A). This plan builds the server half (D157-A), for 0.19 (D158-B), and v1.7 itself goes onto the development line alone, the 0.18 maintenance line keeping v1.6 (D159-A).
+
+The owner decided at the gate of 2026-12-09 by "EXEC as recommended", then "EXEC D150-F, rest: A", then "Yes, recommended" for D148-C, D151-D, D153-C, D156-C and D160-A, asked since the A of D148, D151, D153 and D156 was written for the old design.
+
+File-revision-v1: GUIDELINES/wip/2026-11-09_02-30_AP_MobileApp_android_ios_apps.md::v1.7::2026-12-09::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::sessions bound to the phone, every NOTE folded in
 Assisted-by: claude-code:claude-opus-5-5
 ```
 
@@ -4356,14 +5519,9 @@ The blocks' commits still to come:
 9. `feat(app): The iOS app`
 10. `docs(app): The apps' documents`
 11. `feat(app): Push through UnifiedPush`
-19. `feat(app): The list's ☰ in its header, with Exit, Store login and pull down`,
-    `feat(app): A server's settings in three sections, its certificate in place`
-    and `fix(app): A page that fails to load returns to the list`
-20. `feat(ui): The menu's app entries last, every copy in the toast, one eye for a new password`
-21. `fix(server): A cancelled request is not a password check that waited`,
-    `feat(api): POST /api/v1/tokens/revoke ends a token by its revoke code`,
-    then `fix(app): A session the app held is ended after its process, and no logout the server refused`
-    and `feat(app): A token the app forgets is ended by its code at the next contact`
+22. `feat(api): A key bound to its phone answers only with the phone's signature`,
+    then `feat(app): A kept login signs its every request with a key of the phone's`
+    and `feat(app): The page sends the phone's signature with its every request`
 
 Blocks 5 and 6 commit nothing but `app/README.md`'s sections.
 
@@ -4463,3 +5621,58 @@ Blocks 5 and 6 commit nothing but `app/README.md`'s sections.
   Back and ✕ from Login or Certificate; what AP KeyLife's and AP ErrorCodes'
   blocks meet; the missing tests and documents; the line references of today's
   `main`.
+- v1.7 (2026-12-09): D138-A, the owner's of 2026-12-09:
+  sessions bound to the phone as Block 22,
+  D114-A revised and no longer a plan of its own;
+  the owner's three inputs weighed in the Analysis,
+  "Sessions bound to the phone", read in the code;
+  at its gate the owner decided D147-E,
+  every request signed per 30-s window by a key pair of the phone's,
+  of five designs, D152-C, the phone's clock checked, D155-C,
+  a login kept before bound at its next use, D157-A,
+  the server half by this plan, D158-B, 0.19, and D159-A, v1.7 on `main` alone;
+  by the owner's second signal of the same day, `EXEC D150-F, rest: A`,
+  D149-A, the fingerprint at a start as today,
+  D150-F, a list the user set refused with `401` too,
+  a change of v0.18.0-alpha.1 made, with its bullet under Changed,
+  in Block 22's server commit,
+  and D154-A, a browser's sessions bearers;
+  and by the owner's `Yes, recommended`,
+  asked since their A was written for D147-A,
+  D148-C, the key's own login needing nothing more,
+  D151-D, a proof of our own, D153-C, a voided signing key ending the login,
+  D156-C, a bound key with no list, switch or new secret,
+  and D160-A, Turn off's `401` after D150-F answered with the revoke code too;
+  nothing left open;
+  Block 22 with its server commit, its app half,
+  its tests, documents and phone check,
+  Block 9 with its key in the Secure Enclave, the bridge's contract version 8;
+  Blocks 19 to 21 marked done with their "As built"; D115-D,
+  D117-A and D118-A to D136-A recorded as decided and built;
+  the fix run on `claude/mobile-turn-off-new-secret` recorded,
+  each decided by the owner's `EXEC`, merged in PR #592 on 2026-12-09: D137-A,
+  D139-A as far as its mark goes, D141-A to D143-A,
+  D145-A as narrowed and D146-A built, D140 folded into D142,
+  D144-A withdrawn by D146-A; Block 22's decisions numbered from D147;
+  the findings the runs left recorded under "Left open by the runs";
+  `./gradlew --stop` barred from every builder and reviewer;
+  the table of files pruned of Blocks 19 to 21.
+  Every NOTE of the plan folded in, its substance in the body,
+  and its file removed.
+  The NOTEs folded:
+  "NOTE MobileApp v1.6: how Block 21 went",
+  "NOTE MobileApp v1.6: how Block 19 went",
+  "NOTE MobileApp v1.6: the copy and the codes",
+  "NOTE MobileApp v1.6: how Block 20 went",
+  "NOTE MobileApp v1.6: after Blocks 19 to 21",
+  "NOTE MobileApp v1.6: how D118, D120 and D121 went",
+  "NOTE MobileApp v1.6: after the fixes D118 to D121",
+  "NOTE MobileApp v1.6: how D122 to D126 went",
+  "NOTE MobileApp v1.6: after the fixes D122 to D126",
+  "NOTE MobileApp v1.6: how D127 to D129 went",
+  "NOTE MobileApp v1.6: after the fixes D127 to D129",
+  "NOTE MobileApp v1.6: how D130 went",
+  "NOTE MobileApp v1.6: D131, decided and built",
+  "NOTE MobileApp v1.6: D132, decided and built",
+  "NOTE MobileApp v1.6: D133, decided and built",
+  "NOTE MobileApp v1.6: D134 to D136, decided and built".

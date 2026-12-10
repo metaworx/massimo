@@ -174,11 +174,7 @@ func TestClientWarnsOfZeroEntryOnce(t *testing.T) {
 	defer cancel()
 	c := New(Options{Addr: addr, Logger: logger})
 	go c.Run(ctx)
-	select {
-	case <-c.Ready():
-	case <-time.After(testkit.Wait):
-		t.Fatal("no first greeting")
-	}
+	testkit.Ready(t, c)
 	// counts gives how many of the two warnings were logged from the
 	// cursor on, at Warn and at Debug: fold logs them before a
 	// greeting's end lets Ready or Reconnect return.

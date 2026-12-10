@@ -56,7 +56,7 @@ Editing a generated file is wasted work — change the fragment and re-run
 
 ---
 
-# Massimo — Project Contract (v1.27.0)
+# Massimo — Project Contract (v1.30.0)
 What binds work in this project, for everyone working on it.
 Inlined into `/AGENTS.md` for agents and into `GUIDELINES/README.md` for people,
 so that the two cannot drift apart.
@@ -114,6 +114,8 @@ not this block:
 - `:!packaging/site/site.css`
 - `:!packaging/site/privacy.html`
 - `:!*_test.go`
+- `:!internal/testkit/**`
+- `:!internal/push/pushtest/**`
 - `:!**/testdata/**`
 - `:!packaging/apt/test.sh`
 - `:!packaging/deb/test.sh`
@@ -239,6 +241,9 @@ the ones an agent trips over most come first:
   that every place of the pattern uses,
   the tests' front page (`docs/testing.md`) names it,
   and a local fix stays only where a sweep finds the pattern once.
+  An agent's local `go test` outside `make` runs at `nice -n 10`,
+  as the Makefile's test targets do (`TEST_NICE`, `docs/testing.md`);
+  the emulator stays at normal priority.
 - **The API.**
   A client needs a token: `MASSIMO_API_TOKEN` is the owner's key,
   every other user has one of their own (`docs/api-v1.md`, "Authentication");
@@ -360,7 +365,16 @@ the ones an agent trips over most come first:
   A plan's own commits (its registration, revisions, NOTEs,
   analyses and retirement) go onto the branch its work merges into:
   `maint/<x.y>` while any of its blocks ship in x.y, `main` otherwise,
-  and reach `main` by the upward merge (D5-A);
+  and stay there: they reach `main` with the next upward merge made for
+  another reason, or at the plan's retirement.
+  No merge is made only to carry plan files,
+  unless the plan is shared, that is, another session needs to read it
+  from a branch other than the one it sits on:
+  a plan commit then goes to the shared base branch straight away
+  (`main`, `maint/<x.y>`, or the feature branch the sessions share,
+  each session keeping its own sub-branch),
+  and reaches `main` with that branch's own merge
+  (owner, 2026-12-09, replacing D5-A and, for plan commits, D1-A);
   a plan open at the freeze is retired on `maint/<x.y>` where its work shipped in x.y.
   A branch merges `origin/main` before its pull request (merge,
   never rebase a stack),
@@ -384,7 +398,7 @@ the ones an agent trips over most come first:
 ---
 
 
-# Working with the agent (v1.8.0)
+# Working with the agent (v1.9.0)
 
 This is the human half of the contract.
 The agent's rules live in `/AGENTS.md`;
@@ -401,6 +415,8 @@ You reply with one word — usually `EXEC` — and it proceeds.
 Two moments always stop:
 before a non-trivial code change (you approve the plan) and before every
 `git commit` (you approve the message).
+A signal that covers several steps, such as `EXEC++`,
+answers those stops in advance.
 Everything else is ordinary work.
 
 ## 2. Gate messages
@@ -437,15 +453,20 @@ One word, at the start or anywhere in your reply:
 |-------------|-------|
 | `EXEC`      | Do the gated action. Only that. |
 | `EXEC+`     | Do it, then carry on with the next planned step. |
+| `EXEC++`    | Run the plan's remaining blocks through, committing as it goes. |
 | `ROLLBACK`  | Undo the last edit. Required — the agent may not undo unasked. |
 | `ERR`       | That went wrong; stop and diagnose before trying again. |
-| `PLAN`      | Produce or revise the plan; do not execute yet. |
+| `PLAN`      | Investigate and report back; no plan is written yet. |
+| `PLAN+`     | Write or revise the plan, and ask before running it. |
+| `PLAN++`    | Write or revise the plan, and run it. |
+| `EVAL`      | Weigh my proposals and questions; do no work. |
 | `ASK`       | Answer my question; do not treat it as an instruction to act. |
 
 The gate always tells you what `EXEC` will do and where `EXEC+` will go next.
 If it doesn't, that is a defect in the gate, not something for you to infer.
 
-`EXEC++` and `EXEC+++` are retired — say it in words instead.
+A push, a release or a plan's retirement is part of a signal only where the gate
+offering it said so.
 
 You can also just answer in prose.
 "Yes, but rename the second one first" is a perfectly good reply;
@@ -457,19 +478,25 @@ For anything beyond a trivial edit the agent writes an **Action Plan** before
 touching code: what it found, what it intends to do step by step,
 and the commit message it expects to propose.
 You see a summary in the gate;
-the full plan is written to a file (see §5) so it survives the conversation.
+the full plan is a file, so it survives the conversation.
 
-Plans are versioned — `AP Bild v1.2` — and each revision is a new file,
-never an overwrite.
-If you reject a plan, the next one is v1.3 and the reasoning that led there is
-still on disk.
+A plan is one file in `GUIDELINES/wip/`, tracked by git,
+and revised in place — `AP Bild v1.2`.
+Each revision raises the version and is noted in its Change History,
+and the text it replaces is committed first.
+If you reject a plan, the next one is v1.3,
+and what led there is still in git.
 
 ## 5. UAMF — where the agent's writing goes
 
 A **User-Accessible Message File** is anything the agent wrote for you to read
-rather than for the machine to run: action plans, analyses, migration notes.
+rather than for the machine to run: analyses, findings, migration notes.
 They land in `GUIDELINES/messages/` with a timestamp in the name,
+one a plan rests on in `GUIDELINES/wip/`,
 and they are **never overwritten** — a revision is always a new file.
+
+Action plans and their NOTEs are not UAMFs:
+they are edited in place, and git keeps their history.
 
 This matters when a session ends badly.
 The conversation may be gone; the reasoning is still there.
@@ -487,7 +514,8 @@ so if something needs reverting you have to say so.
 
 ## 7. What the agent must never do without you
 
-- Commit — every commit is gated, with the full message shown first
+- Commit — every commit is gated, with the full message shown first,
+  unless a signal you gave covers it
 - Undo your work — `ROLLBACK` only
 - Overwrite a UAMF — revisions are new files
 - Delete and recreate a file to make a large edit — it edits in place,

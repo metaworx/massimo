@@ -27,11 +27,21 @@
     <string name="err_no_login">Dla tego serwera nie zapisano logowania.</string>
     <string name="err_login_changed">To nie jest serwer, dla którego zapisano logowanie: aplikacja je zapomniała. Zaloguj się hasłem.</string>
     <string name="err_key_invalidated">Telefon nie otwiera już zapisanego logowania (nowy odcisk palca lub zmieniona blokada ekranu): aplikacja je zapomniała. Zaloguj się hasłem.</string>
-    <string name="err_key_refused">Serwer nie przyjmuje już zapisanego logowania (jego klucz odwołano): aplikacja je zapomniała. Zaloguj się hasłem.</string>
+    <string name="err_key_refused">Serwer nie przyjmuje już zapisanego logowania: aplikacja je zapomniała. Zaloguj się hasłem.</string>
+    <string name="err_rebind">Zaloguj się raz hasłem: aplikacja zwiąże wtedy logowanie z tym telefonem.</string>
+    <string name="err_bound_keep">Logowanie jest już związane z tym telefonem. Wyłącz je w ustawieniach serwera, a potem zapisz je ponownie.</string>
+    <string name="err_clock_ahead">Czas telefonu dla serwera wyprzedza zegar serwera o %1$d s. Spróbuj ponownie.</string>
+    <string name="err_clock_behind">Czas telefonu dla serwera opóźnia się względem zegara serwera o %1$d s. Spróbuj ponownie.</string>
     <string name="err_server">Serwer nie odpowiedział zgodnie z oczekiwaniem: %1$s</string>
     <string name="err_internal">Coś poszło nie tak w aplikacji: %1$s</string>
     <string name="probe_unreachable">Nieosiągalny: %1$s</string>
     <string name="probe_timeout">Brak odpowiedzi w ciągu czterech sekund.</string>
     <string name="probe_not_massimo">To nie jest serwer Massimo.</string>
     <string name="probe_status">Serwer odpowiedział statusem %1$d.</string>
+    <string name="ask_revoke_full">Klucz %1$d tego telefonu nadal działa na %2$s: użytkownik %3$s nadał mu nowy sekret dnia %4$s z adresu %5$s. Odwołać go?</string>
+    <string name="ask_revoke_date">Klucz %1$d tego telefonu nadal działa na %2$s: dostał nowy sekret dnia %3$s. Odwołać go?</string>
+    <string name="ask_revoke_none">Klucz %1$d tego telefonu nadal działa na %2$s: ma nowy sekret. Odwołać go?</string>
+    <string name="ask_revoke_yes">Odwołaj</string>
+    <string name="ask_revoke_no">Zachowaj</string>
+    <string name="ask_revoke_later">Możesz też odwołać go później w Moim profilu.</string>
 </resources>

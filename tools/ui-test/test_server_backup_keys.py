@@ -8,8 +8,10 @@ longer take off, the choice's line saying why, and both on again once
 no key is set; an ssh-ed25519 line pasted without a label named by its
 comment, the fingerprint in it left out. As test_server_backups.py,
 each test starts from nothing and takes away what it made (clean)."""
+import pytest
+
 from conftest import api_call
-from helpers import named_buttons, show_view, wait_until
+from helpers import named_buttons, scaled_ms, show_view, wait_until
 from test_server_backups import CARD, KEEP, KEYS, TARGETS, clean, key_set, shown_maint, text
 
 
@@ -44,7 +46,7 @@ def test_key_label_changed_in_place(page, case, watch):
         watch.expected.append((f"/server-backup-keys/{uuid}", 400))
         show_view(page, "maint")
         row = page.locator(f".sb-key[data-uuid='{uuid}']")
-        row.wait_for(timeout=10000)
+        row.wait_for(timeout=scaled_ms(10))
         row.scroll_into_view_if_needed()
         field = page.locator(f"#sb-key-{uuid}-label")
         save = row.locator(".sb-key-label-form button[type=submit]")
@@ -86,12 +88,15 @@ def test_key_label_changed_in_place(page, case, watch):
     show_view(page, "tiles")
 
 
+@pytest.mark.fresh_session
 def test_kind_off_and_ssh_line_named_by_its_comment(page, case):
     """Beside a classic key, Make a post-quantum key is off and the
     choice's line says why, classic chosen; Paste says that a comment
     names an ssh-ed25519 line, and one pasted without a label, an MD5
     fingerprint in its comment, is named by the rest of it. With no key
-    set, both kinds are on again, post-quantum first."""
+    set, both kinds are on again, post-quantum first. The page holds a
+    session of the owner's, its password just entered (fresh_session),
+    so that the key pasted is not asked (AP KeyLife v1.3, Block 10)."""
     clean()
     key_set()
     line = ssh_line(case)
@@ -99,7 +104,7 @@ def test_kind_off_and_ssh_line_named_by_its_comment(page, case):
     md5 = ":".join(["d6"] * 16)
     try:
         show_view(page, "maint")
-        page.locator(f"{CARD} .sb-key").first.wait_for(timeout=10000)
+        page.locator(f"{CARD} .sb-key").first.wait_for(timeout=scaled_ms(10))
         page.locator("#sb-key-add").click()
         assert page.locator("#sb-key-way").input_value() == "classic", "the kind the keys take"
         assert page.locator("#sb-key-way option[value=pq]").is_disabled(), "post-quantum off beside a classic key"
@@ -115,13 +120,13 @@ def test_kind_off_and_ssh_line_named_by_its_comment(page, case):
         added = next(k for k in api_call("GET", KEYS) if k["kind"] == "ssh-ed25519")
         assert added["label"] == "anna@laptop", added
         row = page.locator(f".sb-key[data-uuid='{added['uuid']}']")
-        row.wait_for(timeout=10000)
+        row.wait_for(timeout=scaled_ms(10))
         assert row.locator(".panel-name").inner_text() == "anna@laptop", "the row by its comment"
         assert page.locator(f"#sb-key-{added['uuid']}-label").input_value() == "anna@laptop", "its label's field too"
 
         clean()
         shown_maint(page)
-        page.locator(".sb-keys-none").wait_for(timeout=10000)
+        page.locator(".sb-keys-none").wait_for(timeout=scaled_ms(10))
         page.locator("#sb-key-add").click()
         assert wait_until(page, "![...document.querySelectorAll('#sb-key-way option')].some((o) => o.disabled)", 5), "both kinds on, no key set"
         assert page.locator("#sb-key-way").input_value() == "pq", "post-quantum first"

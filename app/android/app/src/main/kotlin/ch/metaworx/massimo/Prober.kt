@@ -91,10 +91,11 @@ data class ProbeResult(
     val version: String = "",
     val tls: Tls? = null,
     val error: String? = null,
+    val keyProof: Boolean = false,
 ) {
     /** toJson is the result as the connect page reads it (docs/app.md, "A probe result"). */
     fun toJson(): JSONObject {
-        val o = JSONObject().put("url", url).put("ok", ok).put("node", node).put("version", version)
+        val o = JSONObject().put("url", url).put("ok", ok).put("node", node).put("version", version).put("key_proof", keyProof)
         if (tls != null) {
             o.put("fingerprint", tls.fingerprint).put("self_signed", tls.selfSigned).put("trusted", tls.trusted)
             tls.cert?.put(o)
@@ -108,12 +109,15 @@ data class ProbeResult(
  * Prober asks addresses for `/healthz`, in parallel, within four seconds.
  * A certificate counts where the system trusts it for the address's host,
  * or where its fingerprint is the one given; for any other the probe
- * reports its fingerprint and reads nothing from the server.
+ * reports its fingerprint and reads nothing from the server. Once [stopped]
+ * (the list's Exit, AP MobileApp D91-A), an address is not asked: its result
+ * is not ok, without a connection (D134-A).
  */
 class Prober(
     private val userAgent: String,
     private val texts: Texts,
     private val systemTrust: SystemTrust = AndroidTrust(),
+    private val stopped: () -> Boolean = { false },
 ) {
     /** SystemTrust checks a chain as the system does, for [host]. */
     fun interface SystemTrust {
@@ -145,6 +149,8 @@ class Prober(
     }
 
     internal fun one(url: String, accept: String?): ProbeResult {
+        // D134-A: after the list's Exit nothing connects
+        if (stopped()) return ProbeResult(url, ok = false, error = texts.get(R.string.probe_unreachable, "after Exit"))
         val target = healthz(url) ?: return ProbeResult(url, ok = false, error = texts.get(R.string.err_bad_address, url))
         val conn = try {
             URL(target).openConnection() as HttpURLConnection
@@ -192,7 +198,9 @@ class Prober(
         if (o == null || o.opt("ok") != true) {
             return ProbeResult(url, ok = false, tls = tls, error = texts.get(R.string.probe_not_massimo))
         }
-        return ProbeResult(url, ok = true, node = ServerStore.str(o, "node_id"), version = ServerStore.str(o, "version"), tls = tls)
+        return ProbeResult(url, ok = true, node = ServerStore.str(o, "node_id"), version = ServerStore.str(o, "version"), tls = tls,
+            keyProof = o.optJSONObject("features")?.has("key_proof") == true,
+        )
     }
 
     companion object {

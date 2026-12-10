@@ -18,9 +18,8 @@ test has sent a command, the fake answering every command with 49 of its
 50 slots free and a Cube saying its slots only then; it goes when the
 server reconnects for the budget, two minutes after the last write, and
 the greeting says all 50 free, at a moment no test chooses."""
-import pytest
 from conftest import clear_preferences
-from helpers import frames, scroll_settled, wait_until
+from helpers import frames, scroll_settled, wait_rooms, wait_until
 from test_first_owner import start_page
 from test_send import first_tile, open_tab
 
@@ -163,7 +162,7 @@ def test_a_phone_page_at_its_end_stays_there_through_a_poll(new_context, case, w
     at 390 px."""
     clear_preferences()
     page = start_page(new_context, guard, watch, None, has_touch=True, is_mobile=case.width == 390)
-    page.wait_for_selector("#rooms .room[data-id]", timeout=10000)
+    wait_rooms(page, "#rooms .room[data-id]")
     assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
     tile = page.locator("#rooms .room[data-id]").last
     tile.locator(".tile-info").click()

@@ -22,7 +22,7 @@ first requests are refused on purpose, as in test_login.py."""
 import json
 
 from conftest import URL
-from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, show_view, wait_until
+from helpers import OPERATOR_PASSWORD, close_fold, frames, named_buttons, open_fold, safe_route, show_view, wait_rooms, wait_until
 from test_connect import server_page
 from test_first_owner import OPEN, owner_card, start_page
 from test_login import sign_in
@@ -73,19 +73,15 @@ def say_reveal(page, reveal):
         body = r.json()
         body["password_reveal"] = reveal
         route.fulfill(response=r, json=body)
-    page.route("**/healthz", healthz)
+    safe_route(page, "**/healthz", healthz)
 
 
-def fresh_page(new_context, guard, watch, reveal=None):
-    """A page of its own without the stored token, at the sign-in card;
-    with reveal, /healthz says password_reveal so (say_reveal)."""
+def fresh_page(new_context, guard, watch):
+    """A page of its own without the stored token, at the sign-in card."""
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    if reveal is not None:
-        say_reveal(page, reveal)
     page.goto(URL)
     page.locator("#login-dialog[open]").wait_for()
     return page
@@ -174,7 +170,7 @@ def test_the_sign_in_password_eye(new_context, case, watch, guard):
     page.locator("#login-password").fill(OPERATOR_PASSWORD)
     eye.click()
     page.locator("#login-form button[type=submit]").click()
-    page.wait_for_selector(".room", timeout=10000)
+    wait_rooms(page)
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "signed in"
 
 
@@ -342,11 +338,12 @@ def test_the_users_password_eye_and_its_switch(page, case):
             return route.continue_()
         bodies.append(json.loads(route.request.post_data or "{}"))
         route.fulfill(status=200, content_type="application/json", body="{}")
-    page.route("**/api/v1/settings", settings)
+    safe_route(page, "**/api/v1/settings", settings)
     try:
         show_view(page, "system")
         switch = page.locator("#password-reveal")
         switch.wait_for(state="attached")
+        assert wait_until(page, "!document.getElementById('password-reveal').disabled", 5), "enabled once its setting is read"
         assert switch.is_checked(), "on by default"
         assert page.locator("#password-reveal-hint").is_visible()
         # a user's panel: the password shown is hidden again as the panel closes
@@ -404,7 +401,6 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
     ctx = new_context()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(5000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
     held, hold = [], [True]
 
@@ -412,7 +408,7 @@ def test_the_eye_switched_off(new_context, case, watch, guard):
         r = route.fetch()
         route.fulfill(response=r, json=dict(r.json(), password_reveal=False))
 
-    page.route("**/healthz", lambda route: held.append(route) if hold[0] else answer(route))
+    safe_route(page, "**/healthz", lambda route: held.append(route) if hold[0] else answer(route))
     page.goto(URL)
     page.locator("#login-dialog[open]").wait_for()
     assert wait_until(page, "!!document.getElementById('login-password')", 5)

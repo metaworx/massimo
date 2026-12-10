@@ -4,6 +4,8 @@
 package ch.metaworx.massimo
 
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
 import java.io.File
 
 /**
@@ -37,6 +39,14 @@ class MassimoApp : Application() {
 
     private lateinit var logins: LoginStore
 
+    /** bindKeys are the phone's signing keys of the bound logins, in StrongBox where the phone has it (AP MobileApp v1.7, D147-E). */
+    lateinit var bindKeys: BindSource
+        private set
+
+    /** keyProof makes the phone's signatures and keeps what it learnt of each server's clock, for the process, so that an activity made anew keeps it. */
+    lateinit var keyProof: KeyProof
+        private set
+
     override fun onCreate() {
         super.onCreate()
         servers = ServerStore(File(filesDir, "servers.json"))
@@ -46,6 +56,8 @@ class MassimoApp : Application() {
         keeper = SessionKeeper(tokens)
         logins = LoginStore(File(filesDir, "logins.json"))
         gone = GoneStore(File(filesDir, "gone.json"))
+        bindKeys = BindKey(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE))
+        keyProof = KeyProof(bindKeys)
         runCatching { keeper.leaveForgotten(servers, logins) }
     }
 

@@ -5,7 +5,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -13,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"slices"
@@ -21,6 +24,7 @@ import (
 	"testing"
 
 	"go.metaworx.ch/massimo/internal/env"
+	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/testkit"
 	"go.metaworx.ch/massimo/internal/update"
 )
@@ -73,11 +77,202 @@ func TestHideSecrets(t *testing.T) {
 	}
 }
 
+// Each refusal of the start's checks the program words has its code and
+// params for GET /api/v1/restart and POST /api/v1/reload (apiRefusal; AP
+// ErrorCauses, D2-A), the check's English text staying its error; a file
+// the check cannot use has its cause's code as the reason; a certificate
+// and a key that do not load are named by their settings, the check's
+// text their detail, a key that is not the certificate's told apart
+// (D6-A). The path of MASSIMO_TLS_KEY, a secret, is in no part of a
+// refusal, which names the variable instead; the variables a refusal
+// names and the code of a reason stay as they are, though the path is a
+// part of them.
+func TestStartCheckCodes(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	file := func(name, text string, mode os.FileMode) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cert := file("cert.pem", "no PEM\n", 0o600)
+	key := file("key.pem", "no PEM\n", 0o600)
+	hook := file("hook.sh", "#!/bin/sh\n", 0o755)
+	missing := filepath.Join(dir, "none.pem")
+	// stat is the system's error for a file that is not there.
+	stat := func(path string) string {
+		t.Helper()
+		_, err := os.Stat(path)
+		if err == nil {
+			t.Fatalf("%s is there", path)
+		}
+		return err.Error()
+	}
+	_, pairErr := tls.LoadX509KeyPair(cert, key)
+	if pairErr == nil {
+		t.Fatal("a pair of no PEM loads")
+	}
+	certA, _, _ := testPair(t, t.TempDir())
+	_, keyB, _ := testPair(t, t.TempDir())
+	// A directory as the key: it is there, and no read of it succeeds, for
+	// no cause known, the system's error naming it.
+	keyDir := filepath.Join(dir, "key.d")
+	if err := os.Mkdir(keyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, dirErr := os.ReadFile(keyDir)
+	if dirErr == nil {
+		t.Fatal("a directory reads as a file")
+	}
+	unread := strings.ReplaceAll("tls: "+dirErr.Error(), keyDir, env.TLSKey)
+	// pair are the params of a refusal of a certificate and a key that do
+	// not load, the check's text detail.
+	pair := func(detail string) map[string]any {
+		return map[string]any{"cert_variable": env.TLSCert, "key_variable": env.TLSKey, "detail": detail}
+	}
+	const mismatch = "tls: private key does not match public key"
+	const switched = "tls: failed to find certificate PEM data in certificate input, but did find a private key; PEM inputs may have been switched"
+	// of are the params of a refusal of the value of the variable v.
+	of := func(v, value string) map[string]any { return map[string]any{"variable": v, "value": value} }
+	// unusable are the params of a refusal of the file of the variable v,
+	// the check's error text, the file path as the params name it.
+	unusable := func(v, path, text string) map[string]any {
+		return map[string]any{"variable": v, "reason": map[string]any{"error": text, "code": "file_missing",
+			"params": map[string]any{"path": path, "detail": text}}}
+	}
+	const cubeIgnore = "MASSIMO_CUBE_KEQ0000000_IGNORE"
+	const cubeAddress = "MASSIMO_CUBE_KEQ0000000_ADDRESS=192.0.2.1"
+	type refusalCase struct {
+		what   string
+		lines  []string
+		code   string
+		params map[string]any
+		error  string // the refusal's, where the case checks it
+	}
+	acme := []string{env.TLS + "=acme", env.TLSNames + "=massimo.example.net"}
+	cases := []refusalCase{
+		{what: "a format", lines: []string{env.LogFormat + "=xml"}, code: "start_log_format_bad", params: of(env.LogFormat, "xml"),
+			error: `-log-format or MASSIMO_LOG_FORMAT: unknown log format "xml", want json or plain`},
+		{what: "the file's format", lines: []string{env.LogFileFormat + "=none"}, code: "start_log_format_bad", params: of(env.LogFileFormat, "none")},
+		{what: "stderr's format", lines: []string{env.LogProcessFormat + "=yaml"}, code: "start_log_process_format_bad", params: of(env.LogProcessFormat, "yaml")},
+		{what: "a rotation size", lines: []string{env.LogRotateSize + "=big"}, code: "start_log_size_bad", params: of(env.LogRotateSize, "big")},
+		{what: "a number of files", lines: []string{env.LogKeep + "=many"}, code: "start_log_keep_bad", params: of(env.LogKeep, "many")},
+		{what: "a size to keep", lines: []string{env.LogKeepMin + "=-1"}, code: "start_log_size_bad", params: of(env.LogKeepMin, "-1")},
+		{what: "a level", lines: []string{env.LogLevel + "=deubg"}, code: "start_log_level_bad", params: of(env.LogLevel, "deubg"),
+			error: `-log-level or MASSIMO_LOG_LEVEL: unknown log level "deubg", want debug, info, warn or error`},
+		{what: "HSTS", lines: []string{env.HSTS + "=-1"}, code: "start_hsts_bad", params: of(env.HSTS, "-1")},
+		{what: "a trusted proxy", lines: []string{env.TrustedProxies + "=127.0.0.1, 10.0.0.300"}, code: "start_trusted_proxy_bad", params: of(env.TrustedProxies, "10.0.0.300")},
+		{what: "the restart", lines: []string{restartVar + "=always"}, code: "start_restart_bad", params: of(restartVar, "always")},
+		{what: "SIGHUP", lines: []string{sighupVar + "=ignore"}, code: "start_sighup_bad", params: of(sighupVar, "ignore")},
+		{what: "the reboot's switch", lines: []string{rebootVar + "=maybe"}, code: "start_switch_bad", params: of(rebootVar, "maybe")},
+		{what: "the announcement", lines: []string{env.Announce + "=maybe"}, code: "start_switch_bad", params: of(env.Announce, "maybe")},
+		{what: "the common passwords' switch", lines: []string{env.CommonPasswords + "=maybe"}, code: "start_switch_bad", params: of(env.CommonPasswords, "maybe")},
+		{what: "a Cube's hidden list", lines: []string{cubeAddress, cubeIgnore + "=0a0101,zz"}, code: "start_cube_hidden_bad", params: of(cubeIgnore, "zz")},
+		{what: "the plain hidden list", lines: []string{cubeAddress, env.Ignore + "=zz"}, code: "start_cube_hidden_bad", params: of(env.Ignore, "zz")},
+		{what: "a TLS mode", lines: []string{env.TLS + "=yes"}, code: "start_tls_mode_bad", params: of(env.TLS, "yes")},
+		{what: "the HTTP-01 port without acme", lines: []string{env.TLSHTTP + "=:80"}, code: "start_needs_acme", params: of(env.TLSHTTP, ":80")},
+		{what: "a DNS hook without acme", lines: []string{env.ACMEDNSHook + "=" + hook}, code: "start_needs_acme", params: of(env.ACMEDNSHook, hook)},
+		{what: "the HTTP-01 port beside a DNS hook", lines: append(slices.Clone(acme), env.TLSHTTP+"=:80", env.ACMEDNSHook+"="+hook),
+			code: "start_tls_http_with_dns_hook", params: of(env.TLSHTTP, ":80")},
+		{what: "files without the files", lines: []string{env.TLS + "=files"}, code: "start_tls_files_missing",
+			error: "-tls files needs -tls-cert and -tls-key (MASSIMO_TLS_CERT and MASSIMO_TLS_KEY)"},
+		{what: "acme without names", lines: []string{env.TLS + "=acme"}, code: "start_tls_names_missing", error: "tls: -tls acme needs the names of -tls-names"},
+		{what: "an address among the names", lines: []string{env.TLS + "=acme", env.TLSNames + "=192.0.2.10"},
+			code: "start_tls_name_address", params: of(env.TLSNames, "192.0.2.10")},
+		{what: "an address among the names of DNS-01", lines: []string{env.TLS + "=acme", env.TLSNames + "=192.0.2.10", env.ACMEDNSHook + "=" + hook},
+			code: "start_tls_name_address", params: of(env.TLSNames, "192.0.2.10")},
+		{what: "a wildcard", lines: []string{env.TLS + "=acme", env.TLSNames + "=*.example.net"},
+			code: "start_tls_name_wildcard", params: of(env.TLSNames, "*.example.net")},
+		{what: "a name without a dot", lines: []string{env.TLS + "=acme", env.TLSNames + "=massimo.example.net massimo"},
+			code: "start_tls_name_not_public", params: of(env.TLSNames, "massimo")},
+		{what: "a name of DNS-01 without a dot", lines: []string{env.TLS + "=acme", env.TLSNames + "=massimo", env.ACMEDNSHook + "=" + hook},
+			code: "start_tls_name_not_public", params: of(env.TLSNames, "massimo")},
+		{what: "a certificate that is not there", lines: []string{env.TLS + "=files", env.TLSCert + "=" + missing, env.TLSKey + "=" + key},
+			code: "start_file_unusable", params: unusable(env.TLSCert, missing, "tls: "+stat(missing)), error: "tls: " + stat(missing)},
+		{what: "a key that is not there", lines: []string{env.TLS + "=files", env.TLSCert + "=" + cert, env.TLSKey + "=" + missing},
+			code: "start_file_unusable", params: unusable(env.TLSKey, env.TLSKey, "tls: "+strings.ReplaceAll(stat(missing), missing, env.TLSKey)),
+			error: "tls: " + strings.ReplaceAll(stat(missing), missing, env.TLSKey)},
+		{what: "a DNS hook that is not there", lines: append(slices.Clone(acme), env.ACMEDNSHook+"="+missing),
+			code: "start_file_unusable", params: unusable(env.ACMEDNSHook, missing, "tls: -acme-dns-hook: "+stat(missing))},
+		{what: "a certificate and a key that do not load", lines: []string{env.TLS + "=files", env.TLSCert + "=" + cert, env.TLSKey + "=" + key},
+			code: "start_tls_pair_unusable", params: pair(pairErr.Error()), error: pairErr.Error()},
+		{what: "the certificate and the key switched", lines: []string{env.TLS + "=files", env.TLSCert + "=" + keyB, env.TLSKey + "=" + certA},
+			code: "start_tls_pair_unusable", params: pair(switched), error: switched},
+		{what: "a key that is not the certificate's", lines: []string{env.TLS + "=files", env.TLSCert + "=" + certA, env.TLSKey + "=" + keyB},
+			code: "start_tls_key_mismatch", params: pair(mismatch), error: mismatch},
+		{what: "a key that cannot be read", lines: []string{env.TLS + "=files", env.TLSCert + "=" + certA, env.TLSKey + "=" + keyDir},
+			code: "start_tls_pair_unusable", params: pair(unread), error: unread},
+	}
+	// A key's path that the variable's name or the reason's code holds is
+	// named once, and they stay.
+	for _, short := range []string{"KEY", "missing"} {
+		text := "tls: " + strings.ReplaceAll(stat(short), short, env.TLSKey)
+		cases = append(cases, refusalCase{what: "a key's path " + short, lines: []string{env.TLS + "=files", env.TLSCert + "=" + cert, env.TLSKey + "=" + short},
+			code: "start_file_unusable", params: unusable(env.TLSKey, env.TLSKey, text), error: text})
+	}
+	if runtime.GOOS != "windows" { // which checks no execute bit
+		noExec := file("noexec.sh", "#!/bin/sh\n", 0o644)
+		cases = append(cases, refusalCase{what: "a DNS hook that is not executable", lines: append(slices.Clone(acme), env.ACMEDNSHook+"="+noExec),
+			code: "start_dns_hook_not_executable", params: of(env.ACMEDNSHook, noExec)})
+	}
+	for _, c := range cases {
+		values := map[string]string{}
+		for _, l := range c.lines {
+			k, v, _ := strings.Cut(l, "=")
+			values[k] = v
+		}
+		get := func(k string) string { return values[k] }
+		found := startRefusals(get, c.lines, nil)
+		if len(found) != 1 {
+			t.Errorf("%s: %d refusals, want one: %+v", c.what, len(found), found)
+			continue
+		}
+		r := apiRefusal(found[0], get)
+		if r.Code != c.code || !reflect.DeepEqual(r.Params, c.params) {
+			t.Errorf("%s: the code %q, params %#v; want %q, %#v", c.what, r.Code, r.Params, c.code, c.params)
+		}
+		if c.error != "" && r.Error != c.error {
+			t.Errorf("%s: the error %q, want %q", c.what, r.Error, c.error)
+		}
+		if path := values[env.TLSKey]; strings.ContainsRune(path, filepath.Separator) {
+			if namesPath(t, r, path) {
+				t.Errorf("%s: the key's path in the refusal %+v", c.what, r)
+			}
+		}
+	}
+	// A key's path that the variables' names hold is not looked for in
+	// them: the detail names it once.
+	const text, hidden = "tls: read KEY: is a directory", "tls: read MASSIMO_TLS_KEY: is a directory"
+	short := apiRefusal(checkRefusal{err: &server.StartCheckError{Check: server.StartTLSPairUnusable, Err: errors.New(text)}},
+		func(k string) string { return map[string]string{env.TLSKey: "KEY"}[k] })
+	if short.Error != hidden || !reflect.DeepEqual(short.Params, pair(hidden)) {
+		t.Errorf("a key's path KEY: %+v, want %q and the params %v", short, hidden, pair(hidden))
+	}
+}
+
+// namesPath reports whether v, as the API writes it in JSON, holds path.
+func namesPath(t *testing.T, v any, path string) bool {
+	t.Helper()
+	all, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	quoted, err := json.Marshal(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Contains(all, quoted[1:len(quoted)-1])
+}
+
 // The guard of the start's checks (AP ReloadChecks, D4-A): every
 // variable serve reads is one its start refuses a bad value of, alone or
 // beside others, or one it takes any value of, for a reason. The built
 // massimo runs once per bad value, nothing else wrong, and stops with
-// the table's own error, the one a reload warns of; a value the start
+// the table's own error, the one a reload warns of, which has a code
+// (server.NewRefusal; AP ErrorCauses, D2-A); a value the start
 // alone refuses, on the box's state, the table leaves be (D1-A), and
 // the start's error names its setting as the table's do (AP
 // StartConfiguration, D20-A); and, with every variable that takes any
@@ -209,6 +404,8 @@ func TestStartChecksCoverTheStart(t *testing.T) {
 			t.Errorf("%s: %d refusals, where one value is wrong: %v", c.what, len(errs), errs)
 		case !startChecks[first].reads(c.of):
 			t.Errorf("%s: refused by the check of %v, which does not read %s", c.what, startChecks[first].vars, c.of)
+		case server.NewRefusal(nil, errs[0]).Code == "":
+			t.Errorf("%s: the table's refusal has no code, so a page shows it in English: %v", c.what, errs[0])
 		default:
 			covered[first] = true
 		}
@@ -332,6 +529,7 @@ func startRefusalCases(t *testing.T, dir string) []startRefusal {
 		{of: sighupVar, what: "a bad SIGHUP", lines: []string{sighupVar + "=ignore"}},
 		{of: rebootVar, what: "a bad reboot switch", lines: []string{rebootVar + "=maybe"}},
 		{of: env.Announce, what: "a bad announcement", lines: []string{env.Announce + "=maybe"}},
+		{of: env.CommonPasswords, what: "a bad switch of the common passwords", lines: []string{env.CommonPasswords + "=maybe"}},
 		{of: env.TLS, what: "a bad TLS mode", lines: []string{env.TLS + "=yes"}},
 		{of: env.TLS, what: "files without the files", lines: []string{env.TLS + "=files"}},
 		{of: env.TLSCert, what: "a certificate that is not there", lines: []string{env.TLS + "=files", env.TLSCert + "=" + missing, env.TLSKey + "=" + key}},

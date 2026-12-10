@@ -248,6 +248,7 @@ Stays in `.env`, because it is needed before the store is open, or is a secret:
 | `MASSIMO_UPDATE_REQUEST`, `MASSIMO_UPDATE_CHANNEL`, `MASSIMO_GITHUB_TOKEN` | the update helper's contract with root and a secret |
 | `MASSIMO_REBOOT`, `-allow-reboot` | the owner's switch for the reboot of the computer, which the API must not be able to turn on (`docs/api-v1.md`, "GET /api/v1/reboot, …") |
 | `MASSIMO_ANNOUNCE`, `-announce` | the announcement on the LAN by mDNS, which goes with the listener and starts with it, over the setting `announce` where given (README.md, "Server") |
+| `MASSIMO_COMMON_PASSWORDS`, `-common-passwords` | the switch of the refusal of common passwords, on without it, which the API must not be able to turn off; `massimo user` reads the variable too (README.md, "Server") |
 | `MASSIMO_PUBLIC_URL` | the announcement's `url`, where the clients reach the API, before the address the trusted reverse proxy serves it at (README.md, "Server") |
 | `MASSIMO_CUBE_SN` | selects a Cube for the commands, which do not open the store |
 
@@ -417,7 +418,13 @@ CREATE TABLE tokens (
     parent_id      INTEGER,                      -- migration 0025: the key a session was made from; NULL for a sign-in's and for a key
     revoke_hash    TEXT,                         -- migration 0100: SHA-256 of the token's revoke code, hex; NULL where the store never held the secret
     made_by        INTEGER,                      -- migration 0101: the API key that made a key; NULL for every other token
-    idle_exempt    INTEGER NOT NULL DEFAULT 0    -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    idle_exempt    INTEGER NOT NULL DEFAULT 0,   -- migration 0102: 1 for an API key kept from the idle limit (auth.key_idle_days)
+    secret_at      TEXT,                         -- migration 0106: when an API key last took a new secret; NULL until it takes one
+    allowed_from   TEXT,                         -- migration 0108: an API key's addresses and CIDR ranges, comma-joined; NULL for anywhere
+    manages_users  INTEGER NOT NULL DEFAULT 0,   -- migration 0109: 1 for a key held to addresses that manages other users without the password
+    bind_key       TEXT,                         -- migration 0200: the public key of the phone an API key is bound to, an SPKI in base64url, P-256; NULL for every other token
+    refused_from   TEXT,                         -- migration 0200: the address of the key's last refused request, its session's included; NULL until one
+    refused_at     TEXT                          -- migration 0200: the time of that request, written at most once a minute per key
 );
 CREATE INDEX tokens_user ON tokens (user_id);
 CREATE INDEX tokens_parent ON tokens (parent_id) WHERE parent_id IS NOT NULL;  -- migration 0025
@@ -492,7 +499,7 @@ CREATE TABLE rooms (                         -- migration 0017
 );
 CREATE UNIQUE INDEX rooms_room ON rooms (cube_id, room_id) WHERE deleted_at IS NULL;
 
-CREATE TABLE devices (                         -- migration 0106: one row per device life
+CREATE TABLE devices (                         -- migration 0300: one row per device life
     id          INTEGER PRIMARY KEY,
     uuid        TEXT    NOT NULL UNIQUE,       -- a UUIDv8 of the device's keyed part and its life, the life's id in the API
     device_key  BLOB    NOT NULL,              -- 8 bytes: HMAC-SHA-256(tenant.id, serial), cut to 60 bits
@@ -515,7 +522,7 @@ CREATE TABLE devices (                         -- migration 0106: one row per de
     version     INTEGER NOT NULL DEFAULT 1,
     deleted_at  TEXT,
     origin      TEXT    NOT NULL DEFAULT '',
-    replaced_as TEXT    NOT NULL DEFAULT ''    -- migration 0107: how a replacement ended the life: ended, hidden, room0, remove
+    replaced_as TEXT    NOT NULL DEFAULT ''    -- migration 0301: how a replacement ended the life: ended, hidden, room0, remove
 );
 CREATE UNIQUE INDEX devices_life ON devices (cube_id, device_key, life) WHERE deleted_at IS NULL;
 CREATE UNIQUE INDEX devices_replaces ON devices (replaces_id) WHERE replaces_id IS NOT NULL AND deleted_at IS NULL;
@@ -538,8 +545,8 @@ CREATE TABLE log (                           -- events until migration 0014, mad
     command_id INTEGER REFERENCES commands (id) ON DELETE SET NULL,  -- migration 0014: the command the row belongs to
     visibility TEXT    NOT NULL DEFAULT 'read' CHECK (visibility IN ('read', 'audit')),  -- 0014: audit for an auditor's eyes alone
     real_user_id INTEGER REFERENCES users (id),   -- 0024: who started it, the effective user but for an integration's user acting for a linked one
-    room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0106: the room of the row, set when the event is emitted; NULL: none
-    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL  -- migration 0106: the device's life the row belongs to; NULL: none
+    room_id    INTEGER REFERENCES rooms (id) ON DELETE SET NULL,   -- migration 0300: the room of the row, set when the event is emitted; NULL: none
+    device_id  INTEGER REFERENCES devices (id) ON DELETE SET NULL  -- migration 0300: the device's life the row belongs to; NULL: none
 );
 CREATE INDEX log_cube_time ON log (cube_id, time);
 -- migrations 0004 and 0009: each in id order within its terms,
@@ -554,7 +561,7 @@ CREATE INDEX log_real_user ON log (real_user_id) WHERE real_user_id IS NOT NULL;
 CREATE INDEX log_cube_warn ON log (cube_id) WHERE level >= 4;
 -- migration 0014: a command's rows
 CREATE INDEX log_command ON log (command_id) WHERE command_id IS NOT NULL;
--- migration 0106: a page of a room's rows
+-- migration 0300: a page of a room's rows
 CREATE INDEX log_room_time ON log (room_id, time) WHERE room_id IS NOT NULL;
 -- migration 0014 kept the log as the binaries before it knew it, a view
 -- events with INSTEAD OF triggers; 0024 dropped it
@@ -651,7 +658,8 @@ CREATE TABLE integrations (                     -- migration 0021
     request_expires_at TEXT,                          -- 0024, request_expires before
     request_remote   TEXT    NOT NULL DEFAULT '',
     key_issued_at    TEXT,
-    merged_into      INTEGER REFERENCES integrations (id)  -- a request approved as an earlier integration
+    merged_into      INTEGER REFERENCES integrations (id),  -- a request approved as an earlier integration
+    key_from         TEXT                             -- migration 0108: the ranges its key is held to; NULL for anywhere
     -- and created_at, updated_at, updated_by, version, deleted_at, origin;
     -- 0024 dropped key, user_id and system_user_id (D8-C): its users are
     -- those whose users.integration_id it is, named <uuid>:, <uuid>:system
@@ -720,9 +728,11 @@ CREATE TABLE server_backups (                   -- migration 0103
     manifest     TEXT    NOT NULL DEFAULT '',   -- manifest.json as signed
     signature    TEXT    NOT NULL DEFAULT '',   -- manifest.sig
     pinned_until TEXT,
-    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's
+    error        TEXT    NOT NULL DEFAULT '',   -- a failed one's, in English
     tries        INTEGER NOT NULL DEFAULT 0,
-    next_try     TEXT
+    next_try     TEXT,
+    error_code   TEXT    NOT NULL DEFAULT '',   -- migration 0107: error's code, '' for none
+    error_params TEXT    NOT NULL DEFAULT '{}'  -- JSON object: the values the code's text names
 );
 
 CREATE TABLE server_backup_copies (             -- migration 0103
@@ -733,9 +743,11 @@ CREATE TABLE server_backup_copies (             -- migration 0103
     pulled     INTEGER NOT NULL DEFAULT 0,      -- pulled by hand: kept until deleted
     pushed_at  TEXT,
     checked_at TEXT,
-    error      TEXT    NOT NULL DEFAULT '',
+    error      TEXT    NOT NULL DEFAULT '',     -- in English
     tries      INTEGER NOT NULL DEFAULT 0,
     next_try   TEXT,
+    error_code   TEXT  NOT NULL DEFAULT '',     -- migration 0107, as server_backups'
+    error_params TEXT  NOT NULL DEFAULT '{}',
     PRIMARY KEY (backup_id, target_id)
 );
 ```
@@ -822,7 +834,10 @@ Notes on the tables:
   Migration 0014 (AP OneLog v1.1, Block 4) names a row's command,
   `command_id`, which the command's prune sets to NULL,
   and its `visibility`: `read` for what a user with `read` sees,
-  `audit` for the rows only a user with `audit` sees (sign-ins, lockouts);
+  `audit` for the rows only a user with `audit` sees,
+  sign-ins, lockouts and a failed sign-in's settle among them;
+  the log's alerts show a failed sign-in also to who may settle it,
+  as docs/api-v1.md says under "GET /api/v1/log/alerts";
   a page by command reads `log_command`.
   Retention is a daily `DELETE … WHERE time < ?` by `log.keep_days`,
   per Cube and then for the server's rows,
@@ -871,6 +886,8 @@ Notes on the tables:
   so one hook there records the action,
   the user and the result for every non-GET route; the handlers add the target.
   Login attempts and user changes are recorded as well.
+  Each key an integration's attach or revoke revokes has a row of its own,
+  `token.revoke`, beside the request's (AP IntegrationLeftovers, D29-A).
   Nothing in `detail` is a secret:
   passwords and tokens are removed before the row is written.
   Retention: the events' writer prunes the rows older than `audit.keep_days`
@@ -911,6 +928,15 @@ Notes on the tables:
   They are this server's: not replicated, without `version`,
   `deleted_at` or `origin`, deleted rather than marked,
   and never replaced by a restore.
+  A backup's and a copy's `error` keeps its English text,
+  which `massimo store backups` and the log show;
+  `error_code` and `error_params` (migration 0107, AP ErrorCauses, D3-A)
+  keep its code and the values the code's text names,
+  which the API gives as `code` and `params` and the page says in its language
+  (docs/api-v1.md, "Error codes"):
+  one of the catalogue's own (`internal/serverbackup`, `faults.go`),
+  or its cause's (`internal/cause`).
+  A row without an `error` has no code, whatever the columns hold.
   A target's `secret` is sealed as a provider's client secret is (section 6,
   "Sign-in through OpenID Connect"), its `uuid` the additional data.
   A key made by the server is kept pending with a hash of its identity's last six
@@ -943,7 +969,7 @@ Notes on the tables:
   the other columns are the settings of the room's virtual wall thermostat
   (docs/api-v1.md, "The virtual wall thermostat").
   A row has `version`, `deleted_at` and `origin`, as the owned tables do.
-- `devices` (migration 0106) are each device's lives, one row per life, a
+- `devices` (migration 0300) are each device's lives, one row per life, a
   physical device on one Cube from one pairing to its removal, kept in step
   with the Cube's metadata as `rooms` are:
   a first sighting starts life 0, a forget ends it, a name or a room change
@@ -973,7 +999,7 @@ Notes on the tables:
   by id, `device_key` and serial.
   A replacement ends the predecessor's life (AP Apartments v1.2, D24.1),
   in the room it had before the replacement's writes moved it,
-  and `replaced_as` (migration 0107) keeps how:
+  and `replaced_as` (migration 0301) keeps how:
   `ended` (it had ended already), `hidden` (an open life the Cube's visible
   list did not show, ended without a line sent), `room0` (taken out of its
   room and kept paired) or `remove` (unpaired from the Cube); `''` for a life no
@@ -989,7 +1015,7 @@ Notes on the tables:
   every row of the device on the Cube; a provisional life is refused, so
   that an end never answers a re-pairing.
   No answer of Block 2 adds a column or a table; Block 2a adds `replaced_as`.
-  `log.room_id` and `log.device_id` (migration 0106) name the room and the
+  `log.room_id` and `log.device_id` (migration 0300) name the room and the
   device's life of each row, set when the event is emitted: a device's event
   names its life and its room, a room's own event its room alone. They are
   `ON DELETE SET NULL`, so a restore of one scope leaves the other side.
@@ -1397,40 +1423,122 @@ Its down part, `0105_notifications_capability.down.sql`,
 removes `notifications` from the three,
 the other entries of a list in their order, taking the file back to 104;
 it loses which roles, maxima and switch-offs held it, and only that.
+`0106_token_secret_at.sql`, the seventh of `main`'s block,
+after 0105 (AP KeyLife v1.2, Block 8, D12-A, D16-A), adds `tokens.secret_at`,
+a column `NULL` where not written, additively, keeping `min_reader` 24:
+when an API key last took a new secret (`RekeyToken`),
+from which the idle clock counts as from a use (section 6,
+"The life of a key").
+A binary for 24 to 105 gives a new secret without the column
+and counts the idle clock from the last use or the making alone,
+so a key that took a new secret and stayed unused since may end there earlier than here,
+as it did before 0106.
+Its down part, `0106_token_secret_at.down.sql`, drops the column,
+taking the file back to 105;
+it loses when each key last took a new secret, and only that.
+`0107_server_backup_errors.sql`, the eighth of `main`'s block,
+after 0106 (AP ErrorCauses v1.0, Block 3, D3-A),
+adds `error_code`, defaulted to `''`, and `error_params`, defaulted to `'{}'`,
+to `server_backups` and to `server_backup_copies`,
+additively, keeping `min_reader` 24:
+the code of a backup's or a copy's `error` and the values its text names (section 5,
+`server_backups`), `error` keeping the English text.
+A row of before has its text alone.
+A binary for 24 to 106 writes its rows without the columns;
+its change of a row's error leaves the code and the params of the error before
+beside the new text, until a binary of 107 or later writes the row again,
+and a row whose error it takes away has no code,
+whatever the columns hold, since a row without an error has none.
+A raise of `min_reader` would make every rollback to such a binary a downgrade
+and keep no more than that out.
+Its down part, `0107_server_backup_errors.down.sql`, drops the columns,
+taking the file back to 106;
+it loses the codes and the params, and only that:
+the errors' texts stay.
 On a store of 500 000 log rows (149 MB,
 a tenth with a user) a desktop took 2.0 s for the raise,
 its copy `massimo.db.before-24` included, and 2.2 s for the down part,
 its copy included (`TestRaiseTimes` with `MASSIMO_STORE_RAISE_ROWS`;
 not measured on a Raspberry Pi yet).
-`0106_devices.sql`, the seventh of `main`'s block,
-after 0105 (AP Apartments v1.1, Block 1),
+`0108_token_from.sql`, the ninth of `main`'s block,
+after 0107 (AP KeyLife v1.3, Block 11, D25-A, D44-A),
+adds `tokens.allowed_from` and `integrations.key_from`,
+columns `NULL` where not written, additively, keeping `min_reader` 24:
+the addresses and CIDR ranges an API key is held to,
+each as `netip.Prefix.String` writes it, joined by commas,
+and those an integration's approval gives the key it collects;
+a session made from a key is held to its key's list, read at each request;
+an entry that does not read lets no address in.
+A binary for 24 to 107 ignores the columns and lets such a key in from anywhere,
+so a rollback to one loosens every key held to addresses until a binary of 108 runs again.
+Its down part, `0108_token_from.down.sql`, drops both columns,
+taking the file back to 107;
+it loses which keys and integrations were held to addresses, and only that.
+`0109_token_manages.sql`, the tenth of `main`'s block,
+after 0108 (AP KeyLife v1.3, Block 12, D26-A, D45-A),
+adds `tokens.manages_users`, `INTEGER NOT NULL DEFAULT 0`, additively,
+keeping `min_reader` 24: 1 for an API key held to addresses that,
+used directly, adds users, sets other users' passwords and gives them roles
+without the password.
+The store refuses it on a key without `allowed_from`,
+and a list removed while it is on (`ErrSwitchNeedsFrom`),
+judged on the row as it is written.
+A binary for 24 to 108 ignores the column and asks such a key as any.
+Its down part, `0109_token_manages.down.sql`, drops the column,
+taking the file back to 108;
+it loses which keys were switched, and only that.
+`0200_token_bind.sql`, the first of 0.19's block,
+after 0109, which closed 0.18's (AP MobileApp v1.7, Block 22, D147-E),
+adds `tokens.bind_key`, `tokens.refused_from` and `tokens.refused_at`,
+columns `NULL` where not written, additively, keeping `min_reader` 24:
+`bind_key` is the public key of the key pair the phone keeps in its Keystore,
+an SPKI in base64url, P-256 alone, which the server checks the phone's
+signature against (`internal/server/keyproof.go`) and from which no secret
+of the phone's can be had;
+a session made from a key reads its key's, as it reads its key's list,
+and holds none of its own.
+`refused_from` and `refused_at` are the address and the time of the last
+request of a key, or of its session, refused for a missing or wrong signature
+or for an address outside the key's list (D150-F),
+written at most once a minute per key, on the key's row.
+The store refuses a key made with `bind_key` and a list or the switch
+(`ErrBindWithList`; D156-C).
+A binary for 24 to 109 ignores the columns and takes a bound key as any key,
+its signature not asked for,
+so a rollback to one loosens every bound key until a binary of 200 runs again
+(D155-C).
+Its down part, `0200_token_bind.down.sql`, drops the three columns,
+taking the file back to 109;
+it loses which keys were bound and each key's last refusal, and only that.
+`0300_devices.sql`, the first of AP Apartments' block,
+after 0200 (AP Apartments v1.1, Block 1),
 adds the `devices` table and `log.room_id` and `log.device_id`,
 additively, keeping `min_reader` 24 (section 5, `devices`):
-a binary for 24 to 105 reads the file and ignores the table and the columns.
+a binary for 24 to 200 reads the file and ignores the table and the columns.
 The devices are in restore scope `cubes` beside the rooms, the log's columns
 stay in `history`, which restores alone, and each foreign key is
 `ON DELETE SET NULL` ("Restore by scope", section 7), so a restore of one
 scope leaves the other side: a `cubes` restore of an older backup removes a
 newer life and clears the log rows that named it, their room left intact.
-The down part, `0106_devices.down.sql`, drops the table and the two columns,
-taking the file back to 105;
+The down part, `0300_devices.down.sql`, drops the table and the two columns,
+taking the file back to 200;
 it loses the devices' lives and the room and life of every log row, and only that.
-`0107_devices_replaced.sql`, the eighth of `main`'s block,
-after 0106 (AP Apartments v1.2, Block 2a),
+`0301_devices_replaced.sql`, the second of AP Apartments' block,
+after 0300 (AP Apartments v1.2, Block 2a),
 adds `devices.replaced_as`, how a replacement ended a life,
 additively, keeping `min_reader` 24 (section 5, `devices`):
-a binary for 24 to 106 reads the file and ignores the column.
+a binary for 24 to 300 reads the file and ignores the column.
 It is needed because a replaced device's return is told apart by it:
 a life a replacement ended while the device was hidden,
 or kept paired in room 0, from one whose device was removed from the Cube,
 which comes back as any re-paired device;
 the room of the ended life is its row's `room_id`, kept.
-The down part, `0107_devices_replaced.down.sql`, drops the column,
-taking the file back to 106;
+The down part, `0301_devices_replaced.down.sql`, drops the column,
+taking the file back to 300;
 it loses how each replaced life was replaced, and only that:
 a replaced device back then starts its life without the alert.
-The binary for 106 that reads the file then,
-as one for 24 to 106 reads a file of 107,
+The binary for 300 that reads the file then,
+as one for 24 to 300 reads a file of 301,
 offers the revival of a replaced life again, as Block 2 did:
 `replaces_id` stays, but that binary does not read it there,
 and a revival it takes leaves a live life that its successor's `replaces_id` still names.
@@ -1803,8 +1911,12 @@ the roles and their sets are rows (section 5), seeded by the first migration.
   added to the owner's keys with the same label,
   and one that was removed from the file is revoked,
   with the keys it made ("Keys made by keys", below; AP KeyLife, D8-A).
-  The file stays the way to recover an owner who lost the password:
-  put a token into the file, log in with it, set a password.
+  The file's key sets the server's first password unasked;
+  once the server has had a password or a provider's account (`auth.way_in`,
+  below), a change that gives access made with it asks for the owner's password,
+  as with every key (docs/api-v1.md, "The password asked again").
+  An owner who lost the password is given a new one on the box,
+  `massimo user passwd <name>`.
   The API does not revoke the file's key,
   nor remove the user that holds it (`409`; docs/api-v1.md, "Users:
   /api/v1/users and /api/v1/users/{name}" and "Tokens:
@@ -2023,9 +2135,17 @@ and a match is read again inside it.
 An API key unused for the days of the setting `auth.key_idle_days` ends (AP KeyLife v1.0,
 Block 3; AP MobileApp, D75): whole days, 0 or unset for off, the default (D2-A),
 at most 3650, read at each check, so that a change applies at once.
-The idle clock is the key's last use, or its making where it was never used:
-`coalesce(last_used_at, created_at)` at or before the time of the check less
-the limit has ended.
+The idle clock is the latest of the key's last use, its making,
+and its last new secret (`secret_at`, migration 0106; AP KeyLife, D12-A, D16-A),
+since a new secret is handed to whoever will use the key:
+`max(created_at, coalesce(last_used_at, created_at), coalesce(secret_at, created_at))`
+at or before the time of the check less the limit has ended,
+the two that may be `NULL` `coalesce`d since SQLite's `max` of several values
+is `NULL` where one is,
+and the making a value of its own, so that a last use and a new secret
+both before it (a clock stepped back) count from the making, as in Go.
+A new secret writes `secret_at` alone:
+`last_used_at` and `last_used_from` stay what the key's uses were (D16-A).
 A session's use is its key's: where the server writes a session's last use,
 at most once an hour, it writes the key's too, with that use's address,
 so a phone that uses its session keeps its key.
@@ -2076,7 +2196,15 @@ and a revoke still reaches the key, by its id or by its code, its heirs with it
 The end is a state read at each check, as the idle end is (D6-A):
 the date moved later, or removed, brings the key back, its session with it.
 Who may move it is the server's question:
-the key's user or who manages it, never the key itself as the bearer (D4-A).
+the key's user sets one or moves it earlier, who manages the user also later
+or removes it (D10-A),
+never the key itself as the bearer, nor a session made from it (D4-A, D9-A).
+For a caller that does not manage the user,
+the server asks `SetTokenLife` with `NoLater`,
+a condition of the write itself, so that an end another request set
+between the server's read and the write is judged (`ErrEndLater`);
+`RekeyToken` judges a key kept from the idle limit inside its transaction
+the same way (`ErrKeyKept`, its `kept` false).
 The settings file's key never ends by a date (D3-A):
 the bootstrap clears the end date of the key it takes in as the file's,
 a key made with one and then put into the file among them,
@@ -2097,7 +2225,9 @@ for a secret that may have leaked, a revoke ends a key and the keys it made.
 and the hash of its revoke code with it, the new secret's,
 so the key keeps its row:
 its id, label, making, last use, end date, exclusion, maker and heirs,
-and the new secret's code ends it and its heirs ("A token's revoke code").
+and the new secret's code ends it and its heirs ("A token's revoke code");
+it writes `secret_at` with them, the new secret counting as a use
+for the idle limit (migration 0106; AP KeyLife, D12-A, D16-A).
 The old hash is kept in a revoked row of its own,
 an API key of the key's user and label, made and revoked at that moment,
 with no maker:
@@ -2110,8 +2240,9 @@ moves onto that row, after the key's row took the new one,
 the column being unique:
 the old secret's code then matches a revoked row alone and ends nothing,
 as a code taken already does, and the key lives on.
-The key's session (a key has one at a time, `AddKeySession`) is revoked
-with what it subscribed to push, unless it is the caller's own (`keep`),
+Every session of the key (a key has one at a time, `AddKeySession`) is revoked
+with what it subscribed to push,
+since no session made from the key may give it a new secret (AP KeyLife, D9-A),
 and what the key itself subscribed goes too:
 whoever held the old secret holds no session and no subscription.
 What a request let in with the old secret does next is held to that secret,
@@ -2131,6 +2262,23 @@ takes none (`ErrSettingsKey`, as for `SetTokenLife`; the API's `409`):
 the next start would not add the file's key back,
 its hash being taken by the old secret's row.
 Who may is the server's question, as for the end date.
+
+### The password asked again
+
+A change that gives access asks for the password of the caller's user (AP KeyLife v1.3;
+docs/api-v1.md, "The password asked again").
+When a password was last entered on a session is kept in the server's memory,
+not in the store: a restart forgets every mark, and a session is then asked
+at its next such change.
+The setting `auth.way_in`, which the API does not take, latches that the server
+has had a way in, a password or an account at a sign-in provider (D36-A):
+until it does, one's own password and a link to a provider are set unasked,
+so that the first one comes from the settings file's key.
+The API's first password or identity writes it,
+and a check that finds a user with a password or an OPAQUE record,
+removed ones included, or an identity at a provider, writes it too,
+as the start does once for a store from before it;
+nothing clears it.
 
 ### The sign-in by OPAQUE
 
@@ -2349,7 +2497,7 @@ the integration's uuid and a colon, holding its API key,
 a user `<uuid>:system` for the calls no user started,
 both with the role `integration` and `users.integration_id` naming it,
 and its maximum, `max_caps` (migration 0024, D3-A and D8-C;
-until then a `key` made from its name, `casa-leone`,
+until then a `key` made from its name, `casa-esempio`,
 and users `<key>` and `<key>.system`).
 The own user's `display_name` is the reported name at first,
 and follows a name reported anew only while it still is the name reported before:
@@ -2624,15 +2772,14 @@ runs the jobs on it, for `serve` and for `massimo store` alike:
   Nextcloud, SFTP, SMB and S3 after), with its fields as JSON
   and its one secret field sealed with its `uuid` as the additional data,
   what it takes and its retention.
-  A change that would send a target's secret elsewhere
-  brings the secret again (v1.1, D26-A):
-  else a user who may change targets,
-  but never sees a secret, could send it to a server of their own.
+  A change that would send a target's secret elsewhere brings the secret again (v1.1,
+  D26-A): else a user who may change targets, but never sees a secret,
+  could send it to a server of their own.
   Each kind says which of its fields tell where it goes (`Field.Where`):
-  of WebDAV and Nextcloud the scheme, host and port
-  of the `url` or the `server`;
-  of SMB the `host`, the `port` and the domain,
-  given as `domain`, as `DOMAIN\user` or as `user@domain`,
+  of WebDAV and Nextcloud the scheme,
+  host and port of the `url` or the `server`; of SMB the `host`,
+  the `port` and the domain, given as `domain`,
+  as `DOMAIN\user` or as `user@domain`,
   whose suffix a domain-joined host resolves and passes the sign-in on to.
   A new folder, user, share, name, retention or schedule keeps the secret;
   S3's secret key signs each request and is never sent (`Kind.SecretStays`),
@@ -3020,7 +3167,7 @@ A restore, in this order:
      and the identities it brings back may end a link.
    - The audit's and the log's rows take ids above those this store gave,
      as new rows would, so that the newest line a user saw (`log.seen`)
-     hides nothing that comes after.
+     or hid (`signins.hidden`) hides nothing that comes after.
    - Users and sign-in that would leave no owner, where there was one,
      is refused.
    - The sealed secrets of the rows taken are opened with the backup's
@@ -3275,7 +3422,10 @@ Implemented on 2026-11-06 (AP StorePrefs v1.0).
   `ui` is poll, expert, clock, language, the mode and the chosen scheme;
   `schemes` the user's own, a list of `massimo-scheme/1` documents;
   `log.seen` the user's marks of the log's alerts (AP LogAlerts,
-  `docs/api-v1.md`, "GET /api/v1/log/alerts").
+  `docs/api-v1.md`, "GET /api/v1/log/alerts");
+  `signins.hidden` up to which line the user hid the failed sign-ins
+  on their name (AP FailedSignIns,
+  `docs/api-v1.md`, "Preferences: /api/v1/me/preferences").
   A write is an audit row and no command.
 - UI: the settings follow the user across browsers;
   under each a switch "only on this device" keeps its value in the browser,

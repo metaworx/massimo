@@ -32,6 +32,11 @@ import (
 // that failed. A 0x23 of group 0 to a device in no room changes nothing,
 // which the Cube was not seen to do.
 //
+// An r: it acknowledges clears the error flag of each device it lists,
+// with or without Apply, since it is the Cube's bookkeeping and not a
+// radiogram (resetErrors); KeepErrors keeps them, for a device the Cube
+// cannot reach.
+//
 // The fake applies a command to every thermostat it addresses, as the
 // devices take it: a room command to each thermostat whose C line names
 // the room, a direct one to the device alone.
@@ -427,6 +432,43 @@ func entries(raw []byte) [][]byte {
 	return out
 }
 
+// resetErrors carries out an r: the fake acknowledged: each device it
+// lists loses its communication error (lError), and byte 4 keeps the
+// type of the radiogram that failed, as on a Cube (firmware 1.1.3;
+// docs/cube-protocol.md, "Verified on hardware" and "Lessons from the
+// hardware days"): the device list after
+// an r: had the flag cleared and the byte kept. An r: is the Cube's
+// bookkeeping, not a radiogram, so Apply, ApplyAfter, a hold and a deaf
+// device change nothing of it. The hardware showed the flag cleared in
+// the next device list, 2 to 13 s after the r:; that it is cleared at
+// once, as the fake does, is not confirmed.
+func (s *Server) resetErrors(data string) {
+	addrs, err := cube.ParseResetError(data)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.keepErrs {
+		return
+	}
+	for _, rf := range addrs {
+		s.editEntryLocked(rf, func(e []byte, _ cube.DeviceType) { e[lFlags1] &^= lError })
+	}
+}
+
+// KeepErrors makes an r: clear no error flag (true), as for devices the
+// Cube flags again at once: ones it cannot reach, whose next radiogram
+// fails too, which sets the flag again (docs/cube-protocol.md, "Lessons
+// from the hardware days"). A test of an error that lasts through the
+// server's resets sets it, rather than fail each radiogram itself;
+// false lets r: clear the flags again (resetErrors). A Reset keeps it.
+func (s *Server) KeepErrors(keep bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.keepErrs = keep
+}
+
 // editEntryLocked changes rf's entry in the L line the fake answers with.
 func (s *Server) editEntryLocked(rf cube.RFAddress, edit func(e []byte, t cube.DeviceType)) {
 	raw := s.listLocked()
@@ -565,7 +607,40 @@ func (s *Server) liveGreetingLocked() []cube.Message {
 		}
 		out = s.withJoinedConfigLocked(out, p)
 	}
+	if s.clock != nil {
+		withClock(out, s.clock())
+	}
 	return out
+}
+
+// withClock puts now, in the zone of the Cube's C line, into the date and
+// time of the H line of greeting (SetClock): fields 7 and 8, YYMMDD and
+// HHMM, two hex digits each. A greeting without the Cube's C line keeps
+// its H line.
+func withClock(greeting []cube.Message, now time.Time) {
+	h := slices.IndexFunc(greeting, func(g cube.Message) bool { return g.Type == 'H' })
+	if h < 0 {
+		return
+	}
+	f := strings.Split(greeting[h].Data, ",")
+	if len(f) < 9 {
+		return
+	}
+	for _, g := range greeting {
+		addr, _, _ := strings.Cut(g.Data, ",")
+		if g.Type != 'C' || !strings.EqualFold(addr, f[1]) {
+			continue
+		}
+		c, err := cube.ParseConfig(g.Data)
+		if err != nil || c.Cube == nil {
+			return
+		}
+		local := c.Cube.Local(now)
+		f[7] = fmt.Sprintf("%02x%02x%02x", local.Year()-2000, int(local.Month()), local.Day())
+		f[8] = fmt.Sprintf("%02x%02x", local.Hour(), local.Minute())
+		greeting[h] = cube.Message{Type: 'H', Data: strings.Join(f, ",")}
+		return
+	}
 }
 
 // withJoinedConfigLocked is a greeting with the joined Pair device p's C

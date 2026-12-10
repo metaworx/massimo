@@ -9,7 +9,7 @@ what the Cube has.
 Every write is held at its route and then answered with a stub, so
 nothing reaches the fake Cube and its state stays as the other tests
 expect it."""
-from helpers import assert_busy, busy_state, hold, scroll_settled, wait_held, wait_until
+from helpers import assert_busy, busy_state, hold, safe_route, scroll_settled, settled, unhold, wait_held, wait_until
 
 TILE = ".room:has(.mode-auto:not(.hidden))"
 OK = '{"ok": true, "devices": []}'
@@ -51,7 +51,7 @@ def test_a_mode_click_sends_once(page, case):
         assert busy_state(page, sel + " .mode-auto") == [False, False, None], "AUTO stops turning"
         assert not page.locator(sel + " .mode-manual").is_disabled(), "MANU is back"
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)
 
 
 def test_a_stepper_value_stays_with_save_turning(page, case):
@@ -74,7 +74,7 @@ def test_a_stepper_value_stays_with_save_turning(page, case):
         page.wait_for_timeout(2500)  # the stepper's own timer would have sent by now
         assert len(sent) == 1, f"one PUT: {sent}"
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)
 
 
 def open_tab(tile, tab):
@@ -130,7 +130,7 @@ def test_configuration_send_is_off_until_a_change(page, case):
                           % (sel + " .config-body form button[type=submit]"), 5), "Send stops turning once answered"
         assert send.is_disabled(), "once the Cube took the value, nothing differs"
     finally:
-        page.unroute("**/rooms/*/config")
+        unhold(page, "**/rooms/*/config", held)
     tile.locator(".config-tabs .close").click()
 
 
@@ -221,14 +221,14 @@ def test_house_send_turns_and_needs_a_room(page, case):
         send.click(force=True)
         page.wait_for_timeout(300)
         assert len(sent) == 1, f"one PUT at a time, the second click sending nothing: {sent}"
-        for _ in range(20):
+        def answered_all():
             answer(held)
-            if busy_state(page, "#house-panel button[type=submit]")[1] is False:
-                break
-            page.wait_for_timeout(200)
+            return busy_state(page, "#house-panel button[type=submit]")[1]
+
+        settled(page, answered_all, lambda busy: busy is False)
         assert busy_state(page, "#house-panel button[type=submit]") == [False, False, None], "Send is back once every room answered"
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)
     page.locator("#house-panel .form-cancel").click()
 
 
@@ -261,7 +261,7 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
         bodies.append((rid, route.request.post_data_json))
         held.append(route)
 
-    page.route("**/rooms/*/setpoint", handle)
+    safe_route(page, "**/rooms/*/setpoint", handle)
     try:
         page.locator("#house-panel button[type=submit]").click()
         for n in range(1, len(ticked) + 1):
@@ -271,7 +271,7 @@ def test_house_holiday_sends_vacation_to_each_room(page, case):
         assert wait_until(page, "!document.querySelector('#house-panel button[type=submit]').classList.contains('busy')", 5), "every room answered"
         page.wait_for_timeout(300)
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)
     want = [(rid, {"mode": "vacation", "temp": 4.5, "until": until}) for rid in ticked]
     assert bodies == want, f"holiday at OFF until a week ahead to each room ticked: {bodies}"
     result = page.locator("#house-panel .tile-result").inner_text()
@@ -308,7 +308,7 @@ def send_held(page):
         page.wait_for_timeout(300)
         answer(held)
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)
     return sent
 
 
@@ -382,4 +382,4 @@ def test_boost_from_the_room_menu(page, case):
         answer(held)
         assert wait_until(page, "!document.querySelector(%r).disabled" % (sel + " .mode-auto"), 5), "the tile's buttons are back"
     finally:
-        page.unroute("**/rooms/*/setpoint")
+        unhold(page, "**/rooms/*/setpoint", held)

@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Error
 
 from conftest import api_call
-from helpers import USED, safe_route, wait_held, wait_until
+from helpers import USED, released, safe_route, unhold, wait_held, wait_until
 
 SERIAL = "KEQ0000100"
 # A second Cube the test adds to the server, which never connects.
@@ -19,10 +19,7 @@ SECOND = "KEQ0000800"
 
 @pytest.mark.used_ticket
 def test_new_ticket_after_a_401(page, watch):
-    for _ in range(25):  # the first stream request follows the ticket's
-        if watch.streams:
-            break
-        page.wait_for_timeout(200)
+    wait_held(page, watch.streams)  # the first stream request follows the ticket's
     streams, refused = watch.streams, watch.refused
     assert len(refused) == 1 and streams and streams[0].endswith("ticket=" + USED), "the first stream request had the used ticket"
     assert wait_until(page, "state.eventsOpen", 10), "event stream open again after a 401"
@@ -54,13 +51,14 @@ def test_stream_handlers_catch_their_reloads(page, watch):
     assert not uncaught, f"the reloads' failures are caught: {uncaught}"
 
 
-def let_go(route):
+def let_go(page, route):
     """Lets a held request of a ticket go to the server, answers it with
-    the server's answer, and returns its ticket."""
+    the server's answer, waited for until the page has taken it
+    (released), and returns its ticket: fetched first, since the test
+    needs the ticket the page got."""
     answer = route.fetch()
-    ticket = answer.json()["ticket"]
-    route.fulfill(response=answer)
-    return ticket
+    released(page, route, response=answer)
+    return answer.json()["ticket"]
 
 
 def test_a_ticket_across_a_cube_switch(page, watch):
@@ -95,21 +93,21 @@ def test_a_ticket_across_a_cube_switch(page, watch):
         page.evaluate("(s) => { selectCube(s); }", SECOND)
         assert wait_held(page, rooms), "the second Cube shown, its rooms asked for and held"
         since = len(watch.streams)
-        let_go(tickets[0])
+        let_go(page, tickets[0])
         assert wait_held(page, tickets, n=2), f"a ticket asked for again, the streams opened: {watch.streams[since:]}"
         assert SECOND in tickets[1].request.url, f"for the Cube shown: {tickets[1].request.url}"
-        own = let_go(tickets[1])
+        own = let_go(page, tickets[1])
         assert wait_until(page, "state.eventsOpen", 5), "the stream open"
         opened = watch.streams[since:]
         assert opened and all(f"/cubes/{SECOND}/events?" in u and "ticket=" + own in u for u in opened), \
             f"the shown Cube's stream opened with its own ticket alone: {opened}"
     finally:
         if held:
-            page.unroute("**/events/ticket", routed)
+            unhold(page, "**/events/ticket", tickets, routed)
             page.unroute("**/api/v1/cubes/%s/rooms?devices=all" % SECOND, rooms_routed)
-            for route in tickets + rooms:
+            for route in rooms:
                 try:
-                    route.fallback()  # to the server, where the test has not let it go
+                    route.fallback()  # a read, to the server, where the test has not let it go
                 except Error:
                     pass  # answered already
         page.evaluate("(s) => { if (state.serial !== s) selectCube(s); }", SERIAL)

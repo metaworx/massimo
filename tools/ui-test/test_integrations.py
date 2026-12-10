@@ -9,12 +9,14 @@ run of a case has an installation of its own (helpers.own_id), revoked
 at the end: a revoked integration stays, disabled, and a request from
 its installation would join it."""
 import json
-import ssl
 import urllib.request
 
-from conftest import TOKEN, URL, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, cleanup, focus_in_turn, frames, hold, named_buttons, own_id, owner_page, reads_of, released, safe_route,
-                     scroll_width, show_view, taken, undo, wait_held, wait_until)
+import pytest
+
+from conftest import TOKEN, URL, api_call, api_open
+from helpers import (OPERATOR_PASSWORD, OWNER_PASSWORD, ApiReads, answer_ask, cleanup, focus_in_turn, frames, hold, named_buttons, own_id,
+                     owner_page, proofs_of, reads_of, released, safe_route, scaled_ms, scroll_width, show_view, taken, undo, wait_held, wait_rooms,
+                     wait_until)
 from test_admin_updates import out, stub_integrations
 from test_login import sign_in
 
@@ -23,18 +25,17 @@ HEADER = "X-MassimoHA-On-Behalf-Of"
 
 def raw_call(method, path, body=None, headers=None):
     """A request without the test token: the integration's own."""
-    tls = ssl.create_default_context()
-    tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
     data = json.dumps(body).encode() if body is not None else None
     h = dict(headers or {})
     if data is not None:
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(URL.rstrip("/") + "/" + path.lstrip("/"), method=method, headers=h, data=data)
-    with urllib.request.urlopen(req, timeout=5, context=tls) as resp:
+    with api_open(req) as resp:
         text = resp.read()
         return resp.status, json.loads(text) if text else None
 
 
+@pytest.mark.fresh_session
 def test_register_and_link(page, case):
     """The request shows its code, a switch for notifications on among
     those of its maximum (AP IntegrationLeftovers, Block 4); Approve with
@@ -44,7 +45,10 @@ def test_register_and_link(page, case):
     names it. After Approve the panel waits for the key and follows its
     collection; an approval expired shows Register (v1.1, Block 8); the
     Users head counts the integration's two users at once, without
-    System settings shown again (AP AccessEnds, D10)."""
+    System settings shown again (AP AccessEnds, D10). The page holds a
+    session of the owner's, its password just entered (fresh_session),
+    so that neither Approve nor Link is asked (AP KeyLife v1.3, Block
+    10)."""
     # of this run's own: its next repeat on the server would join this one's integration, disabled
     instance, subject = own_id(f"{case.width}{case.lang}"), own_id(f"a1{case.width}{case.lang}")
     status, req = raw_call("POST", "api/v1/integrations/requests",
@@ -114,6 +118,40 @@ def test_register_and_link(page, case):
         cleanup(lambda: undo("the integration user's link",
                              lambda: api_call("PUT", f"api/v1/integrations/{uuid}/users/{subject}", {"user": None})),
                 lambda: _end(uuid))
+
+
+@pytest.mark.cases("1100-en", "390-de")
+def test_an_approval_asks_for_the_password(page, case, watch):
+    """With the suite's key, a pasted key, Approve of a request is refused
+    403 password_needed, and the page asks for the owner's password in
+    its dialog; given, the approval is sent once more, the one that
+    carries the proof, with the same body, and the integration is
+    approved (AP KeyLife v1.3, Block 10). Two cases alone: each run makes
+    a registration request, of which the server takes ten from one
+    address in ten minutes, and the suite's cases share it."""
+    # of this run's own: its next repeat on the server would join this one's integration, disabled
+    instance = own_id(f"ask{case.width}{case.lang}")
+    status, req = raw_call("POST", "api/v1/integrations/requests",
+                           {"kind": "homeassistant", "name": f"Asked {case.width} {case.lang}", "instance_id": instance,
+                            "url": "http://192.0.2.23:8123", "version": "2026.11.1"})
+    assert status == 201 and req["code"], "the request is taken"
+    uuid = req["id"]
+    watch.expected.append((f"/api/v1/integrations/{uuid}/approve", 403))  # the ask is the test's
+    posts = proofs_of(page, f"/integrations/{uuid}/approve", "POST")
+    try:
+        show_view(page, "system")
+        panel = page.locator(f".integration-request[data-uuid='{uuid}']")
+        panel.wait_for()
+        panel.locator(".approve-integration").click()
+        answer_ask(page, "owner", OWNER_PASSWORD)
+        page.locator(f".integration-panel[data-uuid='{uuid}']").wait_for()
+        assert [proved for _, proved in posts] == [False, True], f"the approval sent once more, the last with the proof: {posts}"
+        assert posts[0][0] == posts[1][0], f"with the same body: {posts}"
+        got = next(i for i in api_call("GET", "api/v1/integrations") if i["uuid"] == uuid)
+        assert got["state"] == "active", f"approved: {got}"
+    finally:
+        _end(uuid)
+    show_view(page, "tiles")
 
 
 def _rename(page, case, uuid, subject):
@@ -206,7 +244,7 @@ def found_box(page):
     returned once the read this showing starts has been answered and
     drawn."""
     show_view(page, "tiles")
-    with page.expect_request(lambda r: r.method == "GET" and "/api/v1/integrations/found" in r.url, timeout=10000) as asked:
+    with page.expect_request(lambda r: r.method == "GET" and "/api/v1/integrations/found" in r.url, timeout=scaled_ms(10)) as asked:
         show_view(page, "system")
     answer = asked.value.response()
     assert answer is not None and answer.ok, "the found answer read"
@@ -276,7 +314,7 @@ def test_why_not_without_settings(page, case, reads):
     try:
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
         assert page.evaluate("state.me.mode === 'users' && !hasCap('settings') && hasCap('integrations')"), "integrations, not settings"
         box = found_box(page)
         assert box.locator("p").first.inner_text() == page.evaluate("t('integrations.foundLoopback')"), "the reason"
@@ -285,7 +323,7 @@ def test_why_not_without_settings(page, case, reads):
         reads.clear("**/api/v1/me")
         page.evaluate("history.replaceState(null, '', location.pathname)")
         page.reload()
-        page.wait_for_selector(".room", timeout=10000)
+        wait_rooms(page)
 
 
 def test_nothing_of_the_lan_before_its_answer(page, case):
@@ -356,7 +394,7 @@ def test_the_newest_read_of_the_integrations_wins(page, case):
     def answer(n, then):
         """The n-th held read answered, once the read its showing sends next, then, has been sent."""
         route, body = held[n - 1]
-        with page.expect_request(then, timeout=5000):
+        with page.expect_request(then):
             route.fulfill(status=200, content_type="application/json", body=body)
         frames(page)
 
@@ -505,6 +543,63 @@ def test_an_attach_keeps_the_maximum(page, case, reads):
         page.unroute(f"**/api/v1/integrations/{GUARD_IG}", details)
         reads.clear("**/api/v1/integrations")
         show_view(page, "tiles")
+
+
+def test_a_key_only_from_the_request(page, case, reads):
+    """A request whose address is known shows the switch "Take its key only
+    from <address>", off, with its line; Approve with it off sends no
+    key_from_request, with it on sends key_from_request true (AP KeyLife
+    v1.3, Block 11; D44-A); a request whose address is not known has no
+    such switch; an integration whose key is held to addresses says so in
+    its panel. Stubbed (test_parts_guard.py's), so that nothing is
+    registered."""
+    from test_parts_guard import GUARD_IG, GUARD_REQ, IG_STUB, REQ_STUB
+    unknown = dict(REQ_STUB, uuid="c" * 32, name="Unknown address", request_remote="")
+    reads.change("**/api/v1/integrations", lambda body: [REQ_STUB, unknown, dict(IG_STUB, key_from=["192.0.2.30/32"])])
+    details = safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(dict(IG_STUB, key_from=["192.0.2.30/32"], users=[]))))
+    approve = f"**/api/v1/integrations/{GUARD_REQ}/approve"
+    approved = safe_route(page, approve, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(IG_STUB)))
+    sel = f".integration-request[data-uuid='{GUARD_REQ}']"
+
+    def approve_sends():
+        """What Approve sends."""
+        with page.expect_request(lambda r: r.method == "POST" and r.url.endswith(f"/api/v1/integrations/{GUARD_REQ}/approve")) as asked:
+            page.locator(f"{sel} .approve-integration").click()
+        return asked.value.post_data_json
+
+    try:
+        show_view(page, "tiles")
+        show_view(page, "system")
+        page.locator(sel).wait_for()
+        only = page.locator(f"#integration-key-from-{GUARD_REQ}")
+        want = page.evaluate("(a) => t('integrations.keyFromRequest', { address: a })", REQ_STUB["request_remote"])
+        assert page.locator(sel).get_by_role("checkbox", name=want, exact=True).count() == 1, "the switch names the request's address"
+        assert page.locator(f"{sel} .integration-key-from-row .field-hint").inner_text() == page.evaluate("t('integrations.keyFromRequestHint')"), "its line"
+        assert not only.is_checked(), "off"
+        assert "key_from_request" not in approve_sends(), "Approve with it off sends none"
+        only.check(force=True)
+        body = approve_sends()
+        assert body.get("key_from_request") is True, f"Approve with it on sends key_from_request: {body}"
+        assert page.locator(f".integration-request[data-uuid='{unknown['uuid']}'] .integration-key-from-switch").count() == 0, \
+            "no switch where the request's address is not known"
+
+        panel = page.locator(f".integration-panel[data-uuid='{GUARD_IG}']")
+        panel.locator("summary").click()
+        assert wait_until(page, "(document.querySelector(%r) || {}).textContent?.includes('192.0.2.30/32')" % f".integration-panel[data-uuid='{GUARD_IG}']", 5), \
+            "the integration's panel names the addresses its key is held to"
+        assert page.evaluate("t('integrations.keyFrom')") in panel.inner_text(), "under Key only from"
+        assert scroll_width(page) <= case.width, "no horizontal scroll"
+    finally:
+        # The panel closed and the view left while the stubs still answer:
+        # an open panel's details read after its stub went would reach the
+        # server, which knows no such integration (404).
+        if page.locator(f".integration-panel[data-uuid='{GUARD_IG}'][open]").count():
+            page.locator(f".integration-panel[data-uuid='{GUARD_IG}'] > summary").click()
+        show_view(page, "tiles")
+        reads.clear("**/api/v1/integrations")
+        page.unroute(approve, approved)
+        page.unroute(f"**/api/v1/integrations/{GUARD_IG}", details)
 
 
 def _record_opens(page):

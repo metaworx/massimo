@@ -12,7 +12,7 @@ import json
 import re
 
 from conftest import api_call
-from helpers import assert_busy, busy_state, css_hidden, named_buttons, scroll_width, show_view, stub_me, wait_until
+from helpers import assert_busy, busy_state, css_hidden, named_buttons, safe_route, scroll_width, show_view, stub_me, unhold, wait_held, wait_until
 
 REFRESH = "**/api/v1/cubes/*/refresh"
 SECOND = "KEQ0000300"
@@ -27,7 +27,7 @@ class Held:
 
     def __init__(self, page):
         self.page, self.routes, self.serials, self.bodies = page, [], [], []
-        page.route(REFRESH, self.handle)
+        safe_route(page, REFRESH, self.handle)
 
     def handle(self, route):
         self.serials.append(route.request.url.split("/")[-2])
@@ -35,19 +35,15 @@ class Held:
         self.routes.append(route)
 
     def wait(self, n, seconds=5):
-        """Waits until n refreshes have been sent."""
-        for _ in range(seconds * 10):
-            if len(self.routes) >= n:
-                return True
-            self.page.wait_for_timeout(100)
-        return len(self.routes) >= n
+        """Waits until n refreshes have been sent (wait_held)."""
+        return wait_held(self.page, self.routes, seconds, n)
 
     def answer(self, i, status=200, error=""):
         body = json.dumps({"error": error}) if error else OK
         self.routes[i].fulfill(status=status, content_type="application/json", body=body)
 
     def close(self):
-        self.page.unroute(REFRESH)
+        unhold(self.page, REFRESH, self.routes)
 
 
 def done_re(page, cube):

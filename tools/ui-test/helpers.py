@@ -6,7 +6,9 @@ wait on the page or look at all of it.
 
 The page's Content-Security-Policy rules out wait_for_function with a
 string, so waiting on the page's state polls page.evaluate from here
-(wait_until). `state` is a top-level const of app.js, in the page's
+(wait_until). A look of a wait that looks again which throws, its element
+not drawn yet, is a look that does not hold, and a wait whose last look
+threw raises LookThrew with that error (looked). `state` is a top-level const of app.js, in the page's
 global scope but not on window; page.evaluate reaches it there.
 
 What the page reads and what its stream brings (docs/ui-testing.md,
@@ -40,13 +42,21 @@ grant_clipboard and copies check what a shared Copy puts into the
 clipboard and how it is named; icon_after_last_line where its icon
 sits. bubble, bubble_at and wait_bubble_at look at the page's bubble
 (showBubble of components.js), where it shows against its control, and
-wait_bubble_foot at one shown at the window's foot.
+wait_bubble_foot at one shown at the window's foot. page_defaults gives
+every page of a context the suite's default timeout and counts its
+reads; wait_rooms waits for the room tiles after a load, a reload or a
+sign-in of the test's own; open_details opens a list within a look of
+settled's.
 
-Every wait of this kit, and the page fixture's, lasts its seconds times
-UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
+Every wait of this kit, and every page's of the suite, lasts its seconds
+times UI_TEST_SCALE (scaled), a positive number, 1 where it is not set: a
 slow or loaded runner sets more, and run.sh's retry, which runs with the
-trace, raises it. A window that waits for nothing to come is not
-scaled: ApiReads.answered's quiet time, scroll_settled's still frames.
+trace, raises it. A test states no time of its own as a number: a
+Playwright call takes the page's default (PAGE_SECONDS, scaled), a longer
+one scaled_ms, a look's of settled look_ms, which the idioms guard keeps
+(idioms/literal_timeout.txt). A window that waits for nothing to come is
+not scaled: ApiReads.answered's quiet time, scroll_settled's still frames,
+a fixed pause.
 """
 import contextlib
 import json
@@ -68,6 +78,13 @@ from playwright.sync_api import TimeoutError as PlaywrightTimeout
 # every set: of 8 characters or more, as a new password is
 # (internal/password).
 OPERATOR_PASSWORD = "op-password"
+# The password of the owner of the suite's token, which run.sh sets
+# through the API before it adds the operator, while the server has had
+# no way in and the owner's first password is not asked (AP KeyLife
+# v1.3, D41-A): a password of version 1, which POST /api/v1/login takes,
+# so that conftest.api_call answers an ask for it with a proof. Neither
+# the user's name nor massimo in it, which the password's rule refuses.
+OWNER_PASSWORD = "bolted-gate-1"
 
 OPEN = {"en": "open", "de": "offen"}
 USED = "0" * 48
@@ -117,15 +134,79 @@ def scaled(seconds):
     return seconds * SCALE
 
 
+def scaled_ms(seconds):
+    """seconds, scaled, in milliseconds: a timeout handed to Playwright,
+    which takes none of the scale by itself, and a time handed to a page
+    script. A wait longer than the page's default (PAGE_SECONDS) states
+    its seconds through it."""
+    return scaled(seconds) * 1000
+
+
+# How long a Playwright call of a page of the suite waits for what it
+# waits for where it states no time of its own, before the scale
+# (page_defaults): an action's element, a locator's wait_for,
+# wait_for_selector, expect_request and expect_response, goto and reload.
+PAGE_SECONDS = 5
+
+# How long one look of a wait that looks again takes at most, before the
+# scale (look_ms).
+LOOK_SECONDS = 1
+
+
+def look_ms():
+    """The timeout of a Playwright call within a look of a wait that looks
+    again (settled): LOOK_SECONDS, scaled, in milliseconds, so that an
+    element the page draws anew meanwhile fails that look rather than
+    waiting out the page's default."""
+    return scaled_ms(LOOK_SECONDS)
+
+
+class LookThrew(AssertionError):
+    """A wait that looks again gave up, and its last look threw: the
+    Playwright error of that look is its cause, and its text is in the
+    message (looked, AP SteadyTests v2.3, Block 9)."""
+
+
+def looked(page, look):
+    """One look of a wait that looks again: (what look() gave, None), or
+    (None, the Playwright error it raised), a look that does not hold:
+    its element not drawn yet or drawn anew, its document loaded anew
+    meanwhile. An error that no later look heals is raised at once: the
+    page closed, or an expression that does not parse (a SyntaxError);
+    a name not defined is looked at again, since a script the page
+    loads later may define it."""
+    try:
+        return look(), None
+    except Error as e:
+        if page.is_closed() or "SyntaxError:" in e.message:
+            raise
+        return None, e
+
+
+def gave_up(what, seconds, err):
+    """The LookThrew of a wait of what, which gave up after seconds
+    (scaled) with err at its last look."""
+    return LookThrew(f"{what}: its last look, after {scaled(seconds):g} s, threw: {err.message}")
+
+
 def wait_until(page, expr, seconds):
-    """Polls a page expression from here, for seconds (scaled): the
-    page's CSP rules out wait_for_function with a string."""
+    """Polls a page expression from here, for seconds (scaled), and
+    returns whether it held: the page's CSP rules out wait_for_function
+    with a string. An expression that throws, as one that reads an
+    element the page has not drawn yet does, is looked at again (looked);
+    where its last look threw, the wait raises LookThrew with its error
+    rather than returning false."""
     end = time.time() + scaled(seconds)
-    while time.time() < end:
-        if page.evaluate(expr):
+    while True:
+        got, err = looked(page, lambda: page.evaluate(expr))
+        if err is None and got:
             return True
+        if time.time() >= end:
+            if err is not None:
+                shown = expr if len(expr) <= 200 else expr[:200] + "…"
+                raise gave_up(f"wait_until({shown!r})", seconds, err) from err
+            return False
         page.wait_for_timeout(200)
-    return False
 
 
 def settled(page, look, ok, seconds=5):
@@ -135,18 +216,44 @@ def settled(page, look, ok, seconds=5):
     (Reads.device), which a server's own event of the device draws over
     until keep's read brings it back, and which takes several of
     Playwright's calls to look at; a Playwright error of a look, an
-    element drawn anew meanwhile, is a look that does not hold."""
+    element drawn anew meanwhile, is a look that does not hold, and the
+    last look where it was the last (looked)."""
     end = time.time() + scaled(seconds)
     while True:
-        try:
-            got = look()
-        except Error as e:
-            got = e
-        if not isinstance(got, Error) and ok(got):
+        got, err = looked(page, look)
+        if err is None and ok(got):
             return True, got
         if time.time() >= end:
-            return False, got
+            return False, got if err is None else err
         page.wait_for_timeout(100)
+
+
+def fixed_read(page, sel, by, seconds=5):
+    """Waits, for seconds (scaled), until the settings' read has made a
+    control read-only: its line, the element its aria-describedby names,
+    names what decides it, by, and the control is disabled; returns the
+    line's text, or None (LookThrew where the last look threw: looked).
+    A control saved at once is disabled before the
+    settings are read too (useSetOnceRead, AP SteadyTests v1.10, Block
+    50), so its "disabled" alone says nothing of the read, and its line
+    read then is the one from before it (AP SteadyTests v1.12, Block
+    56)."""
+    expr = """(a) => {
+      const e = document.querySelector(a.sel);
+      const ids = ((e && e.getAttribute('aria-describedby')) || '').split(/\\s+/).filter(Boolean);
+      const text = ids.map((i) => (document.getElementById(i) || {}).textContent || '').join(' ');
+      return e && e.disabled && text.includes(a.by) ? text : null;
+    }"""
+    end = time.time() + scaled(seconds)
+    while True:
+        text, err = looked(page, lambda: page.evaluate(expr, {"sel": sel, "by": by}))
+        if text is not None:
+            return text
+        if time.time() >= end:
+            if err is not None:
+                raise gave_up(f"fixed_read({sel!r})", seconds, err) from err
+            return None
+        page.wait_for_timeout(200)
 
 
 def pause_clock(page, ahead_ms=50):
@@ -201,7 +308,7 @@ def scroll_settled(page, seconds=3):
             requestAnimationFrame(frame);
         };
         requestAnimationFrame(frame);
-    })""", scaled(seconds) * 1000)
+    })""", scaled_ms(seconds))
 
 
 def scrolled_to(page, y):
@@ -225,9 +332,9 @@ class ApiReads:
     not look on the LAN, api/v1/integrations/found) changes the page's
     height after the answer a test waited for. The event stream, which
     stays open, is left out. The first made for a page is its own
-    (api_reads): the page fixture's and owner_page's, made before the
-    page's start. It holds its page weakly, so that the page's entry goes
-    with the page."""
+    (api_reads): the one every page of the suite's contexts gets as it is
+    made, before its start (page_defaults). It holds its page weakly, so
+    that the page's entry goes with the page."""
 
     def __init__(self, page):
         self._page = weakref.ref(page)
@@ -279,26 +386,51 @@ class ApiReads:
         load an answer sets off. quiet_ms is not scaled: it waits for
         nothing to come. Measured from here, by Playwright's own timer, so
         that a page under a paused clock is waited for as well. False after
-        so many seconds (scaled)."""
+        so many seconds (scaled); a look at the page's height that throws, its
+        document loaded anew, is not quiet (looked)."""
         page = self.page
         end = time.monotonic() + scaled(seconds)
+        err = None
         while time.monotonic() < end:
             if self._waiting(held):
+                err = None
                 page.wait_for_timeout(25)
                 continue
             changes = self.changes
-            height = page.evaluate("document.documentElement.scrollHeight")
+            height, err = looked(page, lambda: page.evaluate("document.documentElement.scrollHeight"))
             page.wait_for_timeout(quiet_ms)
-            if self.changes == changes and page.evaluate("document.documentElement.scrollHeight") == height and not self._waiting(held):
-                return True
+            if err is None:
+                now, err = looked(page, lambda: page.evaluate("document.documentElement.scrollHeight"))
+                if err is None and self.changes == changes and now == height and not self._waiting(held):
+                    return True
+        if err is not None:
+            raise gave_up("ApiReads.answered", seconds, err) from err
         return False
 
 
 def api_reads(page):
-    """The page's ApiReads (the first made for it): the page fixture's and
-    owner_page's, made before the page's start; one made now for a page
-    of a test's own, which sees no read the page sent before."""
+    """The page's ApiReads (the first made for it): for a page of the
+    suite's contexts the one made with it (page_defaults), before its
+    start; one made now for any other page, which sees no read the page
+    sent before."""
     return _API_READS.get(page) or ApiReads(page)
+
+
+def page_defaults(context):
+    """Gives every page that context makes from now on, popups among them,
+    the kit's defaults: its Playwright calls that state no time of their
+    own wait PAGE_SECONDS, scaled, and its API reads are counted from its
+    start (api_reads), so that a wait for its start names the reads still
+    open (wait_rooms). The time is the page's own default, not the
+    context's, which route.fetch would take too: that keeps Playwright's
+    30 s. conftest.py's new_context, and so the page fixture's context,
+    has it."""
+
+    def made(page):
+        page.set_default_timeout(scaled_ms(PAGE_SECONDS))
+        ApiReads(page)
+
+    context.on("page", made)
 
 
 def answered(page, held=(), seconds=5):
@@ -313,6 +445,22 @@ def answered(page, held=(), seconds=5):
     reads = api_reads(page)
     assert reads.answered(seconds, held=held), \
         f"the page's reads answered within {scaled(seconds):g} s: still open {', '.join(reads.pending()) or 'none'}"
+
+
+# QUIET_JS is a function of a page script's: it waits in the page until
+# count(), the script's own count of the page's requests under way (fetch
+# wrapped), is 0 at quiet looks in a row, 50 ms apart, for ms milliseconds
+# at most (scaled_ms), and resolves to whether it was. For a script that
+# applies a source and reads the page again within the page; a test's own
+# wait for the page's reads is answered.
+QUIET_JS = """async (count, quiet, ms) => {
+  for (let still = 0, n = 0; n < ms / 50; n++) {
+    await new Promise((done) => setTimeout(done, 50));
+    still = count() ? 0 : still + 1;
+    if (still >= quiet) return true;
+  }
+  return false;
+}"""
 
 
 def load_cubes(page):
@@ -378,19 +526,47 @@ def used_ticket_first(refused):
     return handle
 
 
-def hold(page, pattern, method, held, sent):
+def hold(page, pattern, method, held, sent, after=0):
     """Holds the requests of a method to pattern until the test lets them
     go (route.continue_() or route.fulfill()), as a slow server would,
-    and counts them in sent; other methods go through."""
+    and counts them in sent; other methods go through. With after, the
+    first after requests of the method go through, neither held nor
+    counted, for a read the page makes after one the test lets through.
+    A held write is cleaned up with unhold. The route is safe_route's, so
+    that a request the handler takes up while the page's last route goes
+    (unhold, page.unroute) and Playwright lets it through itself is let
+    be, not answered a second time."""
+    passed = []
 
     def handle(route):
-        if route.request.method == method:
+        if route.request.method == method and len(passed) < after:
+            passed.append(route.request.url)
+            route.continue_()
+        elif route.request.method == method:
             sent.append(route.request.post_data_json if route.request.post_data else route.request.url)
             held.append(route)
         else:
             route.continue_()
 
-    page.route(pattern, handle)
+    safe_route(page, pattern, handle)
+
+
+def unhold(page, pattern, held, handler=None):
+    """The cleanup of a route that holds writes, for a test's finally in
+    place of page.unroute(pattern, handler): every write in held that the
+    test has not answered is aborted, then the route removed. page.unroute
+    alone lets a held request through, so that a write a failing test had
+    held would reach the server and stay stored there for the tests after
+    it. A held read is let through as page.unroute does."""
+    for route in held:
+        if route.request.method in ("GET", "HEAD"):
+            continue
+        try:
+            route.abort("aborted")  # the code Chromium writes no console error for
+        except Error as e:
+            if "already handled" not in str(e):  # the test answered it
+                raise
+    page.unroute(pattern, handler)
 
 
 def wait_held(page, held, seconds=5, n=1):
@@ -413,10 +589,34 @@ def sent_requests(page, method, pattern):
     route of the test's or the server answers them as before. For a
     request that no route of the test's notes: the settings the page
     pushes by itself a second after a sign-in, and the stream's tickets
-    (test_sign_in_resend.py); wait_held waits for the next."""
+    (stream_tickets); wait_held waits for the next."""
     sent = []
     page.on("request", lambda r: sent.append(r) if r.method == method and route_matches(pattern, r.url) else None)
     return sent
+
+
+def stream_tickets(page):
+    """The stream's tickets the page asks for from now on, a list that
+    grows (sent_requests): taken before a sign-in of the test's own, for
+    started_again."""
+    return sent_requests(page, "POST", "**/events/ticket")
+
+
+def started_again(page, seen, before=0, seconds=10):
+    """Waits until the page's start after a sign-in of the test's own is
+    over, for seconds (scaled): a stream ticket asked for after the before
+    first of seen (stream_tickets, taken before the sign-in), and the
+    stream open. The page asks for that ticket last, once who is in and
+    the user's settings are read and applied (login.js afterLogin,
+    loadMeAndPreferences), so that what those reads bring is drawn by
+    then: the settings, the notice of the changes not saved. The stream
+    open alone is no such moment on a page whose session ended while it
+    ran: its stream stays open behind the sign-in card, and a wait for it
+    returns at once, before the settings are read (AP SteadyTests v2.8,
+    Block 24). A ticket the page asked for before the sign-in, refused and
+    sent again after it, is one more to wait past (before + 1)."""
+    came, _ = settled(page, lambda: len(seen) > before and page.evaluate("state.eventsOpen"), bool, seconds)
+    assert came, f"the page started again after the sign-in, its stream open: {len(seen) - before} new ticket(s)"
 
 
 # TAKEN_KIT notes in window.__uiTaken, from its first run in a document on,
@@ -510,7 +710,7 @@ def released(page, route, fallback=False, read=True, **answer):
     limit = page_limit(page, request)
     start = page.evaluate(TAKEN_KIT)
     try:
-        with page.expect_response(lambda r: r.request == request, timeout=scaled(limit) * 1000) as info:
+        with page.expect_response(lambda r: r.request == request, timeout=scaled_ms(limit)) as info:
             if answer:
                 route.fulfill(**answer)
             elif fallback:
@@ -692,6 +892,66 @@ def held_timers(page, *kinds):
     assert page.evaluate(END_TIMED), f"the page's {', '.join(kinds)} held until the end: its document was loaded anew meanwhile"
 
 
+def start_pushed(page, seconds=5):
+    """Whether, within seconds (scaled), the server holds the settings the
+    page's start leaves it with: no push waits, and the page knows what
+    the server holds (prefsSync of login.js). A page whose user the server
+    holds no settings of, as the page fixture's after clear_preferences,
+    sends the browser's by itself a second after it read the preferences,
+    a preference more on the server; one the server holds settings of took
+    them, and waits for nothing. A test that compares two readings of what
+    the server holds, or whose own change is to be a push of its own,
+    waits for this first (docs/ui-testing.md, section 1; AP SteadyTests
+    v1.10, Block 49)."""
+    return wait_until(page, "!prefsSync.timer && !!prefsSync.held.ui", seconds)
+
+
+# --- the stream held ------------------------------------------------------
+
+# The hold of the stream, in the page (PAGE_KIT's k.held): from now on the
+# server's events wait at the page's listeners until RELEASE_STREAM.
+HOLD_STREAM = """() => {
+  const k = window.__uiTest;
+  if (!k || !k.release) throw new Error("held_stream: the page has no kit (PAGE_KIT)");
+  if (k.held) throw new Error("held_stream: a hold is on already");
+  k.held = [];
+}"""
+# Its end: what was held is handed on at once, in order; -1 where no hold
+# was on, the document loaded anew meanwhile.
+RELEASE_STREAM = "() => { const k = window.__uiTest; return k && k.held ? k.release() : -1; }"
+
+
+@contextlib.contextmanager
+def held_stream(page):
+    """The server's events held at the page's listeners for the with
+    block, for a test that counts what the page draws or reads by itself:
+    the server sends events of its own, at a moment the test does not
+    choose, which the page draws or reads on as it should, such as the
+    config event of a follow-up's re-read of a C line, up to six minutes
+    after a configuration write, an earlier file's among them
+    (internal/server/followup.go): the config event of a re-read after
+    test_pairing.py's copy into the virtual thermostat's room drew its
+    form in test_unsaved.py's second of nothing (AP SteadyTests v1.10,
+    Block 52); or the structure check's "done" line, two minutes after a
+    pairing or a removal, which lifts a list of a full page, the log's
+    200, past what a reload brings (test_log_filters, AP SteadyTests v2.4,
+    Block 15). The stream stays open and every event is recorded as it
+    comes (Stream, its held true until it is handed on); events a test
+    dispatches, its probes among them, go as they do. At the end the held
+    events go to the page's listeners at once, in order, but those of a
+    stream the page closed meanwhile (held "dropped"). It holds within
+    one document, as a mark does: a block whose page was loaded anew
+    meanwhile fails at its end, and a hold already on fails."""
+    page.evaluate(HOLD_STREAM)
+    try:
+        yield
+    except BaseException:
+        if not page.is_closed():
+            page.evaluate(RELEASE_STREAM)
+        raise
+    assert page.evaluate(RELEASE_STREAM) >= 0, "the page's stream held until the end: its document was loaded anew meanwhile"
+
+
 # --- what the page reads and what its stream brings -------------------
 
 # PAGE_KIT is put into every page of the page fixture before the page's
@@ -706,28 +966,58 @@ def held_timers(page, *kinds):
 # calls the log's event through window.MassimoParts at each event. Every
 # stream also reads the rooms again after the server's state and config
 # events of a device in window.__uiTest.keep (Reads.keep), once the page's
-# own listeners have drawn the event; kept counts those reads.
+# own listeners have drawn the event; kept counts those reads. While
+# held_stream holds the stream, the server's events wait for its end
+# before the page's listeners and those reads.
 PAGE_KIT = """(() => {
   const k = window.__uiTest = { events: [], streams: 0, fromServer: false, isolated: false, probes: 0, probed: 0, appends: 0,
-    keep: new Set(), kept: 0 };
+    keep: new Set(), kept: 0, held: null };
   const Real = window.EventSource;
   if (!Real) return;
   const add = EventTarget.prototype.addEventListener;
   const remove = EventTarget.prototype.removeEventListener;
   const wrapped = new WeakMap();
   const seen = new WeakMap();
-  const record = (es, ev, logged) => {
+  const record = (es, ev, logged, held = false) => {
     let r = seen.get(ev);
     if (!r) {
       const data = typeof ev.data === "string" ? ev.data : null;
       r = { n: k.events.length, kind: ev.type, id: ev.lastEventId || "", data, server: ev.isTrusted, stream: es.__uiStream || 0,
-        logged: 0, probe: !!data && data.includes('"__probe"'), t: Math.round(performance.now()) };
+        logged: 0, probe: !!data && data.includes('"__probe"'), t: Math.round(performance.now()), held: false };
       seen.set(ev, r);
       k.events.push(r);
     }
     r.logged += logged;
+    r.held = held;
   };
-  const readKept = (ev) => {
+  // While held_stream holds the stream (k.held a list), a server's event
+  // is not handed to a listener: the handing on is queued for the hold's
+  // end (RELEASE_STREAM), recorded as held where it is the page's.
+  const hold = (es, ev, handOn, page) => {
+    if (!k.held || !ev.isTrusted) return false;
+    if (page) record(es, ev, 0, true);
+    k.held.push({ es, ev, handOn });
+    return true;
+  };
+  k.release = () => {
+    const held = k.held || [];
+    k.held = null;
+    for (const { es, ev, handOn } of held) {
+      if (es.readyState === Real.CLOSED) {
+        const r = seen.get(ev);
+        if (r) r.held = "dropped"; // the page closed its stream meanwhile, which would have taken it before
+        continue;
+      }
+      try {
+        handOn();
+      } catch (e) {
+        setTimeout(() => { throw e; }, 0); // a listener's error, as the page would have met it
+      }
+    }
+    return held.length;
+  };
+  const readKept = function (ev) {
+    if (hold(this, ev, () => readKept.call(this, ev), false)) return;
     if (!ev.isTrusted || !k.keep.size || typeof loadRooms !== "function") return;
     let device;
     try {
@@ -751,6 +1041,7 @@ PAGE_KIT = """(() => {
       let w = wrapped.get(fn);
       if (!w) {
         w = function (ev) {
+          if (hold(this, ev, () => w.call(this, ev), true)) return;
           const was = k.fromServer;
           const appends = k.appends;
           k.fromServer = ev.isTrusted;
@@ -817,8 +1108,12 @@ def safe_route(page, pattern, handler):
     which fail the test. Anything else the handler raises (a failed
     assertion, a typo) is the test's too: Playwright would only print it,
     so it goes to the guard's problems and the request is aborted, so
-    that the page does not wait for it. Returns the handler as routed,
-    for page.unroute."""
+    that the page does not wait for it. Returns the handler as routed:
+    a removal of this one route takes it (page.unroute(pattern, routed),
+    unhold's handler), never the handler given, which was never routed
+    and whose removal removes nothing, the route left on the page; or it
+    names the pattern alone (test_settings.py's
+    test_a_route_is_removed_by_what_safe_route_returned)."""
 
     def routed(route):
         try:
@@ -1160,7 +1455,9 @@ class Stream:
         open and error, false for what a test dispatched), stream (the
         page's stream it came on, counted from 1), logged (how many times
         the page handed it to MassimoParts.log.event, those isolate_log keeps out
-        of the log among them), t (the page's milliseconds)."""
+        of the log among them), t (the page's milliseconds), held (true
+        while held_stream holds it from the page's listeners, "dropped"
+        where its stream closed before the hold's end)."""
         events = self.page.evaluate("(m) => window.__uiTest.events.slice(m)", mark)
         for e in events:
             try:
@@ -1174,15 +1471,19 @@ class Stream:
         (any where match is None), trusted or dispatched by a test where
         server says which (true for the server's), what naming it, within
         seconds (scaled); on a timeout an AssertionError with the events
-        that came since the mark."""
+        that came since the mark, or LookThrew where the last look at them
+        threw (looked)."""
         end = time.time() + scaled(seconds)
         cursor = mark
         while True:
-            for e in self.since(cursor):
+            got, err = looked(self.page, lambda: self.since(cursor))
+            for e in got or ():
                 cursor = e["n"] + 1
                 if e["kind"] == kind and (server is None or e["server"] == server) and (match is None or match(e["data"])):
                     return e
             if time.time() >= end:
+                if err is not None:
+                    raise gave_up(f"{what}: Stream.wait", seconds, err) from err
                 break
             self.page.wait_for_timeout(100)
         seen = self.since(mark)
@@ -1192,10 +1493,11 @@ class Stream:
 
 def describe_event(e):
     """An event of Stream in a few words: its kind, its device where it
-    has one, and who sent it."""
+    has one, and who sent it, with whether held_stream held it."""
     data = e.get("data")
     device = data.get("device") if isinstance(data, dict) else None
-    return " ".join(x for x in (e["kind"], device, "(server)" if e["server"] else "(test)") if x)
+    held = {True: "held", "dropped": "held, dropped"}.get(e.get("held"))
+    return " ".join(x for x in (e["kind"], device, "(server" + (", " + held if held else "") + ")" if e["server"] else "(test)") if x)
 
 
 # The probe of wait_log_live: a state event without a state, which the
@@ -1668,7 +1970,8 @@ def assert_login_row(page, what):
 
 # /me of a viewer signed in, for a test that stubs it: no capability of
 # System settings; read, preferences and notifications, as the role
-# viewer is seeded.
+# viewer is seeded. viewer1 is a user of every set, a viewer with a
+# password, which run.sh adds beside the operator and the guest.
 VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_password": True},
           "role": {"key": "viewer"}, "capabilities": ["read", "preferences", "notifications"], "token": {"kind": "session"}}
 
@@ -1676,8 +1979,11 @@ VIEWER = {"mode": "users", "user": {"name": "viewer1", "role": "viewer", "has_pa
 def stub_me(page, capabilities):
     """The page signed in with these capabilities: GET /api/v1/me answered
     as VIEWER's with them (safe_route), and read (loadMe()); the owner's
-    token still answers the other reads. The route as routed; a test
-    takes it away with page.unroute("**/api/v1/me")."""
+    token still answers the other reads. Its user, viewer1, is in the
+    store (run.sh), so that the personal page, whose profile reads the
+    user by name, reads it as a real one's (AP IntegrationLeftovers,
+    D38-A). The route as routed; a test takes it away with
+    page.unroute("**/api/v1/me")."""
     me = dict(VIEWER, capabilities=capabilities)
     routed = safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(me)))
     page.evaluate("loadMe()")
@@ -1869,12 +2175,16 @@ def bubble_at(page, sel, text):
 def wait_bubble_at(page, sel, text, seconds=3):
     """Waits, for seconds (scaled), until the bubble says text above or
     below the element of sel, and returns where, or what was wrong at the
-    last look. The bubble shows for 1.4 s, so a test looks right after
-    what shows it."""
+    last look (LookThrew where it threw: looked). The bubble shows for
+    1.4 s, so a test looks right after what shows it."""
     end = time.time() + scaled(seconds)
     while True:
-        where = bubble_at(page, sel, text)
-        if where in ("above", "below") or time.time() >= end:
+        where, err = looked(page, lambda: bubble_at(page, sel, text))
+        if where in ("above", "below"):
+            return where
+        if time.time() >= end:
+            if err is not None:
+                raise gave_up(f"wait_bubble_at({sel!r})", seconds, err) from err
             return where
         page.wait_for_timeout(50)
 
@@ -1897,12 +2207,16 @@ BUBBLE_FOOT = """(text) => {
 def wait_bubble_foot(page, text, seconds=3):
     """Waits, for seconds (scaled), until the bubble says text at the
     window's foot (BUBBLE_FOOT), and returns "foot", or what was wrong at
-    the last look: a copy that closes the menu its control is in says it
-    there (AP MobileApp, D115-D)."""
+    the last look (LookThrew where it threw: looked): a copy that closes the
+    menu its control is in says it there (AP MobileApp, D115-D)."""
     end = time.time() + scaled(seconds)
     while True:
-        where = page.evaluate(BUBBLE_FOOT, text)
-        if where == "foot" or time.time() >= end:
+        where, err = looked(page, lambda: page.evaluate(BUBBLE_FOOT, text))
+        if where == "foot":
+            return where
+        if time.time() >= end:
+            if err is not None:
+                raise gave_up("wait_bubble_foot", seconds, err) from err
             return where
         page.wait_for_timeout(50)
 
@@ -1979,7 +2293,7 @@ def toggle_fold(page, sel, seconds=3):
     """The fold sel, a <details>, opened or closed by its summary, its
     toggle event taken within seconds (scaled) and the part drawn again
     (frames); returns whether it is open."""
-    is_open = page.evaluate(FOLD_TOGGLE, [sel, int(scaled(seconds) * 1000)])
+    is_open = page.evaluate(FOLD_TOGGLE, [sel, int(scaled_ms(seconds))])
     frames(page)
     return is_open
 
@@ -1998,6 +2312,16 @@ def close_fold(page, sel, seconds=3):
         assert not toggle_fold(page, sel, seconds), f"the fold {sel} closes"
 
 
+def open_details(details):
+    """The <details> of the Locator details opened by its summary where it
+    is closed, each call within a look's time (look_ms): a step of a look
+    (settled) at a list that the page draws anew, closed, at an event or a
+    read, which fails that look and the next opens it again. A fold whose
+    toggle event a part takes is opened with open_fold."""
+    if not details.evaluate("(d) => d.open", timeout=look_ms()):
+        details.locator(":scope > summary").click(timeout=look_ms())
+
+
 # --- the page's start -----------------------------------------------------
 
 # How long the page's start may take, before the scale: longer than the
@@ -2007,20 +2331,65 @@ def close_fold(page, sel, seconds=3):
 START_SECONDS = 30
 
 
-def wait_started(page, api, seconds=START_SECONDS):
-    """Waits until the page's start is over, its room tiles drawn, for
-    seconds (scaled): the page fixture's wait after its goto, and
-    owner_page's. api is an ApiReads made before the goto; on a timeout
-    an AssertionError names the API reads still open and the page's
-    message line, which say which read the start waited for."""
+def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visible"):
+    """Waits until the page's start is over, its room tiles drawn (the
+    element of selector, in state, as wait_for_selector takes it), for
+    seconds (scaled): the page fixture's wait after its goto,
+    owner_page's and wait_rooms'. api is an ApiReads made before the
+    start; on a timeout an AssertionError names the API reads still open
+    and the page's message line, which say which read the start waited
+    for."""
     try:
-        page.wait_for_selector(".room", timeout=scaled(seconds) * 1000)
+        page.wait_for_selector(selector, state=state, timeout=scaled_ms(seconds))
     except PlaywrightTimeout:
         line = page.evaluate("(() => { const m = document.getElementById('message'); "
                              "return m && !m.classList.contains('hidden') ? m.textContent : ''; })()")
-        raise AssertionError(f"the page's start: no room tile within {scaled(seconds):g} s; "
+        raise AssertionError(f"the page's start: no {selector} {state} within {scaled(seconds):g} s; "
                              f"the API reads still open: {', '.join(api.pending()) or 'none'}; "
                              f"the message line: {line or 'empty'}") from None
+
+
+def wait_rooms(page, selector=".room", state="visible"):
+    """Waits until the page shows its room tiles after a load, a reload or
+    a sign-in of the test's own, as the page fixture waits for the page's
+    start (wait_started): START_SECONDS, scaled, longer than the page's
+    own limit of a read, and on a timeout the API reads still open and the
+    page's message line. With state="attached" the tiles are there, shown
+    or not, as on a page whose address shows another view."""
+    wait_started(page, api_reads(page), selector=selector, state=state)
+
+
+# --- the password asked again ---------------------------------------------
+
+# The header of a proof of the password (docs/api-v1.md, "The password
+# asked again"; AP KeyLife v1.3, Block 9).
+PROOF_HEADER = "X-Massimo-Password-Proof"
+# The page's password dialog is open.
+ASK_OPEN = "!!document.querySelector('dialog.password-ask[open]')"
+
+
+def proofs_of(page, path_part, method="PUT"):
+    """The requests of method (a PUT by default) page sends to a path
+    holding path_part, each as (its body, whether it carries a proof of
+    the password), in order, as a list that fills while the page runs."""
+    sent = []
+    page.on("request", lambda r: sent.append((r.post_data_json, bool(r.headers.get(PROOF_HEADER.lower()))))
+            if r.method == method and path_part in r.url else None)
+    return sent
+
+
+def answer_ask(page, user, password):
+    """The password dialog open, asking for user's password (AP KeyLife
+    v1.3, Block 9): its words name the user, the focus is in its field,
+    and password is given; the dialog closed once it is taken."""
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    ask = page.locator("dialog.password-ask")
+    assert ask.locator(".password-ask-text").inner_text() == page.evaluate("(user) => t('passwordAsk.text', { user })", user), \
+        f"its words name the user: {ask.locator('.password-ask-text').inner_text()!r}"
+    assert wait_until(page, "document.activeElement && document.activeElement.id === 'password-ask-input'", 3), "the focus in its field"
+    page.locator("#password-ask-input").fill(password)
+    ask.locator("button[type=submit]").click()
+    assert wait_until(page, "!" + ASK_OPEN, 10), "the dialog closes once the password is taken"
 
 
 # --- a page of its own ------------------------------------------------------
@@ -2039,11 +2408,9 @@ def owner_page(new_context, guard, watch, url, token, clock=False):
         ctx.clock.install()
     page = ctx.new_page()
     guard.page = page
-    page.set_default_timeout(scaled(5) * 1000)
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    api = ApiReads(page)
     page.goto(url)
-    wait_started(page, api)
+    wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
     return page
 

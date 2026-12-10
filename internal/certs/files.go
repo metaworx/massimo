@@ -5,6 +5,7 @@ package certs
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -37,8 +38,42 @@ type fileInfo struct {
 	mod  time.Time
 }
 
+// PairError is the error of a certificate and a key that do not load
+// (Load, OpenFiles): a file that cannot be read, which Err wraps as the
+// system's *fs.PathError, PEM that is none or is the other file's, or a
+// certificate and a key that do not parse or do not belong together,
+// which errors.Is tells by ErrKeyMismatch (AP ErrorCauses, D6-A).
+type PairError struct {
+	Err error
+}
+
+// Error is Err's text, unchanged.
+func (e *PairError) Error() string { return e.Err.Error() }
+
+// Unwrap is Err.
+func (e *PairError) Unwrap() error { return e.Err }
+
+// ErrKeyMismatch is a PairError whose private key is not the
+// certificate's (PairError.Is); no error's own text is it.
+var ErrKeyMismatch = errors.New("the private key does not match the certificate")
+
+// Is reports ErrKeyMismatch where crypto/tls says that the private key
+// does not match the certificate's public key, or is of another type.
+// crypto/tls gives no typed errors, so its texts tell it, which a test
+// holds to the real ones.
+func (e *PairError) Is(target error) bool {
+	if target != ErrKeyMismatch {
+		return false
+	}
+	switch e.Err.Error() {
+	case "tls: private key does not match public key", "tls: private key type does not match public key type":
+		return true
+	}
+	return false
+}
+
 // OpenFiles loads the pair. A file that is missing or does not load is
-// an error: a server without a certificate cannot start.
+// an error, a *PairError: a server without a certificate cannot start.
 func OpenFiles(certPath, keyPath string, log *slog.Logger) (*Files, error) {
 	return openFiles("files", certPath, keyPath, log)
 }
@@ -50,7 +85,7 @@ func openFiles(source, certPath, keyPath string, log *slog.Logger) (*Files, erro
 	f := &Files{source: source, certPath: certPath, keyPath: keyPath, log: log}
 	ci, ki, err := f.stat()
 	if err != nil {
-		return nil, fmt.Errorf("tls: %w", err)
+		return nil, &PairError{fmt.Errorf("tls: %w", err)}
 	}
 	cert, st, err := Load(source, certPath, keyPath)
 	if err != nil {
@@ -61,15 +96,15 @@ func openFiles(source, certPath, keyPath string, log *slog.Logger) (*Files, erro
 }
 
 // Load reads a certificate and key pair from PEM files and describes it.
-// Its error says "tls: " once (tlsOnce).
+// Its error is a *PairError and says "tls: " once (tlsOnce).
 func Load(source, certPath, keyPath string) (*tls.Certificate, Status, error) {
 	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
-		return nil, Status{}, tlsOnce(err)
+		return nil, Status{}, &PairError{tlsOnce(err)}
 	}
 	st, err := Describe(source, &cert)
 	if err != nil {
-		return nil, Status{}, fmt.Errorf("tls: %s: %w", certPath, err)
+		return nil, Status{}, &PairError{fmt.Errorf("tls: %s: %w", certPath, err)}
 	}
 	return &cert, st, nil
 }

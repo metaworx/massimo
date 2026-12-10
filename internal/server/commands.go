@@ -262,6 +262,9 @@ func (rt *runtime) held(h engine.Hold) {
 	switch h.Reason {
 	case engine.HoldDutyCycle:
 		summary["duty_pct"], summary["until"] = h.DutyPct, h.Until.UTC().Format(time.RFC3339)
+		if h.Cost > 0 { // a command's expected cost, which the duty cycle leaves no room for (cube_clock.go)
+			summary["cost_pct"] = h.Cost
+		}
 	case engine.HoldMemorySlots:
 		summary["free_slots"], summary["wait_s"] = h.FreeSlots, int(h.Wait.Seconds())
 	}

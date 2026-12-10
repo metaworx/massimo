@@ -72,11 +72,21 @@ func TestOwnPushSubscriptionRemovedWithoutNotifications(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	stillRefused := func(what, token string, headers map[string]string) {
+	// stillRefused: the list and a subscription are refused for want of
+	// notifications, by the refusal's status, code, parameters and text (AP
+	// SubscriptionRemoval, D6-A): a regular user's names the capability in
+	// its parameters, as TestNotificationsRoutes checks it, and a call with
+	// an integration's key is answered forbidden with the same text
+	// (authorize), as TestNotificationsThroughIntegrationFollowItsChain
+	// reads it.
+	type refusal struct{ code, params string }
+	ofUser, ofIntegration := refusal{"capability_required", `{"capability":"notifications"}`}, refusal{"forbidden", ""}
+	stillRefused := func(what, token string, headers map[string]string, want refusal) {
 		t.Helper()
 		for _, m := range []string{"GET", "POST"} {
-			if rec := sendFromWith(s, m, "/api/v1/me/push", lan, token, svc.Subscription("/send/refused", ""), headers); rec.Code != 403 {
-				t.Errorf("%s, %s: %d %s", what, m, rec.Code, rec.Body.String())
+			rec := sendFromWith(s, m, "/api/v1/me/push", lan, token, svc.Subscription("/send/refused", ""), headers)
+			if !isRefusal(rec.Code, rec.Body.String(), 403, want.code, want.params, `capability "notifications" required`) {
+				t.Errorf("%s, %s: %d %s, want 403 %s for notifications", what, m, rec.Code, rec.Body.String(), want.code)
 			}
 		}
 	}
@@ -103,7 +113,7 @@ func TestOwnPushSubscriptionRemovedWithoutNotifications(t *testing.T) {
 	bySession := subscribe(session.Token, "/send/bob-session", nil)
 	bySecond := subscribe(second, "/send/bob-second", nil)
 	roleOf("bob", store.RoleGuest)
-	stillRefused("bob a guest, with the session", session.Token, nil)
+	stillRefused("bob a guest, with the session", session.Token, nil, ofUser)
 	remove("the session, the second key's", session.Token, bySecond, nil, 404)
 	if !kept(bySecond) {
 		t.Fatal("the second key's subscription went with the session's refused removal")
@@ -130,7 +140,7 @@ func TestOwnPushSubscriptionRemovedWithoutNotifications(t *testing.T) {
 	annasOwn := subscribe(annaKey, "/send/anna", nil)
 	itsOwn := subscribe(key, "/send/ha", nil)
 	roleOf("anna", store.RoleGuest)
-	stillRefused("through the integration, anna a guest", key, h)
+	stillRefused("through the integration, anna a guest", key, h, ofIntegration)
 	remove("through the integration, anna a guest, her own", key, annasOwn, h, 404)
 	remove("through the integration, anna a guest, its own for her", key, forAnna, h, 200)
 	roleOf("anna", store.RoleManager)
@@ -138,8 +148,8 @@ func TestOwnPushSubscriptionRemovedWithoutNotifications(t *testing.T) {
 	if rec := sendFrom(s, "PUT", "/api/v1/integrations/"+i.UUID, lan, "secret", `{"max_caps": ["read", "preferences", "setpoint", "lock"]}`); rec.Code != 200 {
 		t.Fatalf("the maximum: %d %s", rec.Code, rec.Body.String())
 	}
-	stillRefused("through the integration", key, h)
-	stillRefused("the integration without the header", key, nil)
+	stillRefused("through the integration", key, h, ofIntegration)
+	stillRefused("the integration without the header", key, nil, ofIntegration)
 	remove("through the integration, anna's own", key, annasOwn, h, 404)
 	remove("through the integration, its own for anna", key, forAnna, h, 200)
 	remove("the integration without the header, its own", key, itsOwn, nil, 200)

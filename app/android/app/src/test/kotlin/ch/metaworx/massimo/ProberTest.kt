@@ -196,4 +196,33 @@ class ProberTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun nothingConnectsOnceTheListsExitStopped() {
+        // AP MobileApp D134-A: one() answers a result that is not ok, without a connection
+        val hits = java.util.concurrent.atomic.AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        server.createContext("/healthz") { ex ->
+            hits.incrementAndGet()
+            val body = """{"ok": true, "node_id": "node-a"}""".toByteArray()
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}/"
+            val exited = java.util.concurrent.atomic.AtomicBoolean(true)
+            val stopped = Prober("Massimo/test", texts, noSystemTrust, exited::get)
+            val got = stopped.probe(listOf(base, "${base}other/"), null)
+            assertEquals(listOf(base, "${base}other/"), got.map { it.url })
+            assertTrue("none ok: $got", got.none { it.ok })
+            assertTrue("no certificate seen", got.all { it.tls == null })
+            assertEquals("nothing connected", 0, hits.get())
+            exited.set(false)
+            assertTrue("not stopped: asked as before", stopped.probe(listOf(base), null).single().ok)
+            assertEquals(1, hits.get())
+        } finally {
+            server.stop(0)
+        }
+    }
 }

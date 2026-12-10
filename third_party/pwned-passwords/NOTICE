@@ -1,0 +1,52 @@
+Pwned Passwords: the notice of Massimo's list of common passwords
+
+Pwned Passwords, by Have I Been Pwned (https://haveibeenpwned.com)
+
+The list: internal/password/common.bin, the passwords seen most often in
+Pwned Passwords, which a new password of Massimo's is held to. It was
+made from the range API, https://api.pwnedpasswords.com/range/, every
+range read once by tools/pwnedtop.
+
+  Date of the scan:              2026-12-09
+  Ranges read:                   1,048,576, all there are
+  Entries seen:                  2,069,122,312
+  Entries kept (N):              10,000
+  Bytes of each SHA-1 kept:      5
+  Count of the 10,000th:         67,455
+  Size of common.bin:            50,000 bytes
+  SHA-256 of common.bin:
+    1250efdb1039c45c1cdb2c69023eb88ce783f4d3e608309d9caa0fe15a276f07
+
+Left out: the passwords known to be shorter than 8 characters, which the
+rule refuses for their length. They were known from a list in clear
+text, read at the scan and not part of Massimo, each of its short lines
+as written and lower-cased:
+Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt
+of SecLists, https://github.com/danielmiessler/SecLists (MIT),
+  SHA-256 424a3e03a17df0a2bc2b3ca749d81b04e79d59cb7aeec8876a5a3f308d0caf51
+  Its lines:                     1,000,000
+  Of them shorter than 8:        511,616
+  Entries of the scan left out:  525,953
+
+Changed: of each password's SHA-1 the first 5 bytes alone, without the
+counts, sorted by those bytes, with nothing between them.
+
+The terms are quoted in LICENSE beside this file. They allow Pwned
+Passwords "for any lawful purpose, including within commercial products
+and for the benefit of third parties" and ask for no attribution, which
+is given here all the same.
+
+One clause they leave unsettled. Under "interfere with or disrupt the
+integrity of the performance of our Services in any way, including:",
+the same Terms of Use forbid
+
+  "modifying, reproducing, revising, transmitting, distributing, reverse
+  engineering or altering our Services or HIBP Data, including
+  redistributing your API Key or other login details, or its
+  configuration, to any other party"
+
+and the sentence on Pwned Passwords lifts "the third-party, resale and
+Permitted Purpose restrictions" by name, and not this one. Massimo reads
+it as a clause about interfering with the service, which a list of cut
+hashes inside a program does not do. A literal reader could hold it
+against any redistribution.

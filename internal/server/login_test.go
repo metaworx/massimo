@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // A login answers a session that works until it is logged out; wrong
@@ -29,6 +30,7 @@ func TestLogin(t *testing.T) {
 	st.AddUser(ctx, store.User{Name: "nopw", Role: store.RoleViewer}, "", 0)
 	before := time.Now()
 	code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"Anna","password":"pw","label":"test browser"}`)
+	after := time.Now()
 	if code != 200 {
 		t.Fatalf("login: %d %s", code, text)
 	}
@@ -40,10 +42,12 @@ func TestLogin(t *testing.T) {
 		Capabilities []string  `json:"capabilities"`
 	}
 	json.Unmarshal([]byte(text), &sess)
-	if len(sess.Token) != 64 || sess.ExpiresAt.Before(before.Add(SessionLifetime-time.Minute)) || sess.User.Name != "anna" || sess.User.DisplayName != "Anna" || sess.Role.Key != store.RoleOperator ||
+	if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.User.DisplayName != "Anna" || sess.Role.Key != store.RoleOperator ||
 		strings.Join(sess.Capabilities, ",") != "backup,configure,discover,lock,notifications,preferences,read,setpoint" || sess.User.LastLoginAt == nil {
 		t.Fatalf("session %+v", sess)
 	}
+	// The session's end went through the store in milliseconds.
+	testkit.Between(t, "the session's end", sess.ExpiresAt, before.Truncate(time.Millisecond), after, SessionLifetime)
 	if code, _ := callAPI(t, ts, "GET", "/api/v1/cubes", sess.Token, ""); code != 200 {
 		t.Fatalf("session on a route: %d", code)
 	}
@@ -217,5 +221,55 @@ func TestMeModes(t *testing.T) {
 	code, text = callAPI(t, none, "GET", "/api/v1/me", "", "")
 	if me := read(text); code != 200 || me.Mode != "none" {
 		t.Fatalf("no authentication: %d %s", code, text)
+	}
+}
+
+// A sign-in with the purpose proof answers a proof of the password for
+// the asks, good once, and makes no session (AP KeyLife v1.3, Block 9,
+// D31-A); a wrong password counts as a sign-in's does; with the password
+// sign-in off it is refused as a sign-in is; another purpose is 400.
+func TestLoginProof(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	opts.AuthFailures = 2
+	r := startServer(t, withOptions(opts))
+	ts, s := r.ts, r.s
+	st := s.opts.Store
+	ctx := t.Context()
+	anna, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOperator}, "placeholder-pass-1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"placeholder-pass-1","purpose":"proof"}`)
+	var got struct {
+		Proof     string    `json:"proof"`
+		ExpiresAt time.Time `json:"expires_at"`
+		Token     string    `json:"token"`
+	}
+	if json.Unmarshal([]byte(text), &got); code != 200 || got.Proof == "" || got.Token != "" || got.ExpiresAt.IsZero() {
+		t.Fatalf("the proof: %d %s", code, text)
+	}
+	if tokens, _ := st.Tokens(ctx, anna.ID); len(tokens) != 0 {
+		t.Errorf("a session made: %+v", tokens)
+	}
+	if !s.logins.redeemProof(got.Proof, anna.ID, s.askNow()) || s.logins.redeemProof(got.Proof, anna.ID, s.askNow()) {
+		t.Error("the proof is not good once")
+	}
+	if code, _ := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"placeholder-pass-1","purpose":"session"}`); code != 400 {
+		t.Errorf("another purpose: %d", code)
+	}
+	for range 2 {
+		if code, _ := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"wrong","purpose":"proof"}`); code != 401 {
+			t.Errorf("a wrong password: %d", code)
+		}
+	}
+	if d, _ := st.Lockout(2, time.Minute, 5*time.Minute).LockedFor(ctx, store.LockoutUser("anna")); d == 0 {
+		t.Error("the wrong passwords are not counted")
+	}
+	if err := st.SetSetting(ctx, store.PasswordLoginKey, false); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"anna","password":"placeholder-pass-1","purpose":"proof"}`); code != 403 || answerCode(text) != "login_password_off" {
+		t.Errorf("the password sign-in off: %d %s", code, text)
 	}
 }

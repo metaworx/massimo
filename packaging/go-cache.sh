@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Go build and module caches of one of CI's heavy Go jobs, Vet and
-# test, Race and Test (armv6, QEMU) (AP TestSpeed, D10-A; GUIDELINES/
+# test, Race and armv6 (ARM runner) (AP TestSpeed, D10-A; GUIDELINES/
 # project/CI.md, section 3): their paths and keys as the step's outputs
 # for actions/cache/restore and actions/cache/save, and whether the run
 # saves (save=true: a push to main alone; a pull request's cache would be

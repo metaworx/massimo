@@ -288,7 +288,8 @@ func TestOpenSetupIdleKey(t *testing.T) {
 
 // The rule alive in SQL and its form in Go for a token's own row
 // (lifeRule.apply) say the same on one table of cases (AP KeyLife,
-// Block 3): a token lives in SQL exactly where Go finds it not ended,
+// Block 3; a key's last new secret, secret_at, Block 8): a token lives in
+// SQL exactly where Go finds it not ended,
 // and Go names why it ended. The clock stands between two milliseconds,
 // as the store's times do not, at each edge.
 func TestKeyEndRule(t *testing.T) {
@@ -313,6 +314,7 @@ func TestKeyEndRule(t *testing.T) {
 		days               int // the limit, 0 for off
 		exempt, ofFile     bool
 		created, used, end time.Time
+		secret             time.Time // its last new secret (secret_at, AP KeyLife, Block 8), zero for none
 		revoked            bool
 		ended              string
 	}{
@@ -332,6 +334,14 @@ func TestKeyEndRule(t *testing.T) {
 		{what: "a key ended unused on the day its end date came", kind: TokenAPI, days: 7, created: now.Add(-30 * day), used: cut.Add(-day), end: cut.Add(-day).Add(7 * day), ended: EndedExpired},
 		{what: "a revoked key", kind: TokenAPI, created: now.Add(-day), revoked: true, ended: EndedRevoked},
 		{what: "the settings file's key past an end date its row holds", kind: TokenAPI, days: 7, ofFile: true, created: now.Add(-30 * day), end: now.Add(-day)},
+		{what: "a key used before the edge, a new secret a millisecond after it", kind: TokenAPI, days: 7, created: now.Add(-30 * day), used: cut.Add(-day), secret: cut.Add(ms)},
+		{what: "a key used before the edge, a new secret at it", kind: TokenAPI, days: 7, created: now.Add(-30 * day), used: cut.Add(-day), secret: cut, ended: EndedIdle},
+		{what: "a key never used, a new secret a millisecond after the edge", kind: TokenAPI, days: 7, created: now.Add(-30 * day), secret: cut.Add(ms)},
+		{what: "a key never used, a new secret before the edge", kind: TokenAPI, days: 7, created: now.Add(-30 * day), secret: cut.Add(-day), ended: EndedIdle},
+		{what: "a key used after the edge, a new secret before it", kind: TokenAPI, days: 7, created: now.Add(-30 * day), used: cut.Add(ms), secret: cut.Add(-day)},
+		{what: "a key used and given a new secret before its making, made after the edge (a clock stepped back)", kind: TokenAPI, days: 7, created: cut.Add(ms), used: cut.Add(-2 * day), secret: cut.Add(-day)},
+		{what: "a key used and given a new secret before its making, made at the edge (a clock stepped back)", kind: TokenAPI, days: 7, created: cut, used: cut.Add(-2 * day), secret: cut.Add(-day), ended: EndedIdle},
+		{what: "a key given a new secret after the edge, past its end date", kind: TokenAPI, days: 7, created: now.Add(-30 * day), secret: now.Add(-day), end: now.Add(-time.Hour), ended: EndedExpired},
 	} {
 		if c.days > 0 {
 			if err := s.SetSetting(ctx, KeyIdleDaysKey, c.days); err != nil {
@@ -348,9 +358,12 @@ func TestKeyEndRule(t *testing.T) {
 			}
 			hash = file
 		}
-		var used, end, revoked any
+		var used, end, revoked, secret any
 		if !c.used.IsZero() {
 			used = formatTime(c.used)
+		}
+		if !c.secret.IsZero() {
+			secret = formatTime(c.secret)
 		}
 		if !c.end.IsZero() {
 			end = formatTime(c.end)
@@ -358,8 +371,8 @@ func TestKeyEndRule(t *testing.T) {
 		if c.revoked {
 			revoked = formatTime(now.Add(-time.Hour))
 		}
-		res, err := s.db.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, last_used_at, deleted_at, origin, idle_exempt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?)`,
-			newUUID(), anna.ID, c.kind, hash, c.what, formatTime(c.created), end, used, revoked, c.exempt)
+		res, err := s.db.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, last_used_at, deleted_at, origin, idle_exempt, secret_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?)`,
+			newUUID(), anna.ID, c.kind, hash, c.what, formatTime(c.created), end, used, revoked, c.exempt, secret)
 		if err != nil {
 			t.Fatal(err)
 		}

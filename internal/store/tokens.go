@@ -27,7 +27,10 @@ package store
 // heirs kept, and the revoke code of the new secret with it; the old
 // secret's hash and revoke code are kept in a revoked row of their own,
 // so that a client still sending the old secret is an ended token and no
-// guess, and the old secret's code ends nothing.
+// guess, and the old secret's code ends nothing. A key may be held to a
+// list of addresses and CIDR ranges (allowed_from, migration 0108; AP
+// KeyLife v1.3, D25-A, D44-A), which a session made from it follows at
+// each request, its key's row read with it; the server checks it.
 
 import (
 	"context"
@@ -37,6 +40,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -58,6 +63,29 @@ var ErrEndPassed = errors.New("store: the end date has passed")
 // file's key (AP KeyLife, D3-A): it never ends, by the idle limit nor by
 // a date, and is changed in the file.
 var ErrSettingsKey = errors.New("store: the key is the settings file's MASSIMO_API_TOKEN: its life is the file's")
+
+// ErrEndLater is the error of an API key's end date moved later or
+// removed where the caller asked that it be neither (TokenLife.NoLater,
+// AP KeyLife, D10-A), judged against the end the row holds as it is
+// written.
+var ErrEndLater = errors.New("store: the key's end date would move later or be removed")
+
+// ErrKeyKept is the error of a new secret for an API key kept from the
+// idle limit where the caller asked for a key held to it alone
+// (RekeyToken's kept false, AP KeyLife, D10-A), judged on the row the
+// new secret is written to.
+var ErrKeyKept = errors.New("store: the key is kept from the idle limit")
+
+// ErrSwitchNeedsFrom is the error of an API key's switch to manage other
+// users without the password on a key without a list of addresses, made
+// so or left so by a list removed while the switch is on (AP KeyLife v1.3,
+// D26-A, D45-A), judged on the row as it is written.
+var ErrSwitchNeedsFrom = errors.New("store: only a key held to addresses manages other users without the password")
+
+// ErrBindWithList is the error of an API key made bound to a phone (AP
+// MobileApp v1.7, Block 22, D156-C) together with a list of addresses or
+// the switch to manage other users: a bound key holds neither.
+var ErrBindWithList = errors.New("store: a key bound to its phone holds no list of addresses and no switch")
 
 // Token is one row of tokens, without the hash.
 type Token struct {
@@ -89,6 +117,41 @@ type Token struct {
 	// migration 0102; AP KeyLife, D7-A): it does not end however long it
 	// stays unused. An integration's key never has it.
 	IdleExempt bool
+	// SecretAt is when the key last took a new secret (secret_at,
+	// migration 0106; AP KeyLife, D12-A, D16-A), zero until it takes one:
+	// the idle clock counts from the latest of it, LastUsedAt and
+	// CreatedAt, and LastUsedAt stays what the key's uses were.
+	SecretAt time.Time
+	// AllowedFrom is the list of addresses and CIDR ranges the key is let
+	// in from (allowed_from, migration 0108; AP KeyLife v1.3, D25-A,
+	// D44-A), nil for anywhere. For a session made from a key it is the
+	// key's, read with its row by TokenByHash, TokenAlive and
+	// TokenAliveAs, so that a list narrowed holds for the session at
+	// once; Token and Tokens give a session none. An entry the store
+	// cannot read is the zero prefix, which holds no address, so that such
+	// a list lets nothing in rather than everything.
+	AllowedFrom []netip.Prefix
+	// ManagesUsers is the switch of a key held to addresses by which, used
+	// directly, it adds users, sets other users' passwords and gives them
+	// roles without the password (manages_users, migration 0109; AP
+	// KeyLife v1.3, D26-A, D45-A); false for every other token, a session
+	// made from such a key among them.
+	ManagesUsers bool
+	// BindKey is the public key of the key pair the phone that made an API
+	// key keeps (bind_key, migration 0200; AP MobileApp v1.7, Block 22,
+	// D147-E): an SPKI in base64url, P-256 alone, "" for a key that is no
+	// phone's. For a session made from a key it is the key's, read with its
+	// row by TokenByHash, TokenAlive and TokenAliveAs; Token and Tokens give
+	// a session none. A key with it answers only with the phone's
+	// signature, and so does its session (server/keyproof.go).
+	BindKey string
+	// RefusedFrom and RefusedAt are the address and the time of the last
+	// request of this key, or of a session made from it, that was refused
+	// for a missing or wrong signature or for an address outside its list
+	// (refused_from and refused_at, migration 0200; D150-F); empty and zero
+	// until one is. They sit on the key's row, never a session's.
+	RefusedFrom string
+	RefusedAt   time.Time
 
 	// SettingsKey, IdleEndsAt, EndsAt and Ended are the token's life under
 	// the rule alive at the check that read it (lifeRule.apply): Tokens,
@@ -169,7 +232,14 @@ func NewSecret() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-const tokenColumns = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.hash`
+// tokenColumns are the columns scanToken reads, of the token t alone;
+// liveTokenColumns are them with a session's list of addresses its key
+// k's, joined as tokenJoins joins it (AP KeyLife v1.3, D44-A).
+const (
+	tokenColumnsBase = `t.id, t.uuid, t.user_id, t.kind, t.label, t.created_at, t.expires_at, t.last_used_at, t.last_used_from, t.deleted_at, t.version, t.parent_id, t.made_by, t.revoke_hash IS NOT NULL, t.idle_exempt, t.secret_at, t.hash, t.manages_users`
+	tokenColumns     = tokenColumnsBase + `, t.allowed_from, t.bind_key, t.refused_from, t.refused_at`
+	liveTokenColumns = tokenColumnsBase + `, CASE WHEN t.parent_id IS NULL THEN t.allowed_from ELSE k.allowed_from END, CASE WHEN t.parent_id IS NULL THEN t.bind_key ELSE k.bind_key END, t.refused_from, t.refused_at`
+)
 
 // tokenJoins joins a token t to its user u and to the key k a session was
 // made from, for the rule alive.
@@ -203,12 +273,17 @@ const (
 // and the key k a session was made from (AP KeyLife, Block 3): a token
 // other than an API key, a key kept from the limit (idle_exempt), the
 // settings file's key (its hash, D3-A), any token while the limit is off
-// (the cutoff ""), or a key last used, or made where it was never used,
-// after the cutoff, the time of the check less the limit. Each takes the
-// file's hash and the cutoff twice.
+// (the cutoff ""), or a key whose latest of its last use, its making and
+// its last new secret (secret_at, D12-A, D16-A) is after the cutoff, the
+// time of the check less the limit: SQLite's max of several values is
+// NULL where one is, so each of the two that may be NULL is coalesced
+// with created_at, which is never NULL, and created_at is a value of its
+// own, so that a last use and a new secret both before the making (a
+// clock stepped back) count from the making, as lifeRule.apply does.
+// Each takes the file's hash and the cutoff twice.
 const (
-	idleAliveT = `(t.kind <> '` + TokenAPI + `' OR t.idle_exempt <> 0 OR t.hash = ? OR ? = '' OR coalesce(t.last_used_at, t.created_at) > ?)`
-	idleAliveK = `(k.kind <> '` + TokenAPI + `' OR k.idle_exempt <> 0 OR k.hash = ? OR ? = '' OR coalesce(k.last_used_at, k.created_at) > ?)`
+	idleAliveT = `(t.kind <> '` + TokenAPI + `' OR t.idle_exempt <> 0 OR t.hash = ? OR ? = '' OR max(t.created_at, coalesce(t.last_used_at, t.created_at), coalesce(t.secret_at, t.created_at)) > ?)`
+	idleAliveK = `(k.kind <> '` + TokenAPI + `' OR k.idle_exempt <> 0 OR k.hash = ? OR ? = '' OR max(k.created_at, coalesce(k.last_used_at, k.created_at), coalesce(k.secret_at, k.created_at)) > ?)`
 )
 
 // lifeRule is what the rule alive takes at one check (AP KeyLife, Block
@@ -259,9 +334,12 @@ func (r lifeRule) apply(t *Token) {
 	t.SettingsKey = r.file != "" && t.hash == r.file
 	t.IdleEndsAt = time.Time{}
 	if t.Kind == TokenAPI && !t.IdleExempt && !t.SettingsKey && r.idle > 0 {
-		from := t.LastUsedAt
-		if from.IsZero() {
-			from = t.CreatedAt
+		from := t.CreatedAt // the latest of the making, the last use and the last new secret
+		if t.LastUsedAt.After(from) {
+			from = t.LastUsedAt
+		}
+		if t.SecretAt.After(from) {
+			from = t.SecretAt
 		}
 		t.IdleEndsAt = from.Add(r.idle)
 	}
@@ -287,15 +365,51 @@ func (r lifeRule) apply(t *Token) {
 
 func scanToken(row scanner) (Token, error) {
 	var t Token
-	var created, expires, used, deleted sql.NullString
+	var created, expires, used, deleted, secretAt, allowed, bind, refusedFrom, refusedAt sql.NullString
 	var parent, madeBy sql.NullInt64
 	if err := row.Scan(&t.ID, &t.UUID, &t.UserID, &t.Kind, &t.Label, &created, &expires, &used, &t.LastUsedFrom, &deleted, &t.Version, &parent, &madeBy,
-		&t.RevokeKept, &t.IdleExempt, &t.hash); err != nil {
+		&t.RevokeKept, &t.IdleExempt, &secretAt, &t.hash, &t.ManagesUsers, &allowed, &bind, &refusedFrom, &refusedAt); err != nil {
 		return Token{}, err
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.DeletedAt = parseTime(created), parseTime(expires), parseTime(used), parseTime(deleted)
+	t.SecretAt = parseTime(secretAt)
+	t.BindKey, t.RefusedFrom, t.RefusedAt = bind.String, refusedFrom.String, parseTime(refusedAt)
+	t.AllowedFrom = parsePrefixes(allowed)
 	t.ParentID, t.MadeBy = parent.Int64, madeBy.Int64
 	return t, nil
+}
+
+// prefixesText is a list of addresses and CIDR ranges as the store keeps
+// it (allowed_from, key_from): each as netip.Prefix writes it, joined by
+// commas; NULL for none, anywhere.
+func prefixesText(l []netip.Prefix) any {
+	if len(l) == 0 {
+		return nil
+	}
+	parts := make([]string, len(l))
+	for i, p := range l {
+		parts[i] = p.String()
+	}
+	return strings.Join(parts, ",")
+}
+
+// parsePrefixes reads a list prefixesText wrote, nil for NULL or empty;
+// an entry that does not read is the zero prefix, which holds no address,
+// so that a list damaged in the file lets nothing in rather than
+// everything.
+func parsePrefixes(v sql.NullString) []netip.Prefix {
+	if !v.Valid || strings.TrimSpace(v.String) == "" {
+		return nil
+	}
+	var out []netip.Prefix
+	for _, f := range strings.Split(v.String, ",") {
+		p, err := netip.ParsePrefix(strings.TrimSpace(f))
+		if err != nil {
+			p = netip.Prefix{}
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // AddToken creates a token of a kind for a user, with a label and an
@@ -344,6 +458,21 @@ type KeyOptions struct {
 	// Expires is the key's end date (AP KeyLife, Block 4), zero for none;
 	// one not after the store's now is ErrEndPassed.
 	Expires time.Time
+	// AllowedFrom holds the key to these addresses and CIDR ranges (AP
+	// KeyLife v1.3, D44-A), nil for anywhere: what a bearer held to a list
+	// may give is the caller's question, the server's.
+	AllowedFrom []netip.Prefix
+	// ManagesUsers switches the key to manage other users without the
+	// password (AP KeyLife v1.3, D26-A, D45-A), never taken from a maker;
+	// a key without AllowedFrom is ErrSwitchNeedsFrom. Who may set it is
+	// the caller's question, the server's.
+	ManagesUsers bool
+	// BindKey binds the key to the phone whose public key it is (AP
+	// MobileApp v1.7, Block 22, D147-E): an SPKI in base64url, P-256,
+	// as the server has checked it; "" for a key that is no phone's. A
+	// bound key holds no list and no switch (D156-C): AllowedFrom or
+	// ManagesUsers beside it is ErrBindWithList.
+	BindKey string
 }
 
 // AddKey creates an API key for a user with opts, its end date the one
@@ -370,6 +499,14 @@ func (s *Store) AddKey(ctx context.Context, userID int64, opts KeyOptions) (Toke
 // there at once. A zero end is none, and has not passed.
 func endPassed(end, now time.Time) bool {
 	return !end.IsZero() && formatTime(end) <= formatTime(now)
+}
+
+// EndPassed reports whether an API key's end date end has passed by the
+// store's clock, as AddKey and SetTokenLife refuse it (ErrEndPassed): for
+// a caller that refuses it before it asks for the password (AP KeyLife
+// v1.3, D32-A).
+func (s *Store) EndPassed(end time.Time) bool {
+	return endPassed(end, s.now())
 }
 
 // AddTokenHash creates a token whose secret the caller holds, as the
@@ -420,7 +557,7 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 			return 0, err
 		}
 	}
-	madeBy, makerHash, exempt := opts.MadeBy, "", opts.IdleExempt
+	madeBy, makerHash, exempt, allowed, manages := opts.MadeBy, "", opts.IdleExempt, prefixesText(opts.AllowedFrom), opts.ManagesUsers
 	if opts.Maker.ID != 0 {
 		if opts.Maker.hash == "" {
 			return 0, fmt.Errorf("%w: the maker %d was read without its secret", ErrNoToken, opts.Maker.ID)
@@ -428,12 +565,22 @@ func (s *Store) insertToken(ctx context.Context, q interface {
 		madeBy, makerHash = opts.Maker.ID, opts.Maker.hash
 	}
 	if kind != TokenAPI {
-		madeBy, makerHash, exempt = 0, "", false
+		madeBy, makerHash, exempt, allowed, manages = 0, "", false, nil, false
 	}
-	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), madeBy, madeBy, TokenAPI,
+	if manages && allowed == nil {
+		return 0, ErrSwitchNeedsFrom
+	}
+	bind := opts.BindKey
+	if kind != TokenAPI {
+		bind = ""
+	}
+	if bind != "" && (allowed != nil || manages) {
+		return 0, ErrBindWithList
+	}
+	args := append([]any{newUUID(), userID, kind, hash, opts.Label, s.nowText(), nullTime(expires), s.nodeID, nullID(madeBy), exempt, nullText(revokeHash), allowed, manages, nullText(bind), madeBy, madeBy, TokenAPI,
 		makerHash, makerHash}, r.args()...)
-	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
+	res, err := q.ExecContext(ctx, `INSERT INTO tokens (uuid, user_id, kind, hash, label, created_at, expires_at, origin, made_by, idle_exempt, revoke_hash, allowed_from, manages_users, bind_key)
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR EXISTS (SELECT 1`+tokenJoins+` WHERE t.id = ? AND t.kind = ? AND (? = '' OR t.hash = ?) AND `+alive+`)`, args...)
 	if err != nil {
 		return 0, fmt.Errorf("store: add token: %w", err)
 	}
@@ -513,13 +660,14 @@ func (s *Store) TokenAliveAs(ctx context.Context, t Token) (Token, bool, error) 
 }
 
 // liveToken is the token where (of t, with its arguments args) selects,
-// while it lives under the rule alive at the store's now, with its life.
+// while it lives under the rule alive at the store's now, with its life,
+// and for a session made from a key with the key's list of addresses.
 func (s *Store) liveToken(ctx context.Context, where string, args ...any) (Token, bool, error) {
 	r, err := s.rule(ctx, s.now())
 	if err != nil {
 		return Token{}, false, err
 	}
-	t, err := scanToken(s.db.QueryRowContext(ctx, `SELECT `+tokenColumns+tokenJoins+` WHERE `+where+` AND `+alive,
+	t, err := scanToken(s.db.QueryRowContext(ctx, `SELECT `+liveTokenColumns+tokenJoins+` WHERE `+where+` AND `+alive,
 		append(args, r.args()...)...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Token{}, false, nil
@@ -736,16 +884,10 @@ func (s *Store) RevokeByCode(ctx context.Context, code string) (Token, []int64, 
 // revokeSessionsOf revokes the live sessions made from the key keyID,
 // and what they subscribed to push.
 func revokeSessionsOf(ctx context.Context, tx execer, keyID int64, now, node string) error {
-	return revokeSessionsBut(ctx, tx, keyID, 0, now, node)
-}
-
-// revokeSessionsBut is revokeSessionsOf but for the session keep, which
-// stays with what it subscribed to push; 0 keeps none.
-func revokeSessionsBut(ctx context.Context, tx execer, keyID, keep int64, now, node string) error {
-	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE parent_id = ? AND deleted_at IS NULL AND id <> ?)`, keyID, keep); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM push_subscriptions WHERE token_id IN (SELECT id FROM tokens WHERE parent_id = ? AND deleted_at IS NULL)`, keyID); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE parent_id = ? AND deleted_at IS NULL AND id <> ?`, now, node, keyID, keep)
+	_, err := tx.ExecContext(ctx, `UPDATE tokens SET deleted_at = ?, origin = ?, version = version + 1 WHERE parent_id = ? AND deleted_at IS NULL`, now, node, keyID)
 	return err
 }
 
@@ -753,28 +895,33 @@ func revokeSessionsBut(ctx context.Context, tx execer, keyID, keep int64, now, n
 // with its life under the rule alive and the secret, shown once and never
 // stored (AP KeyLife, Block 5; MobileApp.D76-A). The key keeps its row,
 // so its id, label, end date, exclusion from the idle limit, maker and
-// heirs stay, and so do its last use and its making, which the idle clock
-// counts from; its hash and the hash of its revoke code are replaced in
-// one transaction, the new secret's code then ending the key and its
+// heirs stay, and so do its last use and its making; secret_at is written
+// now, so that the idle clock, which counts from the latest of the three,
+// starts again (AP KeyLife, D12-A, D16-A); its hash and the hash of its
+// revoke code are replaced in one transaction, the new secret's code then ending the key and its
 // heirs (RevokeByCode). The old hash is kept in a revoked row of its own,
 // an API key of the key's user and label, made and revoked now, since the
 // hash is unique and a revoked row keeps its hash: a client still sending
 // the old secret is so a token that ended (TokenEnded), not a guess that
 // counts toward the lockout (MobileApp.D64-A); the old secret's revoke
 // code moves onto that row too, so that it matches only a revoked row and
-// ends nothing, as a code taken already. The key's session (a key has one at a time,
-// AddKeySession) is revoked unless it is keep, the caller's own, with
-// what it subscribed to push, and so is what the key itself subscribed:
+// ends nothing, as a code taken already. Every session of the key (a key
+// has one at a time, AddKeySession) is revoked with what it subscribed to
+// push, and so is what the key itself subscribed, since no session made
+// from the key may give it a new secret (AP KeyLife, D9-A):
 // whoever held the old secret holds nothing. ErrNoToken where id is no
 // live API key: none, a session, revoked, past its end date or ended
 // unused; ErrSettingsKey where it is the settings file's key, by the hash
 // Bootstrap last applied, whose secret is the file's: the next start
 // would not add it back, its hash being taken by the old secret's row
 // (D3-A); ErrIntegrationUser where it is an integration's key, which the
-// integration learns by its approval's code alone. A refusal changes
-// nothing. Who may give a key a new secret is the caller's question (the
-// server's).
-func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, error) {
+// integration learns by its approval's code alone; ErrKeyKept where kept
+// is false and the key, as the transaction reads it, is kept from the
+// idle limit (AP KeyLife, D10-A: kept says the caller manages the key's
+// user), so that a key kept by another request after the caller's read
+// is judged. A refusal changes nothing. Who may give a key a new secret
+// is the caller's question (the server's).
+func (s *Store) RekeyToken(ctx context.Context, id int64, kept bool) (Token, string, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, "", err
 	}
@@ -802,6 +949,9 @@ func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, 
 	if file := s.settingsHash(); file != "" && t.hash == file {
 		return Token{}, "", fmt.Errorf("%w: key %d", ErrSettingsKey, id)
 	}
+	if t.IdleExempt && !kept {
+		return Token{}, "", fmt.Errorf("%w: key %d", ErrKeyKept, id)
+	}
 	var integration sql.NullInt64
 	if err := tx.QueryRowContext(ctx, `SELECT integration_id FROM users WHERE id = ?`, t.UserID).Scan(&integration); err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
@@ -819,8 +969,10 @@ func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, 
 	// The key's row first: revoke_hash is unique where it is not NULL
 	// (tokens_revoke), so the old code is free for the revoked row once
 	// the new secret's has replaced it.
-	res, err := tx.ExecContext(ctx, `UPDATE tokens SET hash = ?, revoke_hash = ?, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`,
-		HashToken(secret), revokeHashOf(secret), s.nodeID, id)
+	// secret_at with it: the new secret counts as a use for the idle
+	// limit, the last use and its address kept (AP KeyLife, D12-A, D16-A).
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET hash = ?, revoke_hash = ?, secret_at = ?, origin = ?, version = version + 1 WHERE id = ? AND deleted_at IS NULL`,
+		HashToken(secret), revokeHashOf(secret), now, s.nodeID, id)
 	if err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
 	}
@@ -831,7 +983,7 @@ func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, 
 		newUUID(), t.UserID, TokenAPI, t.hash, t.Label, now, s.nodeID, now, oldRevoke); err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: the old secret's row: %w", id, err)
 	}
-	if err := revokeSessionsBut(ctx, tx, id, keep, now, s.nodeID); err != nil {
+	if err := revokeSessionsOf(ctx, tx, id, now, s.nodeID); err != nil {
 		return Token{}, "", fmt.Errorf("store: new secret of key %d: %w", id, err)
 	}
 	if err := removePushSubscriptions(ctx, tx, 0, id); err != nil {
@@ -844,6 +996,7 @@ func (s *Store) RekeyToken(ctx context.Context, id, keep int64) (Token, string, 
 	// after the commit, whose failure would answer an error for a key
 	// whose new secret nobody then knows.
 	t.hash, t.Version, t.RevokeKept = HashToken(secret), t.Version+1, true
+	t.SecretAt = parseTime(sql.NullString{String: now, Valid: true})
 	r.apply(&t)
 	return t, secret, nil
 }
@@ -947,18 +1100,39 @@ type TokenLife struct {
 	// the store's now sets or moves it, else ErrEndPassed; the zero time
 	// removes it, the key then ending by the idle limit alone.
 	Expires *time.Time
+	// NoLater refuses, ErrEndLater, an Expires that moves the key's end
+	// date later or removes it where the key has one (AP KeyLife,
+	// D10-A): a condition of the write itself, so that an end set by
+	// another request between the caller's read and this write is
+	// judged, not the one the caller read. Setting an end on a key
+	// without one, or an earlier one, stays open.
+	NoLater bool
+	// AllowedFrom holds the key to these addresses and CIDR ranges (AP
+	// KeyLife v1.3, D44-A), an empty list to none, anywhere; the key's
+	// sessions follow it at once.
+	AllowedFrom *[]netip.Prefix
+	// ManagesUsers switches the key to manage other users without the
+	// password, or off (AP KeyLife v1.3, D26-A, D45-A).
+	ManagesUsers *bool
 }
 
-// SetTokenLife changes the life of the API key id, not revoked, ended or
-// not, since a key kept from the idle limit, or whose end date is moved
-// later or removed, lives again (AP KeyLife, D6-A), and returns it with
+// SetTokenLife changes the life of the API key id, its list of addresses
+// and its switch among it (AP KeyLife v1.3, D44-A, D45-A), not revoked,
+// ended or not, since a key kept from the idle limit, or whose end date
+// is moved later or removed, lives again (AP KeyLife, D6-A), and returns
+// it with
 // its life under the rule at the store's now. ErrNoToken where there is
 // no such key: none, a session or revoked; ErrSettingsKey where it is the
 // settings file's key, by the hash Bootstrap last applied, whose life is
 // the file's (D3-A); ErrIntegrationUser where an integration's key is to
 // be kept from the idle limit; ErrEndPassed where the end date given has
-// passed. A refusal changes nothing. Who may change it is the caller's
-// question (the server's, D4-A, D7-A).
+// passed; ErrEndLater where life.NoLater is set and the end the row holds
+// as it is written would move later or go; ErrSwitchNeedsFrom where the
+// row as it is written would carry the switch without a list, the switch
+// set on a key without one or the list removed while it is on. A
+// refusal changes nothing. Who
+// may change it is the caller's question (the server's, D4-A, D7-A,
+// D10-A).
 func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Token, error) {
 	if err := s.writable(); err != nil {
 		return Token{}, err
@@ -982,21 +1156,66 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	if life.IdleExempt != nil && *life.IdleExempt && integration.Valid {
 		return Token{}, fmt.Errorf("%w: its key %d is held to the idle limit", ErrIntegrationUser, id)
 	}
-	var exempt, expires any
+	var exempt, expires, allowed, manages any
 	if life.IdleExempt != nil {
 		exempt = *life.IdleExempt
+	}
+	if life.ManagesUsers != nil {
+		manages = *life.ManagesUsers
+	}
+	if life.AllowedFrom != nil {
+		allowed = prefixesText(*life.AllowedFrom)
 	}
 	if life.Expires != nil {
 		expires = nullTime(*life.Expires)
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
-		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL`,
-		exempt, life.Expires != nil, expires, s.nodeID, id, TokenAPI)
+	// noLater: no end on the row, or a new end at or before it; times
+	// compare as the text the store writes them in (formatTime).
+	noLater := life.NoLater && life.Expires != nil
+	// The switch is judged on the row as it is written, read in the
+	// transaction that writes it: on, by this change or before it, with
+	// the list as it will be (D45-A). The list is read, never filtered on,
+	// as a content column is (rule_test.go).
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
+	}
+	defer tx.Rollback()
+	var on bool
+	var from sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT manages_users, allowed_from FROM tokens WHERE id = ? AND kind = ? AND deleted_at IS NULL`, id, TokenAPI).Scan(&on, &from)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Token{}, fmt.Errorf("%w: key %d", ErrNoToken, id)
+	}
+	if err != nil {
+		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
+	}
+	if life.ManagesUsers != nil {
+		on = *life.ManagesUsers
+	}
+	if life.AllowedFrom != nil {
+		from = sql.NullString{Valid: allowed != nil}
+	}
+	if on && !from.Valid {
+		return Token{}, fmt.Errorf("%w: key %d", ErrSwitchNeedsFrom, id)
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE tokens SET idle_exempt = coalesce(?, idle_exempt), expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
+		allowed_from = CASE WHEN ? THEN ? ELSE allowed_from END, manages_users = coalesce(?, manages_users),
+		origin = ?, version = version + 1 WHERE id = ? AND kind = ? AND deleted_at IS NULL
+		AND (NOT ? OR expires_at IS NULL OR (? IS NOT NULL AND ? <= expires_at))`,
+		exempt, life.Expires != nil, expires, life.AllowedFrom != nil, allowed, manages, s.nodeID, id, TokenAPI, noLater, expires, expires)
 	if err != nil {
 		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		// The key read live in this transaction: its end refused.
+		if noLater {
+			return Token{}, fmt.Errorf("%w: key %d", ErrEndLater, id)
+		}
 		return Token{}, fmt.Errorf("%w: key %d", ErrNoToken, id)
+	}
+	if err := tx.Commit(); err != nil {
+		return Token{}, fmt.Errorf("store: token %d: %w", id, err)
 	}
 	r, err := s.rule(ctx, s.now())
 	if err != nil {
@@ -1008,6 +1227,23 @@ func (s *Store) SetTokenLife(ctx context.Context, id int64, life TokenLife) (Tok
 	}
 	r.apply(&t)
 	return t, nil
+}
+
+// NoteRefusal records on a key's row the address and the time of a
+// request of the key, or of a session made from it, that was refused for
+// a missing or wrong signature or for an address outside its list (AP
+// MobileApp v1.7, Block 22, D150-F): refused_from and refused_at, the
+// store's now. The server calls it at most once a minute per key. The
+// row's version is left as a use leaves it.
+func (s *Store) NoteRefusal(ctx context.Context, keyID int64, from string) error {
+	if err := s.writable(); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE tokens SET refused_from = ?, refused_at = ? WHERE id = ? AND kind = ?`,
+		from, s.nowText(), keyID, TokenAPI); err != nil {
+		return fmt.Errorf("store: key %d: refusal: %w", keyID, err)
+	}
+	return nil
 }
 
 // TouchToken records a use at now from an address and, for a session,

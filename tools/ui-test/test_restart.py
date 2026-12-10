@@ -8,7 +8,7 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import pause_clock, show_view, wait_held, wait_until
+from helpers import pause_clock, safe_route, show_view, wait_held, wait_until
 
 AVAILABLE = '{"available": true, "by": "systemd"}'
 BLOCKED = '{"available": false, "blocked": "no service manager would start this server again"}'
@@ -23,7 +23,7 @@ def stub_restart(page, answer, posts):
             route.fulfill(status=202, content_type="application/json", body='{"ok": true, "by": "systemd"}')
         else:
             route.fulfill(status=200, content_type="application/json", body=answer)
-    page.route("**/api/v1/restart", handle)
+    safe_route(page, "**/api/v1/restart", handle)
 
 
 def test_restart_not_offered(page):
@@ -71,7 +71,7 @@ def test_restart_follows_the_server_back(page):
         # the first check after the request still finds the old server
         body = later if calls["after"] > 1 else health
         route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    page.route("**/healthz", healthz)
+    safe_route(page, "**/healthz", healthz)
     show_view(page, "maint")
     btn = page.locator("#restart-btn")
     btn.wait_for(state="visible")
@@ -108,7 +108,7 @@ def test_restart_lists_what_waits(page):
             route.fulfill(status=200, content_type="application/json", body=answer)
         else:
             held.append(route)
-    page.route("**/api/v1/restart", restart)
+    safe_route(page, "**/api/v1/restart", restart)
     pause_clock(page)
     try:
         show_view(page, "maint")
@@ -140,7 +140,7 @@ def test_reload_settings(page):
         reloads.append(route.request.method)
         route.fulfill(status=200, content_type="application/json",
                       body='{"changed": ["MASSIMO_LISTEN"], "pending": ["MASSIMO_LISTEN"], "read_at": "2026-11-08T20:00:00Z"}')
-    page.route("**/api/v1/reload", reload)
+    safe_route(page, "**/api/v1/reload", reload)
     try:
         show_view(page, "maint")
         assert wait_until(page, "document.getElementById('settings-file-text').textContent.includes('/etc/massimo/env')", 5), \
@@ -189,8 +189,8 @@ def test_reload_shows_what_the_next_start_refuses(page):
         route.fulfill(status=200, content_type="application/json", body=json.dumps({
             "changed": ["MASSIMO_TLS", "MASSIMO_TLS_CERT", "MASSIMO_TRUSTED_PROXIES"], "pending": good["pending"], "refused": [],
             "read_at": good["read_at"]}))
-    page.route("**/api/v1/restart", restart)
-    page.route("**/api/v1/reload", reload)
+    safe_route(page, "**/api/v1/restart", restart)
+    safe_route(page, "**/api/v1/reload", reload)
     try:
         show_view(page, "maint")
         notice = page.locator("#restart-refused")
@@ -292,9 +292,9 @@ def test_the_card_says_the_next_start_fails(page):
             "the card folded" if folded else "the card open"
         assert page.locator("#sys-maint-body").is_hidden() == folded, "its body hidden" if folded else "its body shown"
 
-    page.route("**/api/v1/restart", restart)
-    page.route("**/api/v1/reboot", reboot)
-    page.route("**/api/v1/reload", reload)
+    safe_route(page, "**/api/v1/restart", restart)
+    safe_route(page, "**/api/v1/reboot", reboot)
+    safe_route(page, "**/api/v1/reload", reload)
     try:
         show_view(page, "maint")
         page.locator("#restart-btn").wait_for(state="visible")
@@ -355,7 +355,7 @@ def test_sign_in_offers_the_key_after_a_server_without_a_store(page):
     no first owner's card opens."""
     def seen(mode):
         body = json.dumps({"mode": mode, "user": None, "role": None, "capabilities": [], "setup": False})
-        page.route("**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=body))
+        safe_route(page, "**/api/v1/me", lambda route: route.fulfill(status=200, content_type="application/json", body=body))
         page.evaluate("loadMe()")
         page.unroute("**/api/v1/me")
         page.evaluate("askLogin(); null")

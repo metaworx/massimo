@@ -304,6 +304,19 @@ func (c *confirmations) forget(rf cube.RFAddress) {
 	})
 }
 
+// awaitsConfig reports whether a configuration write to rf is open: one
+// its C line has not shown, before or after the follow-up's last re-read.
+func (c *confirmations) awaitsConfig(rf cube.RFAddress) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, w := range c.writes {
+		if _, open := w.open[rf]; open && w.byConfig {
+			return true
+		}
+	}
+	return false
+}
+
 // nextDue is the earliest deadline still to come; false for none.
 func (c *confirmations) nextDue() (time.Time, bool) {
 	c.mu.Lock()

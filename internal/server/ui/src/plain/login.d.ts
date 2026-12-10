@@ -39,6 +39,9 @@ declare global {
     plain?: boolean;
     ask?: string;
     key_id?: number;
+    /** Contract version 8: the kept login is bound to the phone; and a login kept before binding at a server that can bind, which the card replaces by a sign-in with the password (`user` is then empty). */
+    bound?: boolean;
+    rebind?: boolean;
     server?: AppServer;
   }
   /** In the app, the bridge's login by fingerprint (contract version 2 and later); null in a browser. */
@@ -46,6 +49,8 @@ declare global {
     status(): Promise<AppLoginStatus | null>;
     keep(): Promise<boolean>;
     fingerprint(): Promise<string | null>;
+    /** Contract version 8: turns the login kept before binding off, ending its key, the session staying. */
+    off?(): Promise<boolean>;
   } | null;
   /** In the app, the way back to its servers (Select server); null in a browser. */
   function appConnect(): (() => Promise<unknown>) | null;
@@ -63,7 +68,7 @@ declare global {
   }
   /** Opens the sign-in's card, or with "owner" the first owner's form in it, and answers whether one is in; while it is open, a refusal turns the first owner's form to the sign-in and the same promise is handed out. */
   function askLogin(on?: "owner"): Promise<boolean>;
-  /** Goes on after a sign-in of the card: settleSignIn, the card closed and askLogin answered, the page started where no start waits for it; nothing for an ask closed already, and it reports whether it ended the ask. */
+  /** Goes on after a sign-in of the card: settleSignIn, who is in read and taken before the card closes, the card closed and askLogin answered, the page started where no start waits for it; nothing for an ask closed already, and it reports whether it ended the ask. */
   function finishSignIn(ask: SignInAsk, me?: unknown): Promise<boolean>;
   /** Starts a sign-in through a provider and answers the provider's page to go to, which the card opens; its refusal is thrown. */
   function startProvider(key: string): Promise<string>;
@@ -73,8 +78,8 @@ declare global {
   function endSession(token: string, kept?: boolean): void;
   /** The bridge's answer to the last token setToken handed it, a sign-in's ({revoked}, contract version 5); null in a browser, before any, and where the bridge failed. */
   function tokenAnswer(): Promise<unknown>;
-  /** Signs in by OPAQUE, without a token and without the dialog: the session, its token among it; the answer's error is thrown. */
-  function signIn(user: string, password: string): Promise<{ token: string }>;
+  /** Signs in by OPAQUE, without a token and without the dialog: the session, its token among it, or with the purpose "proof" a proof of the password for the password's asks (AP KeyLife, D31-A); the answer's error is thrown. */
+  function signIn(user: string, password: string, purpose?: "proof"): Promise<{ token: string; proof?: string }>;
   /** Signs out as Sign out does: the page's dialog first where settings are unsaved, then a session ends and the page forgets who was in. */
   function logout(): Promise<void>;
   /** Reads who the page is signed in as again and applies it. */

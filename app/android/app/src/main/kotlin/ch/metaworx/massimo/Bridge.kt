@@ -8,6 +8,7 @@ import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Base64
 import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
@@ -16,12 +17,12 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Bridge is the native side of `window.massimo` (docs/app.md, contract
- * version 7): it takes the messages of the page's script (res/raw/bridge.js),
+ * version 8): it takes the messages of the page's script (res/raw/bridge.js),
  * checks who sent each by its origin, and answers it. The connect page gets
  * the calls of the server list, the sessions the app holds, the app's
  * settings and version, Store login and Exit; a server's page only its own
- * session, its login by fingerprint
- * and the ways back to the list, to its settings there and to the app's.
+ * session, its login by fingerprint, the phone's signature of a bound login
+ * (`proof`, version 8) and the ways back to the list, to its settings there and to the app's.
  * The login's key never reaches a page: the
  * bridge makes and holds it and hands a page the session alone, each login
  * sealed under the one app key ([AppKey]), which a prompt opens for one
@@ -29,8 +30,9 @@ import java.util.concurrent.atomic.AtomicReference
  * and sessions they leave valid are [left]'s; their revoke codes are posted
  * at each contact by [codes] (contract version 6, D112-A), a removed
  * server's kept in [gone]. [exited] is set by the list's Exit, which
- * [sessions] and [codes] are given too, so that nothing more of this
- * activity's goes to a server.
+ * [sessions], [codes], the [revoker] and the activity's `ServerApi` and
+ * `Prober` are given too, so that nothing more of this activity's goes
+ * to a server (D134-A).
  */
 class Bridge(
     private val host: Host,
@@ -42,6 +44,8 @@ class Bridge(
     private val gone: GoneStore,
     private val logins: LoginStore,
     private val keys: KeySource,
+    private val bindKeys: BindSource,
+    private val proofs: LoginProofs,
     private val api: ServerApi,
     private val prober: Prober,
     private val discovery: Discovery,
@@ -121,7 +125,7 @@ class Bridge(
     // The connect page's channel, for the events.
     private var connect: Reply? = null
 
-    private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, ::forgetLogin)
+    private val revoker = Revoker(servers, logins, sessions, left, prober::probe, io, codes, gone, log, exited::get, ::forgetLogin)
 
     // The prompt of the app key's steps, on the main thread, its answer on
     // io; where io takes nothing more, the activity having gone, the app
@@ -235,7 +239,10 @@ class Bridge(
     private fun dispatch(call: String, args: JSONArray, answer: Answer, now: Opened?) {
         when (call) {
             "hello" -> answer.ok(null)
-            "servers" -> background(answer) { JSONArray().apply { servers.list().forEach { put(json(it)) } } }
+            "servers" -> background(answer) {
+                servers.list().forEach { s -> logins.get(s.id)?.let { bindGone(s, it) } } // D153-C
+                JSONArray().apply { servers.list().forEach { put(json(it)) } }
+            }
             "save" -> save(args.optJSONObject(0) ?: throw bad(), answer)
             "remove" -> remove(string(args, 0), args.opt(1) as? String ?: "", answer)
             "session" -> {
@@ -284,7 +291,15 @@ class Bridge(
                 val urls = strings(args.optJSONArray(0) ?: throw bad())
                 if (urls.size > MAX_URLS) throw bad()
                 val fp = (args.opt(1) as? String)?.ifEmpty { null }
-                background(answer) { JSONArray().apply { prober.probe(urls, fp).forEach { put(it.toJson()) } } }
+                background(answer) {
+                    JSONArray().apply {
+                        prober.probe(urls, fp).forEach {
+                            // what a probe over the pinned certificate found of key_proof is what the tap and the card ask next
+                            if (fp != null && it.ok) Origins.of(it.url)?.let { o -> bindCache[o] = System.currentTimeMillis() to it.keyProof }
+                            put(it.toJson())
+                        }
+                    }
+                }
             }
             "trust" -> {
                 val id = string(args, 0)
@@ -325,22 +340,27 @@ class Bridge(
                     return
                 }
                 // null forgets it: Sign out, Forget key, and the dead session
-                // the page drops at the server's first 401. A new session is
-                // checked before the answer (Sessions.look): its id learnt,
-                // for a session forgotten later without the server (D70-A),
-                // the keys and sessions left there for its user revoked, and
-                // a login kept without its key's id given that id; the answer
-                // names what it revoked, {revoked}, for My profile, which
-                // reads its keys once it has it (D67-A); null for null. A
-                // session the new one replaces is ended there after the
-                // answer (D68-A), so that a server slow to answer holds no
-                // sign-in up. A session handed in ends what the opening
-                // withheld (release).
+                // the page drops at the server's first 401. A session the new
+                // one replaces is ended there first (D127-A), so that the
+                // check of the new one, which revokes the sessions left by
+                // their ids, does not come before its logout and make the
+                // server refuse it; one whose logout failed stays left, and
+                // the check ends it. Then the new session is checked before
+                // the answer (Sessions.look): its id learnt, for a session
+                // forgotten later without the server (D70-A), the keys and
+                // sessions left there for its user revoked, and a login kept
+                // without its key's id given that id; the answer names what
+                // it revoked, {revoked}, for My profile, which reads its keys
+                // once it has it (D67-A); null for null. The answer thus
+                // waits for the logout as well as the check (D68-A had it
+                // after the answer). A session handed in ends what the
+                // opening withheld (release).
                 io.execute {
-                    var ending: Sessions.Ending? = null
                     val revoked = try {
                         val s = servers.get(id)
-                        if (s != null) ending = sessions.put(s, token, o.url)
+                        // the replaced session is ended inside replace, before the look (D127-A)
+                        if (s != null) sessions.replace(s, token, o.url)
+                        // after replace: a reload meanwhile gets the card, which is harmless
                         if (token != null) release(o)
                         if (token == null || s == null) null else runCatching { sessions.look(s, o.url).revoked }.getOrDefault(emptyList())
                     } catch (e: Exception) {
@@ -348,7 +368,6 @@ class Bridge(
                         return@execute
                     }
                     answer.ok(revoked?.let { JSONObject().put("revoked", JSONArray(it)) })
-                    ending?.let { runCatching { it.end() } }
                 }
             }
             "login.status" -> {
@@ -356,17 +375,49 @@ class Bridge(
                 val can = biometric.canStrong()
                 background(answer) {
                     val s = servers.get(o.id) ?: throw BridgeException(R.string.err_no_server)
+                    logins.get(s.id)?.let { bindGone(s, it) } // D153-C: a login whose signing key is gone is turned off here
+                    val kept = logins.get(s.id)
+                    // rebind (version 8, D155-C): a login kept before binding at a server that can bind asks for the password once,
+                    // so that the card does not offer the fingerprint for it but the keeping of a new, bound login
+                    val rebind = kept != null && !kept.bound && !Origins.plainOutside(o.url) && bindable(s, o.url)
                     // key_id: the kept login's key, 0 for none or not known (contract version 5; AP MobileApp, D65-A); server:
                     // the server the page was opened for, at the address it was opened at, its node and pinned fingerprint,
                     // which the sign-in card names in place of the address bar the app has not (D62-A)
-                    JSONObject().put("can", can).put("user", logins.user(s.id)).put("ask", s.ask).put("plain", Origins.plainOutside(o.url))
+                    JSONObject().put("can", can).put("user", if (rebind) "" else logins.user(s.id)).put("ask", s.ask).put("plain", Origins.plainOutside(o.url))
+                        .put("bound", kept?.bound == true).put("rebind", rebind)
                         .put("key_id", logins.get(s.id)?.keyId?.coerceAtLeast(0) ?: 0)
                         .put("server", JSONObject().put("name", s.name).put("url", o.url).put("node", s.node).put("fp", s.fp))
                 }
             }
+            // the phone's signature of a bound login for this server's page (version 8; AP MobileApp v1.7, Block 22): the
+            // window, its signature and the server's clock less the phone's in ms, from which the page makes each request's
+            // header; the argument true is the page's clock_off: the app learns the server's clock again itself, over the
+            // pinned connection, and never from the page, which could name any time (D161-C); null for a login not bound
+            "proof" -> {
+                val o = now ?: throw bad()
+                val resync = args.opt(0) == true
+                background(answer) { proofOf(o, resync) }
+            }
             "login.keep" -> {
                 val o = now ?: throw bad()
                 keep(servers.get(o.id) ?: throw BridgeException(R.string.err_no_server), o.url, answer)
+            }
+            // turns off the login kept before binding, as the card's keep switch left off asks after a password sign-in
+            // (D155-C): its key ended by its revoke code, left noted where the server did not take it; the page's session stays.
+            // It is the one call of a server's page that changes a login without the fingerprint, and so acts only in that
+            // case, login.status's rebind (a login kept, not bound, the server able to bind), and only once the page has
+            // set a session in this opening; any other call is refused (D73-A: a server page gets no settings)
+            "login.off" -> {
+                val o = now ?: throw bad()
+                background(answer) {
+                    val s = servers.get(o.id) ?: throw BridgeException(R.string.err_no_server)
+                    val kept = logins.get(s.id)
+                    if (kept == null || kept.bound || Origins.plainOutside(o.url) || sessions.held(s) == null || !bindable(s, o.url)) throw bad()
+                    endOldKey(s, o.url, kept, 0)
+                    forgetLogin(s.id)
+                    keeper.move(s.id, false)
+                    true
+                }
             }
             "login.fingerprint" -> {
                 val o = now ?: throw bad()
@@ -393,7 +444,7 @@ class Bridge(
             }
             // the list's ☰ (contract version 7; AP MobileApp, Block 19): the build's version, whether the phone has a strong
             // biometric enrolled, which Store login needs, and Exit: from then on nothing of this activity's goes to a server, not
-            // even a check the page asked for just before (sessions and codes look at exited), so that the codes Exit leaves go
+            // even a check the page asked for just before (sessions, codes, the revoker, ServerApi and Prober look at exited), so that the codes Exit leaves go
             // at the next start
             "about" -> answer.ok(JSONObject().put("version", version).put("can", biometric.canStrong()))
             "exit" -> {
@@ -416,7 +467,11 @@ class Bridge(
     // json is a server as the connect page sees it: with the user whose
     // login is kept, the user of the session held, as last checked, and the
     // id of the kept login's key.
-    private fun json(s: Server): JSONObject = s.toJson(logins.user(s.id), sessions.user(s), logins.get(s.id)?.keyId ?: 0)
+    private fun json(s: Server): JSONObject =
+        s.toJson(logins.user(s.id), sessions.user(s), logins.get(s.id)?.keyId ?: 0, logins.get(s.id)?.bound == true).apply {
+            // the phone's time for the server found off by it (D161-C), in seconds with the sign of its offset; absent for none
+            sessions.clockOff(s).takeIf { it != 0L }?.let { put("clock_off", it) }
+        }
 
     // save keeps a server; its session moves where its new choice of when
     // the fingerprint is asked keeps it, and a node that changed forgets
@@ -468,13 +523,20 @@ class Bridge(
             opts?.opt("login") == true -> fingerprint(s, base, answer) { session -> if (session == null) answer.ok(false) else go(false) }
             else -> io.execute {
                 // the store and the sealed session are read off the main thread
-                val rule = try {
-                    Opening.of(s.ask, logins.get(s.id) != null, sessions.where(s))
+                val rule: Opening
+                val rebind: Boolean
+                try {
+                    val kept = logins.get(s.id)
+                    kept?.let { bindGone(s, it) } // D153-C
+                    rule = Opening.of(s.ask, logins.get(s.id) != null, sessions.where(s))
+                    // D155-C: a login kept before binding, at a server that can bind, opens the card at its first use
+                    rebind = rule != Opening.OPEN && rule != Opening.ASK && !Origins.plainOutside(base) &&
+                        logins.get(s.id)?.let { !it.bound } == true && bindable(s, base)
                 } catch (e: Exception) {
                     answer.fail(e)
                     return@execute
                 }
-                main.post { tap(s, base, rule, answer, go) }
+                main.post { tap(s, base, rule, rebind, answer, go) }
             }
         }
     }
@@ -483,12 +545,13 @@ class Bridge(
     // prompt shows; [go] opens the page, the session withheld or not. Over
     // plain HTTP outside the home network the key is not sent (D36-A): the
     // card opens, and says why.
-    private fun tap(s: Server, base: String, rule: Opening, answer: Answer, go: (Boolean) -> Unit) {
+    private fun tap(s: Server, base: String, rule: Opening, rebind: Boolean, answer: Answer, go: (Boolean) -> Unit) {
         try {
             when {
                 rule == Opening.OPEN -> go(false)
                 rule == Opening.ASK -> biometric.unlock(texts.get(R.string.login_title, s.name)) { passed -> go(!passed) }
                 Origins.plainOutside(base) -> go(true)
+                rebind -> go(true) // the card asks for the password once, then keeps a bound login (D155-C)
                 else -> fingerprint(s, base, answer) { session -> go(session == null) }
             }
         } catch (e: Exception) {
@@ -518,6 +581,8 @@ class Bridge(
         }
         onIo {
             try {
+                if (bindGone(s, kept)) throw BridgeException(R.string.err_key_invalidated) // D153-C
+                if (!kept.bound && bindable(s, url)) throw BridgeException(R.string.err_rebind) // D155-C
                 openKept(s, url, kept, answer, then)
             } catch (e: Exception) {
                 answer.fail(e)
@@ -529,24 +594,30 @@ class Bridge(
     // makes the session with it; the session is checked at once, as
     // setToken checks a page's (D102-A, F43): its id learnt before the page
     // opens, so that nothing forgets it unrecorded, and the keys and
-    // sessions left there revoked as at any check. A session it replaces,
-    // made from the same key, the server ended with this one's making, and
-    // is not logged out (D100-A).
+    // sessions left there revoked as at any check. A session it replaces
+    // is ended there first (D127-A), before that check, which would revoke
+    // it by its id and make the server refuse the logout; the page waits
+    // for both. One made from the same key, the server ended with this
+    // one's making, and is not logged out (D100-A).
     private fun openKept(s: Server, url: String, kept: KeptLogin, answer: Answer, then: (String?) -> Unit) {
         appKey.open(texts.get(R.string.login_title, s.name), s.id, kept) { r ->
             when (r) {
                 is AppKey.Result.Opened -> try {
                     val session = api.loginKey(url, s.fp, r.secret.key)
                     val keyId = r.secret.id.takeIf { it > 0 } ?: kept.keyId
-                    val ending = sessions.put(s, session, url, keyId) // a session it replaces ended there (D68-A), after the answer
+                    sessions.replace(s, session, url, keyId) // ends a session it replaces, before the check
                     runCatching { sessions.look(s, url) }
                     main.post { then(session) }
-                    ending?.let { runCatching { it.end() } }
                 } catch (e: ServerApi.Refused) {
+                    // D142-A: the key's id is noted as left, marked refused, with no code, as Turn off notes it
+                    runCatching { left.refused(s.id, kept.user, r.secret.id.takeIf { it > 0 } ?: kept.keyId) }
                     forgetLogin(s.id)
                     answer.fail(BridgeException(R.string.err_key_refused))
+                } catch (e: BindGone) {
+                    forgetLeavingKey(s, kept) // D153-C
+                    answer.fail(BridgeException(R.string.err_key_invalidated))
                 } catch (e: IOException) {
-                    answer.fail(BridgeException(R.string.err_server, reason(e)))
+                    answer.fail(BridgeException(R.string.err_server, why(e)))
                 } catch (e: Exception) {
                     answer.fail(e)
                 }
@@ -571,26 +642,54 @@ class Bridge(
         if (Origins.plainOutside(url)) throw BridgeException(R.string.err_plain)
         if (!biometric.canStrong()) throw BridgeException(R.string.err_no_biometric)
         val session = sessions.held(s) ?: throw BridgeException(R.string.err_no_session)
+        // a bound login is renewed by Turn off and Store login: a new pair made in its place would sign the old key's
+        // requests with the wrong key and leave the login dead (AP MobileApp v1.7, Block 22)
+        if (logins.get(s.id)?.bound == true) throw BridgeException(R.string.err_bound_keep)
         io.execute {
             val user: String
             val key: ServerApi.Key
+            val old = logins.get(s.id)
+            val alias = BindKey.alias(s.id)
+            // a server that can bind gets a key bound to the phone (D155-C); an older one keeps the login as before
+            val bind = bindable(s, url)
             try {
                 user = api.me(url, s.fp, session)
-                key = api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL))
+                key = if (bind) {
+                    val spki = Base64.getUrlEncoder().withoutPadding().encodeToString(bindKeys.make(alias))
+                    proofs.proof.forgetKey(alias)
+                    try {
+                        api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL), spki, alias)
+                    } catch (e: Exception) {
+                        runCatching { bindKeys.delete(alias) } // the pair of a key never made
+                        throw e
+                    }
+                } else {
+                    api.createKey(url, s.fp, session, user, takeBytes(keyLabel, MAX_LABEL))
+                }
             } catch (e: ServerApi.Refused) {
                 answer.fail(BridgeException(R.string.err_no_session))
                 return@execute
             } catch (e: IOException) {
-                answer.fail(BridgeException(R.string.err_server, reason(e)))
+                answer.fail(BridgeException(R.string.err_server, why(e)))
                 return@execute
             }
-            val undo = { revokeQuietly(url, s.fp, session, user, key.id) }
+            val undo = {
+                if (bind) runCatching { bindKeys.delete(alias) }
+                left.undoKey(s.id, url, s.fp, session, user, key.id, key.token)
+            }
+            if (exited.get()) {
+                // D134-A: the list's Exit came while the key was made: no prompt; the key is noted as left, for the next start
+                undo()
+                answer.ok(false)
+                return@execute
+            }
             val step = appKey.step()
             try {
-                step.keep(texts.get(R.string.login_keep_title, s.name), s.id, s.node, s.fp, user, LoginSecret(key.token, key.id)) { r ->
+                step.keep(texts.get(R.string.login_keep_title, s.name), s.id, s.node, s.fp, user, LoginSecret(key.token, key.id), bind) { r ->
                     step.close()
                     when (r) {
                         AppKey.Result.Kept -> try {
+                            if (old != null) endOldKey(s, url, old, key.id) // D155-C: the login kept before is ended
                             keeper.move(s.id, SessionKeeper.memoryFor(s.ask, true))
                             main.post { host.privacy() }
                             answer.ok(true)
@@ -620,7 +719,8 @@ class Bridge(
     // app holds there, without the prompt, else with the key itself after
     // the prompt once; then the session signed out and the login forgotten,
     // the prompt or the server failing or not, a key not revoked left
-    // (Revoker); the answer says whether the server revoked the key.
+    // (Revoker); the answer says whether the server revoked the key, or refused
+    // it, revoked or given a new secret elsewhere (refused, D137-A).
     private fun forget(id: String, url: String, answer: Answer) {
         io.execute {
             val k = byKey()
@@ -630,6 +730,7 @@ class Bridge(
                     // pending: what Turn off left waits for its revoke code (contract version 6)
                     answer.ok(
                         JSONObject().put("revoked", off.outcome == Revoker.Outcome.REVOKED).put("left", off.outcome == Revoker.Outcome.LEFT)
+                            .put("refused", off.outcome == Revoker.Outcome.REFUSED) // D137-A
                             .put("pending", off.pending),
                     )
                 }
@@ -663,6 +764,9 @@ class Bridge(
                                 .put("keys", JSONArray(removed.keys))
                                 .put("sessions", JSONArray(removed.sessions))
                                 .put("local", removed.off?.outcome == Revoker.Outcome.LOCAL)
+                                .put("refused", JSONArray(removed.refused)) // D139-A
+                                // the login's key refused with no id known: nothing to name, said apart (D139-A)
+                                .put("refusedUnknown", removed.off?.let { it.outcome == Revoker.Outcome.REFUSED && !it.noted } ?: false)
                                 .put("pending", removed.pending),
                         )
                     }, { e -> answer.fail(e) })
@@ -687,7 +791,7 @@ class Bridge(
                     main.post { host.privacy() }
                     answer.ok(
                         JSONObject().put("revoked", JSONArray(done.revoked)).put("left", JSONArray(done.left)).put("local", JSONArray(done.local))
-                            .put("pending", JSONArray(done.pending)),
+                            .put("pending", JSONArray(done.pending)).put("refused", JSONArray(done.refused)), // D139-A
                     )
                 }
             } catch (e: Exception) {
@@ -732,10 +836,87 @@ class Bridge(
     private fun forgetLogin(id: String) {
         logins.forget(id)
         runCatching { keys.delete(LoginKey.alias(id)) }
+        // D153-C: the signing key goes with the kept login, whichever way it goes
+        runCatching { bindKeys.delete(BindKey.alias(id)) }
+        proofs.proof.forgetKey(BindKey.alias(id))
     }
 
-    private fun revokeQuietly(url: String, fp: String, bearer: String, user: String, id: Long) {
-        runCatching { api.revoke(url, fp, bearer, user, id) }
+    // bindGone turns off the bound login [kept] of [s] where the phone no longer gives its signing key (the screen lock
+    // turned off, the key taken back; D153-C), as Turn off does: the login forgotten, its key ended by its revoke code,
+    // left noted for the next contact; it reports whether it did.
+    private fun bindGone(s: Server, kept: KeptLogin): Boolean {
+        if (!kept.bound || bindKeys.has(BindKey.alias(s.id))) return false
+        dropBound(s, kept)
+        return true
+    }
+
+    // dropBound turns the bound login off for good, its signing key being gone, as Turn off does.
+    private fun dropBound(s: Server, kept: KeptLogin) {
+        forgetLeavingKey(s, kept)
+        keeper.move(s.id, false)
+    }
+
+    // endOldKey ends the key of the login kept before, [old], which a new login kept for [s] replaced (D155-C), by its
+    // revoke code, which needs no session: a session's refusal (401) says nothing of the old key, and a 404 may be another
+    // user's. A code the server did not take (or none known) leaves the key noted with it, as a login forgotten does.
+    private fun endOldKey(s: Server, url: String, old: KeptLogin, newId: Long) {
+        if (old.keyId <= 0 || old.keyId == newId || old.node != s.node || old.user.isEmpty()) return
+        val taken = old.code.isNotEmpty() && !exited.get() && api.revokeCode(url, s.fp, old.code) == ServerApi.Taken.TAKEN
+        if (!taken) runCatching { left.add(s.id, old.user, old.keyId, old.code) }
+    }
+
+    // bindable says whether the server [s] at [url] can bind a login to the phone (`key_proof` among its healthz features),
+    // asked at most once a minute per address; false where it does not answer.
+    private fun bindable(s: Server, url: String): Boolean {
+        val origin = Origins.of(url) ?: return false
+        val now = System.currentTimeMillis()
+        bindCache[origin]?.let { (at, v) -> if (now - at < BIND_CACHE_MS) return v }
+        return try {
+            api.canBind(url, s.fp).also { bindCache[origin] = now to it }
+        } catch (e: IOException) {
+            false
+        }
+    }
+
+    private val bindCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Boolean>>()
+
+    // resync learns the server's clock again with a plain GET /healthz, whose Date every answer of ServerApi teaches; not
+    // more than once in 10 s per address, the clock learnt then being the one to use
+    private fun resync(url: String, fp: String) {
+        val origin = Origins.of(url) ?: return
+        val now = System.currentTimeMillis()
+        val last = resynced[origin]
+        if (last != null && now - last < RESYNC_MS) return
+        api.canBind(url, fp)
+        resynced[origin] = now
+    }
+
+    private val resynced = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    // proofOf is the signature of the bound login of the page [o] is for, null for none. With [resync] the phone first learns
+    // the server's clock again from its own request over the pinned connection (D161-C): never from the page. A signing key
+    // gone for good turns the login off (D153-C); any other failure of the Keystore is a failure of this call alone, and the
+    // login stays (a locked phone fails to sign).
+    private fun proofOf(o: Opened, resync: Boolean): JSONObject? {
+        if (exited.get()) throw ServerApi.StoppedIO() // after Exit an answer of null would read as "not bound" (D134-A)
+        val s = servers.get(o.id) ?: return null
+        val kept = logins.get(s.id) ?: return null
+        if (bindGone(s, kept)) throw BridgeException(R.string.err_key_invalidated)
+        val bound = proofs.boundOfServer(s.id) ?: return null
+        if (resync) resync(o.url, s.fp)
+        val page = try {
+            proofs.proof.page(bound.alias, o.url, bound.keyId)
+        } catch (e: KeyInvalidated) {
+            dropBound(s, kept)
+            throw BridgeException(R.string.err_key_invalidated)
+        }
+        return JSONObject().put("w", page.window).put("s", page.signature).put("off", page.offsetMs)
+    }
+
+    // why is a failure as the page is told it: a clock the server found off, in the app's words, else the reason.
+    private fun why(e: Throwable): String = when (e) {
+        is ClockOff -> if (e.ahead) texts.get(R.string.err_clock_ahead, e.offset) else texts.get(R.string.err_clock_behind, -e.offset)
+        else -> reason(e)
     }
 
     private fun background(answer: Answer, work: () -> Any?) {
@@ -771,6 +952,8 @@ class Bridge(
         const val MAX_URLS = 16
         const val MAX_TOKEN = 4096
         const val MAX_LABEL = 64
+        const val BIND_CACHE_MS = 60_000L
+        const val RESYNC_MS = 10_000L
 
         fun bad() = BridgeException(R.string.err_bad_call)
 

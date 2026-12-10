@@ -7,10 +7,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
@@ -18,9 +23,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/cause"
 	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/notify"
 	"go.metaworx.ch/massimo/internal/store"
@@ -167,28 +174,34 @@ func TestUpdateNeedsTokenAndHelper(t *testing.T) {
 // (AP BlockedCauses, D4-A), in GET's blocked_code and blocked_params as
 // the POST meets them: a Windows job object, update_job_object; a listen
 // address the helper cannot ask /healthz at, update_no_health_url with
-// the address and the reason as params, its English install.HealthURL's
-// word for word for port 0, a service name and no port at all.
+// the address and why as params, its English install.HealthURL's word
+// for word for port 0, a service name and no port at all; why is
+// install's bad port, listen_port_bad, or net.SplitHostPort's cause (AP
+// ErrorCauses, D5-A).
 func TestUpdateBlockedCauses(t *testing.T) {
 	t.Parallel()
 	req := filepath.Join(t.TempDir(), "update-request")
-	type cause struct {
+	type blockedCause struct {
 		name               string
 		blocked            error
 		text, code, params string
 	}
-	causes := []cause{{"a job object", ErrUpdateJobObject,
+	causes := []blockedCause{{"a job object", ErrUpdateJobObject,
 		"the server runs in a job object that would end the update helper with it; update from an administrator prompt (massimo update -restart massimo)", "update_job_object", "null"}}
-	for _, c := range []struct{ listen, detail string }{
-		{"127.0.0.1:0", "bad port"}, {":0", "bad port"}, {"127.0.0.1:http", "bad port"},
-		{"localhost", "address localhost: missing port in address (want host:port or :port)"},
+	const (
+		badPort = `{"code":"listen_port_bad","error":"bad port"}`
+		noPort  = `{"code":"address_port_missing","error":"address localhost: missing port in address (want host:port or :port)",` +
+			`"params":{"address":"localhost","detail":"address localhost: missing port in address (want host:port or :port)"}}`
+	)
+	for _, c := range []struct{ listen, reason string }{
+		{"127.0.0.1:0", badPort}, {":0", badPort}, {"127.0.0.1:http", badPort}, {"localhost", noPort},
 	} {
 		_, err := install.HealthURL(c.listen, false)
 		if err == nil {
 			t.Fatalf("install.HealthURL(%q) gives no error", c.listen)
 		}
-		params, _ := json.Marshal(map[string]string{"listen": c.listen, "detail": c.detail})
-		causes = append(causes, cause{"listen " + c.listen, &HealthURLError{Listen: c.listen, Err: err}, err.Error(), "update_no_health_url", string(params)})
+		causes = append(causes, blockedCause{"listen " + c.listen, &HealthURLError{Listen: c.listen, Err: err}, err.Error(), "update_no_health_url",
+			compactJSON(t, map[string]any{"listen": c.listen, "reason": json.RawMessage(c.reason)})})
 	}
 	for _, c := range causes {
 		ts, _ := updateServerWith(t, "secret", UpdateOptions{Request: req, Finder: &fakeFinder{tag: "v0.1.0-alpha.10"}, Start: func() error { t.Error("started"); return nil }, Blocked: c.blocked})
@@ -252,21 +265,175 @@ func TestUpdateStartsHelper(t *testing.T) {
 
 // TestUpdateManaged: where a package manager owns the binary, the API
 // still says what is out, names the manager as the reason, and starts
-// nothing.
+// nothing. Each cause cmd/massimo names has its code and params (AP
+// ErrorCauses, D5-A), brew's with why as its nested reason, a listen
+// address the helper cannot ask as update_no_health_url; another error is
+// update_managed, each with its own text.
 func TestUpdateManaged(t *testing.T) {
 	t.Parallel()
-	req := filepath.Join(t.TempDir(), "update-request")
-	f := &fakeFinder{tag: "v0.1.0-alpha.10"}
-	ts, _ := updateServerWith(t, "secret", UpdateOptions{Request: req, Finder: f, Managed: "managed by apt: sudo apt install massimo"})
-	code, out := call(t, ts, "GET", "secret")
-	if code != 200 || out["available"] != true || out["can_update"] != false || out["blocked"] != "managed by apt: sudo apt install massimo" {
-		t.Fatalf("GET: %d %v", code, out)
+	const apt, upgrade = "sudo apt install massimo", "brew upgrade massimo-alpha"
+	_, health := install.HealthURL(":0", false)
+	noBrew := errors.New("no brew beside the keg, /opt/homebrew/bin/brew")
+	brewText := func(why error) string { return "managed by brew: " + upgrade + " (" + why.Error() + ")" }
+	for _, c := range []struct {
+		managed            error
+		text, code, params string
+	}{
+		{&ManagedError{Manager: "apt", Command: apt}, "managed by apt: " + apt, "update_managed_by",
+			`{"command":"sudo apt install massimo","manager":"apt"}`},
+		{&BrewManagedError{Command: upgrade, Err: &HealthURLError{Listen: ":0", Err: health}}, brewText(health), "update_managed_brew",
+			compactJSON(t, map[string]any{"command": upgrade, "reason": map[string]any{"error": health.Error(), "code": "update_no_health_url",
+				"params": map[string]any{"listen": ":0", "reason": map[string]any{"error": "bad port", "code": "listen_port_bad"}}}})},
+		{&BrewManagedError{Command: upgrade, Err: noBrew}, brewText(noBrew), "update_managed_brew",
+			compactJSON(t, map[string]any{"command": upgrade, "reason": map[string]any{"error": noBrew.Error()}})},
+		{&AptSourceError{Command: apt, Source: install.AptSource},
+			"managed by apt: " + apt + "; the update helper upgrades from the apt source " + install.AptSource + `, which is missing (packaging/README.md, "The apt repository")`,
+			"update_managed_apt_source", compactJSON(t, map[string]any{"source": install.AptSource})},
+		{&AptChannelError{Suite: "alpha", Source: install.AptSource, Channel: "main"},
+			"apt follows the suite alpha of " + install.AptSource + "; MASSIMO_UPDATE_CHANNEL=main is not used on a box apt updates",
+			"update_managed_apt_channel", compactJSON(t, map[string]any{"channel": "main", "source": install.AptSource, "suite": "alpha"})},
+		{errors.New("managed by hand"), "managed by hand", "update_managed", "null"},
+	} {
+		req := filepath.Join(t.TempDir(), "update-request")
+		ts, _ := updateServerWith(t, "secret", UpdateOptions{Request: req, Finder: &fakeFinder{tag: "v0.1.0-alpha.10"}, Managed: c.managed})
+		code, out := call(t, ts, "GET", "secret")
+		if got := compactJSON(t, out["blocked_params"]); code != 200 || out["available"] != true || out["can_update"] != false ||
+			out["blocked"] != c.text || out["blocked_code"] != c.code || got != c.params {
+			t.Errorf("GET, %s: %d %v; want blocked %q, %s %s", c.code, code, out, c.text, c.code, c.params)
+		}
+		if code, out := call(t, ts, "POST", "secret"); code != 403 || out["error"] != c.text || !refusalHas(t, out, c.code, c.params) {
+			t.Errorf("POST, %s: %d %v; want 403 %q, %s %s", c.code, code, out, c.text, c.code, c.params)
+		}
+		if _, err := os.Stat(req); err == nil {
+			t.Errorf("%s: a request was written", c.code)
+		}
 	}
-	if code, out := call(t, ts, "POST", "secret"); code != 403 || out["error"] != "managed by apt: sudo apt install massimo" || !refusalHas(t, out, "update_managed", "null") {
-		t.Fatalf("POST: %d %v", code, out)
+}
+
+// compactJSON is v as compact JSON, its objects' keys in order, as
+// refusalHas compares params.
+func compactJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(req); err == nil {
-		t.Fatal("a request was written")
+	var sorted any
+	if err := json.Unmarshal(b, &sorted); err != nil {
+		t.Fatal(err)
+	}
+	if b, err = json.Marshal(sorted); err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// A release check and a package source that failed are said by their
+// cause (AP ErrorCauses, Block 2): GET's check_error_code and
+// check_error_params, source_error_code and source_error_params, and the
+// 502 of a POST with the same as its nested reason, each beside the error's
+// English text as before; an error of no cause known has its text alone.
+func TestUpdateErrorCauses(t *testing.T) {
+	t.Parallel()
+	refused := &url.Error{Op: "Get", URL: "https://example.org/releases", Err: &net.OpError{Op: "dial", Net: "tcp",
+		Addr: &net.TCPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 443}, Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}}
+	status := &cause.HTTPStatus{Code: 403, Where: "GET https://example.org/releases", Anonymous: true}
+	for _, c := range []struct {
+		err  error
+		code string
+		more map[string]any // the cause's params beside detail
+	}{
+		{refused, "connection_refused", map[string]any{"address": "192.0.2.1:443"}},
+		{fmt.Errorf("release check: %w", context.DeadlineExceeded), "timed_out", nil},
+		{status, "http_status", map[string]any{"status": 403}},
+		{errors.New("release v0.2.0 has no signed manifest"), "", nil},
+	} {
+		f := &fakeFinder{err: c.err}
+		ts, _ := updateServer(t, "secret", filepath.Join(t.TempDir(), "update-request"), f)
+		text := c.err.Error()
+		var params map[string]any
+		reason := map[string]any{"error": text}
+		if c.code != "" {
+			params = map[string]any{"detail": text}
+			maps.Copy(params, c.more)
+			reason["code"], reason["params"] = c.code, params
+		}
+		code, out := call(t, ts, "GET", "secret")
+		got, _ := out["check_error_code"].(string)
+		if code != 200 || out["check_error"] != text || got != c.code || compactJSON(t, out["check_error_params"]) != compactJSON(t, params) {
+			t.Errorf("GET, %q: %d %v; want %s %v", text, code, out, c.code, params)
+		}
+		if code, out := call(t, ts, "POST", "secret"); code != 502 || out["error"] != "release check failed: "+text ||
+			!refusalHas(t, out, "update_check_failed", compactJSON(t, map[string]any{"reason": reason})) {
+			t.Errorf("POST, %q: %d %v", text, code, out)
+		}
+	}
+
+	src := &fakePackages{err: &cause.HTTPStatus{Code: 503, Where: "GET https://massimo.example.invalid/apt/Packages.gz"}}
+	_, ts, _ := sourceServer(t, &fakeFinder{tag: "v0.1.0-alpha.11"}, src)
+	text := src.err.Error()
+	params := map[string]any{"detail": text, "status": 503}
+	var out map[string]any
+	if code := getJSON(t, ts, "secret", "/api/v1/update", &out); code != 200 || out["source_error"] != text || out["source_error_code"] != "http_status" ||
+		compactJSON(t, out["source_error_params"]) != compactJSON(t, params) || out["check_error_code"] != nil {
+		t.Errorf("GET, the source: %d %v", code, out)
+	}
+	want := compactJSON(t, map[string]any{"source": "apt", "reason": map[string]any{"error": text, "code": "http_status", "params": params}})
+	if code, out := call(t, ts, "POST", "secret"); code != 502 || out["error"] != "reading what apt has failed: "+text || !refusalHas(t, out, "update_source_failed", want) {
+		t.Errorf("POST, the source: %d %v", code, out)
+	}
+}
+
+// An update whose helper could not be asked or started is a 500 in its
+// own words, with the code and params of its cause, an update's cause of
+// cmd/massimo's among them, or neither for one of no cause known; GET's
+// start_error keeps the same (AP ErrorCauses, Block 2).
+func TestUpdateHelperFailureCauses(t *testing.T) {
+	t.Parallel()
+	denied := &fs.PathError{Op: "fork/exec", Path: "/opt/massimo/massimo", Err: fs.ErrPermission}
+	check := func(what string, ts *httptest.Server, prefix, code string, params func(text string) map[string]any) {
+		t.Helper()
+		status, out := call(t, ts, "POST", "secret")
+		text, _ := out["error"].(string)
+		want := "null"
+		if p := params(strings.TrimPrefix(text, prefix)); p != nil {
+			want = compactJSON(t, p)
+		}
+		if status != 500 || !strings.HasPrefix(text, prefix) || !refusalHas(t, out, code, want) {
+			t.Errorf("POST, %s: %d %v; want %q…, %s %s", what, status, out, prefix, code, want)
+		}
+		var got struct {
+			StartError *updateStartError `json:"start_error"`
+		}
+		if getJSON(t, ts, "secret", "/api/v1/update", &got); got.StartError == nil || got.StartError.Error != text || got.StartError.Code != code ||
+			compactJSON(t, got.StartError.Params) != want {
+			t.Errorf("GET, %s: %+v; want %q, %s %s", what, got.StartError, text, code, want)
+		}
+	}
+	none := func(string) map[string]any { return nil }
+
+	// a request file whose directory is missing
+	dir := filepath.Join(t.TempDir(), "missing")
+	ts, _ := updateServer(t, "secret", filepath.Join(dir, "update-request"), &fakeFinder{tag: "v0.1.0-alpha.10"})
+	status, out := call(t, ts, "POST", "secret")
+	p, _ := out["params"].(map[string]any)
+	if path, _ := p["path"].(string); status != 500 || out["code"] != "file_missing" || !strings.HasPrefix(path, dir) ||
+		out["error"] != "asking the update helper: "+fmt.Sprint(p["detail"]) {
+		t.Errorf("POST, no directory: %d %v", status, out)
+	}
+
+	for _, c := range []struct {
+		err    error
+		code   string
+		params func(text string) map[string]any
+	}{
+		{denied, "permission_denied", func(text string) map[string]any { return map[string]any{"path": denied.Path, "detail": text} }},
+		{ErrUpdateJobObject, "update_job_object", none},
+		{errors.New("no such file"), "", none},
+	} {
+		ts, _ := updateServerWith(t, "secret", UpdateOptions{Request: filepath.Join(t.TempDir(), "update-request"), Finder: &fakeFinder{tag: "v0.1.0-alpha.10"},
+			Start: func() error { return c.err }})
+		check(c.err.Error(), ts, "starting the update helper: ", c.code, c.params)
 	}
 }
 

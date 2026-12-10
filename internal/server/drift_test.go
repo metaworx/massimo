@@ -819,6 +819,7 @@ func TestDriftReported(t *testing.T) {
 		withErrorFlag(t, lines, 0x0a0206, byte(cube.RadiogramTimeInformation))
 		return withCubeTime(t, lines, "121e")
 	})
+	r.fc.KeepErrors(true) // the flag and its radiogram last through the automatic reset of r.set's report
 	r.set(0x0a0204, "auto", 21)
 	r.set(0x0a0205, "auto", 21)
 	r.set(0x0a0206, "auto", 12)

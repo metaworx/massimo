@@ -25,8 +25,11 @@
 //            one the server refused (forgotten), or "error:<message>";
 //            without an entry the server's session stands
 //   settings the app's settings settings() answers, {appearance}
-//            ("system" by default); saveSettings keeps what it is given,
-//            or rejects with saveSettingsError where that is set
+//            ("system" by default), or rejects with "error:<message>";
+//            saveSettings keeps what it is given, or rejects with
+//            saveSettingsError where that is set
+//   holdSettings true: settings() answers only once the test calls
+//            window.__fakeBridge.answerSettings()
 //   found    the services a search finds, sent as found events
 //   core     the server on the phone's status, for a bridge with core
 //   push     true for a bridge with push
@@ -39,6 +42,14 @@
 //            before setToken answers, as {revoked: ids} (contract version
 //            5): each revoked at the page's server with that token, ms
 //            after the call, as the app's check takes its time
+//   proofs   for kind "server", the answers of proof(resync) in turn (contract
+//            version 8), the last one repeated: {w, s, off} (the window, its
+//            signature and the server's clock less the phone's in ms), with
+//            w "now" worked out when the call comes, the window of the
+//            server's time then; null for a login not bound; "error:<message>"
+//            for a bridge that fails (a locked phone); without proofs the
+//            bridge has no proof(), as a browser's has none. Each call is
+//            recorded with its argument (true for the page's clock_off)
 //   login    for kind "server", the login by fingerprint (contract
 //            version 2): {status: {can, user, ask, plain, key_id, server}, keep: [answers
 //            of login.keep in turn, true, false or "error:<message>"],
@@ -60,6 +71,10 @@
 //            id 0 for a login kept before the id was (contract version 4)
 //   unrevokable the ids of the servers whose key the server does not
 //            revoke (it fails there)
+//   refusing the ids of the servers that refuse the key's own revoke
+//            (`401`, as for a key given a new secret elsewhere, AP
+//            MobileApp D137-A): where one answers, Turn off says refused
+//            and leaves the key's id from keys, with no code
 //   sessionIds by server id, the session the app holds there as its last
 //            check found it, {user, id} (contract version 5): where the app
 //            forgets it without reaching the server, it is left in the
@@ -93,9 +108,10 @@
 // one of its addresses in answers, as the app looks for one) and is not
 // unrevokable; else, with a key id from keys, left once in the server's
 // unrevoked; else forgotten on the phone alone. forget answers
-// {revoked, left}, forgetAll {revoked, left, local} by server id, remove
-// {revoked, keys, sessions, local} with keys and sessions the ids of the
-// keys and the sessions still valid there. A session the app forgets
+// {revoked, left, refused}, forgetAll {revoked, left, local, refused} by server id, remove
+// {revoked, keys, refused, refusedUnknown, sessions, local} with keys and sessions the ids of the
+// keys and the sessions still valid there, and refused the ids of the keys
+// the server refused (D139-A), which an entry of unrevoked with refused: true is. A session the app forgets
 // without reaching the server (Sign out without an address, Turn off,
 // Forget all and Remove where the server does not answer) is left in the
 // server's unended by its id in sessionIds; Remove signs out first. A
@@ -125,11 +141,13 @@
     return old;
   };
   // replaced ends at the server a session the new token t replaces, as the
-  // app does (POST /api/v1/logout with it, not awaited): a key the page
-  // held is not ended, which the server refuses there with 400; nothing
-  // for null, which forgets alone.
+  // app does (POST /api/v1/logout with it): before the new one's check and
+  // the answer, which wait for it (D127-A); a key the page held is not
+  // ended, which the server refuses there with 400; nothing for null,
+  // which forgets alone. It returns the request, which never rejects.
   const replaced = (old, t) => {
-    if (t && old && old !== t) fetch("api/v1/logout", { method: "POST", headers: { Authorization: "Bearer " + old } }).catch(() => {});
+    if (t && old && old !== t) return fetch("api/v1/logout", { method: "POST", headers: { Authorization: "Bearer " + old } }).catch(() => {});
+    return Promise.resolve();
   };
 
   if (cfg.kind === "server") {
@@ -143,17 +161,29 @@
         call("setToken", t);
         const old = hold(t);
         if (!t) return later(null);
+        // the session it replaces ended first, as the app does (D127-A), then the check before the answer
+        await replaced(old, t);
         // as the app's check before its answer: what is left there revoked with the new token (D67-A)
         const left = cfg.revokeAtSignIn || { user: "", ids: [] };
         if (left.ms) await new Promise((resolve) => setTimeout(resolve, left.ms));
         for (const id of left.ids || []) {
           await fetch("api/v1/users/" + encodeURIComponent(left.user) + "/tokens/" + id, { method: "DELETE", headers: { Authorization: "Bearer " + t } });
         }
-        const answer = later({ revoked: left.ids || [] });
-        answer.then(() => replaced(old, t)); // after the answer, as the app ends it (D68-A)
-        return answer;
+        return later({ revoked: left.ids || [] });
       },
     };
+    if (cfg.proofs) {
+      const proofs = copy(cfg.proofs);
+      api.proof = (resync) => {
+        call("proof", resync);
+        const p = proofs.length > 1 ? proofs.shift() : proofs[0];
+        if (p && p.w === "now") {
+          const t = Math.floor((Date.now() + (p.off || 0)) / 1000);
+          return later({ ...p, w: Math.floor((t - 30) / 30) });
+        }
+        return answerOf(p);
+      };
+    }
     if (cfg.login) {
       rec.status = copy(cfg.login.status || { can: true, user: "", ask: "start", plain: false });
       const keeps = copy(cfg.login.keep || [true]);
@@ -168,11 +198,17 @@
           if (a === true) rec.status.user = cfg.login.keepAs || "operator";
           return answerOf(a, 30);
         },
+        off() {
+          call("login.off");
+          rec.status.user = "";
+          rec.status.rebind = false;
+          return later(true);
+        },
         fingerprint() {
           call("login.fingerprint");
           // the session it resolves to kept as setToken would keep it, the one it replaces ended (docs/app.md)
-          return answerOf(cfg.login.fingerprint === undefined ? null : cfg.login.fingerprint, 30).then((t) => {
-            if (t) replaced(hold(t), t);
+          return answerOf(cfg.login.fingerprint === undefined ? null : cfg.login.fingerprint, 30).then(async (t) => {
+            if (t) await replaced(hold(t), t);
             return t;
           });
         },
@@ -200,7 +236,7 @@
   const answer = (url, fp) => {
     const a = (cfg.answers || {})[url];
     if (!a) return { url, ok: false, error: "connection refused" };
-    if (!url.startsWith("https:")) return { url, ok: true, node: a.node || "", version: a.version || "" };
+    if (!url.startsWith("https:")) return { url, ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true };
     const host = new URL(url).hostname;
     const r = {
       url,
@@ -213,7 +249,7 @@
       not_after: a.not_after || "2027-11-01T00:00:00Z",
     };
     if (a.self_signed && a.fingerprint !== fp) return Object.assign(r, { ok: false, trusted: false });
-    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "" });
+    return Object.assign(r, { ok: true, node: a.node || "", version: a.version || "", key_proof: a.key_proof === true });
   };
   const server = (id) => rec.servers.find((x) => x.id === id);
   // signedOut forgets the session the app holds for s, left by its id in
@@ -228,14 +264,25 @@
   };
   // pending reports whether a key or a session left at s waits for its code (contract version 6).
   const pending = (s) => !!s && [...(s.unrevoked || []), ...(s.unended || [])].some((x) => x.pending === true);
+  // keyKnown reports whether the key the login of s keeps has an id, so that a refused key's id is noted (D137-A).
+  const keyKnown = (s) => !!s && ((cfg.keys || {})[s.id] || {}).id > 0;
   // turnOff turns a server's kept login off, as the app's Revoker does,
   // and says how its key went: "revoked", "left" (by its id, once, in the
-  // server's unrevoked) or "local"; the session signed out.
+  // server's unrevoked), "refused" (the server refused the key, which is
+  // left by its id with no code where the id is known, D137-A) or "local";
+  // the session signed out.
   const turnOff = (s, reached) => {
     const key = (cfg.keys || {})[s.id];
     s.login = "";
     s.login_key = 0;
     signedOut(s, reached);
+    if (reached && (cfg.refusing || []).includes(s.id)) {
+      if (key && key.id > 0) {
+        s.unrevoked = s.unrevoked || [];
+        if (!s.unrevoked.some((k) => k.user === key.user && k.id === key.id)) s.unrevoked.push(Object.assign(copy(key), { refused: true }));
+      }
+      return "refused";
+    }
     if (reached && !(cfg.unrevokable || []).includes(s.id)) return "revoked";
     if (!key || !(key.id > 0)) return "local";
     s.unrevoked = s.unrevoked || [];
@@ -256,7 +303,7 @@
   let seq = 0;
   const stores = copy(cfg.storeLogin || [true]);
   window.massimo = {
-    version: cfg.contract || 7,
+    version: cfg.contract || 8,
     servers() {
       call("servers");
       return later(rec.servers);
@@ -295,10 +342,11 @@
       let went = "";
       if (s && s.login) went = turnOff(s, reached(s, url));
       else if (s) signedOut(s, reached(s, url)); // signed out first (D69-A)
-      const keys = s ? (s.unrevoked || []).map((k) => k.id) : [];
+      const keys = s ? (s.unrevoked || []).filter((k) => k.refused !== true).map((k) => k.id) : [];
+      const refused = s ? (s.unrevoked || []).filter((k) => k.refused === true).map((k) => k.id) : []; // D139-A
       const sessions = s ? (s.unended || []).map((x) => x.id) : [];
       rec.servers = rec.servers.filter((x) => x.id !== id);
-      return later({ revoked: went === "revoked", keys, sessions, local: went === "local", pending: !!cfg.codes && pending(s) }, 30);
+      return later({ revoked: went === "revoked", keys, refused, refusedUnknown: went === "refused" && !keyKnown(s), sessions, local: went === "local", pending: !!cfg.codes && pending(s) }, 30);
     },
     discover(ms) {
       call("discover", ms);
@@ -335,13 +383,13 @@
       call("forget", id, url);
       const s = server(id);
       const went = s && s.login ? turnOff(s, reached(s, url)) : "local"; // Turn off signs out too
-      return later({ revoked: went === "revoked", left: went === "left", pending: went !== "revoked" && pending(s) }, 30);
+      return later({ revoked: went === "revoked", left: went === "left", refused: went === "refused", pending: went !== "revoked" && went !== "refused" && pending(s) }, 30);
     },
     forgetAll() {
       call("forgetAll");
-      const res = { revoked: [], left: [], local: [], pending: [] };
+      const res = { revoked: [], left: [], local: [], pending: [], refused: [] };
       for (const s of rec.servers) {
-        if (s.login) res[turnOff(s, reached(s, ""))].push(s.id); // at the address that answers
+        if (s.login) res[turnOff(s, reached(s, ""))].push(s.id); // at the address that answers; "refused" is its own list (D139-A)
         if (pending(s)) res.pending.push(s.id);
       }
       return later(res, 30);
@@ -376,7 +424,10 @@
     },
     settings() {
       call("settings");
-      return later(rec.settings);
+      if (!cfg.holdSettings) return answerOf(rec.settings);
+      return new Promise((resolve) => {
+        rec.answerSettings = () => resolve(answerOf(rec.settings));
+      });
     },
     saveSettings(input) {
       call("saveSettings", input);

@@ -34,6 +34,16 @@ class SessionsTest {
     private val noSystemTrust = Prober.SystemTrust { _, _, _ -> throw CertificateException("not trusted") }
     private val api = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust)
 
+    // a phone whose every request carries a proof, as a bound login's does: the fake answers a session's check with clock_off
+    private val signing = object : Proofs {
+        override fun header(base: String): String? = "t=1, d=0, w=0, s=x"
+
+        override fun make(alias: String, base: String): String = throw UnsupportedOperationException()
+
+        override fun note(base: String, dateMs: Long) = Unit
+    }
+    private val signingApi = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, proofs = signing)
+
     private lateinit var server: HttpServer
     private lateinit var base: String
     private lateinit var closed: String
@@ -66,6 +76,8 @@ class SessionsTest {
             val m = ex.requestMethod
             when {
                 m == "GET" && path == "/api/v1/me" && bearer == "session-anna" -> answer(ex, 200, """{"mode":"users","user":{"name":"anna"}}""")
+                m == "GET" && path == "/api/v1/me" && bearer == "session-clock" && ex.requestHeaders.getFirst(KeyProof.HEADER) != null ->
+                    answer(ex, 401, """{"error":"off","code":"clock_off","params":{"offset":-90}}""")
                 m == "GET" && path == "/api/v1/me" && bearer == "session-bob" -> answer(ex, 200, """{"mode":"users","user":{"name":"bob"}}""")
                 m == "GET" && path == "/api/v1/me" && bearer == "api-key" ->
                     answer(ex, 200, """{"mode":"users","user":{"name":"anna"},"token":{"id":45,"kind":"api"}}""")
@@ -74,6 +86,17 @@ class SessionsTest {
                 // key-self revokes itself; key-secret meets a server older than the route, whose mux knows none
                 m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-self" -> answer(ex, 200, """{"ok":true,"id":42}""")
                 m == "DELETE" && path == "/api/v1/me/token" && bearer == "key-secret" -> answer(ex, 404, "404 page not found")
+                // a key refused with 403 (its list of addresses, a disabled user): its revoke code is taken at once (D141-A)
+                m == "DELETE" && path == "/api/v1/me/token" && bearer.startsWith("key-forbidden") -> answer(ex, 403, """{"error":"address not allowed"}""")
+                m == "POST" && path == "/api/v1/tokens/revoke" -> {
+                    val body = ex.requestBody.readBytes().decodeToString()
+                    if (body.contains(RevokeCode.of("key-forbidden"))) {
+                        ex.sendResponseHeaders(204, -1)
+                        ex.close()
+                    } else {
+                        answer(ex, 503, """{"error":"unavailable"}""")
+                    }
+                }
                 m == "DELETE" && path.startsWith("/api/v1/users/anna/tokens/") && bearer == "session-bob" ->
                     answer(ex, 403, """{"error":"capability \"users\" required"}""")
                 m == "DELETE" && path.startsWith("/api/v1/users/anna/tokens/") && bearer in setOf("session-anna", "key-secret") ->
@@ -127,6 +150,17 @@ class SessionsTest {
         st.put(home(), "session-bob")
         assertNull(st.user(home()))
         assertEquals("bob", st.check(home(), base))
+    }
+
+    @Test
+    fun aClockTheServerFindsOffKeepsTheSessionAndRecordsTheOffset() {
+        // D161-C: the retry did not mend it, and the session is not at fault: not forgotten, the offset kept for the connect page
+        val st = Sessions(keeper, logins, signingApi, ::probe, log = Logger { logged.add(it) })
+        st.put(home(), "session-clock")
+        assertNull("the user is not known yet", st.check(home(), base))
+        assertEquals("the session stays", "session-clock", keeper.get("s1", false))
+        assertEquals("the offset, with its sign", -90L, st.clockOff(home()))
+        assertEquals("sent twice, the retry", 2, requests().size)
     }
 
     @Test
@@ -187,7 +221,7 @@ class SessionsTest {
         st.put(home(), "session-anna")
         val ending = st.put(home(), "session-bob", base)
         assertEquals("the new one held at once", "session-bob", st.held(home()))
-        assertTrue("the end is the caller's, after its answer", requests().isEmpty())
+        assertTrue("the end is the caller's, before its check", requests().isEmpty())
         ending!!.end()
         assertEquals(listOf("POST /api/v1/logout session-anna"), requests())
         assertEquals("session-bob", st.held(home()))
@@ -297,9 +331,9 @@ class SessionsTest {
         assertTrue(line, line.contains("s1") && line.contains("status 500") && line.contains("database is locked"))
         assertFalse(line, line.contains("session-anna"))
 
-        assertFalse(st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 44)))
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 44)))
         assertFalse(logged.last(), logged.last().contains("key-secret"))
-        assertFalse(st.revokeWithKey(home(lan = closed), closed, "anna", LoginSecret("key-secret", 42)))
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(lan = closed), closed, "anna", LoginSecret("key-secret", 42)))
         assertFalse(logged.last(), logged.last().contains("key-secret"))
         assertEquals(3, logged.size)
     }
@@ -309,9 +343,10 @@ class SessionsTest {
     // address, and its Sessions.
     private fun held(test: (FakeServer, ServerStore, Sessions, Server) -> Unit) = FakeServer().use { fake ->
         val servers = ServerStore(File(tmp.root, "servers.json"))
-        val left = KeysLeft(servers, logins, api, logged::add)
+        val checks = Checks()
+        val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
         val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
-        test(fake, servers, Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add), s)
+        test(fake, servers, Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, checks), s)
     }
 
     @Test
@@ -556,15 +591,510 @@ class SessionsTest {
     @Test
     fun turnOffWithTheKeyItself() {
         val st = sessions()
-        assertTrue(st.revokeWithKey(home(), base, "anna", LoginSecret("key-self", 42)))
+        assertEquals(Sessions.KeyRevoke.REVOKED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-self", 42)))
         assertEquals("the key revokes itself (D80-B)", "DELETE /api/v1/me/token key-self", requests().single())
-        assertTrue(st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 42)))
+        assertEquals(Sessions.KeyRevoke.REVOKED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-secret", 42)))
         assertEquals(
             "a server older than the route: by the user and the id",
             listOf("DELETE /api/v1/me/token key-secret", "DELETE /api/v1/users/anna/tokens/42 key-secret"),
             requests().drop(1),
         )
-        assertTrue("a key the server takes no more is gone there", st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertEquals(
+            "a key the server takes no more is refused, not revoked: revoked, or given a new secret elsewhere (D137-A)",
+            Sessions.KeyRevoke.REFUSED,
+            st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)),
+        )
         assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith401IsSentByItsCodeAtOnceToo() {
+        // D160-A: a 401 on the key's own revoke sends the key's revoke code at once, as D141-A does after a 403; the key stays
+        // refused, Turn off's words unchanged, whatever the code's answer
+        val st = sessions()
+        assertEquals(Sessions.KeyRevoke.REFUSED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-revoked", "POST /api/v1/tokens/revoke "), requests())
+        assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith401AfterExitSendsNoCode() {
+        // D134-A, D160-A: the Exit comes after the first request: the code is not sent, and the key is still noted as refused
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { requests().isNotEmpty() })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        assertEquals(Sessions.KeyRevoke.REFUSED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-revoked"), requests())
+    }
+
+    @Test
+    fun aKeyRefusedWith403IsRevokedByItsCodeAtOnce() {
+        // D141-A: the key's own revoke is refused (403); its revoke code is sent in a second request, which needs no token
+        val st = sessions()
+        assertEquals(Sessions.KeyRevoke.REVOKED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-forbidden", "POST /api/v1/tokens/revoke "), requests())
+        assertTrue(logged.isEmpty())
+    }
+
+    @Test
+    fun aKeyRefusedWith403WhoseCodeIsNotTakenIsAFailure() {
+        // the code request fails (503): the key is left with its code, as a failure is
+        val st = sessions()
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden-down", 42)))
+        assertEquals(2, requests().size)
+        assertFalse(logged.joinToString("\n"), logged.any { it.contains("key-forbidden") })
+    }
+
+    @Test
+    fun aKeyRefusedWith403AfterExitSendsNoSecondRequest() {
+        // D134-A, D141-A: the Exit comes after the first request: the code request is not sent, and the answer is a failure
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { requests().isNotEmpty() })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-forbidden", 42)))
+        assertEquals(listOf("DELETE /api/v1/me/token key-forbidden"), requests())
+    }
+
+    @Test
+    fun turnOffWithTheKeyAfterExitIsAFailureNotARefusal() {
+        // D134-A, D137-A: once stopped the key's revoke sends nothing and is no refusal, so no key is noted for it
+        val stopped = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = { true })
+        val st = Sessions(keeper, logins, stopped, ::probe, log = Logger { logged.add(it) })
+        assertEquals(Sessions.KeyRevoke.FAILED, st.revokeWithKey(home(), base, "anna", LoginSecret("key-revoked", 42)))
+        assertTrue("nothing sent: ${requests()}", requests().isEmpty())
+    }
+
+    // replaced makes a session of Anna's, checks it, replaces it by [next]
+    // (with [keyId] for a key's session) with [Sessions.replace] and checks
+    // the new one, as setToken and openKept do (D127-A); the fake server's
+    // requests are then those of [check].
+    private fun replaced(first: String, next: String, keyId: Long, failing: Boolean = false, check: (FakeServer, ServerStore, Sessions, Server) -> Unit) {
+        held { fake, servers, st, s ->
+            st.put(s, first, fake.base)
+            st.check(s, fake.base)
+            fake.dropLogout = failing
+            st.replace(s, next, fake.base, keyId)
+            fake.dropLogout = false
+            st.look(s, fake.base)
+            check(fake, servers, st, s)
+        }
+    }
+
+    @Test
+    fun aPasswordSessionReplacedByAKeysIsLoggedOutOnceAndNotRevokedByItsId() {
+        // D127-A: the logout before the check, which revokes the sessions left by their ids and would make it refused
+        replaced("session-anna", "session-anna-fp", 42) { fake, servers, _, s ->
+            assertEquals(listOf("POST /api/v1/logout session-anna"), fake.requests().filter { it.startsWith("POST /api/v1/logout") })
+            assertTrue("no revoke of the old session's id: ${fake.requests()}", fake.requests().none { it.startsWith("DELETE /api/v1/users/anna/tokens/7 ") })
+            assertTrue("the logout took the note away", servers.get(s.id)!!.unended.isEmpty())
+        }
+    }
+
+    @Test
+    fun aCheckWhoseSessionWasReplacedMeanwhileSendsNothingWithItsToken() {
+        // D131-A: the replaced session's logout may be running; a list or a revoke with its token would be refused
+        held { fake, servers, st, s ->
+            st.put(s, "session-anna", fake.base)
+            st.check(s, fake.base)
+            // its logout fails: session 7 stays noted as left, for a check to revoke
+            fake.dropLogout = true
+            st.replace(s, "session-anna-fp", fake.base, 42)
+            fake.dropLogout = false
+            assertEquals(listOf(7L), servers.get(s.id)!!.unended.map { it.id })
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/me session-anna-fp") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked who is in", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            // the session it asks about is replaced while the answer is held
+            try {
+                st.replace(s, "session-bob", fake.base)
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            val withOld = fake.requests().filter { it.endsWith(" session-anna-fp") }
+            assertEquals("only the question and the logout used the old token: $withOld", listOf("GET /api/v1/me session-anna-fp", "POST /api/v1/logout session-anna-fp"), withOld)
+            assertEquals("nothing revoked", emptyList<Long>(), found.get().revoked)
+            assertNull("not the user of the session replaced, nor a check of the new one", found.get().user)
+            assertEquals("session-bob", st.held(s))
+            assertEquals("the note stays for the next check of Anna's", listOf(7L), servers.get(s.id)!!.unended.map { it.id })
+        }
+    }
+
+    // replacedWhileAnswering is a check of Anna's session whose answer to
+    // `GET /api/v1/me` is held and then [status]; the session is replaced by
+    // Bob's, which is checked, while it is held (D132-A).
+    private fun replacedWhileAnswering(status: Int, test: (Sessions.Look, Sessions, Server) -> Unit) {
+        held { fake, _, st, s ->
+            st.put(s, "session-anna-fp", fake.base)
+            st.check(s, fake.base)
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/me session-anna-fp") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            fake.answering = { r -> if (r == "GET /api/v1/me session-anna-fp") status else null }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked who is in", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            try {
+                st.replace(s, "session-bob", fake.base)
+                assertEquals("the new session is checked", "bob", st.check(s, fake.base))
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            assertEquals("session-bob", st.held(s))
+            test(found.get(), st, s)
+        }
+    }
+
+    @Test
+    fun aRefusalOfACheckWhoseSessionWasReplacedMeanwhileAnswersTheSessionHeldNow() {
+        // D132-A: the logout of the replaced session got there first; that is no sign-out of the new one
+        replacedWhileAnswering(401) { found, st, s ->
+            assertEquals("the user of the session held now, not null", "bob", found.user)
+            assertEquals("its record stays", "bob", st.user(s))
+            assertTrue("the refusal's catch ran, not the connection's: $logged", logged.none { it.contains("not checked") })
+        }
+    }
+
+    @Test
+    fun aFailureOfACheckWhoseSessionWasReplacedMeanwhileKeepsTheRecordOfTheSessionHeldNow() {
+        // D132-A: a 5xx about the replaced session wipes nothing of the new one
+        replacedWhileAnswering(500) { found, st, s ->
+            assertEquals("the user of the session held now, not null", "bob", found.user)
+            assertEquals("its record stays", "bob", st.user(s))
+            assertTrue("the failure's catch ran, not the connection's: $logged", logged.last().let { it.contains("not checked") && it.contains("status 500") })
+        }
+    }
+
+    @Test
+    fun aFailureOfACheckOfTheSessionStillHeldRemovesItsRecord() {
+        // D132-A: the record is removed while the token is still held, as before it
+        held { fake, _, st, s ->
+            st.put(s, "session-anna-fp", fake.base)
+            assertEquals("anna", st.check(s, fake.base))
+            fake.answering = { r -> if (r == "GET /api/v1/me session-anna-fp") 500 else null }
+            assertNull("nothing known of a session the server failed", st.look(s, fake.base).user)
+            assertNull("its record is gone", st.user(s))
+            assertEquals("session-anna-fp", st.held(s))
+        }
+    }
+
+    @Test
+    fun aCheckWhoseSessionWasReplacedDuringItsRevokeDoesNotAnswerTheReplacedUser() {
+        // D133-A: the session is still held when the whoami is answered; the replacement comes
+        // while KeysLeft asks for the user's list, so only the answer after the revoke can know
+        held { fake, servers, st, s ->
+            st.put(s, "session-anna", fake.base)
+            servers.leave(s.id, "anna", 42) // a key left there, so that the check sends its list request
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/users/anna/tokens session-anna") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked for the list", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            try {
+                st.replace(s, "session-bob", fake.base)
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            assertEquals("session-bob", st.held(s))
+            // the fake keeps a logged-out session alive, so the list and the revoke of 42 succeed
+            // here, where a real server would refuse them (KeysLeft swallows that and returns [])
+            assertEquals("the ids revoked stay as returned", listOf(42L), found.get().revoked)
+            assertNull("not anna, whose session was replaced; nothing of bob's is checked yet", found.get().user)
+            assertNull("no record of the replaced session", st.user(s))
+            assertEquals("bob", st.check(s, fake.base))
+        }
+    }
+
+    // exitDuringAnswer is a check of Anna's session, already checked, whose
+    // answer to `GET /api/v1/me` is [status] and comes after the list's Exit
+    // (D133-A).
+    private fun exitDuringAnswer(status: Int) {
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            val exited = AtomicBoolean(false)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get)
+            st.put(s, "session-anna-fp", fake.base)
+            assertEquals("anna", st.check(s, fake.base))
+            fake.onRequest = { r -> if (r == "GET /api/v1/me session-anna-fp") exited.set(true) }
+            fake.answering = { r -> if (r == "GET /api/v1/me session-anna-fp") status else null }
+            assertNull("stopped: nothing answered", st.look(s, fake.base).user)
+            assertEquals("the session is still held", "session-anna-fp", st.held(s))
+            assertEquals("its record is still there", "anna", st.user(s))
+        }
+    }
+
+    @Test
+    fun aRefusalOfACheckThatTheListsExitStoppedForgetsNothing() {
+        // D133-A: D91-A's "writes nothing more" holds for the refusal's catch too
+        exitDuringAnswer(401)
+    }
+
+    @Test
+    fun aFailureOfACheckThatTheListsExitStoppedRemovesNoRecord() {
+        // D133-A: and for the failure's
+        exitDuringAnswer(500)
+    }
+
+    @Test
+    fun aKeysSessionReplacedByAPasswordSessionIsLoggedOutOnceAndNotRevokedByItsId() {
+        replaced("session-anna-fp", "session-anna", 0) { fake, servers, _, s ->
+            assertEquals(listOf("POST /api/v1/logout session-anna-fp"), fake.requests().filter { it.startsWith("POST /api/v1/logout") })
+            assertTrue("no revoke of the old session's id: ${fake.requests()}", fake.requests().none { it.startsWith("DELETE /api/v1/users/anna/tokens/8 ") })
+            assertTrue("the logout took the note away", servers.get(s.id)!!.unended.isEmpty())
+        }
+    }
+
+    @Test
+    fun aLogoutThatFailedLeavesTheReplacedSessionForTheCheckToRevoke() {
+        replaced("session-anna", "session-anna-fp", 42, failing = true) { fake, servers, _, s ->
+            assertTrue("the logout was asked", fake.requests().any { it == "POST /api/v1/logout session-anna" })
+            assertTrue("the check revoked it by its id: ${fake.requests()}", fake.requests().contains("DELETE /api/v1/users/anna/tokens/7 session-anna-fp"))
+            assertTrue("and dropped the note", servers.get(s.id)!!.unended.isEmpty())
+        }
+    }
+
+    // racing is a store of servers with Home kept at the fake's address, a
+    // Sessions and a Codes that share one [Leaving] and record the codes they
+    // post, for the tests of a code post that comes while a sign-out runs.
+    private fun racing(fake: FakeServer, answering: Boolean = false, test: (ServerStore, Sessions, Codes, List<String>, Server) -> Unit) {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val checks = Checks()
+        val left = KeysLeft(servers, logins, api, logged::add, checks.leaving)
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+        val none = { urls: List<String>, _: String? -> urls.map { ProbeResult(it, ok = answering, node = "node-a") } }
+        val st = Sessions(keeper, logins, api, none, left, logged::add, checks)
+        val posted = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val codes = Codes(
+            servers, GoneStore(File(tmp.root, "gone.json")), api, none, logged::add,
+            revoke = { _, _, code ->
+                posted.add(code)
+                ServerApi.Taken.TAKEN
+            },
+            leaving = checks.leaving,
+        )
+        test(servers, st, codes, posted, s)
+    }
+
+    @Test
+    fun aCodeIsNotPostedWhileItsSessionIsSigningOut() {
+        // D126-A: a post between the leaving and the logout would end the session first and the logout would be refused
+        FakeServer().use { fake ->
+            racing(fake) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        assertEquals("the session is noted with its code", 1, servers.get(s.id)!!.codes().size)
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                assertTrue(st.signOut(s, fake.base))
+                assertEquals("no code posted while the logout was asked", listOf(emptyList<String>()), during)
+                assertTrue("the logout ended it: no entry, nothing to post", servers.get(s.id)!!.codes().isEmpty())
+                assertFalse(codes.post(s, fake.base))
+                assertTrue(posted.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun aCodeWaitsForTheNextContactWhereTheLogoutFailed() {
+        FakeServer().use { fake ->
+            racing(fake) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    // the logout is asked, and its connection is dropped: a failure
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                fake.dropLogout = true
+                assertFalse("the logout failed", st.signOut(s, fake.base))
+                // the JDK's client asks a POST again once on a connection that dropped, so the logout may be seen twice
+                assertTrue("the logout was asked", during.isNotEmpty())
+                assertTrue("no code posted while the failed logout was asked: $during", during.all { it.isEmpty() })
+                val code = servers.get(s.id)!!.codes().single()
+                assertTrue("the sign-out has answered: its code goes", codes.post(s, fake.base))
+                assertEquals(listOf(code), posted.toList())
+            }
+        }
+    }
+
+    @Test
+    fun aCodeIsNotPostedWhileTheSessionItReplacesIsEnding() {
+        FakeServer().use { fake ->
+            racing(fake) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val ending = st.put(s, "session-bob", fake.base)!!
+                codes.post(s, fake.base)
+                assertTrue("noted, and its logout not yet run: the code waits", posted.isEmpty())
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        assertEquals("the session is noted with its code", 1, servers.get(s.id)!!.codes().size)
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                ending.end()
+                assertEquals(listOf(emptyList<String>()), during)
+                assertTrue(servers.get(s.id)!!.codes().isEmpty())
+                assertTrue(posted.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun aCodeIsNotPostedWhileSignOutOfAllRuns() {
+        FakeServer().use { fake ->
+            racing(fake, answering = true) { servers, st, codes, posted, s ->
+                st.put(s, "session-anna")
+                st.check(s, fake.base)
+                val during = mutableListOf<List<String>>()
+                fake.onRequest = { r ->
+                    if (r.startsWith("POST /api/v1/logout")) {
+                        assertEquals("the session is noted with its code", 1, servers.get(s.id)!!.codes().size)
+                        codes.post(s, fake.base)
+                        during.add(posted.toList())
+                    }
+                }
+                assertEquals(1, st.signOutAll(listOf(s)))
+                assertEquals("the logout was asked once, no code posted meanwhile", listOf(emptyList<String>()), during)
+                assertTrue(servers.get(s.id)!!.codes().isEmpty())
+                assertTrue(posted.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun twoSignOutsOfOneCodeHoldItUntilBothHaveAnswered() {
+        val leaving = Leaving()
+        val code = RevokeCode.of("session-anna")
+        leaving.add(code)
+        leaving.add(code)
+        leaving.remove(code)
+        assertTrue("the second sign-out is still running", leaving.has(code))
+        leaving.remove(code)
+        assertFalse(leaving.has(code))
+        leaving.remove(code) // one too many changes nothing
+        assertFalse(leaving.has(code))
+    }
+
+    @Test
+    fun aRemovedServersCodeWaitsWhileItsSignOutRuns() {
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
+        val code = RevokeCode.of("session-anna")
+        servers.leaveSession(s.id, "anna", 7, FakeServer.made(7), code)
+        val leaving = Leaving()
+        val posted = mutableListOf<String>()
+        val codes = Codes(
+            servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = true, node = "node-a") } }, logged::add,
+            revoke = { _, _, c ->
+                posted.add(c)
+                ServerApi.Taken.TAKEN
+            },
+            leaving = leaving,
+        )
+        val now = servers.get(s.id)!!
+        leaving.add(code)
+        val waiting = codes.removing(now, base)
+        assertTrue("nothing posted", posted.isEmpty())
+        assertEquals("kept for the removed server's list", listOf(code), waiting.waiting.map { it.code })
+        gone.add(now, waiting.waiting)
+        codes.postGone()
+        assertTrue("postGone leaves it out too", posted.isEmpty())
+        leaving.remove(code)
+        codes.postGone()
+        assertEquals(listOf(code), posted)
+    }
+
+    @Test
+    fun aCheckWhoseListIsHeldWhenTheListsExitComesRevokesNothing() {
+        // AP MobileApp D134-A: the Exit lands while the list of the keys left is asked; the answer
+        // comes, and the revoke after it is not sent: the key stays noted for the next start
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val exited = AtomicBoolean(false)
+            val gated = ServerApi("Massimo/test (Android 17; SM-X)", noSystemTrust, stopped = exited::get)
+            val left = KeysLeft(servers, logins, gated, logged::add)
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            val st = Sessions(keeper, logins, gated, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, left, logged::add, Checks(), exited::get)
+            st.put(s, "session-anna-fp", fake.base)
+            servers.leave(s.id, "anna", 45) // a key the fake would revoke
+            val reached = java.util.concurrent.CountDownLatch(1)
+            val hold = HeldAnswer(Unit)
+            fake.onRequest = { r ->
+                if (r == "GET /api/v1/users/anna/tokens session-anna-fp") {
+                    reached.countDown()
+                    hold.answer()
+                }
+            }
+            val found = java.util.concurrent.atomic.AtomicReference<Sessions.Look>()
+            val asking = Thread { found.set(st.look(s, fake.base)) }
+            asking.start()
+            assertTrue("the check asked for the list", reached.await(HeldAnswer.CEILING_MS, java.util.concurrent.TimeUnit.MILLISECONDS))
+            try {
+                exited.set(true)
+            } finally {
+                hold.letGo()
+            }
+            asking.join(HeldAnswer.CEILING_MS)
+            assertFalse("the check ended", asking.isAlive)
+            assertTrue("no revoke sent: ${fake.requests()}", fake.requests().none { it.startsWith("DELETE ") })
+            assertEquals("nothing revoked", emptyList<Long>(), found.get().revoked)
+            assertEquals("the key stays noted", listOf(45L), servers.get(s.id)!!.unrevoked.map { it.id })
+            assertTrue("the stop is logged as after Exit, never as a class name: $logged", logged.none { it.contains("StoppedIO") } && logged.any { it.contains("after Exit") })
+        }
+    }
+
+    @Test
+    fun aCheckThatTheListsExitStoppedLearnsNoKeyIdOfTheLogin() {
+        // AP MobileApp D134-A: learnKeyId writes the login; after the Exit it writes nothing (a guard: D133-A's test of
+        // the answer after the Exit passed this on origin/main already)
+        FakeServer().use { fake ->
+            val servers = ServerStore(File(tmp.root, "servers.json"))
+            val s = servers.save(org.json.JSONObject().put("name", "Home").put("node", "node-a").put("lan", fake.base))
+            logins.put(s.id, kept(0))
+            val exited = AtomicBoolean(false)
+            val st = Sessions(keeper, logins, api, { urls, _ -> urls.map { ProbeResult(it, ok = false) } }, null, logged::add, Checks(), exited::get)
+            st.put(s, "session-anna-fp", fake.base)
+            fake.onRequest = { r -> if (r == "GET /api/v1/me session-anna-fp") exited.set(true) }
+            assertNull(st.look(s, fake.base).user)
+            assertEquals("the login's key id not learnt", 0L, logins.get(s.id)!!.keyId)
+        }
     }
 }

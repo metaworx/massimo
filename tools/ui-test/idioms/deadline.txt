@@ -1,0 +1,9 @@
+# The deadlines of a test's own in the UI suite's test files: a name set
+# to time.time() or time.monotonic() and a time more, or a while that runs
+# while less than a time has passed since (idioms_test.go; AP SteadyTests
+# v1.9, Block 46): a test file and its count a line. Such a loop states a
+# time no scale reaches and waits in its own way; a test waits with
+# wait_until, settled, wait_held, Stream.wait or answered of helpers.py,
+# whose waits take UI_TEST_SCALE (docs/ui-testing.md, section 1). A count
+# may fall and may not rise, as in the other lists. None is left; the
+# kit's own deadlines (helpers.py, conftest.py) are not counted.

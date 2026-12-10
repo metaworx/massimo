@@ -392,3 +392,75 @@ func lineStrings(lines []cube.Message) []string {
 	}
 	return out
 }
+
+// The masters a write that changes rooms' members leaves (the owner,
+// 2026-12-08; Apartments.D2-A; FakeGroup v1.1, Block 6), room 1 settled:
+// a master still an RT or WT of the room stays; else the room's WT, else
+// its first RT in the list's order; 000000 where neither is left; never a
+// window sensor or eco button.
+func TestSettleMasters(t *testing.T) {
+	const eco cube.RFAddress = 0x0a0106
+	in := func(rf cube.RFAddress, typ cube.DeviceType, room uint8) cube.DeviceMeta {
+		return cube.DeviceMeta{Type: typ, RFAddress: rf, RoomID: room}
+	}
+	rt, wt := cube.DeviceRadiatorThermostat, cube.DeviceWallThermostat
+	sc, es := cube.DeviceShutterContact, cube.DeviceEcoSwitch
+	for _, c := range []struct {
+		name    string
+		master  cube.RFAddress
+		devices []cube.DeviceMeta
+		want    cube.RFAddress
+	}{
+		{"an RT master still in the room stays", rad2, []cube.DeviceMeta{in(rad1, rt, 1), in(wall, wt, 1), in(rad2, rt, 1)}, rad2},
+		{"a WT master still in the room stays", wall, []cube.DeviceMeta{in(rad1, rt, 1), in(wall, wt, 1)}, wall},
+		{"the master left: the WT", rad1, []cube.DeviceMeta{in(rad1, rt, 2), in(rad2, rt, 1), in(wall, wt, 1)}, wall},
+		{"the master left, no WT: the first RT", wall, []cube.DeviceMeta{in(wall, wt, 2), in(rad2, rt, 1), in(rad1, rt, 1)}, rad2},
+		{"the master left, the WT alone left: the WT, not 000000", rad1, []cube.DeviceMeta{in(rad1, rt, 2), in(wall, wt, 1)}, wall},
+		{"no RT or WT left: 000000", rad1, []cube.DeviceMeta{in(rad1, rt, 2), in(contact, sc, 1), in(eco, es, 1)}, 0},
+		{"a window sensor as master: the RT", contact, []cube.DeviceMeta{in(contact, sc, 1), in(rad1, rt, 1)}, rad1},
+		{"an eco button as master: the RT", eco, []cube.DeviceMeta{in(eco, es, 1), in(rad1, rt, 1)}, rad1},
+		{"an RT into a room at 000000", 0, []cube.DeviceMeta{in(contact, sc, 1), in(rad1, rt, 1)}, rad1},
+		{"a WT into a room at 000000", 0, []cube.DeviceMeta{in(eco, es, 1), in(wall, wt, 1)}, wall},
+		{"a master the list does not have: the WT", other, []cube.DeviceMeta{in(rad1, rt, 1), in(wall, wt, 1)}, wall},
+		{"a room of no device at 000000 stays", 0, nil, 0},
+	} {
+		md := &cube.Metadata{Rooms: []cube.RoomMeta{{ID: 1, Name: "One", RFAddress: c.master}}, Devices: c.devices}
+		SettleMasters(md, 1)
+		if got := md.Rooms[0].RFAddress; got != c.want {
+			t.Errorf("%s: the master %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
+// A move settles the room it leaves and the room it enters in one call;
+// a room it does not name keeps its master, a window sensor here; and
+// the Rooms of the list md was copied from, which md shares, keep theirs.
+func TestSettleMastersOfAMove(t *testing.T) {
+	orig := &cube.Metadata{
+		Rooms: []cube.RoomMeta{{ID: 1, RFAddress: rad1}, {ID: 2, RFAddress: 0}, {ID: 3, RFAddress: contact}},
+		Devices: []cube.DeviceMeta{
+			{Type: cube.DeviceRadiatorThermostat, RFAddress: rad1, RoomID: 1},
+			{Type: cube.DeviceWallThermostat, RFAddress: wall, RoomID: 1},
+			{Type: cube.DeviceShutterContact, RFAddress: contact, RoomID: 3},
+			{Type: cube.DeviceRadiatorThermostat, RFAddress: rad2, RoomID: 3},
+		},
+	}
+	cp := *orig
+	cp.Devices = slices.Clone(orig.Devices)
+	cp.Devices[0].RoomID = 2 // rad1 from room 1 into room 2
+	SettleMasters(&cp, 1, 2)
+	var got []cube.RFAddress
+	for _, r := range cp.Rooms {
+		got = append(got, r.RFAddress)
+	}
+	if want := []cube.RFAddress{wall, rad1, contact}; !slices.Equal(got, want) {
+		t.Errorf("the masters %v, want %v", got, want)
+	}
+	got = got[:0]
+	for _, r := range orig.Rooms {
+		got = append(got, r.RFAddress)
+	}
+	if want := []cube.RFAddress{rad1, 0, contact}; !slices.Equal(got, want) {
+		t.Errorf("the original's masters %v, want %v as they were", got, want)
+	}
+}

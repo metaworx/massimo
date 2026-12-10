@@ -20,7 +20,8 @@ import json
 from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import VIEWER, assert_busy, busy_state, css_hidden, hold, named_buttons, open_main_menu, safe_route, show_view, wait_held, wait_until
+from helpers import (VIEWER, assert_busy, busy_state, css_hidden, hold, named_buttons, open_main_menu, safe_route, scaled_ms, show_view, unhold,
+                     wait_held, wait_until)
 
 SERIAL = "KEQ0000100"
 SECOND = "KEQ0000200"
@@ -85,7 +86,7 @@ def test_backup_box_on_cube_settings(page, case):
     if len(kept()) > index + 1:
         row.locator(".backup-actions button").nth(2).click()
         row = box.locator(".backups-list .backup-row").nth(index)
-        row.locator(".backup-diff").wait_for(state="visible", timeout=10000)
+        row.locator(".backup-diff").wait_for(state="visible", timeout=scaled_ms(10))
 
     row.locator(".backup-actions button").last.click()
     left = len(kept()) - 1
@@ -204,7 +205,7 @@ def test_back_up_now_turns_until_answered(page, case):
         assert busy_state(page, take) == [False, False, None], "and on"
         assert came.count("POST") == 1 and len(sent) == 1, f"and none sent while the first waited or once it was answered: {came}"
     finally:
-        page.unroute("**/backups")
+        unhold(page, "**/backups", held)
     show_view(page, "tiles")
 
 
@@ -234,7 +235,7 @@ def test_backup_lists_after_a_load_onto_their_page(page, case):
                       " history.replaceState(null, '', location.pathname + address); }", [address, SERIAL if stored else None])
         mark = len(read)
         page.reload()
-        page.locator(section).wait_for(state="visible", timeout=10000)
+        page.locator(section).wait_for(state="visible", timeout=scaled_ms(10))
         assert wait_until(page, "state.eventsOpen", 10), f"{what}: the page started"
         assert rows(page, n, box), f"{what}: the list's {n} rows"
         assert len(read) - mark == 1, f"{what}: the list read once: {read[mark:]}"
@@ -386,18 +387,14 @@ def test_backups_of_a_cube_not_served(page, case, reads):
             newest.locator(".backup-actions button").nth(0).click()
         assert file.value.suggested_filename.startswith(f"massimo-backup-{OTHER}-"), file.value.suggested_filename
         newest.locator(".backup-actions button").nth(1).click()
-        newest.locator(".backup-diff").wait_for(state="visible", timeout=10000)
+        newest.locator(".backup-diff").wait_for(state="visible", timeout=scaled_ms(10))
         assert "write room and device names" in newest.locator(".backup-diff").inner_text(), "what changed from the one before"
 
         mark = len(unserved_reads)
         oldest.locator(".backup-actions button").last.click()
         oldest.locator(".confirm-yes").click()
         assert rows(page, 1, OTHER_BOX), "the backup deleted"
-        for _ in range(50):  # the route's handler runs while the page is waited on
-            if len(unserved_reads) > mark:
-                break
-            page.wait_for_timeout(100)
-        assert len(unserved_reads) > mark, "the list of the Cubes not served read again after the delete"
+        assert wait_held(page, unserved_reads, n=mark + 1), "the list of the Cubes not served read again after the delete"
         assert fold.count() == 1, "the fold kept while a backup is left"
         row = box.locator(".backups-list .backup-row").nth(0)
         row.locator(".backup-actions button").last.click()

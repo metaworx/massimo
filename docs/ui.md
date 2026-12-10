@@ -31,9 +31,17 @@ A refused key is not kept, neither by the page nor in the app,
 and on a running page the session signed in goes on while the address is not locked out:
 a wrong key counts against the lockout,
 which refuses the session's own requests too until it ends (AP LooseEnds, D43).
-At the start's card the key's try is one read of who is in more,
-the start's own read that waited for the card following it;
-on a running page the sign-in takes the try's answer and reads none more for it.
+The key's try is the sign-in's read of who is in:
+the sign-in takes its answer and reads none more for it,
+at the start's card and on a running page alike.
+The card closes only once who is in is known,
+whichever way signed in (AP SteadyTests, D71-A):
+the sign-in reads it before the card closes, where no read of its own did,
+and a start that waited for the card takes that read,
+so that the page never shows nobody known after a sign-in,
+when a "Mark seen" of the log's problems would go to the browser alone and a
+page for another user's rights would open; where that read fails,
+the card closes as before and the page reads who is in again.
 An answer of any way of the card, the password's, the key's,
 the fingerprint's in the app or a provider's start (below),
 that comes after another way has signed in,
@@ -97,8 +105,40 @@ a line under the field, its description and a status region,
 says while it is typed what the rule finds: the hint "Min. 8 characters;
 better 15 or a few words." with an i while it is empty,
 then **Too short** or **Too long** with a warning's sign,
+or **A common password: easy to guess**,
 or **Contains the user's or the server's name**, with the same sign,
 or that the password can be set, with a tick (D6-A).
+A common password is one on the server's list (AP CommonPasswords),
+the 10,000 seen most often in Have I Been Pwned's Pwned Passwords
+(`third_party/pwned-passwords/`), as typed or lower-cased,
+looked up by the page's own SHA-1,
+which works over plain HTTP too, where `crypto.subtle` does not.
+It is checked after the length and before the names, as Go checks it.
+The page fetches the list, `/ui/common-passwords.bin`, 50,000 bytes,
+at the first key in a new password's field;
+until it has come the line checks the length and the names alone,
+and is drawn again when it comes.
+A submit before then waits for it, 5 s at most,
+then goes through the form's checks again.
+After 5 s without it, where the fetch fails,
+or where `/healthz` has not answered by then,
+no password goes unchecked in silence (D13-C):
+nothing is sent, and the form asks, above its buttons,
+**This password could not be checked against the common ones.**
+**Try again**, the default, which has the focus,
+fetches anew and checks, as a submit while the question stands does;
+**Use it anyway** sends the form, the length and the names still checked;
+**Cancel**, or Escape, leaves the form as typed.
+The question goes where the password is changed;
+a list that comes while it stands answers it, as a Try again that got it.
+A fetch that failed is also tried again at the next key.
+Where the server's `-common-passwords=off` turned the list off,
+as `/healthz` says it, the page asks for no list,
+asks nothing and takes such a password.
+The server's own check is not needed for the page's:
+a server under `GODEBUG=fips140=only` cannot check,
+and its page still does.
+A suggestion is never on the list.
 The names are the user's login name and display name as they are typed
 (the first owner's name, a new user's name and display name,
 the display name typed in a user's panel beside the one stored),
@@ -263,6 +303,12 @@ which after the sign-in asks for the fingerprint and keeps an API key of the
 user's own behind it, or says that nothing was kept,
 with **Try again** and **Sign in without it**;
 the same switch on the card's form that creates the first owner;
+a login kept before the app could bind it, at a server that can,
+shows the password and no fingerprint,
+with a line that says the app keeps a new, bound login after it,
+ending the old key, or, with the switch turned off,
+turns the old login off and keeps none,
+the switch on by itself (`login.status`'s `rebind`, `login.off()`, D155-C);
 the fingerprint first in the row where a login is kept,
 named with the user's name,
 which signs in at once with a new session from the key,
@@ -370,6 +416,7 @@ and the switches of the old server's identity, with a warning where that server
 still answers on the network, of its settings file and of its certificate files
 where the backup holds them, each switch planned again;
 a refusal of the plan, such as a server that cannot restart itself, is said,
+in the page's language as the restore's errors are (AP ErrorCauses, D3-A),
 and **Start from this backup** is off with it.
 Start from this backup asks first, then restores and follows the restart
 by `/healthz`'s start as Maintenance's restart does;
@@ -522,6 +569,37 @@ the choice and the page's colours with it (AP SteadyTests v1.2, Block 19).
 A setpoint stepped and still waiting for its two seconds is dropped as the sign-in opens,
 and its tile says so;
 a settings change waiting for its second waits for the sign-in.
+The same user's sign-in sends it, a colour scheme's and a notification rule's too,
+over what the server holds, whose other settings stay;
+where the page is left with the sign-in open (a reload, a closed tab,
+the app's Back or Cancel),
+the browser keeps the changes waiting, with the user's name,
+and the same user's next sign-in in this browser sends them;
+another user's sign-in, or a sign-out, drops them,
+with the settings this browser kept of the user who left,
+and a change said not sent is not among them (AP SteadyTests v2.3, Block 11).
+What is kept is the settings, the schemes and the rules alone, nothing secret
+(`massimo.held`, gone once taken);
+where the browser keeps nothing (its storage blocked), they are lost.
+Each change is judged on its own at that sign-in,
+each setting, each colour scheme and each notification rule
+(AP SteadyTests v2.5, Block 18, D98-C):
+the page keeps with it the value it replaced and when it was made,
+and a change more than 12 hours old is dropped,
+on the same page too;
+one whose setting the server holds neither as it was before
+nor as the change made it was changed meanwhile, on another device,
+and is superseded: the newer value stays;
+one the server holds already is passed over; the others are sent.
+Of the notification rules only those changed go over the server's.
+A notice at the top of every page, edged as the failed sign-ins' is,
+**Some changes from before you signed in were not saved**,
+lists each change dropped or superseded,
+the setting, the scheme or the rule as the page names it, with its value,
+and why ("Language “Deutsch”: superseded, it was changed in the meantime.");
+it stays until its **Hide**, which gives the focus to ☰, a reload included,
+for that user alone, and goes at a sign-out (`massimo.kept`).
+Another user's sign-in drops the changes without a word.
 For the same user a form's draft stays,
 so that it is one click on **Save** again,
 and where the page's message line said that a write was not sent,
@@ -726,10 +804,19 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   where the app does not take the page there, the card shows, as in a browser.
   It is highlighted while one of its pages is shown, as a page button is,
   that page's entry marked current.
-  While the log holds a warning or an error not yet settled or marked seen (see Log),
-  ☰ carries an amber triangle or a red cross at its corner,
-  on a disc of the card's colour, so that it shows on the highlighted ☰ too,
-  and the sheet of its Log entry turns amber or red, both named with the count.
+  While the log holds an open alert,
+  a warning or an error not yet settled (see Log),
+  ☰ carries one badge at its bottom corner (AP FailedSignIns, D3-A):
+  an amber triangle or a red cross, and straight after it the log's count;
+  the sheet of its Log entry turns amber or red, both named with the count.
+  The badge is on the card's colour with a border,
+  so that it shows on the highlighted ☰ too.
+  An unsaved or failed form behind one of ☰'s entries gives ☰ the sign as well,
+  the worse of the two;
+  with no count the badge is the sign alone, on a disc.
+  It hangs below ☰'s lines, and a long count grows to the left,
+  under the icon of the button beside ☰;
+  a number above 99 reads "99+" there.
   Open, it stays open when data comes in and when who is in is read again,
   the focus where it was.
   Closed, it opens at ArrowDown and Alt+ArrowDown too,
@@ -752,7 +839,8 @@ The compacted header has **↑**, back to the top, first of the page buttons:
   A role that may open one of them alone sees its title there, and no button.
 - The page shown is in the address, Rooms without one: `#log`,
   `#me` (Personal settings, or at a card `#profile`, `#prefs` and `#notify`;
-  `#profile?key=<id>` marks a key, see My profile), `#cube` (Cube settings),
+  `#profile?key=<id>` marks a key and `#profile?password` opens Change password,
+  see My profile), `#cube` (Cube settings),
   `#system` (System settings),
   `#maintenance` (Maintenance) and `#info` (System info),
   so that a reload opens it again,
@@ -884,6 +972,17 @@ Every room has a tile:
   a battery, by the level the server keeps, in words that say what to do:
   "Batteries weak, replace soon" in amber, "Batteries low, replace now" in red
   (their kind in the problems' tooltip: "batteries to replace");
+  an alarm clock, a thermostat whose clock is off by the server's estimate
+  at the switch points of its week programme (`clock` of a device,
+  AP ClockWakeup v1.1, Block 5): **clock 20 min behind** or **ahead**,
+  amber from 15 minutes, red from 30
+  (the server's settings `clock_warn` and `clock_error`),
+  its tooltip that the programme switches early or late and that
+  **Set the clocks** on the Cube's page gives the Cube and its devices the server's time,
+  its age when the switch point that told it was seen (its kind in the problems' tooltip:
+  "clock off");
+  a clock not known, as after new batteries or before two switch points agree,
+  shows nothing;
   an open window, the opening sash or the paned window as you choose,
   a window contact reporting it:
   blue for its first 5 minutes, then amber with a triangle,
@@ -939,8 +1038,8 @@ Every room has a tile:
   a device the room list does not have whose configuration puts it in the room,
   which can block the room's commands;
   a device the room list has and the Cube does not; another type on each side;
-  the room's master in the room list that is no device of the Cube,
-  in another room, or no thermostat;
+  the room's master in the room list that is missing,
+  no device of the Cube, in another room, or no thermostat;
   and a thermostat whose week programme or temperatures differ from the rest of the room.
   The device's row in the device list has a badge for each,
   "in Office for the Cube", "own week programme",
@@ -1077,7 +1176,9 @@ Every room has a tile:
   "Holiday until 24.12., 18:00", the year added where it is not this one.
   The tile's **i** and cog stand at the right end of the modes' row, at its top:
   where MORE wraps under AUTO and MANU, as a holiday's does in a narrow tile,
-  they stay level with AUTO.
+  they stay level with AUTO;
+  MORE's text wraps onto a second line where it is wider than the modes,
+  rather than pushing the tools onto a line of their own (AP SteadyTests v2.3, Block 12).
 - With the room's thermostats in different modes, for example after another
   program set one of them, the modes in use are outlined,
   and the head's crossed arrows list each thermostat's mode.
@@ -1085,6 +1186,7 @@ Every room has a tile:
   settings for their boost time, then the room returns to its mode),
   locks or unlocks the buttons on the room's thermostats,
   deletes a room that has no devices,
+  with **Wake up** wakes the room's devices up (Repairs, below),
   and with **Repair…** opens the room's repairs under the tile (Repairs, below).
 - The room name or the **i** button opens the device list:
   every device with its type's icon before its name (a radiator,
@@ -1121,7 +1223,9 @@ Every room has a tile:
   An age never widens its value's cell, however long it has grown ("≥ 17 min",
   "≥ 999 days"): it takes the width the value's line gives it.
   In expert mode, beside the exact time, it takes room the row has to spare,
-  never the values', and wraps between its words where there is none.
+  never the values', and wraps between its words where there is none;
+  the exact time itself wraps between date and time in a row too narrow for it,
+  so that the values end at the row's edge in any font (AP SteadyTests v2.3, Block 12).
   Expert mode lists the room's virtual wall thermostat after the devices,
   a house with a thermometer its icon,
   with the devices its temperature comes from, by serial, and its two settings:
@@ -1348,6 +1452,15 @@ that the devices take radiograms at their next wakeup and the log says when
 it is done (its **device change** line),
 or for resets whether the Cube's device list still shows the error.
 **Close** closes the box.
+**Wake up** (AP ClockWakeup, Block 2), in a room tile's **⋯** menu
+and last in a device's box, has no preview and asks nothing:
+it sends the room's or the device's wakeup at once, which costs about 3 % of
+the hourly radio budget, the item turning until the Cube answers;
+the tile's line, or the box under the item,
+then says that the room's devices, or the device, listen for about a minute,
+with the duty cycle and the free memory slots,
+so that what is sent to them next reaches them at once.
+A room without devices offers none.
 A box follows the data in place: while the tile, the device's row or the panel
 follows a device's report, a reload of the rooms or a poll,
 a rename of the device or the Cube among them,
@@ -1389,7 +1502,8 @@ every box is closed and forgotten with what it held.
   ("Wohnzimmer Heizkörperthermostat 1" is 34) stays in its field as it is,
   outlined in red with the limit in amber above it, as it is typed too,
   and the listing shows no cost and no **Run…** until it is shortened (D201).
-  **Show what it sends** reads the preview again with a name changed.
+  **Show what it sends** reads the preview again with a name changed;
+  **Wake up**, sent at once, as above.
 - In a Cube's panel: **Reset the communication errors** of every device.
 
 ## Log
@@ -1472,7 +1586,9 @@ still not confirmed after 5 min: Window (mode auto, setpoint 20.0)".
 The LAN proxy's clients have lines of their own: a client connected or gone,
 turned away, its deletes, a pairing for it and the proxy's warnings;
 a line a client passes on to the Cube is a command like the web UI's.
-The sign-ins, failed ones and lockouts are lines for those who may see the audit alone.
+The sign-ins, failed ones and lockouts are lines for those who may see the audit alone;
+a failed sign-in is also an open alert of a holder of `users` or `guests`
+who may settle it (below).
 A line of a command has a button, **command 42**,
 which opens the command under the line: what was asked and its state, by whom,
 its steps with what the Cube made of them,
@@ -1588,6 +1704,18 @@ a device's flags and every other kind a later line settles have none,
 and a refusal is said on the message line.
 After a **Settle** the focus goes to the next line's Settle below it,
 else to the one above, and after the last to the search.
+A failed sign-in stays open until someone settles it by hand:
+no later sign-in of its name does,
+since whoever signs in need not be who failed.
+It has **Settle** for who may:
+a holder of `users`, a holder of `guests` on a guest's name,
+and the user of the name (`docs/api-v1.md`, "GET /api/v1/log/alerts").
+It is among the open alerts of those who may see the audit,
+and also, without the audit,
+of a holder of `users` or `guests` who may settle it;
+a user's own are not among their open alerts for being their own:
+the page tells them of those in a notice (below,
+"Failed sign-ins on one's own name").
 An open alert not yet seen is highlighted, a bar and its mark in amber or red,
 with **Mark seen**; a seen one is drawn plain and stays open.
 **Mark shown as seen** beside **Clear** marks the unseen alerts among the lines shown,
@@ -1604,6 +1732,9 @@ nothing once none is open,
 in the worst open alert's colour, amber or red, seen or not,
 so that the sign stays until every alert is settled;
 a screen reader hears "Log: 2 unseen of 5 open alerts", or "Log: 5 open alerts".
+On ☰ the count stands in its badge, straight after the sign,
+a number above 99 as "99+";
+at the Log entry, after its label, whole.
 The page asks at every poll.
 The level choice's "open alerts" shows the open alerts' lines alone,
 however old, newest first,
@@ -1686,6 +1817,42 @@ A value the page does not know is dropped from the address,
 and so is a device the Cube does not have, once its devices are loaded.
 The filter's text is not in the address.
 
+### Failed sign-ins on one's own name
+
+The page tells a signed-in user of the failed sign-ins on their own name
+that nobody has settled yet (`failed_sign_ins` of `GET /api/v1/me`,
+`docs/api-v1.md`; AP FailedSignIns v1.0, D7-A):
+a notice at the top of every page, edged as the open server's warning is,
+**Failed sign-ins on your name**,
+with each attempt's date and time and the address it came from, newest first.
+The newest five are listed;
+the older ones are counted, "and 2 older",
+and listed as those above are settled.
+It is read with who is in, after a sign-in and at every load of the page;
+an attempt made while the page runs shows at the next.
+
+- **That was me**, each attempt's own (D12-A), settles it for everyone,
+  as the log's **Settle** does;
+  the page takes it off the notice and reads the log's alerts again.
+  The focus goes to the attempt that takes its place,
+  else to the one above, and after the last to ☰.
+  A refusal is said on the message line;
+  an attempt settled elsewhere meanwhile leaves the notice too.
+- **Hide** takes the attempts off this person's page, the counted ones too,
+  the focus going to ☰:
+  they stay open for the admins,
+  and a newer one brings the notice back without them (D8-A).
+  It is kept as the log's marks are:
+  with `preferences` as the preference `signins.hidden`, `{"all": <id>}`,
+  which hides every attempt up to that line of the log,
+  else in the browser's storage for that user's name.
+  No attempt is shown before this has been read,
+  so that a hidden one does not flash.
+  A save the server does not take is said on the message line,
+  and the page keeps the attempts hidden.
+- **Change password** (**Set a password** for a user with keys only), a link,
+  opens Personal settings at My profile with that form open (`#profile?password`).
+
 ## Personal settings
 
 ☰ → **Personal settings** opens the personal settings,
@@ -1729,6 +1896,10 @@ the line keeps it once the toast has gone:
   A user with keys only, such as the owner made from `MASSIMO_API_TOKEN`,
   has **Set a password** instead, without a current one, and a line saying
   that it lets the user sign in by name in any browser.
+  Opened at `#profile?password`,
+  as the notice of failed sign-ins links to it (see Log),
+  the form is open and the focus in its first field;
+  the address then reads `#profile`.
   The new password has the rule's line under it,
   and one eye for it and its repetition,
   which is outlined in red while it differs (above, at the sign-in);
@@ -1746,6 +1917,13 @@ the line keeps it once the toast has gone:
   which signs another browser out without an administrator;
   a session made from a key, as the app's login by fingerprint makes one,
   names the key by its label, and revoking the key ends it;
+  a key the phone made bound to itself (AP MobileApp v1.7, Block 22;
+  D147-E) says **bound to its phone** on its line, and one whose request,
+  or its session's, was refused,
+  without the phone's signature or from an address outside a list,
+  says **last refused <time>, from <address>** (the key's `bound`, `refused_at`,
+  `refused_from`); it has no **New secret**,
+  which a bound key does not take (D156-C);
   a key made with another key as the bearer says **made by the API key**
   and that key's label, or its id where the list does not hold it,
   and revoking the maker revokes it,
@@ -1769,25 +1947,50 @@ the line keeps it once the toast has gone:
   as an owner, or `guests` where it is a guest itself;
   D7-A) a key's row has **Change…**,
   a small form with the switch **Keep while unused**, **Save** and **Cancel**,
-  but not on the settings file's key nor on the key the page is signed in with,
-  and **Create key** has the same switch;
+  but not on the settings file's key, and **Create key** has the same switch;
   one who manages nobody keeps the limit on its keys,
-  and sees the switch nowhere; a key with an end date (AP KeyLife,
+  and sees the switch nowhere;
+  every change of a key asks for the password where the server asks (AP KeyLife v1.3,
+  Block 9):
+  the dialog **Confirm with your password** ("The password asked again", below),
+  the page's own key included; a key with an end date (AP KeyLife,
   Block 4) says **ends …** on its line,
   and one past it **Ended** and **ended …**, listed to be revoked;
   **Create key** has the field **Ends**, a date and time, empty for no end date,
   and a key's **Change…** has it too, with **No end**, which empties it:
-  every user moves its own keys' end dates, one who manages nobody too (D4-A),
+  every user sets or shortens its own keys' end dates,
+  one who manages nobody too (D4-A),
+  and one who manages its own user also moves them later or removes them;
+  for one who does not, Change… offers no No end on a key with an end date,
+  and its field takes no date after it, the server refusing a later one (D10-A);
   the switch Keep while unused beside it only for one who manages its own user;
   Save sends what changed, an end emptied as none,
   and a time that has passed is refused, the message line saying so;
   a date half typed, which the browser reads as empty, is never taken for none:
   Save and Create key then send nothing,
   the message line says that the date is not complete and the focus goes back
-  into the field;
-  never on the settings file's key nor on the key the page is signed in with;
-  a live key's row has **New secret** (AP KeyLife, Block 5; MobileApp.D76-A),
-  for every user on its own keys,
+  into the field; never on the settings file's key;
+  **Create key** has the field **Only from**,
+  addresses or ranges separated by commas or spaces,
+  empty for anywhere (AP KeyLife v1.3, Block 11, D44-A),
+  and Change… has it beside **Ends**, emptied for anywhere;
+  a key held to addresses says **only from …** on its line,
+  each as a range (`192.0.2.10/32`);
+  a list the server refuses is said in the message line, the form left open;
+  while Only from is filled,
+  Create key and Change… have the switch **Manages other users without the
+  password** (Block 12, D26-A, D45-A), off by default,
+  its line in the warn tone under it:
+  "Whoever controls an allowed address can make with this key a sign-in that
+  works from anywhere.
+  Give a script its own user with a narrow role.";
+  a key so switched shows the badge **manages users** on its line,
+  and keeps the switch when its user's role changes later, to owner too,
+  doing then what that role may; setting it asks for the password,
+  and the server refuses it on a key without a list,
+  the message line saying why; a live key's row has **New secret** (AP KeyLife,
+  Block 5; MobileApp.D76-A), for every user on its own keys,
+  a key kept while unused for one who manages its own user alone (D10-A),
   which asks first in place of the row's buttons, "A new secret for …:
   whatever holds the key now is refused.
   Keys made with it stay; Revoke ends a key and the keys made with it.
@@ -1797,7 +2000,9 @@ the line keeps it once the toast has gone:
   at **New secret** the key gets a new secret, its id and label kept,
   shown once where a key just made is,
   under **The new secret of key …, shown once:**, and copied as that key is;
-  the key's session ends, and the focus is back on New secret;
+  every session of the key ends, and the focus is back on New secret;
+  the new secret counts as a use, so the key's line then says it ends unused
+  the limit's days after it, its last use unchanged (D12-A, D16-A);
   never on a key that ended, the settings file's key,
   the key the page is signed in with or the key its session was made from,
   nor in the app on this device's key,
@@ -2018,6 +2223,39 @@ shows a notification in the language the page last told it
 or hands it to the page in front, and a tap opens the page.
 It caches nothing else: the page loads from the server as before.
 
+### The password asked again
+
+A change that gives access asks for the password where no password was entered
+on the page's session in the last 5 minutes,
+and at every such change on a page signed in by a pasted key (AP KeyLife v1.3,
+Block 9; docs/api-v1.md, "The password asked again"):
+a change of a key under My profile or in a user's panel, one's own password,
+a link to a provider confirmed, and the idle limit under System settings;
+and from Block 10 every other change that gives access,
+wherever its form is drawn: a user added with a password, another's password,
+a role beyond the user's,
+a user enabled again or its end moved later in its panel; an account assigned,
+a provider added or changed, a role added or widened,
+a role or a capability enabled again; an integration approved, accepted,
+widened, made active or its user linked; the password sign-in turned on;
+a server backup uploaded, pulled or restored, and a backup key added.
+The server refuses it with `403 password_needed`,
+and the page opens the dialog **Confirm with your password**,
+which says the user's name and, by how that user can answer:
+the password's field with **Confirm** and **Cancel**,
+**Wrong name or password.** in the dialog for a wrong one,
+the change then sent once more with the password's proof, at once;
+the providers the user has an account at, **Sign in with …**,
+whose sign-in comes back as a new session,
+the change then to be made again (in the app: sign out and sign in again);
+**Set the first password**, while the server has never had a password,
+the user's new password with its suggestion, set and then used as the proof;
+or who can give the user a password, with **Close**.
+**Cancel** and Escape fail the change with the refusal's text.
+One dialog at a time: a second change waits for the first's answer.
+In the app the page forgets the password entered as the app leaves the screen;
+a move to another page inside the app (`pagehide` first) keeps it.
+
 ## Cube settings
 
 ☰ → **Cube settings** shows the panel of the Cube chosen in the header,
@@ -2082,6 +2320,15 @@ its row stays under the header while the page scrolls,
 with the viewer's title in it, the one settings page that role has.
 The facts are the server's,
 a Cube's in its panel under System settings → **Cubes**.
+Where the server accepts common passwords
+(`serve -common-passwords=off` or `MASSIMO_COMMON_PASSWORDS=off`),
+a warning above the table says so and names both,
+and the page's row carries an amber badge, **common passwords accepted**.
+Where the list is on but the server cannot check it (`GODEBUG=fips140=only`,
+which refuses SHA-1), a warning in the same place says
+that the server does not check on this build because of it,
+and that the browser still does,
+with the badge **common passwords: browser check only**.
 The page is a table of the server's version and what it was built with,
 when it started, as the server's clock read it, to the second in its zone,
 then how long ago, the server's time in its own zone, ticking,
@@ -2095,14 +2342,20 @@ the interfaces the server listens on, a line each with the name,
 the MAC and the addresses, an asterisk marking the web interface's,
 the Cube proxies' listeners, a line each with the Cube's serial,
 the address and "listening", or a notice for one that does not listen:
-the error, since when, and the next try when the pointer rests on it,
+the error, in the page's language by its cause,
+with its English text in brackets,
+else in English (`refusalText`; AP ErrorCauses),
+since when, and the next try when the pointer rests on it,
 counted in a badge in the page's row while it fails (docs/proxy.md),
 and the address the server sees this browser at (`docs/api-v1.md`,
 "GET /api/v1/system").
 The certificate is the server's own (its source, names and expiry;
 none on plain HTTP), or, where a trusted proxy serves the page, the proxy's,
 "(proxied)": its names, expiry and issuer as the server read it,
-"not trusted" where it is not valid, with the address the proxy serves,
+"not trusted" where it is not valid,
+or, where the reading failed, "not readable" and why,
+said as a listener's error is;
+with the address the proxy serves,
 a link to it in a new window and its copy icon;
 "being read…" while the server reads it,
 which it does within seconds of the first request:
@@ -2238,6 +2491,13 @@ A switch saved at once (the password sign-in, a capability for every role,
 whether integrations may ask, an integration's **Enabled**) shows the position
 chosen while its request runs and stays where the focus is; a second change
 meanwhile sends nothing; refused, it shows what is stored again.
+A switch or a list saved at once whose stored value is read after it is drawn
+(**Password sign-in**, **Show password button**,
+**Integrations may ask to be registered**, **Announce on the LAN**,
+the Cube intervals, the rows of the **Limits** card)
+is disabled until a read has given it,
+so that nothing is changed from a position the server did not give;
+where the read fails it stays disabled until the page is shown again.
 A form that adds an item, the switches saved at once and a restore are no
 settings forms and have none of it.
 
@@ -2288,6 +2548,13 @@ settings forms and have none of it.
   commands wait for free slots, pointing to **Reboot the Cube** below,
   the owner's, which drops them; the log has its **memory slots** line,
   a warning below 5, an error below 2, until the slots are free;
+  where the Cube's clock was more than 5 minutes off the server's at a greeting
+  (`clock_off`, AP ClockWakeup v1.1, Block 3), an amber badge **clock off**
+  and a notice that it was about so many minutes ahead or behind,
+  what the Cube and the server said, since when,
+  and that its programmes switch early or late,
+  pointing to **Set the clocks** below;
+  the log has its **Cube clock** line, a warning until a greeting has it right;
   where its settings came from (the settings file, changed here,
   or for this run only), and the fields **Name**, **Address** (empty:
   the address the Cube answers discovery from, shown in grey),
@@ -2297,7 +2564,8 @@ settings forms and have none of it.
   **Serial in discovery replies** and **Show proxy clients the virtual wall
   thermostat of every room** (docs/proxy.md, "Virtual wall thermostats").
   Under the proxy address the panel says where the proxy listens,
-  and for a listener that does not, a notice with the error and since when,
+  and for a listener that does not, a notice with the error,
+  in the page's language as System info says it, and since when,
   the next try when the pointer rests on it:
   the server tries it again until it listens, at most 30 s apart,
   so an address the host takes on later needs no restart (docs/proxy.md);
@@ -2323,6 +2591,17 @@ settings forms and have none of it.
   as the periodic refresh does, and nothing goes by radio, so it asks nothing;
   it turns until the answer, and the message line says the Cube was read again,
   or the error.
+  **Set the clocks**, before it for a role with `cubes`,
+  gives the Cube the server's time (`POST /api/v1/cubes/{sn}/clock`),
+  which the Cube sends on to its devices by radio:
+  in place of the button it asks first, saying that the Cube and its devices
+  take the server's time and what that costs of the radio budget,
+  about 8 points of the duty cycle per device, for the Cube's count of devices,
+  which the command waits for;
+  the message line then says the Cube took the time,
+  with the estimate and the budget, or that it did not take it, or the error;
+  the server reads the Cube again 15 s later, and its clock's notice goes once
+  a greeting has it right.
   **Reboot the Cube**, in the panel's actions for a role with `cubes.reboot`,
   restarts the Cube (`POST /api/v1/cubes/{sn}/reboot`),
   which frees one that still holds the server's old connection at once:
@@ -2371,7 +2650,7 @@ settings forms and have none of it.
   A Cube's panel has three groups: its facts,
   its settings with **Hidden devices** and **Save**,
   and its actions in one row under both, **Pair a device**,
-  **Refresh the Cube**, **Reboot the Cube** and **Remove**,
+  **Set the clocks**, **Refresh the Cube**, **Reboot the Cube** and **Remove**,
   each question and the pairing's progress in a line under them;
   from 760 px the facts and the settings are side by side.
   **Pair a device** shows the pairing time (60 seconds, at most 255,
@@ -2465,14 +2744,21 @@ settings forms and have none of it.
   and in one's own panel for one who manages nobody; with **Save**,
   off until a field is changed, and **Cancel**,
   the focus on the form's first field as it opens and back on Change… as it closes,
-  never on the settings file's key or the key the page is signed in with;
+  never on the settings file's key;
+  the key the page is signed in with, or the key its session was made from,
+  changed as any, the password asked as under My profile;
+  where the page does not manage the user,
+  no No end on a key with an end date, nor a date after it (D10-A);
   a live key's row has **New secret** for who manages the user and in one's own
   panel (AP KeyLife, Block 5), asked first, as under My profile,
+  on a key kept while unused for who manages the user alone (D10-A),
   never on an integration's key, a key that ended, the settings file's key,
   the key the page is signed in with, the key its session was made from,
   nor in the app on the phone's key; and **Create key**,
-  with the same switch for who manages the user and the field **Ends**,
-  empty for no end date, which shows the new key once:
+  with the same switch for who manages the user and the fields **Ends**,
+  empty for no end date, and **Only from**, empty for anywhere,
+  with the switch **Manages other users without the password** while it is filled,
+  as under My profile, which shows the new key once:
   from the read that follows it until the next, in that panel alone,
   kept nowhere; a key's new secret is shown there the same way,
   under its own words; it copies with its copy icon, as under My profile;
@@ -2566,7 +2852,10 @@ settings forms and have none of it.
   the switches then showing the maximum of the integration chosen,
   and all on again for a new integration;
   switches left as they are follow that integration's maximum and are not sent,
-  so that the attach keeps it as stored;
+  so that the attach keeps it as stored; where the request's address is known,
+  the switch **Take its key only from …**, naming it, off by default,
+  which holds the key Home Assistant collects to that address (AP KeyLife v1.3,
+  Block 11, D44-A), its line saying that the key is refused from any other;
   **Refuse**, which asks first, and **Approve**.
   Approved, the integration's panel says until when Home Assistant may collect its key,
   and the page reads that integration again, every 3 s in the first minute,
@@ -2586,7 +2875,8 @@ settings forms and have none of it.
   the name its users are shown under (the integration's own user's display name);
   its **Name in Home Assistant** where Home Assistant reports another, its id,
   installation id, address, version,
-  when its key was issued and whether the LAN saw it;
+  when its key was issued and whether the LAN saw it,
+  and **Key only from** with the addresses its key is held to, where it is;
   for a call from another installation, **Accept the new installation**;
   **Enabled**, saved at once, its maximum, `restart` held as in a request's,
   with **Save the maximum** and **Reset**,
@@ -2766,6 +3056,14 @@ The server's sign, when it says an update is out, opens it at Software update.
   one out on GitHub that the source has not yet, without **Update**,
   reads "v0.16.0-alpha.2 is out; apt has it not yet",
   and a source that cannot be read says why.
+  Every error the section shows,
+  why the release check or the package source failed,
+  why updates cannot be started from here,
+  a package manager's reason among them,
+  why a start failed and why its backup did,
+  is said in the page's language by its code,
+  an error from outside the server by its cause with the English text in brackets,
+  and one without a code in the server's words (`docs/api-v1.md`, "Errors").
   A version the helper found nothing to install for,
   "apt has nothing newer yet",
   is held back without **Update** until a check finds it (`docs/api-v1.md`,
@@ -2853,11 +3151,18 @@ The server's sign, when it says an update is out, opens it at Software update.
   Under them, where the server's last read of the settings file found
   that the next start refuses something, the card says so,
   edged in the warning's colour, with a line each:
-  the settings that changed, by name, and the start's own text,
-  which may quote a value, a secret's named by its variable,
-  or the file's error alone,
+  the settings that changed, by name,
+  and the refusal's text in the page's language by its code (`refusalText`;
+  AP ErrorCauses, D2-A),
+  the start's own English text where it has none;
+  either may quote a value, a secret's named by its variable.
+  The file's refusal stands alone, without a setting,
   where it does not parse or cannot be read (`docs/api-v1.md`,
-  "GET /api/v1/restart, POST /api/v1/restart").
+  "GET /api/v1/restart, POST /api/v1/restart"):
+  a line that is not `KEY=VALUE`, UTF-16 text and a line too long to read
+  are said with the file and the line's number,
+  and a certificate and a key that do not load by their settings,
+  the check's English text in brackets (AP ErrorCauses, D6-A).
   It stands there, beside what waits for the next start and above the reboot,
   because a restart, an update or a reboot then leaves the server down
   until the file is fixed:
@@ -2927,7 +3232,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   and a sign-out ends the run with nothing shown.
   **Settings file** names the file and when the server last read it;
   **Reload now** reads it again at once, as SIGHUP does (`docs/api-v1.md`,
-  "POST /api/v1/reload"), and says what changed.
+  "POST /api/v1/reload"), and says what changed,
+  or why the file was not read, in the page's language where the server knows
+  the kind of the error (AP ErrorCauses, D6-A).
   **Reboot the computer** (with `reboot`, the owner's) has a delay in seconds,
   60 to begin with, 0 to 3600, and asks in the section,
   naming the delay, before it asks the server (`docs/api-v1.md`,
@@ -3111,6 +3418,9 @@ The server's sign, when it says an update is out, opens it at Software update.
   The card's head says **off** while no key is set,
   counts the backups and the failures, a backup or a copy,
   and says **behind** where a target is.
+  The errors of a backup, a copy, a job's steps, a target's test and scan,
+  and a restore are said in the page's language by their codes (`refusalText`;
+  AP ErrorCauses, D3-A), one without a code in the server's words.
   - **Backups**:
     a fold per backup, newest first, its head when it was made, its size,
     its SHA-256 shortened, which a click copies whole without unfolding,
@@ -3428,6 +3738,11 @@ whose line says, while the server does not answer, that Sign out ends the
 session there the next time the app reaches the server,
 the login by fingerprint with **Turn off**,
 which revokes its key and signs out,
+and a line under it, **Bound to this phone**,
+**Kept before binding: the next sign-in binds it**
+or **This server cannot bind the login**,
+and, where the server found the phone's time for it off,
+a line with the offset, ahead or behind (AP MobileApp, Block 22; D161-C),
 or **Store login** where the app holds a session there and keeps no login,
 which keeps one made with that session after one prompt,
 off while the server does not answer, its title saying why,
@@ -3448,7 +3763,8 @@ names, validity, fingerprint and since when it is trusted,
 the fingerprint pinned while the server does not answer,
 and over plain HTTP that there is none.
 **App settings** hold the **Appearance**, as the phone, light or dark,
-for that page and for every server's page set to "as the system".
+for that page and for every server's page set to "as the system";
+it is disabled until the app has answered what it keeps.
 A server's page that fails to load gives way to the list,
 which says that the server does not answer and why.
 Back closes the open menu first, then the panel opened last,
@@ -3548,9 +3864,9 @@ A region's root is drawn once into its place in the skeleton (`mounter` of
 | Server backups | `serverbackups/` | `#sys-server-backups-body` | — |
 | System info | `sysinfo/` | `#sys-info-body` | — |
 | My settings | `prefs/` | `#prefs-rows`, `#appearance` | — |
-| Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow` (app.js, login.js) |
+| Notifications | `notify/` | `#notify-sec` | `notify.render`, `notify.save`, `notify.takeSave`, `notify.sendNow`, `notify.ruleChanges`, `notify.canKeep`, `notify.rulesOf`, `notify.keepRules` (app.js, login.js) |
 | My profile | `profile/` | `#profile-sec` | — |
-| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn` (login.js, header.js) |
+| the sign-in | `signin/` | `#login-dialog` (the first owner's form in it), `#failed-sign-ins-slot` (the notice of failed sign-ins, `FailedSignIns.tsx`), `#kept-changes-slot` (the notice of the changes a sign-in did not save, `KeptChanges.tsx`), `#open-banner-slot` | `signIn.open`, `signIn.closed`, `signIn.providers`, `signIn.readApp`, `signIn.selfSigned`, `signIn.asksOwner`, `signIn.toSignIn`, `signIn.keptNotice` (login.js, header.js) |
 | leaving the page | `leaving/` | `#leaving` | `leaving.changes`, `leaving.signOut` (header.js, login.js) |
 
 Beside them, `MassimoParts` carries what every part shares:
@@ -3562,6 +3878,8 @@ the session's number first), `serverEvent` (a server's event of the stream,
 for the parts that follow the server while their page is shown),
 `pages` (the pages' store of `shared/pages.ts`: `showView`, `isShown`,
 `mayShow`, `showAddress`, `shown`),
+`askPassword` (the password asked again, `shared/passwordask.tsx`,
+which `api()` and `apiRaw()` of `app.js` open),
 `session` and `stillSession` (the session's number,
 which a plain load takes before its request,
 UiParts D212) and `minute` (the page's minute at once,
@@ -3856,9 +4174,17 @@ its `nothing` or its `refused` by the preview's `code` and `params`;
 and for an error kept with a step or a run, by its `error`, `code` and `params`:
 a restore that stopped (`backups/`), the last failed reboot and why the reboot
 and the restart are not offered (`maintenance/`, their `blocked_code`),
-why updates cannot be started (`software/`),
+what the next start refuses of the settings (`maintenance/`,
+a refusal's `code`),
+why updates cannot be started, and why a release check, a package source,
+a start or the backup before an update failed (`software/`),
 a device a room's configuration did not reach (`rooms/configuration.ts`),
-a log line's error and a command's step (`log/`);
+a log line's error and a command's step (`log/`),
+a Cube's proxy that does not listen and the certificate
+of the proxy in front of the server (`sysinfo/`, `cubes/`,
+their `error_code`),
+and the server backups' errors, stored and live, a restore's refusals
+and errors among them (`serverbackups/`, `signin/FromBackup.tsx`);
 one kept before the codes by its English `error`;
 it is text, set as text, never markup.
 A refusal shows where the user acted, on its tile's or its card's line,
@@ -3971,7 +4297,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `TextField` | `field.tsx` | a row with a text input that shows a stored text, from its draft, or a free text (a name offered) by `value` and `set`, or, with neither, a field not controlled that its caller reads through `inputRef` (the sign-in card's, UiParts D210); with `row={false}` the input alone, standing in a tile's head (the log's search), as plain as written: `aria` its name for a screen reader, no name, `autocomplete` or `spellcheck` of its own | `label`, `id`, `name`, `draft` and `show`, or `value` and `set`, or `inputRef` alone; `wide` (on by default), `unit`, `hint`, `help`, `cls`, `limit`, `placeholder`, `type` (`password` too, by `value` and `set` or not controlled, never a draft; `search`), `autocomplete`, `inputCls` (the input's class, `mono` for a key), `maxLength`, `pattern`, `required`, `disabled`, `inputRef`, `row`, `aria`, `describedBy` (the ids of a note the caller draws under the row that describes the input: a target's field warned of) |
 | `NumberField`, `numberNorm` | `field.tsx` | a number input that shows a stored number (`numberInput`), its draft the input's text, "" for none, or a free number (a time) by `value` and `set`; with `row={false}` the input alone, in a row of the caller's, which draws its notice (`Meanwhile`); how such a draft compares, as a number | `label`, `id`, `name`, `min`, `max`, `step`, `draft` and `show`, or `value` and `set`; `aria` (its name where no label names it), `disabled`, `inputMode` (the keyboard a phone offers: `numeric` for the reboot's delay), `inputRef`, `onChange` (told of the value as the field is left changed: My settings' poll, saved then), `row`, and a row's `wide`, `unit`, `hint`, `help`, `cls`, `limit`, `describedBy` (as `TextField`'s); `v` |
 | `Select` | `field.tsx` | a row with a select, its options (`SelectOption`) each kept while it is the same; with `row={false}` the select alone, in a row of the caller's, which draws its notice, or standing in a tile's head (the log's choices) | `label`, `id`, `name`, `options` (`[value, label, disabled]` or `{ group, options }`), `value` and `onChange`, or `draft` and `show`; `row`, `wide`, `unit`, `hint`, `hintId` (the hint's id, which the select names as its description: the update channel's note, which changes with the choice), `help`, `cls`, `disabled`, `before` (between the label with its help and the select: a drawing's preview), `after` (after the select in its row: the language's note of a machine translation); without a row `aria` (its name for a screen reader) and `selectCls` (its own class, `hidden` for a choice left out); `describedBy` (as `TextField`'s, beside the hint) |
-| `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes }`); `choice` |
+| `StepSelect`, `stepOf` | `steps.tsx` | a setting's row with its list of steps, saved at once (`useSetRow`; AP ServerLimits v1.1, D14-A): **Default** first, named with its value and sent as null, then the steps and a stored value that is none of them, named by one rule (`durationLabel`, `daysLabel`); the steps the server would refuse off, the default too, by `allowed`, read at each drawing, so that a closed list the arrow keys move skips them; the line under it, which the list names as its description; read-only where the setting's `fixed_by` names what decides it; disabled until the setting is read (`useSetRow`'s `unread`); the row's line, and its question where a choice asks first (the Limits card's rows, the Cube intervals); a choice as it is saved, a step, null for the default, NaN for no choice | `id` (the list's; its hint's with `-text`, its line's with `-msg`), `title`, `cls` (the row's), `setting` (as the API gives it, null before it is read), `read` (its values in the list's unit), `steps`, `kind` (`duration`, in seconds, or `days`), `zero` (the row's word for 0: Off, Forever), `allowed(n)`, `hint`, `save(n \| null)`, `line`, `failed`, `ask` (`{ held, when(n \| null), text(value), yes }`); `choice` |
 | `DateTime` | `field.tsx` | a date and time field (`datetime-local`), its value as the input takes it; with a limit, the limit's line before it and the field marked while the value is refused, as a number field's | `value`, `set`, `id`, `cls`, `step`, `required`, `disabled`, `inputRef`, `limit` (needs `id`) |
 | `localOf`, `isoOf` | `time.ts` | a `DateTime`'s value and the API's time as each other, for a field that shows a stored end and sends it (a user's end); the draft compares the field's minute, all it holds | `iso`; `local` |
 | `fmtWhen` | `time.ts` | an API time as date and time in the page's language, the hour of 24 (a backup's time, a device's in Notifications) | `iso` |
@@ -3993,10 +4319,12 @@ for the first owner's toast and the log's `open_setup` line.
 | `Question` | `question.tsx` | a question in the page, No and Yes, Escape for No, the focus on No as it is drawn (`confirmBox`), or with `stay` where it was: on a list whose choice the question follows as the arrow keys move through it (the Limits card's log), No and Yes reached by Tab | `text`, `yes`, `no`, `onYes` (its request's promise), `onNo`, `boxRef` (`useAsk`'s `box`), `stay`, `off` (Yes off while what it waits for runs: the row's own save) |
 | `useAsk` | `question.tsx` | a row that asks in its own place, the focus back on its button in the drawing's own turn, as `confirmInPlace` gave it at once (a layout effect); with `held`, whether it asks is a store's live state, which the store takes back where what it asked about changed and at a sign-out (a part drawn once for the page's life: Software update, Maintenance); a question the store takes back while the focus is in its box (`box`, handed to the `Question`'s `boxRef`, judged as the drawing that takes it away begins) gives it back to the button, or to the row where the button cannot take it, in the same turn; `done(false)` gives it to nothing, as before | `held` (`{ asking }`); gives `asking`, `ask`, `done`, `ref`, `row` (the row of the caller's, which holds the focus with `tabindex` -1 until it leaves, where the button cannot), `box` |
 | `useBusy`, `busyProps` | `question.tsx` | a button's request under way: busy, off, `aria-busy` (`whileBusy`, `setBusy`); with an epoch, a request belongs to the epoch it ran in, the button ready again in a later one (the sign-in card's opening) | `useBusy(epoch)`, `run(fn)`; `busyProps(cls, busy, off)` |
-| `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (the password sign-in, a capability for every role, whether integrations may ask, an integration's Enabled) | `stored`; gives `value`, `busy`, `set(v, fn)` |
-| `useSetRow`, `RowLine`, `RowAsk` | `question.tsx` | a row whose control saves its choice at once (`useSetAtOnce`; AP ServerLimits v1.1, D18-A), giving each place of the row what it draws: the control its value, change and ref; the line, "Saved: {value}." with the choice as `named` names it, taken back after `RESULT_FADE_MS` (`fader`), or `failed`'s text of the error, which stays until the next try, each try starting with the line empty; with `ask`, the question's properties while a choice asks first in the row, the focus left on the control, Escape on the row being Cancel; the line kept by the row's store (`RowLine`), which says there too that a read failed and takes it back as its page is shown again and at a sign-out (a `StepSelect`, the announcement on the LAN) | `stored`, `save(v)` (fails with the error), `{ line, named, failed, ask }`; gives `value`, `change`, `ref`, `row`, `keys`, `line`, `question`; `get()`, `set(res)`; `held`, `when(v)`, `text(v)`, `yes` |
+| `useSetAtOnce` | `question.tsx` | a setting saved at once, a switch without a Save: the user's choice shown while its request runs, the control on so that the focus stays on it, a change meanwhile sending nothing and drawn back, then what is stored, the old value where it was refused (a capability for every role, an integration's Enabled; for one read after it is drawn, `useSetOnceRead`) | `stored`; gives `value`, `busy`, `set(v, fn)` |
+| `useSetOnceRead` | `question.tsx` | `useSetAtOnce` for a setting whose stored value is read after its control is drawn: unread until a read has given it, the control disabled meanwhile (the password sign-in, the password fields' eye, whether integrations may ask; through `useSetRow`, the announcement, and through `StepSelect` the Cube intervals and the Limits card's rows) | `stored` (null until read), `blank` (what the control shows meanwhile); gives what `useSetAtOnce` gives and `unread` |
+| `useSetRow`, `RowLine`, `RowAsk` | `question.tsx` | a row whose control saves its choice at once (`useSetAtOnce`; AP ServerLimits v1.1, D18-A), giving each place of the row what it draws: the control its value, change and ref; the line, "Saved: {value}." with the choice as `named` names it, taken back after `RESULT_FADE_MS` (`fader`), or `failed`'s text of the error, which stays until the next try, each try starting with the line empty; with `ask`, the question's properties while a choice asks first in the row, the focus left on the control, Escape on the row being Cancel; the line kept by the row's store (`RowLine`), which says there too that a read failed and takes it back as its page is shown again and at a sign-out; until a read has given the stored value, `blank` shown and the control disabled (`useSetOnceRead`'s `unread`) (a `StepSelect`, the announcement on the LAN) | `stored` (null until read), `save(v)` (fails with the error), `{ blank, line, named, failed, ask }`; gives `value`, `change`, `ref`, `row`, `keys`, `line`, `question`, `unread`; `get()`, `set(res)`; `held`, `when(v)`, `text(v)`, `yes` |
 | `BusyButton` | `question.tsx` | a button that sends a request and turns until its answer (`useBusy`, `busyProps`), a click meanwhile sending nothing | `id`, `cls`, `label`, `run`, `aria` (its name where the text is not enough), `off` (kept off: a request that may not be sent now), `data` (its `data-` attributes: a Link button's provider), `epoch` (`useBusy`'s: the sign-in card's opening) |
 | `Modal` | `dialog.tsx` | a modal `<dialog>` whose content is its caller's, open while `shown`, the focus on `focusRef`'s element as it opens, else where the browser puts it, given back where it was when it closes; a close of the browser's, Escape among it, runs `onClose`, and while `held` (a request under way) Escape leaves it open and a close all the same opens it again (a server backup's restore) | `shown`, `title` (its heading, which names it), `cls`, `held`, `focusRef`, `onClose` |
+| `askPassword`, `closeAsk` | `passwordask.tsx` | the password asked again (AP KeyLife v1.3, Block 9): for a refusal `403 password_needed` that `api()` and `apiRaw()` of `app.js` meet, a `Modal` (`dialog.password-ask`) drawn into `#password-ask` at the first ask, by the refusal's `way`: `password`, the user's password (`PasswordField`), a wrong one said in the dialog (`login.wrong`; with the password sign-in off, `passwordAsk.wrongOrOld`, that one of the old kind is changed in My profile first), whose proof (`signIn` with the purpose proof) sends the change once more with `X-Massimo-Password-Proof`; `first`, the server's first password (`NewPassword` with its suggestion), set by `PUT …/users/{own}` and then proved, a failed sign-in after a set password tried again alone; `provider`, a sign-in through each provider the user has an account at, which leaves the page and comes back signed in anew, the change to be made again, in the app the line to sign out and in again; `none`, who can give the user a password, a manager or `massimo user passwd` on the box; Cancel, Escape and a sign-out (`closeAsk`, `MassimoParts.signedOut`) answer none, and the change fails with the refusal's text; one ask at a time, a second waiting for the first; `MassimoParts.askPassword` | `params` (`{ user, way }`) |
 | `startedAt`, `followStart`, `serverBack` | `restart.ts` | the page following the server through a restart (Maintenance's Restart the server, a server backup's restore): the server's start from `/healthz`, which needs no sign-in, read before the request; then read every 2 s until it is another, when `back` runs and the data are read and the stream opened again (`serverBack`), or after `until` `lost`; a sign-out ends it, and so does the function it returns | –; `before`, `until`, `back(now)`, `lost`; – |
 | `burstReader` | `burst.ts` | one read for a burst of the stream's events: a read in flight and at most one more after it, which reads what the events meanwhile asked for, none asked for in the session before (the parts that follow the server while shown) | `read(what)`, the reads by name; gives `ask(...what)` |
 | `session`, `stillSession`, `newSession` | `session.ts` | the session's number, raised by `MassimoParts.signedOut` before anything is forgotten: a store takes it before an await and drops the answer, its message and its next timer where it changed; `actionRunner`'s `bound` does so for a runner, and a plain load takes it as `MassimoParts.session()` | –; `n`; – |
@@ -4012,7 +4340,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `Brand`, `BrandName` | `brand.tsx` | Massimo's logo and small mark from the sprite (`brandMarks` of `components.js`, which draws them over the skeleton's `data-brand`), of which the place's style shows one, hidden from screen readers: ☰'s first row; `BrandName`, the big name under the logo, the first owner's form and the sign-in's card | |
 | `page`, `isShown`, `showView`, `onView`, `mayShow`, `setAddress`, `definePages`, `pagesPart` | `pages.ts` | the page of the main area shown, a signal: a drawing that reads `page.value` follows it, `isShown` asks at that moment and follows nothing (a handler, a reader, a timer), so that no request is sent again at a change of page; showing a page puts it into the address, as a new entry of the history or in place of the current one, and brings each page back at the scroll it was left at; `onView` runs at each showing, on the `viewshown` event, told the page it was shown in place of, null where it was shown already (Rooms' poll, `homeShown` of `app.js`); `mayShow` says who may open which, reading who is in; a page with an address of its own (the log's, `ui/src/log/index.tsx`) hands it over with `ownAddress`, a card's region what the card's address holds after its `?` with `readCardAddress` (My profile's key to mark), told of every address read, null for another, before the page is shown; the page's chrome hands over the pages at the start (`definePages`, `chrome/pages.ts`), the log puts its choices into the address in place (`setAddress`), and the plain code calls these as `MassimoParts.pages` (`pagesPart`) | `view`, `address`, `card`; `view`, `fn(left)`; `card`, `read(q)` |
 | `userPath`, `Run`, `loadTokens`, `revokeToken`, `revokeOwn`, `createKey`, `setTokenLife`, `rekeyToken`, `loadIdentities`, `addIdentity`, `changeIdentity`, `removeIdentity` | `account.ts` | what a user's sessions, keys and identities read and send (`…/users/{name}/tokens`, `…/identities`), for System settings → Users and My profile alike; a change through the caller's runner (`Run`), which reloads what it shows and says how it went in its own line, a text or one made from the answer once it came (a revoke's, which names the keys that went with it, `heirs`); a key made, or a key's new secret (`rekeyToken`, AP KeyLife, Block 5), handed to the caller alone before it reads again; Revoke of the token in use signs out | `name`, `rest`; `run`, `name`, and what each sends |
-| `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile): each with its id and Revoke, a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so in Revoke's place, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key and the key just made, shown once by the read that follows and kept in the part's own state alone, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); a key's line of its life under the idle limit and of its end date (`KeyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, the focus on the form's first field as it opens and back on Change… as it closes) on any API key but the settings file's and the one the page is signed in with, an integration's key's with the end alone, and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`) in place of the row's buttons, the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on it as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key; the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `help` (the group's ⓘ after Create key, My profile's), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list with Revoke, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A) |
+| `Tokens` | `tokens.tsx` | a user's sessions and keys (a user's panel, My profile): each with its id and Revoke, a key made by a key naming its maker (`made_by`) by the list's label, else its id, the settings file's key (`from_settings`) saying so in Revoke's place, "this device" and "its key" by `own`, in the app "this device's key" by the app's status (`app.ts`), Create key and the key just made, shown once by the read that follows and kept in the part's own state alone, a `Copy` of it with its icon, keyed by the key, both named Copy the key, not by the key (AP KeyLife, D1-A); a key's line of its life under the idle limit and of its end date (`KeyLife`: ends …, ends … unless used where that comes first, kept while unused, or the badge Ended and unused since … or ended …) and, where `keeps` or `ends`, a key's Change… (`KeyChange`: where `keeps` the switch Keep while unused, where `ends` the field Ends with No end, each with its draft, Save off until one is changed and sending what changed, Cancel, the focus on the form's first field as it opens and back on Change… as it closes) on any API key but the settings file's, the page's own key among them, the password asked by `api()` where the server asks (`passwordask.tsx`; AP KeyLife v1.3, D39-A), an integration's key's with the end alone, where `manages` is not set no No end on a key with an end date and no date after it (`max`, AP KeyLife, D10-A); and Create key's switch Keep while unused and field Ends, the part's own state (AP KeyLife, Blocks 3 and 4); a date half typed in either Ends (`halfTyped`, the input's `badInput`: its value reads as empty) sends nothing, `say` telling why and the focus back in it, Change…'s form checking it itself (`noValidate`) and No end emptying its input whole; where `ends` and not `listOnly`, a live API key's New secret, asked first (`Question`, `useAsk`) in place of the row's buttons, the question saying that the keys made with it stay, by number where the list holds some (`made_by`), the focus back on it as the question goes, on none of a key that ended, the settings file's, the one the page is signed in with, the one its session was made from or, in the app, the phone's key, nor where `manages` is not set of a key kept while unused (D10-A); the new secret shown in the box of the key just made, under The new secret of key … (AP KeyLife, Block 5); read when its place opens and again at each change of the caller's counter while open, in the app once the last sign-in's revoke is done (`signInRevoked`); an answer after a sign-out dropped; the API key the caller names tinted (`token-marked`), and the caller told of each read drawn with that row (My profile's key of its address) | `u`, `off`, `open`, `reads` (the caller's counter), `run`, `say` (the caller's message line), `labelId` (the new key's field's id), `help` (the group's ⓘ after Create key, My profile's), `marked` (the id of the API key marked), `drawn(row)` (told of each read drawn, with the row marked or null), `listOnly` (the list with Revoke, no new key: an integration's user's), `keeps` (the caller may keep the user's keys from the idle limit, who manages the user: AP KeyLife, D7-A), `ends` (the caller may move the user's keys' end dates, the user itself or who manages it: Block 4, D4-A), `manages` (the caller manages the user, who may move an end later or remove it and give a kept key a new secret: D10-A; `keeps` where not given) |
 | `Identities`, `Changes` | `identities.tsx` | a user's identities at the sign-in providers (a user's panel, My profile): each with what the provider said and Remove; with `changes`, Change of one no sign-in used, a settings form kept by its key, the forms of identities gone or made unchangeable forgotten, and all of them where the box goes off; with `assign`, Assign; `after` what follows the list once read (My profile's Link buttons); `quiet` draws nothing while the list is empty and the caller offers nothing after it (`offer`: My profile's Link buttons, none in the app, where the rows are still named from every provider) | `u`, `off`, `open`, `reads`, `providers` (the enabled ones), `run`, `say`, `title`, `none`, `cls`, `changes` (`key(id)`, `under`, `ui(key)`, `forget(key)`, `show(key)`: the caller's forms and how one is brought into sight), `assign`, `after(list)`, `quiet`, `offer` |
 | `FileButton` | `file.tsx` | a button that opens the browser's choice of a file of the types it accepts, the same file again too | `id` (the button's), `cls`, `label`, `accept`, `off`, `inputId` and `inputLabel` (the input's id and its name in the page's language: the Appearance card's Import…), `onFile(file)` |
 | `saveResponse`, `saveText` | `save.ts` | a file the browser saves: an answer of `apiRaw` under the name its `Content-Disposition` gives (a Cube's backup, the server's), and a text the page holds (a key made for the server's backups), through `downloadBlob` of `components.js` | `resp`, `fallback`, `still` (whether the file is still wanted once it has come: the session it was asked in); `name`, `text` |
@@ -4020,7 +4348,9 @@ for the first owner's toast and the log's `open_setup` line.
 | `UserNameField`, `useNameCheck`, `wordNameError` | `username.tsx` | a new user's login name (Add a user, the first owner's form): checked 2 s after the last keystroke and when left, the store's rule and the names in use; a fixed name clears the line at once; the server's refusal worded alike (a 409, the code `user_name_bad`) | `label`, `id`, `msgId` (the line under it, which describes it), `value` and `set` (Add a user's), or neither, the field not controlled and read through `inputRef` (the first owner's, UiParts D210), `nc` (`useNameCheck(taken)`: `problem`, `say`, `check(v)`, `typed(v)`), `name` (the input's, Add a user's alone), `autocomplete`, `placeholder`, `inputRef`, `typed` (told of each keystroke and change event: the first owner's password line, whose rule takes the name) |
 | `PasswordInput`, `PasswordField`, `reveal` | `password.tsx` | a password's input with its eye, every password field's (AP MobileApp, D84-A): the button at the field's right end, inside its box, labelled Show password and Hide password, `aria-pressed`, that turns the type between `password` and `text`, the value, the caret and the `autocomplete` kept, the click keeping the focus in the field; hidden again at each change of `reset` (the card's openings, a fold's open state) and at the form's submit, in the capture before the form's handler, and when switched off, the type never turned inside a closed fold, but as it opens; no eye while `reveal`, the setting `auth.password_reveal` as `/healthz` says it (`MassimoParts.chrome.reveal`), is not `true`; the field in its row | `id`, `name`, `autocomplete`, `value` and `set`, or `inputRef`, `required`, `disabled`, `placeholder`, `reset`, `describedBy` (the line that describes it), `typed` (told of each keystroke and change event), `invalid`, `shown` (the state whether the password shows, held by the caller, so that two fields turn together), `eye` (false: no eye of its own), `controls` (the other fields its eye turns); the row's `label`, `hint`, `cls`, `rule` (the rule's context words: given, its line under the field, following the value, or the keystrokes, change events and the value at each refusal of a field not controlled, empty again at each change of `reset`), `refused` (the caller's count of the submits the rule refused: the line says so until the next key, the field marked invalid, while its value is still refused), `suggest` (with `rule`, the dice before the eye, labelled by what its next press gives, Suggest five words or Suggest twenty characters: a press fills the field with a suggestion, `shared/suggest.ts`, five words at the first press and at each new start, then twenty characters and five words by turns, each press turning it whatever it fills and a key leaving it, drawn again where the rule refuses it, a controlled field by `set`, one not controlled by its element and an input event, shows it as text while the field holds it, not after an edit, a change by the form, a submit or a new start, and whole in a line right under the field (`<id>-shown`, `translate="no"`), a `Copy` of it with its icon, `quiet`, keyed by the suggestion, both named Copy the password, and writes the rule's line anew; the shown line's place, two lines tall, comes with the first press, empty while the suggestion is not shown, the line emptied as the dialog the field is in closes; a suggestion drawn while another press, a key, a submit, a change from outside (Reset, a save), a new start or a sign-out came, or after either field changed, fills nothing; the line's place, once there, stays through keys; the list not had says so, any other failure that no suggestion could be made), `also` (the form's other field: `set` filled with the suggestion, `get` what it holds), `problem` (what is wrong with the value now, "" for nothing: a red line under the field, `<id>-problem`, its description, the field marked invalid while it says something), `room` (the longest text that line may say, whose place it keeps while empty) |
 | `NewPassword`, `newPasswordProblem` | `password.tsx` | a new password typed twice (My profile's Change password, the first owner's form), one eye, the first field's, showing and hiding both (`PasswordInput`'s `shown`, `eye={false}` on the second, AP MobileApp, Block 20), the second outlined in red with "The two passwords differ." under it (`PasswordField`'s `problem`) while it is not empty and differs (D98-A), the rule's line under the first, free fields of the caller's own state, never a draft, or fields not controlled, read through their refs (the first owner's, UiParts D210); the pair's one check, the rule first (its line says it, the focus then in the first field), then the mismatch (`again` where the repetition is typed: its line says it, the form's line nothing, the focus then in the repetition, D118-A), then none typed | `ids` (the two inputs'), `names` (their name attributes, My profile's alone), `label` (the first's), `value`, `set`, `again`, `setAgain`, `inputRef` (the first's) and `againRef` (the second's), or instead `inputRefs` (the two inputs' refs), `required`, `reset`, `context` (the rule's words), `refused` (the submits the rule refused), `suggest` (the first field's dice, its suggestion filling the second too); `password`, `again`, `context` |
-| `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
+| `passwordProblem`, `passwordRefusal`, `serverNames`, `hostWord`, `passwordSaid`, `PasswordRule` | `password.tsx` | the rule of a new password, as Go's `internal/password` holds it (AP PasswordRules, D7-A, D50-A): `too_short` below 8 code points, `too_long` above 64, then `common` where it is on the server's list of common passwords as typed or lower-cased (where `commonOn` and the list has come), then `context` where it contains a word of the names given, `massimo` or `maxcube` (each name and each run of letters in it, of 4 letters or more, compared lower-cased a code point at a time), `""` where it may be set, the answers of its `testdata/cases.json`, which the UI test gives it through `MassimoParts.passwordProblem`; `passwordRefusal`, the rule with the server's names beside the user's, which every form asks; `serverNames`, the first label of the page's host (`hostWord`, none for an IP address or `localhost`, as Go's `HostWord` answers the hosts of `cases.json` through `MassimoParts.hostWord`) and in the app the name it gives the server; a refusal's words, while typed or for a refused submit; the line under a new password's field (D6-A), drawn by `PasswordField`'s `rule`: the hint with an i while empty, the refusal with a warning's sign or a tick, a refused submit until the next key, what it says of a suggestion (shown, the list not loaded, none found), never the password, a status region written only when what it says changes, its place the tallest of its texts | `password`, `context`; `password`, `names`; `host`; `answer`, `refused`; `id`, `value`, `context`, `refused`, `note`, `fresh` (raised at each suggestion: the line emptied and written again) |
+| `commonPasswords`, `commonOn`, `useListWait` | `password.tsx` | the list of common passwords (AP CommonPasswords): `/ui/common-passwords.bin` fetched once, a fetch running shared, taken only as entries of 5 bytes in order, one that fails tried again at the next call; `commonOn`, whether such are to be refused, as `/healthz` says it (`common_passwords`, `MassimoParts.chrome.commonPasswords`); `PasswordField`'s `rule` asks for the list at the first key; `useListWait`, for a form that sets a new password: `waits`, which its submit handler asks with the event and the new password as its field holds it, true while the password cannot be checked yet, the form submitted again once it can, a password changed and submitted meanwhile held in the first one's place; `question`, which the form draws above its buttons where the list was not had within 5 s, its fetch failed or `/healthz` has not answered (D13-C): `.pw-ask`, Try again (the default, with the focus, busy while it fetches anew, keeping the focus; what was missing coming meanwhile answering the question as a try that got it), Use it anyway (the form submitted, the rest of the rule checked) and Cancel or Escape (the form as typed), the focus then on the submit button; nothing sent or asked where the password changed meanwhile, the form is gone or hidden or the session ended, and nothing at all with the list turned off; `MassimoParts.commonPasswords`, so that the UI test loads it | —; —; `waits(ev, password())`, `question` |
+| `sha1`, `sha1Hex` | `sha1.ts` | SHA-1 (FIPS 180-4) of a text's UTF-8 bytes, synchronous, for the list of common passwords alone, since `crypto.subtle` is a secure context's; a lone surrogate hashed as U+FFFD, as the server reads it; `MassimoParts.sha1Hex`, so that the UI test gives it the texts Go is tested with | `text` |
 | `suggestPassword`, `words`, `chars`, `wordList` | `suggest.ts` | a suggested password (AP PasswordRules, D14-A to D19-A): five words of EFF's long list joined by "-" or twenty characters of the 56 letters and digits without `0 O o 1 l I`, picked by `crypto.getRandomValues` without bias (a word's 32-bit number at or above floor(2^32 / 7776) × 7776, a character's byte at or above 224, drawn again), drawn again where the rule given refuses it, at most 20 times, null after; the list `/ui/words-en.txt` fetched once at the first suggestion of words, a fetch running shared, taken only as 7,776 lines of the list's form (`a-z`, `-` inside, none twice), one that fails a `ListError`, tried again at the next; which kind a press asks for is its field's (`PasswordField`), nothing kept in the browser; `MassimoParts.suggestPassword`, so that the UI test draws a thousand | `kind`, `refused(password)`; `list`; —; — |
 | `toServers` | `app.ts` | back to the app's servers where the page is in the app (`appConnect` of `login.js`): ☰'s Select server, the sign-in's ☰ and Cancels, the first owner's Cancel | |
 | `toServerSettings`, `toAppSettings` | `app.ts` | to this server's settings and to the app's on the app's own page (`appServerSettings` and `appAppSettings` of `login.js`, contract version 5): ☰'s two entries before Select server | |
@@ -4034,7 +4364,7 @@ for the first owner's toast and the log's `open_setup` line.
 | `cubePath` | `path.ts` | a Cube's path in the API, which every part's request about a Cube starts from, Backup and restore's too; `base()` of `app.js` is its next user, with its block | `serial` |
 | `hid` | `cls.ts` | the class `hidden`, with its space, for an element kept in its place and hidden | `off` |
 | `PutForm`, `newPut` | `put.tsx` | the form that puts a device in no room into one (with `structure`), wherever such a device is shown, a device that joined while its Cube pairs or one of the devices without a room: its name (with `rename`), offered for the room chosen until one is typed (D200-A) and marked where it is too long for the Cube (D201), the room, for a thermostat the copy of the room's settings (with `configure`), on by default, then `PUT …/devices/{rf}` and its outcome; what the caller keeps of it, live; the room chosen is pinned at its first drawing, the first of the rooms, and moves only where it is gone; a part with state that two regions draw, its texts its own (`put.…`, `help.putCopy`, and `name.long` for the name's limit) | `id` (its fields' ids' beginning), `serial`, `dev`, `rooms`, `put` (what `newPut` makes: the name typed, the room and the copy, the request under way, the outcome, done), `reload` (what follows the request, before `onDone` or `onFail`), `onDone`, `onFail`, `onCancel` (its Cancel, of the class `form-cancel`, none without), `focus` (its first field takes the focus when it comes) |
-| `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks in its place before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |
+| `RepairButton`, `RepairBox`, `toggleRepair`, `repairScope`, `forgetRepairs` | `repair.tsx` | the repairs of a Cube, a room or a device (with `repair`), wherever it is shown (Rooms, Repairs): the button that opens and closes the box of a scope, and the box while it is open, each repair with its preview (`GET`, which sends nothing), its cost, its lines in expert mode, a name it asks for, and Run… that asks in its place before it sends (`POST` with the preview's plan), "unlink all and re-link" warning first and asking twice; a device's Wake up without a preview, its button sending it at once; a box's state kept by its scope, live, across its being drawn again, a question gone wherever its preview is read again, nothing read for a box closed meanwhile; the box opened from elsewhere (a tile's ⋯); a box's scope; every box forgotten at a sign-out and for another user after a 401 (`MassimoParts.signedOut`); a part with state that two regions draw, its texts its own (`repair.…`, and `name.long` for the name's limit) | `scope`, `kind` (`cube`, `room`, `device`), `path` (the API path its routes hang off), `label` (what it repairs, in its accessible name), `skip` (the repairs it leaves out), `names(room)` (the names of a room's devices, for the name a listing offers); `scope`; `scope`, `kind`, `path`, `{ skip, names }`; `serial`, `kind`, `id`; – |
 | `NAME_BYTES`, `byteLength`, `nameFits`, `defaultDeviceName` | `name.ts` | a name as the Cube keeps it, at most 32 bytes of UTF-8; the name a device is offered in a room, "<room> <type> <n>" with the lowest free number whatever the case (D185, D200-A), as the server's default; the text of the limit, `name.long`, is the shared parts' | –; `s`; `s`; `room`, `word`, `taken` |
 
 What the table cannot say:
@@ -4405,14 +4735,16 @@ its entry's name the text key in `data-title`;
 a ☰ entry's disk after its name (`Menu.tsx`,
 the forms of each page in `chrome/pages.ts`:
 System settings' `users roles providers integrations`; Cube settings' `cube`;
-Personal settings' `profile scheme`); ☰'s mark at its corner,
-the worse of the log's,
+Personal settings' `profile scheme`);
+☰'s badge at its bottom corner (`span.menu-badge`,
+there while it holds a mark or a count):
+its mark, the worse of the log's,
 which the log's part (`ui/src/log/alerts.ts`) hands it as
 `MassimoParts.chrome.log(unseen, open, tone)`,
 and the forms' of every entry (`unsavedTone`),
-with ☰'s name and tooltip;
-the log's count, "2/5" or "5" (`LogCount`),
-at ☰'s top corner and at its Log entry's end.
+named in ☰'s name and tooltip,
+then the log's count, "2/5" or "5" (`LogCount`),
+which its Log entry shows at its end too.
 ☰ and the header's page buttons are the chrome's too (AP UiParts Block 14,
 `ui/src/chrome/Menu.tsx`),
 drawn into the header's `nav#nav`: ↑, Rooms and ☰,

@@ -18,7 +18,16 @@ package server
 // unconfirmed write (D15-A) and a wall thermostat's mode reset
 // (D16-A), whose counterpart may never come, by whichever comes first;
 // any other kind something else settles is not settled by hand
-// (D12-A). A person's mark of an alert seen hides it
+// (D12-A). A failed sign-in is settled by a person alone, and no later
+// sign-in settles it, since whoever signs in need not be who failed (AP
+// FailedSignIns v1.0, D1-C): by a holder of users any name's, by a
+// holder of guests that of a guest it reaches, and by the person of the
+// name, since the account was made (D11-A). Who may settle it by users
+// or guests has it among the alerts also without audit (D9-A); a
+// person's own are in GET /api/v1/me (D5-B). Its settled line is the
+// audit's, as its own line is, and the alerts read the settled lines
+// whatever their reader may see, so that a settle holds for everyone
+// (D10-A). A person's mark of an alert seen hides it
 // from that person alone, unless the alerts are asked for with the
 // marked ones (seen=true), every open alert and whether it is seen
 // (D2-B), each with its line on request (lines=true, D4-A). A device's
@@ -32,6 +41,7 @@ package server
 // level's event is at info, no alert.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -76,9 +86,10 @@ type settleRule struct {
 // settleRules are the kinds the server writes at warn or error, with
 // what settles each; one with neither by nor ends, or missing, is
 // settled by a person (bySettle), as proxy_discarded and
-// proxy_delete_refused are, which say what was refused once, and one
-// with hand by a person too, beside its counterpart.
-// TestSettleRulesKnowTheirKinds holds them to eventKinds.
+// proxy_delete_refused are, which say what was refused once, and
+// login_failed, by who may (signInRights), and one with hand by a
+// person too, beside its counterpart. TestSettleRulesKnowTheirKinds
+// holds them to eventKinds.
 var settleRules = map[string]settleRule{
 	// the Cube's connection lost, or held while the link was down
 	"disconnected": {by: []string{"connected"}},
@@ -92,6 +103,14 @@ var settleRules = map[string]settleRule{
 	// event, a step to full or back to short, or the reading that has
 	// them free again (slots.go)
 	"slots": {by: []string{"slots"}, any: true},
+	// the Cube's clock more than 5 minutes off the server's at a
+	// greeting: the next cube_clock event, the greeting that has it within
+	// (cube_clock.go)
+	"cube_clock": {by: []string{"cube_clock"}, any: true},
+	// a device's clock off by clock_warn or clock_error at its switch
+	// points: the same device's next clock event, at ok, or at the other
+	// level, which is the alert then (device_clock.go)
+	"clock": {by: []string{"clock"}, match: sameClock, any: true},
 	// a C line and the metadata, or the members of a room, that differ:
 	// the check that finds them agree again (congruence.go)
 	"mismatch": {by: []string{"mismatch"}, match: sameMismatch},
@@ -118,9 +137,13 @@ var settleRules = map[string]settleRule{
 	// (drift.go)
 	"disagree": {by: []string{"disagree"}, match: roomCheckSettles},
 	"drift":    {by: []string{"drift"}, match: roomCheckSettles},
+	// a failed sign-in: a person's settle alone, of who may settle it
+	// (signInRights), and no later sign-in of the name (AP FailedSignIns
+	// v1.0, D1-C)
+	"login_failed": {},
 	// the server's own: an update failed or rolled back, the log's file
-	// not rotated, a failed sign-in, an address locked out, a restart, a
-	// reboot or an update not started; a settings file read again whose
+	// not rotated, an address locked out, a restart, a reboot or an
+	// update not started; a settings file read again whose
 	// value the next start refuses, or that does not parse or is there
 	// but cannot be read, or with a note on its lines: the file read
 	// again, a change or none, a warning too, whose line holds all that
@@ -130,7 +153,6 @@ var settleRules = map[string]settleRule{
 	"update_result": {by: []string{"update_result"}},
 	"log_rotated":   {by: []string{"log_rotated"}},
 	"settings_read": {by: []string{"settings_read", "server_started"}, any: true},
-	"login_failed":  {by: []string{"login"}, match: sameUser},
 	"locked_out":    {ends: lockoutEnds},
 	"restart":       {by: []string{"server_started"}},
 	"reboot":        {by: []string{"server_started"}},
@@ -185,6 +207,11 @@ func returnSettles(alert, later *event) bool {
 		}
 	}
 	return false
+}
+
+// sameClock: a later clock event of the same device.
+func sameClock(alert, later *event) bool {
+	return later.Device == alert.Device
 }
 
 // batteryOK: a later battery event of the same device whose level is ok.
@@ -271,11 +298,6 @@ func sameFlagCleared(alert, later *event) bool {
 	return later.Device == alert.Device && summaryText(later, "what") == watchClear && summaryText(later, "flag") == summaryText(alert, "flag")
 }
 
-// sameUser: a later sign-in of the same login name.
-func sameUser(alert, later *event) bool {
-	return summaryText(later, "user") == summaryText(alert, "user")
-}
-
 // holdEnds is when a hold ends: the duty cycle's reset, or the wait for
 // the memory slots.
 func holdEnds(ev *event) time.Time {
@@ -313,8 +335,8 @@ type logAlert struct {
 	// Seen, with seen=true, says whether the signed-in person marked it
 	// seen; absent without.
 	Seen *bool `json:"seen,omitempty"`
-	// Settle says that a person settles it (settleLogAlert), true or
-	// absent.
+	// Settle says that a person settles it (settleLogAlert), and of a
+	// failed sign-in that the reader may (signInRights); true or absent.
 	Settle bool `json:"settle,omitempty"`
 	// Line, with lines=true, is its line as GET /api/v1/log lists it;
 	// absent without.
@@ -331,7 +353,8 @@ type logAlertsView struct {
 }
 
 // alertOf is the alert of a line; a line's own, not a device's flag,
-// says whether a person settles it.
+// says whether a person settles it, which of a failed sign-in is then
+// the reader's to say (logAlerts).
 func alertOf(ev *event, level, flag string) logAlert {
 	line := *ev
 	return logAlert{ID: ev.ID, Kind: ev.Kind, Level: level, CubeSerial: ev.CubeSerial, Device: ev.Device, Serial: ev.Serial, Flag: flag, Time: ev.Time,
@@ -345,9 +368,9 @@ func belowWarn(ev *event) bool {
 }
 
 // unsettled are the warnings and errors of lines (oldest first) that no
-// later event of settling settles, or that have not ended by now; of a
-// kind a person settles, no later settled line names (settledBy), nor,
-// where it has one, its counterpart.
+// later event of settling, later by its id, settles, or that have not
+// ended by now; of a kind a person settles, no later settled line names
+// (settledBy), nor, where it has one, its counterpart.
 func unsettled(lines, settling []event, now time.Time) []logAlert {
 	var out []logAlert
 	for i := range lines {
@@ -373,14 +396,16 @@ func unsettled(lines, settling []event, now time.Time) []logAlert {
 	return out
 }
 
-// logAlerts are the log's unsettled warnings and errors, of every Cube
-// with a row in the store and of the server, audit's lines for an
-// auditor only, and the devices' flags set now, newest first. A Cube
-// without a row keeps its lines in its ring, which the alerts leave out:
-// a mark is kept in the store, by the store's ids; a Cube removed takes
-// its row and so its alerts (D13). The settled lines are read where a
-// line is of a kind a person settles.
-func (s *Server) logAlerts(ctx context.Context, st *store.Store, audit bool) ([]logAlert, error) {
+// logAlerts are the log's unsettled warnings and errors as p reads them,
+// of every Cube with a row in the store and of the server, audit's lines
+// for a holder of audit only, but for the failed sign-ins, which a
+// holder of users or guests without audit sees where it may settle them
+// by that right (AP FailedSignIns v1.0, D9-A), and the devices' flags
+// set now, newest first. A failed sign-in has settle where p may settle
+// it (signInRights). A Cube without a row keeps its lines in its ring,
+// which the alerts leave out: a mark is kept in the store, by the
+// store's ids; a Cube removed takes its row and so its alerts (D13).
+func (s *Server) logAlerts(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
 	cubes := map[int64]string{}
 	rts := map[int64]*runtime{}
 	for _, rt := range s.runtimes() {
@@ -388,30 +413,39 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, audit bool) ([]
 			cubes[id], rts[id] = rt.cubeSerial(), rt
 		}
 	}
+	rights, err := s.signInRightsOf(ctx, st, p)
+	if err != nil {
+		return nil, err
+	}
+	audit := p.has("audit")
 	lines, err := s.storedLog(ctx, st, cubes, logQuery{minLevel: store.LevelWarn, audit: audit, limit: alertScan})
 	if err != nil {
 		return nil, err
 	}
-	var settling []event
-	if len(lines) > 0 {
-		kinds := map[string]bool{}
-		for _, ev := range lines {
-			for _, k := range settleRules[ev.Kind].by {
-				kinds[k] = true
-			}
-			if bySettle(ev.Kind) {
-				kinds["settled"] = true
+	if !audit && (p.has("users") || p.has("guests")) {
+		// Read apart from the audit's other lines, which p does not see,
+		// so that those take no place among the lines read.
+		failed, err := s.failedSignInLines(ctx, st, time.Time{})
+		if err != nil {
+			return nil, err
+		}
+		for i := range failed {
+			if rights.manages(&failed[i]) {
+				lines = append(lines, failed[i])
 			}
 		}
-		for _, k := range slices.Sorted(maps.Keys(kinds)) {
-			later, err := s.storedLog(ctx, st, cubes, logQuery{kind: k, since: lines[0].Time, minLevel: store.LevelDebug, audit: audit, limit: settleScan})
-			if err != nil {
-				return nil, err
-			}
-			settling = append(settling, later...)
-		}
+		slices.SortFunc(lines, func(a, b event) int { return cmp.Compare(a.ID, b.ID) })
+	}
+	settling, err := s.settlingLines(ctx, st, cubes, lines, audit)
+	if err != nil {
+		return nil, err
 	}
 	out := unsettled(lines, settling, time.Now())
+	for i := range out {
+		if out[i].Kind == "login_failed" {
+			out[i].Settle = rights.may(out[i].line)
+		}
+	}
 	for _, id := range slices.Sorted(maps.Keys(rts)) {
 		flags, err := s.flagAlerts(ctx, st, id, rts[id])
 		if err != nil {
@@ -420,6 +454,124 @@ func (s *Server) logAlerts(ctx context.Context, st *store.Store, audit bool) ([]
 		out = append(out, flags...)
 	}
 	slices.SortFunc(out, func(a, b logAlert) int { return int(b.ID - a.ID) })
+	return out, nil
+}
+
+// settlingLines are the later lines that may settle lines (oldest
+// first), of the Cubes of cubes and the server's, logged after the
+// first of lines: after by the log's ids, as unsettled tells a later
+// line, not by the lines' times, which a clock set back between them
+// turns round (AP ClockWakeup v1.1, Block 5). They are the newest
+// settleScan of each kind that settles one of lines, audit's for an
+// auditor only; and, where one is of a kind a person settles, the
+// settled lines whatever the reader may see, a failed sign-in's being
+// the audit's, so that a settle holds for everyone (AP FailedSignIns
+// v1.0, D10-A).
+func (s *Server) settlingLines(ctx context.Context, st *store.Store, cubes map[int64]string, lines []event, audit bool) ([]event, error) {
+	if len(lines) == 0 {
+		return nil, nil
+	}
+	first := lines[0].ID
+	kinds := map[string]bool{}
+	for _, ev := range lines {
+		first = min(first, ev.ID)
+		for _, k := range settleRules[ev.Kind].by {
+			kinds[k] = true
+		}
+		if bySettle(ev.Kind) {
+			kinds["settled"] = true
+		}
+	}
+	var out []event
+	for _, k := range slices.Sorted(maps.Keys(kinds)) {
+		later, err := s.storedLog(ctx, st, cubes, logQuery{kind: k, after: first, minLevel: store.LevelDebug, audit: audit || k == "settled", limit: settleScan})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, later...)
+	}
+	return out, nil
+}
+
+// failedSignInLines are the newest failed sign-ins at or after since
+// (the zero time for any), alertScan at most, oldest first: lines of the
+// server's and of the audit, read apart from its other lines.
+func (s *Server) failedSignInLines(ctx context.Context, st *store.Store, since time.Time) ([]event, error) {
+	return s.storedLog(ctx, st, nil, logQuery{kind: "login_failed", since: since, minLevel: store.LevelWarn, audit: true, limit: alertScan})
+}
+
+// signInName is the name a sign-in's line has in its user, the one
+// typed or a provider's, as the store keeps names.
+func signInName(line *event) string { return store.NormalName(summaryText(line, "user")) }
+
+// ownFailedSignIn reports whether a failed sign-in's line is p's own: of
+// its name, the rights of an own name being a regular user's alone,
+// never a call's through an integration (selfOf), and not before the
+// account was made, so that a name taken again inherits nothing of a
+// removed user's (AP FailedSignIns v1.0, D11-A).
+func ownFailedSignIn(p *principal, line *event) bool {
+	return selfOf(p, signInName(line)) && !line.Time.Before(p.user.CreatedAt)
+}
+
+// signInRights are what a principal may settle of the failed sign-ins,
+// by the name their lines have (AP FailedSignIns v1.0, D1-C).
+type signInRights struct {
+	p      *principal
+	all    bool            // users: every name's
+	guests map[string]bool // guests: the names of the users it reaches
+}
+
+// signInRightsOf is p's signInRights: with users every name's, which an
+// open server and the server's one token hold; with guests those of the
+// guests it reaches (access.guestOf).
+func (s *Server) signInRightsOf(ctx context.Context, st *store.Store, p *principal) (signInRights, error) {
+	a := s.accessOf(ctx, p, "")
+	rights := signInRights{p: p, all: a.all}
+	if a.all || !a.guests {
+		return rights, nil
+	}
+	users, err := st.Users(ctx)
+	if err != nil {
+		return rights, fail(http.StatusInternalServerError, "%v", err)
+	}
+	rights.guests = map[string]bool{}
+	for _, u := range users {
+		if a.guestOf(u) {
+			rights.guests[u.Name] = true
+		}
+	}
+	return rights, nil
+}
+
+// manages reports whether users or guests lets the principal settle the
+// failed sign-in of a line, and so see it without audit (D9-A).
+func (r signInRights) manages(line *event) bool { return r.all || r.guests[signInName(line)] }
+
+// may reports whether the principal may settle the failed sign-in of a
+// line: by users or guests, or as its own.
+func (r signInRights) may(line *event) bool { return r.manages(line) || ownFailedSignIn(r.p, line) }
+
+// ownFailedSignIns are the failed sign-ins on p's own name that nobody
+// has settled yet (ownFailedSignIn), newest first, each p's to settle,
+// whether p holds audit or not: for GET /api/v1/me (AP FailedSignIns
+// v1.0, D5-B), and for the settle of one that is not among p's alerts.
+// None for anyone but a regular user signed in, not through an
+// integration.
+func (s *Server) ownFailedSignIns(ctx context.Context, st *store.Store, p *principal) ([]logAlert, error) {
+	if !p.named() || !selfOf(p, p.user.Name) {
+		return nil, nil
+	}
+	lines, err := s.failedSignInLines(ctx, st, p.user.CreatedAt)
+	if err != nil {
+		return nil, err
+	}
+	lines = slices.DeleteFunc(lines, func(ev event) bool { return !ownFailedSignIn(p, &ev) })
+	settling, err := s.settlingLines(ctx, st, nil, lines, false)
+	if err != nil {
+		return nil, err
+	}
+	out := unsettled(lines, settling, time.Now())
+	slices.Reverse(out)
 	return out, nil
 }
 
@@ -539,7 +691,7 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 	}
 	out := logAlertsView{Alerts: []logAlert{}}
 	if st := s.opts.Store; st != nil {
-		list, err := s.logAlerts(r.Context(), st, principalOf(r).has("audit"))
+		list, err := s.logAlerts(r.Context(), st, principalOf(r))
 		if err != nil {
 			return err
 		}
@@ -569,13 +721,17 @@ func (s *Server) getLogAlerts(w http.ResponseWriter, r *http.Request) error {
 
 // settleLogAlert handles POST /api/v1/log/alerts/{id}/settle (AP
 // OpenAlerts, D10-B, D12-A, D14-A): the open alert of that id among the
-// signed-in person's alerts, of a kind a person settles, is settled for
-// everyone by a settled line at info in its log, the Cube's or the
-// server's, with the line and its kind, the person named. An id that
-// is no open alert of the person's is 404, also one already settled and
-// an audit line for a person without audit; one of a kind that only
-// something else settles, a device's flag among them, 409. One settle
-// at a time, so that a second finds the first's line.
+// signed-in person's alerts, or among the failed sign-ins on their own
+// name, which need not be among them (AP FailedSignIns v1.0), of a kind
+// a person settles, is settled for everyone by a settled line at info in
+// its log, the Cube's or the server's, with the line and its kind, the
+// person named; a failed sign-in's settled line is the audit's (D10-A).
+// A failed sign-in among the alerts that the person may not settle
+// (signInRights) is 403. An id that is no open alert of the person's is
+// 404, also one already settled and an audit line that the person does
+// not see; one of a kind that only something else settles, a device's
+// flag among them, 409. One settle at a time, so that a second finds
+// the first's line.
 func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
@@ -588,19 +744,34 @@ func (s *Server) settleLogAlert(w http.ResponseWriter, r *http.Request) error {
 	s.settleMu.Lock()
 	defer s.settleMu.Unlock()
 	p := principalOf(r)
-	list, err := s.logAlerts(r.Context(), st, p.has("audit"))
+	list, err := s.logAlerts(r.Context(), st, p)
 	if err != nil {
 		return err
 	}
-	i := slices.IndexFunc(list, func(a logAlert) bool { return a.ID == id })
+	asked := func(a logAlert) bool { return a.ID == id }
+	i := slices.IndexFunc(list, asked)
 	if i < 0 {
-		return refuse(http.StatusNotFound, codeAlertUnknown, id)
+		// A person's own failed sign-in is theirs to settle also where it
+		// is not among their alerts.
+		if list, err = s.ownFailedSignIns(r.Context(), st, p); err != nil {
+			return err
+		}
+		if i = slices.IndexFunc(list, asked); i < 0 {
+			return refuse(http.StatusNotFound, codeAlertUnknown, id)
+		}
 	}
 	a := list[i]
-	if !a.Settle {
+	switch {
+	case a.Settle:
+	case a.Kind == "login_failed":
+		return refuse(http.StatusForbidden, codeAlertSettleForbidden, id)
+	default:
 		return refuse(http.StatusConflict, codeAlertSettledOtherwise, id, a.Kind)
 	}
 	ev := systemEvent("settled", 0, map[string]any{"line": a.ID, "kind": a.Kind})
+	// A failed sign-in's alert is the audit's line, and so is its settle
+	// (D10-A).
+	ev.audit = a.Kind == "login_failed"
 	if p.named() {
 		ev.userID, ev.realUserID = p.user.ID, p.realUserID()
 	}

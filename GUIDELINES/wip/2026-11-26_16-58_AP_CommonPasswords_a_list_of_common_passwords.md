@@ -1,9 +1,8 @@
-# AP CommonPasswords v1.0: Common passwords from Pwned Passwords
+# AP CommonPasswords v1.3: Common passwords from Pwned Passwords
 
 ## TL;DR
 
-For the next version, built by no signal of this one:
-a new password that is one of the commonest is refused,
+For 0.19: a new password that is one of the commonest is refused,
 by Have I Been Pwned's Pwned Passwords, alike in the page,
 the command line and the API;
 a switch turns the list off, and System info then warns.
@@ -11,18 +10,24 @@ a switch turns the list off, and System info then warns.
 - source → Pwned Passwords' range API, every range read once by a tool of its
   own (AccessEnds.D29-E)
 - list → the top 10,000 by count, SHA-1 cut to 5 bytes, sorted: 50,000 bytes
+- short → those known from a clear-text list, read and never shipped,
+  to be under 8 characters, are left out (D2-D)
 - check → length, then common (as typed and lower-cased), then the names
 - page → a SHA-1 of its own: no `crypto.subtle` over plain HTTP
 - off → an option and a variable, for a test server, say;
   System info warns (AccessEnds.D43-A)
 - credits → the terms' words, their one unsettled clause quoted
-- open → D1 to D9, each with the option recommended
+- decided → D1-A, D2-D, D3-A to D9-A, D10-A, D11-A, D12-B, D13-C (2026-12-09)
+- list not to be had at a submit → the user asked: try again, use it anyway,
+  or cancel (D13-C)
 
 ### Blocks
 
 1. Scan: a tool reads every range and writes the commonest as cut hashes
 2. Common: the list refused by the server, the page and the command line;
    the switch and its warning
+3. Ask: the page asks where it cannot check; where the server cannot,
+   System info says why and the page still checks
 
 ## Discussion
 
@@ -71,95 +76,77 @@ each with the option recommended first.
   AccessEnds.D25-A, a pipeline in the note, and D28-A,
   the collection's terms in `NOTICE`, were Openwall's and do not apply.
 
-### Open: the owner's
+### Decided
 
-- **D1.
-  Where the top N comes from.**
-  - **A (recommended).**
-    A full scan of the range API by Block 1's tool, once:
-    today's data, the method repeatable though not the bytes,
-    the corpus growing every day;
-    about 45 GB sent and up to an hour.
-  - **B.**
-    The downloader's own scan with `curl` and `sort`,
-    as one of its issues shows: no code, about 87 GB of disk.
-  - **C.**
-    The head of Pwned Passwords v8's file ordered by prevalence,
-    if it is still served (not verified): the data of December 2021.
-- **D2.
-  How many.**
-  - **A (recommended).**
-    10,000: about 4,000 that can refuse, 50,000 bytes.
-  - **B.**
-    25,000: about 10,000 that can refuse (estimated), 125,000 bytes.
-  - **C.**
-    The short ones recovered and dropped: a cracking step and a tool of its own.
-- **D3.
-  Case.**
-  - **A (recommended).**
-    Refused where the password as typed or lower-cased is listed,
-    so that `PASSWORD1` is as common as `password1` (D10-A's "whatever its
-    case"); the false refusals twice as many.
-  - **B.**
-    As typed alone: `PASSWORD1` may pass.
-- **D4.
-  The cut.**
-  - **A (recommended).**
-    5 bytes: a password not listed is refused about once in 55 million,
-    both lookups counted.
-  - **B.**
-    6 bytes: 10,000 bytes more, once in 14 billion.
-  - **C.**
-    4 bytes: once in 215,000, too often.
-- **D5.
-  The file's form.**
-  - **A (recommended).**
-    Binary, 50,000 bytes, read without parsing,
-    marked binary in `.gitattributes`.
-  - **B.**
-    Lower-case hex, 110,000 bytes, readable by `grep`;
-    never upper case (Analysis, "A trap of upper-case hex").
-- **D6.
-  The page's SHA-1.**
-  - **A (recommended).**
-    The page's own code always: one path, synchronous,
-    as `passwordProblem` is.
-  - **B.**
-    `crypto.subtle` where there is one, the page's own otherwise:
-    two paths, the check asynchronous.
-- **D7.
-  The credits' licence file.**
-  - **A (recommended).**
-    `LICENSE` holds the terms' words, with their addresses and the date read;
-    the Licence cell empty (AccessEnds.D24-A).
-  - **B.**
-    `tools/credits` taught an entry of a notice alone:
-    code and tests for one entry.
-- **D8.
-  What the switch reaches** (raised by AccessEnds.D43-A).
-  - **A (recommended).**
-    Every check of a new password:
-    serve's API and its page, by the option or the variable,
-    and `massimo user`, by the variable, which every command reads from the
-    settings file too;
-    so that a test server's own commands take what its page takes.
-  - **B.**
-    Serve alone; `massimo user` always checks the list.
-- **D9.
-  Where the warning shows** (raised by AccessEnds.D43-A).
-  - **A (recommended).**
-    System info: a warn badge on its card's head and a line among its facts,
-    naming the option and the variable;
-    and a Warn line in the log at the start.
-  - **B.**
-    System info's line alone.
+The owner, 2026-12-09, "EXEC+ as recommended, add a parameter to the command to
+provide a file path for a clear-text list",
+so that one's own list can be used, RockYou's or any other.
+
+- **D1-A, where the top N comes from:**
+  a full scan of the range API by Block 1's tool, once;
+  about 45 GB and up to an hour.
+  Not taken: `curl` and `sort` (B, about 87 GB of disk,
+  a missing range easily unnoticed);
+  version 8's file by prevalence (C, data of December 2021).
+- **D2-D, how many:**
+  the top 10,000 once those are left out that a clear-text list shows to be
+  shorter than the rule's 8 characters, and so could never refuse.
+  The list is the one the tool's `-short-list` names;
+  the run of this plan takes SecLists' list of the 1,000,000 commonest.
+  It is read from the maintainer's disk and never committed or shipped.
+  A short password it does not hold stays in, which costs a place and no more.
+  Not taken: 10,000 as they come (A, about 4,000 that can refuse);
+  25,000 (B, 125,000 bytes);
+  the short ones recovered by hashing every short string (C).
+- **D3-A, case:**
+  refused where the password as typed or lower-cased is listed.
+- **D4-A, the cut:** 5 bytes.
+- **D5-A, the file's form:** binary, marked so in `.gitattributes`.
+- **D6-A, the page's SHA-1:** the page's own code, always.
+- **D7-A, the credits' licence file:** `LICENSE` holds the terms' words.
+- **D8-A, what the switch reaches:**
+  every check of a new password, `massimo user`'s by the variable.
+- **D9-A, where the warning shows:**
+  System info's badge and line, and a Warn line at the start.
+
+### Decided on the run of Blocks 1 and 2
+
+The owner, 2026-12-09.
+
+- **D10-A, CodeQL's alert on the SHA-1:**
+  dismissed as a false positive: it is the lookup's key into a public list,
+  and nothing hashed so is stored.
+- **D11-A, SHA-1 not to be had** (`GODEBUG=fips140=only`):
+  no SHA-1 of our own in Go; and, in the owner's words,
+  "a warning in the settings where one would normally turn off the check saying
+  that the check has been disabled on this build due to GODEBUG=fips140=only.
+  Browser still checking."
+  Not taken: leaving the warning as it was; a SHA-1 of our own (C).
+- **D12-B, a browser without `requestSubmit`:**
+  its fallback gets a test (the owner, after first taking A, no test).
+  A check of what the browser can do, with a warning, is the roadmap's,
+  not this plan's.
+- **D13-C, the list not to be had at a submit:**
+  the user is asked, in place of the password going unchecked.
+  Not taken: unchecked in silence (A); no submit without the list (B).
+
+### What the run of Blocks 1 and 2 left
+
+- The terms' unsettled clause is quoted in
+  `third_party/pwned-passwords/NOTICE`; both pages read on 2026-12-09 as the
+  Analysis quotes them.
+- The list's code is `internal/password/common.go`;
+  the credits' entry is named `pwned-passwords`;
+  `.gitignore` lets `common.bin` through its rule for `*.bin`.
+- A password set through OPAQUE is checked by the page alone:
+  the server never sees it.
 
 ### What stays as it is
 
 - The rule's length and names (PasswordRules), the dice and its suggestions:
   a suggestion is never refused by the list (five words of EFF's list or
   twenty of 56 characters).
-- AP SecondFactor, also for the next version: not this plan's.
+- AP SecondFactor, also for 0.19: not this plan's.
 - A release.
 
 ## Analysis
@@ -351,7 +338,7 @@ The terms were read by an investigator, not by a lawyer.
 
 ## Implementation Plan
 
-For the next version: no signal of this version builds it.
+For 0.19, on main.
 Each block is a pull request of its own,
 its run recorded in a NOTE (AGENTS.md §5.4); Block 2 waits for Block 1's run,
 whose output it commits.
@@ -361,7 +348,8 @@ whose output it commits.
 - **Goal:**
   a tool, run once by a maintainer,
   reads every range of Pwned Passwords' range API and writes the commonest N as
-  SHA-1s cut to 5 bytes, sorted (D1-A, D2-A, D4-A, D5-A).
+  SHA-1s cut to 5 bytes, sorted, without those a clear-text list shows to be too
+  short (D1-A, D2-D, D4-A, D5-A).
 - **Changes:**
   1. `tools/pwnedtop/` (new, the standard library alone):
      the 1,048,576 ranges fetched by a pool of workers,
@@ -371,7 +359,15 @@ whose output it commits.
      ties at the N-th count broken by the hashes' order; N × 5 bytes written,
      sorted; printed: the date, the ranges read, the entries seen,
      the N-th count and the file's SHA-256.
-  2. Its flags: `-n` (10,000), `-bytes` (5), `-o` (the file), `-workers`.
+  2. Its flags: `-n` (10,000), `-bytes` (5), `-o` (the file), `-workers`,
+     and `-short-list` (D2-D): a file of passwords in clear text, one a line.
+     Each line of fewer than 8 code points (`password.MinLength`, counted as
+     `Check` counts them) is hashed, as written and lower-cased,
+     and those hashes never enter the heap.
+     Without the flag nothing is left out; a file that cannot be read,
+     or holds no such line, stops the run before the first range is fetched.
+     Printed with it: the list's SHA-256, its lines, the short ones,
+     and how many of the scan's entries they left out.
   3. `tools/pwnedtop/README.md`:
      what it does and costs (about 45 GB and up to an hour),
      that its bytes cannot be had again (the corpus grows every day),
@@ -379,6 +375,8 @@ whose output it commits.
 - **Tests:**
   `tools/pwnedtop`, on an `httptest` server of a few made-up ranges:
   the top N across ranges, ties, the cut, the order,
+  the short list's entries left out and its longer lines not,
+  a short list that cannot be read,
   an MD5 that differs tried again,
   and a range that fails at every try stopping the run with its name.
   Offline; seen failing before the tool.
@@ -392,8 +390,8 @@ whose output it commits.
   `go test ./tools/pwnedtop/...`; `gofmt -l .` prints nothing;
   `go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...`;
   `GUIDELINES/shared/tools/check`.
-  The run itself once, online, by the maintainer at Block 2's start,
-  its printout kept for Block 2's `NOTICE`.
+  The run itself once, online, at Block 2's start,
+  by the owner's go (given 2026-12-09), its printout kept for Block 2's `NOTICE`.
 
 ### Block 2: Common
 
@@ -401,7 +399,7 @@ whose output it commits.
   a new password among the commonest is refused by the server, the page and
   the command line alike, unless the switch turns the list off,
   which System info then says (AccessEnds.D29-E, D43-A, D24-A, D26-A, D27-A;
-  D3-A, D6-A to D9-A).
+  D2-D, D3-A, D6-A to D9-A).
 - **Changes:**
   1. `internal/password/common.bin` (new): Block 1's output;
      `.gitattributes` marks it binary.
@@ -450,7 +448,8 @@ whose output it commits.
      in the form of `third_party/eff-wordlist/`: `LICENSE`,
      the terms' words with their addresses and the date read (D7-A); `NOTICE`,
      the source and its address, the scan's date, ranges and entries, N,
-     the cut, the N-th count, the file's SHA-256,
+     the clear-text list that left the short ones out, by name, address and
+     SHA-256, the cut, the N-th count, the file's SHA-256,
      the attribution "Pwned Passwords,
      by Have I Been Pwned (https://haveibeenpwned.com)",
      and the unsettled clause quoted with the reading taken (AccessEnds.D29-E);
@@ -528,6 +527,53 @@ whose output it commits.
   `GUIDELINES/shared/tools/changelog.sh check --staged --strict`;
   `GUIDELINES/shared/tools/check`.
 
+### Block 3: Ask
+
+- **Goal:**
+  no password goes unchecked in silence, and System info says the truth where
+  the server cannot check (D13-C, D11-A), and the old browser's submit is held by a
+  test (D12-B).
+- **Changes:**
+  1. The page, in one shared part that the five forms of a new password use:
+     at a submit, where the list is loaded, as now;
+     where it is on its way, waited for 5 s at most, as now;
+     where it is still not there, or failed, a message in the form,
+     that the password could not be checked against the common ones, with
+     **Try again** (the default: fetched again, then checked),
+     **Use it anyway** (sent; the length and the names still hold) and
+     **Cancel** (the form as typed).
+     Where `/healthz` has not answered yet, alike.
+     Where the switch turned the list off, nothing is asked.
+     The console's warning in place of the question goes.
+  2. SHA-1 not to be had: `/healthz` says the list is on where the switch left it
+     on, so that the page still checks;
+     `GET /api/v1/system` says besides that the server cannot, and why;
+     System info warns, where it warns of the switch,
+     that the server does not check on this build because of
+     `GODEBUG=fips140=only`, and that the browser still does.
+     The start's Warn line stays.
+  3. The texts in the six languages, FR, IT, NL and PL machine-translated and
+     marked.
+- **Tests,** each seen failing first:
+  the UI's: each of the three answers, with the list's fetch failing and with it
+  held past the wait; nothing asked with the switch off; System info's warning
+  for each of the two causes;
+  a form submitted in a page without `requestSubmit` while the list is on its way
+  (D12-B).
+  Go's: `/healthz` and `GET /api/v1/system` where SHA-1 is not to be had.
+- **Documents:**
+  `docs/ui.md`, `docs/api-v1.md`, the OpenAPI file, `src/api.d.ts`.
+- **CHANGELOG:**
+  Block 2's fragment, amended where it no longer says all of it.
+- **Commit:**
+  `feat(ui): The page asks where it cannot check a password against the common ones`
+- **Verification,** each by its exit code:
+  `make ui`; `go vet` for linux, windows and darwin; `gofmt -l .`;
+  the Go tests of `internal/password`, `internal/server` and `cmd/massimo`;
+  `make ui-check`; `go run ./tools/apitypes -check`;
+  the changed UI test files in all four cases;
+  `GUIDELINES/shared/tools/check`.
+
 ## Proposed commit message
 
 Registered with AP AccessEnds v1.2, in one commit of the plans' own:
@@ -542,7 +588,7 @@ Block 2:
 ```
 fix(security:auth): A common password is refused, by Pwned Passwords
 
-For AP CommonPasswords v1.0, Block 2 (AccessEnds.D29-E, D43-A, D24-A, D26-A, D27-A; D3-A, D6-A to D9-A): a new password among the 10,000 commonest of Have I Been Pwned's Pwned Passwords is refused, as typed or lower-cased, by the users' API, massimo user and the page alike, the list held as SHA-1s cut to 5 bytes. serve's -common-passwords=off, or MASSIMO_COMMON_PASSWORDS=off, turns it off, for a test server, and System info then says so. The credits name the source, its terms and the one clause they leave unsettled.
+For AP CommonPasswords v1.1, Block 2 (AccessEnds.D29-E, D43-A, D24-A, D26-A, D27-A; D2-D, D3-A, D6-A to D9-A): a new password among the 10,000 commonest of Have I Been Pwned's Pwned Passwords is refused, as typed or lower-cased, by the users' API, massimo user and the page alike, the list held as SHA-1s cut to 5 bytes. serve's -common-passwords=off, or MASSIMO_COMMON_PASSWORDS=off, turns it off, for a test server, and System info then says so. The credits name the source, its terms and the one clause they leave unsettled.
 
 Key changes:
 - internal/password: common.bin, Block 1's scan; Check asks it after the length, before the names; ErrCommon.
@@ -564,3 +610,11 @@ Assisted-by: claude-code:claude-opus-5-5
   gate of AP AccessEnds (AccessEnds.D29-E, D43-A) and "PLAN++ as recommended":
   AccessEnds' Block 5 moved here for the next version,
   with what was found on Pwned Passwords; D1 to D9 open, the owner's.
+- v1.1 (2026-12-09): the owner's answers, D1-A, D2-D (new: the short ones left
+  out by a clear-text list that is read and never shipped) and D3-A to D9-A,
+  with the tool's `-short-list` for a list of one's own;
+  for 0.19.
+- v1.2 (2026-12-09): D10-A to D12-A and D13-C, with Block 3, Ask;
+  folds in NOTE CommonPasswords v1.1: how the run went.
+- v1.3 (2026-12-09): D12-B in place of D12-A: Block 3 tests the submit without
+  `requestSubmit`.

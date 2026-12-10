@@ -49,18 +49,22 @@ func TestAStaleCubeAfterTheHold(t *testing.T) {
 	logger, logs := testkit.LogWatch(slog.LevelDebug)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := New(Options{Addr: addr, PollInterval: 100 * time.Millisecond, ReplyTimeout: 50 * time.Millisecond, Backoff: 10 * time.Millisecond,
-		Hold: 200 * time.Millisecond, Logger: logger, Dialer: quickDial})
+	c := New(Options{Addr: addr, PollInterval: testkit.QuickPollInterval, ReplyTimeout: testkit.QuickReplyTimeout, Backoff: 10 * time.Millisecond,
+		Hold: testkit.Scale(200 * time.Millisecond), Logger: logger, Dialer: quickDial})
 	go c.Run(ctx)
 	testkit.Eventually(t, "first greeting", c.Connected)
 	if l := c.Link(); l.State != LinkConnected {
 		t.Fatalf("link %+v, want connected", l)
 	}
 
+	// The hold is a window the wait must catch, scaled; its link is
+	// checked as the wait saw it, since a read after it may come once
+	// the hold is over.
 	srv.SetSilent(true)
-	testkit.Eventually(t, "the hold", func() bool { return c.Link().State == LinkHeld })
-	if l := c.Link(); l.Since.IsZero() || !l.Until.After(l.Since) {
-		t.Errorf("held link %+v: want since and until", l)
+	var held Link
+	testkit.Eventually(t, "the hold", func() bool { held = c.Link(); return held.State == LinkHeld })
+	if held.Since.IsZero() || !held.Until.After(held.Since) {
+		t.Errorf("held link %+v: want since and until", held)
 	}
 	testkit.Eventually(t, "the dead session", srv.HeldDead)
 	srv.SetSilent(false) // the network is back, the Cube still holds the session

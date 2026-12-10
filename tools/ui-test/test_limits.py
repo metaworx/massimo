@@ -19,16 +19,17 @@ days the audit and the finished commands are kept are rows too (Block 6,
 D10-A), the audit's for a holder of audit, each asking before a shorter
 time, each row's question its own. The window contact of the fake Cube's
 greeting is open from the set's start; each test puts the limits back to
-their defaults."""
+their defaults, the window's to the kit's (conftest.py, WINDOW_LIMITS),
+so that no window's time comes in a later test that did not set it."""
 import json
 import sys
 from datetime import datetime, timedelta
 
 import pytest
 
-from conftest import CUBE, api_call
-from helpers import (ROOMS, answered, cleanup, css_hidden, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width, sent_requests,
-                     settled, show_view, stub_me, taken, undo, wait_held, wait_until)
+from conftest import CUBE, WINDOW_LIMITS, api_call
+from helpers import (ROOMS, answered, cleanup, css_hidden, fixed_read, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width,
+                     sent_requests, settled, show_view, stub_me, taken, undo, unhold, wait_held, wait_until)
 from test_maint_updates import settings_change
 from test_rooms import change_room, head_shows
 
@@ -105,8 +106,11 @@ def offs(page, sel):
 
 
 def reset():
-    """A cleanup's step: every limit of the card back at its default, a failure said (undo)."""
-    undo("the limits at their defaults", lambda: api_call("PUT", "api/v1/settings", ALL_DEFAULTS), absent=())
+    """A cleanup's step: every limit of the card back at its default, the
+    window's at the kit's (WINDOW_LIMITS, AP SteadyTests, Block 37), a
+    failure said (undo)."""
+    undo("the limits at their defaults, the window's at the kit's",
+         lambda: api_call("PUT", "api/v1/settings", {**ALL_DEFAULTS, **WINDOW_LIMITS}), absent=())
 
 
 def labels(page, steps, days=False):
@@ -227,7 +231,7 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
                           % (WARN, WARN, json.dumps(said)), 5), "Default, saved, naming it"
         assert limit("window_warn_after").get("set") is False, "the server holds none"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -336,7 +340,10 @@ def test_the_card_is_a_holder_of_settings(page, case):
     """A role with restart and without settings (/me stubbed) opens
     Maintenance without the card, its sections menu without its entry;
     a role holding settings alone opens Maintenance, which it could not
-    before (D6-A), and finds the card with both rows open."""
+    before (D6-A), and finds the card with both rows open, at the defaults
+    it sets, as every test of the file does: the kit's window limits are
+    in effect otherwise (conftest.py, WINDOW_LIMITS)."""
+    api_call("PUT", "api/v1/settings", DEFAULTS)
     try:
         stub_me(page, ["read", "preferences", "restart"])
         assert wait_until(page, "document.body.classList.contains('no-settings') && !document.body.classList.contains('no-maint')", 5), \
@@ -355,7 +362,7 @@ def test_the_card_is_a_holder_of_settings(page, case):
             "both rows, open"
         named_buttons(page, "Maintenance with settings alone")
     finally:
-        cleanup(lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"))
+        cleanup(lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
     show_view(page, "tiles")
 
 
@@ -467,7 +474,7 @@ def test_the_new_rows_send_their_steps(page, case):
         assert got["stale_after_wall"]["value"] == "72h" and got["stale_after_wall"]["in_effect"] == "72h", f"3 days, at once: {got['stale_after_wall']}"
         assert got["log.keep_days"]["value"] == "0" and got["log.keep_days"]["set"] is True, f"Forever: {got['log.keep_days']}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -523,7 +530,7 @@ def test_a_shorter_log_asks_first(page, case):
         released(page, held[3])
         assert api_call("GET", "api/v1/settings")["log.keep_days"]["set"] is False, "the server holds none"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -574,7 +581,7 @@ def test_shorten_waits_for_the_rows_save(page, case):
         assert sent == [{"log.keep_days": 60}, {"log.keep_days": 14}], f"60, then 14: {sent}"
         released(page, held[1])
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -621,7 +628,7 @@ def test_the_arrow_keys_move_through_the_log_while_it_asks(page, case):
         assert sent[1] == {"log.keep_days": 14}, f"14 days: {sent}"
         released(page, held[1])
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -641,8 +648,10 @@ def test_a_threshold_a_flag_fixes_is_read_only(page, case):
     safe_route(page, SETTINGS, fixed)
     try:
         show_view(page, "maint")
-        assert wait_until(page, "document.querySelector('%s').disabled && document.querySelector('%s').disabled" % (STALE, STALE_WALL), 5), \
-            "both thresholds read-only"
+        # disabled before the settings' read too: the lines naming the flag are the read's,
+        # which brought the other rows' settings with it
+        for sel in (STALE, STALE_WALL):
+            assert fixed_read(page, sel, "-stale-after"), f"{sel} read-only, its line naming the flag"
         for sel, hint in ((STALE, "limits.staleHint"), (STALE_WALL, "limits.staleWallHint")):
             want = page.evaluate("""(k) => (t(k) + ' ' + t('maint.intervalFixed', {by: '-stale-after', value: fmtUnit(2, 'minute')}))
               .replace(/\\.\\.$/, '.')""", hint)
@@ -795,7 +804,7 @@ def test_a_saved_line_names_its_value_and_fades(page, case, watch):
         assert wait_until(page, has % json.dumps(said), 5), f"until the next try: {line.inner_text()!r}"
     finally:
         page.clock.resume()
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -874,7 +883,7 @@ def test_the_audit_and_commands_rows_send_their_steps(page, case):
         assert got["audit.keep_days"]["value"] == "0" and got["audit.keep_days"]["set"] is True, f"the audit's Forever: {got['audit.keep_days']}"
         assert got["commands.keep_days"]["set"] is False, f"the commands' default: {got['commands.keep_days']}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -920,7 +929,7 @@ def test_a_shorter_audit_or_commands_time_asks_first(page, case):
         assert got["audit.keep_days"]["value"] == "90" and got["commands.keep_days"]["value"] == "3650", \
             f"the server holds 90 and 3650 days: {got['audit.keep_days']}, {got['commands.keep_days']}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -970,7 +979,7 @@ def test_each_row_asks_on_its_own(page, case):
         frames(page)
         assert sent == [{"log.keep_days": 14}], f"nothing else sent: {sent}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
 
 
@@ -1035,5 +1044,5 @@ def test_the_audit_question_goes_with_its_row(page, case):
         assert row_of(page, AUDIT).locator(".confirm-box").count() == 0, "without its question"
         assert sent == [], f"nothing sent: {sent}"
     finally:
-        cleanup(lambda: page.unroute(SETTINGS), lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
+        cleanup(lambda: unhold(page, SETTINGS, held), lambda: page.unroute("**/api/v1/me"), lambda: page.evaluate("loadMe()"), reset)
     show_view(page, "tiles")

@@ -808,7 +808,8 @@ and one the process environment sets wins over the file's;
 the warning names the path of `MASSIMO_TLS_KEY` by its variable.
 The reload checks the log's level, formats and rotation,
 `MASSIMO_HSTS`, `MASSIMO_TRUSTED_PROXIES`, `MASSIMO_RESTART`, `MASSIMO_SIGHUP`,
-`MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, the TLS settings, the files they name,
+`MASSIMO_REBOOT`, `MASSIMO_ANNOUNCE`, `MASSIMO_COMMON_PASSWORDS`,
+the TLS settings, the files they name,
 and a Cube's `_IGNORE`;
 a check runs where one of its settings changed since the start,
 so a certificate file broken since then, its settings unchanged, is no warning.
@@ -832,6 +833,7 @@ so a write the Cube acknowledged but did not apply cannot leave the server's
 copy wrong for long.
 After a configuration write it reads the device's configuration again for about
 six minutes until the device has taken it,
+once only for a write that changes nothing,
 and after radio writes it reconnects once for the Cube's budget if radiograms
 were pending, at most every 15 minutes (only while `-refresh` is on).
 Writes that a client of the proxy (below) sends,
@@ -920,6 +922,18 @@ It shares port 5353 with the system's own responder (avahi, mDNSResponder,
 Windows' mDNS);
 where multicast is missing, as in a container without it,
 `serve` logs that it is not announced and runs on.
+
+`serve` refuses a new password that is one of the commonest
+(["Command line"](#command-line), `massimo user`).
+`-common-passwords=off`, or `MASSIMO_COMMON_PASSWORDS=off`,
+turns that off, for a test server, say;
+the switch takes the same values as `MASSIMO_REBOOT`.
+The log then warns at each start,
+and System info says that common passwords are accepted.
+Under `GODEBUG=fips140=only`, which refuses the SHA-1 the list is looked up by,
+neither the server nor `massimo user` checks a password against it,
+while the web page still does;
+both warn, and System info says so.
 
 ### Moving to a new box
 
@@ -1026,6 +1040,10 @@ a Cube that holds no radiogram;
 without it the S replies say `0x31`, one radiogram pending,
 for which a `serve` with its periodic refresh on reconnects to read the
 budget two minutes after a write, and the H line says the greeting's own.
+`-clock` keeps the H line's date and time at this computer's time in the
+Cube's own time zone, as a Cube whose clock is right;
+without it they are the greeting's own,
+which `serve` finds off and warns of once (it checks a Cube's clock at each greeting).
 
 The fake carries out the radio commands it acknowledges, as the devices do:
 a setpoint or mode (to every thermostat of the room for a room command),
@@ -1039,6 +1057,9 @@ while a device refuses one naming another room and is flagged with it,
 as the test Cube showed (docs/cube-protocol.md);
 the device list and the C lines then show the change,
 also in a new connection's greeting.
+An `r:` clears the communication error of the devices it lists,
+with or without `-apply`, and keeps the type of the radiogram that failed,
+as the Cube does (docs/cube-protocol.md).
 `-apply-after 30s` applies each command that long after the S reply,
 as a device confirms it after its wakeup,
 and `-apply=false` acknowledges only, as the fake did before.
@@ -1334,19 +1355,30 @@ and `user revoke <name> [<token id>]` revokes one token or every one,
 with the keys a revoked key made and theirs, which it names by id
 where they are not among the tokens it names.
 A new password has 8 to 64 characters; 15 or a few words are better.
+It is none of the commonest passwords,
+by Have I Been Pwned's [Pwned Passwords](https://haveibeenpwned.com/Passwords):
+the 10,000 seen most often, but those too short for the rule anyway,
+as typed or lower-cased;
+`MASSIMO_COMMON_PASSWORDS=off` takes them, for a test server, say.
+Under `GODEBUG=fips140=only` neither `massimo user`, which then warns,
+nor the server checks for them; the web page still does.
 It contains no name of the user's or the box's, whatever the case:
 not the login name, the display name or a word of either,
 not the first label of the box's host name, not `massimo` or `maxcube`,
 each a word where it has 4 letters or more.
 A password set before stays valid,
 but `user rename` asks for one again:
-where the old one is shorter or holds the new name, give a new one there,
+where the old one is shorter, a common one or holds the new name,
+give a new one there,
 or `-no-password`, which leaves the user with its keys only.
 A password set with `user add` or `user passwd` is of `auth_version` 2:
 the command registers it by OPAQUE in its own process,
 with the browser's key stretching, so the web UI signs in with it and the
 server keeps no hash (docs/store.md section 6).
 A script signs in with an API key, not a password.
+An owner who lost the password is given a new one with `user passwd <name>`:
+once the server has had a password, the settings file's key sets none
+without the owner's password (docs/api-v1.md, "The password asked again").
 It opens the store beside a running `serve`;
 run as the service user it acts on the service's,
 for example `sudo -u _massimo massimo user add anna -role operator`.

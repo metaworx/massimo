@@ -30,6 +30,11 @@ const (
 	// open before the web UI shows it amber, then red.
 	WindowWarnKey  = "window_warn_after"
 	WindowAlertKey = "window_alert_after"
+	// ClockWarnKey and ClockErrorKey are how far off a device's clock may
+	// be before it counts as a warning, then an error (AP ClockWakeup
+	// v1.1, Block 5, D9-A).
+	ClockWarnKey  = "clock_warn"
+	ClockErrorKey = "clock_error"
 )
 
 // UpdateChannelKey is the update channel the box follows, one of
@@ -288,6 +293,52 @@ func (s *Store) PasswordLogin(ctx context.Context) bool {
 // The rule alive reads it at each check (tokens.go), so a change applies
 // at once.
 const KeyIdleDaysKey = "auth.key_idle_days"
+
+// WayInKey latches that the server has had a way in of its own, a
+// password or an account at a sign-in provider (AP KeyLife v1.3, D23-A,
+// D36-A): until then, a password, an identity or a provider is set
+// without the password being asked, as the bootstrap's key makes owner
+// without one; once set, never again, whatever is removed later. No
+// API's setting: PUT /api/v1/settings does not take it, and GET does
+// not list it.
+const WayInKey = "auth.way_in"
+
+// WayInEver reports whether the server has ever had a way in: the latch
+// (WayInKey), else a user, a removed one too, with a password of either
+// version, or an account at a sign-in provider, a removed one too, which
+// latches it where found. A latch not written is logged, the next check
+// finding the way in again.
+func (s *Store) WayInEver(ctx context.Context) (bool, error) {
+	if on, ok, err := s.SettingBool(ctx, WayInKey); err != nil {
+		return false, err
+	} else if ok && on {
+		return true, nil
+	}
+	var found bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE password_hash <> '' OR opaque_record IS NOT NULL)
+		OR EXISTS (SELECT 1 FROM user_identities WHERE provider_id IS NOT NULL)`).Scan(&found)
+	if err != nil {
+		return false, fmt.Errorf("store: the first way in: %w", err)
+	}
+	if !found {
+		return false, nil
+	}
+	if s.writable() == nil {
+		if err := s.NoteWayIn(ctx); err != nil {
+			s.log.Warn("store: the first way in not latched", "error", err)
+		}
+	}
+	return true, nil
+}
+
+// NoteWayIn latches that the server has had a way in (WayInKey): the
+// API's first password or identity writes it.
+func (s *Store) NoteWayIn(ctx context.Context) error {
+	if on, ok, err := s.SettingBool(ctx, WayInKey); err == nil && ok && on {
+		return nil
+	}
+	return s.SetSetting(ctx, WayInKey, true)
+}
 
 // PasswordRevealKey says whether the web UI's password fields offer their
 // eye, the button that shows the password as it is typed (true by

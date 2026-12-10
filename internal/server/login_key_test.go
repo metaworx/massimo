@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"go.metaworx.ch/massimo/internal/store"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // POST /api/v1/login/key makes a session from the key that calls (AP
@@ -40,16 +41,19 @@ func TestLoginKey(t *testing.T) {
 	}
 	login := func(body string) session {
 		t.Helper()
+		before := time.Now()
 		code, text := callAPI(t, ts, "POST", "/api/v1/login/key", key, body)
+		after := time.Now()
 		if code != 200 {
 			t.Fatalf("login by key: %d %s", code, text)
 		}
 		var sess session
 		json.Unmarshal([]byte(text), &sess)
-		if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.Role.Key != store.RoleOperator || len(sess.Capabilities) != 8 ||
-			sess.ExpiresAt.Before(time.Now().Add(SessionLifetime-time.Minute)) {
+		if len(sess.Token) != 64 || sess.User.Name != "anna" || sess.Role.Key != store.RoleOperator || len(sess.Capabilities) != 8 {
 			t.Fatalf("session %+v", sess)
 		}
+		// The session's end went through the store in milliseconds.
+		testkit.Between(t, "the session's end", sess.ExpiresAt, before.Truncate(time.Millisecond), after, SessionLifetime)
 		return sess
 	}
 	first := login(`{"label":"Massimo/1 (Android 17; SM-X)"}`)
@@ -298,5 +302,87 @@ func TestDeleteMyToken(t *testing.T) {
 	legacy := startServer(t, withOptions(Options{Token: "only"})).ts
 	if code, text := callAPI(t, legacy, "DELETE", "/api/v1/me/token", "only", ""); code != 400 {
 		t.Fatalf("the one token of a server without users: %d %s", code, text)
+	}
+}
+
+// A bound key's login (AP MobileApp v1.7, Block 22; D148-C, D150-F): the
+// login with the key needs nothing but the phone's signature in the header
+// every request of the key carries; without it, or with another phone's,
+// it is 401 token_wrong and makes no session; with it the session is made
+// from the key, its earlier one ends, and the session answers only with
+// the phone's signature too, as its key does.
+func TestLoginKeyBound(t *testing.T) {
+	t.Parallel()
+	opts := storeOptions(t, t.TempDir(), "secret")
+	opts.AuthFailures = 3
+	withProofClock(&opts)
+	r := startServer(t, quiet(), withOptions(opts))
+	ts, st := r.ts, opts.Store
+	ctx := t.Context()
+	anna, err := st.AddUser(ctx, store.User{Name: "anna", Role: store.RoleOperator}, "pw", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ph, thief := newTestPhone(t), newTestPhone(t)
+	key, secret := boundKey(t, st, anna.ID, "SM-X, login by fingerprint", ph)
+	now := proofAt
+	login := func(h string) (int, string, string) {
+		t.Helper()
+		var headers map[string]string
+		if h != "" {
+			headers = proofHeaders(h)
+		}
+		resp, text := callWith(t, ts, "POST", "/api/v1/login/key", secret, `{"label":"Massimo/1 (Android 17; SM-X)"}`, headers)
+		var sess struct {
+			Token string `json:"token"`
+		}
+		json.Unmarshal([]byte(text), &sess)
+		return resp.StatusCode, text, sess.Token
+	}
+	for range 5 {
+		if code, text, _ := login(""); code != 401 || answerCode(text) != "token_wrong" {
+			t.Fatalf("the login without the header: %d %s", code, text)
+		}
+	}
+	if code, text, _ := login(thief.request(key.ID, now)); code != 401 || answerCode(text) != "token_wrong" {
+		t.Fatalf("the login with another phone's signature: %d %s", code, text)
+	}
+	if tokens, _ := st.Tokens(ctx, anna.ID); len(tokens) != 1 {
+		t.Fatalf("%d tokens after the refused logins, want the key alone", len(tokens))
+	}
+	code, text, first := login(ph.request(key.ID, now))
+	if code != 200 || len(first) != 64 {
+		t.Fatalf("the login with the phone's signature: %d %s", code, text)
+	}
+	me := func(session string, h string) (int, meView) {
+		t.Helper()
+		var headers map[string]string
+		if h != "" {
+			headers = proofHeaders(h)
+		}
+		resp, text := callWith(t, ts, "GET", "/api/v1/me", session, "", headers)
+		var v meView
+		json.Unmarshal([]byte(text), &v)
+		return resp.StatusCode, v
+	}
+	if code, _ := me(first, ""); code != 401 {
+		t.Errorf("the session without the header: %d", code)
+	}
+	if code, v := me(first, ph.request(key.ID, now)); code != 200 || v.Token == nil || v.Token.KeyID != key.ID || v.Token.Kind != store.TokenSession {
+		t.Errorf("the session with the phone's signature: %d %+v", code, v.Token)
+	}
+	code, _, second := login(ph.request(key.ID, now))
+	if code != 200 {
+		t.Fatalf("the next login: %d", code)
+	}
+	if code, _ := me(first, ph.request(key.ID, now)); code != 401 {
+		t.Errorf("the earlier session after the next, with the signature: %d, want it ended", code)
+	}
+	if code, _ := me(second, ph.request(key.ID, now)); code != 200 {
+		t.Errorf("the next session with the signature: %d", code)
+	}
+	// None of the refusals counted toward the lockout (the limit is 3).
+	if code, _ := me("secret", ""); code != 200 {
+		t.Errorf("the settings key after the refused logins: %d", code)
 	}
 }

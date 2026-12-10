@@ -19,6 +19,11 @@ their reason once after the row's own words; so does the Software
 page's version line for update_no_health_url, its params as text, and
 the generic update_helper_unstartable.
 
+The Software page's errors of GET /api/v1/update (AP ErrorCauses,
+Block 2), the release check's and the package source's, a package
+manager's reason, a start's and its backup's, are said by their codes,
+an error from outside the server by its cause with the English text.
+
 A code's token, a param the code's text names, is said by its own text,
 err.<code>.<token>, where the page has one (AP Apartments v1.2, S1 and
 T10), each of a list so; one it has none for, as given."""
@@ -49,7 +54,7 @@ def refuse_with(page, watch, body):
     of the route goes on to the server."""
     watch.expected.append(("/rooms/%d/setpoint" % ROOM, 409))
     page.unroute(SETPOINT)
-    page.route(SETPOINT, lambda route: route.fulfill(status=409, content_type="application/json", body=body)
+    safe_route(page, SETPOINT, lambda route: route.fulfill(status=409, content_type="application/json", body=body)
                if route.request.method == "PUT" else route.continue_())
 
 
@@ -164,6 +169,67 @@ RESTART_REFUSED = {
 FROM_HERE = {"en": "from here", "de": "von hier"}
 
 
+# What the next start refuses of the settings, as GET /api/v1/restart says
+# it: a value refused, with markup in it, a file of the key that is not
+# there, a code of no text, a refusal without a code and the settings
+# file's own, which names no setting.
+KEY_GONE = "tls: stat MASSIMO_TLS_KEY: no such file or directory"
+NOT_LOADED = "tls: failed to find any PEM data in certificate input"
+UNPARSED = "/etc/massimo/env:3: expected KEY=VALUE"
+NEXT_START = [
+    {"settings": ["MASSIMO_HSTS"], "error": '-hsts or MASSIMO_HSTS "-1": want a number of days, 0 or more',
+     "code": "start_hsts_bad", "params": {"variable": "MASSIMO_HSTS", "value": "-1"}},
+    {"settings": ["MASSIMO_TLS", "MASSIMO_TLS_KEY"], "error": KEY_GONE, "code": "start_file_unusable",
+     "params": {"variable": "MASSIMO_TLS_KEY",
+                "reason": {"error": KEY_GONE, "code": "file_missing", "params": {"path": "MASSIMO_TLS_KEY", "detail": KEY_GONE}}}},
+    {"settings": ["MASSIMO_TRUSTED_PROXIES"],
+     "error": '-trusted-proxies or MASSIMO_TRUSTED_PROXIES: "<b>10.0.0.300</b>" is neither an address nor a CIDR',
+     "code": "start_trusted_proxy_bad", "params": {"variable": "MASSIMO_TRUSTED_PROXIES", "value": "<b>10.0.0.300</b>"}},
+    {"settings": ["MASSIMO_LOG_KEEP"], "error": "a refusal of tomorrow", "code": "start_of_tomorrow", "params": {}},
+    {"settings": ["MASSIMO_TLS_CERT"], "error": NOT_LOADED},
+    {"error": UNPARSED},
+]
+# The lines of NEXT_START in the page's language, those without a text of
+# theirs as the server worded them.
+NEXT_START_SAID = {
+    "en": ["MASSIMO_HSTS: MASSIMO_HSTS: “-1” is no number of days; use 0 or more",
+           "MASSIMO_TLS, MASSIMO_TLS_KEY: MASSIMO_TLS_KEY: the file cannot be used: MASSIMO_TLS_KEY does not exist (%s)" % KEY_GONE,
+           "MASSIMO_TRUSTED_PROXIES: MASSIMO_TRUSTED_PROXIES: “<b>10.0.0.300</b>” is neither an IP address nor an address range (CIDR)",
+           "MASSIMO_LOG_KEEP: a refusal of tomorrow",
+           "MASSIMO_TLS_CERT: " + NOT_LOADED,
+           UNPARSED],
+    "de": ["MASSIMO_HSTS: MASSIMO_HSTS: „-1“ ist keine Anzahl von Tagen; 0 oder mehr angeben",
+           "MASSIMO_TLS, MASSIMO_TLS_KEY: MASSIMO_TLS_KEY: die Datei lässt sich nicht verwenden: MASSIMO_TLS_KEY gibt es nicht (%s)" % KEY_GONE,
+           "MASSIMO_TRUSTED_PROXIES: MASSIMO_TRUSTED_PROXIES: „<b>10.0.0.300</b>“ ist weder eine IP-Adresse noch ein Adressbereich (CIDR)",
+           "MASSIMO_LOG_KEEP: a refusal of tomorrow",
+           "MASSIMO_TLS_CERT: " + NOT_LOADED,
+           UNPARSED],
+}
+
+
+def test_next_start_refusals_in_the_page_language(page, case):
+    """What the next start refuses of the settings, GET /api/v1/restart's
+    refused, is said under Maintenance's restart a line each, by its code
+    in the page's language after the settings it names, a file's cause
+    inside it; one of a code without a text, or of none, as the server
+    worded it; all of it as text (AP ErrorCauses, D2-A)."""
+    answer = {"available": True, "by": "systemd", "refused": NEXT_START}
+    try:
+        safe_route(page, RESTART, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(answer))
+                   if route.request.method == "GET" else route.abort())
+        show_view(page, "tiles")
+        show_view(page, "maint")
+        said = NEXT_START_SAID[case.lang]
+        lines = "[...document.querySelectorAll('#restart-refused .restart-refusal')].map((s) => s.textContent)"
+        wait_until(page, "JSON.stringify(%s) === JSON.stringify(%s)" % (lines, json.dumps(said)), 5)
+        got = page.evaluate("() => " + lines)
+        assert got == said, f"what the next start refuses: {got!r}"
+        assert page.locator("#restart-refused b").count() == 0, "the values are text"
+    finally:
+        page.unroute(RESTART)
+        show_view(page, "tiles")
+
+
 def restart_says(page, code, want):
     """Maintenance's restart text once GET /api/v1/restart answers the
     server's English blocked, NO_MANAGER, with code: once it reads want,
@@ -268,11 +334,11 @@ NO_HEALTH = '-listen or MASSIMO_LISTEN: the update helper cannot ask "%s" for /h
 # The blocked sentence of the version line for each code, a cause's with
 # its params and the generic one's.
 UPDATE_REFUSED = {
-    "update_no_health_url": ({"listen": LISTEN, "detail": "bad port"}, {
-        "en": "Updating from here is not possible: the update helper cannot ask the address " + LISTEN + " for /healthz (bad port): "
-              "set -listen or MASSIMO_LISTEN to host:port or :port, with a port from 1 to 65535.",
-        "de": "Von hier aus ist kein Update möglich: der Update-Helfer kann die Adresse " + LISTEN + " nicht nach /healthz fragen (bad port): "
-              "-listen oder MASSIMO_LISTEN auf Host:Port oder :Port setzen, mit einem Port von 1 bis 65535.",
+    "update_no_health_url": ({"listen": LISTEN, "reason": {"error": "bad port", "code": "listen_port_bad"}}, {
+        "en": "Updating from here is not possible: the update helper cannot ask the address " + LISTEN + " for /healthz "
+              "(the port is no number from 1 to 65535): set -listen or MASSIMO_LISTEN to host:port or :port.",
+        "de": "Von hier aus ist kein Update möglich: der Update-Helfer kann die Adresse " + LISTEN + " nicht nach /healthz fragen "
+              "(der Port ist keine Zahl von 1 bis 65535): -listen oder MASSIMO_LISTEN auf Host:Port oder :Port setzen.",
     }),
     "update_helper_unstartable": (None, {
         "en": "Updating from here is not possible: the server cannot start the update helper: update by hand.",
@@ -312,6 +378,95 @@ def test_update_cause_said_once(page, case):
             assert text.lower().count(FROM_HERE[case.lang]) == 1, f"the line's words once, {code}: {text!r}"
             assert NO_HEALTH not in text, f"not the server's English, {code}"
             assert line.evaluate("(el) => el.children.length") == 0, f"the line is text, {code}"
+    finally:
+        page.unroute(UPDATE)
+        show_view(page, "tiles")
+
+
+# The server's English of GET /api/v1/update's errors: a dial refused,
+# with markup in it, which the page shows as the characters it is; an apt
+# index answered 503; a request not written; no local target for the
+# backup; and brew's reason with a listen address the helper cannot ask.
+DIAL = 'Get "https://example.org/releases": dial tcp 192.0.2.1:443: connect: <b>connection</b> refused'
+INDEX = "apt index: GET https://massimo.example.invalid/apt/dists/alpha/main/binary-armhf/Packages.gz: 503 Service Unavailable"
+REQUEST = "/var/lib/massimo/.update-request"
+DENIED = "safefile: open " + REQUEST + ": permission denied"
+NO_LOCAL = "serverbackup: no such target: no local target is switched on"
+NO_URL = '-listen or MASSIMO_LISTEN: the update helper cannot ask ":0" for /healthz: bad port'
+BREW = "managed by brew: brew upgrade massimo-alpha (" + NO_URL + ")"
+BREW_PARAMS = {"command": "brew upgrade massimo-alpha", "reason": {
+    "error": NO_URL, "code": "update_no_health_url", "params": {"listen": ":0", "reason": {"error": "bad port", "code": "listen_port_bad"}}}}
+SOFTWARE = {
+    "en": {
+        "check": "The release check failed: 192.0.2.1:443 refused the connection (" + DIAL + ").",
+        "source": "Cannot read what apt has: the request was answered with HTTP status 503 (" + INDEX + ").",
+        "blocked": "Updating from here is not possible: Homebrew installed this server, and the server cannot start an update through "
+                   "brew (the update helper cannot ask the address :0 for /healthz (the port is no number from 1 to 65535): "
+                   "set -listen or MASSIMO_LISTEN to host:port or :port): update it with brew upgrade massimo-alpha.",
+        "backup": "The backup of the server before the update failed: no local target is switched on. "
+                  "Update tries again; Update without a backup installs without one.",
+        "start": "Update not started: the server is not permitted to access " + REQUEST + " (" + DENIED + ")",
+    },
+    "de": {
+        "check": "Die Suche nach Releases ist fehlgeschlagen: 192.0.2.1:443 hat die Verbindung abgelehnt (" + DIAL + ").",
+        "source": "Was apt hat, lässt sich nicht lesen: die Anfrage wurde mit dem HTTP-Status 503 beantwortet (" + INDEX + ").",
+        "blocked": "Von hier aus ist kein Update möglich: Homebrew hat diesen Server installiert, und der Server kann kein Update über "
+                   "brew starten (der Update-Helfer kann die Adresse :0 nicht nach /healthz fragen (der Port ist keine Zahl von 1 bis "
+                   "65535): -listen oder MASSIMO_LISTEN auf Host:Port oder :Port setzen): mit brew upgrade massimo-alpha aktualisieren.",
+        "backup": "Das Server-Backup vor dem Update ist fehlgeschlagen: kein lokales Ziel ist eingeschaltet. "
+                  "Aktualisieren versucht es erneut; Ohne Backup aktualisieren installiert ohne.",
+        "start": "Update nicht gestartet: der Server darf auf " + REQUEST + " nicht zugreifen (" + DENIED + ")",
+    },
+}
+
+
+def software_says(page, element, want):
+    """Check for updates pressed on the Software page; the text of element
+    once it reads want, or what it reads after waiting for it, and how
+    many elements it holds."""
+    page.locator("#update-check").click()
+    wait_until(page, "(document.getElementById(%s)?.textContent || '') === %s" % (json.dumps(element), json.dumps(want)), 5)
+    return page.evaluate("(id) => { const el = document.getElementById(id); return [el.textContent, el.children.length]; }", element)
+
+
+def test_software_errors_by_cause(page, case):
+    """The Software page says GET /api/v1/update's errors by their codes
+    in the page's language, as text: the release check's by its cause,
+    the package source's by its cause, a package manager's reason with
+    its nested one, the backup's and a start's. GET is answered at its
+    route, so that nothing asks for a release."""
+    said = SOFTWARE[case.lang]
+    show_view(page, "maint")
+    plain = json.loads(update_json("up-to-date", "v0.0.1-test", True))
+    body = dict(plain)
+    page.unroute(UPDATE)
+    safe_route(page, UPDATE, lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+               if route.request.method == "GET" else route.abort())
+    try:
+        running = page.evaluate("t('update.runningChannel', {version: 'v0.0.0-test', channel: 'alpha'})")
+        apt = running + " " + page.evaluate("t('update.manager', {manager: 'apt'})")
+        out = running + " " + page.evaluate("t('update.available', {version: 'v0.0.1-test'})")
+        for what, change, element, want in [
+            ("the release check", {"check_error": DIAL, "check_error_code": "connection_refused",
+                                   "check_error_params": {"address": "192.0.2.1:443", "detail": DIAL}},
+             "update-text", running + " " + said["check"]),
+            ("the package source", {"manager": "apt", "available": False, "can_update": False, "source_error": INDEX,
+                                    "source_error_code": "http_status", "source_error_params": {"status": 503, "detail": INDEX}},
+             "update-text", apt + " " + said["source"]),
+            ("brew's reason", {"can_update": False, "blocked": BREW, "blocked_code": "update_managed_brew", "blocked_params": BREW_PARAMS},
+             "update-text", out + " " + said["blocked"]),
+            ("the backup", {"backup": {"state": "failed", "error": NO_LOCAL, "code": "update_no_local_target", "at": "2026-11-27T10:00:00Z"}},
+             "update-backup", said["backup"]),
+            ("a start", {"start_error": {"error": "asking the update helper: " + DENIED, "code": "permission_denied",
+                                         "params": {"path": REQUEST, "detail": DENIED}, "at": "2026-11-27T10:01:00Z"}},
+             "update-helper", said["start"]),
+        ]:
+            body.clear()
+            body.update(plain)
+            body.update(change)
+            text, elements = software_says(page, element, want)
+            assert text == want, f"{what}: {text!r}"
+            assert elements == 0, f"{what}: the line is text"
     finally:
         page.unroute(UPDATE)
         show_view(page, "tiles")

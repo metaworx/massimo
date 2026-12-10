@@ -1,1104 +1,1319 @@
-# AP SteadyTests v1.5: Steady tests at their cause
+# AP SteadyTests v2.9: The three server changes looked for on a real Cube, and what is left
 
 ## TL;DR
 
-Flaky tests fixed at their cause, a pattern at a time:
-each fix is a kit helper, documented, which every test with the pattern uses,
-and a guard keeps the pattern closed
-(`wip/2026-11-26_14-29_ANALYSIS_SteadyTests_steady_tests.md`,
-`wip/2026-11-27_13-12_ANALYSIS_SteadyTests_eval_and_soak.md`).
-v1.0's nine blocks carried AccessEnds' nine flakes;
-v1.1 added five for what the run, the soak and other sessions found;
-v1.2 added seven for the flakes of 2026-11-28 and the page defects behind them;
-v1.3 added five for what v1.2's run found outside it;
-v1.4 added a Windows test's child that outlived its window;
-v1.5 adds five for the load flakes of 2026-11-29 and AP ServerLimits' two.
+v1 fixed flaky tests at their cause, in 65 blocks (v1.0 to v1.17).
+v2 replaces it: a check for each point v1 left to look into,
+the flakes seen since,
+and the changes the owner chose from what the checks and the builds found.
 
-- fixed windows → the fake's apply held, `UI_TEST_SCALE`, a write made due
-  by the test, timed UI states held
-- waits on the wrong moment → one wait for the page's reads, several boxes
-  read at once, waits for the request itself
-- the server's own traffic and earlier tests' leftovers → a known Cube and a
-  server left as found, per test file; no poll in UI runs
-- a pattern found → a helper in the kit, with its page in the tests' front page
-- flakes → found by a nightly soak; Gradle's 429 → a cache
-- a room check skipped → the rig waits for the server's own reasons
-- the host's network change → the guard's, not the page's
-- a refused change → taken back (settings, #498; schemes); two page races
-- a product timer inside a slow test → set by the test; one change per field;
-  `make test` without the checkout's `.env`; the emulator's first boot measured;
-  a child process that lives until the test lets it go
-- a wait at scale 1 on a loaded host → the kit's scale follows the load;
-  a command still counted after its result → the queue clears it first;
-  a fixed queue hold → a hold the test lets go; a page timer in a count → held
+Nothing is left to build.
+Open: the three server changes of Block 5 have not been seen on a real Cube.
+The log was searched and shows no occasion for any of them;
+a write waits for the owner's go.
+
+Done:
+the soak's failure read and two test races mended (Blocks 1, 14, 15),
+a kept settings change, how long it lasts, and the DejaVu row (Blocks 11, 18, 12),
+the proxy tests' ports and a kept colour scheme's test (Blocks 16, 17),
+the checks (Blocks 2, 3, 4, 6, 7, 13), the stop flake (Block 8),
+the wait that throws (Block 9), the soak's trace off again (Block 20),
+a search test's 50 ms (Block 21),
+faster CI: the UI cases in two halves and armv6 on an ARM runner
+(Blocks 22, 23, 19),
+and a notice read too early, a server's start and a proxy search's wait
+(Blocks 24 to 26).
 
 ### Blocks
 
-1. WrongWaits: items 4, 5 and 6 wait for what they check
-2. HoldApply: the fake Cube holds its apply; items 1, 2, 3; three tests of the same race
-3. UiScale: `UI_TEST_SCALE` in the kit's waits; the page's start (items 7, 8)
-4. PageReads: one wait for a page whose reads all answered; the idioms' guard
-5. KnownCube: the fake reset between test files; `serve -poll 0`; UI runs without the poll
-6. StateGuard: no test file writes `state.<field>` outside a shrinking list
-7. FakeCommands: the fake applies or names every command the server builds
-8. NightlySoak: a nightly UI run, each test three times, shuffled
-9. GradleCache: a Gradle cache in the Android and emulator jobs
-10. FrontPage: one page for every suite; the authors' rule; the kit by pattern
-11. ServerLeftovers: a test file leaves the server as it found it (the soak's A, B, D)
-12. GoWindows: the Go tests' windows set by the test, the fake's silent lines
-13. UiMoments: timed UI states held, several boxes read at once, waits for the request
-14. AgedCell: a reading's age does not widen its cell; the test pins it
-15. RoomChecksReady: the room checks' reasons to skip, one function the rig waits on
-16. AppPageKit: `ConnectPageTest` takes `Page.kt`'s waits
-17. DiscoveryReconnect: the moved Cube's wait can hold, as long as a loaded host needs
-18. HostNoise: the guard tells the host's network change from the page's errors
-19. RefusedSchemes: a refused colour scheme goes back, as a refused setting does
-20. TicketSwitch: a Cube switch drops the ticket asked for the other Cube
-21. LatePairingRead: a pairing read older than a join's event keeps the joined device
-22. FollowUpWindow: a test that counts lines sets the follow-up's re-reads
-23. OneChange: a field typed and committed once, through a kit helper
-24. TestEnv: `make test` runs without the checkout's `.env`, as `make race` does
-25. AppClock: the app's unit tests bound no wall-clock time
-26. EmulatorBoot: the emulator's first boot measured, then fixed where it waits
-27. HeldChild: a test's child process lives until the test lets it go
-28. ScaleByLoad: the kit's scale follows the host's load where none is set
-29. QueueDone: the queue stops counting a command before it hands out its result
-30. HeldHold: a queue hold the test lets go, beside the fake's held apply
-31. LoadFound: four tests that failed under load, investigated, then fixed by pattern
-32. PageTimers: a page's own timers held while a test counts; a held request let go
+1. SoakRead: the soak with Blocks 59 to 65 of v1
+2. SeenOnce: the two failures seen once
+3. CardReopens: the card after a dismissal
+4. DejaVuRow: the device row at 1100 px
+5. RealCube: v1's Blocks 58, 59 and 62 on a real Cube
+6. ExpectWaits: waits on Playwright's `expect`
+7. CiSpeed: where CI's time goes
+8. StopInFlight: `TestServeAnswersRequestInFlightAtStop` on macOS
+9. ThrowingWaits: a wait whose expression throws waits on
+10. SoakFirstTrace: the soak's first pass keeps a trace
+11. HeldChangeKept: the change the sign-in card holds survives leaving the page
+12. RowFitsAnyFont: the device row and the holiday label in DejaVu
+13. QueueOverlap: why CI jobs queue on overlapping pushes
+14. HeldTestWaits: the race of `TestHeldRequest`
+15. LogCountHeld: `test_log_filters` counts with the server's events held
+16. ProxyPortHeld: the proxy tests of `serve` hold their ports
+17. SchemeKeptTest: a colour scheme kept across leaving the page
+18. KeptChangeAges: a kept change gives way to age and to a newer one
+19. ArmJobName: the armv6 job is named `armv6 (QEMU)`
+20. SoakTraceOff: the soak's first pass records no trace again
+21. LateCubeWaits: the search test's 50 ms
+22. UiHalves: each UI case in two jobs
+23. ArmFaster: the armv6 job on an ARM machine, or in two
+24. KeptNoticeAwaited: the notice's test waits for the notice
+25. ServerStartWaits: a test server gets longer to start
+26. ProxySearchScaled: the proxy search test's wait scales
 
 ## Discussion
 
 ### What is decided
 
-The owner, 2026-11-26, `PLAN++` on the TL;DR gate of the same day:
+The owner, 2026-12-08:
+"PLAN++ with Block 65 in the old plan
+and the Carry checks in a v2 of the same plan once 65 is built,
+dropping all existing blocks and restart numbering".
 
-- **D1-A.** All nine blocks, the list's fixes first, then the guards.
-- **D2-A.** The list of the session "UI refactor" was sorted by class
-  before the plan; done.
-- **D3-A.** Playwright's `expect` for new waits is settled in a later plan,
-  which moves the regions onto `Reads` and `expect`; this plan adds guards.
-- **D4-A.** The UI run goes without the server's 10 s poll;
-  the tests that need a device list read ask for it.
-  `serve -poll 0` means never, a product change with its fragment.
-- **D5-A.** Two pull requests: Blocks 1, 2, 3 and 9, then Blocks 4 to 8.
-  Block 7 waits for AP FakeGroup's pull request,
-  and goes into the second one, or a third, whichever is open then.
+- v1.17's D75 to D80, carried, are Blocks 2 to 7 here.
+- v1.17's D81-A holds: its small leftovers stay dropped.
 
-The owner, 2026-11-27, `PLAN+` on the checkpoint gate of the same day,
-every decision not answered taking its recommended option:
+The owner, 2026-12-09, through the release session:
+the macOS test `TestServeAnswersRequestInFlightAtStop`
+failed once on `main` after the v0.17.0-alpha.1 merge.
+Then "PLAN++ D85-A": Block 8, built now,
+in a pull request into `maint/0.18`.
 
-- **The authors' rule** (the owner's words): local individual fixes do not
-  go on where there is a pattern; a test's author evaluates using a helper
-  and documents it, so that other tests reuse it.
-  Each block of v1.1 begins with a sweep for its pattern's other places;
-  its fix is a kit helper, documented, which every place found takes;
-  a local fix stays only where the sweep finds the pattern once,
-  and its commit says so.
-- **D6-A.** Block 10: `docs/testing.md` becomes the front page of every suite,
-  and `docs/ui-testing.md` opens with its kit, the runner comparison moved
-  to its end.
-- **D7-A.** The findings outside v1.0's blocks become Blocks 10 to 14.
-- **D8-A.** Block 11 goes into #473 before its merge,
-  so that the soak's first night says something.
-- **D9-A.** Blocks 12 to 14 go into `maint/0.17` and are merged upward:
-  the release line runs the same tests, and Block 14 fixes a defect of 0.17.
+The owner, 2026-12-09, on v2.1's gate:
+"EXEC D82-A": Blocks 2, 3, 4, 6 and 7 run, as checks;
+Blocks 1 and 5 not.
+And "D86 as recommended": D86-A, the 100 ms sleep
+that `TestServiceStopClosesTheStore` keeps after `fc.Close()` is carried,
+as a block for a second sighting of a stop-test flake.
 
-Open, for the plan gate of v1.1:
+The owner, 2026-12-09, on v2.2's gate: "D90-B D91-B D92-C PLAN++ rest A".
 
-- **D10.** Where the authors' rule is written:
-  - **A (recommended).** A sentence in the contract's "Tests"
-    (`GUIDELINES/project/_CONTRACT.md`, inlined into `AGENTS.md`),
-    every agent's first reading, and the rule with the kit's helpers by
-    pattern in `docs/testing.md`.
-  - **B.** In `docs/testing.md` only.
-- **D11.** What Block 11's check does with a file that leaves the server
-  otherwise than it found it:
-  - **A (recommended).** It fails that file, naming what it left,
-    as Block 5's check of pending writes does;
-    what no API can undo (log lines) is listed with its reason.
-  - **B.** It warns in the log and fails nothing.
+- D87-A: Block 1 runs now, read-only.
+- D88-A: a wait treats an evaluate error as "not yet": Block 9.
+- D89-A: the soak's first pass keeps a trace of a failure: Block 10,
+  in the same pull request as Block 9.
+- D90-B: the change dropped on leaving the page is fixed: Block 11.
+- D91-B: the DejaVu row is fixed: Block 12.
+- D92-C: the overlap queue is evaluated first, read-only: Block 13.
+  Sharding is not decided.
 
-The owner, 2026-11-27 and 2026-11-28, recorded in the NOTEs
-`wip/2026-11-27_15-15_NOTE_SteadyTests_v1.1_the_gates_decisions.md` and
-`wip/2026-11-28_10-40_NOTE_SteadyTests_v1.1_the_refused_change_and_block_7.md`:
-D10-A, D11-A, D14-A (#498, merged into `maint/0.17`), D15-A (Block 7 on #473),
-and D16 for planning.
+The owner, 2026-12-09, on Blocks 1 and 13 and a race found meanwhile:
+"D94-A but can we use an existing helper? EXEC as recommended".
 
-The owner, 2026-11-28, `PLAN++` for v1.2 with D19-B and D20-A,
-D17 and D18 taking their recommended options:
+- D93-A: `TestHeldRequest` is fixed now, in a pull request into `maint/0.18`: Block 14.
+- D94-A: `test_log_filters` is fixed in the same pull request: Block 15.
+  Both take a helper the kit has already:
+  `Eventually` (Go) and `held_stream` (UI).
+- D95-A: the overlap queue is left as it is.
 
-- **D16-A.** The flakes from AP MobileApp's and AP ErrorCodes' runs go into
-  v1.2 by pattern: Blocks 15 to 18. The emulator's slow first boot is
-  recorded; the app's process killed with Google Play services' is a choice
-  in the app for AP MobileApp.
-- **D17-A.** The room checks' reasons to skip a room become one server
-  function, which the room checks and the test rig both use,
-  so that the rig cannot fall behind the code.
-- **D18-A.** The discovery reconnect and the guard's host noise are
-  Blocks 17 and 18.
-- **D19-B.** #498 stays as it was; the same defect for colour schemes
-  is Block 19.
-- **D20-A.** The two page races found in passing, the ticket across a Cube
-  switch and the pairing read handled after a join, are Blocks 20 and 21,
-  in one product-fix pull request into `maint/0.17` after #498,
-  with Block 19.
+The owner, 2026-12-09, on a third flaky test and on what Block 11 keeps:
+"D96-A+B D97-A
+D98: EVAL C drop after 12 hrs or if the settings have been changed meanwhile.
+Print a message after login (similar to a failed login attempt)
+saying that the change had been dropped or superseded with a summary of the change."
+And, on its evaluation: "EXEC D98-C".
 
-The owner, 2026-11-28, on v1.2's completion gate:
+- D96-A+B: the proxy test's failure shows the server's log,
+  and the port it can lose to another program is held: Block 16.
+- D97-A: a test for a colour scheme kept across leaving the page: Block 17.
+- D98-C: a kept change is dropped after 12 hours,
+  or when the setting was changed meanwhile,
+  and the page says so after the sign-in: Block 18.
 
-- **D21-A.** The app killed with Google Play services' process, which holds
-  its font provider, is a fix in the app: handed to AP MobileApp's session
-  with CI's evidence.
-- **D22-A.** The ANR at the connect page's close, likely discovery's work on
-  the app's main thread, goes the same way.
-- **D23-A.** The smaller findings of v1.2's run become v1.3, a block per
-  pattern, once #503 and #504 have merged; both have.
+The owner, 2026-12-09, with "EXEC D98-C":
+"EVAL: should the CI test "Test (armv6, QEMU)" not be moved under `platforms.yml`
+and/or renamed to "armv6 (QEMU)"?"
+Then, on its evaluation and on the soak's slowness:
+"EXEC D99-B D100-A two commits, one PR".
 
-Open, for the plan gate of v1.3:
+- D99-B: the job is renamed, and stays in `ci.yml`: Block 19.
+- D100-A: the soak's trace comes off again: Block 20.
+  A lighter trace may be tried later, measured by a soak run before it is turned on;
+  it is no block yet.
 
-- **D24.** Where v1.3's blocks go:
-  - **A (recommended).** One pull request against `main`:
-    they are the tests' and the build's, and 0.17's line has its fixes.
-  - **B.** Also into `maint/0.17` for Blocks 22 and 24,
-    whose tests and target are on that line too.
-- **D25.** How Block 26 sets the emulator's first boot:
-  - **A (recommended).** First measured, on CI and on a loaded host:
-    where the 420 s go; then the fix the measurement shows, recorded in a NOTE.
-  - **B.** CI's `APP_EMU_BOOT_TIMEOUT` raised to 900 s.
+The owner, 2026-12-09: "armv6/QEMU test and UI tests are 11+ minutes.
+is there a way to speed them up?"
+Then, on the options and on a test AP CommonPasswords found: "EXEC as recommended".
 
-The owner, 2026-11-29, `PLAN++` with every decision open taking A:
+- D101-A: the search test is rewritten now: Block 21.
+- D102-A: each UI case is split across two jobs: Block 22.
+- D103-A: GitHub's ARM runners are tried for the armv6 job,
+  and where they cannot run it, the job is split: Block 23.
 
-- **D24-A.** v1.3's and v1.4's blocks go in one pull request against `main`.
-- **D25-A.** Block 26 measures the emulator's first boot first,
-  and its fix is the one the measurement shows, recorded in a NOTE.
-- **D26-A.** `TestWriteAtomicOverAnExitingImage`'s failure on CI's Windows
-  runner of 2026-11-28 is Block 27, built with Blocks 22 to 26.
+The owner, 2026-12-10, on a second test with a narrow margin
+and on two jobs that had failed: "EXEC as recommended".
 
-The owner, 2026-11-30, "all A" on the TL;DR gate of v1.5, as its `PLAN++`,
-with AP ServerLimits' flagged tests added and the authors' rule repeated
-("if you find a pattern, check for other tests using a similar pattern;
-create helpers, so new tests can use them"):
+- D104-C: the proxy search test's wait scales,
+  in one pull request with the two below: Block 26.
+  (D104-A would have added it to #611, which merged first.)
+- D105-A: the test of the notice waits for it: Block 24.
+- D106-A: a test server gets longer to start: Block 25.
 
-- **D29-A.** `TestAutoResetWaitsForTheStoresRow`'s timeout, the rig's 5 s wait
-  for the Cube's connect at scale 1 on a loaded host, is Block 28.
-- **D30-A.** Block 29's fix of the queue goes into `maint/0.17`, whose queue
-  has the same race, and is merged upward; Blocks 28 and 30 to 32 go against
-  `main`.
-- **D31-A.** The superseded test's 800 ms window becomes a hold the test lets
-  go (Block 30), not a longer hold.
-- **D32-A.** The four tests that failed under the investigation's load are
-  Block 31, each investigated first.
-- **AP ServerLimits' D23 and D24**, handed over at its retirement:
-  D23 is the two confirmation tests (Blocks 29 and 30);
-  D24 is `test_unsaved.py::test_vwt_settings_kept_and_the_disk_opens_them`
-  (Block 32); and one more its run met,
-  `test_limits.py::test_the_new_rows_send_their_steps` (Block 32).
+The owner, 2026-12-10, on the sign-in helpers the tests have several of,
+and on what the plan left open:
+"D110-A in a chip session, D111-B, D112: leave it. e.g. Swiss German this is fine.
+D113-A, EXEC++".
+
+- D110-A: the helpers get a plan of their own, written in a session of its own
+  (its choices, this plan's D107 to D109, are that plan's to ask).
+- D111-B: Block 5 runs.
+- D112: left as it is: the notice of the changes not saved writes "6.5 °C"
+  in German too, as Swiss German does.
+- D113-A: no lighter trace for the soak; the idea is dropped.
 
 ### Decided in the writing
 
-- **Builders:** Opus sub-agents, each on a branch of its own in an isolation
-  worktree, their commits taken onto the pull request's branch.
-  The first pull request has three: the UI blocks (1, 3), the Go block (2)
-  and the CI block (9).
-- **Branches:** `claude/steady-tests` for the first pull request,
-  `claude/steady-kit` for the second.
-- **A commit per fix,** each proven old against new
-  with a planted delay or event, three runs each unless said;
-  the touched Go packages and the touched UI files in the four cases locally;
-  where `conftest.py` or `helpers.py` changes the whole UI suite once,
-  in one case, on the committed tree; the whole suite is CI's.
-- **The guards** of Blocks 4 and 6 are Go tests,
-  as `tools/identifiers` is, so that `go test ./...` fails a new use.
-  A file's listed count may fall and may not rise;
-  a fall lowers the list in the same commit.
-- **The retry's scale:** `run.sh` raises `UI_TEST_SCALE` for the retry,
-  which runs with the trace; 3 unless Block 3's measurements say otherwise.
-- **The soak gates nothing:** Block 8's run is a workflow of its own,
-  red where a test failed once, read as a report;
-  the nightly build does not wait for it.
-- **v1.1's pull requests:** Block 11 onto `claude/steady-kit` (#473);
-  Blocks 12, 13 and 14 in one pull request into `maint/0.17`,
-  merged upward after it; Block 10 against `main` once #473 has merged,
-  since it documents #473's kit too.
-- **v1.1's plan commits** go onto `maint/0.17`, where Blocks 1 to 3 and 9
-  shipped, and are merged upward (the owner's rule after the freeze).
-- **v1.2's pull requests:** Blocks 15 to 18 in one against `main`
-  (`claude/steady-flakes`): the tests they fix are on `main` only, or the kit
-  is the same on both lines and `main` runs it first;
-  Blocks 19 to 21 in one into `maint/0.17` (`claude/steady-page-races`),
-  merged upward after it: they fix defects of 0.17.
-  Builders: one for the Go and UI kit blocks (15, 17, 18),
-  one for the app's (16), one for the page's (19 to 21).
-- **v1.2's plan commit** goes onto `maint/0.17` and is merged upward,
-  with #498.
-- **v1.3's builders:** one for the Go and build blocks (22, 24, and 27 of v1.4),
-  one for the UI block (23), one for the app's (25, 26);
-  their commits taken onto one branch, `claude/steady-loose-ends`.
-- **v1.3's plan commit** goes onto `maint/0.17`, where Blocks 19 to 21
-  shipped, and is merged upward.
-- **v1.5's builders:** one for Block 29 (`maint/0.17`), one for the Go kit
-  blocks (28, 30), one for Block 31, one for Block 32 (the UI);
-  Blocks 28, 30, 31 and 32 taken onto one branch against `main`.
-  Locally, only the plant proofs of the touched tests, and what compiles
-  or lints; CI runs the suites (the owner, 2026-11-28).
+- **Block 1 joins the six carried points:**
+  v1's last gate said the soak is read before any retirement.
+- **A check ends in a finding,** not in a change:
+  a change it proposes is the owner's to choose, as a block of a later revision.
+  Block 8 is the exception: the owner chose its fix with D85-A.
+- **No block runs without the owner's go:**
+  the `PLAN++` of 2026-12-08 covered writing v2.0,
+  D85-A Block 8, D82-A the checks 2, 3, 4, 6 and 7,
+  v2.3's `PLAN++` covers Blocks 1 and 9 to 13,
+  the `EXEC` of v2.4 Blocks 14 and 15,
+  "EXEC D98-C" Blocks 16 to 18,
+  "EXEC D99-B D100-A" Blocks 19 and 20,
+  "EXEC as recommended" on D101 to D103 Blocks 21 to 23,
+  on D104 to D106 Blocks 24 to 26,
+  and "EXEC++" with D111-B Block 5.
+  Block 5 waits for a go of its own.
+- **Nothing is sent to a real Cube** without the owner's go for that write.
+- **Block 8 changes tests, not the product.**
+  If its proof shows the product slow, that is a finding and a decision for the owner.
+- **Two pull requests into `maint/0.18`:**
+  Blocks 9 and 10 (tests and the soak, no CHANGELOG bullet),
+  and Blocks 11 and 12 (fixes of the product, a CHANGELOG bullet each).
+  The gate named no branch for 11 and 12:
+  they are fixes, so they go where 0.18's fixes go.
+- **Block 11 sends what was held, and nothing else:**
+  for the same user only, the held values only,
+  and never a change the server refused and the page called "not sent"
+  (what v1 leaves in force).
+  Nothing secret goes into the browser's storage.
+- **Block 12 keeps the 16 px between the columns** that style.css asks for:
+  narrowing that gap, the check's lever C, is not taken.
+- **Block 18 judges each change on its own:**
+  each setting, each colour scheme and each notification rule,
+  so that one superseded does not take the others with it.
+  The 12 hours count from when the change was made,
+  and hold too where the page was never left.
+- **Block 18 needs no server change:**
+  the browser keeps the value a change replaced and compares it with the server's.
+  The server's time of a preference covers all settings together,
+  and it does not send it.
+- **Another user gets no message** of a change dropped:
+  it would show them the settings of the one who left.
+- **Two pull requests into `maint/0.18`:**
+  Blocks 16 and 17, and Block 18.
+  A third for Blocks 19 and 20, a commit each, as the owner asked.
+  Two more: Block 21, and Blocks 22 and 23, a commit each.
+- **The Pi 1's processor stays checked:**
+  where the armv6 tests leave QEMU for a real ARM machine,
+  a short run under QEMU as the Pi 1's core stays,
+  so that an instruction the Pi 1 lacks still fails.
+- **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
+
+### What v1 leaves in force
+
+- AP EmulatorRuns' D5-A is not revisited:
+  SystemUI's kill loop follows the host's load, and the AVD keeps 2 CPUs.
+- A pattern found in one test is looked for in the others,
+  and its fix is a documented helper of the kit.
+- `main`'s tree guards (`tools/ui-test/idioms`)
+  run on a merged tree before an upward merge is pushed.
+- A settings change refused with a 401 and reported "not sent"
+  is never sent later by the page.
+- The analysis of left-open items names this plan as the home of eight tests,
+  taken when the soak shows one again: `test_the_choice_in_my_settings`,
+  `test_the_session_end_forgets_system_info`,
+  `test_leaving_with_a_changed_form_asks`,
+  `test_users_on_an_open_server_list_an_integrations_users`,
+  `test_search_held_then_answered`, `test_revoke_ends_after_the_limit`,
+  `test_leaving_dialog_shows_a_failed_form_and_closes_itself`
+  and `test_the_start_reads_the_rooms_once`.
 
 ## Analysis
 
-The causes, the proofs and the sweep are in
-`wip/2026-11-26_14-29_ANALYSIS_SteadyTests_steady_tests.md`,
-the measures of the suite in
-`wip/2026-11-26_13-26_ANALYSIS_SteadyTests_why_so_many_flaky_tests.md`.
-What they do not hold, and what each block rests on:
+### For Block 1: the soak
 
-### For Block 2: item 3 seen elsewhere
+`.github/workflows/ui-soak.yml` runs on `main` at 00:20 UTC,
+which GitHub has often started hours late; by hand on any ref;
+and on a pull request that changes `ui-soak.yml` or `soak_summary.py`.
+`maint/0.17` has no such workflow.
+It repeats the UI suite alone: four cases, each test three times,
+shuffled by the run's id, the retry at four times the scale.
+A job is red where a test failed once, even when its retry passed;
+its artifacts last 14 days, and it gates nothing.
+The run of 2026-12-08 that passed (48045404659) is older than v1's Block 59.
+The run of 2026-12-09 (48293918600, 11:41 UTC, `main` with Blocks 59 to 65) failed.
 
-The session "AP TestInfrastructure" (AP StartConfiguration) met item 3
-on its own, 2026-11-26: run alone under `-race`,
-22 failures in 460 runs on its branch and 15 in 460 on the code before it;
-a whole `-race` run of `internal/server` failed on it twice.
-Recorded in its NOTE "how the run went", "Found outside the plan".
-Its suggested fix is this plan's.
+**Finding (2026-12-09, D87-A):** one failure in four jobs, a fault of the test.
 
-### For Block 5: who needs the poll
+- The case 1100-de: 1 failed, 3011 passed; the other three cases passed.
+  `test_log.py::test_log_filters`, in the first of its three repeats,
+  at "all again"; its retry passed.
+  None of the eight tests named above failed.
+- The cause, proven: the log reads pages of 200 lines
+  and adds the live events on top, and a reload brings the newest 200 only.
+  The test counted 201 lines, a page and one live line,
+  set the filter back and expected as many again.
+  The live line was the structure check's "structure change done",
+  logged two minutes after `test_pairing.py`'s pairings,
+  in whichever test runs then.
+- Planted (the Cube's log filled over a page, one write after the load),
+  the test failed 3 of 3 with the soak's message;
+  with its counted part inside `held_stream` it passed 3 of 3.
+- The page is right: no defect of the product.
+- `test_log_clear_sets_the_filter_back` compares counts the same way
+  and is safe by reading, its range of 20 cutting the count;
+  no other test compares the log's counts.
 
-No test was counted yet that needs the 10 s poll.
-The block's first step runs the suite with `-poll 0` and lists the tests
-that fail; each asks for its read (a refresh through the API, or the fake's
-control) instead.
+### For Block 2: two failures seen once
 
-### For Block 7: AP FakeGroup
+- `test_login.py::test_the_card_empties_its_secrets_after_a_sign_in[390-de]`,
+  in the soak 46239115339 of 2026-11-29: "the card opened again",
+  not within 5 s; the retry passed.
+  v1's Block 64 has changed the test since, so the cause may be gone.
+  The artifact `ui-soak-results-390-de` expires on 2026-12-13.
+- `test_sign_in_updates.py::test_a_desktop_keeps_the_focus_and_no_move`
+  in the case 1100-de-app: "page errors at load",
+  in a local run during v1's Block 4; the retry passed, and no log was kept.
 
-AP FakeGroup, in another session, makes the fake apply 0x22.
-Its handling is the first entry Block 7's test finds;
-Block 7 starts once FakeGroup's pull request has merged,
-so that the two do not both edit `fakecube/apply.go`.
-Block 2's `HoldApply` touches the same file;
-the first pull request merges `origin/main` before it is opened, as always.
+**Finding (2026-12-09, D82-A):** neither failure is reproduced.
 
-### For Blocks 10 to 14: the patterns
+- The soak's artifact was still there.
+  It holds the first try's screenshot and four server and fake Cube logs,
+  no trace and no video:
+  a soak's first pass records none, and the retry, which would have, passed.
+- `test_the_card_empties_its_secrets_after_a_sign_in[390-de]` failed
+  at the wait for "the card opened again",
+  after the second sign-in had closed the card, while a read of `/me` was held.
+  The screenshot shows the card closed, the header drawn and "no Cube set up":
+  the page drawn while nobody was known and nothing was loaded.
+  In the code of that day `askLogin` opens nothing while `loginPromise` is set,
+  and the promise stays set if the code inside it throws before `dlg.show()`.
+  Without a trace, which of these happened is not shown.
+  v1's Block 64 (the card closes only once who is in is read)
+  removed the state of the screenshot,
+  and the test holds the settings read now, not `/me`.
+  Repeated by name on `main`: 30 runs, 30 passed (114 s, nice 10, one worker).
+- `test_a_desktop_keeps_the_focus_and_no_move[1100-de-app]`:
+  30 runs, 30 passed.
+  The text "page errors at load" is not in today's code (the guard says `page error: …`);
+  the app case counts uncaught exceptions and unhandled rejections, not the console.
+  No source was observed.
+  Plausible: an uncaught error at load beside `fake_bridge.js`,
+  or a bridge call that is not awaited and fails.
+- No pattern is proven, so no helper is proposed.
+  Calling `askLogin()` by script while a read is held
+  appears about 27 times in 8 test files; the idiom lists do not name it.
+- A change, if wanted: SoakFirstTrace.
+  The soak's first pass keeps a trace of a failure,
+  so a failure the retry passes leaves more than a screenshot.
+  Size S (the soak's workflow and its summary); low risk: the soak gates nothing.
 
-`wip/2026-11-27_13-12_ANALYSIS_SteadyTests_eval_and_soak.md` holds the
-causes and proofs of the owner's eight, the pairing test and the soak's
-first run; the NOTE of v1.0's run lists the rest
-(`wip/2026-11-26_22-05_NOTE_SteadyTests_v1.0_how_the_run_went.md`,
-"Found outside the plan").
-Grouped by pattern, not by test:
+### For Block 3: the card that reopens
 
-- **A window the test should set** (Block 12, 13):
-  a fixed product timer or a rig's window that a slow runner overruns.
-  The resend window of `TestUnconfirmedRoomCommandNotResent`,
-  the drift rig's poll overtaking `setRoom2`'s "pending",
-  `TestConfigWriteConfirmed`'s apply, the 250 ms client timeout of
-  `TestDownloadOutlastsTheClientTimeout`, the retries of
-  `TestProxyRetriedUntilTheAddressIsThere`;
-  in the UI, the 1400 ms "copied" fade.
-  The kit already has `HoldApply` and the scales; the new helpers let a
-  test make a write due (`dueNow`), wait for a try made after a change,
-  and hold a timed UI state.
-- **A wait on the wrong moment** (Block 13):
-  two reads where one moment is checked (the pairing test's two boxes;
-  `bounding_box()` is called in 16 test files),
-  a check before the request it checks (`test_automatic_updates`;
-  the two sign-in tests' settings sync, to be confirmed).
-- **An earlier test's leftover on the server** (Block 11):
-  the login warning four tests leave puts a mark on ☰ for every later page;
-  `test_register_and_link` leaves a disabled integration its next run joins;
-  `test_moving_inside_asks_nothing`'s 401 and
-  `test_a_joined_device_keeps_what_is_typed`, to be confirmed.
-  Block 5 resets the fake Cube per file; the server's users, integrations,
-  settings and unseen warnings are not.
-- **The fake doing less than a Cube** (Block 12):
-  `TestPollSkipsABusyLine`: the fake records one line at a time,
-  so an `f:` after a poll's `l:` is missed while it is silent.
-- **Text whose length grows with the run** (Block 14):
-  a reading's age reaches two digits in a run over 10 minutes,
-  and the holiday tile overflows in German at 1100 px; a real server shows
-  two-digit ages all day, so the page is wrong, not the test.
+Read from the code, not run.
+Opening the card takes the waiting pushes (`holdPushes`, `login.js`),
+a dismissal sends them on (`resumePushes`),
+the push then meets a 401, and `notSent` (`app.js`) opens the card again;
+the change is taken back and said "not sent".
+Waiting notification rules go the same way.
+No control of a browser was found that dismisses a plain sign-in card:
+Skip for now, Escape and Keep it open belong to the first owner's card,
+and the app's Cancel leaves for the list of servers.
+Whether Android's back gesture closes it is not known.
+`test_sign_in_resend.py::test_dismissed_then_a_later_sign_in`
+closes the dialog by script and holds the push's timer, to keep clear of this.
 
-### For Blocks 15 to 21: the flakes of 2026-11-28
+**Finding (2026-12-09, D82-A):** no user can reach the card that reopens.
+It was tried in a browser (390 and 1100 px, English, against the fake Cube,
+by a throwaway probe kept out of the repo)
+and on an emulator (the debug app on a `google_apis` image, not the pinned `default` one).
 
-AP MobileApp's session sent four flakes from its run (#496, #497),
-AP ErrorCodes' session two; Block 11's builder and the builders of #473's
-CI fix and of #498 found the page defects. Each passed on a rerun.
+- The card opens with `show()`, so it is not modal, and `dlg.onclose` is `dismiss`.
+  The only code that calls `dlg.close()` is `done()`, which clears `onclose` first.
+  The dialog has no `method=dialog` form and no `closedby` attribute.
+- Skip for now, Escape and Keep it open call `resumePushes`,
+  but belong to the first owner's card: `toSignIn` switches them off for a plain card.
+  The app's Cancel and Select server unload the page;
+  the browser's back and forward change only the view behind the card;
+  Android's Back goes to `web.goBack()` and then leaves the app.
+  None of these resumes the pushes.
+- In the browser, Escape, a click outside, a dispatched `cancel` event
+  and the browser's back left the card open, its push held, no PUT sent.
+  Only `dlg.requestClose()`, a call by script, brought the loop:
+  card closed, push sent, 401, card open again, the setting taken back,
+  "not sent, since you were signed out" behind the card.
+  The existing test closes by script and so stands for no control a user has.
+- What a user can meet instead:
+  leaving the page with the card open
+  (a reload, closing the tab, Android's Back, the app's Cancel)
+  drops the waiting change without a word.
+  On 390-en, where the server held the user's settings already,
+  the field and the server both showed the old value after the next sign-in;
+  on 1100-en, where the server held none, the browser's value was kept.
+  On the emulator the first Back took the WebView to the list of servers
+  and the held push went with the page; the second Back left the app.
+  The window is narrow:
+  the session must end within the one-second push delay after a settings change.
+  Waiting notification rules go the same way (read from code, not run).
+- Not tried: Chrome's back gesture on an Android phone, a German run,
+  the app's Cancel by running (code only).
+- Changes proposed:
+  the reopen loop is left, unless a dismissable card is ever added
+  (a dismissal would then take the held change back and say "not sent" once:
+  `login.js` about 10 lines and a test);
+  the silent drop on leaving: on `pagehide` with pushes held, a mark in `localStorage`,
+  and the same user's next sign-in pushes the browser's value or says "not sent":
+  `login.js` 20 to 30 lines, a UI test, a docs line;
+  risk medium-low, since it changes which value wins at `loadPreferences` (v1's D14-A rules).
 
-- **A room check skipped** (Block 15): `TestRepairPlaceHoldsTheRoomsState`
-  on armv6, "the re-send: []". `resendRoom` waits for the queue's answer,
-  so a re-send made is recorded: none was made. `roomChecks` skips a room
-  while a structure change is sent, the queue holds a command for it,
-  a room confirmation is open or the room is watched;
-  the rig's `settled()` waits for the last of these only.
-  A first check that skips the room starts its ten minutes late,
-  so `disagreeAndResend`'s third check comes too early.
-  It passed 300 of 300 locally, on one CPU at scale 4; QEMU is slower.
-  The rig's checks are called in 76 places
-  (`drift_test.go`, `resend_test.go`, `config_api_test.go`).
-- **A private copy of the kit's wait** (Block 16):
-  `ConnectPageTest.theBridgeAnswersTheConnectPage` timed out on its own
-  5 s `eval` while the WebView's first start stalled the main thread 4 s.
-  `Page.kt`'s `waitFor` allows a slow `eval` per poll within 30 s and wraps
-  the same `ActivityScenario`; `ConnectPageTest`'s are the only private copies.
-- **A wait that may never hold** (Block 17):
-  `TestCubeConfiguredBySerialFollowsItsAddress` timed out once after 5 s
-  waiting for the moved Cube (`discovery_test.go:642`). Either the reconnect's
-  backoff outlasts an unscaled 5 s on a loaded host, or
-  `second.Connections() == 1` cannot hold once the client has connected twice.
-- **The host's noise as the page's** (Block 18):
-  `test_reboot_waits_and_is_taken_back[390-en]` failed on Chromium's
-  `net::ERR_NETWORK_CHANGED`, a change of the host's network (another
-  session's Docker network, for one); the guard fails a test on any console
-  error.
-- **A refused change kept by the browser** (Block 19):
-  #498 takes a refused setting back; a refused colour scheme is still kept,
-  and a sign-in hands it to a server without the user's schemes.
-- **A late answer over a newer event** (Blocks 20, 21):
-  `connectEvents` reads `state.serial` again once the ticket comes, so a Cube
-  switch meanwhile opens one Cube's stream with the other's ticket
-  (Block 11 planted it: a console 401);
-  `cubes/flow.ts`' `apply()` lets a pairing read answered before a join,
-  and handled after the join's event, replace the list and drop the device
-  until the pairing ends (#473's CI fix found it).
-- **Recorded only:** the emulator's first boot past `APP_EMU_BOOT_TIMEOUT`
-  once in CI; the app's process killed when Google Play services' died,
-  likely appcompat's emoji font from its font provider, unconfirmed,
-  for AP MobileApp.
+### For Block 4: the device row in DejaVu
 
-### For Blocks 22 to 26: what v1.2's run found
+As the builder of v1's Block 14 measured it, not since:
+at 1100 px the device row is 3.5 px too narrow at any age of a reading,
+6.7 px in German in expert mode (the exact time); 390 px passes.
+The holiday test fails at 1100 px there too,
+the check "the tools level with AUTO" included.
+CI's Noto font fits.
+Its suggested lever: the 8 px gap of the empty icon column in the aged left cell.
+The tests: `test_rooms.py::test_an_age_does_not_widen_its_cell`
+and `test_room_more.py::test_a_holiday_keeps_the_tools_up_and_the_values_at_the_edge`.
+The page's font is `system-ui, sans-serif`;
+a `FONTCONFIG_FILE` that includes `/etc/fonts/fonts.conf` and puts "DejaVu Sans"
+first for `sans-serif`, `system-ui` and `sans` brings the case up.
 
-`wip/2026-11-28_16-20_NOTE_SteadyTests_v1.2_how_the_run_went.md`,
-"Found outside the plan", holds them; by pattern:
+**Finding (2026-12-09, D82-A):** reproduced, the numbers confirmed,
+and a second cause found.
 
-- **A product timer inside a slow test** (Block 22):
-  at a quarter CPU under QEMU the copy tests
-  (`TestCopyKeepsTheRoomsManualSetpoint`, `TestCopyTakesANewerSetpoint`,
-  `TestCopyReadsTheRoomBeforeTheLinks`,
-  `TestCopyTakesTheRoomsConfigurationPerGroup`)
-  run past 15 s, so `DefaultFollowUpDelays`' first re-read
-  (`internal/server/followup.go`) adds a `c:0a0201` that `sameLines` counts.
-  `confirm_test.go` and `etag_test.go` set `FollowUpDelays` already.
-- **Two changes for one value** (Block 23):
-  a UI test fills a field and dispatches `change`, and the field's blur
-  sends a second; 11 such pairs in 4 test files.
-  `test_sign_in_resend.py`'s dismissed test relies on the second push.
-- **The checkout's real hardware in a test run** (Block 24):
-  `make test` runs `go test ./...` without `MASSIMO_ENV_FILE=/dev/null`,
-  which `make race` and `make test-armv6` set; the contract asks for it.
-- **A wall-clock bound** (Block 25): `AddressesTest`, the app's JVM tests,
-  asserts a pick under 2000 ms against a planted 3000 ms,
-  and a 100 ms delay inside a 1000 ms grace.
-- **A fixed window on the host's boot** (Block 26):
-  the emulator's first setup missed `APP_EMU_BOOT_TIMEOUT` (420 s) once in CI
-  and three times on jaguar at 420 and 900 s, at a load of 28 to 38,
-  waiting for SystemUI's view of the SIM.
-- **A child's fixed life** (Block 27, v1.4):
-  `TestWriteAtomicOverAnExitingImage` (`internal/install/windows_exit_test.go`)
-  failed once on CI's Windows runner (run 46192151791, 2026-11-28):
-  "a rename over a running image: <nil>, want access denied".
-  Its child says "up" and lives 500 ms; the test copies a 14 MB image,
-  writes a file and renames it over the image within that time,
-  which a loaded runner, likely scanning the new files, overran.
-  `startChild` gives four tests a fixed life (500 ms, 300 ms, a minute twice).
-  No earlier failure of it among CI's last 100 failed runs.
+- DejaVu Sans is installed here; `fc-match sans-serif` gives Noto Sans.
+  `FONTCONFIG_FILE` exported to `run.sh` reaches Chromium through pytest's environment;
+  conftest needs nothing.
+  CI runs the suite in `mcr.microsoft.com/playwright/python:v1.64.1-noble`,
+  and the repo sets no font.
+  The tile's computed font is `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`.
+- Under DejaVu, in 1100-de and 1100-en, 3 runs each:
+  12 of 12 failed, and the retry at scale 4 failed all 12.
+  Under Noto, the same cases once: 4 of 4 passed.
+- Measured at 1100 px: the right column's values end 3.5 px past the row's edge at every age,
+  6.7 px in German expert mode (the exact time causes it, already at "jetzt"),
+  3.5 px in English expert mode.
+  390 px, and Noto at any width: 0.
+- Cause 1, the device row:
+  the aged left cell is a grid of four tracks;
+  the fourth is empty for a valve and still costs an 8 px gap;
+  DejaVu's digits are wider (44.8 px for the value, Noto's 40.3).
+- Cause 2, not named before: only the holiday test at 1100-en fails on it.
+  "Holiday until 12/24, 18:00" is 239.1 px wide in DejaVu,
+  the mode group has 231.3 px,
+  so the group grows and the tile's tools wrap onto their own line, 83.4 px below AUTO.
+  German ("Urlaub bis 24.12., 18:00", 224.8 px) and 390 px stay level.
+- Lever A, the one named above (drop the empty track):
+  plain mode is fixed in both languages, expert mode not (German 6.7 px, English 2.9 px);
+  the tests still failed 3 of 4.
+  It does not fix both.
+- Lever C (the row's column gap from 16 to 8 px):
+  the row fits everywhere under both fonts and the age test passes in both languages;
+  the holiday test still fails at 1100-en (cause 2).
+  Cost: in a tight row the columns can come 8 px apart,
+  against style.css's rule of at least 16 px.
+- Not tried: letting More's label wrap or shrink (cause 2);
+  a smaller or wrapping exact time.
+- Can a user meet it?
+  Windows (Segoe UI), macOS (SF) and Android (Roboto) do not use DejaVu for `system-ui`
+  (general knowledge, not measured).
+  A Linux desktop that falls back to DejaVu Sans does:
+  a few px of the value under the tile's edge at 1100 px,
+  and in English holiday mode the tools on their own line.
+  Phones are not affected.
+  CI cannot see it, its fonts fit; the CI container's fonts were not looked at.
+- A change, if wanted: RowFitsAnyFont, `style.css` only, size S:
+  lever A with a narrower gap in tight rows or a smaller exact time,
+  a separate fix for the holiday label, the pictures taken again.
 
-### For Blocks 28 to 32: the load flakes of 2026-11-29
+### For Block 5: three server changes
 
-An investigation reproduced the confirmation flakes under load, read the
-server's events at each failure and confirmed each cause by a plant;
-its findings, and AP OpenAlerts' and AP ServerLimits' reports:
+- **v1's Block 58** (`main` alone; `followup.go`, `confirm_config.go`):
+  a write of values the device holds already is re-read once, not five times.
+  Seen at: the answer `confirmed`, one `config` event about 15 s later,
+  and the log line "device configuration unchanged by the write,
+  its follow-up ended".
+  A running server's log can be searched for that line without writing.
+- **v1's Block 59** (`followUpStep`):
+  a write that arrives while its device is re-read keeps all its re-reads:
+  15, 45, 105, 225 and 345 s.
+  It needs two writes timed into a re-read: hard to bring about.
+- **v1's Block 62** (`structure.go`, `drift.go`):
+  while its structure change is checked (2, 6 and 12 min),
+  a room stays out of the room checks.
+  Seen at a real remove, place or move:
+  nothing is sent again to the room before the `structure` line,
+  "done" or "not_confirmed".
 
-- **A wait at scale 1 on a loaded host** (Block 28):
-  `TestAutoResetWaitsForTheStoresRow` timed out at its start,
-  "timed out after 5s waiting for the cube's connect" (`start_test.go:347`),
-  in a whole-suite `go test ./...` from the root with `MASSIMO_TEST_SCALE`
-  unset, beside other sessions' suites (load about 25 to 30); 10 of 10 alone.
-  Every wait of the kit is exposed so in a local run.
-- **A command still counted after its result** (Block 29):
-  `engine.Queue.Run` sends a command's result before it clears it from
-  in-flight; between the two, `Pending` and `Concerns` still see it.
-  `TestNewerWriteReplaces` checks the write's deadline right after its PUT,
-  `roomBusy` matches the PUT's own command, and the server decides
-  `not_resent why=busy`, so the re-send's write the test waits for never
-  comes (CI's Race job of #523, `confirm_test.go:229`).
-  Under load 7 of 360 runs failed, none of 960 with the order swapped;
-  a planted 100 ms between the two steps fails it 3 of 3.
-  The same race is in `maint/0.17`'s queue.
-  Four tests are exposed: `TestNewerWriteReplaces`,
-  `TestUnconfirmedRoomCommandResentBehindTheHold`,
-  `TestUnconfirmedRoomCommandResent`, `TestRoomChecksResendTakesTheDay`.
-- **A fixed queue hold** (Block 30):
-  `TestUnconfirmedRoomCommandNotResent/superseded_behind_the_hold` must make
-  its newer PUT inside the queue's 800 ms hold for low free slots
-  (`waitForBudget`, `SlotWait`), which nothing but time ends;
-  under the package's own load it failed 10 of 12 runs, a hold the test lets
-  go none. Block 22's follow-up change plays no part in either:
-  runs at its parent and at its commit fail alike.
-- **Four more under that load** (Block 31): `TestStreamEndsWithItsInstallation`
-  (11 runs, `linked_removal_test.go:317`, keep-alives about 120 s),
-  `TestServerBackupManualNotRetried` (5, `serverbackups_retry_test.go:208`,
-  a check: "the loop retried a backup made by hand: 3 lines"),
-  `TestUserRefusalCodes` (2, `errcodes_users_test.go:284`, a 404
-  `identity_link_unknown`), `TestBackupWindowsWrittenOnlyAtAChange`
-  (1, `backups_test.go:270`).
-- **A page's timer in a count** (Block 32, AP ServerLimits' D24):
-  `test_vwt_settings_kept_and_the_disk_opens_them` failed once in a whole
-  1100-en run, "and then nothing: drawn {'vwt.formName': 3} in the second after
-  the poll; 0 events on the stream meanwhile"; 6 of 6 again.
-  Its guess, unconfirmed: the parts' minute tick
-  (`setInterval(minuteTick, 60000)`, `shared/data.ts`) inside its counting
-  window.
-- **A held request let go late** (Block 32, AP ServerLimits):
-  `test_limits.py::test_the_new_rows_send_their_steps[1100-de]` failed once on
-  2026-11-29 in a run of four cases beside three `go vet` runs; by its
-  builder's reading of the server's log, the PUT the test holds at its route
-  reached the server only at the test's cleanup, not let go and answered
-  within the test's wait. Unconfirmed; no failure line kept.
+### For Block 6: waits on `expect`
+
+v1's D3-A and its analysis of 2026-11-26 on steady tests:
+move each region of the UI tests onto `Reads` and helpers of the region built on `expect`,
+in a plan of its own once the guards stand.
+The lists under `tools/ui-test/idioms/` on `main` hold 83 `wait_for_timeout`
+calls in 28 files and 41 writes of the page's state in 13;
+their plain `.route(` calls fall to two once v1's Block 65 is merged up.
+No test calls `expect(`; about 31 of 85 test files use `Reads`,
+and `wait_until` is called some 1466 times.
+
+**Finding (2026-12-09, D82-A):** a migration to `expect` is not worth it;
+one small change to `wait_until` is.
+
+- Counted again on `main`: `wait_for_timeout` 83 in 28 files;
+  writes of the page's state 41 in 13; plain `.route(` 2, in `test_tls.py`;
+  `expect(` 0; 42 files use `Reads` (29 take the `reads` fixture in a test's signature);
+  `wait_until` 1470 calls in 83 test files,
+  1448 asserted at the call, 1397 of those with a message.
+- What the calls look at (regex counts, approximate):
+  about 852 (58 %) have one simple form that a locator assertion could state
+  (text, disabled, class, visible, count);
+  230 read the app's own state and cannot move
+  (Python Playwright 1.64.1 has no `expect.poll`,
+  and the page's CSP rules out `wait_for_function` with a string);
+  220 are compound, 7 measure geometry, 161 are not classified.
+- The one real gap: `wait_until` does not retry when `page.evaluate` throws,
+  which `settled` already does.
+  647 calls in 66 files read an element without a guard
+  and fail at once when it is not there yet;
+  one fixed flake was exactly this (`test_password_suggest::test_copy`).
+- Of about 35 UI flakes fixed in v1 and before:
+  none came from `wait_until`'s polling itself, one from its not retrying a throw,
+  about ten from a wait on the wrong condition or moment (`expect` would not choose it better),
+  about five from unscaled or missing waits (`expect` needs the same scaling),
+  the rest from data, traffic, timers, routes and product defects.
+- The region with the most simple-form waits is backup, restore and update
+  (9 files, 181 of its 192 waits);
+  the regions with the most flakes, rooms and settings, are those `expect` covers least.
+- Recommended: drop the migration plan
+  (two idioms in one suite, about 850 rewrites, a review risk at each,
+  no class of flake ended).
+  A change, if wanted: ThrowingWaits.
+  `wait_until` treats an evaluate error as "not yet"
+  and at its timeout raises with the last JS error;
+  about 15 lines in `helpers.py` and a paragraph in `docs/ui-testing.md`,
+  no call site changed; low risk.
+  Proof: an element planted 1 s late; the old wait fails, the new one passes,
+  3 runs at 1100-de.
+  Carried: showing the last value seen in a wait's failure;
+  `expect` allowed in new tests only.
+
+### For Block 7: CI's speed
+
+v1's D28-A asked for a plan about CI's speed, never written.
+An evaluation of 2026-11-28 asked
+whether building the binaries once would make the tests faster;
+its file is not tracked, so its findings stand here.
+
+- Measured on run 46192151791 (`main`, 27 jobs):
+  19 min to "All tests passed".
+  The emulator 15.9 min; the UI cases 10.2 to 14.2,
+  about 1 min of each building; armv6 8.4, macOS 6.5, the Android app 6.4,
+  Race 5.2, the Debian jobs 4.0 and 4.9, the build job 3.9.
+- The Go test jobs compile test binaries,
+  so a built `massimo` cannot stand in for them.
+- Building once: the wall time the same or a minute longer,
+  5 to 8 of some 130 runner minutes saved;
+  one failing build stops all that follows, artifacts are carried about,
+  and the emulator needs debug APKs.
+  It advised against restructuring for speed.
+- It advised restoring the Go modules' and esbuild's caches
+  in the UI and emulator jobs (30 to 50 s a job).
+- To consider: the Debian jobs install the build job's packages,
+  so that what ships is tested;
+  and shards for the 1100 px UI cases and for the emulator's suite,
+  the one change that moves the wall time much.
+- Open then: whether the wall time or the runner minutes matter more.
+
+On 2026-12-08 (run 48137305205): 14.4 min,
+the UI cases 11.0 to 13.7, the emulator 12.6, armv6 11.6,
+the Debian jobs 4.6 and 5.0; nothing is sharded,
+and the Debian jobs build their own packages.
+
+**Finding (2026-12-09, D82-A):** a full run takes 17 min at the median;
+the caches are in; only sharding moves the wall time;
+queueing is the new factor.
+
+- Measured: 50 runs (40 on `main`, 7 on `maint/0.18`, #595's run 48342116028,
+  run 48137305205 and the first evaluation's 46192151791).
+  Medians are over runs where the whole suite ran (the UI cases and the emulator both).
+  - `main`, the 10 latest full runs:
+    17.1 min (13.9 to 20.9) to "All tests passed", 15.2 without the queue,
+    125.5 runner minutes (115 to 139).
+  - `maint/0.18`, its 3 full runs:
+    20.2 min (18.4 to 23.4), 15.5 without the queue, 118 runner minutes.
+  - #595's run (UI and emulator not needed): 8.0 min, armv6 last; 32 runner minutes.
+- Jobs, median: the UI cases 11.4 to 13.6; the emulator 12.9 (15.9 on 11-28, the cause not shown);
+  armv6 7.8; the Android app 6.8; Race 5.2; the Debian jobs 4.9 and 4.4;
+  the build job 4.5 (3.9 on 11-28).
+- Critical path: every test job waits only for "What to test",
+  so the longest job decides.
+  In 17 full runs the last job was a UI case 9 times, the emulator 5, macOS 3.
+- Queueing: when `main` and `maint/0.18` are pushed within minutes,
+  as upward merges do, jobs queue 4 to 12 min:
+  1.9 min added to the median wall time, up to 8 in the worst run.
+  A run alone queues under a minute.
+  The repo is public, so runner minutes are not billed;
+  the account's concurrency limit could not be read.
+- The advice of 11-28 against today's numbers:
+  - the Go modules' and esbuild's caches in the UI and emulator jobs:
+    in effect already (setup-go's cache is restored in both;
+    the UI bundle takes 4 s against 21 s on 11-28): drop, done;
+  - building once: the tests would wait about 4.5 min for the build,
+    5 to 6 runner minutes saved at most: drop, as before;
+  - the Debian jobs installing the build job's packages:
+    the wall time is unchanged, about 4 runner minutes saved on `main` only,
+    and the build job does not run on pull requests or on `maint`,
+    so two paths are needed: carry, for "test what ships", not for speed;
+  - shards for the UI cases and the emulator's suite,
+    the only lever that moves the wall time much:
+    both together (the four UI cases twice, the emulator twice) take about 6 to 7 min off,
+    either alone at most 1; armv6 then leads.
+    Costs: about 6 % more runner minutes, 5 more jobs a run
+    (more queueing on overlapping pushes), a second emulator boot,
+    and changes to `ci.yml` and both `run.sh` files.
+    The figures are arithmetic on measured step times; no run measured a shard.
+- Wall time or runner minutes, the question left open then, is not decided here:
+  - for the wall time, sharding both is the one big cut,
+    and the overlap queue (2 min at the median) is worth a look first, since sharding deepens it;
+  - for runner minutes, a run uses about 125, which cost nothing on a public repo,
+    the Tested record already skips jobs that passed for the same code,
+    and no lever left saves more than about 5 %.
+- Re-running a failed job costs its own minutes:
+  macOS 4 to 9 runner minutes; armv6 together with macOS 26.6; 6 to 19 min of wall time each.
+  A whole re-run would cost 120 to 130 runner minutes and about 17 min.
+  3 of the last 30 completed CI runs were re-run, all as failed jobs only:
+  48200866947 (`main`, macOS), 48333249275 (`maint/0.18`, macOS)
+  and the tag run of v0.18.0-alpha.1, 48332053039, with 6 attempts.
+- Found on the way, not this plan's:
+  the macOS job is in 3 of the 4 re-runs;
+  it was cancelled at 15.2 and 17.0 min in 48333249275 and 48321613591
+  (probably its timeout; the logs were not read)
+  and queued 10 to 12 min in 3 of the last 12 full `main` runs.
+  The tag run's last attempt failed three Release jobs:
+  the apt repository, the Android app's publishing and the Homebrew formula;
+  that is the release session's.
+
+### For Block 8: the stop flake
+
+`TestServeAnswersRequestInFlightAtStop` (`cmd/massimo/serve_stop_test.go`)
+failed in the job "Platforms / macOS LaunchDaemon" of the CI run 48200866947
+(`main`, the merge of v0.17.0-alpha.1; job 147952673242, attempt 1):
+`no answer to the request in flight at the stop: unexpected EOF`, after 8.45 s.
+The owner's rerun of the job passed.
+In the macOS jobs of the last 120 CI runs (21, each as its last attempt)
+18 passed, 2 were cancelled without running a test and 1 was still running;
+the one failure is that first attempt, whose rerun passed.
+
+What the test does:
+it starts the built `massimo serve`, sends a `PUT /api/v1/settings` with its header and 8 bytes of its body,
+sleeps 300 ms, sends SIGTERM, sleeps 500 ms, sends the rest of the body,
+and reads an answer for up to 10 s (scaled).
+The server is to answer, write the setting and its audit row, and exit.
+`serveHTTP` (`internal/serve/tls.go`) shuts the HTTP server down
+with a grace of 5 s, which a request still being answered may use.
+
+What the failed run's log shows:
+"server started" at 01:00:47.324, "server stopping" at 47.623
+(the test's 300 ms), "store closed" at 55.690, 8.07 s later;
+no "setting changed" line.
+The 5 s grace and the other stop steps fit those 8 s only if the connection stayed active throughout.
+`http.ReadResponse` returns "unexpected EOF" when the connection closed before any byte:
+here, when the process exited.
+So for the whole stop no answer was written.
+
+Two causes fit, and the log tells them apart in neither direction:
+
+- **The test's times are wall-clock guesses.**
+  On a loaded runner the server may not have read the header after 300 ms,
+  or may not have been stopping when the body came 500 ms after the signal:
+  a connection not yet accepted when the listener closes is dropped,
+  and a request whose body comes late is not a request in flight.
+- **The handler was slow:**
+  a write to the store (SQLite's sync on macOS) or the audit row took longer than the grace.
+  That would be a defect of the product's stop on a slow disk, not of the test.
+
+`serve_stop_windows_test.go` holds the same test for the Windows service,
+with the same two sleeps (300 and 500 ms).
+The other built-serve tests sleep only to wait for a log or a file (100 ms steps).
+
+A candidate for a sign that the server holds the request,
+in place of the first sleep: a request with `Expect: 100-continue`,
+which Go's server answers with `100 Continue` when the handler first reads the body.
+For the second sleep, the log's "server stopping", through the kit's `Watch.Await`.
+
+### For Block 13: the overlap queue
+
+From Block 7's finding:
+when `main` and `maint/0.18` are pushed within minutes, as upward merges do,
+jobs queue 4 to 12 min, 1.9 min at the median of the wall time and up to 8;
+the macOS job queued 10 to 12 min in 3 of the last 12 full `main` runs.
+A run alone queues under a minute.
+The account's limit on jobs at once was not read.
+
+**Finding (2026-12-09, D92-C):** the runs meet the free plan's 20 jobs at once.
+
+- GitHub's page <https://docs.github.com/en/actions/reference/limits>
+  gives an organization on the Free plan 20 jobs at once, 5 of them macOS at most;
+  the Team plan 60.
+- Over 1708 jobs, from 12-08 14:00 to 12-09 18:07:
+  never more than 20 at once, 27 minutes at exactly 20, macOS never more than 2.
+  Of 227 jobs that waited over 2 min, 207 had 18 to 20 jobs running as they started.
+  That the limit holds them is inferred: GitHub gives no reason for a wait.
+- In the seven overlapping runs of 12-09 between 14:15 and 15:30
+  the queue added 3.0 to 7.9 min a run, 3.7 at the median.
+- No free remedy is worth its cost:
+  cancelling superseded runs of `main` and `maint` leaves commits untested
+  and does nothing for a pair of them;
+  an upward merge's tree is new, so the Tested record cannot skip it;
+  trimming macOS changes nothing, its limit being never reached;
+  pushing the branches apart by hand turns both green later;
+  merging short jobs saves under a minute.
+  Sharding would lengthen the queue.
+
+### For Block 14: the race in the kit's test
+
+`TestHeldRequest` (`internal/testkit/held_test.go`, new with #595)
+failed on the armv6 job twice on 2026-12-09,
+in the runs 48375711538 (`maint/0.18`, the merge of #595) and 48377784737 (#598):
+"held before the handler read the body".
+Go's server writes the `100 Continue` before the handler's first read returns,
+so the client can see it before the handler has closed the channel,
+which the test checks without waiting.
+With 100 ms planted before that close the test fails 3 of 3;
+waiting for the channel, it passes.
+The helper is right, and its test is wrong.
+The Go tests' other non-blocking checks of a channel
+follow a call that returns only after the thing happened:
+the pattern occurs once.
+
+### For Block 16: the proxy that did not listen
+
+`TestServePlainCubeNotReachedThenAdded` (`internal/serve/setup_test.go`)
+failed in the Race job of the run 48381214137 (#598):
+after 40 s the plain proxy was still not listening.
+The test takes its proxy's port with `freeAddr`,
+which closes the listener it found the port with;
+another program can then take it,
+and the server tries again after 1, 2, 4 s, doubling to 30 s.
+That is the likely cause and it is not shown:
+the server logs why it cannot listen, and the test discards the log.
+The `server` package's own tests hold their ports (`ports_test.go`)
+through `Options.proxyListen`, which `serve`'s tests cannot reach.
+
+### For Block 19: the armv6 job's place
+
+The job runs every package's tests, built for armv6, under QEMU on an Ubuntu runner,
+on every change of the code.
+`platforms.yml` holds the Windows and macOS jobs:
+a pull request may pass without one that no runner took,
+a test of `packaging` asks that of every job in that file,
+and on a pull request they run only when their platform's code changes.
+Moved there, the armv6 job would lose both its certainties.
+No required check and no script reads its name.
+
+### For Block 20: the trace's cost
+
+The soak run of #599 (48381721363), with the trace on its first pass:
+390-en took 79 min, where the tests of the night before took 27;
+390-de 63 min, against 40;
+1100-en and 1100-de were cancelled at the job's limit of 90 min,
+at 68 % and 57 % of their first pass,
+with 7 and 15 failed runs that no summary names,
+and their traces were lost with them.
+The local measurement, 39 % more on one file, did not show it.
+`main` has the trace since the upward merge of 2026-12-09.
+
+### For Block 21: the 50 ms
+
+`TestSearchWaitsForALateAnswer` (`internal/cubelan/search_test.go`),
+found by reading, by AP CommonPasswords in its sweep for #605, and not seen failing.
+Its fake Cube answers `I` after `wait - 50 ms`, `wait` being 300 ms and not scaled,
+so a goroutine 50 ms late misses the search.
+
+### For Blocks 22 and 23: where the long jobs' time goes
+
+Measured on the run 48403250069 (#607).
+A UI case takes 12 to 14 min, 11 of them pytest
+(665 s at 1100-en: 1051 tests in 4 workers, evenly spread);
+`test_parts_guard.py` has 19 of the 20 slowest tests, 356 s of them.
+The armv6 job takes 8 min, 7.4 of them `make test-armv6`,
+where `internal/server` alone takes 6.6 and `internal/store`, beside it, 2.6.
+The Android emulator takes 11.5 min, which a run that has it keeps.
+The account runs 20 jobs at once (Block 13).
+Whether GitHub's ARM runners run 32-bit programs, no document read says.
+
+### For Blocks 24 to 26: after Block 23
+
+**The notice.**
+`test_a_kept_change_gives_way` (`tools/ui-test/test_sign_in_resend.py`, Block 18)
+failed three times on 2026-12-09, each in a `same-page` case with "the notice: []":
+#611's run 48418841943 (390-en), #609's run 48419851081 (1100-de)
+and `main`'s run 48418728969 (1100-en), which it turned red.
+By reading, not shown by a run:
+the test takes the notice's lines as soon as `signed_in_again` returns,
+which waits for `state.eventsOpen`,
+and the page draws the notice only once `loadPreferences` has read the settings.
+
+**A server's start.**
+The Android emulator job of `maint/0.18`'s run 48416868418 failed
+with "server a did not start (its port in use?)".
+`servers_listening` (`tools/app-emulator/servers.sh`) gives a server 20 s;
+the server's log shows it still migrating its new database when it was stopped.
+`listening` in `tools/ui-test/run.sh` waits the same way, for 10 s.
+
+**The proxy search.**
+`TestDiscoverCutShortByAnotherProgramsSearch` (`internal/proxy/responder_test.go`)
+sends another program's search about 100 ms into a wait of 600 ms that is not scaled.
+Block 21's sweep found it; it has not been seen failing.
+
+### For Block 5: the log, 2026-12-10
+
+Read on the owner's server with five Cubes, reading only, nothing written.
+It runs a build of `main` of 2026-12-09 that holds all three changes
+(the first since 2026-12-08 03:01, the other two since 2026-12-09 03:01).
+Since those times its log has no line of a device configuration's follow-up
+and no line of a structure change,
+so none of the three had an occasion to show.
+The page sends nothing where a form is saved unchanged,
+so the first change needs a write of its own through the API;
+the second needs two writes timed into a re-read,
+and the third a device removed, placed or moved.
 
 ## Implementation Plan
 
-Each block ends at its Verification; the blocks of a pull request are
-taken onto its branch in their order.
-
-### Block 1: WrongWaits
-
-- **Goal:** items 4, 5 and 6 wait for what they check.
-- **Changes:**
-  - `tools/ui-test/test_maint_updates.py`:
-    `test_system_info_reads_again_at_a_resync_while_shown_only` waits on the
-    new start's own data (`#info-started .age`'s `data-at`);
-    `test_an_event_keeps_a_question_and_takes_back_one_whose_reboot_waits`
-    waits for the reboot read (`wait_reads`) before `answered`.
-  - `tools/ui-test/test_sign_in_resend.py`:
-    `test_stream_ticket_waits_for_the_sign_in` waits for the second ticket
-    (`back(page, seen, before + 1)`).
-- **Tests:** a planted late answer (an in-page `fetch` wrapper):
-  the store's 600 ms (item 4), the settings' 600 ms (item 5),
-  the restart's rooms read 1500 ms (item 6); old fails, new passes;
-  the two files in the four cases.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commit:** `test(ui-test): Three tests wait for the moment they check`
-- **Verification:** the plants' runs; the two files in the four cases.
-
-### Block 2: HoldApply
-
-- **Goal:** the Go tests of items 1, 2 and 3, and those of the same race,
-  depend on no window.
-- **Changes:**
-  - `internal/cubelan/fakecube`: `Server.HoldApply() (release func())`:
-    the commands acknowledged while held are applied at the release,
-    as a sleeping device confirms after its wakeup; a test of its own.
-  - `internal/server/etag_test.go`, `TestProgramTag`: hold, PUT,
-    "pending", 412, release, then the confirmation;
-    follow-ups that outlast the release.
-  - `internal/server/sources_test.go`, `TestRoomProgramTagOfTheMembers`;
-    `internal/server/confirm_test.go`, `TestLockAndDisplayConfirmed` and
-    `TestRoomCommandConfirmed`: the same, where they race `ApplyAfter`.
-  - `internal/store/events_test.go`, `TestEventSize`: its batch through
-    `writeEvents` directly; it measures bytes per row, not the writer.
-  - `internal/server/proxy_retry_test.go`, `TestProxyFailingInTheAPI`:
-    `tries >= 1`.
-  - The sweep's rest: each fixed in a line where `HoldApply` or the kit's
-    scale does it; the others recorded in the block's NOTE.
-- **Tests:** planted delays by overlay: 1 s before `setRoomProgram`'s answer
-  (item 1), 6 ms per row in `writeEvents` (item 2),
-  50 ms before `putCube`'s answer (item 3); old fails, new passes;
-  `-race -count=5` of each changed test.
-- **CHANGELOG:** a fragment for `HoldApply`, `internal/` being shipped,
-  under the heading `CHANGELOG.d/`'s rules give it.
-- **Commits:** a commit per fix, `test(server): …`, `test(store): …`,
-  the fake's first.
-- **Verification:** the plants; `go test` of the touched packages,
-  `make race` for them; `gofmt -l .`; `go vet` for linux, windows and darwin.
-
-### Block 3: UiScale
-
-- **Goal:** the UI waits stretch on a slow runner and in the retry,
-  and the page's start says which read it waited for.
-- **Changes:**
-  - `tools/ui-test/helpers.py`: `scaled(seconds)`, from `UI_TEST_SCALE`
-    (a positive number, refused otherwise), inside `wait_until`, `settled`,
-    `Stream.wait`, `wait_held`, `ApiReads.answered`'s ceiling,
-    `wait_log_live`, `scroll_settled` and the fold helpers;
-    never inside a window that waits for nothing to come.
-  - `tools/ui-test/conftest.py`: the page fixture's default timeout,
-    its `.room` and its stream wait scaled;
-    the page's start one helper with `owner_page`, 30 s, naming on a timeout
-    the API reads still open and the message line (item 7).
-  - The test files' own loops (`wait_count`, `back`, `wait_reads`) scaled.
-  - `tools/ui-test/test_header.py`, `test_the_address_names_the_page`:
-    its checks right after a wait wait themselves (item 8).
-  - `tools/ui-test/run.sh`: passes the scale on, raised for the retry.
-  - `docs/ui-testing.md` section 9 and `tools/ui-test/README.md`: the scale.
-- **Tests:** the first rooms read answered 11 s late: the old fixture fails,
-  the new passes; a scale of `0` or `abc` refused;
-  the touched files in the four cases;
-  the whole UI suite once in one case.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commit:** `test(ui-test): The UI tests' waits take UI_TEST_SCALE`,
-  and the page's start in a commit of its own.
-- **Verification:** the plant; the four cases; the whole suite in one case.
-
-### Block 4: PageReads
-
-- **Goal:** one wait for a page whose reads all answered,
-  and no new copy of the old idioms.
-- **Changes:**
-  - `tools/ui-test/helpers.py`: `ApiReads.answered` follows a read the page
-    starts only after another answered (the burst reader, the page's start);
-    the files' own copies that mean the same take it
-    (`test_maint_updates.py`'s `answered`, and the others found);
-    the helpers defined in several files as one thing move into
-    `helpers.py`.
-  - A Go test, as `tools/identifiers`: per test file the count of
-    `wait_for_timeout`, of plain `page.route` and of local definitions of a
-    kit helper's name; a count above its listed one fails.
-  - `docs/ui-testing.md` section 9: the wait, the guard and its list.
-- **Tests:** a planted chained read: the old `answered` returns before it,
-  the new one after; the guard fails on a planted new use and on a count
-  left above a fall; the touched files in the four cases;
-  the whole UI suite once in one case.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commits:** the wait, then the moved helpers, then the guard.
-- **Verification:** the plants; `go test ./tools/...`; the four cases;
-  the whole suite in one case.
-
-### Block 5: KnownCube
-
-- **Goal:** a test file begins from the recorded Cube,
-  and the server sends nothing on its own between a test's steps.
-- **Changes:**
-  - `internal/cubelan/fakecube`: the control's `POST /reset`:
-    back to the greeting it started with (devices, rooms, M lines,
-    no joined device), the connections dropped so that the server reads it.
-  - `cmd/massimo/serve.go`, `internal/server`: `-poll 0` means never,
-    as `watch -poll 0` does; the setting's range stays.
-  - `tools/ui-test/run.sh`: the fake with `-control`, the servers with
-    `-poll 0`; `conftest.py`: a reset before each test file,
-    waiting until the server has read the Cube again.
-  - The tests that need a device list read ask for it.
-  - `README.md` (`serve -poll`), `docs/api-v1.md` where the settings'
-    `fixed_by` is described, the fake's README part,
-    `docs/ui-testing.md` section 9.
-- **Tests:** a Go test that `-poll 0` sends no `l:` (`testkit.Never`);
-  the reset's Go test; the suite run with `-poll 0` before the change of
-  `run.sh`, its failures listed and fixed;
-  the whole UI suite once in one case.
-- **CHANGELOG:** a fragment for `-poll 0` and one for the fake's reset.
-- **Commits:** the fake's reset; `-poll 0`; the UI run's use of both.
-- **Verification:** `go test` of the touched packages, `make race` for
-  them; `gofmt -l .`; `go vet` for linux, windows and darwin;
-  the whole UI suite in one case.
-
-### Block 6: StateGuard
-
-- **Goal:** no new test puts its data into the page alone.
-- **Changes:** Block 4's guard counts the writes of `state.<field>`
-  in a test file's page scripts, against a list that only shrinks;
-  its failure names `Reads` and `docs/ui-testing.md` section 9.
-- **Tests:** the guard fails on a planted write and passes on main's files.
-- **CHANGELOG:** none.
-- **Commit:** `test(ui-test): No new test writes the page's state alone`
-- **Verification:** `go test ./tools/...`.
-
-### Block 7: FakeCommands
-
-- **Goal:** a command the server builds that the fake does not handle
-  fails a test.
-- **Changes:** a Go test beside the fake that lists the commands of
-  `internal/protocol/cube` and the fake's apply cases, and fails where a
-  command is neither applied nor named as ignored, with its reason.
-- **Tests:** the test fails with a planted builder, and passes on main
-  after AP FakeGroup.
-- **CHANGELOG:** none: only a test changes.
-- **Commit:** `test(cubelan): The fake Cube handles or names every command`
-- **Verification:** `go test ./internal/cubelan/... ./internal/protocol/...`.
-
-### Block 8: NightlySoak
-
-- **Goal:** flakes show on main overnight, not in a feature's PR.
-- **Changes:**
-  - `tools/ui-test/conftest.py`: `UI_TEST_REPEAT` runs each test so many
-    times, `UI_TEST_SHUFFLE` orders them by a seed it prints;
-    no new library.
-  - `.github/workflows/ui-soak.yml`: nightly and by hand, the UI suite in
-    the four cases, three times shuffled, the tests that failed once listed
-    in the run's summary; it gates nothing.
-  - `GUIDELINES/project/CI.md` and `tools/ui-test/README.md`: the soak.
-- **Tests:** a repeat of 2 with a seed on one file runs it twice,
-  in the printed order; `make actionlint`.
-- **CHANGELOG:** a fragment, `.github/` being shipped.
-- **Commit:** `ci(ui-soak): A nightly run repeats the UI tests in a shuffled order`
-- **Verification:** `make actionlint`; one run by hand on the branch.
-
-### Block 9: GradleCache
-
-- **Goal:** the Android jobs read Gradle's downloads from a cache,
-  not from Maven Central on every run.
-- **Changes:** `.github/workflows/ci.yml`: the jobs Android app and
-  Android emulator restore and save Gradle's caches and wrapper,
-  keyed by the build's Gradle files, as the Go caches are.
-- **Tests:** `make actionlint`; the pull request's run of both jobs,
-  the second run reading the cache.
-- **CHANGELOG:** a fragment, `.github/` being shipped.
-- **Commit:** `ci(android): The Android jobs cache Gradle's downloads`
-- **Verification:** `make actionlint`; the jobs' logs show the cache.
-
-### Block 10: FrontPage
-
-- **Goal:** one page says which suites exist, how each runs, how a steady
-  test is written, and which helper serves which pattern.
-- **Changes:**
-  - `docs/testing.md`: the front page: the suites (Go, the UI suite, the
-    soak, the LAN test, the emulator, the hardware plans) with their
-    commands; the rules of a steady test; the authors' rule; the kit's
-    helpers by pattern, Go and UI, each with when to use it and where it
-    is described; the Go waits that are there today stay below it.
-  - `docs/ui-testing.md`: opens with its kit (today's section 9 and the
-    guard), the runner comparison moved to its end.
-  - D10-A: the contract's "Tests" gets the authors' rule in a sentence,
-    `AGENTS.md` and `GUIDELINES/README.md` regenerated from it.
-  - `README.md`'s documents list names the front page.
-- **Tests:** none: documents only; `GUIDELINES/shared/tools/check`.
-- **CHANGELOG:** none: documents only.
-- **Commits:** `docs(testing): …`; the contract's sentence in a commit of
-  its own.
-- **Verification:** `check`; every helper the page names exists
-  (a grep in the commit's proof).
-
-### Block 11: ServerLeftovers
-
-- **Goal:** a UI test file leaves the server as it found it, and the soak's
-  failures of causes A, B and D end.
-- **Changes:**
-  - The sweep: every test that leaves a user, an integration, a setting,
-    a preference, a session or a warning behind, in a whole seeded run.
-  - `tools/ui-test/conftest.py`: `clear_preferences` marks every warning
-    present as seen; after each file's last test, beside Block 5's check of
-    pending writes, a check that the server's users, integrations and
-    settings are as at the file's start (D11-A), failing that file and
-    naming what it left; what no API undoes is listed with its reason.
-  - `helpers.py`: a helper for an id of a test's own per run
-    (`test_register_and_link`'s installation and subject), and whatever the
-    sweep finds that several files undo alike.
-  - The tests the sweep names undo what they set; `test_update.py`'s
-    automatic updates wait for the request (cause D), with the helper
-    Block 13 makes if it fits, else the kit's request wait.
-  - `test_moving_inside_asks_nothing` and
-    `test_a_joined_device_keeps_what_is_typed`: their cause confirmed;
-    each goes to the block of its pattern.
-  - `tools/ui-test/soak_summary.py`: each failure names its worker,
-    and the retry's outcome.
-  - `docs/ui-testing.md` section 9.
-- **Tests:** the soak's seed 45895569993 in 390-en, three repeats:
-  the old tree fails 11, the new none; the check fails a planted file that
-  leaves a user; the whole suite once in 1100-en, shuffled.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commits:** the warnings; the check; each pattern's helper with the tests
-  that take it.
-- **Verification:** the plants; the four cases of the touched files;
-  the soak on #473 green, or each failure left named with its cause.
-
-### Block 12: GoWindows
-
-- **Goal:** a Go test sets the moments it checks instead of racing a window.
-- **Changes:**
-  - The sweep: the Go tests that wait out or race a rig's window or a
-    product timer, from the NOTE's list and a grep.
-  - The kit: a rig helper that makes a room's open writes due now
-    (`dueNow`), for the resend and confirmation tests
-    (`TestUnconfirmedRoomCommandNotResent`, `resend_test.go:170`, `:313`);
-    a wait for a try made after a change, for the proxy's retries
-    (`TestProxyRetriedUntilTheAddressIsThere`);
-    `setRoom2` and `TestConfigWriteConfirmed` hold the fake's apply
-    (`HoldApply`); client timeouts against a local fake scaled
-    (`TestDownloadOutlastsTheClientTimeout`).
-  - The fake Cube records the lines it reads while silent
-    (`TestPollSkipsABusyLine`).
-  - `docs/testing.md`: each helper.
-- **Tests:** a planted delay per pattern: the old test fails, the new
-  passes, three runs each; `-race` at scale 2, `-count=5`.
-- **CHANGELOG:** a fragment where a non-test file of `internal/` changes.
-- **Commits:** a commit per helper with the tests that take it.
-- **Verification:** `go test` of the touched packages, `make race` for them;
-  `gofmt`; `go vet` for linux, windows and darwin; Windows through interop for
-  `internal/update`.
-
-### Block 13: UiMoments
-
-- **Goal:** a UI test reads one moment once, and holds what fades.
-- **Changes:**
-  - The sweep: the tests that read two boxes for one check
-    (`bounding_box()` in 16 files), that check a request's effect before
-    the request, or that race a timed state (fades, toasts, marks).
-  - `helpers.py`: a read of several boxes at once; a hold of a timed state
-    (the "copied" fade first); the request wait the sweep shows is needed.
-  - The places found take them: `test_pairing.py`'s, `test_cubes.py`'s and
-    `test_repair.py`'s two-box checks, `test_system_info`'s fade,
-    the sign-in tests' settings sync once confirmed.
-  - `docs/ui-testing.md` section 9; Block 4's guard counts a new
-    two-box read, if the sweep shows it can be counted.
-- **Tests:** a planted redraw between two reads, a planted 1.6 s before
-  the fade's check, a planted late request: old fails, new passes;
-  the touched files in the four cases; the whole suite once in 1100-en.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commits:** a commit per helper with the tests that take it.
-- **Verification:** the plants; the four cases.
-
-### Block 14: AgedCell
-
-- **Goal:** a reading's age never widens its cell, and the tests do not
-  depend on how long a run has lasted.
-- **Changes:**
-  - `internal/server/ui/style.css` (the aged cell's grid, around line 1448):
-    the age's track does not widen the cell.
-  - The sweep: the tests whose page shows a text that grows with the run
-    (ages, durations); they pin it with the kit's `pause_clock` or a told
-    time.
-  - A UI test at 1100 px in German with a two-digit age.
-- **Tests:** the old page overflows with "≥ 17 Min.", the new does not,
-  in the four cases.
-- **CHANGELOG:** a fragment under Fixed: the page is shipped.
-- **Commit:** `fix(ui): A reading's age does not widen its cell`
-- **Verification:** `make ui-check`; the four cases of the touched files;
-  the screenshots at 1100 and 390 px.
-
-### Block 15: RoomChecksReady
-
-- **Goal:** the drift rig's checks run when the room checks would check
-  the room, so that a test's ten minutes start when it says.
-- **Changes:**
-  - `internal/server/drift.go`: the reasons `roomChecks` skips a room
-    (a structure change sent, the queue holding a command for the room,
-    an open room confirmation, a watched room) become one function,
-    which `roomChecks` uses (D17-A); no behaviour changes.
-  - The rig (`drift_test.go`, `config_api_test.go`): before each check, a
-    wait until no reason holds for the rooms the test checks, through that
-    function; `settled` and `disagreeAndResend` take it.
-  - The sweep: every test that calls the rig's checks or `roomChecks`
-    itself takes the wait.
-  - `docs/testing.md`: the helper.
-- **Tests:** a command held for the room across the first check
-  (`HoldApply`): the old `TestRepairPlaceHoldsTheRoomsState` fails with
-  "the re-send: []", the new passes, three runs each;
-  `-race` at scale 2, `-count=5`; `make test-armv6` where it runs.
-- **CHANGELOG:** as the project does for a change of `internal/` without
-  a change a user sees.
-- **Commits:** the function; the wait with the tests that take it.
-- **Verification:** `go test ./internal/server/...`, `make race` for it;
-  `gofmt`; `go vet` for linux, windows and darwin.
-
-### Block 16: AppPageKit
-
-- **Goal:** `ConnectPageTest` waits as every app test does.
-- **Changes:**
-  - `app/android/app/src/androidTest/…/ConnectPageTest.kt`:
-    `Page(sc).eval` and `waitFor` in place of its private copies.
-  - The sweep: the app tests' other private waits (none found yet);
-    the app kit's waits named where the app tests are documented.
-- **Tests:** a main-thread stall of 6 s planted before the first `eval`:
-  the old class fails, the new passes; `make app-emulator-test`.
-- **CHANGELOG:** none: `androidTest` is not shipped.
-- **Commit:** `test(app): …`
-- **Verification:** the plant; `make app-emulator-test` once whole.
-
-### Block 17: DiscoveryReconnect
-
-- **Goal:** the moved Cube's wait holds once the Cube is there,
-  however loaded the host.
-- **Changes:**
-  - First the cause: `Connections()` and the reconnect's tries at the
-    timeout, with a planted second connect and a planted slow reconnect.
-  - `internal/server/discovery_test.go`: the condition counts the
-    connections since the move, or waits for the reconnect's own event,
-    within the kit's scaled wait; the sweep: the discovery tests with the
-    same wait take it.
-- **Tests:** the plants: old fails, new passes, three runs each;
-  `-race` at scale 2, `-count=5`.
-- **CHANGELOG:** none where only tests change.
-- **Commit:** `test(server): …`
-- **Verification:** `go test ./internal/server/...`; `make race` for it.
-
-### Block 18: HostNoise
-
-- **Goal:** the UI guard fails a test on the page's errors,
-  not on a change of the host's network.
-- **Changes:**
-  - First whether a Chromium launch option keeps it from seeing the host's
-    network changes; else `tools/ui-test/conftest.py`'s guard lists
-    `net::ERR_NETWORK_CHANGED` as the host's, with its reason.
-  - The sweep: CI's and the soak's failures on console lines of the host
-    rather than the page.
-  - `docs/ui-testing.md` section 9.
-- **Tests:** a planted `net::ERR_NETWORK_CHANGED` line: the old guard fails,
-  the new passes; a planted other console error still fails.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commit:** `test(ui-test): …`
-- **Verification:** the plants; the whole UI suite once in one case.
-
-### Block 19: RefusedSchemes
-
-- **Goal:** a colour scheme change whose save met a 401 goes back,
-  as a setting's does since #498, and no sign-in sends it later (D19-B).
-- **Changes:**
-  - `internal/server/ui/login.js`, `theme.js`: the schemes that hold, kept
-    beside the settings' (`prefsSync.held`); a refused schemes push taken
-    back and drawn.
-  - The kit: whether the server holds the user's schemes, beside
-    `server_holds_settings`, one helper if it fits both.
-  - `docs/ui.md`.
-- **Tests:** a refused scheme with the server holding schemes and holding
-  none: the old page sends it at the sign-in, the new does not.
-- **CHANGELOG:** a fragment under Fixed.
-- **Commit:** `fix(ui): …`
-- **Verification:** the four cases of the touched files.
-
-### Block 20: TicketSwitch
-
-- **Goal:** a stream is opened only with a ticket asked for its own Cube.
-- **Changes:** `internal/server/ui/app.js` `connectEvents`: the ticket is
-  used for the Cube it was asked for; a switch meanwhile drops it and asks
-  for the shown Cube's.
-- **Tests:** a ticket held across a Cube switch: the old page's console
-  shows the 401, the new opens the shown Cube's stream.
-- **CHANGELOG:** a fragment under Fixed.
-- **Commit:** `fix(ui): …`
-- **Verification:** the four cases of the touched files.
-
-### Block 21: LatePairingRead
-
-- **Goal:** a pairing read older than a join's event does not drop the
-  joined device.
-- **Changes:** `internal/server/ui/src/cubes/flow.ts` `apply()`: an answer
-  asked before the last pairing event does not replace what the event
-  brought.
-- **Tests:** a pairing read whose body the page reads after the join's
-  event: the old page drops the device, the new keeps it.
-- **CHANGELOG:** a fragment under Fixed.
-- **Commit:** `fix(ui): …`
-- **Verification:** `make ui-check`; the four cases of the touched files.
-
-### Block 22: FollowUpWindow
-
-- **Goal:** a test that counts the lines the fake Cube received is not
-  overtaken by the follow-up's re-reads.
-- **Changes:**
-  - The sweep: the tests that compare the fake's lines exactly
-    (`sameLines`, `radioSince` and the like) in a rig whose follow-up keeps
-    `DefaultFollowUpDelays`.
-  - The rig's options set `FollowUpDelays` where the test does not check a
-    re-read, as `confirm_test.go` does; a test that checks one sets its own.
-  - `docs/testing.md`, the window the test should set.
-- **Tests:** the copy tests at a quarter CPU under QEMU, or a planted
-  15 s past the copy: old fails with the extra `c:`, new passes, three runs each.
-- **CHANGELOG:** none where only tests change.
-- **Commit:** `test(server): …`
-- **Verification:** `go test ./internal/server/...`; `-race` at scale 2.
-
-### Block 23: OneChange
-
-- **Goal:** a UI test that types a value commits it once,
-  as a person's typing and leaving the field does.
-- **Changes:**
-  - `tools/ui-test/helpers.py`: a helper that fills a field and commits it
-    with one change (the blur's, or the event's with the focus kept).
-  - The 11 pairs take it; the dismissed sign-in test states the push it needs.
-  - The idioms guard counts a fill followed by a synthetic `change`,
-    its list at the counts left.
-  - `docs/ui-testing.md` section 1, `docs/testing.md`.
-- **Tests:** the touched tests count one push or one save where they
-  counted the first; a planted second change fails the helper's check.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commit:** `test(ui-test): …`
-- **Verification:** the touched files in the four cases; the whole suite
-  once in one case.
-
-### Block 24: TestEnv
-
-- **Goal:** no make target runs the tests against the checkout's `.env`.
-- **Changes:** `Makefile`: `test` sets `MASSIMO_ENV_FILE=/dev/null`
-  as `race` and `test-armv6` do; the sweep: every target that runs `go test`
-  or a server; `docs/testing.md`'s commands.
-- **Tests:** a planted `.env` naming an unreachable Cube: `make test`
-  reads it before, not after.
-- **CHANGELOG:** a fragment: the `Makefile` is shipped.
-- **Commit:** `build(make): …`
-- **Verification:** `make test` once; `check`.
-
-### Block 25: AppClock
-
-- **Goal:** the app's unit tests check order and outcome, not elapsed time.
-- **Changes:** `AddressesTest`: the pick's choice checked against the
-  delays' order, through a clock or latch the test controls;
-  the sweep: the app's JVM tests that bound wall-clock time.
-- **Tests:** a planted 1.5 s stall of the test's thread: old fails,
-  new passes, three runs each.
-- **CHANGELOG:** none: the app's tests are not shipped.
-- **Commit:** `test(app): …`
-- **Verification:** the app's JVM tests (`./gradlew test`).
-
-### Block 26: EmulatorBoot
-
-- **Goal:** the emulator's first boot fails a run only where the emulator
-  is broken, not where the host is slow.
-- **Changes:**
-  - First the measurement (D25-A): where the first setup's time goes, on CI
-    and on a host at a load of 30, from `run.sh`'s log and the emulator's.
-  - Then the fix it shows, in `tools/app-emulator/run.sh` and CI's job,
-    recorded in a NOTE; `tools/app-emulator/README.md`.
-- **Tests:** the measurement's runs; the emulator suite once whole on CI.
-- **CHANGELOG:** a fragment where `.github/` changes.
-- **Commit:** `ci(android): …` or `test(app-emulator): …`
-- **Verification:** `make app-emulator-test`; `make actionlint`.
-
-### Block 27: HeldChild
-
-- **Goal:** a test that needs its child process running checks while it
-  surely runs, and lets it exit when the test says.
-- **Changes:**
-  - `internal/install/windows_exit_test.go`: `startChild`'s child lives until
-    the test lets it go (its stdin closed, or a line the test writes),
-    with a ceiling for a test that never does;
-    `TestWriteAtomicOverAnExitingImage` lets it go as `writeAtomic` starts,
-    so that the write meets the image while it is still held.
-  - The sweep: the other uses of `startChild` and every test that starts a
-    child with a fixed life (the update's and the service's tests).
-  - `docs/testing.md`, the window the test should set.
-- **Tests:** a planted second before the rename check: the old test fails
-  with "<nil>, want access denied", the new passes, three runs each;
-  the Windows test binary through interop, cross-compiled.
-- **CHANGELOG:** none where only tests change.
-- **Commit:** `test(install): …`
-- **Verification:** `GOOS=windows go vet ./...`; the package's tests on
-  Windows through interop.
-
-### Block 28: ScaleByLoad
-
-- **Goal:** a local run on a loaded host waits as long as the load needs,
-  without a test of its own saying so.
-- **Changes:** `internal/testkit`: where `MASSIMO_TEST_SCALE` is not set,
-  the scale follows the host's load per core (Block 26's rule for the
-  emulator's boot), read once; an explicit value wins, CI's runners stay at 1;
-  the scale used named in a wait's failure; `docs/testing.md`.
-- **Tests:** a planted load (or a planted slow connect) fails the rig's start
-  at scale 1 and passes with the load's scale; the kit's own tests.
-- **CHANGELOG:** none: the kit is a test package.
-- **Commit:** `test(testkit): …`
-- **Verification:** `go vet` ×3; CI.
-
-### Block 29: QueueDone
-
-- **Goal:** whoever holds a command's result never finds it pending.
-- **Changes:** `internal/engine/queue.go`: `Run` clears the in-flight entry
-  under its lock before it sends the result; `TestQueueConcerns`' wait
-  after `Wait` becomes a direct check; a test that `Pending` and `Concerns`
-  are false at once after `Wait`. `dueNow`'s failure names the room's last
-  unconfirmed outcome and its why.
-- **Tests:** a planted 100 ms between the result and the clear: the old order
-  fails the new engine test and `TestNewerWriteReplaces` 3 of 3, the new
-  order passes.
-- **CHANGELOG:** a fragment under Fixed.
-- **Commit:** `fix(engine): …`
-- **Verification:** `go vet` ×3; CI; into `maint/0.17`, merged upward.
-
-### Block 30: HeldHold
-
-- **Goal:** a test that acts during a queue hold holds it itself.
-- **Changes:** an unexported option for the tests (`holdGate`) that the
-  queue's `OnHold` calls after the hold's event; the kit's `r.holdQueue()`
-  and `r.queueHeld()` beside `fc.HoldApply()`, the release a cleanup before
-  the server's stop; the superseded test takes them; the sweep: other tests
-  acting during a queue hold; `docs/testing.md`'s "The queue's hold" rewritten.
-- **Tests:** a planted second before the newer PUT, and before `queueHeld`:
-  the old test fails, the new passes, 3 runs each.
-- **CHANGELOG:** a fragment where `server.go` or `runtimes.go` changes.
-- **Commit:** `test(server): …`
-- **Verification:** `go vet` ×3; CI.
-
-### Block 31: LoadFound
-
-- **Goal:** the four tests that failed under load fail for no reason but
-  their own.
-- **Changes:** each investigated first, its cause shown by a plant; a cause
-  in the product is reported, not fixed here; each pattern's fix is the kit's,
-  every place found takes it.
-- **Tests:** each plant: old fails, new passes, 3 runs.
-- **CHANGELOG:** where a shipped file changes.
-- **Commit:** `test(…): …` per pattern.
-- **Verification:** `go vet` ×3; CI.
-
-### Block 32: PageTimers
-
-- **Goal:** a UI test that counts what the page draws holds the page's own
-  timers meanwhile.
-- **Changes:** first the cause of the failure, the minute tick or another;
-  the kit's `held_timers` (or a helper beside it) holds the parts' minute
-  tick; the sweep: the tests that count draws or events within a window;
-  `test_limits.py`'s held PUT investigated the same way, its pattern's fix
-  the kit's (a held route's release waited for);
-  `docs/ui-testing.md` section 1, `docs/testing.md`.
-- **Tests:** a planted tick inside the window: the old test fails, the new
-  passes, 3 runs.
-- **CHANGELOG:** none: `tools/` is not shipped.
-- **Commit:** `test(ui-test): …`
-- **Verification:** the idioms guard; CI.
-
-### Before each pull request
-
-The branch merges `origin/main`;
-`GUIDELINES/shared/tools/check` passes;
-the pull request's text in commit form, a block's proofs in it.
+### Block 1: SoakRead
+
+- **Status:** run 2026-12-09 (D87-A); the finding is in its Analysis,
+  its fix is Block 15.
+- **Goal:**
+  each failure of a nightly soak on `main` that holds v1's Blocks 59 to 65 has a cause,
+  or the soak passed.
+- **Steps:**
+  read the run's summary and artifacts;
+  note which of the eight tests above it shows.
+- **Result:**
+  a finding; a fix is proposed as a block.
+
+### Block 2: SeenOnce
+
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
+- **Goal:**
+  each of the two failures has a cause, or is recorded as not reproduced.
+- **Steps:**
+  read the soak's artifact before it expires; read the test and the page;
+  repeat the tests by name.
+- **Result:**
+  a finding; a fix is proposed as a block.
+
+### Block 3: CardReopens
+
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
+- **Goal:**
+  known whether a user can meet it.
+- **Steps:**
+  against the fake Cube, a settings change waiting and the session ended:
+  try each way a card closes, the app's back gesture on the emulator included.
+- **Result:**
+  a finding, and fix or leave.
+
+### Block 4: DejaVuRow
+
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
+- **Goal:**
+  the case reproduced today and measured, with pictures.
+- **Steps:**
+  the two tests under the font configuration above, at 1100 px.
+- **Result:**
+  a finding, and fix or leave.
+
+### Block 5: RealCube
+
+- **Status:** run 2026-12-10 (D111-B) as far as it goes without a write:
+  not observed, as its Analysis says.
+  A write to a real Cube needs the owner's go, naming the room and the Cube.
+- **Goal:**
+  the three changes observed on a real Cube, or recorded as not observed.
+- **Steps:**
+  search a running server's log first, which writes nothing; for a write,
+  name the room and the Cube and ask the owner's go.
+- **Result:**
+  a finding.
+  Nothing is said of what went over the air.
+
+### Block 6: ExpectWaits
+
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
+- **Goal:**
+  what moving the waits to `expect` would change and cost, region by region.
+- **Result:**
+  an analysis with a recommendation: a plan of its own, or not.
+
+### Block 7: CiSpeed
+
+- **Status:** run 2026-12-09 (D82-A); the finding is in its Analysis.
+- **Goal:**
+  the evaluation's numbers measured again,
+  and what of its advice is worth doing.
+- **Result:**
+  an analysis with a recommendation.
+
+### Block 8: StopInFlight
+
+- **Status:** done: built 2026-12-09, #595, merged into `maint/0.18` the same day.
+  The proof, 1200 runs before and 1200 after under load, saw no failure either way,
+  so the cause of the macOS failure is not shown;
+  the change stands on the race read from the code,
+  and its logged times will show on the next failure where the time went.
+  D86-A: the 100 ms sleep `TestServiceStopClosesTheStore` keeps is carried.
+- **Goal:**
+  `TestServeAnswersRequestInFlightAtStop` and its Windows twin
+  leave no cause but the product's,
+  and a failure of either says where the time went.
+- **Steps:**
+  1. Time first: the test logs, as it goes,
+     when the header went, when the server held the request,
+     when it signalled, when "server stopping" appeared,
+     when the rest of the body went, when the answer or the EOF came.
+     A failure prints them.
+  2. Wait, do not sleep:
+     the signal only once the server holds the request
+     (the candidate above, or another sign the builder finds and checks),
+     the rest of the body only once "server stopping" is in the log.
+  3. One helper for the test and its Windows twin, in the kit,
+     documented where the kit is, as the owner's rule asks.
+     Read the other tests that wait for a state of the server by a fixed time;
+     one that does gets the helper too.
+  4. Prove it under load, at nice 10, bounded, the jobs stopped at the end:
+     the test at least 200 times before the change and after it,
+     with the times logged.
+     Before, a failure shows the cause; none is said so.
+     After, none fails.
+     Where it does not fail before, the change stands on the race read from the code,
+     and the times are for the next failure.
+  5. A run that shows the answer coming after the 5 s grace is a finding:
+     the grace or the handler is proposed as a decision, not changed here.
+- **Result:**
+  a pull request into `maint/0.18`, for the owner to merge,
+  with the finding in its text; no CHANGELOG bullet (tests only).
+
+### Block 9: ThrowingWaits
+
+- **Status:** done: merged 2026-12-09, #599 into `maint/0.18`;
+  its CI was red by Block 14's race alone, which its branch did not have yet.
+  An element planted 1 s late: the old wait failed 3 of 3, the new one passed 3 of 3.
+- **Goal:**
+  a wait whose expression throws, because its element is not there yet,
+  waits on, and says the last error when it gives up.
+- **Steps:**
+  1. `wait_until` treats an error of `page.evaluate` as "not yet", as `settled` does.
+     Where the time runs out and the last try threw, it fails with that error;
+     where the last try returned false, it returns false, as now.
+  2. The kit's other waits that evaluate in a loop get the same
+     (the owner's rule on patterns);
+     a test that relies on a throw failing at once is found and named.
+  3. Proof: an element planted 1 s late, where the old wait fails and the new passes,
+     3 runs at 1100-de; a wait that never succeeds fails with the JavaScript error.
+  4. `docs/ui-testing.md` says it.
+- **Result:**
+  one commit, tests only, no CHANGELOG bullet; with Block 10 in one pull request.
+
+### Block 10: SoakFirstTrace
+
+- **Status:** merged 2026-12-09, #599, and taken off again by Block 20 (D100-A):
+  it keeps the trace, as a planted failure showed,
+  and makes the soak about three times slower (Analysis, "For Block 20").
+- **Goal:**
+  a test that fails in the soak's first pass leaves a trace,
+  though its retry passes.
+- **Steps:**
+  1. The first pass records a trace and keeps it for a failed test only;
+     the artifacts hold it.
+  2. The CI of a pull request stays as it is.
+  3. Proof: a planted failure, run as the soak runs it, leaves its trace;
+     a soak run of the pull request shows the artifacts still come.
+- **Result:**
+  one commit, no CHANGELOG bullet, in Block 9's pull request.
+
+### Block 11: HeldChangeKept
+
+- **Status:** done: merged 2026-12-09, #601 into `maint/0.18`, CI green.
+  It also mends the sign-in on the same page,
+  where the server's value won over the held one;
+  and at another user's sign-in the browser forgets the settings of the one who left.
+  The storage holds settings, colour schemes, notification rules and the user's name,
+  nothing secret.
+  Block 18 changes what is kept and for how long.
+- **Goal:**
+  a settings change the sign-in card holds is not lost
+  when the user leaves the page: a reload, a closed tab,
+  Android's Back, the app's Cancel.
+- **Steps:**
+  1. Reproduce it first in a UI test: reload with the card open,
+     on a server that holds the user's settings;
+     today the old value shows after the sign-in.
+  2. Leaving the page with changes held keeps them in the browser's storage,
+     with whose they are.
+     The same user's next sign-in sends them, as a sign-in on the same page does;
+     another user's sign-in drops them; once taken, they are gone from the storage.
+  3. Waiting notification rules are held the same way:
+     they are kept the same way,
+     or, where that would put a secret into the storage or cannot be done safely,
+     the page says they were not sent.
+  4. A change the server refused and the page called "not sent" is never sent later.
+  5. The documents that describe the card's holding say it;
+     a CHANGELOG bullet under Fixed.
+- **Result:**
+  one commit in the product's pull request.
+
+### Block 12: RowFitsAnyFont
+
+- **Status:** done: merged 2026-12-09, #601.
+  In DejaVu the two tests failed 4 of 4 before and passed 12 of 12 after,
+  and 8 of 8 in Noto; no screenshot of the documents changes.
+- **Goal:**
+  at 1100 px the device row and the holiday label fit in DejaVu as in Noto.
+- **Steps:**
+  1. An aged cell without an icon gets no fourth track (the check's lever A).
+  2. In expert mode the exact time sets the cell's width:
+     in a tight row it wraps or gets smaller.
+     The 16 px between the columns stay.
+  3. The holiday label may wrap or shrink inside the mode group,
+     so the tile's tools stay level with AUTO.
+  4. Proof: the two tests under the DejaVu `FONTCONFIG_FILE`, 1100-de and 1100-en,
+     3 runs each, pass; they pass in Noto at 390 and 1100;
+     pictures before and after.
+  5. A screenshot of the documents that shows a changed row is taken again.
+- **Result:**
+  one commit in the product's pull request, a CHANGELOG bullet under Fixed.
+
+### Block 13: QueueOverlap
+
+- **Status:** run 2026-12-09 (D92-C); the finding is in its Analysis.
+  D95-A: the queue is left as it is.
+- **Goal:**
+  known why jobs queue when two branches are pushed together,
+  and what would end it, at what cost.
+- **Steps:**
+  read `ci.yml`'s jobs, runners and concurrency settings;
+  measure the runs that queued, job by job;
+  read GitHub's documented limits on jobs at once;
+  weigh each remedy with its saving and its risk.
+  Read-only: nothing in CI changes.
+- **Result:**
+  an analysis with a recommendation.
+
+### Block 14: HeldTestWaits
+
+- **Status:** done: merged 2026-12-09, #600, CI green, the armv6 job included.
+  With the 100 ms planted the old test failed 3 of 3 and the new one passed 3 of 3.
+- **Goal:**
+  `TestHeldRequest` passes however late the handler's goroutine runs.
+- **Steps:**
+  wait for the handler's read with the kit's `Eventually`,
+  in place of the check that does not wait.
+  Proof: 100 ms planted before the handler closes its channel;
+  the old test fails, the new one passes, 3 runs each.
+- **Result:**
+  one commit, tests only, no CHANGELOG bullet;
+  with Block 15 in one pull request into `maint/0.18`.
+
+### Block 15: LogCountHeld
+
+- **Status:** done: merged 2026-12-09, #600.
+  With the plant the old test failed 3 of 3 and the new one passed 3 of 3,
+  and the test passed in each of the four cases.
+- **Goal:**
+  `test_log_filters` does not fail when the server sends a line of its own
+  while the test counts.
+- **Steps:**
+  the counted part runs inside `held_stream(page)`, the kit's helper for this.
+  The helper's documents name the second source they lack:
+  the structure check's line, two minutes after a pairing or a removal,
+  and a list of a full page, which a live line lifts.
+  Proof: the plant of Block 1's finding, old against new, 3 runs at 1100-de;
+  the test in the four cases.
+- **Result:**
+  one commit, tests and documents, no CHANGELOG bullet, in Block 14's pull request.
+
+### Block 16: ProxyPortHeld
+
+- **Status:** done: merged 2026-12-09, #604, CI green.
+  With another listener planted on the port the old test failed 6 of 6 and said nothing,
+  the new one passed 6 of 6. The holder is `testkit.Ports`, the log `testkit.FailureLog`.
+- **Goal:**
+  no proxy test of `serve` can lose its port to another program,
+  and a wait on the server that fails says what the server logged.
+- **Steps:**
+  1. A failure shows the server's log: the tests' shared start of a server
+     keeps it with the kit's `LogWatch`, or what the kit has for it,
+     and prints it when the test fails (D96-A).
+  2. The holder of ports in the `server` package's `ports_test.go`
+     moves into the kit, documented where the kit is, as the owner's rule asks;
+     `server.Options` takes the proxies' listen from outside the package (D96-B).
+  3. Every test of `internal/serve` that picks its proxy's port with `freeAddr`
+     holds it instead; one that cannot, because the server it starts
+     takes no such option, says why.
+  4. Proof: another listener planted on the port between its choice and the
+     proxy's listen; the old test fails and prints nothing of why,
+     the new one passes, 3 runs each.
+- **Result:**
+  commits of tests and of the one option, no CHANGELOG bullet;
+  with Block 17 in one pull request into `maint/0.18`.
+
+### Block 17: SchemeKeptTest
+
+- **Status:** done: merged 2026-12-09, #604.
+  With the kept schemes dropped by a plant it failed 3 of 3, on the tree it passed.
+- **Goal:**
+  a colour scheme changed just before the page is left is shown to be sent.
+- **Steps:**
+  a test beside Block 11's in `test_sign_in_resend.py`:
+  a scheme changed with the sign-in card holding it, the page reloaded,
+  the same user signed in, and the server then holds the changed scheme.
+  It asserts what the server and the page show,
+  not the form of what the browser keeps, which Block 18 changes.
+  Proof: it fails where the kept schemes are not taken, planted, and passes,
+  3 runs at 1100-de; once in each of the four cases.
+- **Result:**
+  one commit, tests only, no CHANGELOG bullet, in Block 16's pull request.
+
+### Block 18: KeptChangeAges
+
+- **Status:** done: merged 2026-12-09, #606, CI green.
+  Its new test failed 12 of 12 on the page before.
+  The notice's texts are in all six languages;
+  in German its numbers keep a decimal point.
+- **Goal:**
+  what the sign-in card holds never overwrites a value set after it,
+  nor is sent more than 12 hours after it was made,
+  and the user is told of each change not applied.
+- **Steps:**
+  1. With each held change the page keeps the value it replaced
+     and the time it was made: each setting, each colour scheme,
+     each notification rule.
+  2. At the same user's next sign-in, on the same page or a new one:
+     a change more than 12 hours old is dropped;
+     one whose setting the server holds neither with the replaced value
+     nor with the new one is superseded;
+     the others are sent, and a change the server holds already is passed over.
+     Of the notification rules only the changed ones go over the server's,
+     not the whole set.
+  3. A notice at the top of every page, like the failed sign-ins'
+     (`signin/FailedSignIns.tsx`), lists each change not applied:
+     what it was, and whether it was superseded
+     or dropped as more than 12 hours old.
+     It stays until its Hide, a reload included, and goes at a sign-out.
+     Its texts are in English and German.
+  4. Another user's sign-in drops the changes without a notice.
+     Nothing secret goes into the browser's storage.
+  5. Tests of each way, with the page's clock moved for the 12 hours;
+     `docs/ui.md`; a CHANGELOG bullet under Fixed.
+- **Result:**
+  one `fix(ui…)` commit in a pull request of its own into `maint/0.18`,
+  with pictures of the notice.
+
+### Block 19: ArmJobName
+
+- **Status:** done: merged 2026-12-09, #607; Block 23 renamed the job again.
+- **Goal:**
+  CI's job on 32-bit ARM is named `armv6 (QEMU)`.
+- **Steps:**
+  the job's `name:` in `ci.yml`, and every document and comment that names it.
+  Its id, its cache and where it runs stay.
+- **Result:**
+  one `ci(…)` commit, no CHANGELOG bullet;
+  with Block 20 in one pull request into `maint/0.18`.
+
+### Block 20: SoakTraceOff
+
+- **Status:** done: merged 2026-12-09, #607;
+  its soak run passed in all four cases.
+- **Goal:**
+  the soak is as fast as before Block 10.
+- **Steps:**
+  take Block 10's commit back: the flag in `ui-soak.yml` and what its comments
+  and documents say of it. A versioned document goes forward, not back.
+  Block 9, the other commit of #599, stays.
+  Proof: the pull request's own soak run, whose four jobs end within their limit.
+- **Result:**
+  one commit, no CHANGELOG bullet, in Block 19's pull request.
+  The session then merges `maint/0.18` up into `main`,
+  where the nightly soak runs.
+
+### Block 21: LateCubeWaits
+
+- **Status:** done: merged 2026-12-09, #610, CI green.
+  With 100 ms planted the old test failed 3 of 3 and the new one passed;
+  with the search's extra second taken out the new one fails.
+  The sweep found no other test like it; the nearest is Block 26's.
+- **Goal:**
+  `TestSearchWaitsForALateAnswer` passes however late its fake Cube runs,
+  and still shows that what comes after the wait is had.
+- **Steps:**
+  the fake Cube's timing leaves the search no margin of 50 ms;
+  a sweep for other tests that sleep to just before a window ends,
+  and a helper in the kit where there is more than one.
+  Proof: 100 ms planted before the answer;
+  the old test fails, the new one passes, 3 runs each.
+- **Result:**
+  one `test(…)` commit, no CHANGELOG bullet,
+  in a pull request of its own into `maint/0.18`.
+
+### Block 22: UiHalves
+
+- **Status:** done: merged 2026-12-09, #611.
+  A case's two jobs took 5.6 to 8.2 min each (before, 10 to 14),
+  and `test_halves.py` holds every test in exactly one half.
+  A pull request's run has 33 jobs, 4 more than before.
+- **Goal:**
+  a UI case's job takes about half as long.
+- **Steps:**
+  1. Each of the four cases runs as two jobs, each with half of the tests,
+     split so that both take about as long.
+  2. Every test runs in exactly one half, which a test holds.
+  3. What knows the jobs by name or number follows:
+     "All tests passed", the record of what passed for the same code,
+     the artifacts' names. `make ui-test` runs everything, as now.
+  4. Proof: the pull request's run, with as many tests in the two halves together
+     as a case had, and the jobs' times.
+- **Result:**
+  one `ci(…)` commit, no CHANGELOG bullet; with Block 23 in one pull request.
+
+### Block 23: ArmFaster
+
+- **Status:** done: merged 2026-12-09, #611.
+  GitHub's ARM runners run the tests as they are: 2.5 min (before, 8 to 10).
+  A short run under `qemu-arm -cpu arm1176` stays,
+  of `internal/certs`, `internal/testkit/storekit` and `internal/protocol/cube`.
+  The job is named `armv6 (ARM runner)`.
+- **Goal:**
+  the armv6 job takes half as long, or less.
+- **Steps:**
+  1. A trial on `ubuntu-24.04-arm`: the tests built for `GOARM=6`
+     and run without QEMU.
+  2. Where that works and is faster, the job moves there,
+     keeping a short run under `qemu-arm -cpu arm1176`.
+  3. Where it does not, two jobs:
+     `internal/server` in one, every other package in the other.
+- **Result:**
+  one `ci(…)` commit with the trial's finding in its text,
+  no CHANGELOG bullet, in Block 22's pull request.
+
+### Block 24: KeptNoticeAwaited
+
+- **Status:** done: merged 2026-12-10, #613, CI green.
+  The cause shown: with the settings' read held back,
+  the old test failed 3 of 3 in both same-page cases with "the notice: []".
+  The wait is `started_again` of the kit.
+- **Goal:**
+  `test_a_kept_change_gives_way` reads the notice once the page has drawn it,
+  however late that is.
+- **Steps:**
+  1. The cause shown first:
+     with the settings' read after the sign-in held back,
+     the test fails with "the notice: []" as in CI.
+     Where the page itself is at fault, the block stops and says so.
+  2. A sweep for other tests that read, right after a sign-in,
+     what only the sign-in's reads bring;
+     where there is more than one, the wait is a helper they all take.
+  3. Proof: the read held back, the old test fails and the new one passes,
+     3 runs each.
+- **Result:**
+  one `test(ui-test)` commit, no CHANGELOG bullet.
+
+### Block 25: ServerStartWaits
+
+- **Status:** done: merged 2026-12-10, #613.
+  `workdir_until` waits as long as the program runs, 120 s at most,
+  in the UI suite's, the emulator suite's and the store fixture's scripts;
+  the store fixture's was not run.
+- **Goal:**
+  a test server that is slow to start does not fail the run,
+  and one that has died fails it at once.
+- **Steps:**
+  1. `servers_listening` and `listening` wait as long as the program runs,
+     up to two minutes, fail at once where it has exited,
+     and show its log as now.
+  2. A sweep for other scripts that wait so; one helper where they can share it.
+  3. Proof with a stand-in program: one that is late by more than the old wait
+     passes, one that exits fails at once,
+     and one that stays silent fails at the limit.
+- **Result:**
+  one `test(…)` commit, no CHANGELOG bullet.
+
+### Block 26: ProxySearchScaled
+
+- **Status:** done: merged 2026-12-10, #613.
+- **Goal:**
+  `TestDiscoverCutShortByAnotherProgramsSearch` has more time on a slow runner.
+- **Steps:**
+  its search waits `testkit.Scale(600*time.Millisecond)`;
+  the test run by name, 3 times, at scale 1 and 4.
+- **Result:**
+  one `test(proxy)` commit, no CHANGELOG bullet.
 
 ## Proposed commit message
 
-The plan: `chore(aps): +SteadyTests v1.0, +ANALYSIS SteadyTests`;
-its revision: `chore(aps): +SteadyTests v1.1, +ANALYSIS SteadyTests eval_and_soak`,
-onto `maint/0.17`, then `merge: maint/0.17 into main, with SteadyTests v1.1`;
-v1.2: `chore(aps): +SteadyTests v1.2`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.2 and #498`;
-v1.3: `chore(aps): +SteadyTests v1.3`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.3`;
-v1.4: `chore(aps): +SteadyTests v1.4`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.4`;
-v1.5: `chore(aps): +SteadyTests v1.5`, onto `maint/0.17`,
-then `merge: maint/0.17 into main, with SteadyTests v1.5`.
-
-Block 1:
-
-```
-test(ui-test): Three tests wait for the moment they check
-
-For AP SteadyTests v1.0, Block 1 (D1-A): the resync test waits on the
-new start's own data, which its old wait never compared as it meant
-to; the event test waits for the reboot read queued behind the
-settings read; the sign-in test waits for the stream the page's
-restart opens, not the one it closes.
-
-Key changes:
-- tools/ui-test/test_maint_updates.py: two tests' waits.
-- tools/ui-test/test_sign_in_resend.py: the second ticket.
-- No CHANGELOG bullet: tools/ is not shipped.
-
-Assisted-by: claude-code:claude-opus-5-5
-```
+This revision: `chore(aps): +SteadyTests v2.9`, onto `maint/0.18`,
+and with it LeftOpen's eighth revision.
 
 ## Change History
 
-- v1.0 (2026-11-26): first revision, from the owner's `PLAN++`
-  on the TL;DR gate of 2026-11-26: D1-A, D3-A, D4-A, D5-A; D6 open.
-- v1.1 (2026-11-27): from the owner's `PLAN+` on the checkpoint gate of
-  2026-11-27, with the authors' rule: Blocks 10 to 14, a pattern each,
-  from the run's NOTE, the soak's first run and the owner's eight;
-  D6-A, D7-A, D8-A, D9-A; D10 and D11 open; v1.0's PR shape after the freeze
-  (#466, #467 into `maint/0.17`, #473 against `main`) recorded.
-- v1.2 (2026-11-28): from the owner's `PLAN++` with D19-B and D20-A,
-  D17-A and D18-A as recommended: Blocks 15 to 21 for the flakes of
-  2026-11-28 (AP MobileApp's, AP ErrorCodes') and the page defects found by
-  Block 11, #473's CI fix and #498; the NOTEs' D10-A, D11-A, D14-A, D15-A
-  named; two pull requests, against `main` and into `maint/0.17`.
-- v1.3 (2026-11-28): from the owner's D21-A, D22-A and D23-A on v1.2's
-  completion gate: Blocks 22 to 26 for v1.2's findings outside the plan,
-  the app's two to AP MobileApp; D24 and D25 open.
-- v1.4 (2026-11-29): from the owner's `PLAN++` with D24-A, D25-A and D26-A:
-  Block 27 for a Windows test's child that outlived its fixed life;
-  Blocks 22 to 27 in one pull request against `main`.
-- v1.5 (2026-11-30): from the owner's "all A" on v1.5's TL;DR gate:
-  Blocks 28 to 32 for the load flakes of 2026-11-29 and AP ServerLimits'
-  D23 and D24; Block 29 into `maint/0.17`, the rest against `main`.
+- v2.9 (2026-12-10): records D110-A, D111-B, D112 and D113-A on the owner's
+  "EXEC++", Blocks 24 to 26 as merged (#613),
+  and Block 5 as far as the log shows it.
+  The stop test's pause (D86-A) goes to ANALYSIS LeftOpen v8.
+
+- v2.8 (2026-12-10): adds Blocks 24 to 26 on the owner's "EXEC as recommended"
+  (D104-C, D105-A, D106-A),
+  and records Blocks 19 to 23 as merged (#607, #610, #611).
+
+- v2.7 (2026-12-09): adds Blocks 21 to 23 on the owner's "EXEC as recommended"
+  (D101-A, D102-A, D103-A),
+  and records Blocks 16 to 18 as merged (#604, #606) and 19 and 20 as open (#607).
+
+- v2.6 (2026-12-09): adds Blocks 19 and 20 on the owner's
+  "EXEC D99-B D100-A two commits, one PR",
+  and records Block 9 as done and what Block 10's trace costs.
+
+- v2.5 (2026-12-09): adds Blocks 16 to 18 on the owner's
+  "D96-A+B D97-A D98: EVAL C …" and "EXEC D98-C"
+  (D96-A+B, D97-A, D98-C),
+  and records Blocks 9 to 12, 14 and 15 as merged (#599, #600, #601).
+
+- v2.4 (2026-12-09): adds Blocks 14 and 15
+  on the owner's "D94-A but can we use an existing helper? EXEC as recommended"
+  (D93-A, D94-A, D95-A);
+  records the findings of Block 1 (a test's fault) and Block 13 (the queue, left).
+
+- v2.3 (2026-12-09): adds Blocks 9 to 13 on the owner's
+  "D90-B D91-B D92-C PLAN++ rest A":
+  Blocks 9 and 10 (D88-A, D89-A), Block 11 (D90-B), Block 12 (D91-B),
+  Block 13 (D92-C), and runs Block 1 (D87-A).
+  Block 8 is marked done, merged as #595.
+
+- v2.2 (2026-12-09): records the findings of Blocks 2, 3, 4, 6 and 7,
+  run on the owner's "EXEC D82-A" by three sub-agents from `origin/main`:
+  nothing committed, nothing pushed, no load planted, nothing sent to a Cube.
+  It records D86-A ("D86 as recommended"),
+  and Block 8's status (#595 open, CI green).
+  Blocks 1 and 5 are marked not run.
+  The changes the findings propose are not blocks yet.
+
+- v2.1 (2026-12-09): adds Block 8, StopInFlight, on the owner's "PLAN++ D85-A":
+  the macOS flake `TestServeAnswersRequestInFlightAtStop`, to be built now.
+  It drops "Open from v1", done: v1's Block 65 is merged,
+  into `maint/0.17` (#589) and up into `main` (#591).
+  It moves this revision's home from `maint/0.17` to `maint/0.18`,
+  where 0.18's fixes go since its freeze.
+- v2.0 (2026-12-08): replaces v1.17 in its own file, on the owner's word
+  ("PLAN++ with Block 65 in the old plan
+  and the Carry checks in a v2 of the same plan once 65 is built,
+  dropping all existing blocks and restart numbering").
+  It carries over v1.17's D75 to D80 as Blocks 2 to 7,
+  the reading of the soak as Block 1, and what v1 leaves in force.
+  v1's Blocks 1 to 65 and its history are in git.
+  It folds "NOTE SteadyTests v1.2: how the run went" and "NOTE SteadyTests v1.7:
+  how the run went", whose files v1.17 had kept:
+  two NOTEs of AP MobileApp that named them by file now name them by title.

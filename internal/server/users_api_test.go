@@ -12,12 +12,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"go.metaworx.ch/massimo/internal/password"
 	"go.metaworx.ch/massimo/internal/store"
 	"go.metaworx.ch/massimo/internal/testkit"
 )
@@ -432,7 +435,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 			ctx := t.Context()
 			var uuid, key string
 			if setUp {
-				body := `{"kind":"homeassistant","name":"Casa Leone","instance_id":"0123456789abcdef0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
+				body := `{"kind":"homeassistant","name":"Casa Esempio","instance_id":"0123456789abcdef0123456789abcdef","url":"http://ha:8123","version":"2026.11.1"}`
 				code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "", body)
 				var req struct{ ID, Code string }
 				decodeInto(t, text, &req)
@@ -495,7 +498,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				}
 				return
 			}
-			want := fmt.Sprintf("[{%s Casa Leone}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update]", uuid)
+			want := fmt.Sprintf("[{%s Casa Esempio}] [{cloud Nextcloud true}] [{viewer } {night Night shift}] [update]", uuid)
 			o := answer.OpenSetup
 			if o == nil || fmt.Sprintf("%v %v %v %v", o.Integrations, o.Providers, o.Roles, o.CapabilitiesOff) != want || answer.Name != "root" {
 				t.Fatalf("the answer: %s, want open_setup %s", text, want)
@@ -504,7 +507,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 				t.Fatalf("the log's lines: %v", lines)
 			}
 			summary, _ := json.Marshal(lines[0]["summary"])
-			wantSummary := `{"capabilities_off":["update"],"integrations":[{"name":"Casa Leone","uuid":"` + uuid + `"}],` +
+			wantSummary := `{"capabilities_off":["update"],"integrations":[{"name":"Casa Esempio","uuid":"` + uuid + `"}],` +
 				`"providers":[{"auto_create":true,"key":"cloud","name":"Nextcloud"}],"role":"owner","roles":[{"key":"viewer"},{"key":"night","name":"Night shift"}],"user":"root"}`
 			if string(summary) != wantSummary {
 				t.Fatalf("the line's summary %s, want %s", summary, wantSummary)
@@ -515,7 +518,7 @@ func TestFirstOwnerSaysWhatWasSetUp(t *testing.T) {
 			if len(warned) != 1 {
 				t.Fatalf("serve's log: %v", r.log.Since(m, nil))
 			}
-			for k, v := range map[string]string{"kind": "open_setup", "integrations": "Casa Leone", "providers": "cloud (creates users)", "roles": "viewer,night",
+			for k, v := range map[string]string{"kind": "open_setup", "integrations": "Casa Esempio", "providers": "cloud (creates users)", "roles": "viewer,night",
 				"capabilities_off": "update", "user": "root", "role": "owner"} {
 				if warned[0].Attrs[k] != v {
 					t.Errorf("serve's line: %s %q, want %q: %s", k, warned[0].Attrs[k], v, warned[0].Line)
@@ -689,7 +692,7 @@ func TestCancelledRevokeIsNoPasswordCheck(t *testing.T) {
 	rg := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret")))
 	s, st := rg.s, rg.s.opts.Store
 	key := userToken(t, st, "anna", store.RoleViewer)
-	p, err := s.resolve(t.Context(), modeUsers, key, "127.0.0.1")
+	p, err := s.resolve(t.Context(), modeUsers, key, clientFrom{ip: "127.0.0.1"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1434,7 +1437,7 @@ func TestIntegrationsOwnUsersStay(t *testing.T) {
 			}
 		}
 	}
-	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Leone", InstanceID: haInstance}, "GHIJKL")
+	req, err := st.AddIntegrationRequest(ctx, store.IntegrationRequest{Kind: store.KindHomeAssistant, Name: "Casa Esempio", InstanceID: haInstance}, "GHIJKL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1663,8 +1666,23 @@ func TestUsersPasswordRule(t *testing.T) {
 	// 28 bytes: still seven.
 	code, text = callAPI(t, ts, "POST", users, "secret", `{"name":"anna","password":"`+strings.Repeat("😀", 7)+`"}`)
 	refused("POST, 7 beyond the basic plane", code, text, "password: at least 8 characters")
+	// One of the commonest passwords, as typed or lower-cased.
+	for _, pw := range []string{"password1", "PassWord1"} {
+		code, text = callAPI(t, ts, "POST", users, "secret", `{"name":"anna","password":"`+pw+`"}`)
+		refused("POST, "+pw, code, text, "password: a common password")
+	}
 	if _, ok, _ := st.User(ctx, "anna"); ok {
 		t.Fatal("a refused POST added the user")
+	}
+	// Both say that the list is on, and System info nothing of a server
+	// that cannot check.
+	if got := said(t, ts, "/api/v1/system", "common_passwords_unavailable"); got != nil {
+		t.Errorf("GET /api/v1/system: common_passwords_unavailable %v, want none", got)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/system"} {
+		if got := commonSaid(t, ts, path); got != true {
+			t.Errorf("GET %s: common_passwords %v, want true", path, got)
+		}
 	}
 	if code, text := callAPI(t, ts, "POST", users, "secret", `{"name":"anna","display_name":"Anna","password":"`+strings.Repeat("😀", 64)+`"}`); code != 201 {
 		t.Fatalf("POST, 64 beyond the basic plane: %d %s", code, text)
@@ -1721,6 +1739,94 @@ func TestUsersPasswordRule(t *testing.T) {
 	}
 	if code, text := callAPI(t, ts, "POST", "/api/v1/login", "", `{"user":"dora","password":"d1"}`); code != 200 {
 		t.Fatalf("a sign-in with a password of two characters set before: %d %s", code, text)
+	}
+}
+
+// commonSaid is what GET path says under common_passwords.
+func commonSaid(t *testing.T, ts *httptest.Server, path string) any {
+	t.Helper()
+	return said(t, ts, path, "common_passwords")
+}
+
+// said is what GET path says under key, nil where it does not say it.
+func said(t *testing.T, ts *httptest.Server, path, key string) any {
+	t.Helper()
+	code, text := callAPI(t, ts, "GET", path, "secret", "")
+	var v map[string]any
+	if code != 200 || json.Unmarshal([]byte(text), &v) != nil {
+		t.Fatalf("GET %s: %d %s", path, code, text)
+	}
+	return v[key]
+}
+
+// TestUsersPasswordRuleWithoutSHA1 runs this test again in a process of
+// its own under GODEBUG=fips140=only, where the server cannot ask the
+// list: a common password is taken, /healthz still says that the list is
+// on, so that the page checks, and GET /api/v1/system says besides that
+// the server cannot, and why. With the switch off there too, both say
+// that the list is off, and nothing of why.
+func TestUsersPasswordRuleWithoutSHA1(t *testing.T) {
+	t.Parallel()
+	const child = "MASSIMO_TEST_WITHOUT_SHA1"
+	if os.Getenv(child) == "" {
+		// The armv6 job runs the test binary under QEMU, which cannot
+		// start a copy of it by itself.
+		if testing.Short() {
+			t.Skip("runs the test binary")
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), testkit.Scale(time.Minute))
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestUsersPasswordRuleWithoutSHA1$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1", "GODEBUG=fips140=only")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: TestUsersPasswordRuleWithoutSHA1") {
+			t.Fatalf("under fips140=only: %v\n%s", err, out)
+		}
+		return
+	}
+	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
+	if code, text := callAPI(t, ts, "POST", "/api/v1/users", "secret", `{"name":"anna","password":"password1"}`); code != 201 {
+		t.Fatalf("POST, a common password the server cannot check: %d %s", code, text)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/system"} {
+		if got := commonSaid(t, ts, path); got != true {
+			t.Errorf("GET %s: common_passwords %v, want true: the switch left the list on", path, got)
+		}
+	}
+	why, _ := said(t, ts, "/api/v1/system", "common_passwords_unavailable").(string)
+	if why == "" || why != password.CommonUnavailable().Error() {
+		t.Errorf("GET /api/v1/system: common_passwords_unavailable %q, want %q", why, password.CommonUnavailable())
+	}
+	if got := said(t, ts, "/healthz", "common_passwords_unavailable"); got != nil {
+		t.Errorf("GET /healthz: common_passwords_unavailable %v, want it left to System info", got)
+	}
+	// This process runs this test alone, so the switch is its own.
+	password.UseCommon(false)
+	for _, path := range []string{"/healthz", "/api/v1/system"} {
+		if got := commonSaid(t, ts, path); got != false {
+			t.Errorf("off, GET %s: common_passwords %v, want false", path, got)
+		}
+	}
+	if got := said(t, ts, "/api/v1/system", "common_passwords_unavailable"); got != nil {
+		t.Errorf("off, GET /api/v1/system: common_passwords_unavailable %v, want none", got)
+	}
+}
+
+// With the list of common passwords turned off (serve's
+// -common-passwords=off), a common password is taken, and /healthz and
+// GET /api/v1/system say that the list is off.
+func TestUsersPasswordRuleCommonOff(t *testing.T) {
+	testkit.Swapping(t)
+	password.UseCommon(false)
+	t.Cleanup(func() { password.UseCommon(true) })
+	ts := startServer(t, withOptions(storeOptions(t, t.TempDir(), "secret"))).ts
+	if code, text := callAPI(t, ts, "POST", "/api/v1/users", "secret", `{"name":"anna","password":"password1"}`); code != 201 {
+		t.Fatalf("POST, a common password with the list off: %d %s", code, text)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/system"} {
+		if got := commonSaid(t, ts, path); got != false {
+			t.Errorf("GET %s: common_passwords %v, want false", path, got)
+		}
 	}
 }
 

@@ -15,7 +15,8 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from conftest import api_call
-from helpers import CHANGES, isolate_log, named_buttons, safe_route, scroll_width, show_view, wait_held, wait_log_live, wait_until
+from helpers import (CHANGES, StubLog, held_stream, isolate_log, log_event, named_buttons, safe_route, scaled_ms, scroll_width, settled, show_view, wait_held,
+                     wait_log_live, wait_until)
 
 OLDER = {"en": "Older events", "de": "Ältere Ereignisse"}
 NO_OLDER = {"en": "No older events", "de": "Keine älteren Ereignisse"}
@@ -273,17 +274,20 @@ def test_log_names_devices_once_the_rooms_come(page):
     rooms arrive (a Cube switch there too): a state line names its device
     by the name it kept meanwhile, and every line gets the device's name
     once the rooms are there, without leaving the log. The rooms' answer
-    is held back here so that the order is certain. The log shows the
-    state lines alone, kept in the address across the reload: by default
-    it shows the last 20 events, and the tests that ran before on the
-    same server may have logged more than that since the devices' state
-    lines (a backup's lines and their commands)."""
+    is held back here so that the order is certain. The log holds the
+    test's own state line, of a device the rooms hold: its reads are
+    answered with it (StubLog), and the page loaded anew keeps the
+    server's stream lines out (isolate_log). The server's log keeps the
+    state lines of every test that ran before on it, and the newest may
+    name a device since removed, which no room names (the one
+    test_pairing.py pairs, gives a room setpoint and removes)."""
     show_view(page, "log")
-    page.locator("#log-kind").select_option("state")
-    assert wait_until(page, "location.hash.includes('kind=state')", 5), "the state lines alone, in the address"
+    d = page.evaluate("state.rooms[0].devices[0]")
+    StubLog(page, [log_event(1, "state", source="device", device=d["rf_address"], serial=d["serial"], state=d)])
     held = []
-    page.route("**/rooms?devices=all", lambda route: held.append(route))
+    safe_route(page, "**/rooms?devices=all", lambda route: held.append(route))
     page.reload()
+    isolate_log(page)
     assert wait_until(page, "document.querySelectorAll('#log-lines .log-line.kind-state').length > 0", 10), "the log drawn"
     # the page knows its Cube from the browser's storage at once, and asks
     # for the rooms only after the Cubes: wait for the request itself
@@ -409,8 +413,9 @@ def open_every_cubes_log(page, query, ready):
     page.evaluate("clearInterval(MassimoParts.log.state.pollTimer)")
 
 
-# POLL_ENDS runs a poll of the log and says whether it ended within 3 s.
-POLL_ENDS = "Promise.race([MassimoParts.log.poll().then(() => 'ended'), new Promise((r) => setTimeout(() => r('still polling'), 3000))])"
+# POLL_ENDS runs a poll of the log and says whether it ended within the
+# milliseconds given.
+POLL_ENDS = "(ms) => Promise.race([MassimoParts.log.poll().then(() => 'ended'), new Promise((r) => setTimeout(() => r('still polling'), ms))])"
 
 # HOLD_LOG has the page's api() hold every read of the log, after= too,
 # until the test answers it from window.logAnswers; the log button's
@@ -457,7 +462,7 @@ def test_log_of_every_cube(page, case):
             {"id": 900003, "kind": "config", "device": d["rf_address"], "serial": d["serial"], "source": "device", "cube_serial": head["sn"], "time": iso(-1)},
         ]
         asked = []
-        page.route(every_cubes_log, lambda route: answer_log(route, lines, asked))
+        safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, asked))
         page.evaluate("MassimoParts.log.load()")
         assert wait_until(page, "MassimoParts.log.state.lines.some((l) => l.id === 900003)", 5), "the lines of the test"
         dev = page.locator("#log-lines .log-line.kind-config").first.locator(".log-device")
@@ -506,7 +511,7 @@ def test_log_of_every_cube_loads_again_after_409(page, case, watch):
     lines = list(first)
     asked = []
     show_view(page, "log")
-    page.route(every_cubes_log, lambda route: answer_log(route, lines, asked))
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, asked))
     try:
         open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 900003)")
         # The server's log starts over: the three lines with ids of its own, and one more.
@@ -543,12 +548,12 @@ def test_log_of_every_cube_loads_again_after_a_long_pause(page, case):
     lines = [{"id": i, "kind": "hello", "time": iso(now - 9000 + i)} for i in range(1, 21)]
     asked = []
     show_view(page, "log")
-    page.route(every_cubes_log, lambda route: answer_log(route, lines, asked))
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, asked))
     try:
         open_every_cubes_log(page, "cubes=all&range=all", "MassimoParts.log.state.lines.some((l) => l.id === 20)")
         lines.extend({"id": 20 + i, "kind": "hello", "time": iso(now - 8000 + i)} for i in range(1, 2501))
         asked.clear()
-        assert page.evaluate(POLL_ENDS) == "ended", "the poll ends"
+        assert page.evaluate(POLL_ENDS, scaled_ms(3)) == "ended", "the poll ends"
         assert wait_until(page, "!MassimoParts.log.state.loading && MassimoParts.log.state.lines.some((l) => l.id === 2520)", 5), "the log loaded again"
         after = [parse_qs(urlparse(u).query).get("after", [""])[0] for u in asked]
         assert after == [str(20 + 200 * n) for n in range(10)] + [""], f"ten pages, then the log again: {after}"
@@ -570,12 +575,12 @@ def test_log_of_every_cube_on_an_older_server(page, case):
     lines = [{"id": i, "kind": "hello", "time": iso(now - 3000 + i)} for i in range(1, 301)]
     asked = []
     show_view(page, "log")
-    page.route(every_cubes_log, lambda route: answer_log(route, lines, asked, old_log_page))
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, asked, old_log_page))
     try:
         open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 300)")
         lines.extend({"id": 300 + i, "kind": "hello", "time": iso(now - 100 + i)} for i in range(1, 6))
         asked.clear()
-        assert page.evaluate(POLL_ENDS) == "ended", f"the poll ends ({len(asked)} requests)"
+        assert page.evaluate(POLL_ENDS, scaled_ms(3)) == "ended", f"the poll ends ({len(asked)} requests)"
         after = [parse_qs(urlparse(u).query).get("after") for u in asked]
         assert after == [["300"], ["305"]], f"two requests, the second after the first's last: {after}"
         ids = page.evaluate("MassimoParts.log.state.lines.map((l) => l.id)")
@@ -596,11 +601,11 @@ def test_log_of_every_cube_on_an_older_server_in_a_range(page, case):
     lines = [{"id": i, "kind": "hello", "time": iso(now - 7500 + i)} for i in range(1, 291)]
     lines += [{"id": 290 + i, "kind": "hello", "time": iso(now - 600 + i)} for i in range(1, 11)]
     show_view(page, "log")
-    page.route(every_cubes_log, lambda route: answer_log(route, lines, [], old_log_page))
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, [], old_log_page))
     try:
         open_every_cubes_log(page, "cubes=all&range=1h", "MassimoParts.log.state.range === '1h' && MassimoParts.log.state.lines.length === 10")
         lines.extend({"id": 300 + i, "kind": "hello", "time": iso(now - 5 + i)} for i in range(1, 3))
-        assert page.evaluate(POLL_ENDS) == "ended", "the poll ends"
+        assert page.evaluate(POLL_ENDS, scaled_ms(3)) == "ended", "the poll ends"
         ids = page.evaluate("MassimoParts.log.state.lines.map((l) => l.id)")
         assert ids == list(range(291, 303)), f"the hour's lines and the two new ones, none from before the hour: {ids[:3]}…({len(ids)})"
     finally:
@@ -614,7 +619,7 @@ def test_log_of_every_cube_polls_one_at_a_time(page, case):
     now = time.time()
     lines = [{"id": 900000 + i, "kind": "hello", "time": iso(now - 100 + i)} for i in (1, 2, 3)]
     show_view(page, "log")
-    page.route(every_cubes_log, lambda route: answer_log(route, lines, []))
+    safe_route(page, every_cubes_log, lambda route: answer_log(route, lines, []))
     try:
         open_every_cubes_log(page, "cubes=all", "MassimoParts.log.state.lines.some((l) => l.id === 900003)")
     finally:
@@ -960,38 +965,46 @@ def all_events(page):
 
 
 def test_log_filters(page, case):
-    """The kind and the device chosen narrow the log the server answers;
-    back to all, the lines of before, and Older offered as the page's
-    size says: nothing older after a page shorter than 200 (all events)."""
+    """The kind and the device chosen narrow the log the server answers:
+    the device's lines are those the server answers of it, whatever
+    kinds the tests before logged of it; back to all, the lines of before,
+    and Older offered as the page's size says: nothing older after a page
+    shorter than 200 (all events)."""
     show_view(page, "log")
-    all_events(page)
-    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= 7", 5), "the log loaded"
-    before = page.locator("#log-lines .log-line").count()
-    page.locator("#log-kind").select_option("state")
-    assert wait_until(page, "MassimoParts.log.state.kind === 'state' && [...document.querySelectorAll('#log-lines .log-line')]"
-                            ".every((l) => l.classList.contains('kind-state'))", 5), "only state events"
-    assert page.locator("#log-lines .log-line").count() >= 7, "the seven devices' states"
-    page.locator("#log-kind").select_option("")
-    rf = page.evaluate("state.rooms[0].devices[0].rf_address")
-    sn = page.evaluate("state.rooms[0].devices[0].serial")
-    with page.expect_request(lambda r: "/log?" in r.url) as asked:
-        page.locator("#log-device").select_option(sn)
-    assert parse_qs(urlparse(asked.value.url).query).get("device") == [sn], "the device asked for by its S/N"
-    assert wait_until(page, "MassimoParts.log.state.device === %r && document.querySelectorAll('#log-lines .log-line').length > 0 && "
-                            "[...document.querySelectorAll('#log-lines .log-line')].every((l) => l.querySelector('.log-rf') && "
-                            "l.querySelector('.log-rf').textContent === %r)" % (sn, rf), 5), "only the device's events"
-    kinds = set(page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => [...l.classList].find((c) => c.startsWith('kind-')))"))
-    assert kinds <= {"kind-config", "kind-state"}, f"the device's kinds: {kinds}"
-    with page.expect_response(lambda r: "/log?" in r.url) as answer:
-        page.locator("#log-device").select_option("")
-    n = len(answer.value.json())
-    assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= %d" % before, 5), "all again"
-    assert wait_until(page, "!MassimoParts.log.state.loading", 5), "the page is in"
-    older = page.locator("#log-older")
-    if n < 200:
-        assert older.is_disabled() and older.inner_text() == NO_OLDER[case.lang], f"a page of {n}: nothing older"
-    else:
-        assert older.is_enabled() and older.inner_text() == OLDER[case.lang], f"a page of {n}: Older offered"
+    # a line the server logs meanwhile, live on top of the newest 200, would lift the count past what a reload brings
+    with held_stream(page):
+        all_events(page)
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= 7", 5), "the log loaded"
+        before = page.locator("#log-lines .log-line").count()
+        page.locator("#log-kind").select_option("state")
+        assert wait_until(page, "MassimoParts.log.state.kind === 'state' && [...document.querySelectorAll('#log-lines .log-line')]"
+                                ".every((l) => l.classList.contains('kind-state'))", 5), "only state events"
+        assert page.locator("#log-lines .log-line").count() >= 7, "the seven devices' states"
+        page.locator("#log-kind").select_option("")
+        rf = page.evaluate("state.rooms[0].devices[0].rf_address")
+        sn = page.evaluate("state.rooms[0].devices[0].serial")
+        # the device's answer, not the one of all kinds asked just before, which may come after the choice
+        with page.expect_response(lambda r: "/log?" in r.url and "device=" in r.url) as asked:
+            page.locator("#log-device").select_option(sn)
+        assert parse_qs(urlparse(asked.value.url).query).get("device") == [sn], "the device asked for by its S/N"
+        assert wait_until(page, "MassimoParts.log.state.device === %r && document.querySelectorAll('#log-lines .log-line').length > 0 && "
+                                "[...document.querySelectorAll('#log-lines .log-line')].every((l) => l.querySelector('.log-rf') && "
+                                "l.querySelector('.log-rf').textContent === %r)" % (sn, rf), 5), "only the device's events"
+        # the server's log keeps the lines every test before logged of the device, of any kind: the page draws those it
+        # answered, whichever they are
+        answered = {e["id"] for e in asked.value.json()}
+        drawn = set(page.evaluate("[...document.querySelectorAll('#log-lines .log-line')].map((l) => Number(l.dataset.id || 0))"))
+        assert answered and answered <= drawn, f"the device's lines the server answered drawn: {sorted(answered - drawn)}"
+        with page.expect_response(lambda r: "/log?" in r.url) as answer:
+            page.locator("#log-device").select_option("")
+        n = len(answer.value.json())
+        assert wait_until(page, "document.querySelectorAll('#log-lines .log-line').length >= %d" % before, 5), "all again"
+        assert wait_until(page, "!MassimoParts.log.state.loading", 5), "the page is in"
+        older = page.locator("#log-older")
+        if n < 200:
+            assert older.is_disabled() and older.inner_text() == NO_OLDER[case.lang], f"a page of {n}: nothing older"
+        else:
+            assert older.is_enabled() and older.inner_text() == OLDER[case.lang], f"a page of {n}: Older offered"
     named_buttons(page, "the log with its choices")
     show_view(page, "tiles")
 
@@ -1095,7 +1108,7 @@ def test_log_older(page, case):
 
     pattern = re.compile(r"/api/v1/cubes/[^/]+/log\?")
     show_view(page, "log")
-    page.route(pattern, answer)
+    safe_route(page, pattern, answer)
     try:
         all_events(page)
         assert wait_until(page, "document.querySelectorAll('#log-lines .kind-hello').length === 200", 5), "a page of 200"
@@ -1139,7 +1152,7 @@ def test_log_older_after_the_log_moved(page, case, watch):
     asked = []
     show_view(page, "log")
     isolate_log(page)
-    page.route(LOG_ROUTE, lambda route: answer_log(route, lines, asked))
+    safe_route(page, LOG_ROUTE, lambda route: answer_log(route, lines, asked))
     try:
         all_events(page)
         assert wait_until(page, "MassimoParts.log.state.lines.filter((l) => l.id > %d).length === 200" % RING, 5), "the page the server kept in memory"
@@ -1360,7 +1373,7 @@ def test_log_reads_newest_first(page, case):
 
     pattern = re.compile(r"/api/v1/cubes/[^/]+/log\?")
     show_view(page, "log")
-    page.route(pattern, answer)
+    safe_route(page, pattern, answer)
     try:
         all_events(page)
         assert wait_until(page, "document.querySelectorAll('#log-lines .kind-hello').length === 60", 5), "the page is in"
@@ -1410,7 +1423,7 @@ def test_log_range_is_the_last_20_by_default(page, case):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(evs))
 
     isolate_log(page)
-    page.route(LOG_ROUTE, answer)
+    safe_route(page, LOG_ROUTE, answer)
     try:
         show_view(page, "log")
         assert wait_until(page, "document.querySelectorAll('#log-lines .kind-hello').length === 20", 5), "the 20 are in"
@@ -1454,7 +1467,7 @@ def test_log_range_by_time(page, case):
         route.fulfill(status=200, content_type="application/json", body=json.dumps(evs))
 
     show_view(page, "log")
-    page.route(LOG_ROUTE, answer)
+    safe_route(page, LOG_ROUTE, answer)
     try:
         page.locator("#log-range").select_option("1h")
         assert wait_until(page, "document.querySelectorAll('#log-lines .kind-hello').length === 200", 5), "a page of the hour"
@@ -1570,9 +1583,7 @@ def test_log_address_with_unknown_values(page, case):
     assert log_shown(page) and devices_loaded(page), "the log, the Cube's devices loaded"
     assert wait_until(page, "location.hash === '#log'", 5), f"the address drops them: {page.evaluate('location.hash')}"
     assert choices(page) == ["20", "", ""], "the last 20 events, every kind and device"
-    end = time.time() + 5
-    while not (asked and "device=" not in asked[-1]) and time.time() < end:
-        page.wait_for_timeout(100)
+    settled(page, lambda: asked[-1:], lambda last: bool(last) and "device=" not in last[0])
     assert asked and "device=" not in asked[-1] and "kind=" not in asked[-1], f"the log asked for every device: {asked}"
     show_view(page, "tiles")
 

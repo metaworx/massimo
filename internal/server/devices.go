@@ -4,7 +4,7 @@
 package server
 
 // The devices' lives (AP Apartments v1.1, Block 1; docs/store.md section
-// 5, migration 0106): the runtime keeps each device's life and room, by
+// 5, migration 0300): the runtime keeps each device's life and room, by
 // radio address, from the store (SyncDevices), in step with the Cube's
 // metadata, so that the log's room_id and device_id name the room and the
 // life of each row when it is written.

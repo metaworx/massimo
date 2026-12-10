@@ -365,4 +365,45 @@ class RevokeCodeTest {
         assertEquals(listOf(wait), r.waiting.map { it.code })
         assertTrue(r.waiting.single().session)
     }
+
+    @Test
+    fun noRemovedServerIsProbedOnceTheListsExitStopped() {
+        // AP MobileApp D134-A (G3): the probe of a removed server's addresses is a request too
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val probed = java.util.concurrent.atomic.AtomicInteger()
+        val probe = { urls: List<String>, _: String? ->
+            probed.incrementAndGet()
+            urls.map { u -> ProbeResult(u, ok = u == base, node = "node-a") }
+        }
+        val exited = AtomicBoolean(true)
+        val codes = Codes(servers, gone, api, probe, logged::add, exited::get)
+        val code = RevokeCode.of("left")
+        gone.add(Server("removed", "", "node-a", base, "", "", Server.ASK_START, false), listOf(GoneCode(code, false, user = "anna", id = 42)))
+        codes.postGone()
+        assertEquals("no probe", 0, probed.get())
+        assertTrue("no post", posted.isEmpty())
+        assertEquals("the code is kept", listOf(code), gone.list().single().codes.map { it.code })
+        exited.set(false)
+        codes.postGone()
+        assertEquals("not stopped: asked as before", listOf(code), posted)
+    }
+
+    @Test
+    fun removeKeepsItsCodesOnceTheListsExitStopped() {
+        // AP MobileApp D134-A (G4): the revoke of Remove's codes is not sent; the codes are kept for gone.json
+        val servers = ServerStore(File(tmp.root, "servers.json"))
+        val gone = GoneStore(File(tmp.root, "gone.json"))
+        val exited = AtomicBoolean(true)
+        val codes = Codes(servers, gone, api, { urls, _ -> urls.map { ProbeResult(it, ok = true, node = "node-a") } }, logged::add, exited::get)
+        val s = servers.save(JSONObject().put("name", "Home").put("node", "node-a").put("lan", base))
+        val key = RevokeCode.of("key")
+        val session = RevokeCode.of("session")
+        servers.leave(s.id, "anna", 42, key)
+        servers.leaveSession(s.id, "anna", 7, "2026-11-20T10:00:07Z", session)
+        val r = codes.removing(servers.get(s.id)!!, base)
+        assertTrue("nothing posted: $posted", posted.isEmpty())
+        assertTrue("none taken", r.taken.isEmpty())
+        assertEquals("every code kept", setOf(key, session), r.waiting.map { it.code }.toSet())
+    }
 }

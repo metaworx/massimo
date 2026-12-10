@@ -68,7 +68,7 @@
  * while it creates (AP AccessEnds, D1).
  */
 
-import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { app, readApp, toServers } from "../shared/app";
 import { ResultLine } from "../shared/badge";
 import { BrandName } from "../shared/brand";
@@ -122,6 +122,12 @@ export function Card() {
   const offered = offer(st);
   const servers = !!appConnect();
   const [keep, setKeep] = useState(false);
+  // a login kept before binding at a server that can bind: the password once, then a bound login kept in its place
+  // (AP MobileApp v1.7, D155-C); the switch comes on by itself
+  const rebind = !!st?.rebind;
+  useEffect(() => {
+    if (rebind) setKeep(true);
+  }, [rebind]);
   // the password's and the key's Sign in turn for a request of this opening alone: in a card opened anew they are
   // ready again, an earlier request's answer doing nothing there; the fingerprint's, one system prompt at a time, for
   // the card
@@ -202,9 +208,18 @@ export function Card() {
       take(); // the opening this sign-in's: another way's answer from now on is late
       const put = setToken(session.token);
       const login = appLogin();
+      const rebound = !!app.value?.rebind; // a login kept before binding, which this sign-in replaces (D155-C)
       if (keep && offer(app.value) && login) {
         await put; // in the app the session kept by the bridge first, which login.keep reads on another thread (D68-A)
         if (!(await keepLogin(login))) return;
+      } else if (rebound && !keep && offer(app.value) && login && typeof login.off === "function") {
+        // the switch off: the old login is turned off, its key ended, and nothing is kept
+        await put;
+        try {
+          await login.off();
+        } catch (e) {
+          // the login stays and the sign-in goes on: the card offers the rebind again at the next opening
+        }
       }
       await finishSignIn(a); // an opening that ended while the login was kept: finishSignIn does nothing for it
     });
@@ -330,6 +345,7 @@ export function Card() {
             <label for="login-password">{t("login.password")}</label>
             <PasswordInput id="login-password" name="password" autocomplete="current-password" inputRef={passRef} reset={opened + succeeded} />
           </div>
+          <p id="login-rebind" class={"notice small" + hid(!rebind)} role="note">{t("login.rebind")}</p>
           <label id="login-keep-row" class={"switch login-keep" + hid(!offered)}>
             <input type="checkbox" id="login-keep" checked={keep && offered} onChange={(ev) => setKeep(ev.currentTarget.checked)} />
             <span class="slider" aria-hidden="true" />

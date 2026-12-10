@@ -697,3 +697,45 @@ func TestLoseIf(t *testing.T) {
 		t.Fatalf("a new greeting names the first device %q, want %q", again.Devices[0].Name, before)
 	}
 }
+
+// SetClock puts its clock into the greeting's H line, in the Cube's zone
+// by its C line's rules (GMT and BST, the fixture's): BST in July, GMT in
+// December; without it the H line is the greeting's own (AP ClockWakeup
+// v1.1, Block 3).
+func TestClockInTheGreeting(t *testing.T) {
+	t.Parallel()
+	greeting, err := LoadGreeting(fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &Server{Greeting: greeting}
+	addr, err := srv.Start("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	hello := func() *cube.Hello {
+		t.Helper()
+		h, err := cube.ParseHello(dial(t, addr).greet[0].Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if h := hello(); h.CubeDate != "2026-11-03" || h.CubeTime != "19:51" {
+		t.Fatalf("without a clock: %s %s, want the greeting's", h.CubeDate, h.CubeTime)
+	}
+	for _, c := range []struct{ utc, date, time string }{
+		{"2026-07-01T12:05:00Z", "2026-07-01", "13:05"},
+		{"2026-12-09T23:59:59Z", "2026-12-09", "23:59"},
+	} {
+		at, err := time.Parse(time.RFC3339, c.utc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		srv.SetClock(func() time.Time { return at })
+		if h := hello(); h.CubeDate != c.date || h.CubeTime != c.time {
+			t.Errorf("%s: %s %s, want %s %s", c.utc, h.CubeDate, h.CubeTime, c.date, c.time)
+		}
+	}
+}

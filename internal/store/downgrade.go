@@ -274,7 +274,7 @@ func (s *Store) undo(ctx context.Context, downs []downPart, first int) error {
 			s.log.Error("store: foreign keys not turned on again after the downgrade", "error", err)
 		}
 	}()
-	tx, err := conn.BeginTx(ctx, nil)
+	tx, err := beginHeld(ctx, conn)
 	if err != nil {
 		return fmt.Errorf("store: downgrade: %w", err)
 	}
@@ -290,7 +290,7 @@ func (s *Store) undo(ctx context.Context, downs []downPart, first int) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM schema_version WHERE version >= ?`, first); err != nil {
 		return fmt.Errorf("store: downgrade: %w", err)
 	}
-	if err := tx.Commit(); err != nil {
+	if err := commitHeld(ctx, tx); err != nil {
 		return fmt.Errorf("store: downgrade: %w", err)
 	}
 	return nil

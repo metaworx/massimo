@@ -26,6 +26,37 @@ data class Checked(val user: String, val id: Long, val kind: String, val created
 }
 
 /**
+ * Leaving holds the revoke codes of the sessions whose sign-out is running in
+ * this process, from before [Sessions] notes them in `unended` until
+ * their logout has answered (AP MobileApp, D126-A). [Codes] posts none of
+ * them, and [KeysLeft] revokes none of them by its id (D130-A): a code that came between the noting and the logout would end the
+ * session first, and the logout would be refused. Where the logout ends the
+ * session its entry goes; where it fails, the code stays for the next
+ * contact. A count per code, so that two sign-outs of one session at once
+ * hold it until both have answered. Shared by the threads that sign out and
+ * those that post.
+ */
+class Leaving {
+    private val codes = HashMap<String, Int>()
+
+    /** add marks [code] as left by a sign-out that is running. */
+    fun add(code: String) {
+        synchronized(codes) { codes[code] = (codes[code] ?: 0) + 1 }
+    }
+
+    /** remove marks the logout that [add] marked as answered, or as failed. */
+    fun remove(code: String) {
+        synchronized(codes) {
+            val n = (codes[code] ?: return) - 1
+            if (n > 0) codes[code] = n else codes.remove(code)
+        }
+    }
+
+    /** has reports whether a sign-out of the session with [code] is running. */
+    fun has(code: String): Boolean = synchronized(codes) { code in codes }
+}
+
+/**
  * Checks holds what the checks found of the sessions held, by server id,
  * and the key a session `login.fingerprint` made was made from before a
  * check found it: the process's ([MassimoApp]), as the sessions kept in
@@ -36,10 +67,18 @@ class Checks {
     internal val checked = HashMap<String, Checked>()
     internal val made = HashMap<String, Long>()
 
+    // By server id: how far off the server found the phone's estimate of its time at the last check, in seconds with the
+    // sign of the server's `offset`, for a server that said clock_off after the one retry (D161-C); none for one that did not.
+    internal val clock = HashMap<String, Long>()
+
+    /** leaving holds the codes of the sign-outs running (D126-A). */
+    val leaving = Leaving()
+
     /** clear forgets everything checked, as the process's end does: Exit. */
     fun clear() = synchronized(checked) {
         checked.clear()
         made.clear()
+        clock.clear()
     }
 }
 
@@ -51,7 +90,8 @@ class Checks {
  * ([Revoker]). A check that finds the session's user, and its id, also
  * revokes the keys and the sessions [left] there for that user, and gives a
  * login kept before its key's id was the session's key. A session replaced
- * is ended at the server (`setToken`, D68-A), and one forgotten without the
+ * is ended at the server (`setToken`, D68-A), before the check of the
+ * new one (D127-A), and one forgotten without the
  * server ending it is left in [left] by the id its last check found
  * (D70-A). Each request goes to an address of the server that answered
  * with its node, over the probe's trust ([ServerApi]); [probe] asks a
@@ -65,7 +105,9 @@ class Checks {
  * revoked, is forgotten without a logout and goes into no `unended`
  * (D100-A). What was checked is [checks]', which outlive the activity.
  * Once [stopped] (the list's Exit, AP MobileApp D91-A), a check asks and
- * writes nothing more, not even one asked for just before.
+ * writes nothing more, not even one asked for just before: the requests of
+ * every method end at [ServerApi]'s gate as a broken connection (D134-A),
+ * which forgets nothing and leaves what was noted, noted.
  */
 class Sessions(
     private val keeper: SessionKeeper,
@@ -81,8 +123,10 @@ class Sessions(
     // key a session put from a key was made from, till a check finds it.
     private val checked = checks.checked
     private val made = checks.made
+    private val clock = checks.clock
+    private val leaving = checks.leaving
 
-    /** Ending is the end at the server of a session a [put] replaced, for the caller to run once it has answered. */
+    /** Ending is the end at the server of a session a [put] replaced, for the caller to run once, before the check of the new session (D127-A); [replace] does. */
     fun interface Ending {
         fun end()
     }
@@ -101,6 +145,9 @@ class Sessions(
         /** The server did not answer as asked; logged. */
         FAILED,
     }
+
+    /** clockOff is how many seconds the server [s] found the phone's time for it off at the last check, with the sign of its `offset` (positive: ahead); 0 for none (D161-C). */
+    fun clockOff(s: Server): Long = synchronized(checked) { clock[s.id] ?: 0L }
 
     /** inMemory reports whether the session of [s] is kept in memory alone (SessionKeeper.memoryFor). */
     fun inMemory(s: Server): Boolean = SessionKeeper.memoryFor(s.ask, logins.get(s.id) != null)
@@ -123,12 +170,13 @@ class Sessions(
      * forgetting it; what was checked of the one before holds no more, nor
      * its record as held. The
      * token goes first, so that a check of the one before that answers
-     * meanwhile records nothing (check records only for the token still
+     * meanwhile records and revokes nothing (check records only for the token still
      * held), and the one before is read and replaced in one step, so that
      * two puts at once each replace their own. A session the new token
      * replaces is to end at [url], an address of the server's, once
-     * (D68-A): put returns that [Ending], for the caller to run after its
-     * answer, so that a server slow to answer holds nobody up. Till then
+     * (D68-A): put returns that [Ending], for the caller to run before the
+     * check of the new session (D127-A), which would revoke the old one by
+     * its id, left in [left], and make its logout refused. Till then
      * the session is noted in [left] by its id, user and time as its last
      * check found them (D70-A), so that an app ended meanwhile leaves it
      * recorded, and the Ending that ends it takes the note away; one the
@@ -138,7 +186,11 @@ class Sessions(
      * (`login.fingerprint`), 0 for none: a session made from the same key as
      * the one it replaces is not ended, nor left, since the server ended it
      * when it made the new one (D31-A, D100-A). Without [url] what was held
-     * is replaced alone, and null is returned.
+     * is replaced alone, and null is returned. The Ending marks the replaced
+     * session's code as leaving ([Leaving]) until it has run, so that the
+     * caller MUST run it, once, whatever happens meanwhile (in a `finally`):
+     * one dropped holds its code back for the life of the process. A
+     * caller that signs in uses [replace], which does so.
      */
     fun put(s: Server, token: String?, url: String? = null, keyId: Long = 0): Ending? {
         var wasKey = 0L
@@ -156,14 +208,47 @@ class Sessions(
         }
         if (url == null || token == null || old == null || old == token || was?.kind == KIND_KEY) return null
         if (keyId > 0 && wasKey == keyId) return null // ended by the server with the new one's making
-        leave(s, was)
-        return Ending { if (s.has(url) && end(s, url, old, quietKey = true)) unleave(s, was) }
+        // marked before leave notes it, so that no post reads it unmarked from the store (D126-A)
+        val mark = was?.code?.takeIf(RevokeCode::valid)
+        if (mark != null) leaving.add(mark)
+        try {
+            leave(s, was)
+        } catch (e: Throwable) {
+            if (mark != null) leaving.remove(mark)
+            throw e
+        }
+        return Ending {
+            try {
+                if (s.has(url) && end(s, url, old, quietKey = true)) unleave(s, was)
+            } finally {
+                if (mark != null) leaving.remove(mark)
+            }
+        }
+    }
+
+    /**
+     * replace is [put] with its Ending run at once, exactly once, whatever it
+     * does (D127-A): the session [token] replaces is ended at [url] before
+     * any check of [token], which revokes the sessions left by their ids and
+     * would make that logout refused. `setToken` and the kept login's
+     * opening call it, then [look]. A logout that fails leaves the session
+     * noted in [left], and the check ends it there; the leaving mark is
+     * cleared by the Ending in either case ([Leaving]).
+     */
+    fun replace(s: Server, token: String?, url: String, keyId: Long = 0) {
+        val ending = put(s, token, url, keyId) ?: return
+        try {
+            ending.end()
+        } catch (e: Exception) {
+            // not ended: the session stays noted as left, for the check
+        }
     }
 
     /** user is the user the last check found for the session held for [s], null where none is held or none was checked. */
     fun user(s: Server): String? {
-        val u = synchronized(checked) { checked[s.id] } ?: return null
-        return if (held(s) != null) u.user else null
+        // D133-A: the record and the token read in one step, so that a put between the two
+        // reads cannot answer the record of the session just replaced
+        return synchronized(checked) { if (held(s) != null) checked[s.id]?.user else null }
     }
 
     /** forget forgets the session held for the server [id], what was checked of it, and its record as held, in one step a check's record cannot come between. */
@@ -191,7 +276,14 @@ class Sessions(
 
     /**
      * look is [check], with the ids of the keys and sessions left that the
-     * check revoked (`setToken`'s answer). A server's failure and a broken
+     * check revoked (`setToken`'s answer). A check whose session was replaced
+     * while the server was asked revokes nothing and sends no further request
+     * with that token (D131-A), and answers what the last check found of the session held now
+     * (null till that one is checked), where the server refused or failed the
+     * one asked about and it was replaced or forgotten meanwhile (D132-A). One
+     * whose session was replaced or forgotten while its revoke ran answers the
+     * same, not the replaced session's user (D133-A); once [stopped], a refusal
+     * or a failure writes nothing and answers null (D133-A). A server's failure and a broken
      * connection, which it swallows, go to the log as [end]'s do.
      */
     fun look(s: Server, url: String): Look {
@@ -200,28 +292,65 @@ class Sessions(
         if (stopped()) return Look(null)
         return try {
             val me = api.whoami(url, s.fp, token)
+            synchronized(checked) { clock.remove(s.id) }
             // the list's Exit meanwhile (stopped): nothing written or revoked after it
             if (stopped()) return Look(null)
             // a session handed in meanwhile is not the one asked about; its
             // record as held written in the same step, so that a put or a
             // forget meanwhile leaves none of the one before
-            synchronized(checked) {
-                if (held(s) != token) return@synchronized
+            val still = synchronized(checked) {
+                if (held(s) != token) return@synchronized false
+                // D134-A: the Exit may land between the test above and this step, after
+                // Exit's own clearing of the checks and its record of the sessions held
+                if (stopped()) return@synchronized false
                 val code = if (me.kind == KIND_SESSION) RevokeCode.of(token) else ""
                 val c = Checked(me.user, me.tokenId, me.kind, me.createdAt, me.keyId.takeIf { it > 0 } ?: made[s.id] ?: 0, code)
                 checked[s.id] = c
                 if (c.kind == KIND_SESSION && c.id > 0) runCatching { left?.hold(s.id, HeldSession(c.user, c.id, c.createdAt, c.code, c.keyId)) }
+                true
             }
+            // D131-A: the check of a session replaced meanwhile asks nothing more with
+            // its token, whose logout may be running (a list or a revoke would be
+            // refused). It answers what the session now held was last found to be, as
+            // when the server cannot be asked, never the user of the one replaced; and
+            // it learns nothing of the login from a session no longer held: the check
+            // of the one held now learns it.
+            // D134-A: the Exit may have come in the record step; not even the login's write follows it
+            if (stopped()) return Look(null)
+            if (!still) return Look(user(s))
             learnKeyId(s, me)
-            Look(me.user, left?.revoke(s, url, token, me) ?: emptyList())
+            // D133-A: the revoke is I/O, so it runs outside the lock; a replacement during it (or
+            // during learnKeyId) must not leave the replaced session's user as the answer: me.user
+            // only while the token is still held, else what the session held now was last found
+            // to be. The ids revoked stay as returned, they were revoked.
+            val revoked = left?.revoke(s, url, token, me) ?: emptyList()
+            Look(if (held(s) == token) me.user else user(s), revoked)
         } catch (e: ServerApi.Refused) {
-            // a dead session counts as nothing at the server once forgotten
-            forgetIf(s, token)
-            Look(null)
+            // a dead session counts as nothing at the server once forgotten; D132-A: but
+            // only while it is still the one held, as with D131-A's: a refusal about a
+            // session replaced meanwhile (its logout got there first) answers what the one
+            // held now was last found to be
+            // D133-A: once stopped (the list's Exit, D91-A), nothing is forgotten
+            if (stopped()) return Look(null)
+            Look(if (forgetIf(s, token)) null else user(s))
         } catch (e: ServerApi.Failed) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
-            synchronized(checked) { checked.remove(s.id) }
-            Look(null)
+            // D132-A: its record is removed only while the token is still held, the test and
+            // the write in one step; the record of a session held now stays
+            // D133-A: once stopped (the list's Exit, D91-A), the record stays and the answer is null
+            if (stopped()) return Look(null)
+            val removed = synchronized(checked) {
+                (held(s) == token).also { if (it) checked.remove(s.id) }
+            }
+            Look(if (removed) null else user(s))
+        } catch (e: ServerApi.StoppedIO) {
+            Look(null) // D134-A: after the list's Exit, nothing is asked, so nothing is logged as failed
+        } catch (e: ClockOff) {
+            // D161-C: the phone's time for the server is off, which no retry mended: the session is not at fault and stays;
+            // the connect page says the offset
+            synchronized(checked) { clock[s.id] = e.offset }
+            log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
+            Look(user(s))
         } catch (e: IOException) {
             log.warn("session: the session of ${s.id} was not checked at ${where(url)}: ${what(e)}")
             Look(user(s))
@@ -282,10 +411,18 @@ class Sessions(
             forget(s.id)
             return SignedOut(false, false)
         }
-        val noted = leave(s, was)
-        forget(s.id)
-        val ended = s.has(url) && end(s, url, token)
-        if (ended) unleave(s, was)
+        // the session's code waits until the logout has answered, marked before
+        // leave notes it, so that no post reads it unmarked from the store (D126-A)
+        val mark = was?.code?.takeIf(RevokeCode::valid)
+        if (mark != null) leaving.add(mark)
+        var noted = false
+        val ended = try {
+            noted = leave(s, was)
+            forget(s.id)
+            (s.has(url) && end(s, url, token)).also { if (it) unleave(s, was) }
+        } finally {
+            if (mark != null) leaving.remove(mark)
+        }
         return SignedOut(ended, !ended && noted && was != null && RevokeCode.valid(was.code))
     }
 
@@ -297,32 +434,51 @@ class Sessions(
      */
     fun signOutAll(servers: List<Server>): Int {
         val held = servers.mapNotNull { s -> held(s)?.let { Triple(s, it, synchronized(checked) { checked[s.id] } ?: heldAsChecked(s)) } }
-        // each left first, taken away once ended, as signOut does
-        held.forEach { (s, _, was) ->
-            leave(s, was)
-            forget(s.id)
+        // each left first, taken away once ended, as signOut does, and its
+        // code waits until its logout has answered, marked before leave
+        // notes it so that no post reads it unmarked from the store (D126-A)
+        val marked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        // a code unmarked by its task, or here by the end of the run: once
+        fun unmark(code: String) {
+            if (marked.remove(code)) leaving.remove(code)
         }
-        if (held.isEmpty()) return 0
-        val pool = Executors.newFixedThreadPool(held.size.coerceAtMost(MAX_PARALLEL))
+        var pool: java.util.concurrent.ExecutorService? = null
         try {
+            held.forEach { (s, _, was) ->
+                val mark = was?.code?.takeIf(RevokeCode::valid)
+                if (mark != null) {
+                    leaving.add(mark)
+                    marked.add(mark)
+                }
+                leave(s, was)
+                forget(s.id)
+            }
+            if (held.isEmpty()) return 0
+            val p = Executors.newFixedThreadPool(held.size.coerceAtMost(MAX_PARALLEL))
+            pool = p
             val ends = held.map { (s, token, was) ->
-                pool.submit(
+                p.submit(
                     Callable {
-                        val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.fp.ifEmpty { null }))
-                        val ended = if (url == null) {
-                            log.warn("sign out: ${s.id} did not answer; its session is not ended there")
-                            false
-                        } else {
-                            end(s, url, token)
+                        try {
+                            val url = Addresses.answering(s, probe(listOf(s.lan, s.remote).filter { it.isNotEmpty() }, s.fp.ifEmpty { null }))
+                            val ended = if (url == null) {
+                                if (!stopped()) log.warn("sign out: ${s.id} did not answer; its session is not ended there")
+                                false
+                            } else {
+                                end(s, url, token)
+                            }
+                            if (ended) unleave(s, was)
+                            ended
+                        } finally {
+                            was?.code?.let(::unmark)
                         }
-                        if (ended) unleave(s, was)
-                        ended
                     },
                 )
             }
             return ends.count { runCatching { it.get() }.getOrDefault(false) }
         } finally {
-            pool.shutdown()
+            pool?.shutdown()
+            marked.toList().forEach(::unmark) // any whose task never started
         }
     }
 
@@ -369,24 +525,69 @@ class Sessions(
         checked[s.id]?.keyId?.takeIf { it > 0 } ?: made[s.id] ?: heldAsChecked(s)?.keyId ?: 0
     }
 
+    /** KeyRevoke is how the key's own revoke went at its server (D137-A). */
+    enum class KeyRevoke {
+        /** The server revoked it. */
+        REVOKED,
+
+        /** The server refused the key (`401`): revoked already, or given a new secret elsewhere (KeyLife.D13-A); the app cannot tell which. */
+        REFUSED,
+
+        /** The server did not answer as asked, or the app had exited (D134-A); logged. */
+        FAILED,
+    }
+
     /**
      * revokeWithKey revokes the kept key with the key itself, [secret], opened
      * after the prompt, at [url]: Turn off where the app holds no session
      * (`DELETE /api/v1/me/token`, at an older server by its user and id,
-     * [ServerApi.revokeSelf]). It reports whether the server revoked it, or
-     * takes the key no more; a failure is logged.
+     * [ServerApi.revokeSelf]). It reports whether the server revoked it, took
+     * the key no more ([KeyRevoke.REFUSED], which is not "revoked": a key given
+     * a new secret elsewhere lives on, KeyLife.D13-A, AP MobileApp D137-A), or
+     * failed, [ServerApi.StoppedIO] after Exit included (D134-A); a failure is
+     * logged. A `403` (a disabled user or role) is
+     * answered at once with the key's revoke code in a second request, which
+     * needs no token: a `204` is [KeyRevoke.REVOKED]; no answer, or any failure
+     * of it, is [KeyRevoke.FAILED], the key left with its code (D141-A). A `401`
+     * sends the revoke code at once too (AP MobileApp v1.7, D160-A): a key held
+     * to a list answers it from another address, a bound key whose signature is
+     * refused likewise, and the key may live; the answer stays
+     * [KeyRevoke.REFUSED], the code's own not changing it. Where the phone no
+     * longer gives a bound login's signing key ([BindGone], D153-C) the revoke
+     * code ends the key as for a `403`.
      */
-    fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): Boolean {
+    fun revokeWithKey(s: Server, url: String, user: String, secret: LoginSecret): KeyRevoke {
         return try {
             api.revokeSelf(url, s.fp, secret.key, user, secret.id)
-            true
+            KeyRevoke.REVOKED
         } catch (e: ServerApi.Refused) {
-            true // the server takes the key no more
+            // D160-A: the key's revoke code at once too; the key stays noted as refused, whatever the code does
+            runCatching { api.revokeCode(url, s.fp, RevokeCode.of(secret.key)) }
+            KeyRevoke.REFUSED // the server takes the key no more: revoked already, or given a new secret (D137-A)
+        } catch (e: BindGone) {
+            byCode(s, url, secret) // D153-C
+        } catch (e: ServerApi.Failed) {
+            if (e.status == HttpURLConnection.HTTP_FORBIDDEN) return byCode(s, url, secret)
+            log.warn("turn off: the key of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
+            KeyRevoke.FAILED
         } catch (e: IOException) {
             log.warn("turn off: the key of ${s.id} was not revoked at ${where(url)}: ${what(e)}")
-            false
+            KeyRevoke.FAILED
         }
     }
+
+    // byCode revokes the key [secret] by its revoke code, after its own revoke was
+    // refused with a 403 (D141-A): the code needs no token, so no address list,
+    // disabled user or disabled role stands in its way (`POST /api/v1/tokens/revoke`
+    // matches a live key by its code alone). Only a 204 is revoked; after Exit the
+    // request is not sent (D134-A), and the answer is a failure.
+    private fun byCode(s: Server, url: String, secret: LoginSecret): KeyRevoke =
+        if (api.revokeCode(url, s.fp, RevokeCode.of(secret.key)) == ServerApi.Taken.TAKEN) {
+            KeyRevoke.REVOKED
+        } else {
+            log.warn("turn off: the key of ${s.id} was refused (403), and its revoke code was not taken at ${where(url)}")
+            KeyRevoke.FAILED
+        }
 
     // end ends [token] at [url]; a session the server had ended already
     // counts as ended, an API key (which is no session) and a failure as not.
@@ -429,8 +630,11 @@ class Sessions(
     // forgetIf forgets the session held for [s] where it is still [token],
     // in one step a put cannot come between: a session the server refused
     // is forgotten, and one handed in meanwhile is not.
-    private fun forgetIf(s: Server, token: String) = synchronized(checked) {
-        if (held(s) == token) forget(s.id)
+    // It answers whether it forgot: the token was still the one held.
+    private fun forgetIf(s: Server, token: String): Boolean = synchronized(checked) {
+        val still = held(s) == token
+        if (still) forget(s.id)
+        still
     }
 
     // unleave takes away the note [leave] made of [was], the session ended.
@@ -453,6 +657,8 @@ class Sessions(
         // words, or the kind of the failure; never what was sent.
         fun what(e: IOException): String = when (e) {
             is ServerApi.Failed -> "status ${e.status}, ${e.message}"
+            is ServerApi.StoppedIO -> "after Exit" // D134-A
+            is ClockOff -> "the phone's time for the server is ${e.offset} s off"
             else -> e.javaClass.simpleName
         }
     }

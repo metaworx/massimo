@@ -9,15 +9,17 @@
  * read each time the personal page is shown, the line emptied first, as
  * notify.js did. The plain code calls MassimoParts.notify: app.js
  * render at a change of language, login.js holdPushes and resumePushes
- * takeSave and save around a sign-in, and logout sendNow before the
- * session ends. The toast of a notification and the
+ * takeSave and save around a sign-in, markOf ruleChanges as a sign-in
+ * holds a save or the page is left with one held, loadPreferences
+ * canKeep, rulesOf and keepRules at the same user's next sign-in, and
+ * logout sendNow before the session ends. The toast of a notification and the
  * service worker's language stay plain in notify.js.
  */
 
 import { mounter, register } from "../shared/region";
 import { NotifyCard } from "./Notify";
-import { dropSave, loadNotify, saveRules, sendNow, takeSave } from "./send";
-import { forgetNotify, notify, say } from "./store";
+import { canKeep, dropSave, keepRules, loadNotify, ruleChanges, saveRules, sendNow, takeSave } from "./send";
+import { forgetNotify, notify, rulesOf, say } from "./store";
 import { onView } from "../shared/pages";
 
 const mount = mounter("notify-sec", () => <NotifyCard />);
@@ -30,11 +32,21 @@ const parts = register("notify", {
     notify.ver++;
   },
   /** save sends the rules a second from now (login.js resumePushes). */
-  save: saveRules,
+  save(): void {
+    saveRules();
+  },
   /** takeSave ends a save that waits and says whether one did (login.js holdPushes). */
   takeSave,
   /** sendNow sends a save that waits at once, under the user's token (login.js logout, D205). */
   sendNow,
+  /** ruleChanges are the rules changed against those that hold, each with the rule it replaced and its time (login.js markOf). */
+  ruleChanges,
+  /** canKeep says whether the user has notifications, whose held changes a sign-in may send (login.js loadPreferences). */
+  canKeep,
+  /** rulesOf reads a notify preference over the defaults, as the server does (login.js loadPreferences). */
+  rulesOf,
+  /** keepRules takes the server's rules with the held changes judged to go over them, and sends them (login.js loadPreferences). */
+  keepRules,
 });
 
 /** MassimoParts.notify, as index.ts declares it. */
