@@ -1673,13 +1673,6 @@ def rebind_card(new_context, guard, watch):
     return page
 
 
-def sign_in_with_password(page):
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-
-
 def test_server_page_rebinds_a_login_kept_before_binding(new_context, case, watch, guard):
     """A login kept before binding at a server that can bind (login.status's
     rebind, AP MobileApp v1.7, D155-C): the card has no fingerprint, says
@@ -1689,7 +1682,7 @@ def test_server_page_rebinds_a_login_kept_before_binding(new_context, case, watc
     page = rebind_card(new_context, guard, watch)
     assert page.locator("#login-way-fp").is_hidden(), "no fingerprint for a login that is to be replaced"
     assert page.locator("#login-keep").is_checked(), "the switch on by itself"
-    sign_in_with_password(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert len(calls(page, "login.keep")) == 1, "the new, bound login is kept"
     assert not calls(page, "login.off"), "and the old one is not turned off by itself"
 
@@ -1700,7 +1693,7 @@ def test_server_page_rebind_with_the_switch_off_turns_the_old_login_off(new_cont
     page = rebind_card(new_context, guard, watch)
     page.locator("#login-keep-row .slider").click()
     assert not page.locator("#login-keep").is_checked()
-    sign_in_with_password(page)
+    sign_in(page, "operator", OPERATOR_PASSWORD)
     assert len(calls(page, "login.off")) == 1, "the old login turned off"
     assert not calls(page, "login.keep"), "and none kept"
 
