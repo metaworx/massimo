@@ -42,7 +42,7 @@ import json
 
 import pytest
 
-from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until
+from helpers import ROOMS, busy_state, hold, safe_route, scroll_width, settled, unhold, wait_held, wait_until, answer_all
 from test_room_more import open_list
 
 # The room of the id given, else the first with two reported
@@ -516,7 +516,7 @@ def test_the_rooms_presets_over_a_wall_thermostats(page, case, reads):
             tile.locator(".more-menu .menu-comfort").click()
             assert wait_held(page, held), "Comfort sends"
             assert sent[-1]["temp"] == 21, f"the room's comfort sent: {sent}"
-            answer_all(page, held, PENDING)
+            answer_all(held, PENDING)
         finally:
             unhold(page, PUT, held)
         assert not asked, f"no detail asked for: {asked}"
@@ -1252,7 +1252,7 @@ def test_a_choice_or_a_typed_value_sends_the_setpoint(page, case, reads):
         assert not m["shown"] and m["disabled"] and m["btnFocus"], f"the list closed, the chevron off while it is sent, the focus on it: {m}"
         assert busy_state(page, sel + " .pending-save") == [True, True, "true"], "Save turns"
         assert tile.locator(".setpoint-big.pending").inner_text() == num(22, case.lang) + "°", "the value chosen shown"
-        answer_all(page, held, '{"ok": true, "devices": []}')
+        answer_all(held, '{"ok": true, "devices": []}')
         for typed, temp in (("21,5", 21.5), ("19.5", 19.5), ("4,6", 4.5)):
             assert wait_until(page, armed(sel), 5), "the chevron is back once answered"
             tile.locator(".set-open").click()
@@ -1262,11 +1262,11 @@ def test_a_choice_or_a_typed_value_sends_the_setpoint(page, case, reads):
             assert wait_held(page, held), f"{typed} and Enter send"
             assert sent[-1] == {"mode": "manual", "temp": temp}, f"{typed} sends {temp}: {sent}"
             assert not set_list(page, sel)["shown"], "the list closed"
-            answer_all(page, held, '{"ok": true, "devices": []}')
+            answer_all(held, '{"ok": true, "devices": []}')
         page.wait_for_timeout(300)
         assert len(sent) == 4, f"one PUT each: {sent}"
     finally:
-        answer_all(page, held, '{"ok": true, "devices": []}')
+        answer_all(held, '{"ok": true, "devices": []}')
         unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
@@ -1317,7 +1317,7 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
             tile.locator(".set-item[data-value='20.5']").click()
             assert wait_held(page, held), f"{how}: 20.5 is sent"
             assert sent[-1] == {"mode": "manual", "temp": 20.5}, f"{how}: the stepper's body: {sent}"
-            answer_all(page, held, '{"ok": true, "devices": []}')
+            answer_all(held, '{"ok": true, "devices": []}')
         # a stepped value waiting, the value held chosen: the stepped value
         # dropped, nothing sent, also when its time would have come
         told.set({rf: {"setpoint": 20.5, "confirmation": None} for rf in rfs})
@@ -1333,7 +1333,7 @@ def test_the_value_set_already_sends_nothing(page, case, reads):
         page.wait_for_timeout(2500)  # the stepper's own timer would have sent by now
         assert len(sent) == 4, f"one PUT for each case that sends, none for the stepped value dropped: {sent}"
     finally:
-        answer_all(page, held, '{"ok": true, "devices": []}')
+        answer_all(held, '{"ok": true, "devices": []}')
         unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
@@ -1377,7 +1377,7 @@ def test_a_value_outside_the_list_is_marked_and_not_sent(page, case, reads):
         page.wait_for_timeout(300)
         assert sent == [], f"nothing sent: {sent}"
     finally:
-        answer_all(page, held, '{"ok": true, "devices": []}')
+        answer_all(held, '{"ok": true, "devices": []}')
         unhold(page, PUT, held)
         page.keyboard.press("Escape")
         told.close()
@@ -1465,7 +1465,7 @@ def test_sets_list_by_keyboard(page, case, reads):
         assert not m["shown"] and m["disabled"] and m["btnFocus"], f"the list closed, the chevron off with the focus on it: {m}"
         page.keyboard.press("Enter")
         assert not set_list(page, sel)["shown"], "the chevron does nothing while the write runs"
-        answer_all(page, held, '{"ok": true, "devices": []}')
+        answer_all(held, '{"ok": true, "devices": []}')
         assert wait_until(page, armed(sel), 5), "the chevron is back once answered"
         assert set_list(page, sel)["btnFocus"], "the focus still on the chevron"
         page.keyboard.press("Space")
@@ -1479,7 +1479,7 @@ def test_sets_list_by_keyboard(page, case, reads):
         m = set_list(page, sel)
         assert not m["shown"] and m["btnFocus"], f"Escape closes it, the focus on the chevron: {m}"
     finally:
-        answer_all(page, held, '{"ok": true, "devices": []}')
+        answer_all(held, '{"ok": true, "devices": []}')
         unhold(page, PUT, held)
         page.keyboard.press("Escape")
         page.set_viewport_size(size)
@@ -1798,13 +1798,6 @@ def line_hidden(page, sel):
     return "document.querySelector(%r).classList.contains('hidden')" % (sel + " .members-line")
 
 
-def answer_all(page, held, body, status=200):
-    """Answers the held writes with a stub."""
-    for route in held:
-        route.fulfill(status=status, content_type="application/json", body=body)
-    held.clear()
-
-
 def awaiting(page, rid):
     """The room's tile's wait for its thermostats, None for none."""
     return page.evaluate("(rid) => roomUI(state.rooms.find((r) => r.id === rid)).awaiting", rid)
@@ -1858,7 +1851,7 @@ def test_members_line(page, case, reads):
         assert wait_held(page, held), "MANU sends"
         assert sent[-1] == {"mode": "manual", "temp": 21}, f"the room thermostat's setpoint: {sent}"
         assert members_line(tile) is None, "no line while the write runs"
-        answer_all(page, held, PENDING)
+        answer_all(held, PENDING)
         assert wait_until(page, "!document.querySelector(%r).classList.contains('busy')" % (sel + " .mode-manual"), 5), "the write answered"
         assert members_line(tile) is None, "no line while the thermostats do not show it yet"
         told.set({a["rf"]: {"setpoint": 21, "mode": "manual"}})
@@ -1891,7 +1884,7 @@ def test_auto_into_auto_waits_for_the_setpoints(page, case, reads):
         tile.locator(".mode-auto").click()
         assert wait_held(page, held), "AUTO sends"
         assert sent[-1] == {"mode": "auto"}, sent
-        answer_all(page, held, PENDING)
+        answer_all(held, PENDING)
         assert wait_until(page, "!document.querySelector(%r).classList.contains('busy')" % (sel + " .mode-auto"), 5), "the write answered"
         assert (awaiting(page, rid) or {}).get("mode") == "auto", "the wait holds though both show auto"
         told.set({b["rf"]: {"setpoint": 17, "mode": "auto", "valve": 40}})
@@ -1926,7 +1919,7 @@ def test_the_house_holds_the_line(page, case, reads):
         page.locator("#house-panel button[type=submit]").click()
         assert wait_held(page, held), "the House sends"
         def answered_all():
-            answer_all(page, held, PENDING)
+            answer_all(held, PENDING)
             return busy_state(page, "#house-panel button[type=submit]")[1] is False and not held
 
         settled(page, answered_all, bool, 8)
@@ -1960,7 +1953,7 @@ def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):
         tile.locator(".mode-auto").click()
         assert wait_held(page, held), "AUTO sends"
         assert members_line(tile) is None, "no line while it runs"
-        answer_all(page, held, DISCARDED)
+        answer_all(held, DISCARDED)
         assert wait_until(page, line_shown(page, sel), 5), "discarded, with no wait before it: the line at once"
         assert awaiting(page, rid) is None, "and no wait"
 
@@ -1968,14 +1961,14 @@ def test_a_write_not_taken_leaves_the_wait(page, case, watch, reads):
             "SET the room thermostat's 21, which MANU sends"
         tile.locator(".mode-manual").click()
         assert wait_held(page, held), "MANU sends"
-        answer_all(page, held, PENDING)
+        answer_all(held, PENDING)
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting !== null" % rid, 5), "MANU waits"
         want = awaiting(page, rid)
         assert want == {"mode": "manual", "setpoint": 21}, want
         for body, status, what in ((DISCARDED, 200, "a discarded write"), ('{"error": "the Cube refused"}', 502, "a failed write")):
             tile.locator(".mode-auto").click()
             assert wait_held(page, held), f"{what} is sent"
-            answer_all(page, held, body, status)
+            answer_all(held, body, status)
             assert wait_until(page, "!document.querySelector(%r).classList.contains('busy')" % (sel + " .mode-auto"), 5), f"{what} answered"
             assert awaiting(page, rid) == want, f"{what} leaves the wait"
             assert members_line(tile) is None, f"after {what}, no line while MANU waits"
@@ -1993,7 +1986,7 @@ def test_a_boost_waits_for_nothing(page, case, reads):
     try:
         page.evaluate("(rid) => { sendRoomSetpoint(state.rooms.find((r) => r.id === rid), { mode: 'boost' }, 'boost', 'boost'); }", rid)
         assert wait_held(page, held), "the boost is sent"
-        answer_all(page, held, PENDING)
+        answer_all(held, PENDING)
         assert wait_until(page, line_shown(page, '.room[data-id="%s"]' % rid), 5), "the line once it is answered"
         assert awaiting(page, rid) is None, "no wait"
     finally:
@@ -2045,7 +2038,7 @@ def test_members_line_after_the_deadline(page, case, reads):
         # not awaited: page.evaluate would wait for the held write's answer
         page.evaluate("(rid) => { sendRoomSetpoint(state.rooms.find((r) => r.id === rid), { mode: 'manual', temp: 22 }, 'manual 22', 'manual'); }", rid)
         assert wait_held(page, held), "the write is sent"
-        answer_all(page, held, PENDING)
+        answer_all(held, PENDING)
         assert wait_until(page, "roomUI(state.rooms.find((r) => r.id === %d)).awaiting !== null" % rid, 5), "the write waits"
         told.set({a["rf"]: {"setpoint": 22, "mode": "manual"}})
         page.clock.fast_forward(4 * 60 * 1000)

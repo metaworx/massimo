@@ -34,13 +34,13 @@ import os
 
 import pytest
 
-from conftest import TOKEN, URL, api_call
-from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width, show_view,
-                     toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in)
-from test_first_owner import OPEN, mismatch_said_once, owner_card, start_page, stub_creation
-from test_password_eye import STATE, eye_of, fresh_page, reopen, say_reveal
+from conftest import URL, api_call
+from helpers import (BUBBLE_STATUS, OPERATOR_PASSWORD, boxes, bubble, frames, held_timers, named_buttons, open_fold, safe_route, scroll_width,
+                     show_view, toggle_fold, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, own_page, remove_user, stub_creation)
+from test_first_owner import OPEN, mismatch_said_once, owner_card
+from test_password_eye import STATE, eye_of, reopen, say_reveal
 from test_password_rule import REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, line, words
-from test_users import keys_only_page, remove_user
+from test_users import keys_only_page
 
 LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "words-en.txt")
 I18N = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "server", "ui", "i18n")
@@ -443,7 +443,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     Again changed, keeps the suggestion in
     the field, a password's field again, and empties the shown line, its
     place kept; a suggestion creates the owner."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     console = watch_console(page)
     owner_card(page)
     page.locator("#setup-user").fill("owner")
@@ -472,7 +472,7 @@ def test_the_shown_line_ends_as_the_card_closes(new_context, case, watch, guard)
     again, from the open server's banner, shows no line until the next
     press. Fails on the page before: the closed card's line held the
     suggestion until the card's next opening."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     v = press(page, "setup-password")
     page.locator("#setup-skip").click()
@@ -535,7 +535,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
 def test_my_profiles_change_password(new_context, case, watch, guard):
     """My profile of the operator: Change password, the current one apart;
     the dice fills the new one twice and leaves the current one alone."""
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     console = watch_console(page)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
@@ -595,7 +595,7 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     key leaves the turn, AP AccessEnds, D50-A). With the eye on, a
     password shown by it stays shown after an edit of a suggestion, and
     the eye pressed on a suggestion hides it."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     say_reveal(page, False)
     page.reload()
     owner_card(page)
@@ -608,7 +608,7 @@ def test_shown_with_the_eye_off(new_context, case, watch, guard):
     edited(page, "setup-password")
     after = press(page, "setup-password")
     assert is_chars(after), f"the press after a key gives the kind the dice named, twenty characters: {after!r}"
-    on = start_page(new_context, guard, watch, OPEN)
+    on = own_page(new_context, guard, watch, OPEN)
     owner_card(on)
     eye_of(on, "setup-password").click()
     press(on, "setup-password")
@@ -709,7 +709,7 @@ def test_the_dice_names_its_next_kind_in_every_language(new_context, case, watch
     giving the kind its label named. Fails on the page before: Suggest a
     password."""
     for lang, said in DICE_SAYS.items():
-        page = start_page(new_context, guard, watch, OPEN, init=lang_init(lang))
+        page = own_page(new_context, guard, watch, OPEN, init=lang_init(lang))
         owner_card(page)
         assert wait_until(page, f"i18n.lang === {lang!r}", 5), f"the page in {lang}"
         frames(page)
@@ -750,11 +750,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
     the word list not had did."""
     for lang in ("en", "de", "fr", "it", "nl", "pl"):
         texts = texts_of(lang)
-        ctx = new_context()
-        ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-        ctx.add_init_script(lang_init(lang))
-        page = ctx.new_page()
-        guard.page = page
+        page = own_page(new_context, guard, watch, token=True, init=lang_init(lang))
         safe_route(page, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
         page.goto(URL)
         wait_rooms(page)
@@ -769,7 +765,7 @@ def test_the_rule_line_is_one_line_in_every_language(new_context, case, watch, g
         assert r["text"] == texts["password.noList"], f"{lang}: in its words: {r}"
         assert r["height"] <= r["lineHeight"] + 0.5 and abs(r["place"] - r["lineHeight"]) <= 0.5, \
             f"{lang}: the line and its place one line tall at 390 px: {r}"
-        ctx.close()
+        page.context.close()
 
 
 def copied_here(page, sel, v, what, clipboard=True):
@@ -953,7 +949,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     suggestion that comes after the card opened anew fills nothing. Fails
     on the page before: the second press gave words, and the press after a
     failed fetch asked for words again."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     held = []
     safe_route(page, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(page)
@@ -976,7 +972,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     assert five_words(w) and w != v, f"the list kept: the next press of words fills: {w!r}"
     assert fetched(page) == 1, "fetched once"
     # a fetch that fails, on a page of its own
-    failing = start_page(new_context, guard, watch, OPEN)
+    failing = own_page(new_context, guard, watch, OPEN)
     safe_route(failing, "**/ui/words-en.txt", lambda route: route.fulfill(status=503, body="no"))
     owner_card(failing)
     dice_of(failing, "setup-password").click()
@@ -992,7 +988,7 @@ def test_the_list_is_fetched_once(new_context, case, watch, guard):
     assert wait_until(failing, "document.getElementById('setup-password').value.split('-').length >= 5", 5), "the press after fetches it again"
     assert fetched(failing) == 2, f"fetched again: {fetched(failing)}"
     # a suggestion that comes after the card opened anew: nothing filled, no shown line
-    late = start_page(new_context, guard, watch, OPEN)
+    late = own_page(new_context, guard, watch, OPEN)
     held = []
     safe_route(late, "**/ui/words-en.txt", lambda route: held.append(route))
     owner_card(late)
@@ -1030,7 +1026,7 @@ def test_a_late_suggestion_does_not_overwrite_a_later_press(new_context, case, w
     """Words pressed while the list loads, then a second tap, which gives
     twenty characters at once: the characters fill, the words that come
     later do not replace them, and the dice says five words next."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     held = held_list(page)
     owner_card(page)
     dice_of(page, "setup-password").click()
@@ -1046,7 +1042,7 @@ def test_a_late_suggestion_does_not_overwrite_a_later_press(new_context, case, w
 def test_a_late_suggestion_does_not_overwrite_a_typed_password(new_context, case, watch, guard):
     """Words pressed while the list loads, then a password typed by hand:
     the suggestion that comes later does not replace it."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     held = held_list(page)
     owner_card(page)
     dice_of(page, "setup-password").click()
@@ -1100,7 +1096,7 @@ def test_a_list_of_another_form_is_refused(new_context, case, watch, guard):
     with open(LIST, encoding="utf-8") as f:
         good = f.read()
     for what, body in (("CRLF", good.replace("\n", "\r\n")), ("a word twice", good.replace("zoom\n", "abacus\n"))):
-        page = start_page(new_context, guard, watch, OPEN)
+        page = own_page(new_context, guard, watch, OPEN)
         safe_route(page, "**/ui/words-en.txt", (lambda b: lambda route: route.fulfill(status=200, content_type="text/plain", body=b))(body))
         owner_card(page)
         dice_of(page, "setup-password").click()
@@ -1163,7 +1159,7 @@ def test_a_late_suggestion_does_not_fill_after_a_panels_reset(page, case):
 def test_a_late_suggestion_does_not_overwrite_again(new_context, case, watch, guard):
     """Words pressed while the list loads, then a password typed into
     Again: the suggestion that comes later fills neither field."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     held = held_list(page)
     owner_card(page)
     dice_of(page, "setup-password").click()
@@ -1189,7 +1185,7 @@ def test_the_shown_line_stays_while_one_types(new_context, case, watch, guard):
     the line that showed the suggestion keeps its place, empty, its copy
     gone, no row comes, and nothing under the field, nor the field in the
     centred card, moves."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     press(page, "setup-password")
     before = page.evaluate(PLACES, "setup-password")

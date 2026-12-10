@@ -16,9 +16,8 @@ import time
 
 import pytest
 
-from conftest import TOKEN, URL
-from helpers import (OPERATOR_PASSWORD, frames, hold, owner_page, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
-                     sign_in)
+from helpers import (OPERATOR_PASSWORD, frames, hold, released, safe_route, scroll_width, settled, show_view, sign_out, wait_held, wait_until,
+                     sign_in, own_page)
 from test_sign_out_late import nothing_waits
 
 OTHER = {"en": "Other: by hand, a container or another supervisor",
@@ -554,7 +553,7 @@ def test_credits_answer_after_sign_out(new_context, case, watch, guard):
     changes nothing, and the fetch under way stays the next user's (the
     fold opened again starts none beside it); its answer draws the list.
     Only the session's number tells the two answers apart here."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     held, sent = [], []
     hold(page, CREDITS, "GET", held, sent)
     show_view(page, "info")

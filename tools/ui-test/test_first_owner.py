@@ -14,50 +14,14 @@ import pytest
 
 from conftest import TOKEN, URL, server_holds_settings
 from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
-                     pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in)
-from test_connect import FAKE_BRIDGE
+                     pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in, is_read, own_page, stub_creation,
+                     toast_gone)
 
 OPEN = {"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True}
 DIALOG_OPEN = "document.getElementById('login-dialog').open"
 OWNER_SHOWN = "!document.getElementById('setup').classList.contains('hidden')"
 IN_FIELD = "!!document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)"
 APP = {"status": {"can": True, "user": "", "ask": "start", "plain": False}}
-
-
-def me_route(page, answer):
-    """GET /api/v1/me answered by answer(): a dict, or None for the server's own answer."""
-    def handle(route):
-        body = answer()
-        if body is None:
-            return route.continue_()
-        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
-    safe_route(page, "**/api/v1/me", handle)
-
-
-def start_page(new_context, guard, watch, me, app=None, init=None, clock=False, url=URL, **ctx_args):
-    """A page loaded with GET /api/v1/me stubbed from its start (me, a
-    dict, or a function as me_route takes it), with the owner's key: in
-    a browser, or in the app (fake_bridge.js) with the login status app;
-    init a script run before the page's own; with clock, under
-    Playwright's clock, its time flowing until the test pauses it."""
-    ctx = new_context(**ctx_args)
-    if clock:
-        ctx.clock.install()
-    if app is None:
-        ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-    else:
-        ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps({'kind': 'server', 'token': TOKEN, 'login': app})};")
-        ctx.add_init_script(path=FAKE_BRIDGE)
-    if init:
-        ctx.add_init_script(init)
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.requests = []
-    page.on("request", lambda r: page.requests.append((r.method, r.url)))
-    me_route(page, me if callable(me) else (lambda: me))
-    page.goto(url)
-    return page
 
 
 def wrapped(page):
@@ -107,7 +71,7 @@ def test_the_card_asks_at_the_start(new_context, case, watch, guard):
     banner and its rooms, without putting the focus anywhere (FirstOwner
     D24); the next load asks again (D10). Fails on the page before: the
     form was a tile among the rooms, and no card opened."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     assert page.locator("#setup-form").is_visible(), "the form in the card"
     assert page.evaluate("document.getElementById('login-title').textContent === t('setup.title')"), "titled that there are no users"
@@ -130,11 +94,6 @@ def test_the_card_asks_at_the_start(new_context, case, watch, guard):
     owner_card(page)
 
 
-def is_read(method, end):
-    """A test of a request: of method, its path ending with end."""
-    return lambda r: r.method == method and r.url.split("?")[0].endswith(end)
-
-
 def test_no_poll_behind_the_owner_card(new_context, case, watch, guard):
     """The page's poll waits for the start's card: with the first owner's
     card open past two poll intervals, under the paused clock, the page
@@ -147,7 +106,7 @@ def test_no_poll_behind_the_owner_card(new_context, case, watch, guard):
     start takes the server's, which an earlier test's page may have left
     at another, and no page fixture cleared it before this context."""
     server_holds_settings(True, poll=10)
-    page = start_page(new_context, guard, watch, OPEN, clock=True)
+    page = own_page(new_context, guard, watch, OPEN, clock=True)
     owner_card(page)
     pause_clock(page)
     try:
@@ -159,7 +118,7 @@ def test_no_poll_behind_the_owner_card(new_context, case, watch, guard):
         assert wait_until(page, "state.eventsOpen", 10), "the page started"
         counts = (len(sent(page, "GET", "/api/v1/cubes")), len(sent(page, "GET", "/api/v1/log/alerts")))
         assert counts == (1, 1), f"the Cubes and the alerts read once, by the start, none behind the card: {counts}"
-        with page.expect_request(is_read("GET", "/api/v1/cubes")):
+        with page.expect_request(is_read("/api/v1/cubes")):
             page.clock.run_for(every)
         assert len(sent(page, "GET", "/api/v1/cubes")) == 2, "the poll reads the Cubes once the card has closed"
     finally:
@@ -173,7 +132,7 @@ def test_a_setting_applied_behind_the_card_starts_no_poll(new_context, case, wat
     page reads no Cube; Back to the page starts the poll at the new pace
     (AP LooseEnds, Block 3). Fails on the page before: applying the
     settings started the poll behind the card."""
-    page = start_page(new_context, guard, watch, OPEN, clock=True)
+    page = own_page(new_context, guard, watch, OPEN, clock=True)
     owner_card(page)
     page.locator("#setup-skip").click()
     wait_rooms(page)
@@ -188,7 +147,7 @@ def test_a_setting_applied_behind_the_card_starts_no_poll(new_context, case, wat
         page.locator("#setup-skip").click()
         assert wait_until(page, f"!({DIALOG_OPEN})", 5), "Back to the page closes the card"
         assert len(sent(page, "GET", "/api/v1/cubes")) == before, "no read of the Cubes behind the card"
-        with page.expect_request(is_read("GET", "/api/v1/cubes")):
+        with page.expect_request(is_read("/api/v1/cubes")):
             page.clock.run_for(5100)
         assert len(sent(page, "GET", "/api/v1/cubes")) == before + 1, "the poll at the new pace once the card is left"
     finally:
@@ -204,27 +163,11 @@ def test_no_card_where_not_asked(new_context, case, watch, guard, me):
     before showed no card on any server."""
     stub = {"kept": dict(OPEN, kept_open=True), "none": {"mode": "none", "user": None, "role": None, "capabilities": []}, "users": None}[me]
     shown = "HTMLDialogElement.prototype.show = ((show) => function () { window.__shown = (window.__shown || 0) + 1; return show.call(this); })(HTMLDialogElement.prototype.show);"
-    page = start_page(new_context, guard, watch, stub, init=shown)
+    page = own_page(new_context, guard, watch, stub, init=shown)
     wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     assert page.evaluate("window.__shown || 0") == 0, "the card never shown"
     assert page.locator("#open-banner").is_visible() == (me != "users"), "the banner where the server is open"
-
-
-def stub_creation(page, posts):
-    """The owner's creation stubbed: the password's registration and the
-    sign-in in the page (the sign-in's session is the owner's key), and
-    POST /api/v1/users, noted in posts and answered 201."""
-    def users(route):
-        if route.request.method != "POST":
-            return route.continue_()
-        posts.append(route.request.url)
-        route.fulfill(status=201, content_type="application/json", body="{}")
-    safe_route(page, "**/api/v1/users", users)
-    page.evaluate("""(token) => {
-      registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
-      signIn = async () => ({ token });
-    }""", TOKEN)
 
 
 def test_create_the_owner_from_the_card(new_context, case, watch, guard):
@@ -248,11 +191,7 @@ def test_create_the_owner_from_the_card(new_context, case, watch, guard):
             return route.continue_()
         route.fulfill(status=200, content_type="application/json", body=json.dumps(stage["me"]))
 
-    ctx = new_context()
-    ctx.add_init_script(f"localStorage.setItem('massimo.token', {TOKEN!r})")
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch, token=True)
     mes = []
     page.on("request", lambda r: mes.append(r.url) if r.method == "GET" and r.url.endswith("/api/v1/me") else None)
     safe_route(page, "**/api/v1/me", me_answer)
@@ -295,7 +234,7 @@ def test_a_refusal_turns_the_card_to_the_sign_in(new_context, case, watch, guard
     once, the name not carried over, the focus in the name on a desktop;
     signed in, the page says nothing of a write not sent, since the
     form's own request is moot now. Fails on the page before: no card."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     if refusal == "401":
         safe_route(page, "**/api/v1/users/*/register", lambda route: route.fulfill(
@@ -333,7 +272,7 @@ def test_a_page_left_open_learns_of_the_owner(new_context, case, watch, guard, w
     in for the stream the server ends at its next keep-alive. Fails on
     the page before: no card, no Skip."""
     stage = {"me": None if where == "card" else OPEN}
-    page = start_page(new_context, guard, watch, lambda: stage["me"])
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
     if where == "card":
         # the card opened on a running page, at a read of who is in that finds the server open
         wait_rooms(page)
@@ -410,7 +349,7 @@ def test_the_owner_card_measures(new_context, case, watch, guard, app):
     page before: no card; with the sign-in card's measure
     (assert_login_card_centred), on the French card after a press in the
     app at 390 px."""
-    page = start_page(new_context, guard, watch, OPEN, app=APP if app else None)
+    page = own_page(new_context, guard, watch, OPEN, app=APP if app else None)
     owner_card(page)
     if app:
         page.locator("#setup-keep-row").wait_for(state="visible")
@@ -454,7 +393,7 @@ def test_the_owner_command_on_a_line_of_its_own(new_context, case, watch, guard)
     inside the card at 390 px in the six languages, and copied by a tap
     and by its icon, each saying so in the bubble above it (AP MobileApp,
     Block 20)."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     page.context.grant_permissions(["clipboard-read", "clipboard-write"], origin=page.evaluate("location.origin"))
     c = page.evaluate(COMMAND)
@@ -479,7 +418,7 @@ def test_a_touch_screen_gets_no_focus_in_the_owner_card(new_context, case, watch
     """On a touch screen the first owner's card puts no focus into a
     field when it opens, so that the soft keyboard comes when a field is
     tapped (UiParts D224). Fails on the page before: no card."""
-    page = start_page(new_context, guard, watch, OPEN, has_touch=True, is_mobile=case.width == 390)
+    page = own_page(new_context, guard, watch, OPEN, has_touch=True, is_mobile=case.width == 390)
     owner_card(page)
     assert page.evaluate("matchMedia('(pointer: coarse)').matches"), "the context is a touch screen"
     assert not page.evaluate(IN_FIELD), "no focus in a field at the opening"
@@ -538,7 +477,7 @@ def test_skip_and_cancel_are_off_while_create_turns(new_context, case, watch, gu
     late end then closes and starts nothing: one stream ticket, no toast.
     Fails on the page before: Skip was live, and the late end started the
     page a second time."""
-    page = start_page(new_context, guard, watch, OPEN, app=APP)
+    page = own_page(new_context, guard, watch, OPEN, app=APP)
     owner_card(page)
     held_creation(page)
     fill_owner(page)
@@ -566,7 +505,7 @@ def test_a_late_creation_leaves_a_later_sign_in_open(new_context, case, watch, g
     sign-in there answers the reads that wait for it. Fails on the page
     before: the late end closed the new card, whose promise then never
     answered."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     held_creation(page)
     fill_owner(page)
@@ -598,7 +537,7 @@ def test_the_passwords_are_checked_before_anything_is_sent(new_context, case, wa
     D118-A), also with the first one empty, which the browser refuses
     first, the fields being required; nothing is sent. A forward guard:
     the page before checked them so in its tile."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     for password, again, focus in (("own-secret-1", "other", None), ("", "own-secret-1", "setup-password")):
         fill_owner(page, password=password, again=again)
@@ -618,7 +557,7 @@ def test_the_form_says_only_what_is_wrong_now(new_context, case, watch, guard):
     beside the name's rule, and the focus stayed on Create the owner (the
     walk-through of AP LooseEnds, finding 3); and the form's line said the
     mismatch beside Again's (D118-A)."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     submit = page.locator("#setup-form button[type=submit]")
     fill_owner(page, password="own-secret-1", again="other")
@@ -645,7 +584,7 @@ def test_the_owner_card_empties_its_passwords_after_the_owner(new_context, case,
     LooseEnds, D13, D41-A). Fails on the page before: they kept the
     passwords until the next opening (FirstOwner D43)."""
     stage = {"me": OPEN}
-    page = start_page(new_context, guard, watch, lambda: stage["me"])
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
     owner_card(page)
     stub_creation(page, [])
     held, once = [], {"held": False}
@@ -691,7 +630,7 @@ def test_the_name_is_checked_as_it_is_typed(new_context, case, watch, guard):
     after the last keystroke, under the paused clock: nothing said before,
     the store's rule after; a fixed name clears the line at once. A
     forward guard: the tile checked it so."""
-    page = start_page(new_context, guard, watch, OPEN, clock=True)
+    page = own_page(new_context, guard, watch, OPEN, clock=True)
     owner_card(page)
     pause_clock(page)
     name = page.locator("#setup-user")
@@ -712,7 +651,7 @@ def test_the_toast_says_the_login_was_not_kept(new_context, case, watch, guard):
     kept, the owner is in all the same, and the toast says both
     (FirstOwner D22, D26). Fails on the page before: no card, no toast."""
     stage = {"me": OPEN}
-    page = start_page(new_context, guard, watch, lambda: stage["me"], app=APP)
+    page = own_page(new_context, guard, watch, lambda: stage["me"], app=APP)
     owner_card(page)
     held_creation(page, keep=False)
     page.locator("#setup-keep-row").wait_for(state="visible")
@@ -734,7 +673,7 @@ def test_the_owner_card_on_a_short_screen(new_context, case, watch, guard):
     its end, the card showing all it holds and each of its controls inside
     it and in view at some scroll (AP MobileApp, F27;
     assert_login_card_placed). Fails on the page before: no card."""
-    page = start_page(new_context, guard, watch, OPEN, app=APP)
+    page = own_page(new_context, guard, watch, OPEN, app=APP)
     page.set_viewport_size({"width": 390, "height": 640})
     owner_card(page)
     page.locator("#setup-keep-row").wait_for(state="visible")
@@ -747,7 +686,7 @@ def test_no_sign_in_notice_on_the_owner_card_over_plain_http(new_context, case, 
     """In the app over plain HTTP outside the home network, the owner's
     card shows neither the switch nor the sign-in's notice, whose words
     are for a sign-in by password. Fails on the page before: no card."""
-    page = start_page(new_context, guard, watch, OPEN, app={"status": {"can": True, "user": "", "ask": "start", "plain": True}})
+    page = own_page(new_context, guard, watch, OPEN, app={"status": {"can": True, "user": "", "ask": "start", "plain": True}})
     owner_card(page)
     assert wait_until(page, "window.__fakeBridge.calls.some((c) => c[0] === 'login.status')", 5), "the app's status read"
     frames(page)
@@ -795,7 +734,7 @@ def created_with(new_context, case, watch, guard, setup):
     page has started and the toast is shown."""
     name = f"owner-{case.width}-{case.lang}"
     stage = {"me": OPEN}
-    page = start_page(new_context, guard, watch, lambda: stage["me"])
+    page = own_page(new_context, guard, watch, lambda: stage["me"])
     owner_card(page)
     made = []
     stub_creation(page, made)
@@ -869,7 +808,7 @@ def test_the_owner_is_told_what_was_set_up(new_context, case, watch, guard, what
         return
     action.focus()
     page.keyboard.press("Enter")
-    assert toast_hidden(page), "Show closes the toast"
+    assert toast_gone(page), "Show closes the toast"
     if what == "integration":
         assert wait_until(page, "MassimoParts.pages.shown() === 'system'", 5), "System settings shown"
         assert wait_until(page, "!!document.activeElement && !!document.activeElement.closest('#sys-integrations')", 5), \
@@ -889,11 +828,6 @@ def test_the_owner_is_told_what_was_set_up(new_context, case, watch, guard, what
             f"the log's title in focus: {page.evaluate('document.activeElement && document.activeElement.outerHTML.slice(0, 80)')}"
 
 
-def toast_hidden(page):
-    """Whether the page's toast is taken away within a few seconds."""
-    return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
-
-
 def test_a_sign_out_takes_the_owners_toast_away(new_context, case, watch, guard):
     """A sign-out within the toast's 30 s takes away what it says was set
     up before the owner, so that the next user to sign in does not find
@@ -902,4 +836,4 @@ def test_a_sign_out_takes_the_owners_toast_away(new_context, case, watch, guard)
     from helpers import sign_out
     page, _ = created_with(new_context, case, watch, guard, OPEN_SETUP["integration"])
     sign_out(page)
-    assert toast_hidden(page), "the toast taken away at the sign-out"
+    assert toast_gone(page), "the toast taken away at the sign-out"

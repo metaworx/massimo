@@ -12,8 +12,7 @@ import pytest
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from conftest import TOKEN, URL, api_call
-from helpers import (LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in)
-from test_connect import server_page
+from helpers import LOGIN_BOX, OPERATOR_PASSWORD, frames, safe_route, same_box, sign_out, wait_held, wait_rooms, wait_until, sign_in, own_page
 from test_login import status_with
 
 OPEN_SETUP = json.dumps({"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True})
@@ -35,7 +34,7 @@ def test_create_the_owner_stays_busy_while_the_app_keeps(new_context, case, watc
     that the test server keeps its users; /api/v1/me says an open server
     without users, which opens the card on the running page, and the
     server's own answer once the owner is made."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "", "ask": "start", "plain": False}}, token=TOKEN)
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "", "ask": "start", "plain": False}}, fresh_preferences=True)
     wait_rooms(page)
     posts = []
     stage = {"open": True}
@@ -93,10 +92,7 @@ HELD = ["login-user", "login-password", "login-form", "login-way-fp", "login-men
 
 def open_card(new_context, guard, watch):
     """A page without a token, its sign-in's card open."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in's card"
     return page
@@ -168,7 +164,7 @@ def test_the_fingerprint_keeps_its_name_and_its_turn(new_context, case, watch, g
     app's status answering and the language changing, and the name typed
     and the way chosen stay. The prompt is held until the test lets it go,
     and answers dismissed."""
-    page = server_page(new_context, guard, watch, {"status": {"can": True, "user": "operator", "ask": "start", "plain": False}, "fingerprint": None})
+    page = own_page(new_context, guard, watch, app={"status": {"can": True, "user": "operator", "ask": "start", "plain": False}, "fingerprint": None}, bridge_token=None, fresh_preferences=True)
     fp = page.locator("#login-way-fp")
     fp.wait_for(state="visible")
     assert "operator" in fp.get_attribute("aria-label"), "named with the user's name"
@@ -242,7 +238,7 @@ def test_the_fingerprint_keeps_the_card_working(new_context, case, watch, guard)
     fingerprint's session."""
     fsession, kid = fingerprint_session(case)
     try:
-        page = server_page(new_context, guard, watch, {**KEPT_LOGIN, "fingerprint": fsession})
+        page = own_page(new_context, guard, watch, app={**KEPT_LOGIN, "fingerprint": fsession}, bridge_token=None, fresh_preferences=True)
         page.locator("#login-dialog[open]").wait_for()
         fp = page.locator("#login-way-fp")
         fp.wait_for(state="visible")
@@ -290,7 +286,7 @@ def test_a_late_fingerprint_makes_no_token(new_context, case, watch, guard):
     session, left live at the server."""
     fsession, kid = fingerprint_session(case)
     try:
-        page = server_page(new_context, guard, watch, {**KEPT_LOGIN, "fingerprint": "error:the key was refused"})
+        page = own_page(new_context, guard, watch, app={**KEPT_LOGIN, "fingerprint": "error:the key was refused"}, bridge_token=None, fresh_preferences=True)
         page.locator("#login-dialog[open]").wait_for()
         fp = page.locator("#login-way-fp")
         fp.wait_for(state="visible")
@@ -346,15 +342,12 @@ def card_in(new_context, guard, watch, kept, **touch):
     """The sign-in's card open in a context of its own (touch, where
     given: has_touch and is_mobile), in the app with a kept login (the
     fingerprint's way shown) or in a browser."""
-    ctx = lambda: new_context(**touch)  # noqa: E731, the context server_page makes
     if kept:
-        page = server_page(ctx, guard, watch, KEPT)
+        page = own_page(new_context, guard, watch, app=KEPT, bridge_token=None, fresh_preferences=True, **touch)
         page.locator("#login-dialog[open]").wait_for()
         page.locator("#login-way-fp").wait_for(state="visible")
     else:
-        page = ctx().new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch, **touch)
         page.goto(URL)
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in's card"
     frames(page)

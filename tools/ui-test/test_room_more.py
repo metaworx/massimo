@@ -22,7 +22,7 @@ the room in Auto as the server has it (SET_MODE)."""
 import datetime
 import json
 
-from helpers import click_aside, hold, look_ms, open_by_key, open_details, settled, unhold, wait_held, wait_until
+from helpers import click_aside, hold, look_ms, open_by_key, open_details, settled, unhold, wait_held, wait_until, answer_all
 
 UNTIL = {"en": "12/24, 18:00", "de": "24.12., 18:00"}
 ON_MORE = {"en": "Holiday until {}", "de": "Urlaub bis {}"}
@@ -146,16 +146,6 @@ def presets(page, rid):
     return page.evaluate("(rid) => presetTemps(state.rooms.find((r) => r.id === rid))", rid)
 
 
-def answer(page, held, sel):
-    """Answers the held writes with a stub and waits until the tile's
-    write is over."""
-    for route in held:
-        route.fulfill(status=200, content_type="application/json", body="{}")
-    held.clear()
-    assert wait_until(page, "!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), 5), \
-        "More stops turning once answered"
-
-
 def send(page, tile, item, held, sent):
     """Chooses an item of the More menu and returns the body it sent."""
     tile.locator(".more-sum").click()
@@ -195,7 +185,7 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         assert tile.locator(".more-menu").get_attribute("open") is None, "the choice closes the menu"
         assert page.evaluate("document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum")), "More turns"
         assert tile.locator(".menu-comfort").is_disabled(), "the menu's writes are off meanwhile"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
 
         modes.shows()
         tile.locator(".more-sum").click()
@@ -205,7 +195,7 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         tile.locator(".more-menu .menu-comfort").click()
         assert wait_held(page, held), "Comfort sends"
         assert sent[-1] == {"mode": "manual", "temp": temps["comfort"]}, f"with Hold, Comfort holds it in Manual: {sent}"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
         tile.locator(".more-sum").click()
         assert tile.locator(".more-hold input").is_checked(), "Hold stays on"
         page.keyboard.press("Escape")
@@ -216,12 +206,12 @@ def test_eco_and_comfort_keep_the_mode(page, case, reads):
         page.keyboard.press("Escape")
         modes.shows()
         assert send(page, tile, ".menu-eco", held, sent) == {"mode": "manual", "temp": temps["eco"]}, f"Eco keeps Manual: {sent}"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
 
         modes.tell("vacation", "2026-12-24 18:00")
         body = send(page, tile, ".menu-eco", held, sent)
         assert body == {"mode": "vacation", "temp": temps["eco"], "until": "2026-12-24 18:00"}, f"Eco keeps the holiday: {sent}"
-        answer(page, held, sel)
+        answer_all(held, page=page, until="!document.querySelector(%r).classList.contains('busy')" % (sel + " .more-sum"), why="More stops turning once answered")
         assert len(sent) == 4, f"one PUT a choice: {sent}"
     finally:
         unhold(page, "**/rooms/*/setpoint", held)

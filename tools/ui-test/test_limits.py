@@ -29,7 +29,7 @@ import pytest
 
 from conftest import CUBE, WINDOW_LIMITS, api_call
 from helpers import (ROOMS, answered, cleanup, css_hidden, fixed_read, frames, hold, named_buttons, pause_clock, released, safe_route, scroll_width,
-                     sent_requests, settled, show_view, stub_me, taken, undo, unhold, wait_held, wait_until)
+                     sent_requests, settled, show_view, stub_me, undo, unhold, wait_held, wait_until, request_taken, setting)
 from test_maint_updates import settings_change
 from test_rooms import change_room, head_shows
 
@@ -89,11 +89,6 @@ LINED = ROWS + ["#announce", "#interval-poll", "#interval-refresh", "#interval-d
 MESSAGES = "(ids) => ids.map((s) => document.querySelector(s + '-msg').textContent)"
 
 
-def limit(key):
-    """A limit as GET /api/v1/settings gives it."""
-    return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
-
-
 def values_are(page, warn, alert):
     """Waits until the two rows have warn and alert chosen."""
     return wait_until(page, "document.querySelector(%s).value === %s && document.querySelector(%s).value === %s"
@@ -146,11 +141,6 @@ def kept_empty(page, sel):
     return page.evaluate("""(s) => { const p = document.querySelector(s);
       return !!p && p.textContent === '' && p.getAttribute('role') === 'status' && !p.classList.contains('hidden')
         && getComputedStyle(p).display !== 'none'; }""", sel)
-
-
-def put_taken(page):
-    """taken for this page's PUT of the settings: a block whose end waits until the page has read its answer."""
-    return taken(page, lambda r: r.request.method == "PUT" and r.url.endswith("/api/v1/settings"))
 
 
 def open_contact():
@@ -220,7 +210,7 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         assert wait_until(page, "document.querySelector('%s-msg').textContent === %s" % (WARN, json.dumps(said)), 5), "saved, naming 3 min"
         assert "ok" in (page.locator(WARN + "-msg").get_attribute("class") or ""), "in green"
         frames(page)  # the save ended: the choice takes the next one
-        stored = limit("window_warn_after")
+        stored = setting("window_warn_after")
         assert stored.get("value") == "3m" and stored.get("set") is True and stored.get("in_effect") == "3m", f"3 min, at once: {stored}"
         sel.select_option("default")
         assert wait_held(page, held, n=2), "the second PUT sent"
@@ -229,7 +219,7 @@ def test_a_step_is_sent_as_chosen_and_default_as_null(page, case):
         said = saved(page, default_of(page, page.evaluate("fmtUnit(5, 'minute')")))
         assert wait_until(page, "document.querySelector('%s').value === 'default' && document.querySelector('%s-msg').textContent === %s"
                           % (WARN, WARN, json.dumps(said)), 5), "Default, saved, naming it"
-        assert limit("window_warn_after").get("set") is False, "the server holds none"
+        assert setting("window_warn_after").get("set") is False, "the server holds none"
     finally:
         cleanup(lambda: unhold(page, SETTINGS, held), reset)
     show_view(page, "tiles")
@@ -276,7 +266,7 @@ def test_a_refusal_shows_on_its_row_by_its_code(page, case, watch):
         hold(page, SETTINGS, "GET", held, sent)
         api_call("PUT", "api/v1/settings", {"window_warn_after": "30m", "window_alert_after": "45m"})
         assert not offs(page, ALERT)["900"], "15 min offered: the page holds the defaults"
-        with put_taken(page) as answer:
+        with request_taken(page, "/api/v1/settings", "PUT") as answer:
             page.locator(ALERT).select_option("900")
         body = answer.value.json()
         assert answer.value.status == 400 and body.get("code") == "setting_alert_under_warning" and body.get("params") == REFUSED, \

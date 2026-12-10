@@ -18,7 +18,8 @@ Block 4).
 import json
 import re
 
-from helpers import ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until
+from helpers import (ECO_BUTTON, OPEN, STALE, look_ms, named_buttons, open_details, safe_route, scroll_width, settled, wait_held, wait_until,
+                     sign_icons)
 from test_new_batteries import Device
 from test_room_more import open_list
 
@@ -58,13 +59,6 @@ def test_tiles_device_list_configuration(page, case):
     tile.locator(".config-tabs .close").click()
     assert tile.locator(".config-body").count() == 0, "configuration closes"
     assert scroll_width(page) <= case.width, "no horizontal scroll on the tiles"
-
-
-def sign_icons(summary):
-    """The icons of a problems' summary, each by its symbols: a sign with
-    a mark as its drawing and its mark, "#icon-radio-small+#mark-corner-x"."""
-    return [svg.evaluate("(s) => [...s.querySelectorAll('use')].map((u) => u.getAttribute('href')).join('+')")
-            for svg in summary.locator("svg").all()]
 
 
 def head_icons(room):

@@ -13,9 +13,9 @@ import json
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import (OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms, wait_until,
-                     sign_in)
-from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, start_page, turned
+from helpers import (OPERATOR_PASSWORD, ApiReads, frames, named_buttons, reads_of, safe_route, scroll_width, show_view, wait_held, wait_rooms,
+                     wait_until, sign_in, own_page, stub_creation)
+from test_first_owner import DIALOG_OPEN, OPEN, owner_card, sent, turned
 from test_users import INTEGRATION_USERS
 
 KEPT = dict(OPEN, kept_open=True)
@@ -27,7 +27,7 @@ def page_kept(new_context, guard, watch, stage=None, **kw):
     """A running page of a server kept open (no card asks), who is in
     answered by stage["me"] (None for the server's own)."""
     stage = stage if stage is not None else {"me": KEPT}
-    page = start_page(new_context, guard, watch, lambda: stage["me"], **kw)
+    page = own_page(new_context, guard, watch, lambda: stage["me"], **kw)
     wait_rooms(page)
     assert wait_until(page, "state.eventsOpen", 10), "the page started"
     return page, stage
@@ -48,22 +48,6 @@ def open_by(page, way):
         back = "users-create-owner"
     owner_card(page)
     return back
-
-
-def stub_creation(page, stage):
-    """The owner's creation stubbed: the registration and the sign-in in
-    the page, POST /api/v1/users answered 201, who is in the server's own
-    (the owner's key) from then on."""
-    def users(route):
-        if route.request.method != "POST":
-            return route.continue_()
-        stage["me"] = None
-        route.fulfill(status=201, content_type="application/json", body="{}")
-    safe_route(page, "**/api/v1/users", users)
-    page.evaluate("""(token) => {
-      registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
-      signIn = async () => ({ token });
-    }""", TOKEN)
 
 
 def create(page, name="owner"):
@@ -145,7 +129,7 @@ def test_escape_on_the_confirmation_and_not_at_the_start(new_context, case, watc
     leaves the card, the focus back on Create the owner…. Fails on the
     page before: Escape did nothing in either (a forward guard for the
     start's card)."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     page.keyboard.press("Escape")
     frames(page)
@@ -192,7 +176,7 @@ def test_skip_back_and_escape_empty_nothing(new_context, case, watch, guard):
     typed, and the next opening empties them (AP LooseEnds, D13). A
     forward guard: the card emptied its fields at the opening alone
     before."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN)
     owner_card(page)
     typed(page, "skipped-pass")
     page.locator("#setup-skip").click()
@@ -311,7 +295,7 @@ def test_hidden_banner_kept_open_menu_to_create(new_context, case, watch, guard)
     show_view(page, "info")
     open_by(page, "menu")
     assert page.evaluate(f"localStorage.getItem({KEY!r})") == "hidden", "the owner's form opened: the hiding kept (FirstOwner D45)"
-    stub_creation(page, stage)
+    stub_creation(page, stage=stage)
     reads = ApiReads(page)
     create(page)
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
@@ -337,7 +321,7 @@ def test_create_from_users_shows_the_owner(new_context, case, watch, guard):
     assert page.locator("#password-login").count() == 0 and page.locator("#users-list").count() == 0 and page.locator("#user-add").count() == 0, \
         "no password sign-in, list or Add a user"
     open_by(page, "users")
-    stub_creation(page, stage)
+    stub_creation(page, stage=stage)
     create(page)
     assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the card closes"
     assert wait_until(page, "!!document.querySelector('#users-list .user-panel, #users-list details')", 10), "the users listed"

@@ -34,7 +34,7 @@ from pathlib import Path
 import pytest
 
 from conftest import api_call
-from helpers import VIEWER, named_buttons, safe_route, scaled_ms, show_view, wait_until
+from helpers import VIEWER, named_buttons, safe_route, scaled_ms, show_view, wait_until, has_focus
 
 CARD = "#sys-server-backups"
 BODY = "#sys-server-backups-body"
@@ -467,11 +467,6 @@ def test_copy_failed_retried_by_backup_retry_alone(page, case):
     show_view(page, "tiles")
 
 
-def focused_on(page, selector):
-    """Whether the element of selector has the focus."""
-    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", selector)
-
-
 def test_backup_row_menus(page, case):
     """A backup's row (Block 13, D28-A), the backup made onto Here alone,
     There beside it. Its head: the SHA-256 after the size, shortened, named
@@ -519,7 +514,7 @@ def test_backup_row_menus(page, case):
         said = text(page, "serverbackup.pinnedSaid")
         assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {said!r}", 10), page.locator(line).inner_text()
         assert fold.get_attribute("open") is not None, "its action opens the fold, whose line says how it went"
-        assert focused_on(page, f"{fold_sel} .sb-backup-menu-sum"), "the focus back on ⋯"
+        assert has_focus(page, f"{fold_sel} .sb-backup-menu-sum"), "the focus back on ⋯"
         menu.locator(".sb-backup-menu-sum").click()
         assert menu.locator(".sb-pin").inner_text() == text(page, "serverbackup.unpin"), "pinned: Unpin"
         menu.locator(".sb-pin").click()
@@ -545,7 +540,7 @@ def test_backup_row_menus(page, case):
         mine.locator(".sb-verify").click()
         said = text(page, "serverbackup.verified", target="Here")
         assert wait_until(page, f"document.querySelector(\"{line}\").textContent === {said!r}", 30), page.locator(line).inner_text()
-        assert focused_on(page, f"{mine_sel} .sb-copy-sum"), "the focus back on its button"
+        assert has_focus(page, f"{mine_sel} .sb-copy-sum"), "the focus back on its button"
         assert wait_until(page, f"!document.querySelector(\"{mine_sel} .sb-copy-when\").textContent.includes({not_checked!r})", 10), "checked now"
 
         other.locator(".sb-copy-sum").click()
@@ -563,7 +558,7 @@ def test_backup_row_menus(page, case):
         assert page.evaluate(f"!!document.activeElement.closest(\"{mine_sel} .menu-items\")"), "the arrow keys move into its list"
         page.keyboard.press("Escape")
         assert mine.locator(".sb-copy-menu").get_attribute("open") is None, "Escape closes it"
-        assert focused_on(page, f"{mine_sel} .sb-copy-sum"), "the focus on its button"
+        assert has_focus(page, f"{mine_sel} .sb-copy-sum"), "the focus on its button"
 
         os.remove(os.path.join(where, copy["path"]))
         mine.locator(".sb-copy-sum").click()

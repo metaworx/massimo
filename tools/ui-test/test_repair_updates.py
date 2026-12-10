@@ -11,8 +11,7 @@ The repairs' routes are stubbed (RepairStub), a GET with a preview;
 nothing is run (test_repair.py has the runs)."""
 import json
 
-from conftest import TOKEN, URL
-from helpers import (OPERATOR_PASSWORD, RepairStub, frames, mark, owner_page, replaced, show_view, sign_out, state_events, wait_until, sign_in, expire)
+from helpers import OPERATOR_PASSWORD, RepairStub, frames, mark, replaced, show_view, sign_out, state_events, wait_until, sign_in, expire, own_page
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 # A preview with something to send, and a listing of a device the
@@ -135,7 +134,7 @@ def no_repairs_left(page):
 def test_sign_out_forgets_the_boxes(new_context, case, watch, guard):
     """A device's repairs open with their question: Sign out, and the next
     user signed in finds no box and no question."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     repairs = stub(page)
     try:
         device_question(page)
@@ -150,7 +149,7 @@ def test_sign_out_forgets_the_boxes(new_context, case, watch, guard):
 def test_another_user_after_a_401_finds_no_box(new_context, case, watch, guard):
     """A device's repairs open with their question, the session taken as
     expired: another user signed in finds no box and no question."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     repairs = stub(page)
     try:
         device_question(page)
