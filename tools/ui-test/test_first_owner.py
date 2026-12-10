@@ -13,8 +13,8 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, server_holds_settings
-from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers, pause_clock, scroll_width,
-                     wait_bubble_at, wait_held, wait_rooms, wait_until)
+from helpers import (safe_route, NAME_BAD, OPERATOR_PASSWORD, ApiReads, assert_login_card_centred, assert_login_card_placed, frames, held_timers,
+                     pause_clock, scroll_width, wait_bubble_at, wait_held, wait_rooms, wait_until, sign_in)
 from test_connect import FAKE_BRIDGE
 
 OPEN = {"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True}
@@ -314,11 +314,7 @@ def test_a_refusal_turns_the_card_to_the_sign_in(new_context, case, watch, guard
     page.unroute("**/api/v1/me")
     frames(page)
     assert len(sent(page, "GET", "/api/v1/login/providers")) == 1, "the providers read once"
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-    assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the page started"
+    sign_in(page, "operator", OPERATOR_PASSWORD)  # signed in, the page started
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "as the one who signed in"
     assert not page.evaluate("!document.getElementById('message').classList.contains('hidden') && "
                              "document.getElementById('message').textContent.includes(t('api.notSent'))"), "no write said not sent"
@@ -366,11 +362,7 @@ def test_a_page_left_open_learns_of_the_owner(new_context, case, watch, guard, w
             "the password's way: a server seen open with a store (FirstOwner D42)"
     page.unroute("**/events/ticket")
     page.unroute("**/api/v1/me")
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
-    wait_rooms(page)
-    assert wait_until(page, f"!({DIALOG_OPEN}) && state.eventsOpen", 10), "signed in, the stream open again"
+    sign_in(page, "operator", OPERATOR_PASSWORD)  # signed in, the stream open again
 
 
 def each_language(page, case, title, check):
@@ -594,9 +586,7 @@ def test_a_late_creation_leaves_a_later_sign_in_open(new_context, case, watch, g
     page.unroute("**/events/ticket")
     page.unroute("**/api/v1/me")
     page.evaluate("() => { signIn = window.__signIn; }")  # the sign-in by OPAQUE again, for the operator
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)  # the wait that follows is the test's own: the answer noted
     assert wait_until(page, f"!({DIALOG_OPEN}) && window.__answered === true && state.eventsOpen", 10), \
         page.evaluate("({open: document.getElementById('login-dialog').open, answered: window.__answered, events: state.eventsOpen, "
                       "said: document.getElementById('login-error').textContent, lp: loginPromise === null})")

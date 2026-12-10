@@ -91,7 +91,7 @@ func TestGateOpen(t *testing.T) {
 func TestGateHeldFails(t *testing.T) {
 	var g Gate
 	g.Hold()
-	f := run(t, func(tb testing.TB) { g.Held(tb, "a hold", For(20*time.Millisecond), Every(time.Millisecond)) })
+	f := FailureOf(t, func(tb testing.TB) { g.Held(tb, "a hold", For(20*time.Millisecond), Every(time.Millisecond)) })
 	if want := fmt.Sprintf("%s waiting for a hold", TimedOut(Scale(20*time.Millisecond))); f != want {
 		t.Errorf("%q, want %q", f, want)
 	}

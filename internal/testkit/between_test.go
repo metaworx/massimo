@@ -17,17 +17,17 @@ func TestBetween(t *testing.T) {
 	before := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	after := before.Add(10 * time.Second) // a runner that paused 10 s
 	for _, got := range []time.Time{before.Add(time.Minute), before.Add(65 * time.Second), after.Add(time.Minute)} {
-		if failed := run(t, func(tb testing.TB) { Between(tb, "the hold's end", got, before, after, time.Minute) }); failed != "" {
+		if failed := FailureOf(t, func(tb testing.TB) { Between(tb, "the hold's end", got, before, after, time.Minute) }); failed != "" {
 			t.Errorf("%v: failure %q", got, failed)
 		}
 	}
 	for _, got := range []time.Time{before.Add(time.Minute - time.Nanosecond), after.Add(time.Minute + time.Nanosecond)} {
-		failed := run(t, func(tb testing.TB) { Between(tb, "the hold's end", got, before, after, time.Minute) })
+		failed := FailureOf(t, func(tb testing.TB) { Between(tb, "the hold's end", got, before, after, time.Minute) })
 		if !strings.HasPrefix(failed, "the hold's end at ") || !strings.Contains(failed, "want from 2026-12-04 12:01:00 +0000 UTC to 2026-12-04 12:01:10 +0000 UTC: 1m0s after a moment from") {
 			t.Errorf("%v: failure %q", got, failed)
 		}
 	}
-	if failed := run(t, func(tb testing.TB) { Between(tb, "the loss", before, before, before, 0) }); failed != "" {
+	if failed := FailureOf(t, func(tb testing.TB) { Between(tb, "the loss", before, before, before, 0) }); failed != "" {
 		t.Errorf("the moment itself: failure %q", failed)
 	}
 }

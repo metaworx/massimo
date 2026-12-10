@@ -18,6 +18,7 @@ import (
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/install"
 	"go.metaworx.ch/massimo/internal/serve"
+	"go.metaworx.ch/massimo/internal/testkit"
 )
 
 // installOpts are the options of a hand install under a root of its own,
@@ -35,36 +36,6 @@ func installOpts(t *testing.T, settings string, out *bytes.Buffer) install.Optio
 		LocalAddrs: func() ([]net.IP, error) { return nil, nil }, StartChecks: installChecks}
 }
 
-// writeSettings writes text as a settings file and returns its path.
-func writeSettings(t *testing.T, text string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), ".env")
-	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-// fileTree is what is under root: each file's content and each
-// directory, "dir", by its path.
-func fileTree(t *testing.T, root string) map[string]string {
-	t.Helper()
-	m := map[string]string{}
-	filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			t.Fatal(err)
-		case d.IsDir():
-			m[p] = "dir"
-		default:
-			b, _ := os.ReadFile(p)
-			m[p] = string(b)
-		}
-		return nil
-	})
-	return m
-}
-
 // massimo install runs the start's checks on the -settings file's values
 // alone (installChecks; AP StartConfiguration, D46-A, D47-A): a bad
 // MASSIMO_HSTS and a bad _IGNORE of the file's Cube are refused, both, in
@@ -77,20 +48,20 @@ func TestInstallChecksTheFileAlone(t *testing.T) {
 	t.Setenv(env.PerCube(env.Address, "KEQ0000001"), "127.0.0.1:1")
 	t.Setenv(env.PerCube(env.Ignore, "KEQ0000001"), "zz")
 	t.Setenv(env.HSTS, "year")
-	bad := writeSettings(t, "MASSIMO_API_TOKEN=t\nMASSIMO_HSTS=-1\n"+env.PerCube(env.Address, "KEQ0000000")+"=127.0.0.1:2\n"+env.PerCube(env.Ignore, "KEQ0000000")+"=zz\n")
+	bad := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_HSTS=-1\n"+env.PerCube(env.Address, "KEQ0000000")+"=127.0.0.1:2\n"+env.PerCube(env.Ignore, "KEQ0000000")+"=zz\n")
 	var out bytes.Buffer
 	o := installOpts(t, bad, &out)
-	before := fileTree(t, o.Root)
+	before := testkit.FileTree(t, o.Root)
 	err := install.Install(o)
 	_, hsts := hstsDays("-1")
 	head := "-settings: " + bad + ": serve's start refuses:\n  " + hsts.Error() + "\n  " + env.PerCube(env.Ignore, "KEQ0000000") + ": "
 	if err == nil || !strings.HasPrefix(err.Error(), head) || !strings.HasSuffix(err.Error(), "\nnothing was written") || strings.Count(err.Error(), "\n") != 3 || strings.Contains(err.Error(), "KEQ0000001") {
 		t.Errorf("%v, want %s…\nnothing was written", err, head)
 	}
-	if after := fileTree(t, o.Root); !maps.Equal(after, before) || out.Len() != 0 {
+	if after := testkit.FileTree(t, o.Root); !maps.Equal(after, before) || out.Len() != 0 {
 		t.Errorf("before the refusal wrote, or said %q", out.String())
 	}
-	if err := install.Install(installOpts(t, writeSettings(t, "MASSIMO_API_TOKEN=t\n"), &bytes.Buffer{})); err != nil {
+	if err := install.Install(installOpts(t, testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\n"), &bytes.Buffer{})); err != nil {
 		t.Errorf("install's own environment read: %v", err)
 	}
 }
@@ -101,12 +72,12 @@ func TestInstallChecksTheFileAlone(t *testing.T) {
 // own words, which say "tls: " once; a pair that loads is installed.
 func TestInstallRefusesAPairThatDoesNotLoad(t *testing.T) {
 	t.Parallel()
-	cert, _, _ := testPair(t, t.TempDir())
-	_, key, _ := testPair(t, t.TempDir())
+	cert, _, _ := testkit.CertPair(t, t.TempDir())
+	_, key, _ := testkit.CertPair(t, t.TempDir())
 	var out bytes.Buffer
 	o := installOpts(t, "", &out)
 	o.TLSCert, o.TLSKey = cert, key
-	before := fileTree(t, o.Root)
+	before := testkit.FileTree(t, o.Root)
 	err := install.Install(o)
 	loadErr := serve.CheckTLS(serve.TLS{Mode: "files", Cert: cert, Key: key})
 	if want := "-tls files: serve's start refuses:\n  " + loadErr.Error() + "\nnothing was written"; err == nil || err.Error() != want {
@@ -115,11 +86,11 @@ func TestInstallRefusesAPairThatDoesNotLoad(t *testing.T) {
 	if _, pairErr := tls.LoadX509KeyPair(cert, key); pairErr == nil || loadErr.Error() != pairErr.Error() {
 		t.Errorf("the start says %q, want crypto/tls's %v", loadErr, pairErr)
 	}
-	if after := fileTree(t, o.Root); !maps.Equal(after, before) || out.Len() != 0 {
+	if after := testkit.FileTree(t, o.Root); !maps.Equal(after, before) || out.Len() != 0 {
 		t.Errorf("before the refusal wrote, or said %q", out.String())
 	}
 	o = installOpts(t, "", &bytes.Buffer{})
-	o.TLSCert, o.TLSKey, _ = testPair(t, t.TempDir())
+	o.TLSCert, o.TLSKey, _ = testkit.CertPair(t, t.TempDir())
 	if err := install.Install(o); err != nil {
 		t.Errorf("a pair that loads: %v", err)
 	}
@@ -150,11 +121,11 @@ func TestInstallKeptFileInTheStartsWords(t *testing.T) {
 // settings beside it, a mode the start does not know.
 func TestInstallChecksARelativePathWhereTheServiceRuns(t *testing.T) {
 	t.Parallel()
-	relative := writeSettings(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS=files\nMASSIMO_TLS_CERT=tls/cert.pem\nMASSIMO_TLS_KEY=tls/key.pem\n")
+	relative := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS=files\nMASSIMO_TLS_CERT=tls/cert.pem\nMASSIMO_TLS_KEY=tls/key.pem\n")
 	o := installOpts(t, relative, &bytes.Buffer{})
 	dir := filepath.Join(o.Root, install.StateDir, "tls")
 	os.MkdirAll(dir, 0o750)
-	testPair(t, dir)
+	testkit.CertPair(t, dir)
 	if err := install.Install(o); err != nil {
 		t.Errorf("a pair at the service's directory: %v", err)
 	}
@@ -163,7 +134,7 @@ func TestInstallChecksARelativePathWhereTheServiceRuns(t *testing.T) {
 	if err := install.Install(o); err == nil || !strings.Contains(err.Error(), "\n  "+missing.Error()+"\n") {
 		t.Errorf("a pair not there: %v, want %v", err, missing)
 	}
-	bogus := writeSettings(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS=bogus\nMASSIMO_TLS_CERT=tls/cert.pem\n")
+	bogus := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_TLS=bogus\nMASSIMO_TLS_CERT=tls/cert.pem\n")
 	if err := install.Install(installOpts(t, bogus, &bytes.Buffer{})); err == nil || !strings.Contains(err.Error(), `"bogus": want off, files, self-signed or acme`) {
 		t.Errorf("a mode beside a relative path: %v", err)
 	}
@@ -186,7 +157,7 @@ func TestInstallChecksNameTheirVariables(t *testing.T) {
 // D53-A).
 func TestInstallChecksANameInAnotherCase(t *testing.T) {
 	t.Parallel()
-	settings := writeSettings(t, "MASSIMO_API_TOKEN=t\nmassimo_hsts=-1\n")
+	settings := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nmassimo_hsts=-1\n")
 	var out bytes.Buffer
 	err := install.Install(installOpts(t, settings, &out))
 	_, hsts := hstsDays("-1")
@@ -208,7 +179,7 @@ func TestInstallCommandRunsTheStartChecks(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("-root is for Linux and macOS")
 	}
-	bad := writeSettings(t, "MASSIMO_API_TOKEN=t\nMASSIMO_HSTS=-1\n")
+	bad := testkit.SettingsFile(t, "MASSIMO_API_TOKEN=t\nMASSIMO_HSTS=-1\n")
 	err := runInstall([]string{"-root", t.TempDir(), "-dry-run", "-settings", bad})
 	if _, hsts := hstsDays("-1"); err == nil || !strings.Contains(err.Error(), "serve's start refuses:\n  "+hsts.Error()+"\n") {
 		t.Errorf("%v, want the start's %v", err, hsts)

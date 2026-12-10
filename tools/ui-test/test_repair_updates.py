@@ -12,9 +12,7 @@ nothing is run (test_repair.py has the runs)."""
 import json
 
 from conftest import TOKEN, URL
-from helpers import OPERATOR_PASSWORD, RepairStub, frames, mark, owner_page, replaced, show_view, sign_out, state_events, wait_until
-from test_login import sign_in
-from test_unsaved import expire
+from helpers import (OPERATOR_PASSWORD, RepairStub, frames, mark, owner_page, replaced, show_view, sign_out, state_events, wait_until, sign_in, expire)
 
 PANEL = ".cube-panel[data-serial='KEQ0000100']"
 # A preview with something to send, and a listing of a device the

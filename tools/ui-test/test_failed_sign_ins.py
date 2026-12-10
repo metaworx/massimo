@@ -16,9 +16,8 @@ import urllib.request
 import pytest
 
 from conftest import URL, api_call, api_open
-from helpers import (answered, api_reads, frames, named_buttons, own_id, owner_page, safe_route, scroll_width, settled, sign_out, taken,
-                     undo, wait_started, wait_until)
-from test_login import sign_in
+from helpers import (answered, api_reads, frames, named_buttons, own_id, owner_page, safe_route, scroll_width, settled, sign_out, taken, undo,
+                     wait_started, wait_until, sign_in)
 
 PASSWORD = "quiet-harbour-attempt"
 

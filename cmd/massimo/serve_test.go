@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/env"
 	"go.metaworx.ch/massimo/internal/server"
 	"go.metaworx.ch/massimo/internal/testkit"
@@ -39,21 +38,6 @@ func clearCubeEnv(t *testing.T) {
 }
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
-
-func startFakeCube(t *testing.T) string {
-	t.Helper()
-	greeting, err := fakecube.LoadGreeting("../../internal/protocol/cube/testdata/cube-fw0113-greeting.txt")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	cubeAddr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
-	return cubeAddr
-}
 
 // freeAddr returns a loopback address whose port was free a moment ago;
 // another process can take it before serve listens on it. It stays for

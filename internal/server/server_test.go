@@ -107,7 +107,7 @@ func TestServerReadsAndSetpoints(t *testing.T) {
 		if resp.StatusCode != 200 || res["ok"] != true {
 			t.Fatalf("%s: %d %v", c.path, resp.StatusCode, res)
 		}
-		got := lineStrings(received.Since(0, cubewatch.Type('s')))
+		got := cubewatch.Strings(received.Since(0, cubewatch.Type('s')))
 		if got[len(got)-1] != c.want {
 			t.Fatalf("%s sent %v, want last %s", c.path, got, c.want)
 		}
@@ -122,7 +122,7 @@ func TestServerReadsAndSetpoints(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("lock: %d", resp.StatusCode)
 	}
-	lines := lineStrings(received.Since(0, cubewatch.Except('l')))
+	lines := cubewatch.Strings(received.Since(0, cubewatch.Except('l')))
 	if n := len(lines); n < 2 || lines[n-1] != "s:AACAAAAACgENAAA=" || !strings.HasPrefix(lines[n-2], "z:1e,G,06") {
 		t.Fatalf("lock sent %v", lines)
 	}

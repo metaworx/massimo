@@ -78,14 +78,14 @@ func TestAwaitFailureShowsWhatCame(t *testing.T) {
 	w.Add("before")
 	m := w.Mark()
 	w.Add("l:", "f:")
-	f := run(t, func(tb testing.TB) { w.Await(tb, m, "an s: line", prefixed("s:"), For(20*time.Millisecond)) })
+	f := FailureOf(t, func(tb testing.TB) { w.Await(tb, m, "an s: line", prefixed("s:"), For(20*time.Millisecond)) })
 	want := fmt.Sprintf("%s waiting for an s: line; 2 since the mark:\n\t1 <l:>\n\t2 <f:>", TimedOut(Scale(20*time.Millisecond)))
 	if f != want {
 		t.Errorf("failure:\n%s\nwant:\n%s", f, want)
 	}
 
 	empty := NewWatch[string](nil)
-	f = run(t, func(tb testing.TB) { empty.Await(tb, empty.Mark(), "anything", nil, For(time.Millisecond)) })
+	f = FailureOf(t, func(tb testing.TB) { empty.Await(tb, empty.Mark(), "anything", nil, For(time.Millisecond)) })
 	if !strings.HasSuffix(f, "waiting for anything; nothing since the mark") {
 		t.Errorf("nothing came: %q", f)
 	}
@@ -94,7 +94,7 @@ func TestAwaitFailureShowsWhatCame(t *testing.T) {
 	for i := 1; i <= 25; i++ {
 		many.Add(fmt.Sprintf("l:%d", i))
 	}
-	f = run(t, func(tb testing.TB) { many.Await(tb, 0, "an s: line", prefixed("s:"), For(time.Millisecond)) })
+	f = FailureOf(t, func(tb testing.TB) { many.Await(tb, 0, "an s: line", prefixed("s:"), For(time.Millisecond)) })
 	if !strings.Contains(f, "; 25 since the mark, the last 20:\n\t6 l:6\n") || !strings.HasSuffix(f, "\n\t25 l:25") || strings.Contains(f, "\t5 l:5") {
 		t.Errorf("25 items:\n%s", f)
 	}
@@ -104,7 +104,7 @@ func TestAwaitFailureShowsWhatCame(t *testing.T) {
 func TestFailureClipsLongItems(t *testing.T) {
 	w := NewWatch[string](nil)
 	w.Add(strings.Repeat("é", clip))
-	f := run(t, func(tb testing.TB) { w.Await(tb, 0, "x", is("x"), For(time.Millisecond)) })
+	f := FailureOf(t, func(tb testing.TB) { w.Await(tb, 0, "x", is("x"), For(time.Millisecond)) })
 	_, item, _ := strings.Cut(f, "\t1 ")
 	if !strings.HasSuffix(item, "…") || len(item) > clip+len("…") || !strings.HasPrefix(item, "éé") {
 		t.Errorf("clipped item %q (%d bytes)", item, len(item))
@@ -125,7 +125,7 @@ func TestAwaitFailsWhenTheFeedEnds(t *testing.T) {
 		w.End(errors.New("the stream ended"))
 	}()
 	start := time.Now()
-	f := run(t, func(tb testing.TB) { w.Await(tb, m, "the resync", is("resync"), For(30*time.Second)) })
+	f := FailureOf(t, func(tb testing.TB) { w.Await(tb, m, "the resync", is("resync"), For(30*time.Second)) })
 	if want := "the feed ended before the resync: the stream ended; 1 since the mark:\n\t1 state"; f != want {
 		t.Errorf("failure %q, want %q", f, want)
 	}
@@ -144,7 +144,7 @@ func TestAwaitFailsWhenTheFeedEnds(t *testing.T) {
 	}
 	// Only the first End counts.
 	w.End(nil)
-	if f := run(t, func(tb testing.TB) { w.Await(tb, m, "x", is("x")) }); !strings.HasPrefix(f, "the feed ended before x: the stream ended;") {
+	if f := FailureOf(t, func(tb testing.TB) { w.Await(tb, m, "x", is("x")) }); !strings.HasPrefix(f, "the feed ended before x: the stream ended;") {
 		t.Errorf("a second End: %q", f)
 	}
 	if err := w.Err(); err == nil || err.Error() != "the stream ended" {
@@ -188,13 +188,13 @@ func TestAwaitNFailure(t *testing.T) {
 	w.Add("s:old")
 	m := w.Mark()
 	w.Add("s:1", "l:", "s:2")
-	f := run(t, func(tb testing.TB) { w.AwaitN(tb, m, "three s: lines", 3, prefixed("s:"), For(20*time.Millisecond)) })
+	f := FailureOf(t, func(tb testing.TB) { w.AwaitN(tb, m, "three s: lines", 3, prefixed("s:"), For(20*time.Millisecond)) })
 	want := fmt.Sprintf("%s waiting for three s: lines (2 of 3 came); 3 since the mark:\n\t1 s:1\n\t2 l:\n\t3 s:2", TimedOut(Scale(20*time.Millisecond)))
 	if f != want {
 		t.Errorf("failure:\n%s\nwant:\n%s", f, want)
 	}
 	w.End(errors.New("the client stopped"))
-	f = run(t, func(tb testing.TB) { w.AwaitN(tb, m, "three s: lines", 3, prefixed("s:"), For(30*time.Second)) })
+	f = FailureOf(t, func(tb testing.TB) { w.AwaitN(tb, m, "three s: lines", 3, prefixed("s:"), For(30*time.Second)) })
 	if want := "the feed ended before three s: lines (2 of 3 came): the client stopped; 3 since the mark:"; !strings.HasPrefix(f, want) {
 		t.Errorf("after the end: %q, want %q…", f, want)
 	}
@@ -217,15 +217,15 @@ func TestHasAndHasNot(t *testing.T) {
 	w.HasNot(t, w.Mark(), "anything after the last", nil)
 
 	start := time.Now()
-	f := run(t, func(tb testing.TB) { w.Has(tb, m, "an f: line", prefixed("f:")) })
+	f := FailureOf(t, func(tb testing.TB) { w.Has(tb, m, "an f: line", prefixed("f:")) })
 	if want := "has not come: an f: line; 3 since the mark:\n\t1 <l:>\n\t2 <s:1>\n\t3 <s:2>"; f != want {
 		t.Errorf("Has's failure:\n%s\nwant:\n%s", f, want)
 	}
-	f = run(t, func(tb testing.TB) { w.HasNot(tb, m, "a second s: line", is("s:2")) })
+	f = FailureOf(t, func(tb testing.TB) { w.HasNot(tb, m, "a second s: line", is("s:2")) })
 	if want := "came, and was not to: a second s: line: <s:2>; 3 since the mark:\n\t1 <l:>\n\t2 <s:1>\n\t3 <s:2>"; f != want {
 		t.Errorf("HasNot's failure:\n%s\nwant:\n%s", f, want)
 	}
-	f = run(t, func(tb testing.TB) { w.Has(tb, w.Mark(), "anything", nil) })
+	f = FailureOf(t, func(tb testing.TB) { w.Has(tb, w.Mark(), "anything", nil) })
 	if f != "has not come: anything; nothing since the mark" {
 		t.Errorf("Has after the last: %q", f)
 	}
@@ -275,7 +275,7 @@ func TestAwaitAllFailure(t *testing.T) {
 	w := NewWatch[string](nil)
 	w.Add("b", "c")
 	w.End(nil) // fails at once, rather than after Wait
-	f := run(t, func(tb testing.TB) { w.AwaitAll(tb, 0, "a, b and c", is("a"), is("b"), is("d")) })
+	f := FailureOf(t, func(tb testing.TB) { w.AwaitAll(tb, 0, "a, b and c", is("a"), is("b"), is("d")) })
 	if want := "the feed ended before a, b and c (1 of 3 met, not met: 1, 3); 2 since the mark:\n\t1 b\n\t2 c"; f != want {
 		t.Errorf("failure:\n%s\nwant:\n%s", f, want)
 	}
@@ -321,7 +321,7 @@ func TestWatchNever(t *testing.T) {
 
 	w2 := NewWatch[string](nil)
 	later(w2, "l:", "s:1", "s:2", "end")
-	f := run(t, func(tb testing.TB) {
+	f := FailureOf(t, func(tb testing.TB) {
 		w2.Never(tb, 0, "a second s: line", func(s string) bool { return s == "s:2" }, w2.Seen(0, is("end")), Every(time.Millisecond))
 	})
 	if !strings.HasPrefix(f, "came, and was not to: a second s: line: s:2; ") {
@@ -331,7 +331,7 @@ func TestWatchNever(t *testing.T) {
 	// The item and the end come together: the look after the end finds it.
 	w3 := NewWatch[string](nil)
 	ended := false
-	f = run(t, func(tb testing.TB) {
+	f = FailureOf(t, func(tb testing.TB) {
 		w3.Never(tb, 0, "an s: line", prefixed("s:"), func() bool {
 			if !ended {
 				ended = true
@@ -346,7 +346,7 @@ func TestWatchNever(t *testing.T) {
 
 	w4 := NewWatch[string](nil)
 	w4.Add("l:")
-	f = run(t, func(tb testing.TB) {
+	f = FailureOf(t, func(tb testing.TB) {
 		w4.Never(tb, 0, "an s: line", prefixed("s:"), func() bool { return false }, For(20*time.Millisecond), Every(time.Millisecond))
 	})
 	if want := fmt.Sprintf("%s waiting for the end of the check for an s: line; 1 since the mark:\n\t1 l:", TimedOut(Scale(20*time.Millisecond))); f != want {
@@ -379,7 +379,7 @@ func TestWatchConcurrentFeeding(t *testing.T) {
 	for f := range feeders {
 		waits.Go(func() {
 			// Waits from many goroutines: each from a recorder of its own.
-			if fail := run(t, func(tb testing.TB) { w.Await(tb, m, "the last", is(fmt.Sprintf("%d:%d", f, each-1))) }); fail != "" {
+			if fail := FailureOf(t, func(tb testing.TB) { w.Await(tb, m, "the last", is(fmt.Sprintf("%d:%d", f, each-1))) }); fail != "" {
 				errs <- fail
 			}
 		})
@@ -414,7 +414,7 @@ func TestChanWatch(t *testing.T) {
 		t.Fatalf("got %d", got)
 	}
 	Eventually(t, "the end", w.Ended)
-	f := run(t, func(tb testing.TB) { w.Await(tb, 0, "a fourth", func(i int) bool { return i == 4 }) })
+	f := FailureOf(t, func(tb testing.TB) { w.Await(tb, 0, "a fourth", func(i int) bool { return i == 4 }) })
 	if want := "the feed ended before a fourth; 3 since the mark:\n\t1 #1\n\t2 #2\n\t3 #3"; f != want {
 		t.Errorf("after the close: %q, want %q", f, want)
 	}

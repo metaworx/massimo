@@ -17,7 +17,7 @@ import json
 import pytest
 
 from conftest import TOKEN, URL, api_call
-from helpers import LOG_ALERT_A as ALERT_A
+from helpers import (LOG_ALERT_A as ALERT_A, sign_in, expire, sign_off)
 from helpers import LOG_ALERT_B as ALERT_B
 from helpers import LOG_CMD as CMD
 from helpers import LOG_CMD_DETAIL as DETAIL
@@ -29,8 +29,6 @@ from helpers import log_event as ev
 from helpers import log_lines as lines
 from helpers import stub_log_command as stub_command
 from test_log_alerts import alerts_route
-from test_login import sign_in
-from test_unsaved import expire
 
 def open_log(page, n=20, hash_="#log"):
     """The log shown with the test's lines alone; the stub."""
@@ -353,16 +351,6 @@ def test_mark_seen_hands_the_focus_on(page, case):
 
 # --- a sign-out (step 2) ---------------------------------------------------
 
-def sign_off(page, how):
-    """The session ended as how says, then the operator in: a sign-out,
-    or the session taken as expired and the operator signed in after it."""
-    if how == "sign-out":
-        sign_out(page)
-    else:
-        expire(page)
-    sign_in(page, "operator", OPERATOR_PASSWORD)
-
-
 class Held:
     """The first GET of pattern held until the test lets it go, with the
     answer of answer(url) (the server's where it gives None); later ones
@@ -579,10 +567,8 @@ def test_the_same_user_after_a_401_keeps_the_log(new_context, case, watch, guard
     held = Held(page, "**/api/v1/cubes/*/log?*", late_page)
     held.ask("the log's page", lambda: page.evaluate("() => { window.__read = MassimoParts.log.load(); }"))
     expire(page)
-    # signed in again in the dialog, the log still shown: sign_in waits for the tiles
-    page.locator("#login-user").fill("operator")
-    page.locator("#login-password").fill(OPERATOR_PASSWORD)
-    page.locator("#login-form button[type=submit]").click()
+    # signed in again in the dialog, the log still shown: no wait for the tiles (wait=None), the test's own follows
+    sign_in(page, "operator", OPERATOR_PASSWORD, wait=None)
     assert wait_until(page, "!document.getElementById('login-dialog').open && MassimoParts.pages.shown() === 'log'", 10), "signed in again, the log shown"
     held.let_go("window.__read")
     assert page.locator("#log-filter").input_value() == "the-first", "the search as typed"
@@ -701,11 +687,11 @@ def test_the_who_choice_follows_another_user_without_a_sign_out(new_context, cas
     assert page.locator("#log-user").is_hidden(), "no who choice"
     show_view(page, "tiles")
     page.evaluate("() => { askLogin(); }")
-    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in"
+    assert wait_until(page, "document.getElementById('login-dialog').open", 5), "the sign-in asked for"
     page.locator("#login-ways .login-way[data-way='key']").click()
     page.locator("#login-token").fill(TOKEN)
     with page.expect_response(lambda r: r.url.endswith("/api/v1/me")):
-        page.locator("#login-key-form button[type=submit]").click()
+        page.locator("#login-key-form button[type=submit]").click()  # inline, not sign_in: only the submit's /me answer is caught
     # who is in, not a capability: hasCap answers yes for nobody known (AP SteadyTests v1.14, Block 61), which the page
     # showed after a sign-in until its card closed only once who is in was read (v1.16, Block 64)
     assert wait_until(page, "whoIs(state.me) === 'user:owner'", 10), "the owner in"

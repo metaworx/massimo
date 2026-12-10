@@ -66,7 +66,7 @@ func TestIntegrationRegistrationRoutes(t *testing.T) {
 		t.Fatalf("request: %d %s", code, text)
 	}
 	var req struct{ ID, Code string }
-	decodeInto(t, text, &req)
+	testkit.DecodeInto(t, text, &req)
 	if len(req.Code) != 6 || req.ID == "" {
 		t.Fatalf("request %+v", req)
 	}
@@ -94,13 +94,13 @@ func TestIntegrationRegistrationRoutes(t *testing.T) {
 		RequestCode    string `json:"request_code"`
 	}
 	code, text = callAPI(t, ts, "GET", "/api/v1/integrations/"+req.ID, "secret", "")
-	decodeInto(t, text, &waiting)
+	testkit.DecodeInto(t, text, &waiting)
 	if code != 200 || waiting.RequestExpires == "" || waiting.RequestCode != "" {
 		t.Fatalf("approved, not collected: %d %s", code, text)
 	}
 	code, text = callAPI(t, ts, "GET", collect, "", "")
 	var got struct{ Key string }
-	decodeInto(t, text, &got)
+	testkit.DecodeInto(t, text, &got)
 	if code != 200 || len(got.Key) != 64 {
 		t.Fatalf("collect: %d %s", code, text)
 	}
@@ -180,7 +180,7 @@ func TestAttachCollectsWhereTheOldKeyWasUsed(t *testing.T) {
 			code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
 				`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"`+newer+`","url":"http://ha:8123","version":"2026.11.2"}`)
 			var req struct{ ID, Code string }
-			if decodeInto(t, text, &req); code != 201 {
+			if testkit.DecodeInto(t, text, &req); code != 201 {
 				t.Fatalf("the new installation's request: %d %s", code, text)
 			}
 			if code, text := callAPI(t, ts, "POST", "/api/v1/integrations/"+req.ID+"/approve", "secret", `{"attach":"`+i.UUID+`"}`); code != 200 {
@@ -198,7 +198,7 @@ func TestAttachCollectsWhereTheOldKeyWasUsed(t *testing.T) {
 				t.Helper()
 				code, text := callAPI(t, ts, "GET", collect, "", "")
 				var got struct{ Key string }
-				if decodeInto(t, text, &got); code != 200 || len(got.Key) != 64 {
+				if testkit.DecodeInto(t, text, &got); code != 200 || len(got.Key) != 64 {
 					t.Fatalf("the collection after the attach: %d %s", code, text)
 				}
 				return got.Key
@@ -262,7 +262,7 @@ func TestRevokedKeysAudited(t *testing.T) {
 		status, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
 			`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"`+instance+`","url":"http://ha:8123","version":"2026.11.2"}`)
 		var req struct{ ID, Code string }
-		if decodeInto(t, text, &req); status != 201 {
+		if testkit.DecodeInto(t, text, &req); status != 201 {
 			t.Fatalf("a request: %d %s", status, text)
 		}
 		return req.ID, req.Code
@@ -326,7 +326,7 @@ func TestRevokedKeysAudited(t *testing.T) {
 
 	status, text := callAPI(t, ts, "GET", "/api/v1/integrations/requests/"+id+"?code="+code, "", "")
 	var got struct{ Key string }
-	if decodeInto(t, text, &got); status != 200 || got.Key == "" {
+	if testkit.DecodeInto(t, text, &got); status != 200 || got.Key == "" {
 		t.Fatalf("the attached request's key: %d %s", status, text)
 	}
 	collected, _, _ := st.TokenByHash(ctx, store.HashToken(got.Key))
@@ -430,7 +430,7 @@ func TestRevokedKeysAuditedWhereTheReadAfterTheCommitFails(t *testing.T) {
 	code, text := callAPI(t, ts, "POST", "/api/v1/integrations/requests", "",
 		`{"kind":"homeassistant","name":"Casa Esempio","instance_id":"abcdef0123456789abcdef0123456789","url":"http://ha:8123","version":"2026.11.2"}`)
 	var req struct{ ID, Code string }
-	if decodeInto(t, text, &req); code != 201 {
+	if testkit.DecodeInto(t, text, &req); code != 201 {
 		t.Fatalf("a request: %d %s", code, text)
 	}
 
@@ -442,7 +442,7 @@ func TestRevokedKeysAuditedWhereTheReadAfterTheCommitFails(t *testing.T) {
 	unreadable(false)
 	code, text = callAPI(t, ts, "GET", "/api/v1/integrations/requests/"+req.ID+"?code="+req.Code, "", "")
 	var got struct{ Key string }
-	if decodeInto(t, text, &got); code != 200 || got.Key == "" {
+	if testkit.DecodeInto(t, text, &got); code != 200 || got.Key == "" {
 		t.Fatalf("the attached request's key: %d %s", code, text)
 	}
 	collected, _, _ := st.TokenByHash(ctx, store.HashToken(got.Key))
@@ -453,14 +453,6 @@ func TestRevokedKeysAuditedWhereTheReadAfterTheCommitFails(t *testing.T) {
 	wantRevokeRow(t, ts, "the revoke", collected, "integration.revoke", i.UUID, store.ResultFailed)
 	if rows := revokeRows(t, ts); len(rows) != 2 {
 		t.Errorf("the rows token.revoke: %+v, want the two keys'", rows)
-	}
-}
-
-// decodeInto reads a JSON answer into v.
-func decodeInto(t *testing.T, text string, v any) {
-	t.Helper()
-	if err := json.Unmarshal([]byte(text), v); err != nil {
-		t.Fatalf("%v: %s", err, text)
 	}
 }
 
@@ -503,7 +495,7 @@ func TestIntegrationLinking(t *testing.T) {
 	}
 	var got integrationView
 	code, text := callAPI(t, ts, "GET", "/api/v1/integrations/"+i.UUID, owner, "")
-	decodeInto(t, text, &got)
+	testkit.DecodeInto(t, text, &got)
 	users := got.Users
 	if code != 200 || got.Key != i.UUID || len(users) != 3 || users[0].ID != "system" || users[1].Name != "Anna" || users[1].Proposal != "anna" || users[2].Proposal != "" {
 		t.Fatalf("the users %d %s", code, text)
@@ -528,7 +520,7 @@ func TestIntegrationLinking(t *testing.T) {
 	}
 	var list []userView
 	_, text = callAPI(t, ts, "GET", "/api/v1/users", owner, "")
-	decodeInto(t, text, &list)
+	testkit.DecodeInto(t, text, &list)
 	for _, u := range list {
 		switch {
 		case u.Name == "anna" && len(u.Links) != 2:
@@ -579,7 +571,7 @@ func TestFoundIntegrations(t *testing.T) {
 		Looks bool               `json:"looks"`
 	}
 	code, text := callAPI(t, ts, "GET", "/api/v1/integrations/found?refresh=1", owner, "")
-	decodeInto(t, text, &got)
+	testkit.DecodeInto(t, text, &got)
 	if code != 200 || got.Looks || len(got.Found) != 0 {
 		t.Fatalf("without a look at the LAN: %d %s", code, text)
 	}
@@ -591,13 +583,13 @@ func TestFoundIntegrations(t *testing.T) {
 		}, nil
 	}
 	code, text = callAPI(t, ts, "GET", "/api/v1/integrations/found?refresh=1", owner, "")
-	decodeInto(t, text, &got)
+	testkit.DecodeInto(t, text, &got)
 	if code != 200 || !got.Looks || len(got.Found) != 2 || got.Found[0].Integration != i.UUID || got.Found[1].Integration != "" {
 		t.Fatalf("found %d %s", code, text)
 	}
 	var list []integrationView
 	_, text = callAPI(t, ts, "GET", "/api/v1/integrations", owner, "")
-	decodeInto(t, text, &list)
+	testkit.DecodeInto(t, text, &list)
 	if len(list) != 1 || !list[0].Seen {
 		t.Fatalf("not marked seen: %s", text)
 	}
@@ -646,7 +638,7 @@ func TestFoundIntegrationsWhyNot(t *testing.T) {
 			Announce *notLooking `json:"announce"`
 		}
 		code, text := callAPI(t, ts, "GET", "/api/v1/integrations/found", owner, "")
-		decodeInto(t, text, &got)
+		testkit.DecodeInto(t, text, &got)
 		want := notLooking{Value: c.value, InEffect: "off", FixedBy: c.fixedBy, Why: c.why}
 		if code != 200 || got.Looks || got.Announce == nil || *got.Announce != want {
 			t.Errorf("%s: %d %s, want %+v", c.name, code, text, want)

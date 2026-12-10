@@ -12,7 +12,7 @@ import pytest
 from conftest import URL, address_failures, api_call
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard,
                      held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width,
-                     show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until)
+                     show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in)
 
 
 def test_users_and_roles(page, case):
@@ -914,7 +914,6 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
     a key with an end date Change… offers no No end and no date after it,
     and a key kept while unused, by who manages the viewer, offers no New
     secret (D10-A)."""
-    from test_login import sign_in
     name = f"idle-{case.width}-{case.lang}"
     owner = f"idle-owner-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "pass-word-kv-71"})
@@ -1896,7 +1895,6 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
     settings → Users: the owner's panel says that only an owner changes an
     owner and offers nothing, an operator's offers its password alone,
     and the role choice offers no owner."""
-    from test_login import sign_in
     name = f"mgr-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": name, "role": "manager", "password": "mgr-pass-1"})
     try:
@@ -1940,7 +1938,6 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
     the tree before, where Users was drawn for a holder of users, guests
     or passwords alone."""
     from test_integrations import HEADER, _end, raw_call
-    from test_login import sign_in
     tag = f"{case.width}{case.lang}"
     key, name, manager = f"igs{tag}", f"igs-{tag}", f"igm-{tag}"
     # of this run's own: its next repeat on the server would join this one's integration, disabled

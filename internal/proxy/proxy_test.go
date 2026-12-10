@@ -23,8 +23,6 @@ import (
 	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
-const fixture = "../protocol/cube/testdata/cube-fw0113-greeting.txt"
-
 func setup(t *testing.T) (*fakecube.Server, *Proxy, *cubelan.Client, context.Context) {
 	t.Helper()
 	return setupWith(t, nil)
@@ -33,18 +31,7 @@ func setup(t *testing.T) (*fakecube.Server, *Proxy, *cubelan.Client, context.Con
 // setupWith is setup with the fake Cube changed by mod before it starts.
 func setupWith(t *testing.T, mod func(*fakecube.Server)) (*fakecube.Server, *Proxy, *cubelan.Client, context.Context) {
 	t.Helper()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting, Duty: 0x19}
-	if mod != nil {
-		mod(fc)
-	}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	fc, addr := cubewatch.Start(t, func(fc *fakecube.Server) { fc.Duty = 0x19 }, mod)
 	ctx, cancel := context.WithCancel(context.Background())
 	// A short backoff: a client that lost the fake (Pause) connects
 	// again soon after its Resume.
@@ -54,7 +41,7 @@ func setupWith(t *testing.T, mod func(*fakecube.Server)) (*fakecube.Server, *Pro
 	q := engine.NewQueue(c, engine.Options{Gap: time.Millisecond})
 	go q.Run(ctx)
 	p := New(Options{Client: c, Queue: q, ReplyTimeout: 5 * time.Second})
-	t.Cleanup(func() { cancel(); fc.Close() })
+	t.Cleanup(cancel)
 	return fc, p, c, ctx
 }
 
@@ -108,15 +95,6 @@ func closedByProxy(t *testing.T, r *cube.Reader, what string) {
 	if m, err := r.Read(); err == nil || errors.As(err, &ne) && ne.Timeout() {
 		t.Fatalf("%s read %v %v, want its connection closed", what, m, err)
 	}
-}
-
-// strs is the lines as the Cube received them.
-func strs(lines []cube.Message) []string {
-	var out []string
-	for _, m := range lines {
-		out = append(out, m.String())
-	}
-	return out
 }
 
 func readLine(t *testing.T, r *cube.Reader) cube.Message {
@@ -315,16 +293,7 @@ func TestProxyDiscovery(t *testing.T) {
 // While serve has lost its Cube, the proxy answers no discovery, so that
 // the LAN sees the Cube go; once the Cube is back, it answers again.
 func TestProxyDiscoverySilentWhileCubeLost(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
+	fc, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	c := cubelan.New(cubelan.Options{Addr: addr, Backoff: 10 * time.Millisecond})
@@ -437,16 +406,7 @@ func TestProxyRefusesAClientWhileTheCubeIsLost(t *testing.T) {
 // client has no address until the client is connected to the proxy, so
 // that the Cube's greeting comes after the client.
 func TestProxyGreetsAClientOnceTheCubeIsConnected(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	c := cubelan.New(cubelan.Options{})
@@ -642,16 +602,7 @@ func TestProxyKeepsClientsThroughAReconnect(t *testing.T) {
 // grace: the Cube is lost while the fake is silent, and back on the held
 // connection once it speaks again, before the grace has run out.
 func TestProxyKeepsClientsThroughAResumedHold(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fc := &fakecube.Server{Greeting: greeting}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { fc.Close() })
+	fc, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	// Short polls and the reply timeout of a connection that must stay up,
@@ -892,22 +843,15 @@ func TestProxyRefusesToDeleteHiddenDevices(t *testing.T) {
 }
 
 func TestProxyPairing(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	const newDevice cube.RFAddress = 0x0a0b0c
 	pair, err := fakecube.PairingFrom(greeting, 0x0a010d, newDevice, "TEQ0000001", 100*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fc := &fakecube.Server{Greeting: greeting, Pair: pair}
-	addr, err := fc.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	fc, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting), func(fc *fakecube.Server) { fc.Pair = pair })
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(func() { cancel(); fc.Close() })
+	t.Cleanup(cancel)
 	lines := cubewatch.Lines(fc)
 	c := cubelan.New(cubelan.Options{Addr: addr})
 	go c.Run(ctx)
@@ -957,7 +901,7 @@ func TestProxyPairing(t *testing.T) {
 	if c.Inclusion().Active {
 		t.Fatal("pairing still active")
 	}
-	if got := strs(lines.Since(0, cubewatch.Except('l'))); strings.Join(got, " ") != "n:001e c:0a0b0c x:" {
+	if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l'))); strings.Join(got, " ") != "n:001e c:0a0b0c x:" {
 		t.Fatalf("cube received %v", got)
 	}
 }
@@ -968,10 +912,7 @@ func TestProxyPairing(t *testing.T) {
 // applies it, and the proxy does not apply it again (AP RereadOnce v1.0,
 // Block 1).
 func TestProxyConfigOfAnUnknownDeviceIsOneEvent(t *testing.T) {
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	const newDevice cube.RFAddress = 0x0a0b0c
 	pair, err := fakecube.PairingFrom(greeting, 0x0a010d, newDevice, "TEQ0000001", 0)
 	if err != nil {
@@ -1082,7 +1023,7 @@ func TestProxyPairingCapped(t *testing.T) {
 	if ev := noted(); len(ev) != 2 || len(ev[1].Summary) != 1 || ev[1].Summary["joined"] != true {
 		t.Fatalf("events %+v", ev)
 	}
-	if got := strs(lines.Since(0, cubewatch.Except('l'))); strings.Join(got, " ") != "n:00ff x:" {
+	if got := cubewatch.Strings(lines.Since(0, cubewatch.Except('l'))); strings.Join(got, " ") != "n:00ff x:" {
 		t.Fatalf("cube received %v", got)
 	}
 }

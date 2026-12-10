@@ -22,6 +22,7 @@ import (
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/sharedport"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/storekit"
 )
 
 // freeUDP returns a local UDP address that was free a moment ago, for
@@ -530,7 +531,7 @@ func TestSearchListsOnlyCubesThatAnswered(t *testing.T) {
 		t.Fatal(err)
 	}
 	bAddr := b.Addr()
-	st := testStore(t, "")
+	st := storekit.Open(t, "")
 	ts := startServer(t, discovering(Options{Store: st, DiscoveryAddr: "127.0.0.1:0", DiscoveryTargets: []string{a.Addr(), bAddr}})).ts
 
 	postDiscovery(t, ts)

@@ -12,6 +12,7 @@ import (
 
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // The events a client sends out are numbered in the order of Events, and
@@ -103,7 +104,7 @@ func (h onLine) Handle(_ context.Context, r slog.Record) error {
 // it handles still is.
 func TestEventCountsCoverTheGreeting(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	type counts struct {

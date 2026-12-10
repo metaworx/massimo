@@ -13,6 +13,7 @@ import (
 	"go.metaworx.ch/massimo/internal/cubelan/fakecube"
 	"go.metaworx.ch/massimo/internal/protocol/cube"
 	"go.metaworx.ch/massimo/internal/testkit"
+	"go.metaworx.ch/massimo/internal/testkit/cubewatch"
 )
 
 // A device that joins is in the pairing state once a watcher has its N
@@ -86,20 +87,12 @@ func TestEndedBeforeRelayed(t *testing.T) {
 
 func TestInclusionDeliversNewDevices(t *testing.T) {
 	t.Parallel()
-	greeting, err := fakecube.LoadGreeting(fixture)
-	if err != nil {
-		t.Fatal(err)
-	}
+	greeting := cubewatch.Greeting(t)
 	pair, err := fakecube.PairingFrom(greeting, 0x0a010d, 0x0a0b0c, "TEQ0000001", 50*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &fakecube.Server{Greeting: greeting, Pair: pair}
-	addr, err := srv.Start("127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer srv.Close()
+	_, addr := cubewatch.Start(t, cubewatch.WithGreeting(greeting), func(fc *fakecube.Server) { fc.Pair = pair })
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})
@@ -151,7 +144,7 @@ func TestInclusionDeliversNewDevices(t *testing.T) {
 
 func TestInclusionEndsOnItsOwn(t *testing.T) {
 	t.Parallel()
-	_, addr := startFake(t)
+	_, addr := cubewatch.Start(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	c := New(Options{Addr: addr})

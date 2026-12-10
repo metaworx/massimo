@@ -237,7 +237,8 @@ two reads where one moment is compared.
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
-| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved: never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
+| UI | `sign_in(page, user, password)`, or `sign_in(page, key=True)`; `wait="started"` or `wait=None` | a sign-in of a test's own, by password or key: the card closed, the page's start over (`started_again`) and the tiles shown, with no fixed pause; no test fills the card for a sign-in, and a new way to sign in extends `sign_in` | "The sign-in" |
+| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved, where `sign_in` is not used (`wait=None`): never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
@@ -409,6 +410,11 @@ or a row names one that is gone):
 | `testkit.Swapping(t)`, `testkit.SwapVar` | marks a test that swaps a package variable, so that a swap in a parallel test fails at once ("Parallel tests") |
 | `testkit.ParallelOrListed(t, dir, serial)` | a package's check that each test runs in parallel or is listed with its reason ("Parallel tests") |
 | `testkit.FileTemplate(name, build, check)`, `testkit.WriteNew(path, b)` | a file built once per test binary and copied for each test, and the copy's write ("The store's template") |
+| `testkit.SettingsFile(t, text)` | a settings file (`.env`, mode 0600) with the text, in a temporary directory; its path |
+| `testkit.CertPair(t, dir)` | a self-signed certificate for localhost, valid an hour, and its key, as `cert.pem` and `key.pem` in dir; their paths and the certificate's DER bytes (`certs.Fingerprint` of them is its fingerprint) |
+| `testkit.FileTree(t, root)` | what is under root as a map: each file's content, each directory as "dir", by path, to compare before and after |
+| `testkit.FailureOf(t, f)` | runs f with a test that records its failure instead of failing, in a goroutine of its own, and returns the failure ("" for none): for a test of what a helper's failure says |
+| `testkit.DecodeJSON[T](t, text)`, `testkit.DecodeInto(t, text, v)` | the JSON text decoded into a T, or into v; a failure shows the text |
 
 The fake Cube's helpers, `internal/testkit/cubewatch`:
 
@@ -416,6 +422,12 @@ The fake Cube's helpers, `internal/testkit/cubewatch`:
 |------|--------------|
 | `cubewatch.Lines(fc)` | the watch of every line the fake Cube receives, from its first on, shown as the Cube received it |
 | `cubewatch.Type(types...)`, `cubewatch.Except(types...)` | matches for a line of one of the types, or of none: `Type('s')` for the radio commands, `Except('l')` without the polls |
+| `cubewatch.Start(t, opts...)`, `cubewatch.Address(t, opts...)` | a fake Cube with the recorded greeting on a loopback port, closed at the test's end; the fake and its address, or the address alone. The greeting file is found from the kit (from its source file, else from the `go.mod` above the working directory, as in a test binary run in a copy of the tree) and read once, only where no option gave other lines; no test passes a path |
+| `cubewatch.WithGreeting(lines)`, `cubewatch.SingleClient(hold)` | options for `Start`: other lines in place of the greeting; one client at a time, a lost session held for `hold`. Any other change is a `func(*fakecube.Server)` of the test's own |
+| `cubewatch.Greeting(t)` | the recorded greeting's lines, read once for the test binary: a copy the test may change |
+| `cubewatch.WithFlags(t, lines, rf, change)` | the lines with the state byte of rf's entry in each `L` line changed (valid 0x10, initialized 0x02): a device that fell silent, or one without values |
+| `cubewatch.Strings(lines)` | the lines as the Cube received them, a list of strings (nil for none) |
+| `cubewatch.SetTemperature(t, to, temp, mode, until)` | the line of a 0x40 to a device or to a room (`cube.Target{RFAddress: master, RoomID: n, Room: true}`) as the Cube receives it, a failure where it cannot be built |
 
 The store's helpers, `internal/testkit/storekit`:
 
@@ -1026,6 +1038,9 @@ through the fake Cube's hook `OnReceive`, which changes nothing the fake does.
 The fake receives each line as it reads it,
 also while it is silent (`SetSilent`), when it holds every answer:
 a wait for a command written behind a poll the silence holds sees it come.
+`cubewatch.Start` starts the fake Cube with the recorded greeting,
+whose file it finds from its own source,
+so that no test starts one by hand with `fakecube.LoadGreeting`;
 `cubewatch` does not import the Cube client,
 so that the client's tests can use it;
 the client's events are a `testkit.ChanWatch`.
@@ -1368,9 +1383,9 @@ of a new temporary directory where `dir` is `""`,
 and closes it at the test's end;
 where `dir` has no `massimo.db`, its file is first a copy of the template,
 and a file already there is opened as it is, as a restart's is.
-`internal/server`'s `testStore` and the start's `stored()`,
-`internal/serve`'s `testStore`,
-and the tests of `cmd/massimo` that open a store for a server they build
+The start's `stored()` in `internal/server`,
+and the tests of `internal/server`, `internal/serve` and `cmd/massimo`
+that open a store for a server they build
 open their stores through it.
 `storekit.OpenAt(t, dir, now)` is `Open` with the store's clock `now`,
 a `testkit.Clock`'s `Now`, for a test that moves the store's days on
