@@ -1,11 +1,11 @@
-# AP Apartments v1.2: Apartments, scopes and guests
+# AP Apartments v1.3: Apartments, scopes and guests
 
 ## TL;DR
 
 Rooms from any Cube are gathered into apartments, whose users see and control those
 rooms alone; guests are invited by a link that opens the app.
 
-- Devices: → `devices` with lives; log rows + room and life (Blocks 1–2 done)
+- Devices: → `devices` with lives; log rows + room and life (Blocks 1–2, 2a done)
 - Replacement: predecessor's life ends; active one → room 0 or off the Cube;
   new device → its name and room
 - Replaced device back → new life + `device_returned`
@@ -19,12 +19,13 @@ rooms alone; guests are invited by a link that opens the app.
 - Membership `501` until Block 12
 
 Blocks 1 to 8 change access only for owners.
+Apartments ships in v0.20.
 
 ### Blocks
 
 1. Devices and their lives in the store; room and life on log rows (done)
-2. Device lives in the API: move, revival, replacement (done)
-2a. Replacement and returning devices
+2. Device lives in the API: move, revival, replacement (done);
+   2a: replacement and returning devices (done)
 3. Device lives in the page: the dialogues, the replacement's question, the return alert
 4. Apartments: tables, key, capability, management routes, the membership guard
 5. Labels: four tables, the name resolver
@@ -54,7 +55,7 @@ Every name below is a placeholder (`KEQ0000000`, `JEQ0000502`, `0a0101`, `anna`)
 |---|---|
 | D2-B | Labels on rooms, devices, apartments and roles; a room reads the same in every apartment |
 | D3-B | The apartment is the access group; a user is in one apartment or more and gets the union of their rooms; a user in none is unscoped, as today |
-| D4-A | A scoped principal keeps only `read` (filtered), `setpoint`, `lock`, `configure`, `preferences` and `guests`; every other capability is dropped while a scope applies |
+| D4-A | A scoped principal keeps only `read` (filtered), `setpoint`, `lock`, `configure`, `preferences` and `guests`, and `units.read` and `units.control` (filtered by the units of its apartments; AP HeatSource, 2026-12-03); every other capability is dropped while a scope applies |
 | D5-A | A key carries its user's scope; a user made by a scoped user is bounded live by its maker's scope; only an unscoped holder of `users` widens or re-parents it |
 | D6 | The filter of every surface is reviewed by an agent before it is built (Block 10, step 1) |
 | D7-A, D22-A | A scoped user's log: rows of rooms in its scope, from its grant; `log.room_id` and `log.device_id` written with each row |
@@ -131,6 +132,35 @@ How this plan reads them (taken here, 2026-12-03):
   removes it on its own Cube first.
   A provisional predecessor is refused (`replaces_unanswered`): answer it first.
 
+### Decisions of 2026-12-09 and 2026-12-10
+
+The gate of 2026-12-09 numbered its three questions D1 to D3; they are D28 to D30 here,
+since D1 to D3 above are other decisions.
+
+| # | Decision |
+|---|---|
+| D27-C | The owner, 2026-12-10: the review's T9 is skipped here. T9 was the file splits: `devicelife_replace_test.go` at 661 lines, and `repair_api.go` and `logalerts.go` over 500 (each already over 500 on main before this branch). Instead docs/roadmap.md gets a general cleanup of the long files at the end of v0.20, once Apartments and HeatSource have landed. D27-A (split on the branch, its own code only) and D27-B (split on main first) were not taken |
+| D28 | The gate's D1-A: the move path's master fix and the `000000` finding went to AP FakeGroup, whose v1.1 Block 6 added the shared helper `cubeio.SettleMasters`; Apartments uses that helper |
+| D29 | D2-A: a room left with only a WT gets the WT as master; `000000` only when no RT or WT is left |
+| D30 | D3-A: the migrations kept their numbers on the branch until main had SecondFactor's `0200`; the first merge of main after that renumbered them to `0300` and `0301`, done on 2026-12-10 |
+
+Also taken by the owner:
+- **2026-12-09:** Apartments ships in v0.20.
+  Nothing of it merges into main before `maint/0.19` is cut (`make freeze 0.19`).
+  Merges of main into the branch go on.
+  Its `CHANGELOG.d` bullets are Added ones for 0.20, plus Security where this plan
+  already says so.
+- **2026-12-10, the order for T5:** first the move path split into a plan half and a
+  run half (AP MoveSplit, merged into main); then main merged into the branch; then T5
+  on the plan half. This replaced T5's first design, a single call of `SettleMasters`
+  in place of `masterOf`.
+- **2026-12-10:** the plan's revisions from v1.3 on are committed on feat/apartments and
+  pushed with the code. v1.1 is on main and maint/0.18, and v1.2 is on feat/apartments.
+- **Migrations go by release:** `01xx` is 0.18, `02xx` is 0.19, `03xx` is Apartments.
+  This branch's are `0300_devices` and `0301_devices_replaced`, after main's
+  `0201_second_factor`; both declare min_reader 201, since the loader refuses a
+  min_reader below the previous migration's.
+
 ### Decisions made in this plan
 
 - **P1:** a capability `apartments` manages apartments, their rooms and their users.
@@ -180,7 +210,7 @@ How this plan reads them (taken here, 2026-12-03):
 
 ### What Blocks 1 and 2 built (2026-12-03)
 
-- `devices` (migration `0106`), kept in step by `SyncDevices` (`store/devices.go`);
+- `devices` (migration `0300_devices`), kept in step by `SyncDevices` (`store/devices.go`);
   the answers in `store/devicelives.go`: `ReviveLife`, `AnswerNewLife`, `SetReplaces`
   (the loop check is one recursive CTE, `replacesChain`), `NewLifeOnMove`.
 - `POST …/devices/{rf}/life` (`revive`, `new`, `replaces`) and the restore's preview and
@@ -190,11 +220,45 @@ How this plan reads them (taken here, 2026-12-03):
   a device from its room's partners, the only links the Cube keeps), and
   `cubeio.Writer.RemoveDevice` (unlink, `t:` with the force flag, the metadata without it).
 - Alerts and their settling: `settleRules` in `server/logalerts.go`, `hand` for a person's.
-- The NOTEs `wip/2026-12-03_11-16_NOTE_Apartments_v1.1_how_block_1_went.md` and
-  `wip/2026-12-03_22-36_NOTE_Apartments_v1.1_how_block_2_went.md` record both runs,
-  their departures, and the findings left for later blocks.
+- **Block 1, as built:**
+  - the fixture's move takes a second room from the Cube's JSON and fails where the
+    Cube has none;
+  - a blank or repeated serial is skipped with a Warn, the other devices still sync;
+    a key clash is skipped the same way;
+  - `lastEndedLife` takes answered lives only (`provisional = 0`), and the next life
+    counts over every row of the device's keys, whatever its state, so a device
+    re-paired twice still syncs;
+  - a continued life keeps the matched row's own `key_tenant` and Cube key;
+  - room events carry their room (`logChange`, `stepEvent`, the `disagree` rows);
+  - a `cubes` restore clears a newer life, as it clears a newer room (documented in
+    `docs/store.md`).
+- **Block 2, as built, where it differs from the text below:**
+  - the restore has a preview-and-run route of its own,
+    `GET`/`POST /api/v1/cubes/{sn}/devices/{rf}/life/restore?plan=`, needing
+    `configure` and bound to its preview by the plan hash, not a field of
+    `POST …/life`;
+  - a revival takes its settings from the newest backup taken before the life ended,
+    and the preview names it;
+  - `replaces_same_device` also refuses the same serial;
+  - `POST …/life` is registered under `pair`, and the handler requires `structure` for
+    `replaces`;
+  - a lock `livesMu` per runtime orders the pump's sync and a route's answer, taken
+    before `devicesMu`;
+  - a move with `"life": "new"` refuses a provisional life (`device_life_unanswered`)
+    and `room_id` 0 (`400`); a move that went through but whose new life was not
+    started answers `200` with `life_error` (`device_life_not_started`);
+  - the life branch of `updateDevice` moved into `lifeOnMove`, `prepareLifeOnMove` and
+    `finishLifeOnMove`;
+  - `docs/user-manual.md` is Block 3's to write.
+- **Left open:** the long files `config_api.go`, `server.go` and `auth.go` are not
+  split here; D27-C puts them in the roadmap's cleanup.
 
 ### Design summary
+
+- **Guests and units (AP HeatSource, 2026-12-03):** the built-in `guest` role holds
+  `units.read`, not `units.control`; an owner may give a guest role `units.control`.
+  `apartment_units` (an apartment's units, held by uuid as `apartment_rooms` holds
+  rooms) is AP HeatSource's, in this plan's `apartments` restore scope.
 
 - **Device uuid (D13, Q4-A):** a UUIDv8 holding 60 bits of HMAC-SHA-256(`tenant.id`,
   device serial), 48 bits of HMAC-SHA-256(`tenant.id`, Cube serial) and a 14-bit life,
@@ -241,8 +305,8 @@ Every block follows the project contract:
 - a `CHANGELOG.d/` bullet: `Added` for Blocks 1–7 (2a among them) and 13–16,
   `Added` and `Security` for Block 8, `Security` for Blocks 9–12.
 
-Each migration takes the next free number with its `.down.sql`, places its tables in
-`scopeTables`, names every foreign key's `ON DELETE`, regenerates `store.sql`
+Each migration takes the next free number in the `03xx` block (`0302` now)
+with its `.down.sql`, places its tables in `scopeTables`, names every foreign key's `ON DELETE`, regenerates `store.sql`
 (`go test ./internal/store -run TestStoreSQL -update`), and adds no release fixture,
 which `make release` makes.
 No block sends anything to a real Cube.
@@ -266,9 +330,9 @@ No block sends anything to a real Cube.
 
 **Done** (AP Apartments v1.1, Block 1) in
 "feat(store): Devices and their lives, room and life on log rows";
-how it went is its NOTE.
+how it went is in the Analysis.
 
-1. A migration (`0106_devices.sql`, at the time of writing) adds `devices`:
+1. A migration (`0300_devices.sql`) adds `devices`:
    - `id`, `uuid`, `device_key` (8 bytes), `key_tenant`, `life`, `serial`,
      `rf_address`, `type`, `cube_name`, `started_at`, `ended_at`, `provisional`;
    - `cube_id REFERENCES cubes (id) ON DELETE CASCADE`;
@@ -309,8 +373,8 @@ how it went is its NOTE.
 
 **Done** (AP Apartments v1.1, Block 2) in
 "feat(server): Device lives in the API: move, revival, replacement";
-how it went, its departures and the
-findings it left are its NOTE. Block 2a changes what it built for a replacement.
+how it went and its departures are in the
+Analysis. Block 2a changes what it built for a replacement.
 
 
 1. `PUT …/devices/{rf}` with `room_id` takes `"life": "keep" | "new"`, `keep` by default.
@@ -334,7 +398,22 @@ findings it left are its NOTE. Block 2a changes what it built for a replacement.
 - the rules of `replaces`;
 - revival leaves every log row as it was.
 
-### Block 2a: Replacement and returning devices
+#### Block 2a: Replacement and returning devices
+
+**Done** in "feat(server): Replacement and returning devices" (2026-12-09),
+and its review's finding T5 in
+"fix(server): A replacement moves its new device by the shared path and settles every room's master"
+(2026-12-10).
+T5 changed the replacement's room handling, as follows; none of it is confirmed on
+hardware:
+- the replacement places its new device through the plan half of the shared move path,
+  `planDeviceMove` and `addSteps` in `internal/server/devicemove.go` (AP MoveSplit,
+  merged into main);
+- the predecessor's room is settled by `cubeio.SettleMasters` after that placement,
+  the hidden room 255 included, and `masterOf` is gone;
+- the run's bind holds every room master that the write changes;
+- the rule: a room's master is its WT, else its first RT, else `000000`, and no path
+  keeps a master that left (D28, D29).
 
 The owner's decisions D24 to D26, R10, R11 and R15 (2026-12-03), and the findings S1,
 S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
@@ -620,7 +699,10 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - it is computed in `principalFor` and in `actingFor`, from the linked user for an
      integration's user;
    - it is kept by `admittedNow`, `stillActsFor` and `admitPush`;
-   - the D4-A capability drop applies to `p.caps` in the same places.
+   - the D4-A capability drop applies to `p.caps` in the same places;
+   - the kept list names `units.read` and `units.control` where those exist, which is
+     after AP HeatSource's Block 2; if this block runs first, AP HeatSource's Block 9
+     adds them.
 3. **The copy (Q1):** when a maker stops being scoped (removed, or out of its last
    apartment), its effective scope at that moment is written into `user_bounds` for
    every user it bounds, in the same transaction.
@@ -665,6 +747,7 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    | Apartment routes | `apartment` |
    | `GET /commands/{id}` | the caller's commands of rooms in scope, without `cube` |
    | Log, alerts, settle | filtered (Block 12) |
+   | The unit routes (AP HeatSource) | `unscoped`: `404`, until AP HeatSource's Block 9 |
 
 4. A scoped answer carries `Cache-Control: no-store`.
 5. One table test runs every registered route as a scoped user, asserts its mode,
@@ -818,6 +901,8 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
    - item 18: its order with Block 3;
    - the follow-up plan in `metaworx/massimo-homeassistant` (P3).
 3. docs/homeassistant.md: a linked scoped user's calls are scoped.
+4. D27-C: the roadmap's cleanup of the long files stays for the end of v0.20, once
+   Apartments and HeatSource have landed; this plan does not split them.
 
 **Verification:**
 - `GUIDELINES/shared/tools/check` passes;
@@ -828,19 +913,20 @@ S4, S5 and S6 that Block 2 left. Nothing here is sent to a real Cube.
 For this revision, when it is committed:
 
 ```
-chore(aps): +Apartments v1.2
+chore(aps): +Apartments v1.3
 
-Takes in the owner's answers of 2026-12-03 to the questions Block 2 left, and adds Block 2a to carry them out.
+Folds in the plan's three NOTEs, marks Block 2a done and takes in the owner's decisions of 2026-12-09 and 2026-12-10.
 
 Key changes:
-- D24: a replacement ends its predecessor's life; an active predecessor goes to room 0 or off the Cube first
-- D24: the new device takes the predecessor's name and room; a replaced device back starts a new life with an alert
-- D25, D26, R10, R11 and R15: the offer applied, the restore's limits, its source hidden, two refusals, a log row
-- Block 2a for these and Block 2's findings S1, S4, S5 and S6; Block 3 gains S2, Block 12 R4 and S3
-- Blocks 1 and 2 marked done
+- The NOTEs' findings that still bind go into the Analysis, D4-A, Blocks 9 and 10; the NOTE files are removed
+- Block 2a is a level-4 part of Block 2, marked done with its two commits and the review's T5
+- The branch's migrations are 0300_devices and 0301_devices_replaced; the next free number is in the 03xx block
+- D27-C (T9 skipped, roadmap cleanup at the end of v0.20), D28 to D30, Apartments in v0.20, the order for T5
+- Block 17 keeps D27-C's cleanup item; the title and TL;DR read v1.3
+- AP HeatSource's plan and its review NOTE name the folded units NOTE by its title, a small fix (AGENTS.md §4)
 
-File-revision-v1: GUIDELINES/wip/2026-12-02_20-16_AP_Apartments_apartments_scopes_guests.md::v1.2::2026-12-03::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D24-D26, R10, R11, R15; Block 2a
-Assisted-by: zoo-code:claude-opus-5-5
+File-revision-v1: GUIDELINES/wip/2026-12-02_20-16_AP_Apartments_apartments_scopes_guests.md::v1.3::2026-12-10::TL;DR, Discussion, Analysis, Implementation Plan, Proposed commit message, Change History::D27-D30; Block 2a done; migrations 0300, 0301
+Assisted-by: claude-code:claude-opus-5-5
 ```
 
 Each block then commits as one functional change, with its message at its own commit gate.
@@ -888,3 +974,17 @@ Each block then commits as one functional change, with its message at its own co
     Block 12 gains R4 and S3;
   - Blocks 1 and 2 marked done, named by their commits' summaries; "What Blocks 1 and 2 built"
     added to the Analysis.
+- v1.3 (2026-12-10): the NOTEs folded in
+  ("NOTE Apartments v1.1: how block 1 went",
+  "NOTE Apartments v1.1: units in the scoped set",
+  "NOTE Apartments v1.1: how block 2 went"), and Block 2a done:
+  - the NOTEs' findings that still bind went into the Analysis ("What Blocks 1 and 2
+    built"), D4-A, the Design summary, Blocks 9 and 10; the rest is left to git;
+  - Block 2a is a part of Block 2 (a level-4 heading, its label kept), so that the
+    plan check reads the blocks 1 to 17; marked done with its two commits and T5;
+  - the branch's migrations are `0300_devices` and `0301_devices_replaced`, and a new
+    migration takes the next free number in the `03xx` block;
+  - "Decisions of 2026-12-09 and 2026-12-10": D27-C, D28 to D30, Apartments in v0.20,
+    the order for T5, where the revisions are committed;
+  - Block 17 keeps D27-C's cleanup for the end of v0.20;
+  - the proposed commit message's trailer reads claude-code.
