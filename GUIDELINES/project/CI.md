@@ -183,7 +183,8 @@ less what the two inputs leave out.
   no Tested status is written (that record is a pull request's and a push's),
   and the jobs' own caches (`packaging/go-cache.sh`, the Gradle cache)
   are saved by pushes to `main` alone;
-  setup-go's own cache, still on in some jobs, saves into the ref's own scope, as on a pull request.
+  setup-go's own cache, still on in some jobs,
+  saves into the ref's own scope, as on a pull request.
   A macOS or Windows job no runner took counts as not run, as on a pull request.
 - **When GitHub offers it.**
   A run uses the `ci.yml` of the ref it runs,
