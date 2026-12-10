@@ -145,14 +145,15 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
       usersMsg(t("users.unchanged"), true);
       return;
     }
-    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
-    // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler; empty is
-    // unchanged and not checked
-    if (password && passwordRefusal(password, words())) {
+    // a new password the rule refuses: nothing sent, its line saying so, the focus in it, in the submit's handler, before
+    // the form waits for the list of common passwords; empty is unchanged and not checked
+    const refuses = () => {
+      if (!password || !passwordRefusal(password, words())) return false;
       setRefused((r) => r + 1);
       passRef.current?.focus();
-      return;
-    }
+      return true;
+    };
+    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
     form.save(() => saveUser(u, { ...body }, password, self && !manage ? current : null));
   };
   const id = (field: string) => "user-" + u.name + "-" + field;
@@ -273,17 +274,19 @@ function NewUser() {
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (create.busy) return; // a second submit while the creation runs, before the rule is asked
-    if (!nc.check(name)) {
-      nameRef.current?.focus();
-      return;
-    }
-    if (listWait.waits(ev, () => passRef.current?.value || "")) return;
-    // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
-    if (password && passwordRefusal(password, words())) {
+    // what the form refuses of what is typed, said before it waits for the list of common passwords
+    const refuses = () => {
+      if (!nc.check(name)) {
+        nameRef.current?.focus();
+        return true;
+      }
+      // a password the rule refuses: nothing sent, its line saying so, the focus in it; empty is a user with keys only
+      if (!password || !passwordRefusal(password, words())) return false;
       setRefused((r) => r + 1);
       passRef.current?.focus();
-      return;
-    }
+      return true;
+    };
+    if (listWait.stops(ev, () => passRef.current?.value || "", refuses)) return;
     const body: Record<string, unknown> & { name: string } = { name: name.trim(), role };
     if (display.trim()) body.display_name = display.trim();
     const end = isoOf(expires);

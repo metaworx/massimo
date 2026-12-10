@@ -117,23 +117,24 @@ function PasswordForm({ who }: { who: User }) {
   const submit = (ev: Event) => {
     ev.preventDefault();
     if (form.look === "saving") return;
-    if (listWait.waits(ev, () => newRef.current?.value || "")) return;
-    const problem = newPasswordProblem(password, again, [who.name, who.display_name || ""]);
-    if (problem) {
-      // the rule's refusal is said by the new password's line alone, the focus in it, in the submit's handler; the form's
-      // line, of an earlier attempt, cleared, so that nothing contradicts the line once the password can be set
+    // what the form refuses of what is typed, said before it waits for the list of common passwords
+    const refuses = () => {
+      // the form's line, of an earlier attempt, cleared, so that nothing contradicts the new password's line once the
+      // password can be set, nor the question about the list
+      said.password = null;
+      const problem = newPasswordProblem(password, again, [who.name, who.display_name || ""]);
+      if (!problem) return false;
+      // the rule's refusal is said by the new password's line alone, the focus in it, in the submit's handler
       if (problem.rule) {
-        said.password = null;
         setRefused((r) => r + 1);
         newRef.current?.focus();
       } else if (problem.again) {
-        // the two differing: said by the repetition's line alone, the focus in it, the form's line cleared too (AP
-        // MobileApp, D118-A)
-        said.password = null;
+        // the two differing: said by the repetition's line alone, the focus in it (AP MobileApp, D118-A)
         againRef.current?.focus();
       } else passwordMsg(problem.text, false);
-      return;
-    }
+      return true;
+    };
+    if (listWait.stops(ev, () => newRef.current?.value || "", refuses)) return;
     form.save(() => changePassword(who, current, password));
   };
   return (
