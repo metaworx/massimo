@@ -1,4 +1,4 @@
-# Testing the web UI (v1.65.0)
+# Testing the web UI (v1.67.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -495,6 +495,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, the reported devices of the batteries**
 
+- `ROOMS_ANY`:
+  the page's read of the chosen Cube's rooms.
+  ("The helpers the test files shared")
 - `Device`:
   a reported thermostat of the rooms, its level and flag told by the test.
   ("The helpers the test files shared")
@@ -628,6 +631,9 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 
 **helpers.py, a room's tile and its configuration**
 
+- `AUTO_TILE`:
+  the selector of a room tile in automatic mode.
+  ("The helpers the test files shared")
 - `first_tile`:
   the first tile with a thermostat and its selector.
   ("The helpers the test files shared")
