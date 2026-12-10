@@ -1,0 +1,24 @@
+# The test helpers the Go tests have in two places (helpers_test.go; AP
+# TestHelpers v1.1, Block 3): a pair a line, as file.go:function
+# file.go:function reason, in either order, the reason after two blanks.
+# A pair is a copy (a function of a test file or of the kit's own files
+# whose body, comments and blanks apart, another package's function has
+# word for word, two statements or more) or a test helper that takes the
+# name of an exported function of internal/testkit, its first letter folded,
+# with the same parameter and result types.
+# A line goes out in the commit that removes the pair, and a line no pair
+# needs fails the test: the list only falls. A new pair is not added but
+# avoided, by extending the helper that exists or by moving it to
+# internal/testkit under a name of its own (docs/testing.md, "The authors'
+# rule" and "The kit"); a pair that stays has its reason here.
+cmd/massimo/install_test.go:writeSettings internal/env/dotenv_test.go:settingsFile  before AP TestHelpers, Block 7 (a copy: settingsFile three times)
+cmd/massimo/install_test.go:writeSettings internal/install/startchecks_test.go:settingsFile  before AP TestHelpers, Block 7 (a copy: settingsFile three times)
+internal/env/dotenv_test.go:settingsFile internal/install/startchecks_test.go:settingsFile  before AP TestHelpers, Block 7 (a copy: settingsFile three times)
+cmd/massimo/servetls_test.go:testPair internal/serve/tls_test.go:testPair  before AP TestHelpers, Block 7 (a copy: testPair)
+internal/cubelan/client_test.go:kind internal/proxy/proxy_test.go:ofKind  before AP TestHelpers, Block 7 (a copy: an event's kind as a match)
+internal/engine/queue_direct_test.go:strs internal/server/config_api_test.go:lineStrings  before AP TestHelpers, Block 7 (a copy: lines to strings)
+internal/cubeio/copy_test.go:setTemperature internal/server/config_api_test.go:setTemp  before AP TestHelpers, Block 7 (a copy: setTemp)
+internal/serve/setup_test.go:testStore internal/server/store_test.go:testStore  before AP TestHelpers, Block 7 (a copy: testStore)
+internal/proxy/proxy_test.go:strs internal/testkit/cubewatch/cubewatch_test.go:strs  before AP TestHelpers, Block 7 (a copy: lines to strings)
+internal/store/template_test.go:open internal/testkit/storekit/storekit.go:Open  before AP TestHelpers, Block 7 (the store's own test, which cannot import storekit; renamed or the kit's)
+internal/push/webpush_test.go:b64 internal/server/keyproof_test.go:mustDecode  before AP TestHelpers, Block 7 (a copy: base64 decode)

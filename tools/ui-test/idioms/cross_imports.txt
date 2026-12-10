@@ -1,0 +1,53 @@
+# The UI suite's test files' imports from another test file (idioms_test.go;
+# AP TestHelpers v1.1, Block 3): a test file and the number of names it
+# takes, a line each, counted as written (from test_x import a, b: two; the
+# same name imported again in another function: again), at any depth.
+# A test file is no kit: running one imports another test module with it,
+# its fixtures and its module-level state. A helper several test files need
+# goes to helpers.py or conftest.py under a name of its own
+# (docs/testing.md, "The authors' rule" and "The kit"; docs/ui-testing.md,
+# section 1). The list only falls: a count may not rise, and a count that
+# fell is lowered in the commit that did it. The lines come out as AP
+# TestHelpers v1.1 moves the helpers into the kit.
+test_admin_updates.py 21
+test_announce_setting.py 1
+test_battery_words.py 1
+test_cube_intervals.py 2
+test_failed_sign_ins.py 1
+test_first_owner.py 1
+test_icon_choice.py 1
+test_integrations.py 16
+test_keep_open.py 11
+test_limits.py 3
+test_log_updates.py 3
+test_login.py 2
+test_main_menu.py 1
+test_maint_updates.py 14
+test_new_box.py 5
+test_pairing_updates.py 3
+test_parts_guard.py 2
+test_password_ask.py 4
+test_password_eye.py 5
+test_password_names.py 11
+test_password_rule.py 10
+test_password_suggest.py 19
+test_personal_updates.py 9
+test_profile_help.py 3
+test_repair_updates.py 2
+test_room_marks.py 1
+test_rooms.py 2
+test_scroll.py 3
+test_server_backup_keys.py 8
+test_server_backup_targets.py 10
+test_server_restore.py 7
+test_shell_updates.py 3
+test_sign_in_resend.py 13
+test_sign_in_updates.py 2
+test_sign_out_late.py 5
+test_system_info.py 2
+test_unsaved.py 1
+test_users.py 7
+test_ways.py 7
+test_week_program.py 2
+test_device_clock.py 2
+test_key_proof.py 2

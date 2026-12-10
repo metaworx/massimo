@@ -1,4 +1,4 @@
-# AP SteadyTests v2.9: The three server changes looked for on a real Cube, and what is left
+# AP SteadyTests v2.10: One of the three server changes seen on a real Cube
 
 ## TL;DR
 
@@ -8,9 +8,8 @@ the flakes seen since,
 and the changes the owner chose from what the checks and the builds found.
 
 Nothing is left to build.
-Open: the three server changes of Block 5 have not been seen on a real Cube.
-The log was searched and shows no occasion for any of them;
-a write waits for the owner's go.
+Of Block 5's three server changes one was seen on a real Cube;
+the other two are recorded as not observed.
 
 Done:
 the soak's failure read and two test races mended (Blocks 1, 14, 15),
@@ -21,8 +20,9 @@ the wait that throws (Block 9), the soak's trace off again (Block 20),
 a search test's 50 ms (Block 21),
 faster CI: the UI cases in two halves and armv6 on an ARM runner
 (Blocks 22, 23, 19),
-and a notice read too early, a server's start and a proxy search's wait
-(Blocks 24 to 26).
+a notice read too early, a server's start and a proxy search's wait
+(Blocks 24 to 26),
+and the three server changes looked for on a real Cube (Block 5).
 
 ### Blocks
 
@@ -153,6 +153,14 @@ D113-A, EXEC++".
   in German too, as Swiss German does.
 - D113-A: no lighter trace for the soak; the idea is dropped.
 
+The owner, 2026-12-10, on whether to send one write for Block 5
+(D114: a device the comfort temperature it holds already):
+"Yes, pick a room", and then
+"why are you not using the test cube at http://localhost:8099/".
+
+- D114-A: the write, on the owner's test Cube.
+  The other two changes are recorded as not observed.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -169,8 +177,8 @@ D113-A, EXEC++".
   "EXEC D99-B D100-A" Blocks 19 and 20,
   "EXEC as recommended" on D101 to D103 Blocks 21 to 23,
   on D104 to D106 Blocks 24 to 26,
-  and "EXEC++" with D111-B Block 5.
-  Block 5 waits for a go of its own.
+  and "EXEC++" with D111-B Block 5,
+  its one write with D114-A.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
@@ -780,6 +788,18 @@ so the first change needs a write of its own through the API;
 the second needs two writes timed into a re-read,
 and the third a device removed, placed or moved.
 
+### For Block 5: the write, 2026-12-10
+
+On the owner's test Cube, behind a build of `main` of 2026-12-10
+that holds all three changes,
+the one WT of room 7 was sent, through the API,
+the comfort temperature it held already.
+The answer was `confirmed`.
+15 s later the server's log had
+"device configuration unchanged by the write, its follow-up ended":
+the first change, observed.
+What went over the air is not known.
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -829,9 +849,9 @@ and the third a device removed, placed or moved.
 
 ### Block 5: RealCube
 
-- **Status:** run 2026-12-10 (D111-B) as far as it goes without a write:
-  not observed, as its Analysis says.
-  A write to a real Cube needs the owner's go, naming the room and the Cube.
+- **Status:** done 2026-12-10 (D111-B, D114-A):
+  v1's Block 58 observed on the owner's test Cube,
+  its Blocks 59 and 62 not observed.
 - **Goal:**
   the three changes observed on a real Cube, or recorded as not observed.
 - **Steps:**
@@ -1255,10 +1275,12 @@ and the third a device removed, placed or moved.
 
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.9`, onto `maint/0.18`,
-and with it LeftOpen's eighth revision.
+This revision: `chore(aps): +SteadyTests v2.10`, onto `maint/0.18`.
 
 ## Change History
+
+- v2.10 (2026-12-10): records D114-A and Block 5 as done:
+  one write on the owner's test Cube showed the first of its three changes.
 
 - v2.9 (2026-12-10): records D110-A, D111-B, D112 and D113-A on the owner's
   "EXEC++", Blocks 24 to 26 as merged (#613),

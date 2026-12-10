@@ -1296,6 +1296,10 @@ Node is not needed.
   which may only fall: a new one fails it, and so does one taken out,
   until its line there is lowered in the same commit (`docs/ui-testing.md`,
   section 1, "The old idioms counted" and "The page's state written").
+  It counts too the names a test file imports from another test file,
+  and fails two functions of two files of the suite that are copies of each
+  other (`cross_imports.txt`, `copies.txt`; "A helper taken from a test file,
+  or copied"): a helper several files need goes into `helpers.py` or `conftest.py`.
 - A wait that returns whether it was met is asserted where it is called.
 - A value typed into a field the page saves or pushes at its `change`
   is typed and committed with `commit_field(field, value)` of `helpers.py`,
