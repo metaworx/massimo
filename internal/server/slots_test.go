@@ -45,17 +45,12 @@ func startSlotsCube(t *testing.T, free int, seed func(st *store.Store, cubeID in
 }
 
 // readings is how many readings of the free slots the server took.
-func (c *slotsCube) readings() int {
-	w := &c.s.runtimes()[0].slots
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.readings
-}
+func (c *slotsCube) readings() int { return c.s.runtimes()[0].slots.readings.n() }
 
 // waitReadings waits until the server took n readings.
 func (c *slotsCube) waitReadings(t *testing.T, n int) {
 	t.Helper()
-	testkit.Eventually(t, "the reading of the free slots", func() bool { return c.readings() == n })
+	waitSteps(t, "the reading of the free slots", &c.s.runtimes()[0].slots.readings, n)
 }
 
 // reconnect makes the server read a new greeting and waits until it

@@ -61,17 +61,12 @@ func startClockCube(t *testing.T, at time.Time, opts ...startOpt) (*rig, *testki
 }
 
 // clockChecks is how many greetings the server checked the clock of.
-func clockChecks(r *rig) int {
-	w := &r.rt.clockCheck
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.checks
-}
+func clockChecks(r *rig) int { return r.rt.clockCheck.checks.n() }
 
 // waitClockChecks waits until the server checked n greetings.
 func waitClockChecks(t *testing.T, r *rig, n int) {
 	t.Helper()
-	testkit.Eventually(t, "the check of the Cube's clock", func() bool { return clockChecks(r) == n })
+	waitSteps(t, "the check of the Cube's clock", &r.rt.clockCheck.checks, n)
 }
 
 // clockReconnect makes the server read a new greeting and waits until it

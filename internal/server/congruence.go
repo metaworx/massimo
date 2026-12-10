@@ -100,7 +100,7 @@ type congruence struct {
 	seeded   bool // the log's unsettled findings taken
 	active   map[string]*activeMismatch
 	settling map[cube.RFAddress]*settling
-	checks   int // the checks run, which the tests wait for
+	checks   stepCount // the checks run, counted once their events are out; the tests wait for it
 }
 
 // activeMismatch is a finding warned of and not cleared.
@@ -446,9 +446,7 @@ func (s *Server) checkMismatches(ctx context.Context, rt *runtime) {
 	for _, ev := range evs {
 		rt.emit(ev)
 	}
-	c.mu.Lock()
-	c.checks++
-	c.mu.Unlock()
+	c.checks.done()
 }
 
 // mismatchEvent is the log's mismatch event of a finding: found at warn,
