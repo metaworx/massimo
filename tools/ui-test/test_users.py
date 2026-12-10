@@ -9,10 +9,11 @@ import re
 
 import pytest
 
-from conftest import URL, address_failures, api_call
+from conftest import URL, address_failures, api_call, case_ended, keys_only_page, raw_call, status_with
 from helpers import (KEY_COPY, NAME_BAD, NAME_TAKEN, OWNER_PASSWORD, answer_ask, assert_busy, cleanup, close_fold, copies, frames, grant_clipboard,
-                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, owner_page, proofs_of, safe_route, scroll_width,
-                     show_view, sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in)
+                     held_timers, hold, icon_after_last_line, named_buttons, open_fold, own_id, proofs_of, safe_route, scroll_width, show_view,
+                     sign_out, stub_me, undo, unhold, wait_held, wait_rooms, wait_until, sign_in, remove_user, revoke_keys, INTEGRATION_USERS,
+                     INTEGRATION_UUID, ON_BEHALF_HEADER, PHONE_USER, own_page)
 
 
 def test_users_and_roles(page, case):
@@ -68,19 +69,6 @@ def test_panel_heads(page, case):
     show_view(page, "tiles")
 
 
-INTEGRATION = "01a1e000-0000-7000-8000-000000000001"
-PHONE = INTEGRATION + ":" + "a" * 32
-INTEGRATION_USERS = [
-    {"name": INTEGRATION + ":", "display_name": "Home", "display": "Home", "role": "integration", "disabled": False, "has_password": False,
-     "auth_version": 1, "created_at": "2026-11-16T10:00:00Z", "updated_at": "2026-11-16T10:00:00Z",
-     "may": {"manage": True, "password": True}, "integration": {"key": INTEGRATION, "uuid": INTEGRATION}},
-    {"name": PHONE, "display_name": "Anna's phone", "display": "Home › Anna's phone, as operator", "role": "integration",
-     "disabled": False, "has_password": False, "auth_version": 1, "created_at": "2026-11-16T10:00:00Z", "updated_at": "2026-11-16T10:00:00Z",
-     "may": {"manage": True, "password": True},
-     "integration": {"key": INTEGRATION, "uuid": INTEGRATION, "id": "a" * 32, "name": "Anna's phone", "linked_to": "operator"}},
-]
-
-
 def test_integration_users_by_their_chain(page, case, reads):
     """An integration's users (the list stubbed) are shown by their
     chain, "<the integration's name> › <the user's>, as <login name>",
@@ -89,21 +77,21 @@ def test_integration_users_by_their_chain(page, case, reads):
     def answer(body):
         for u in body:
             if u["name"] == "operator":
-                u["links"] = [{"integration": INTEGRATION, "id": "a" * 32, "name": "Anna's phone", "display": "Home › Anna's phone"}]
+                u["links"] = [{"integration": INTEGRATION_UUID, "id": "a" * 32, "name": "Anna's phone", "display": "Home › Anna's phone"}]
         return body + INTEGRATION_USERS
 
     reads.change("**/api/v1/users", answer)
     try:
         show_view(page, "system")
-        phone = f".user-panel[data-name='{PHONE}']"
+        phone = f".user-panel[data-name='{PHONE_USER}']"
         assert wait_until(page, f"!!document.querySelector(\"{phone}\")", 5), "the integration's user listed"
         assert page.locator(f"{phone} > summary .panel-name").inner_text() == "Home › Anna's phone, as operator", "by its chain"
         assert page.locator(f"{phone} > summary .mono").count() == 0, "without its login name"
         assert page.evaluate("t('users.integrationUser')") in page.locator(f"{phone} > summary").inner_text(), "marked an integration's user"
-        own = f".user-panel[data-name='{INTEGRATION}:']"
+        own = f".user-panel[data-name='{INTEGRATION_UUID}:']"
         assert page.locator(f"{own} > summary .panel-name").inner_text() == "Home", "the integration's own by its name"
         links = page.locator(".user-panel[data-name='operator'] .user-integration-links").text_content()
-        assert "Home › Anna's phone" in links and INTEGRATION not in links, f"the operator's panel names it by its chain: {links}"
+        assert "Home › Anna's phone" in links and INTEGRATION_UUID not in links, f"the operator's panel names it by its chain: {links}"
         named_buttons(page, "System settings → Users, an integration's users")
         assert scroll_width(page) <= case.width, "no horizontal scroll with an integration's users"
     finally:
@@ -121,7 +109,7 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
     offered the password's removal, which sends an empty one, and the
     key's Revoke; a regular user's panel offers all three as before (AP
     LooseEnds, D1)."""
-    held = [dict(u, has_password=u["name"] == PHONE) for u in INTEGRATION_USERS]
+    held = [dict(u, has_password=u["name"] == PHONE_USER) for u in INTEGRATION_USERS]
     reads.change("**/api/v1/users", lambda body: body + held)
     reads.change("**/api/v1/login/providers", lambda body: PROVIDERS)
     held_key = {"id": 901, "kind": "api", "label": "from before", "created_at": "2026-11-16T10:00:00Z"}
@@ -140,14 +128,14 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
         sent.append(route.request.post_data_json)
         route.fulfill(status=200, content_type="application/json", body=json.dumps(dict(held[1], has_password=False)))
 
-    stubbed = f"**/api/v1/users/{INTEGRATION}*/**"
+    stubbed = f"**/api/v1/users/{INTEGRATION_UUID}*/**"
     routed = safe_route(page, stubbed, keys_and_identities)
-    phone_path = re.compile(r"/api/v1/users/" + INTEGRATION + r"(%3A|:)" + "a" * 32 + r"$")
+    phone_path = re.compile(r"/api/v1/users/" + INTEGRATION_UUID + r"(%3A|:)" + "a" * 32 + r"$")
     put_routed = safe_route(page, phone_path, put_phone)
     try:
         show_view(page, "system")
         line = page.evaluate("t('users.integrationNoSignIn')")
-        for name in (INTEGRATION + ":", PHONE, "operator"):
+        for name in (INTEGRATION_UUID + ":", PHONE_USER, "operator"):
             panel = page.locator(f".user-panel[data-name='{name}']")
             panel.wait_for()
             panel.locator("> summary").click()
@@ -159,11 +147,11 @@ def test_an_integrations_user_has_no_way_in(page, case, reads):
             assert said.count() == (0 if regular else 1), f"{name}: the line"
             if not regular:
                 assert said.inner_text() == line, f"{name}: the line's words"
-            assert panel.locator(".remove-password").count() == (1 if name == PHONE else 0), f"{name}: the held password's removal"
+            assert panel.locator(".remove-password").count() == (1 if name == PHONE_USER else 0), f"{name}: the held password's removal"
             # an integration's key is always held to the idle limit: no Keep while unused; the regular user's,
             # which the owner manages, has it (AP KeyLife, Block 3); its Change… has the end date alone (Block 4)
             assert panel.locator(".key-keep").count() == (1 if regular else 0), f"{name}: Create key's Keep while unused"
-            if name == PHONE:
+            if name == PHONE_USER:
                 row = panel.locator(f".user-tokens li[data-id='{held_key['id']}']")
                 row.wait_for()
                 assert row.locator(".revoke-token").count() == 1, "the held key's Revoke"
@@ -212,19 +200,19 @@ def test_an_integrations_role_choice_stays_within_its_maximum(page, case, reads)
     try:
         show_view(page, "system")
         line = page.evaluate("t('users.roleAboveMax')")
-        own = page.locator(f".user-panel[data-name='{INTEGRATION}:']")
+        own = page.locator(f".user-panel[data-name='{INTEGRATION_UUID}:']")
         own.wait_for()
         own.locator("> summary").click()
         assert role_choice(own) == within, f"the integration's own user: {role_choice(own)}"
-        assert own.locator(f"[id='user-{INTEGRATION}:-role-hint']").count() == 0, "no line under a role within the maximum"
-        phone = page.locator(f".user-panel[data-name='{PHONE}']")
+        assert own.locator(f"[id='user-{INTEGRATION_UUID}:-role-hint']").count() == 0, "no line under a role within the maximum"
+        phone = page.locator(f".user-panel[data-name='{PHONE_USER}']")
         phone.locator("> summary").click()
         select = phone.locator("select[name='role']")
         assert role_choice(phone) == within + ["owner"], f"the stored owner kept: {role_choice(phone)}"
         assert select.input_value() == "owner", "the stored owner chosen"
-        hint = phone.locator(f"[id='user-{PHONE}-role-hint']")
+        hint = phone.locator(f"[id='user-{PHONE_USER}-role-hint']")
         assert hint.is_visible() and hint.inner_text() == line, "the line under it"
-        assert select.get_attribute("aria-describedby") == f"user-{PHONE}-role-hint", "the choice described by the line"
+        assert select.get_attribute("aria-describedby") == f"user-{PHONE_USER}-role-hint", "the choice described by the line"
         select.select_option("guest")
         hint.wait_for(state="detached")  # no line while a role within the maximum is chosen
         select.select_option("owner")
@@ -250,7 +238,7 @@ def test_an_integrations_role_choice_stays_within_its_maximum(page, case, reads)
 def none_of_theirs(page):
     """The stubbed users' sessions, keys and identities, which an open
     panel reads, answered with none; the pattern and its handler."""
-    pattern = f"**/api/v1/users/{INTEGRATION}*/**"
+    pattern = f"**/api/v1/users/{INTEGRATION_UUID}*/**"
     return pattern, safe_route(page, pattern, lambda route: route.fulfill(status=200, content_type="application/json", body="[]"))
 
 
@@ -268,11 +256,11 @@ def test_a_chosen_role_stays_when_the_maximum_narrows(page, case, reads):
     pattern, routed = none_of_theirs(page)
     try:
         show_view(page, "system")
-        phone = page.locator(f".user-panel[data-name='{PHONE}']")
+        phone = page.locator(f".user-panel[data-name='{PHONE_USER}']")
         phone.wait_for()
         phone.locator("> summary").click()
         select = phone.locator("select[name='role']")
-        hint = phone.locator(f"[id='user-{PHONE}-role-hint']")
+        hint = phone.locator(f"[id='user-{PHONE_USER}-role-hint']")
         select.select_option("operator")
         assert hint.count() == 0, "no line under a role within the maximum"
         roles["now"] = ["guest", "integration"]
@@ -284,7 +272,7 @@ def test_a_chosen_role_stays_when_the_maximum_narrows(page, case, reads):
         assert phone.locator("form button[type=submit]").is_enabled(), "Save still on"
         select.select_option("integration")
         hint.wait_for(state="detached")
-        assert wait_until(page, f"[...document.querySelectorAll(\"[id='user-{PHONE}-role'] option\")].map((o) => o.value).join() === 'guest,integration'", 5), \
+        assert wait_until(page, f"[...document.querySelectorAll(\"[id='user-{PHONE_USER}-role'] option\")].map((o) => o.value).join() === 'guest,integration'", 5), \
             f"the stored role chosen back: operator offered no more ({role_choice(phone)})"
     finally:
         page.unroute(pattern, routed)
@@ -315,12 +303,12 @@ def test_a_role_beyond_the_maximum_is_offered_no_more_once_saved(page, case, rea
         stored["role"] = sent[-1].get("role", stored["role"])
         route.fulfill(status=200, content_type="application/json", body=json.dumps(theirs()))
 
-    phone_path = re.compile(r"/api/v1/users/" + INTEGRATION + r"(%3A|:)" + "a" * 32 + r"$")
+    phone_path = re.compile(r"/api/v1/users/" + INTEGRATION_UUID + r"(%3A|:)" + "a" * 32 + r"$")
     put_routed = safe_route(page, phone_path, put)
     pattern, routed = none_of_theirs(page)
     try:
         show_view(page, "system")
-        phone = page.locator(f".user-panel[data-name='{PHONE}']")
+        phone = page.locator(f".user-panel[data-name='{PHONE_USER}']")
         phone.wait_for()
         phone.locator("> summary").click()
         assert role_choice(phone) == within + ["owner"], f"the stored owner kept: {role_choice(phone)}"
@@ -328,10 +316,10 @@ def test_a_role_beyond_the_maximum_is_offered_no_more_once_saved(page, case, rea
         phone.locator("form button[type=submit]").click()
         assert wait_until(page, "document.getElementById('users-msg').classList.contains('ok')", 5), "saved"
         assert sent == [{"role": "guest"}], f"guest sent: {sent}"
-        assert wait_until(page, f"[...document.querySelectorAll(\"[id='user-{PHONE}-role'] option\")].map((o) => o.value).join() === 'guest,integration'", 5), \
+        assert wait_until(page, f"[...document.querySelectorAll(\"[id='user-{PHONE_USER}-role'] option\")].map((o) => o.value).join() === 'guest,integration'", 5), \
             f"owner offered no more: {role_choice(phone)}"
         assert phone.locator("select[name='role']").input_value() == "guest", "guest chosen, as stored"
-        assert phone.locator(f"[id='user-{PHONE}-role-hint']").count() == 0, "no line"
+        assert phone.locator(f"[id='user-{PHONE_USER}-role-hint']").count() == 0, "no line"
     finally:
         page.unroute(pattern, routed)
         page.unroute(phone_path, put_routed)
@@ -347,7 +335,7 @@ def test_profile_of_an_integrations_user(page, case, reads):
     (AP LooseEnds, D1)."""
     def as_integration(body):
         if body.get("user"):
-            body["user"]["integration"] = {"key": INTEGRATION, "uuid": INTEGRATION, "id": "b" * 32, "name": "Anna"}
+            body["user"]["integration"] = {"key": INTEGRATION_UUID, "uuid": INTEGRATION_UUID, "id": "b" * 32, "name": "Anna"}
         return body
 
     reads.change("**/api/v1/login/providers", lambda body: PROVIDERS)
@@ -415,14 +403,6 @@ def test_profile_failure_in_the_toast(page, case, watch):
         page.unroute(path, routed)
         api_call("DELETE", "api/v1/users/owner/tokens/%d" % other["id"])
     show_view(page, "tiles")
-
-
-def revoke_keys(prefix):
-    """The operator's API keys whose label starts with prefix are
-    revoked, so that the four cases leave the server as they found it."""
-    for tk in api_call("GET", "api/v1/users/operator/tokens") or []:
-        if (tk.get("label") or "").startswith(prefix):
-            api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
 
 
 # The password of the owners the key tests make, who sign in by it.
@@ -766,7 +746,7 @@ def test_keep_while_unused(new_context, case, watch, guard):
     puts, posts = [], []
     focused = "document.activeElement && document.activeElement.matches(%r)"
     try:
-        page = owner_page(new_context, guard, watch, URL, keeper(name))
+        page = own_page(new_context, guard, watch, token=keeper(name), ready="started")
         page.on("request", lambda r: puts.append(r.post_data_json) if r.method == "PUT" and "/users/operator/tokens/" in r.url else None)
         page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/users/operator/tokens") else None)
         show_view(page, "system")
@@ -882,7 +862,7 @@ def test_change_on_the_key_the_page_holds(new_context, case, watch, guard, how):
         keeper(name)
         made = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "phone"})
         token = made["token"] if how == "key" else api_call("POST", "api/v1/login/key", {"label": "ui-test"}, token=made["token"])["token"]
-        page = owner_page(new_context, guard, watch, URL, token)
+        page = own_page(new_context, guard, watch, token=token, ready="started")
         puts = proofs_of(page, "/tokens/")
         show_view(page, "profile")
         held = f"#profile-tokens li[data-id='{made['id']}']"
@@ -921,10 +901,7 @@ def test_no_keep_for_who_manages_nobody(new_context, case, watch, guard):
         key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a key of the viewer's"})
         dated = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a dated key", "expires_at": "2031-02-03T11:30:00Z"})
         kept = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "a kept key", "idle_exempt": True}, token=keeper(owner))
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "pass-word-kv-71")
         show_view(page, "profile")
@@ -1404,7 +1381,6 @@ def test_new_secret(page, case):
     secret, then a question that did not say the keys made with it stay.
     The page holds a session of the owner's, its password just entered
     (fresh_session), so that nothing is asked (AP KeyLife v1.3, Block 9)."""
-    from test_login import status_with
     prefix = f"ui-test-rekey-{case.width}-{case.lang}-"
     revoke_keys(prefix)
     grant_clipboard(page)
@@ -1532,11 +1508,6 @@ def test_revoke_ends_after_the_limit(page, case, watch):
         unhold(page, path, held)
         revoke_keys(prefix)
     show_view(page, "tiles")
-
-
-def remove_user(name):
-    """A user the test made, gone again; none is fine (a 404)."""
-    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
 
 
 def test_an_unchanged_end_date_is_not_sent(page, case):
@@ -1898,10 +1869,7 @@ def test_manager_sets_passwords_but_not_the_owners(new_context, case, watch, gua
     name = f"mgr-{case.width}-{case.lang}"
     api_call("POST", "api/v1/users", {"name": name, "role": "manager", "password": "mgr-pass-1"})
     try:
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "mgr-pass-1")
         show_view(page, "system")
@@ -1937,7 +1905,6 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
     outrank integration either, sees no line under that role. Fails on
     the tree before, where Users was drawn for a holder of users, guests
     or passwords alone."""
-    from test_integrations import HEADER, _end, raw_call
     tag = f"{case.width}{case.lang}"
     key, name, manager = f"igs{tag}", f"igs-{tag}", f"igm-{tag}"
     # of this run's own: its next repeat on the server would join this one's integration, disabled
@@ -1955,12 +1922,9 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         status, got = raw_call("GET", f"api/v1/integrations/requests/{uuid}?code={req['code']}")
         assert status == 200 and got["key"], "the key collected"
         on_behalf = f"id={subject}; level=view; name=Anna; instance={instance}"
-        status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + got["key"], HEADER: on_behalf})
+        status, me = raw_call("GET", "api/v1/me", headers={"Authorization": "Bearer " + got["key"], ON_BEHALF_HEADER: on_behalf})
         assert status == 200 and me["acts_for"]["id"] == subject, "the integration's user made by its first call"
-        ctx = new_context()
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, name, "holder-pass-1")
         show_view(page, "system")
@@ -2009,7 +1973,7 @@ def test_an_integrations_holder_manages_its_users(new_context, case, watch, guar
         cleanup(lambda: undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name)),
                 lambda: undo(f"the user {manager}", lambda: api_call("DELETE", "api/v1/users/" + manager)),
                 lambda: undo(f"the role {key}", lambda: api_call("DELETE", "api/v1/roles/" + key)),
-                lambda: _end(uuid),
+                lambda: case_ended(uuid),
                 lambda: undo(f"the user {theirs[2]}", lambda: api_call("DELETE", "api/v1/users/" + theirs[2])))
 
 
@@ -2024,7 +1988,7 @@ def test_remove_the_password_follows_may_password(page, case, reads):
     held, routed = none_of_theirs(page)
     try:
         show_view(page, "system")
-        sel = f".user-panel[data-name='{PHONE}']"
+        sel = f".user-panel[data-name='{PHONE_USER}']"
         page.locator(sel).wait_for()
         open_fold(page, sel)
         assert page.locator(f"{sel} .remove-user").is_visible(), "Remove offered"
@@ -2054,17 +2018,6 @@ def test_add_a_user_for_users_or_guests_alone(page, case):
         page.unroute("**/api/v1/me")
         page.evaluate("loadMe()")
     show_view(page, "tiles")
-
-
-def keys_only_page(new_context, guard, watch, name):
-    """A page of its own signed in with a key of name, an operator made
-    anew with keys only, no password (POST /api/v1/users without one): the
-    owner of the suite's token has one (OWNER_PASSWORD; AP KeyLife v1.3,
-    D41-A). The test removes the user (remove_user)."""
-    remove_user(name)
-    api_call("POST", "api/v1/users", {"name": name, "role": "operator"})
-    key = api_call("POST", f"api/v1/users/{name}/tokens", {"label": "ui-test"})["token"]
-    return owner_page(new_context, guard, watch, URL, key)
 
 
 def test_profile_offers_a_first_password(new_context, case, watch, guard):

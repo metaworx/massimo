@@ -27,17 +27,14 @@ upgrade of a version-1 user at its sign-in registers the password it
 signed in with, of any length (the sign-in's own wrong passwords, of
 five characters, are test_login.py's)."""
 import json
-import os
 
 import pytest
 
-from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, frames, safe_route, scroll_width, show_view, sign_in, wait_held, wait_until
-from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
-from test_password_eye import fresh_page
-from test_users import keys_only_page, remove_user
+from conftest import TOKEN, api_call, keys_only_page
+from helpers import (OPERATOR_PASSWORD, frames, safe_route, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER,
+                     PASSWORD_CASES, REAL_REGISTER, SAME_LINE, STUB_REGISTER, WATCH_LINE, mismatch_said_once, owner_card, requests_noted, rule_line,
+                     user_writes, page_text)
 
-CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "password", "testdata", "cases.json")
 
 SHORT = "mxtqvzl"  # seven letters, refused
 FINE = "mxtqvzlp"  # eight, the fewest taken
@@ -46,48 +43,10 @@ COMMON = "PassWord1"  # not on the list as typed, only once lower-cased
 
 LIST = "**/ui/common-passwords.bin"
 
-# The field's description as it stands: the line it names, its role, its
-# text, the sign beside the words (the symbol of its icon), the line's
-# height, whether the field is marked invalid; and the top of the row
-# after the field's, which the line must not move.
-LINE = """(id) => {
-  const f = document.getElementById(id);
-  const d = f.getAttribute('aria-describedby');
-  const l = d ? document.getElementById(d) : null;
-  const row = f.closest('.field');
-  const next = row && row.nextElementSibling;
-  if (!l) return {id: d, line: false};
-  const use = l.querySelector('use');
-  return {id: d, line: true, role: l.getAttribute('role'), text: l.textContent, sign: use ? use.getAttribute('href') : null,
-          invalid: f.getAttribute('aria-invalid'),
-          height: Math.round(l.getBoundingClientRect().height), next: next ? Math.round(next.getBoundingClientRect().top) : null};
-}"""
-
-# From now on, a count of what is written into the line, or into its
-# parent's list of children (window.__lineWrites), and the line's element
-# itself, which must stay the same one (window.__lineEl).
-WATCH_LINE = """(id) => {
-  window.__lineWrites = 0;
-  const l = document.getElementById(document.getElementById(id).getAttribute('aria-describedby'));
-  window.__lineEl = l;
-  if (window.__lineWatch) window.__lineWatch.disconnect();
-  window.__lineWatch = new MutationObserver((records) => { window.__lineWrites += records.length; });
-  window.__lineWatch.observe(l, {childList: true, characterData: true, subtree: true});
-  window.__lineWatch.observe(l.parentElement, {childList: true});
-}"""
-SAME_LINE = "(id) => document.getElementById(document.getElementById(id).getAttribute('aria-describedby')) === window.__lineEl"
 
 # Whether any of the words is shown on the page (innerText leaves out the
 # line's hidden texts, which hold its place).
 SHOWN = "(ws) => ws.filter((w) => document.body.innerText.includes(w))"
-
-
-def words(page, key):
-    return page.evaluate("(k) => t(k)", key)
-
-
-def line(page, field):
-    return page.evaluate(LINE, field)
 
 
 def check_line(page, field):
@@ -99,18 +58,18 @@ def check_line(page, field):
     f = page.locator("#" + field)
     f.fill("")
     frames(page)
-    s = line(page, field)
+    s = rule_line(page, field)
     assert s["line"] and s["id"] == field + "-rule", f"{field}: described by its rule's line: {s}"
     assert s["role"] == "status", f"{field}: the line is a status region: {s}"
-    assert s["text"] == words(page, "password.hint") and s["sign"] == "#icon-info", f"{field}: empty, the hint with its sign: {s}"
+    assert s["text"] == page_text(page, "password.hint") and s["sign"] == "#icon-info", f"{field}: empty, the hint with its sign: {s}"
     seen = [s]
     page.evaluate(WATCH_LINE, field)
     for value, key, sign in ((SHORT, "password.tooShort", "#mark-warn"), (FINE, "password.fine", "#icon-check"),
                              (LONG, "password.tooLong", "#mark-warn")):
         f.fill(value)
         frames(page)
-        s = line(page, field)
-        assert s["text"] == words(page, key) and s["sign"] == sign, f"{field}: {len(value)} characters, {key} with its sign: {s}"
+        s = rule_line(page, field)
+        assert s["text"] == page_text(page, key) and s["sign"] == sign, f"{field}: {len(value)} characters, {key} with its sign: {s}"
         seen.append(s)
     assert page.evaluate(SAME_LINE, field), f"{field}: the line is the same element through its changes"
     assert len({(x["height"], x["next"]) for x in seen}) == 1, f"{field}: the line keeps its place, the next row unmoved: {seen}"
@@ -122,7 +81,7 @@ def check_line(page, field):
     assert f.input_value() == FINE + "ab", f"{field}: typed on"
     assert page.evaluate("window.__lineWrites") == 0, f"{field}: a ninth and a tenth character write nothing into the line"
     assert page.evaluate(SAME_LINE, field), f"{field}: and leave it the same element"
-    assert line(page, field)["text"] == words(page, "password.fine"), f"{field}: still fine"
+    assert rule_line(page, field)["text"] == page_text(page, "password.fine"), f"{field}: still fine"
     page.evaluate("() => { window.__lineWatch.disconnect(); }")
     f.fill("")
     frames(page)
@@ -141,17 +100,17 @@ def check_refusal(page, field, msg=None):
     f.focus()
     f.press("Enter")
     frames(page)
-    s = line(page, field)
-    assert s["text"] == words(page, "password.refusedShort") and s["sign"] == "#mark-warn", f"{field}: the refusal said under the field: {s}"
+    s = rule_line(page, field)
+    assert s["text"] == page_text(page, "password.refusedShort") and s["sign"] == "#mark-warn", f"{field}: the refusal said under the field: {s}"
     assert s["invalid"] == "true", f"{field}: marked invalid: {s}"
     assert page.evaluate("document.activeElement.id") == field, f"{field}: the focus in the field"
     if msg:
         assert page.evaluate("(sel) => document.querySelector(sel).textContent", msg) == "", f"{field}: the form's line says nothing of it"
     f.press_sequentially("x")
     frames(page)
-    s = line(page, field)
-    assert s["text"] == words(page, "password.fine") and s["invalid"] is None, f"{field}: an eighth character, it can be set: {s}"
-    too = page.evaluate(SHOWN, [words(page, k) for k in ("password.tooShort", "password.refusedShort")])
+    s = rule_line(page, field)
+    assert s["text"] == page_text(page, "password.fine") and s["invalid"] is None, f"{field}: an eighth character, it can be set: {s}"
+    too = page.evaluate(SHOWN, [page_text(page, k) for k in ("password.tooShort", "password.refusedShort")])
     assert not too, f"{field}: nothing on the page says it is too short: {too}"
 
 
@@ -185,37 +144,12 @@ def check_reset(page, field, reset):
     f.focus()
     f.press("Enter")
     frames(page)
-    assert line(page, field)["invalid"] == "true", f"{field}: refused"
+    assert rule_line(page, field)["invalid"] == "true", f"{field}: refused"
     page.locator(reset).click()
     frames(page)
-    s = line(page, field)
-    assert f.input_value() == "" and s["invalid"] is None and s["text"] == words(page, "password.hint"), \
+    s = rule_line(page, field)
+    assert f.input_value() == "" and s["invalid"] is None and s["text"] == page_text(page, "password.hint"), \
         f"{field}: emptied by Reset, not marked, the hint: {s}"
-
-
-# registerPassword of login.js replaced by one that notes the password it
-# is given and answers a record the server is not asked for; the real one
-# kept, to be put back.
-STUB_REGISTER = """() => {
-  window.__registered = [];
-  if (!window.__realRegister) window.__realRegister = registerPassword;
-  registerPassword = async (name, password) => { window.__registered.push(password); return { record: "r", ksf: "m=19456,t=2,p=1" }; };
-}"""
-REAL_REGISTER = "() => { if (window.__realRegister) { registerPassword = window.__realRegister; delete window.__realRegister; } }"
-
-
-def writes(page):
-    """The requests other than GET the page sends from now on to the users'
-    routes and the sign-in's, as (method, URL), and the function that stops
-    counting them; the page's own pushes of its preferences are no
-    password's."""
-    out = []
-
-    def note(r):
-        if r.method != "GET" and ("/api/v1/users" in r.url or "/api/v1/login" in r.url):
-            out.append((r.method, r.url))
-    page.on("request", note)
-    return out, lambda: page.remove_listener("request", note)
 
 
 def test_the_page_answers_each_case_as_go(page, case):
@@ -231,7 +165,7 @@ def test_the_page_answers_each_case_as_go(page, case):
     turning a lone surrogate into U+FFFD) and Go checks only the command
     line's and the API's plain passwords. Fails on the page before: there
     was no rule, and no handle."""
-    with open(CASES, encoding="utf-8") as f:
+    with open(PASSWORD_CASES, encoding="utf-8") as f:
         file = json.load(f)
     cases, hashes = file["cases"], file["hashes"]
     assert len(cases) >= 10 and len(hashes) >= 5, f"the cases read: {len(cases)}, the hashes: {len(hashes)}"
@@ -257,7 +191,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     differing and too short; a fill that fires no input event (a password
     manager's) brought into the line at the submit and by its change
     event; eight characters create the owner."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     check_line(page, "setup-password")
     made = []
@@ -270,7 +204,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     page.locator("#setup-password").fill(SHORT)
     submit.click()
     frames(page)
-    assert line(page, "setup-password")["text"] == words(page, "password.refusedShort"), "differing and too short: too short first"
+    assert rule_line(page, "setup-password")["text"] == page_text(page, "password.refusedShort"), "differing and too short: too short first"
     assert page.locator("#setup-msg").inner_text() == "", "and not the mismatch"
     assert page.evaluate("document.activeElement.id") == "setup-password", "the focus in Password"
     page.locator("#setup-password").fill(FINE)
@@ -282,16 +216,16 @@ def test_the_first_owners_form(new_context, case, watch, guard):
     frames(page)
     page.evaluate("(v) => { document.getElementById('setup-password').value = v; document.getElementById('setup-form').requestSubmit(); }", SHORT)
     frames(page)
-    assert line(page, "setup-password")["text"] == words(page, "password.refusedShort"), "a silent fill: the submit reads it"
+    assert rule_line(page, "setup-password")["text"] == page_text(page, "password.refusedShort"), "a silent fill: the submit reads it"
     page.evaluate("(v) => { const f = document.getElementById('setup-password'); f.value = v; f.dispatchEvent(new Event('change', {bubbles: true})); }", FINE)
     frames(page)
-    assert line(page, "setup-password")["text"] == words(page, "password.fine"), "a change event: the line follows"
-    assert not made and not sent(page, "POST", "/register"), "nothing sent"
+    assert rule_line(page, "setup-password")["text"] == page_text(page, "password.fine"), "a change event: the line follows"
+    assert not made and not requests_noted(page, "POST", "/register"), "nothing sent"
     # refused, then a fill without an event that passes: the submit goes through, the mark and Refused gone with it
     page.locator("#setup-password").fill(SHORT)
     submit.click()
     frames(page)
-    assert line(page, "setup-password")["invalid"] == "true", "refused again"
+    assert rule_line(page, "setup-password")["invalid"] == "true", "refused again"
     # the sign-in after the creation held, so that the card stays while the line is read
     page.evaluate("(token) => { signIn = () => new Promise((res) => { window.__letSignIn = () => res({ token }); }); }", TOKEN)
     after = page.evaluate("""async (v) => {
@@ -301,7 +235,7 @@ def test_the_first_owners_form(new_context, case, watch, guard):
       const f = document.getElementById('setup-password');
       return {invalid: f.getAttribute('aria-invalid'), text: document.getElementById('setup-password-rule').textContent};
     }""", FINE)
-    assert after["invalid"] is None and after["text"] == words(page, "password.fine"), f"a silent fill that passes: not marked, fine: {after}"
+    assert after["invalid"] is None and after["text"] == page_text(page, "password.fine"), f"a silent fill that passes: not marked, fine: {after}"
     assert wait_until(page, "typeof window.__letSignIn === 'function'", 5), "the creation reached its sign-in"
     page.evaluate("() => { window.__letSignIn(); }")
     assert wait_until(page, "!document.getElementById('login-dialog').open", 10), "eight characters create the owner"
@@ -332,7 +266,7 @@ def check_profile(page, name):
         route.fulfill(status=200, content_type="application/json", body="{}")
     safe_route(page, f"**/api/v1/users/{name}", user)
     page.evaluate(STUB_REGISTER)
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     try:
         check_reset(page, "me-new", "#me-password-form .form-reset")
         if page.locator("#me-current").is_visible():
@@ -342,7 +276,7 @@ def check_profile(page, name):
         check_refusal(page, "me-new", "#me-password-msg")
         submit_profile(page, SHORT, SHORT + "x")
         frames(page)
-        assert line(page, "me-new")["text"] == words(page, "password.refusedShort"), "differing and too short: too short first"
+        assert rule_line(page, "me-new")["text"] == page_text(page, "password.refusedShort"), "differing and too short: too short first"
         assert page.locator("#me-password-msg").inner_text() == "", "and not the mismatch"
         assert page.evaluate("document.activeElement.id") == "me-new", "the focus in the new password"
         assert not out and page.evaluate("window.__registered") == [], f"nothing registered, nothing sent: {out}"
@@ -377,7 +311,7 @@ def test_my_profiles_set_a_password(new_context, case, watch, guard):
 def test_my_profiles_change_password(new_context, case, watch, guard):
     """My profile of the operator, with a password: Change password, the
     current one typed."""
-    page = fresh_page(new_context, guard, watch)
+    page = own_page(new_context, guard, watch, ready="card")
     sign_in(page, "operator", OPERATOR_PASSWORD)
     show_view(page, "profile")
     if not page.locator("#me-password").evaluate("(d) => d.open"):
@@ -399,7 +333,7 @@ def test_adding_a_user(page, case):
     for n in names:
         remove_user(n)
     show_view(page, "system")
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     try:
         page.locator("#user-add").click()
         page.locator("#user-new-password").wait_for(state="visible")
@@ -412,7 +346,7 @@ def test_adding_a_user(page, case):
         page.locator("#user-new button[type=submit]").click()
         frames(page)
         assert page.evaluate("document.activeElement.id") == "user-new-password", "the focus in the password"
-        assert line(page, "user-new-password")["text"] == words(page, "password.refusedShort"), "the line says it was refused"
+        assert rule_line(page, "user-new-password")["text"] == page_text(page, "password.refusedShort"), "the line says it was refused"
         page.locator("#user-new-password").fill(FINE)
         with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/users")):
             page.locator("#user-new button[type=submit]").click()
@@ -446,7 +380,7 @@ def test_a_users_panel(page, case):
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
     field = f"user-{name}-password"
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     try:
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)

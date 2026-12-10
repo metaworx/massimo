@@ -5,8 +5,7 @@ behind the last button of each group, the display name, the password,
 the sessions and keys and, with a sign-in provider, the linked accounts,
 each labelled and opening its explanation below the group."""
 from conftest import URL, api_call
-from helpers import named_buttons, show_view, wait_rooms
-from test_oidc import CLIENT_ID, SECRET, FakeProvider
+from helpers import named_buttons, show_view, wait_rooms, FakeProvider, OIDC_CLIENT_ID, OIDC_SECRET
 
 KEYS = ["profileName", "profilePassword", "profileTokens", "profileLinked"]
 
@@ -14,7 +13,7 @@ KEYS = ["profileName", "profilePassword", "profileTokens", "profileLinked"]
 def test_profile_help(page, case):
     key = f"help-{case.width}-{case.lang}"
     provider = FakeProvider(f"help-{case.width}-{case.lang}@example.com")
-    api_call("POST", "api/v1/providers", {"key": key, "name": "Help", "issuer": provider.issuer, "client_id": CLIENT_ID, "client_secret": SECRET})
+    api_call("POST", "api/v1/providers", {"key": key, "name": "Help", "issuer": provider.issuer, "client_id": OIDC_CLIENT_ID, "client_secret": OIDC_SECRET})
     try:
         page.goto(URL)
         wait_rooms(page)

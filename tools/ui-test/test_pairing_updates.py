@@ -14,9 +14,8 @@ asked for again."""
 import json
 from datetime import datetime, timedelta, timezone
 
-from conftest import TOKEN, URL
-from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, owner_page, reads_of, replaced, safe_route, show_view, sign_out, taken,
-                     wait_held, wait_until, expire, sign_in)
+from helpers import (OPERATOR_PASSWORD, focus_in_turn, frames, hold, mark, reads_of, replaced, safe_route, show_view, sign_out, wait_held,
+                     wait_until, expire, sign_in, UNLISTED_DEVICE, unlisted_row, own_page, request_taken)
 
 SERIAL = "KEQ0000100"
 PANEL = ".cube-panel[data-serial='%s']" % SERIAL
@@ -46,7 +45,7 @@ def asked(page, call):
     of the GET …/pairing it asks for (taken): it lists the devices that
     joined as the answer has them, and a device a later event listed
     would be gone."""
-    with taken(page, lambda r: r.request.method == "GET" and r.url.endswith("/pairing")):
+    with request_taken(page, "/pairing"):
         page.evaluate(call)
 
 
@@ -184,7 +183,7 @@ def forgotten_after(new_context, guard, watch, leave):
     chosen Cube's rooms are the page's own since UiParts D216, which the
     end of the session forgets and the next user's load reads again,
     where the pairing read them by a request of its own."""
-    page = owner_page(new_context, guard, watch, URL, TOKEN)
+    page = own_page(new_context, guard, watch, token=True, ready="started")
     reads = reads_of(page)
     until = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
     reads.change(PAIRING, running(until))
@@ -263,9 +262,8 @@ def test_put_into_a_room_gives_its_first_field_the_focus_at_once(page, case):
     """Put into a room… of a device without a room gives the focus to the
     form's first field in the drawing that shows it. Fails on the page
     before, where an effect gave it a frame later."""
-    from test_sign_out_late import UNLISTED, unlisted_row
     row = unlisted_row(page)
-    sel = "#unlisted .device[data-rf='%s']" % UNLISTED["rf_address"]
+    sel = "#unlisted .device[data-rf='%s']" % UNLISTED_DEVICE["rf_address"]
     try:
         assert focus_in_turn(page, sel + " .put-open", sel + " form.pair-device-form :is(input, select)"), \
             "the form's first field takes the focus in the drawing that shows it"

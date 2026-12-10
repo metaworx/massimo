@@ -34,7 +34,7 @@ toggle_fold take a fold's toggle event before a test acts inside it.
 commit_field types a value into a field and commits it with one change
 event, as a person's typing and leaving the field does.
 wait_started waits for the page's start, the page fixture's and
-owner_page's, and says on a timeout which read it waited for; answered
+own_page's, and says on a timeout which read it waited for; answered
 waits until the page has read all it reads now, a read it starts only
 after another has answered among them. boxes reads several elements'
 boxes at one moment, for a check that compares where they are.
@@ -58,17 +58,22 @@ one scaled_ms, a look's of settled look_ms, which the idioms guard keeps
 not scaled: ApiReads.answered's quiet time, scroll_settled's still frames,
 a fixed pause.
 """
+import base64
 import contextlib
+import hashlib
 import json
 import math
 import os
 import re
 import secrets
 import sys
+import threading
 import time
 import urllib.error
+import urllib.parse
 import weakref
 from datetime import datetime, timedelta, timezone
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import Error
@@ -670,6 +675,12 @@ def taken(page, predicate, seconds=5, **kw):
         f"the page read the answer of {answer.request.method} {answer.url} within {scaled(seconds):g} s"
 
 
+def request_taken(page, end, method="GET"):
+    """taken for the page's request of method (a GET) whose URL ends with
+    end: a block whose end waits until the page has read the answer."""
+    return taken(page, lambda r: r.request.method == method and r.url.endswith(end))
+
+
 # --- a held request let go ------------------------------------------------
 
 # The page's own limit for a request's answer, in ms (waitOf of app.js,
@@ -723,6 +734,22 @@ def released(page, route, fallback=False, read=True, **answer):
         assert wait_until(page, "(window.__uiTaken || []).slice(%d).some((a) => a.url === %s)" % (start, json.dumps(info.value.url)), limit), \
             f"the page read the answer of {what} within {scaled(limit):g} s"
     return info.value
+
+
+def answer_all(held, body="{}", status=200, *, page=None, until=None, why="the answers taken"):
+    """Answers every held write with a stub and clears the list: route.fulfill
+    with body (a string, or a dict or list sent as JSON; "{}" by default)
+    and status (200). With until, a script of the page that page waits to
+    turn true afterwards (why says what it shows): a tile whose write is
+    over, say. For the routes of a held list a test fulfils alike; a
+    single request let go with its answer waited for is released."""
+    if not isinstance(body, str):
+        body = json.dumps(body)
+    for route in held:
+        route.fulfill(status=status, content_type="application/json", body=body)
+    held.clear()
+    if until is not None:
+        assert wait_until(page, until, 5), why
 
 
 # The page's poll timer cleared, the one it runs, and handed back.
@@ -2335,7 +2362,7 @@ def wait_started(page, api, seconds=START_SECONDS, selector=".room", state="visi
     """Waits until the page's start is over, its room tiles drawn (the
     element of selector, in state, as wait_for_selector takes it), for
     seconds (scaled): the page fixture's wait after its goto,
-    owner_page's and wait_rooms'. api is an ApiReads made before the
+    own_page's and wait_rooms'. api is an ApiReads made before the
     start; on a timeout an AssertionError names the API reads still open
     and the page's message line, which say which read the start waited
     for."""
@@ -2362,8 +2389,8 @@ def wait_rooms(page, selector=".room", state="visible"):
 # --- the sign-in ------------------------------------------------------------
 
 # The sign-in card is open, and the leaving dialog the page asks first.
-_DIALOG_OPEN = "document.getElementById('login-dialog').open"
-_LEAVING = "#leaving dialog.forms-dialog"
+DIALOG_OPEN = "document.getElementById('login-dialog').open"
+LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 
 _SIGN_IN_WAITS = ("rooms", "started", None)
 
@@ -2397,7 +2424,7 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
     this helper, and no test signs in with a card of its own."""
     assert wait in _SIGN_IN_WAITS, f"sign_in: wait is one of {_SIGN_IN_WAITS}, not {wait!r}"
     assert (user is not None) != (key is not None), "sign_in: the password way (user, password) or the key's way (key)"
-    assert wait_until(page, _DIALOG_OPEN, 10), "the sign-in asked for"
+    assert wait_until(page, DIALOG_OPEN, 10), "the sign-in asked for"
     seen = stream_tickets(page)
     if user is not None:
         page.locator("#login-user").fill(user)
@@ -2409,7 +2436,7 @@ def sign_in(page, user=None, password=None, *, key=None, wait="rooms"):
         page.locator("#login-key-form button[type=submit]").click()
     if wait is None:
         return
-    assert wait_until(page, f"!({_DIALOG_OPEN})", 10), "the sign-in closed"
+    assert wait_until(page, f"!({DIALOG_OPEN})", 10), "the sign-in closed"
     assert wait_until(page, "!document.body.classList.contains('signed-out')", 5), "the page is shown"
     started_again(page, seen, seconds=START_SECONDS)
     if wait == "rooms":
@@ -2420,16 +2447,16 @@ def expire(page):
     """The session taken as expired: a token the server does not know, and
     a request that meets its 401, which asks for a sign-in."""
     page.evaluate("() => { setToken('expired-session'); loadMe(); }")
-    assert wait_until(page, _DIALOG_OPEN, 5), "the sign-in asked for"
+    assert wait_until(page, DIALOG_OPEN, 5), "the sign-in asked for"
 
 
 def sign_out_asked(page):
     """Sign out, through the leaving dialog where a form has changes."""
     sign_out(page)
-    assert wait_until(page, "%s || !!document.querySelector(%s)?.open" % (_DIALOG_OPEN, json.dumps(_LEAVING)), 5), \
+    assert wait_until(page, "%s || !!document.querySelector(%s)?.open" % (DIALOG_OPEN, json.dumps(LEAVING_DIALOG)), 5), \
         "signed out or asked first"
-    if page.evaluate("!!document.querySelector(%s)?.open" % json.dumps(_LEAVING)):
-        page.locator(_LEAVING + " .dialog-go").click()
+    if page.evaluate("!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG)):
+        page.locator(LEAVING_DIALOG + " .dialog-go").click()
 
 
 def sign_off(page, how):
@@ -2449,6 +2476,25 @@ def sessions_of(user):
     """The ids of the user's live sessions at the server."""
     from conftest import api_call  # conftest imports this file
     return {t["id"] for t in api_call("GET", f"api/v1/users/{user}/tokens") or [] if t.get("kind") == "session"}
+
+
+# --- the users and keys a test makes -------------------------------------
+
+def remove_user(name):
+    """A user the test made, gone again; none is fine (a 404)."""
+    from conftest import api_call  # conftest imports this file
+    undo(f"the user {name}", lambda: api_call("DELETE", "api/v1/users/" + name))
+
+
+def revoke_keys(label, *, exact=False):
+    """The operator's API keys whose label starts with label (with exact,
+    whose label is label) revoked, so that the four cases leave the server
+    as they found it."""
+    from conftest import api_call  # conftest imports this file
+    for tk in api_call("GET", "api/v1/users/operator/tokens") or []:
+        got = tk.get("label") or ""
+        if (got == label) if exact else got.startswith(label):
+            api_call("DELETE", "api/v1/users/operator/tokens/%d" % tk["id"])
 
 
 # --- the password asked again ---------------------------------------------
@@ -2486,25 +2532,132 @@ def answer_ask(page, user, password):
 
 # --- a page of its own ------------------------------------------------------
 
-def owner_page(new_context, guard, watch, url, token, clock=False):
-    """A page of its own with the owner's key token at url, the tiles
-    shown (wait_started) and the stream open, as the fixture page has
-    it: for a test that signs out or meets a 401 (test_pairing_updates.py,
-    test_repair_updates.py); with clock, under Playwright's clock, its
-    time flowing as the real one (page.clock.run_for moves it on), as the
-    mark clock gives the fixture page."""
-    ctx = new_context()
-    if token:
-        ctx.add_init_script(f"localStorage.setItem('massimo.token', {token!r})")
+
+# The script that gives a page the app's JavaScript bridge
+# (fake_bridge.js, window.__fakeBridgeConfig).
+FAKE_BRIDGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_bridge.js")
+
+# What own_page leaves out of a page that stands for itself: no who-is-in stub, no load.
+_BARE = object()
+_KEY = object()
+
+
+def me_route(page, answer):
+    """GET /api/v1/me answered by answer(): a dict, or None for the server's own answer."""
+    def handle(route):
+        body = answer()
+        if body is None:
+            return route.continue_()
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(body))
+    safe_route(page, "**/api/v1/me", handle)
+
+
+def own_page(new_context, guard, watch, me=_BARE, *, app=None, bridge=None, bridge_token=_KEY, more=None, init=None, clock=False, url=None,
+             address="", token=None, ready=None, fresh_preferences=False, **ctx_args):
+    """A page of its own, in a context of its own (ctx_args go to
+    new_context), watched for page errors, its requests noted in
+    page.requests as (method, url): the one starter of the suite's own
+    pages, as options say.
+
+    Alone it is a bare page, not loaded and without the test's token, for
+    a test that signs in by name (sign_in) or loads it itself.
+    With me, the page is loaded at url (the server's by default, address
+    added) with the owner's key as its token and GET /api/v1/me stubbed
+    from its start (me_route): me a dict, or a function that gives one, or
+    None for the server's own answer.
+    token says the key without me: True for the owner's key, a string for
+    another key, False for none, "first" for the owner's key at the page's
+    first load alone, as a browser keeps it, so that a reload after the
+    session ended starts with the token the page kept, where the page
+    fixture's token comes back at every load.
+    app: the login status of the app's bridge (FAKE_BRIDGE), where the
+    page runs in the app, the key in the bridge's configuration
+    (bridge_token, the owner's key by default, None for none; more adds
+    to the configuration), and the page is loaded; bridge: the bridge's
+    whole configuration, for a page that is not a server's (the Connect
+    page).
+    fresh_preferences: the server's preferences cleared first.
+    init: a script run before the page's own. clock: under Playwright's
+    clock, its time flowing until the test pauses it.
+    ready loads the page (even without me) and waits for it: "card", the
+    sign-in card open; "started", the room tiles shown and the stream open."""
+    from conftest import TOKEN, URL, clear_preferences  # conftest imports this file
+    assert ready in (None, "card", "started"), f"own_page: ready is 'card' or 'started', not {ready!r}"
+    assert token in (None, True, False, "first") or isinstance(token, str), f"own_page: token is True, False, 'first' or a key, not {token!r}"
+    stubbed = me is not _BARE
+    if token is None:
+        token = stubbed and app is None and bridge is None
+    if fresh_preferences:
+        clear_preferences()
+    ctx = new_context(**ctx_args)
     if clock:
         ctx.clock.install()
+    in_app = app is not None
+    if app is not None and bridge is None:
+        bridge = {"kind": "server", "token": TOKEN if bridge_token is _KEY else bridge_token, "login": app, **(more or {})}
+    if bridge is not None:
+        ctx.add_init_script(f"window.__fakeBridgeConfig = {json.dumps(bridge)};")
+        ctx.add_init_script(path=FAKE_BRIDGE)
+    elif token == "first":
+        ctx.add_init_script("if (!sessionStorage.getItem('ui-test-token')) {"
+                            f" sessionStorage.setItem('ui-test-token', '1'); localStorage.setItem('massimo.token', {TOKEN!r}); }}")
+    elif token:
+        key = TOKEN if token is True else token
+        ctx.add_init_script(f"localStorage.setItem('massimo.token', {key!r})")
+    if init:
+        ctx.add_init_script(init)
     page = ctx.new_page()
     guard.page = page
     page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
-    page.goto(url)
-    wait_rooms(page)
-    assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
+    page.requests = []
+    page.on("request", lambda r: page.requests.append((r.method, r.url)))
+    if stubbed:
+        me_route(page, me if callable(me) else (lambda: me))
+    if stubbed or ready or in_app:
+        page.goto((url or URL) + address)
+    if ready == "card":
+        page.locator("#login-dialog[open]").wait_for()
+    elif ready == "started":
+        wait_rooms(page)
+        assert wait_until(page, "state.eventsOpen", 10), "the stream is open"
     return page
+
+
+def stub_creation(page, posts=None, *, stage=None):
+    """The owner's creation stubbed: the password's registration and the
+    sign-in in the page (the sign-in's session is the owner's key), and
+    POST /api/v1/users answered 201, its URL noted in posts where a list
+    is given and, with stage (a dict), stage["me"] set to None, so that
+    who is in is the server's own (the owner's key) from then on."""
+    from conftest import TOKEN  # conftest imports this file
+
+    def users(route):
+        if route.request.method != "POST":
+            return route.continue_()
+        if posts is not None:
+            posts.append(route.request.url)
+        if stage is not None:
+            stage["me"] = None
+        route.fulfill(status=201, content_type="application/json", body="{}")
+    safe_route(page, "**/api/v1/users", users)
+    page.evaluate("""(token) => {
+      registerPassword = async () => ({ record: "r", ksf: "m=19456,t=2,p=1" });
+      signIn = async () => ({ token });
+    }""", TOKEN)
+
+
+# --- the page set up, a request told ----------------------------------------
+
+def expert(page, on=True):
+    """Expert mode for this page alone, as the rooms' tests set it: the
+    setting in the page's state, not setSetting, which would store it on
+    the server."""
+    page.evaluate("(on) => { state.settings.expert = on; applySettings(); }", on)
+
+
+def is_read(end, method="GET"):
+    """A test of a request: of method (a GET), its path ending with end."""
+    return lambda r: r.method == method and r.url.split("?")[0].endswith(end)
 
 
 # --- the repairs' routes --------------------------------------------------
@@ -2788,3 +2941,907 @@ class AlertsStub:
     def off(self):
         if not self.page.is_closed():
             self.page.unroute(LOG_ALERTS, self.routed)
+
+
+# --- small helpers of many tests --------------------------------------------
+
+
+def setting(key):
+    """A setting as GET /api/v1/settings gives it."""
+    from conftest import api_call  # conftest imports this file
+    return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
+
+
+def days_ahead(page, days, hhmm):
+    """A day so many days from the page's today at a time, as a date and time field holds it."""
+    return page.evaluate("""([days, hhmm]) => {
+      const d = new Date(), p = (n) => String(n).padStart(2, "0");
+      const w = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+      return w.getFullYear() + "-" + p(w.getMonth() + 1) + "-" + p(w.getDate()) + "T" + hhmm;
+    }""", [days, hhmm])
+
+
+def has_focus(page, sel):
+    """Whether the element of selector has the focus."""
+    return page.evaluate("(s) => document.activeElement === document.querySelector(s)", sel)
+
+
+def open_house(page):
+    """The House panel opened with AUTO."""
+    page.locator("#house-auto").click()
+    page.locator("#house-panel").wait_for(state="visible")
+
+
+def toast_gone(page):
+    """Waits until the page's toast is hidden."""
+    return wait_until(page, "document.getElementById('toast').classList.contains('hidden')", 5)
+
+
+# --- the first owner's card ------------------------------------------------------
+
+OPEN_SERVER = {"mode": "open", "user": None, "role": None, "capabilities": [], "setup": True}
+
+
+_OWNER_SHOWN = "!document.getElementById('setup').classList.contains('hidden')"
+
+
+IN_FIELD = "!!document.activeElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)"
+
+
+OWNER_APP = {"status": {"can": True, "user": "", "ask": "start", "plain": False}}
+
+
+def buttons_wrapped(page):
+    """The first owner's buttons shown whose text takes more than one line,
+    counted by a Range over the text, as assert_login_row counts them."""
+    return page.evaluate("""() => [...document.querySelectorAll('#setup button')].filter((b) => b.offsetParent).filter((b) => {
+      const tops = new Set();
+      for (const n of b.childNodes) {
+        if (n.nodeType !== Node.TEXT_NODE || !n.textContent.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const r of range.getClientRects()) tops.add(Math.round(r.top));
+      }
+      return tops.size > 1;
+    }).map((b) => b.textContent)""")
+
+
+def requests_noted(page, method, end):
+    """The requests of method whose path ends with end, sent so far."""
+    return [u for m, u in page.requests if m == method and u.split("?")[0].endswith(end)]
+
+
+def owner_card(page):
+    """The card open with the first owner's form."""
+    assert wait_until(page, DIALOG_OPEN, 10), "the card opens"
+    assert wait_until(page, _OWNER_SHOWN, 5), "with the first owner's form"
+    frames(page)
+
+
+def card_turned(page):
+    """The card turned to the sign-in: the password's way and its form,
+    the reason said, the first owner's form gone, nothing carried over."""
+    assert wait_until(page, "document.getElementById('setup').classList.contains('hidden')", 5), "the first owner's form gone"
+    assert page.evaluate(DIALOG_OPEN), "the card stays open"
+    assert page.locator("#login-form").is_visible() and page.locator("#login-ways").is_visible(), "the sign-in, its ways shown"
+    assert page.locator("#login-ways .login-way[data-way='password']").get_attribute("aria-pressed") == "true", "the password's way"
+    assert page.evaluate("document.getElementById('login-title').textContent === t('login.title')"), "the sign-in's title"
+    assert page.evaluate("document.getElementById('login-error').textContent === t('setup.exists')"), "it says that the owner exists"
+    assert page.locator("#login-user").input_value() == "", "no name carried into the sign-in"
+
+
+def each_language(page, case, title, check):
+    """check(lang) with each of French, Italian, Dutch and Polish chosen
+    in the card's ☰, the card's title then the words of title in it; the
+    browser's language, the case's, chosen again after, and ☰ closed."""
+    page.locator("#login-menu summary").click()
+    for lang in ("fr", "it", "nl", "pl"):
+        page.locator("#login-lang").select_option(lang)
+        assert wait_until(page, f"i18n.lang === {lang!r} && document.getElementById('login-title').textContent === t({title!r})", 5), \
+            f"the card in {lang}"
+        frames(page)
+        check(lang)
+    page.locator("#login-lang").select_option("auto")
+    assert wait_until(page, f"i18n.lang === {case.lang!r} && document.getElementById('login-title').textContent === t({title!r})", 5), \
+        f"the card in {case.lang} again"
+    page.keyboard.press("Escape")
+    frames(page)
+
+
+def dice_pressed(page):
+    """The dice beside the first owner's Password pressed: the field
+    filled with a suggestion and the rule's line written anew, the part
+    drawn (test_password_suggest.py's press, which imports this module)."""
+    old = page.locator("#setup-password").input_value()
+    page.locator(".pw-box:has(> #setup-password) > .pw-dice").click()
+    assert wait_until(page, f"document.getElementById('setup-password').value !== {old!r} && document.getElementById('setup-password').value !== ''", 5), \
+        "the dice fills Password"
+    assert wait_until(page, "document.getElementById('setup-password-rule').textContent !== ''", 3), "the line written anew"
+    frames(page)
+
+
+# What a submit of a new password typed twice left: the repetition's line,
+# the form's own line (msg) and the field in focus.
+_SAID_ONCE = """([again, msg]) => {
+  const line = document.getElementById(again + '-problem');
+  return {line: line ? line.textContent : null, msg: document.querySelector(msg).textContent,
+          focus: document.activeElement ? document.activeElement.id : null};
+}"""
+
+
+def mismatch_said_once(page, again, msg, what, focus=None):
+    """A submit where the two new passwords differ, the repetition typed,
+    has said it once: on the line under the repetition, again, the form's
+    own line, msg, saying nothing, the focus in the repetition, or in
+    focus where the browser refused a field first (AP MobileApp, D118-A).
+    Fails on the page before: the form's line said it too, and My profile
+    left the focus on Save."""
+    frames(page)
+    s = page.evaluate(_SAID_ONCE, [again, msg])
+    want = {"line": page.evaluate("t('setup.mismatch')"), "msg": "", "focus": focus or again}
+    assert s == want, f"{what}: the mismatch said once, under the repetition: {s}"
+
+
+# --- the integrations the pages show ---------------------------------------------
+
+def menu_mark(page):
+    """☰'s mark's tone, "" for none."""
+    return page.evaluate("(() => { const m = document.querySelector('#nav-menu > summary .mark-sign'); "
+                         "return m ? ([...m.classList].find((c) => c.startsWith('tone-')) || '') : ''; })()")
+
+
+def stub_integrations(page):
+    """GET /api/v1/integrations answered with a request and an integration
+    of the guard's (test_parts_guard.py), the integration's own read with
+    its user; their uuids. The server takes ten registration requests from
+    one address in ten minutes, and the suite's four cases share it: the
+    tests that only read the integrations use this, and only the
+    approval's test makes a request of its own."""
+    reads_of(page).change("**/api/v1/integrations", lambda body: [REQ_STUB, IG_STUB])
+    safe_route(page, f"**/api/v1/integrations/{GUARD_IG}", lambda r: r.fulfill(
+        status=200, content_type="application/json", body=json.dumps(dict(IG_STUB, users=[IG_USER]))))
+    return [GUARD_IG, GUARD_REQ]
+
+
+ON_BEHALF_HEADER = "X-MassimoHA-On-Behalf-Of"
+
+
+GUARD_IG = "01a1e000-0000-7000-8000-00000000a001"
+
+
+GUARD_REQ = "01a1e000-0000-7000-8000-00000000a002"
+
+
+IG_STUB = {"uuid": GUARD_IG, "kind": "homeassistant", "name": "Guard home", "reported_name": "Guard home", "state": "active",
+           "instance_id": "a1" * 16, "url": "http://192.0.2.30:8123", "version": "2026.11.1", "max_caps": ["read", "setpoint"],
+           "key_issued_at": "2026-11-15T10:00:00Z", "created_at": "2026-11-15T10:00:00Z", "seen": True}
+
+
+REQ_STUB = {"uuid": GUARD_REQ, "kind": "homeassistant", "name": "Guard request", "reported_name": "Guard request", "state": "pending",
+            "instance_id": "a2" * 16, "request_code": "GRD-123", "request_remote": "192.0.2.31", "created_at": "2026-11-15T10:00:00Z",
+            "request_expires": "2099-01-01T00:00:00Z"}
+
+
+IG_USER = {"id": "b" * 32, "name": "Guard user", "display": "Guard home › Guard user", "user": GUARD_IG + ":" + "b" * 32,
+           "own_user": GUARD_IG + ":" + "b" * 32, "linked": False, "last_level": "control", "last_used_at": "2026-11-15T10:00:00Z"}
+
+
+INTEGRATION_UUID = "01a1e000-0000-7000-8000-000000000001"
+
+
+PHONE_USER = INTEGRATION_UUID + ":" + "a" * 32
+
+
+INTEGRATION_USERS = [
+    {"name": INTEGRATION_UUID + ":", "display_name": "Home", "display": "Home", "role": "integration", "disabled": False, "has_password": False,
+     "auth_version": 1, "created_at": "2026-11-16T10:00:00Z", "updated_at": "2026-11-16T10:00:00Z",
+     "may": {"manage": True, "password": True}, "integration": {"key": INTEGRATION_UUID, "uuid": INTEGRATION_UUID}},
+    {"name": PHONE_USER, "display_name": "Anna's phone", "display": "Home › Anna's phone, as operator", "role": "integration",
+     "disabled": False, "has_password": False, "auth_version": 1, "created_at": "2026-11-16T10:00:00Z", "updated_at": "2026-11-16T10:00:00Z",
+     "may": {"manage": True, "password": True},
+     "integration": {"key": INTEGRATION_UUID, "uuid": INTEGRATION_UUID, "id": "a" * 32, "name": "Anna's phone", "linked_to": "operator"}},
+]
+
+
+# --- a setting saved, a list's rows ----------------------------------------------
+
+def saved_line(page, value):
+    """The line of a save, naming value as its list names it (D12-B): one
+    full stop after a unit that ends in one."""
+    return page.evaluate("(v) => t('action.saved', {value: v}).replace(/\\.\\.$/, '.')", value)
+
+
+def row_top(page, sel):
+    """The top of the row of a list, from the page's top, in px."""
+    return page.evaluate("(s) => document.querySelector(s).closest('.limit-row, .interval-row, .announce-row').getBoundingClientRect().top + scrollY", sel)
+
+
+def settings_change(**want):
+    """A match of Stream.wait: the change event of a PUT /api/v1/settings
+    that set exactly want, as the server sends it for a write of the
+    test's own (None for a setting set back to its default)."""
+    return lambda d: (d.get("summary") or {}).get("action") == "settings.update" and (d.get("summary") or {}).get("set") == want
+
+
+# --- the log's open alerts' route ------------------------------------------------
+
+def alerts_route(page, alerts):
+    """Stubs GET /api/v1/log/alerts with the list alerts as it is at each
+    request, the worst level from it; returns the URLs asked."""
+    asked = []
+
+    def handle(route):
+        asked.append(route.request.url)
+        level = "error" if any(a["level"] == "error" for a in alerts) else ("warn" if alerts else "")
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"level": level, "alerts": alerts}))
+
+    safe_route(page, "**/api/v1/log/alerts*", handle)
+    return asked
+
+
+# --- the reported devices of the batteries ---------------------------------------
+
+# The page's read of the chosen Cube's rooms (fetchRooms of app.js).
+_ROOMS_ANY = "**/rooms?devices=all"
+
+
+class Device:
+    """A reported thermostat of the rooms, its level and flag as the
+    test tells them to the page's reads of the rooms, kept through the
+    server's own events of it; its row in its tile's device list."""
+
+    def __init__(self, page, reads):
+        self.page, self.reads = page, reads
+        found = page.evaluate("""() => {
+          const r = state.rooms.find((r) => r.devices.some((d) => isThermostat(d) && !d.virtual && d.reported));
+          const d = r.devices.find((d) => isThermostat(d) && !d.virtual && d.reported);
+          return { room: r.name, rf: d.rf_address, serial: d.serial, name: deviceName(d) };
+        }""")
+        self.rf, self.serial, self.name = found["rf"], found["serial"], found["name"]
+        self.want = {"level": "ok", "flag": False}
+        reads.change(_ROOMS_ANY, self._told)
+        self.tile = page.locator(".room", has=page.locator(".room-name", has_text=found["room"])).first
+        self.selector = ".room .device[data-rf='%s']" % self.rf
+        self.row = page.locator(self.selector)
+        self.button = self.row.locator(".device-batteries")
+
+    def _told(self, rooms):
+        for r in rooms or []:
+            for d in r.get("devices") or []:
+                if d.get("rf_address") == self.rf:
+                    d["reported"] = True
+                    d.setdefault("state", {})["battery_low"] = self.want["flag"]
+                    if self.want["level"] is None:
+                        d.pop("battery", None)
+                    else:
+                        d["battery"] = self.want["level"]
+        return rooms
+
+    def told(self, level, flag):
+        """The device's level and flag in the rooms read from now on, and
+        read at once; kept (reads.keep), since a state or config event of
+        the device that the server sends by itself, after an earlier
+        test's write, brings the server's battery and starts no read."""
+        self.want = {"level": level, "flag": flag}
+        self.reads.keep(self.rf)
+        self.page.evaluate("loadRooms()")
+        js_level = "undefined" if level is None else json.dumps(level)
+        assert wait_until(self.page, "(() => { const d = state.rooms.flatMap((r) => r.devices).find((d) => d.rf_address === %s);"
+                          " return d && d.battery === %s && d.state.battery_low === %s; })()"
+                          % (json.dumps(self.rf), js_level, json.dumps(flag)), 5), f"the page has {level}, flag {flag}"
+
+    def open(self):
+        """The device's tile with its device list open."""
+        if self.row.count() == 0:
+            self.tile.locator(".room-name-btn").click()
+        self.row.wait_for(state="visible")
+
+    def shows(self, button, what, badge=None, first=False):
+        """Waits until the row offers New batteries (visible) or not
+        (absent), and, where badge says, shows the battery's badge or not,
+        and where first, the button first of its actions; all in one look
+        at each try. The told level and flag do not stay drawn between
+        two looks: a state or config event of the device that the server
+        sends by itself draws the server's battery, and keep's read of the
+        rooms brings the told ones back only once its answer has come
+        (reads.keep), so a check waits for them rather than looking once."""
+        js = """(([sel, button, badge, first]) => {
+          const row = document.querySelector(sel);
+          if (!row) return false;
+          const b = row.querySelector('.device-batteries');
+          const i = !!row.querySelector(".device-badges .problems-sum use[href='#icon-battery']");
+          if (button ? !(b && b.checkVisibility()) : !!b) return false;
+          if (badge !== null && i !== badge) return false;
+          return !first || row.querySelector('.device-actions > button') === b;
+        })(%s)""" % json.dumps([self.selector, button, badge, first])
+        assert wait_until(self.page, js, 5), what
+
+
+# --- the notifications' page -----------------------------------------------------
+
+# The fake push of a browser: a service worker container whose register
+# and ready give a registration with a pushManager, whose subscription
+# has a real P-256 key made by WebCrypto, as the server checks it; and
+# Notification's permission, granted when asked. What the page did is
+# kept on window for the test.
+FAKE_PUSH = """(() => {
+  const endpoint = "http://127.0.0.1:9/push/ui-test/" + Math.random().toString(36).slice(2);
+  const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  let current = null;
+  let registered = false;
+  window.__push = { registered: "", messages: [], unsubscribed: false };
+  const reg = {
+    pushManager: {
+      getSubscription: async () => current,
+      subscribe: async (opts) => {
+        const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+        const raw = await crypto.subtle.exportKey("raw", pair.publicKey);
+        const auth = crypto.getRandomValues(new Uint8Array(16));
+        current = {
+          endpoint,
+          options: { applicationServerKey: opts.applicationServerKey.buffer },
+          toJSON: () => ({ endpoint, expirationTime: null, keys: { p256dh: b64(raw), auth: b64(auth) } }),
+          unsubscribe: async () => { current = null; window.__push.unsubscribed = true; return true; },
+        };
+        return current;
+      },
+    },
+    active: { postMessage: (m) => window.__push.messages.push(m) },
+  };
+  const sw = new EventTarget();
+  sw.register = async (url) => { window.__push.registered = url; registered = true; return reg; };
+  sw.getRegistration = async () => (registered ? reg : undefined);
+  Object.defineProperty(sw, "ready", { get: () => Promise.resolve(reg) });
+  Object.defineProperty(navigator, "serviceWorker", { value: sw, configurable: true });
+  const N = function () {};
+  N.permission = "default";
+  N.requestPermission = async () => (N.permission = "granted");
+  window.Notification = N;
+})();"""
+
+
+def reload_with(page, script=None):
+    """The page loaded again, with an init script before its own; its
+    room tiles there, shown or not, as the address has it."""
+    if script:
+        page.context.add_init_script(script)
+    page.reload()
+    wait_rooms(page, state="attached")
+    assert wait_until(page, "state.eventsOpen", 10), "the event stream opens again"
+
+
+WINDOW_ROW = "#notify-rules .notify-row[data-kind=window_open] input[type=number]"
+
+
+def notify_shown(page):
+    """Notifications shown, its rules and devices read."""
+    with request_taken(page, "/api/v1/me/push"):
+        show_view(page, "notify")
+    page.locator(WINDOW_ROW).wait_for()
+
+
+STALE_ROW = "#notify-rules .notify-row[data-kind=device_stale] input[type=checkbox]"
+
+
+def notify_puts(page):
+    """The page's PUTs of …/me/preferences/notify from now on: (the token it carried, its body)."""
+    puts = []
+    page.on("request", lambda r: puts.append((r.headers.get("authorization", ""), r.post_data_json))
+            if r.method == "PUT" and r.url.endswith("/api/v1/me/preferences/notify") else None)
+    return puts
+
+
+def flip_stale(page):
+    """The device_stale rule's switch flipped, as a click does, without the
+    click's own waits for the page's frames."""
+    page.locator(STALE_ROW).evaluate("(i) => i.click()")
+
+
+# --- the OIDC provider -----------------------------------------------------------
+
+OIDC_CLIENT_ID = "massimo-ui-test"
+
+
+OIDC_SECRET = "ui-test-secret"
+
+
+class FakeProvider:
+    """A provider that signs in whoever comes, as the e-mail it was
+    given, verified: discovery, an authorization endpoint that sends the
+    browser straight back with a code, a token endpoint that answers the
+    code with an id_token once the client and the PKCE verifier match."""
+
+    def __init__(self, email):
+        self.email = email
+        self.grants = {}
+        provider = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def answer(self, status, body, headers=()):
+                data = json.dumps(body).encode()
+                self.send_response(status)
+                for k, v in headers:
+                    self.send_header(k, v)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                url = urllib.parse.urlsplit(self.path)
+                if url.path == "/.well-known/openid-configuration":
+                    self.answer(200, {"issuer": provider.issuer, "authorization_endpoint": provider.issuer + "/authorize",
+                                      "token_endpoint": provider.issuer + "/token"})
+                    return
+                if url.path == "/authorize":
+                    q = dict(urllib.parse.parse_qsl(url.query))
+                    code = secrets.token_urlsafe(16)
+                    provider.grants[code] = q
+                    back = q["redirect_uri"] + "?" + urllib.parse.urlencode({"code": code, "state": q["state"]})
+                    self.send_response(302)
+                    self.send_header("Location", back)
+                    self.end_headers()
+                    return
+                self.answer(404, {})
+
+            def do_POST(self):
+                form = dict(urllib.parse.parse_qsl(self.rfile.read(int(self.headers["Content-Length"])).decode()))
+                auth = self.headers.get("Authorization", "")
+                ok_client = auth == "Basic " + base64.b64encode(f"{OIDC_CLIENT_ID}:{OIDC_SECRET}".encode()).decode()
+                q = provider.grants.pop(form.get("code", ""), None)
+                challenge = base64.urlsafe_b64encode(hashlib.sha256(form.get("code_verifier", "").encode()).digest()).rstrip(b"=").decode()
+                if not ok_client or not q or q["code_challenge"] != challenge or q["redirect_uri"] != form.get("redirect_uri"):
+                    self.answer(400, {"error": "invalid_grant"})
+                    return
+                claims = {"iss": provider.issuer, "aud": OIDC_CLIENT_ID, "sub": "sub-" + provider.email, "exp": int(time.time()) + 300,
+                          "nonce": q["nonce"], "email": provider.email, "email_verified": True}
+                payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).rstrip(b"=").decode()
+                self.answer(200, {"access_token": "at", "token_type": "Bearer", "id_token": "eyJhbGciOiJSUzI1NiJ9." + payload + ".c2ln"})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.issuer = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        """The provider stopped."""
+        self.server.shutdown()
+
+
+# --- the password's eye and reopened card ----------------------------------------
+
+# A password field and its eye as they stand: the field's type, value,
+# caret and autocomplete, whether it has the focus, and the eye's state,
+# name and icon, and whether it sits inside the field's box at its end.
+EYE_STATE = """(id) => {
+  const f = document.getElementById(id);
+  const eye = f.parentElement.querySelector(':scope > .pw-eye');
+  const out = {type: f.type, value: f.value, focused: document.activeElement === f, caret: [f.selectionStart, f.selectionEnd],
+               autocomplete: f.getAttribute('autocomplete'), eye: !!eye,
+               keyboard: [f.getAttribute('autocorrect'), f.getAttribute('autocapitalize'), f.getAttribute('spellcheck')]};
+  if (!eye) return out;
+  const fr = f.getBoundingClientRect(), er = eye.getBoundingClientRect();
+  return Object.assign(out, {pressed: eye.getAttribute('aria-pressed'), label: eye.getAttribute('aria-label'), title: eye.title,
+    icon: eye.querySelector('use').getAttribute('href'), controls: eye.getAttribute('aria-controls'),
+    inside: er.left >= fr.left && er.right <= fr.right + 0.5 && er.top >= fr.top - 0.5 && er.bottom <= fr.bottom + 0.5 && fr.right - er.right < 8});
+}"""
+
+
+def eye_of(page, field):
+    """The eye of the password field with the id field."""
+    return page.locator(f".pw-box:has(> #{field}) > .pw-eye")
+
+
+def say_reveal(page, reveal):
+    """/healthz answers password_reveal so from now on, as the server's
+    setting would make it."""
+    def healthz(route):
+        r = route.fetch()
+        body = r.json()
+        body["password_reveal"] = reveal
+        route.fulfill(response=r, json=body)
+    safe_route(page, "**/healthz", healthz)
+
+
+# The sign-in card closed, its close handled, and opened anew, on the way
+# given ("owner" for the first owner's form), not awaited.
+_REOPEN_CARD = """(on) => new Promise((done) => {
+  const d = document.getElementById('login-dialog');
+  d.addEventListener('close', () => setTimeout(() => { askLogin(on || undefined); done(); }, 0), { once: true });
+  d.close();
+})"""
+
+
+def reopen(page, on=None):
+    """The sign-in card closed and opened anew, as a later refusal opens it."""
+    page.evaluate(_REOPEN_CARD, on)
+    assert wait_until(page, "document.getElementById('login-dialog').open", 5)
+    frames(page)
+
+
+# --- the password's rule ---------------------------------------------------------
+
+PASSWORD_CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "password", "testdata", "cases.json")
+
+
+# The field's description as it stands: the line it names, its role, its
+# text, the sign beside the words (the symbol of its icon), the line's
+# height, whether the field is marked invalid; and the top of the row
+# after the field's, which the line must not move.
+_RULE_LINE = """(id) => {
+  const f = document.getElementById(id);
+  const d = f.getAttribute('aria-describedby');
+  const l = d ? document.getElementById(d) : null;
+  const row = f.closest('.field');
+  const next = row && row.nextElementSibling;
+  if (!l) return {id: d, line: false};
+  const use = l.querySelector('use');
+  return {id: d, line: true, role: l.getAttribute('role'), text: l.textContent, sign: use ? use.getAttribute('href') : null,
+          invalid: f.getAttribute('aria-invalid'),
+          height: Math.round(l.getBoundingClientRect().height), next: next ? Math.round(next.getBoundingClientRect().top) : null};
+}"""
+
+
+# From now on, a count of what is written into the line, or into its
+# parent's list of children (window.__lineWrites), and the line's element
+# itself, which must stay the same one (window.__lineEl).
+WATCH_LINE = """(id) => {
+  window.__lineWrites = 0;
+  const l = document.getElementById(document.getElementById(id).getAttribute('aria-describedby'));
+  window.__lineEl = l;
+  if (window.__lineWatch) window.__lineWatch.disconnect();
+  window.__lineWatch = new MutationObserver((records) => { window.__lineWrites += records.length; });
+  window.__lineWatch.observe(l, {childList: true, characterData: true, subtree: true});
+  window.__lineWatch.observe(l.parentElement, {childList: true});
+}"""
+
+
+SAME_LINE = "(id) => document.getElementById(document.getElementById(id).getAttribute('aria-describedby')) === window.__lineEl"
+
+
+def rule_line(page, field):
+    """What the line under the password field field shows (_RULE_LINE)."""
+    return page.evaluate(_RULE_LINE, field)
+
+
+# registerPassword of login.js replaced by one that notes the password it
+# is given and answers a record the server is not asked for; the real one
+# kept, to be put back.
+STUB_REGISTER = """() => {
+  window.__registered = [];
+  if (!window.__realRegister) window.__realRegister = registerPassword;
+  registerPassword = async (name, password) => { window.__registered.push(password); return { record: "r", ksf: "m=19456,t=2,p=1" }; };
+}"""
+
+
+REAL_REGISTER = "() => { if (window.__realRegister) { registerPassword = window.__realRegister; delete window.__realRegister; } }"
+
+
+def user_writes(page):
+    """The requests other than GET the page sends from now on to the users'
+    routes and the sign-in's, as (method, URL), and the function that stops
+    counting them; the page's own pushes of its preferences are no
+    password's."""
+    out = []
+
+    def note(r):
+        if r.method != "GET" and ("/api/v1/users" in r.url or "/api/v1/login" in r.url):
+            out.append((r.method, r.url))
+    page.on("request", note)
+    return out, lambda: page.remove_listener("request", note)
+
+
+# --- the reboot and restart pages ------------------------------------------------
+
+REBOOT_AVAILABLE = {"available": True, "by": "systemd"}
+
+
+_REBOOT_ROUTE = "**/api/v1/reboot"
+
+
+def iso_in(seconds):
+    """The time seconds from now, as the server writes it."""
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class RebootStub:
+    """GET answers self.answer; a POST or a DELETE is kept with its body
+    and moves the answer on: a POST to a reboot that waits (or has begun,
+    with no delay), a DELETE back to available. Its route is safe_route's
+    (AP ServerTraffic, D5-A): a page that follows a reboot reads it every
+    two seconds, and where close takes the page's last route away while
+    such a read is in the handler, Playwright has sent the read on to the
+    server by the time the handler answers it, whose answer then fails
+    with "Route is already handled!"; safe_route lets it go."""
+
+    def __init__(self, page, answer):
+        self.page, self.answer, self.requests = page, dict(answer), []
+        safe_route(page, _REBOOT_ROUTE, self.handle)
+
+    def handle(self, route):
+        """The route's handler: a GET answered, a POST or a DELETE kept and answered."""
+        req = route.request
+        if req.method == "GET":
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(self.answer))
+            return
+        self.requests.append((req.method, json.loads(req.post_data) if req.post_data else None))
+        if req.method == "POST":
+            delay = json.loads(req.post_data).get("delay", 60)
+            at = iso_in(delay)
+            self.answer = {"available": False, "by": "systemd", "at": at,
+                           "blocked": "the reboot has begun" if delay == 0 else "a reboot is waiting", "begun": delay == 0}
+            route.fulfill(status=202, content_type="application/json", body=json.dumps({"ok": True, "by": "systemd", "at": at}))
+        else:
+            self.answer = dict(REBOOT_AVAILABLE)
+            route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
+
+    def close(self):
+        """The route taken off, the server's answer again."""
+        self.page.unroute(_REBOOT_ROUTE)
+
+
+def reboot_text(page):
+    """The text of the Reboot card."""
+    return page.locator("#reboot-text").inner_text()
+
+
+RESTART_AVAILABLE = '{"available": true, "by": "systemd"}'
+
+
+RESTART_BLOCKED = '{"available": false, "blocked": "no service manager would start this server again"}'
+
+
+def stub_restart(page, answer, posts):
+    """GET /api/v1/restart answers answer (a JSON text, or a function that
+    gives one at each read); a POST is counted and answered 202."""
+    def handle(route):
+        if route.request.method == "POST":
+            posts.append(1)
+            route.fulfill(status=202, content_type="application/json", body='{"ok": true, "by": "systemd"}')
+        else:
+            route.fulfill(status=200, content_type="application/json", body=answer() if callable(answer) else answer)
+    safe_route(page, "**/api/v1/restart", handle)
+
+
+def settings_read(page, level, summary):
+    """A settings_read event at level ("" for info), as the stream brings it."""
+    page.evaluate("""([level, s]) => state.events.dispatchEvent(new MessageEvent('settings_read', { data: JSON.stringify({
+      kind: 'settings_read', source: 'system', time: new Date().toISOString(), summary: s,
+      ...(level ? { level, error: 'the next start refuses: ' + level } : {}) }) }))""", [level, summary])
+
+
+# A settings file that does not parse: the next start refuses the file
+# alone, without a setting, and nothing waits for it.
+RESTART_UNPARSED = {"error": "/etc/massimo/env:3: expected KEY=VALUE"}
+
+
+# --- a room's problems on its tile head ------------------------------------------
+
+def open_problem_list(tile, check, what):
+    """The tile head's problem list opened, again where a redraw closed it
+    (a server's event of a thermostat, then keep's read, each draw the
+    list anew, closed), until check (a JS function of the list's details)
+    holds."""
+    details = tile.locator(".tile-head details.problems")
+
+    def look():
+        open_details(details)
+        return details.evaluate(check, timeout=look_ms())
+
+    ok, got = settled(tile.page, look, bool)
+    assert ok, f"{what} (the last look: {got})"
+
+
+def change_room(room_id, fn):
+    """A change of the rooms read (reads.change) that applies fn to the
+    room room_id alone."""
+    def change(rooms):
+        for r in rooms or []:
+            if r.get("id") == room_id:
+                fn(r)
+        return rooms
+    return change
+
+
+def sign_icons(summary):
+    """The icons of a problems' summary, each by its symbols: a sign with
+    a mark as its drawing and its mark, "#icon-radio-small+#mark-corner-x"."""
+    return [svg.evaluate("(s) => [...s.querySelectorAll('use')].map((u) => u.getAttribute('href')).join('+')")
+            for svg in summary.locator("svg").all()]
+
+
+def cube_problem_icons(page):
+    """The icons of the Cube problems' pill, each by its symbols, the server's sign first."""
+    return sign_icons(page.locator("#cube-problems .problems-sum"))
+
+
+def head_problem_icons(room):
+    """The icons of a tile head's problems, by their symbols."""
+    return sign_icons(room.locator(".tile-head .problems-sum"))
+
+
+def head_shows(room, want, what, tone=None):
+    """Waits until a tile head's problems show the icons want, the first
+    in tone where given (settled)."""
+    def look():
+        icons = head_problem_icons(room)
+        first = room.locator(".tile-head .problems-sum svg").first.get_attribute("class", timeout=look_ms()) or "" if tone else ""
+        return icons, first
+    ok, got = settled(room.page, look, lambda g: (g[0] == want if not callable(want) else want(g[0])) and (tone is None or tone in g[1]))
+    assert ok, f"{what}: {got}"
+    return got[0]
+
+
+# --- a room's tile and its configuration -----------------------------------------
+
+_AUTO_TILE = ".room:has(.mode-auto:not(.hidden))"
+
+
+def first_tile(page):
+    """The first tile with a thermostat; its selector for page.evaluate."""
+    tile = page.locator(_AUTO_TILE).first
+    tile.wait_for()
+    rid = tile.get_attribute("data-id")
+    return tile, '.room[data-id="%s"]' % rid
+
+
+def save_state(form):
+    """Save's state: [off, primary, busy, the class of its first child's sign or ""]."""
+    return form.locator("button[type=submit]").evaluate("""(b) => {
+      const s = b.firstElementChild;
+      const sign = !s ? "" : s.matches(".mark-sign.tone-warn") ? "warn" : s.matches(".mark-sign.tone-bad") ? "bad" : s.matches(".ok-check") ? "ok" : "?";
+      return [b.disabled, b.classList.contains("primary"), b.classList.contains("busy"), sign];
+    }""")
+
+
+def wait_save(page, form, want, what):
+    """Waits until Save is in the state want (save_state), what naming it."""
+    ok, got = settled(page, lambda: save_state(form), lambda state: state == want)
+    assert ok, f"{what}: Save is {got}, not {want}"
+
+
+_ROOM_TILE = "#rooms .room"
+
+
+def in_tile(room, sel=""):
+    """A selector in the room's tile."""
+    return f"{_ROOM_TILE}[data-id='{room['id']}'] {sel}".strip()
+
+
+def config_tab(tile, tab):
+    """The tile's configuration open on tab; its first form."""
+    if not tile.locator(".config-body").count():
+        tile.locator(".tile-cog").click()
+    tile.locator(".config-body").wait_for()
+    tile.locator(".config-tabs [role=tab][data-tab=%s]" % tab).click()
+    form = tile.locator(".config-body form").first
+    form.wait_for(state="visible")
+    return form
+
+
+def first_thermostat_room(page):
+    """The first room with a thermostat: {id, name}."""
+    return page.evaluate("(() => { const r = state.rooms.find(roomThermostat); return {id: r.id, name: r.name}; })()")
+
+
+# --- the server backups' page ----------------------------------------------------
+
+BACKUPS_CARD = "#sys-server-backups"
+
+
+BACKUP_KEYS_API = "api/v1/server-backup-keys"
+
+
+BACKUP_TARGETS_API = "api/v1/server-backup-targets"
+
+
+BACKUPS_API = "api/v1/server-backups"
+
+
+# The retention of every target a test makes: the last 50. The night's
+# run of the schedule may come during a test and add a backup (run.sh
+# has the server make up none it missed, -backup-catch-up=false), and a
+# target's default retention, the newest of each day alone, would then
+# prune the test's own.
+BACKUPS_KEEP = {"last": 50}
+
+
+def data_path(*parts):
+    """A path in the set's data directory, where its massimo.db is."""
+    return os.path.join(os.path.dirname(os.environ["UI_TEST_SERVE_LOG"]), *parts)
+
+
+def page_text(page, key, **args):
+    """A text of the page's language, with its arguments."""
+    return page.evaluate("([k, a]) => t(k, a)", [key, args])
+
+
+def maintenance_shown(page):
+    """Maintenance shown again, so that the card reads what the API changed."""
+    show_view(page, "tiles")
+    show_view(page, "maint")
+    page.locator(BACKUPS_CARD).scroll_into_view_if_needed()
+
+
+# --- the sign-out's page of the next user ----------------------------------------
+
+def nothing_busy(page):
+    """Nothing of the next user's page waits on a request of the user
+    before: no control busy, turning or off for it (aria-busy, the class
+    busy), and the header's search for Cubes free to run."""
+    left = page.evaluate("() => [...document.querySelectorAll('[aria-busy=true], button.busy')].map((e) => e.id || e.className)")
+    assert not left, f"nothing of the next user's page busy: {left}"
+    search = page.evaluate("() => { const e = document.querySelector(\"#cube-menu button[data-value='__discover']\"); return e ? e.disabled : false; }")
+    assert not search, "the next user's search for Cubes can run"
+
+
+UNLISTED_DEVICE = {"rf_address": "0a0f01", "type": "radiator_thermostat", "name": "", "room_id": 0, "serial": "MEQ0000901",
+            "unlisted": True, "reported": False}
+
+
+def unlisted_row(page):
+    """Rooms with a device without a room, GET …/devices answered with the
+    server's answer and it at every load."""
+    reads_of(page).change("**/api/v1/cubes/*/devices?devices=real", lambda devices: (devices or []) + [UNLISTED_DEVICE])
+    page.evaluate("loadRooms()")
+    row = page.locator("#unlisted .device[data-rf='0a0f01']")
+    row.wait_for(state="visible")
+    return row
+
+
+# --- the system information's texts ----------------------------------------------
+
+INFO_PENDING = {"en": "being read…", "de": "wird gelesen…"}
+
+
+INFO_UNREAD = {"en": "could not be read", "de": "konnte nicht gelesen werden"}
+
+
+# --- a page long enough to scroll ------------------------------------------------
+
+def long_page(page, section):
+    """A page made long enough to scroll several screens, whatever it holds
+    on the test's server."""
+    page.evaluate("""(id) => { const d = document.createElement('div');
+      d.className = 'test-spacer'; d.style.height = '3000px'; document.getElementById(id).appendChild(d); }""", section)
+
+
+# --- the update's channel --------------------------------------------------------
+
+def channel_routes(page, manager=None, variable=None, suite=None):
+    """Stubs GET /api/v1/update and the setting update.channel, the build's
+    flavour alpha and no channel stored; variable is the channel
+    MASSIMO_UPDATE_CHANNEL sets, suite the one apt follows. Returns the
+    bodies of the settings PUTs."""
+    state = {"stored": None}
+    puts = []
+
+    def effect():
+        return variable or state["stored"] or suite or "alpha"
+
+    def update(route):
+        route.fulfill(status=200, content_type="application/json",
+                      body=update_json("up-to-date", "v0.0.1-test", False, manager, effect(), suite))
+
+    def settings(route):
+        if route.request.method == "PUT":
+            body = json.loads(route.request.post_data)
+            puts.append(body)
+            state["stored"] = body.get("update.channel")
+            route.fulfill(status=200, content_type="application/json", body="{}")
+            return
+        view = {"value": state["stored"] or "alpha", "default": "alpha", "set": state["stored"] is not None,
+                "in_effect": effect(), "applies": "now"}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({"update.channel": view}))
+
+    safe_route(page, "**/api/v1/update*", update)
+    safe_route(page, "**/api/v1/settings", settings)
+    return puts
+
+
+def unroute_channel(page):
+    """The routes channel_routes set, taken off again."""
+    page.unroute("**/api/v1/update*")
+    page.unroute("**/api/v1/settings")

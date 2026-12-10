@@ -13,16 +13,12 @@ settings back."""
 import json
 
 from conftest import api_call
-from helpers import cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until
-from test_limits import saved, top
+from helpers import (cleanup, fixed_read, hold, named_buttons, released, scroll_width, show_view, undo, unhold, wait_held, wait_until, row_top,
+                     saved_line, setting)
 
 # The intervals' lists, their ids, and their texts' keys of what they do.
 INTERVALS = [("#interval-poll", "maint.pollHint"), ("#interval-refresh", "maint.refreshHint"), ("#interval-discover", "maint.discoverHint"),
              ("#interval-duty", "maint.dutyWaitHint")]
-
-
-def setting(key):
-    return (api_call("GET", "api/v1/settings") or {}).get(key) or {}
 
 
 def badges(page):
@@ -70,7 +66,7 @@ def test_refresh_interval_choice(page, case):
         assert before.startswith(page.evaluate("t('maint.refreshHint')")), "the line says what a refresh does"
         assert not before.endswith(".."), "one full stop after a unit that has one"
         sel.select_option("3600")
-        said = saved(page, page.evaluate("fmtUnit(1, 'hour')"))
+        said = saved_line(page, page.evaluate("fmtUnit(1, 'hour')"))
         assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(said), 5), \
             "the change says it saved 1 h"
         assert "ok" in (page.locator("#interval-refresh-msg").get_attribute("class") or ""), "saved"
@@ -118,22 +114,22 @@ def test_the_default_comes_first_and_is_sent_as_null(page, case):
         assert texts[0] == ["default", default], f"Default named with 6 h: {texts[0]}"
         assert ["86400", page.evaluate("fmtUnit(24, 'hour')")] in texts, f"24 h in hours: {texts}"
         sel = page.locator("#interval-refresh")
-        below = top(page, "#interval-discover")
+        below = row_top(page, "#interval-discover")
         hold(page, "**/api/v1/settings", "PUT", held, sent)
         sel.select_option("21600")
         assert wait_held(page, held), "6 h sent"
         assert sent == [{"refresh_interval": "6h"}], f"the default's step as itself: {sent}"
-        assert top(page, "#interval-discover") == below, "the rows below still while the save runs"
+        assert row_top(page, "#interval-discover") == below, "the rows below still while the save runs"
         released(page, held[0])
-        assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(saved(page, six)), 5), \
+        assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(saved_line(page, six)), 5), \
             "its line names 6 h"
-        assert top(page, "#interval-discover") == below, "the rows below still with the line shown"
+        assert row_top(page, "#interval-discover") == below, "the rows below still with the line shown"
         assert setting("refresh_interval").get("set") is True, "the store holds 6 h"
         sel.select_option("default")
         assert wait_held(page, held, n=2), "Default sent"
         assert sent[1] == {"refresh_interval": None}, f"Default as null: {sent}"
         released(page, held[1])
-        assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(saved(page, default)), 5), \
+        assert wait_until(page, "document.querySelector('#interval-refresh-msg').textContent === %s" % json.dumps(saved_line(page, default)), 5), \
             "its line names Default"
         assert setting("refresh_interval").get("set") is False, "the store holds none"
     finally:
@@ -179,7 +175,7 @@ def test_duty_wait_choice(page, case):
         assert page.locator("#interval-duty-text").inner_text().startswith(page.evaluate("t('maint.dutyWaitHint')")), \
             "the line says what the hold does"
         sel.select_option("1800")
-        said = saved(page, page.evaluate("fmtUnit(30, 'minute')"))
+        said = saved_line(page, page.evaluate("fmtUnit(30, 'minute')"))
         assert wait_until(page, "document.querySelector('#interval-duty-msg').textContent === %s" % json.dumps(said), 5), "the change says it saved 30 min"
         stored = setting("duty_wait")
         assert stored.get("value") == "30m" and stored.get("set") is True, "30 min stored"

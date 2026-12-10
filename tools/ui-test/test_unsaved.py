@@ -39,8 +39,8 @@ import pytest
 
 from conftest import URL, api_call
 from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll,
-                     held_stream, held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until,
-                     sign_in, expire)
+                     held_stream, held_timers, hold, open_cube_panel, open_personal_page, show_view, sign_out, unhold, wait_held, wait_until,
+                     sign_in, expire, expert, LEAVING_DIALOG, config_tab, first_thermostat_room, in_tile, save_state, wait_save, own_page)
 
 pytestmark = pytest.mark.clock
 
@@ -52,15 +52,6 @@ FAILED = {"en": "Cube settings: saving failed", "de": "Cube-Einstellungen: Speic
 REFUSED = "address: not a host:port"
 
 
-def save_state(form):
-    """Save's state: [off, primary, busy, the class of its first child's sign or ""]."""
-    return form.locator("button[type=submit]").evaluate("""(b) => {
-      const s = b.firstElementChild;
-      const sign = !s ? "" : s.matches(".mark-sign.tone-warn") ? "warn" : s.matches(".mark-sign.tone-bad") ? "bad" : s.matches(".ok-check") ? "ok" : "?";
-      return [b.disabled, b.classList.contains("primary"), b.classList.contains("busy"), sign];
-    }""")
-
-
 def leave(page):
     """The focus taken out of the form, by a click beside it in the
     panel, on the Cube's facts' corner, which takes no focus."""
@@ -70,12 +61,6 @@ def leave(page):
 def item(page, where):
     """The unsaved item, a button, in a problem list; where its place."""
     return page.locator(where + " .problems-list .problem-action")
-
-
-def wait_save(page, form, want, what):
-    """Waits until Save is in the state want (save_state), what naming it."""
-    ok, got = settled(page, lambda: save_state(form), lambda state: state == want)
-    assert ok, f"{what}: Save is {got}, not {want}"
 
 
 def test_save_shows_the_state(page, case):
@@ -265,10 +250,8 @@ def test_taken_away_after_reset_or_save(page, case, how):
         page.unroute(CUBE_PATH)
 
 
-
 # --- the virtual wall thermostat's settings (AP UnsavedMarks, Block 2) ---
 
-TILE = "#rooms .room"
 VWT_UNSAVED = {"en": "{room}, virtual thermostat: not saved", "de": "{room}, virtueller Thermostat: nicht gespeichert"}
 VWT_FAILED = {"en": "{room}, virtual thermostat: saving failed", "de": "{room}, virtueller Thermostat: Speichern fehlgeschlagen"}
 OTHER_ADDRESS = "0a0101"
@@ -285,20 +268,10 @@ def vwt_room(page):
     }""")
 
 
-def at(room, sel=""):
-    """A selector in the room's tile."""
-    return f"{TILE}[data-id='{room['id']}'] {sel}".strip()
-
-
-def expert(page, on=True):
-    """Expert mode for this page alone, as the rooms' tests set it."""
-    page.evaluate("(on) => { state.settings.expert = on; applySettings(); }", on)
-
-
 def open_vwt(page, room):
     """The room's device list open with the virtual thermostat's settings
     drawn; its form."""
-    tile = page.locator(at(room))
+    tile = page.locator(in_tile(room))
     if tile.locator(".devices .device.virtual").count() == 0:
         tile.locator(".tile-info").click()
     form = tile.locator(".devices .device.virtual form.vwt-settings")
@@ -314,21 +287,21 @@ def loaded(page):
 
 def value(page, room, name):
     """A field's value in the room's virtual thermostat's form, read in the page."""
-    return page.evaluate("(sel) => document.querySelector(sel).value", at(room, f".device.virtual [name={name}]"))
+    return page.evaluate("(sel) => document.querySelector(sel).value", in_tile(room, f".device.virtual [name={name}]"))
 
 
 def leave_tile(page, room):
     """The focus taken out of the form, by a click on the tile's measured
     temperature, which takes no focus."""
-    page.locator(at(room, ".temp-block")).first.click()
+    page.locator(in_tile(room, ".temp-block")).first.click()
 
 
 def row_disk(page, room):
-    return item(page, at(room, ".device.virtual .device-badges"))
+    return item(page, in_tile(room, ".device.virtual .device-badges"))
 
 
 def tile_disk(page, room):
-    return item(page, at(room, ".tile-head .room-problems"))
+    return item(page, in_tile(room, ".tile-head .room-problems"))
 
 
 def unsaved(page, room):
@@ -456,7 +429,7 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
         # does: the load reads the detail anew, the details forgotten as a
         # save of another form forgets them (config.js)
         meanwhile = page.evaluate("(v) => t('field.changedMeanwhile', {value: v})", STORED_ELSEWHERE)
-        field_meanwhile = at(room, ".device.virtual form.vwt-settings .field-meanwhile")
+        field_meanwhile = in_tile(room, ".device.virtual form.vwt-settings .field-meanwhile")
         reads.change(room["path"], stored_elsewhere)
         try:
             page.evaluate("state.details = {}")
@@ -470,17 +443,17 @@ def test_vwt_settings_kept_and_the_disk_opens_them(page, case, reads, stream):
             page.evaluate("state.details = {}")
             page.evaluate("loadRooms()")
         assert wait_until(page, "!document.querySelector(%s)" % json.dumps(field_meanwhile), 5), "the address stored back, nothing said"
-        page.locator(at(room, ".tile-info")).click()
-        assert page.locator(at(room, ".device.virtual")).count() == 0, "the device list closed"
+        page.locator(in_tile(room, ".tile-info")).click()
+        assert page.locator(in_tile(room, ".device.virtual")).count() == 0, "the device list closed"
         assert tile_disk(page, room).count() == 1, "the tile's disk stays while the list is closed"
         form = open_vwt(page, room)
         assert value(page, room, "temp_method") != stored[0], "the method chosen, kept"
         assert value(page, room, "rf_address") == OTHER_ADDRESS, "the address typed, kept"
         assert save_state(form)[3] == "warn", "still unsaved"
-        page.locator(at(room, ".tile-info")).click()
-        page.locator(at(room, ".tile-head .room-problems .problems-sum")).click()
+        page.locator(in_tile(room, ".tile-info")).click()
+        page.locator(in_tile(room, ".tile-head .room-problems .problems-sum")).click()
         tile_disk(page, room).click()
-        sel = at(room, ".device.virtual form.vwt-settings select[name=temp_method]")
+        sel = in_tile(room, ".device.virtual form.vwt-settings select[name=temp_method]")
         assert wait_until(page, "document.activeElement === document.querySelector(%s)" % json.dumps(sel), 5), "the focus in the form's first field"
         form = open_vwt(page, room)
         assert value(page, room, "rf_address") == OTHER_ADDRESS, "with what was typed"
@@ -499,11 +472,11 @@ def test_vwt_settings_outside_expert_mode(page, case):
     try:
         form, _ = unsaved(page, room)
         expert(page, False)
-        row = page.locator(at(room, ".device.virtual"))
+        row = page.locator(in_tile(room, ".device.virtual"))
         assert row.is_visible(), "the row shown while unsaved"
         assert tile_disk(page, room).count() == 1, "the tile's disk"
         form.locator(".form-reset").click()
-        assert wait_until(page, "!document.querySelector(%s).checkVisibility()" % json.dumps(at(room, ".device.virtual")), 5), \
+        assert wait_until(page, "!document.querySelector(%s).checkVisibility()" % json.dumps(in_tile(room, ".device.virtual")), 5), \
             "the row hidden again after Reset"
         assert tile_disk(page, room).count() == 0, "no disk"
     finally:
@@ -584,7 +557,7 @@ def test_vwt_settings_wait_for_their_values(page, case):
             "the fields off before the settings came"
         assert save_state(form)[0], "Save off"
         release()
-        assert wait_until(page, "document.querySelector(%s).value === 'mean'" % json.dumps(at(room, ".device.virtual select[name=temp_method]")), 5), \
+        assert wait_until(page, "document.querySelector(%s).value === 'mean'" % json.dumps(in_tile(room, ".device.virtual select[name=temp_method]")), 5), \
             "the stored method shown"
         assert form.locator("input[name=rf_address]").is_enabled(), "the fields on"
         assert save_state(form) == [True, False, False, ""], "clean once the settings came"
@@ -592,7 +565,7 @@ def test_vwt_settings_wait_for_their_values(page, case):
         form.locator("input[name=rf_address]").fill(OTHER_ADDRESS)
         leave_tile(page, room)
         wait_save(page, form, [False, True, False, "warn"], "left")
-        page.locator(at(room, ".tile-info")).click()
+        page.locator(in_tile(room, ".tile-info")).click()
         page.evaluate("() => { state.details = {}; }")
         form = open_vwt(page, room)
         assert value(page, room, "rf_address") == OTHER_ADDRESS, "the draft at once, before the detail came again"
@@ -618,12 +591,12 @@ def test_vwt_disk_under_its_cube(page, case):
     Cube first."""
     room = vwt_room(page)
     want = VWT_UNSAVED[case.lang].format(room=room["name"])
-    sel = json.dumps(at(room, ".device.virtual form.vwt-settings select[name=temp_method]"))
+    sel = json.dumps(in_tile(room, ".device.virtual form.vwt-settings select[name=temp_method]"))
     added = False
     try:
         unsaved(page, room)
         expert(page, False)
-        page.locator(at(room, ".tile-info")).click()
+        page.locator(in_tile(room, ".tile-info")).click()
         show_view(page, "system")
         panel_disk = item(page, PANEL + " > summary .cube-pill")
         assert want in panel_disk.all_text_contents(), f"the panel head's disk: {panel_disk.all_text_contents()}"
@@ -716,7 +689,6 @@ def test_vwt_settings_forgotten(page, case, gone, reads):
 
 # --- leaving the page (AP UnsavedMarks, Block 3) ---
 
-DIALOG = "#leaving dialog.forms-dialog"
 SIGN_OUT = {"en": "Sign out", "de": "Abmelden"}
 FORGET_KEY = {"en": "Forget key", "de": "Schlüssel vergessen"}
 
@@ -735,29 +707,13 @@ CFG_FAILED = {"en": "{room}, {tab}: saving failed", "de": "{room}, {tab}: Speich
 CFG_PATH = "**/api/v1/cubes/*/rooms/*/config"
 
 
-def cfg_room(page):
-    """The first room with a thermostat: {id, name}."""
-    return page.evaluate("(() => { const r = state.rooms.find(roomThermostat); return {id: r.id, name: r.name}; })()")
-
-
-def cfg_tab(page, room, tab):
-    """The room's configuration open on tab; its first form."""
-    tile = page.locator(at(room))
-    if tile.locator(".config-body").count() == 0:
-        tile.locator(".tile-cog").click()
-    tile.locator(".config-tabs [role=tab][data-tab=%s]" % tab).click()
-    form = tile.locator(".config-body form").first
-    form.wait_for(state="visible")
-    return form
-
-
 def cfg_close(page, room):
-    page.locator(at(room, ".config-tabs .close")).click()
+    page.locator(in_tile(room, ".config-tabs .close")).click()
 
 
 def cfg_shown(page, room):
     """The tab the room's configuration shows, None while it is closed."""
-    tab = page.locator(at(room, ".config-tabs [role=tab][aria-selected=true]"))
+    tab = page.locator(in_tile(room, ".config-tabs [role=tab][aria-selected=true]"))
     return tab.get_attribute("data-tab") if tab.count() else None
 
 
@@ -779,8 +735,8 @@ def test_config_tab_kept_and_the_disk_opens_it(page, case):
     again, on the tab it was on; from another page the disk under the
     room's Cube opens the tab with the focus in its form; Cancel resets
     and closes."""
-    room = cfg_room(page)
-    form = cfg_tab(page, room, "temps")
+    room = first_thermostat_room(page)
+    form = config_tab(page.locator(in_tile(room)), "temps")
     comfort = form.locator("input[name=comfort_temp]")
     stored = comfort.input_value()
     other = other_temp(stored)
@@ -794,16 +750,16 @@ def test_config_tab_kept_and_the_disk_opens_it(page, case):
     wait_save(page, form, [False, True, False, "warn"], "left")
     disk = tile_disk(page, room)
     assert disk.count() == 1 and disk.text_content().strip() == want, f"the disk in the tile's pill: {disk.all_text_contents()}"
-    cfg_tab(page, room, "room")
-    form = cfg_tab(page, room, "temps")
+    config_tab(page.locator(in_tile(room)), "room")
+    form = config_tab(page.locator(in_tile(room)), "temps")
     assert form.locator("input[name=comfort_temp]").input_value() == other, "kept on another tab and back"
     cfg_close(page, room)
     assert cfg_shown(page, room) is None, "closed"
     assert tile_disk(page, room).count() == 1, "the disk stays while the configuration is closed"
-    page.locator(at(room, ".tile-cog")).click()
-    page.locator(at(room, ".config-body form")).first.wait_for(state="visible")
+    page.locator(in_tile(room, ".tile-cog")).click()
+    page.locator(in_tile(room, ".config-body form")).first.wait_for(state="visible")
     assert cfg_shown(page, room) == "temps", "opened again on the tab it was on"
-    form = page.locator(at(room, ".config-body form")).first
+    form = page.locator(in_tile(room, ".config-body form")).first
     assert form.locator("input[name=comfort_temp]").input_value() == other, "with what was typed"
     assert save_state(form)[3] == "warn", "still unsaved"
     cfg_close(page, room)
@@ -813,14 +769,14 @@ def test_config_tab_kept_and_the_disk_opens_it(page, case):
     assert disk.count() == 1, f"the disk under the room's Cube: {item(page, '#cube-problems').all_text_contents()}"
     disk.click()
     page.locator("#rooms").wait_for(state="visible")
-    sel = json.dumps(at(room, ".config-body form input[name=comfort_temp]"))
+    sel = json.dumps(in_tile(room, ".config-body form input[name=comfort_temp]"))
     assert wait_until(page, "document.activeElement === document.querySelector(%s)" % sel, 5), "the tab opened, the focus in its form"
-    form = page.locator(at(room, ".config-body form")).first
+    form = page.locator(in_tile(room, ".config-body form")).first
     assert form.locator("input[name=comfort_temp]").input_value() == other, "with what was typed"
     form.locator(".form-cancel").click()
     assert cfg_shown(page, room) is None, "Cancel closes"
     assert tile_disk(page, room).count() == 0, "and leaves no disk"
-    form = cfg_tab(page, room, "temps")
+    form = config_tab(page.locator(in_tile(room)), "temps")
     assert form.locator("input[name=comfort_temp]").input_value() == stored, "Cancel took the stored value"
     assert save_state(form) == [True, False, False, ""], "clean"
     cfg_close(page, room)
@@ -830,8 +786,8 @@ def test_config_tab_saved_and_failed(page, case, watch):
     """A tab's save sends the field changed, turns, then shows the check,
     the field as the server has it now; one not reached turns Save and the
     tile's disk red, and Reset takes the stored value and clears it."""
-    room = cfg_room(page)
-    form = cfg_tab(page, room, "temps")
+    room = first_thermostat_room(page)
+    form = config_tab(page.locator(in_tile(room)), "temps")
     comfort = form.locator("input[name=comfort_temp]")
     stored = comfort.input_value()
     other = other_temp(stored)
@@ -875,28 +831,28 @@ def test_config_programme_kept_and_cancelled(page, case):
     """The week programme's edit stays when the configuration closes and
     opens again, the day marked changed, with the disk in the tile's pill;
     its Cancel puts every day back and closes."""
-    room = cfg_room(page)
-    form = cfg_tab(page, room, "program")
+    room = first_thermostat_room(page)
+    form = config_tab(page.locator(in_tile(room)), "program")
     temp = form.locator(".prog-point input[type=number]").first
     was = temp.input_value()
     temp.fill(other_temp(was))
     temp.press("Tab")
-    assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(at(room, ".prog-days .day.dirty")), 5), "a day changed"
+    assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(in_tile(room, ".prog-days .day.dirty")), 5), "a day changed"
     cfg_close(page, room)
     want = CFG_UNSAVED[case.lang].format(room=room["name"], tab=tab_name(page, "program"))
     disk = tile_disk(page, room)
     disk.first.wait_for(state="attached")  # the form taken away is unsaved at its next drawing
     assert disk.count() == 1 and disk.text_content().strip() == want, f"the disk in the tile's pill: {disk.all_text_contents()}"
-    page.locator(at(room, ".tile-cog")).click()
-    page.locator(at(room, ".prog-days")).wait_for(state="visible")
+    page.locator(in_tile(room, ".tile-cog")).click()
+    page.locator(in_tile(room, ".prog-days")).wait_for(state="visible")
     assert cfg_shown(page, room) == "program", "opened again on the programme"
-    assert page.locator(at(room, ".prog-days .day.dirty")).count() > 0, "the day still marked changed"
-    assert page.locator(at(room, ".prog-point input[type=number]")).first.input_value() == other_temp(was), "the edit kept"
-    page.locator(at(room, ".config-body form .form-cancel")).click()
+    assert page.locator(in_tile(room, ".prog-days .day.dirty")).count() > 0, "the day still marked changed"
+    assert page.locator(in_tile(room, ".prog-point input[type=number]")).first.input_value() == other_temp(was), "the edit kept"
+    page.locator(in_tile(room, ".config-body form .form-cancel")).click()
     assert cfg_shown(page, room) is None, "Cancel closes"
     assert tile_disk(page, room).count() == 0, "and leaves no disk"
-    cfg_tab(page, room, "program")
-    assert page.locator(at(room, ".prog-days .day.dirty")).count() == 0, "every day back"
+    config_tab(page.locator(in_tile(room)), "program")
+    assert page.locator(in_tile(room, ".prog-days .day.dirty")).count() == 0, "every day back"
     cfg_close(page, room)
 
 
@@ -904,8 +860,8 @@ def test_config_discarded_save_stays_failed(page, case):
     """A write the Cube discarded on a device is a failed save: Save shows
     the cross, the field keeps what was typed, the tile's disk is red; Reset
     takes the value stored before, which the write did not change."""
-    room = cfg_room(page)
-    form = cfg_tab(page, room, "temps")
+    room = first_thermostat_room(page)
+    form = config_tab(page.locator(in_tile(room)), "temps")
     comfort = form.locator("input[name=comfort_temp]")
     stored = comfort.input_value()
     other = other_temp(stored)
@@ -946,19 +902,19 @@ def test_config_copy_takes_the_programme_sent(page, case):
     programme loaded at the opening. A copy that went through clears the
     rooms chosen and keeps what is copied. Nothing reaches the fake Cube:
     every write is answered by a route."""
-    room = cfg_room(page)
+    room = first_thermostat_room(page)
     target = page.evaluate("(id) => { const r = state.rooms.find((x) => x.id !== id && roomThermostat(x)); return r ? {id: r.id, name: r.name} : null; }",
                            room["id"])
     assert target, "the fixture has a second room with a thermostat"
-    form = cfg_tab(page, room, "program")
+    form = config_tab(page.locator(in_tile(room)), "program")
     temp = form.locator(".prog-point input[type=number]").first
     new = other_temp(temp.input_value())
     temp.fill(new)
     temp.press("Tab")
-    assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(at(room, ".prog-days .day.dirty")), 5), "a day changed"
+    assert wait_until(page, "!!document.querySelector(%s)" % json.dumps(in_tile(room, ".prog-days .day.dirty")), 5), "a day changed"
     cfg_close(page, room)
-    page.locator(at(room, ".tile-cog")).click()
-    page.locator(at(room, ".prog-days .day.dirty")).first.wait_for(state="attached")
+    page.locator(in_tile(room, ".tile-cog")).click()
+    page.locator(in_tile(room, ".prog-days .day.dirty")).first.wait_for(state="attached")
     sent = []
 
     def answer(route):
@@ -971,20 +927,20 @@ def test_config_copy_takes_the_programme_sent(page, case):
 
     safe_route(page, "**/api/v1/cubes/*/rooms/*/*", answer)
     try:
-        page.locator(at(room, ".config-body form button[type=submit]")).first.click()
-        assert wait_until(page, "!document.querySelector(%s)" % json.dumps(at(room, ".prog-days .day.dirty")), 5), "the days sent"
+        page.locator(in_tile(room, ".config-body form button[type=submit]")).first.click()
+        assert wait_until(page, "!document.querySelector(%s)" % json.dumps(in_tile(room, ".prog-days .day.dirty")), 5), "the days sent"
         assert len(sent) == 1 and sent[0][0].endswith("/rooms/%d/program" % room["id"]), f"the programme sent: {sent}"
         days = sent[0][1]
-        cfg_tab(page, room, "copy")
-        choices = page.locator(at(room, ".config-body .choices"))
+        config_tab(page.locator(in_tile(room)), "copy")
+        choices = page.locator(in_tile(room, ".config-body .choices"))
         choices.first.locator(".switch", has_text=target["name"]).click()
         program = choices.nth(1).locator(".switch").nth(1)
         program.click()
         assert program.locator("input").is_checked(), "the week programme ticked"
         copied = "/rooms/%d/program" % target["id"]
-        submit = json.dumps(at(room, ".config-body form button[type=submit]"))
+        submit = json.dumps(in_tile(room, ".config-body form button[type=submit]"))
         with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith(copied)):
-            page.locator(at(room, ".config-body form button[type=submit]")).click()
+            page.locator(in_tile(room, ".config-body form button[type=submit]")).click()
         assert wait_until(page, "!document.querySelector(%s).classList.contains('busy')" % submit, 5), "the copy done"
         bodies = [b for (u, b) in sent if u.endswith(copied)]
         assert len(bodies) == 1, f"the programme copied: {[u for (u, _) in sent]}"
@@ -1001,8 +957,8 @@ def test_config_copy_is_a_command(page, case):
     """A room ticked on the Copy tab marks nothing unsaved: no disk, no sign
     on its button, nothing the page asks about on leaving; it stays ticked
     when the configuration closes and opens again."""
-    room = cfg_room(page)
-    form = cfg_tab(page, room, "copy")
+    room = first_thermostat_room(page)
+    form = config_tab(page.locator(in_tile(room)), "copy")
     first = form.locator(".choices").first.locator(".switch").first
     first.click()
     leave_tile(page, room)
@@ -1012,10 +968,10 @@ def test_config_copy_is_a_command(page, case):
     page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))")
     assert tile_disk(page, room).count() == 0, "no disk"
     assert page.evaluate("MassimoParts.leaving.changes()") is False, "nothing to ask about on leaving"
-    page.locator(at(room, ".tile-cog")).click()
-    page.locator(at(room, ".config-body .choices")).first.wait_for(state="visible")
+    page.locator(in_tile(room, ".tile-cog")).click()
+    page.locator(in_tile(room, ".config-body .choices")).first.wait_for(state="visible")
     assert cfg_shown(page, room) == "copy", "opened again on Copy"
-    assert page.locator(at(room, ".config-body .choices")).first.locator("input:checked").count() == 1, "the room still ticked"
+    assert page.locator(in_tile(room, ".config-body .choices")).first.locator("input:checked").count() == 1, "the room still ticked"
     cfg_close(page, room)
 
 
@@ -1024,9 +980,9 @@ def test_config_move_waits_for_another_write(page, case):
     sends nothing and is no failed save, the question stays; Keep puts the
     room back and the focus on the device's room select. Nothing reaches
     the fake Cube."""
-    room = cfg_room(page)
-    cfg_tab(page, room, "devices")
-    device = page.locator(at(room, ".config-body .cfg-device")).first
+    room = first_thermostat_room(page)
+    config_tab(page.locator(in_tile(room)), "devices")
+    device = page.locator(in_tile(room, ".config-body .cfg-device")).first
     select = device.locator("select[name=room_id]")
     others = [v for v in select.locator("option").evaluate_all("(os) => os.map((o) => o.value)") if v != str(room["id"])]
     assert others, "another room to move to"
@@ -1040,7 +996,7 @@ def test_config_move_waits_for_another_write(page, case):
     held, sent = [], []
     hold(page, CFG_PATH, "PUT", held, sent)
     try:
-        valves = page.locator(at(room, ".config-body form")).first
+        valves = page.locator(in_tile(room, ".config-body form")).first
         boost = valves.locator("input[name=boost_minutes]")
         boost.fill("25" if boost.input_value() != "25" else "30")
         valves.locator("button[type=submit]").click()
@@ -1055,7 +1011,7 @@ def test_config_move_waits_for_another_write(page, case):
         held.clear()
         question.locator(".confirm-no").click()
         assert wait_until(page, "document.activeElement === document.querySelector(%s)"
-                          % json.dumps(at(room, ".config-body .cfg-device select[name=room_id]")), 3), "Keep puts the focus on the room's select"
+                          % json.dumps(in_tile(room, ".config-body .cfg-device select[name=room_id]")), 3), "Keep puts the focus on the room's select"
         assert select.input_value() == str(room["id"]), "Keep puts the room back"
         assert not moved, f"nothing moved: {moved}"
     finally:
@@ -1083,12 +1039,12 @@ def prompts(page, accept=False):
 
 
 def dialog_open(page):
-    return page.evaluate("(sel) => !!document.querySelector(sel)?.open", DIALOG)
+    return page.evaluate("(sel) => !!document.querySelector(sel)?.open", LEAVING_DIALOG)
 
 
 def dialog_forms(page):
     """The texts of the forms the page's dialog lists."""
-    return [s.strip() for s in page.locator(DIALOG + " .dialog-form").all_text_contents()]
+    return [s.strip() for s in page.locator(LEAVING_DIALOG + " .dialog-form").all_text_contents()]
 
 
 def stay_after_prompt(page, seen):
@@ -1099,7 +1055,7 @@ def stay_after_prompt(page, seen):
     wait_held(page, seen, n=n + 1)
     assert seen[n:] == ["beforeunload"], f"the browser's prompt asks: {seen}"
     assert not dialog_open(page), "not at once: a moment after the prompt"
-    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the page's dialog shows where the user stays"
+    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the page's dialog shows where the user stays"
 
 
 def listed(page):
@@ -1158,12 +1114,12 @@ def test_leaving_with_a_changed_form_asks(page, case):
     wait_save(page, form, [False, True, False, ""], "changed, the focus in the form")
     stay_after_prompt(page, seen)
     assert dialog_forms(page) == [UNSAVED[case.lang]], f"the form in the dialog: {dialog_forms(page)}"
-    assert focused(page, DIALOG + " .dialog-stay"), "the focus on Close"
-    assert page.evaluate("(sel) => document.querySelector(sel).matches(':modal')", DIALOG), "a modal dialog"
-    assert page.locator(DIALOG + " .dialog-go").count() == 0, "nothing to go on to"
+    assert focused(page, LEAVING_DIALOG + " .dialog-stay"), "the focus on Close"
+    assert page.evaluate("(sel) => document.querySelector(sel).matches(':modal')", LEAVING_DIALOG), "a modal dialog"
+    assert page.locator(LEAVING_DIALOG + " .dialog-go").count() == 0, "nothing to go on to"
     wait_save(page, form, [False, True, False, "warn"], "unsaved after the attempt")
     assert item(page, PANEL + " > summary .cube-pill").count() == 1, "with its disk"
-    page.locator(DIALOG + " .dialog-stay").click()
+    page.locator(LEAVING_DIALOG + " .dialog-stay").click()
     assert not dialog_open(page), "Close closes it"
     assert focused(page, PANEL + " form.cube-form input[name=name]"), "and gives the focus back"
 
@@ -1172,7 +1128,7 @@ def test_leaving_with_a_changed_form_asks(page, case):
     page.keyboard.press("Escape")
     assert not dialog_open(page), "Escape closes it"
     stay_after_prompt(page, seen)
-    page.locator(DIALOG + " .dialog-form").click()
+    page.locator(LEAVING_DIALOG + " .dialog-form").click()
     assert not dialog_open(page), "the form's button closes it"
     page.locator("#cube-page").wait_for(state="visible")
     assert focused(page, PAGE_PANEL + " form.cube-form input[name=name]"), "Cube settings, the focus in the form"
@@ -1246,7 +1202,7 @@ def test_leaving_dialog_waits_for_a_page_that_goes(page, case):
     changed_cube_form(page, " slow")
     page.evaluate("""(sel) => setInterval(() => {
       if (document.querySelector(sel)?.open) localStorage.setItem('ui-test.leavingShown', '1');
-    }, 20)""", DIALOG)
+    }, 20)""", LEAVING_DIALOG)
 
     def slow(route):
         time.sleep(0.5)
@@ -1266,7 +1222,7 @@ def test_leaving_dialog_waits_for_a_page_that_goes(page, case):
     changed_cube_form(page, " kept")
     stay_after_prompt(page, seen)
     page.evaluate("dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true}))")
-    assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(DIALOG), 5), "taken back as the page is hidden"
+    assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(LEAVING_DIALOG), 5), "taken back as the page is hidden"
     assert page.evaluate("MassimoParts.leaving.changes()"), "the draft kept"
 
 
@@ -1284,9 +1240,9 @@ def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch)
         page.unroute(CUBE_PATH)
     stay_after_prompt(page, seen)
     assert dialog_forms(page) == [FAILED[case.lang]], f"the failed form: {dialog_forms(page)}"
-    assert page.locator(DIALOG + " .dialog-form .sign.tone-bad").count() == 1, "in red"
+    assert page.locator(LEAVING_DIALOG + " .dialog-form .sign.tone-bad").count() == 1, "in red"
     page.evaluate("(sel) => document.querySelector(sel).click()", PANEL + " form.cube-form .form-reset")
-    assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(DIALOG), 5), "a Reset closes it"
+    assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(LEAVING_DIALOG), 5), "a Reset closes it"
 
     held, sent = [], []
     hold(page, CUBE_PATH, "PUT", held, sent)
@@ -1298,7 +1254,7 @@ def test_leaving_dialog_shows_a_failed_form_and_closes_itself(page, case, watch)
         assert dialog_forms(page) == [UNSAVED[case.lang]], f"the form saving is listed: {dialog_forms(page)}"
         for route in held:
             route.fulfill(status=200, content_type="application/json", body="{}")
-        assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(DIALOG), 5), "a save that went through closes it"
+        assert wait_until(page, "!document.querySelector(%s).open" % json.dumps(LEAVING_DIALOG), 5), "a save that went through closes it"
     finally:
         unhold(page, CUBE_PATH, held)
 
@@ -1308,9 +1264,9 @@ def test_sign_out_with_a_key_says_forget_key(page, case):
     page's own; Stay keeps the key."""
     changed_cube_form(page, " key")
     sign_out(page)
-    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the dialog asks"
-    assert page.locator(DIALOG + " .dialog-go").inner_text().strip() == FORGET_KEY[case.lang], "Forget key"
-    page.locator(DIALOG + " .dialog-stay").click()
+    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the dialog asks"
+    assert page.locator(LEAVING_DIALOG + " .dialog-go").inner_text().strip() == FORGET_KEY[case.lang], "Forget key"
+    page.locator(LEAVING_DIALOG + " .dialog-stay").click()
     assert not dialog_open(page), "Stay closes it"
     assert page.evaluate("!!state.token && !!state.me"), "the key kept"
     show_view(page, "system")
@@ -1321,10 +1277,7 @@ def test_sign_out_with_a_key_says_forget_key(page, case):
 def test_sign_in_after_a_401_keeps_drafts_for_the_same_user(new_context, case, watch, guard):
     """A 401 asks for a sign-in and asks nothing about the drafts: the same
     user signed in again finds them, another user does not."""
-    ctx = new_context()
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
     room = vwt_room(page)
@@ -1346,10 +1299,7 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
     nothing; with a save under way, it asks, and once the save has gone
     through the sign-out goes on. A page of its own, without the test's token, as
     test_login.py's."""
-    ctx = new_context()  # the case's viewport and locale
-    page = ctx.new_page()
-    guard.page = page
-    page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+    page = own_page(new_context, guard, watch)
     seen = prompts(page)
     page.goto(URL)
     sign_in(page, "operator", OPERATOR_PASSWORD)
@@ -1358,12 +1308,12 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
     want = VWT_UNSAVED[case.lang].format(room=room["name"])
     open_personal_page(page)
     # the dialog shows with the focus on Stay in the drawing that opens it, not a frame later
-    assert focus_in_turn(page, "#logout-btn", DIALOG + " .dialog-stay"), "Stay takes the focus as the dialog opens"
-    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the dialog asks"
+    assert focus_in_turn(page, "#logout-btn", LEAVING_DIALOG + " .dialog-stay"), "Stay takes the focus as the dialog opens"
+    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the dialog asks"
     assert dialog_forms(page) == [want], f"listing the form: {dialog_forms(page)}"
-    assert page.locator(DIALOG + " .dialog-go").inner_text().strip() == SIGN_OUT[case.lang], "its Sign out"
-    assert focused(page, DIALOG + " .dialog-stay"), "the focus on Stay"
-    page.locator(DIALOG + " .dialog-stay").click()
+    assert page.locator(LEAVING_DIALOG + " .dialog-go").inner_text().strip() == SIGN_OUT[case.lang], "its Sign out"
+    assert focused(page, LEAVING_DIALOG + " .dialog-stay"), "the focus on Stay"
+    page.locator(LEAVING_DIALOG + " .dialog-stay").click()
     assert not dialog_open(page), "Stay closes it"
     page.wait_for_timeout(300)
     assert page.evaluate("state.me && state.me.user && state.me.user.name") == "operator", "still signed in"
@@ -1373,8 +1323,8 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
     assert value(page, room, "rf_address") == OTHER_ADDRESS, "the draft kept"
 
     sign_out(page)
-    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the dialog asks again"
-    page.locator(DIALOG + " .dialog-go").click()
+    assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the dialog asks again"
+    page.locator(LEAVING_DIALOG + " .dialog-go").click()
     assert wait_until(page, "document.getElementById('login-dialog').open", 5), "signed out"
     assert not dialog_open(page), "the dialog gone"
     assert not page.evaluate("MassimoParts.leaving.changes()"), "the draft dropped"
@@ -1398,7 +1348,7 @@ def test_sign_out_asks_first(new_context, case, watch, guard):
         form.locator("button[type=submit]").click()
         assert wait_held(page, held), "the PUT is sent"
         sign_out(page)
-        assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(DIALOG), 5), "the dialog asks while it saves"
+        assert wait_until(page, "!!document.querySelector(%s)?.open" % json.dumps(LEAVING_DIALOG), 5), "the dialog asks while it saves"
         for route in held:
             route.fulfill(status=200, content_type="application/json", body="{}")
         assert wait_until(page, "document.getElementById('login-dialog').open", 5), "saved: the sign-out goes on"

@@ -4,7 +4,7 @@
 renderCubeProblems): a Cube with a problem as the heading, its devices
 under it, the settings last for one who may change them; nothing where
 nothing is wrong."""
-from helpers import CUBES, configured_only, reads_of, wait_until
+from helpers import CUBES, configured_only, reads_of, wait_until, cube_problem_icons
 
 
 def told(page, link, problems, failing):
@@ -30,12 +30,6 @@ FAULTY = {"rf_address": "0a0101", "type": "radiator_thermostat", "name": "Radiat
           "serial": "MEQ0000101", "reported": True, "state": {"error": True, "battery_low": False, "link_error": False}}
 
 
-def summary_icons(page):
-    """The pill's icons, the server's sign first."""
-    return [svg.evaluate("(s) => [...s.querySelectorAll('use')].map((u) => u.getAttribute('href')).join('+')")
-            for svg in page.locator("#cube-problems .problems-sum svg").all()]
-
-
 def test_header_problems(page, case):
     """No problem: the green check after the server's sign, the list there
     all the same, saying nothing is wrong. A device's failure: the radio's cross in the
@@ -46,12 +40,12 @@ def test_header_problems(page, case):
     keeps each Cube's sign."""
     try:
         told(page, None, [], [])
-        assert summary_icons(page)[1:] == ["#icon-check"], f"nothing wrong: the green check after the sign ({summary_icons(page)})"
+        assert cube_problem_icons(page)[1:] == ["#icon-check"], f"nothing wrong: the green check after the sign ({cube_problem_icons(page)})"
         page.locator("#cube-problems .problems-sum").click()
         assert page.locator("#cube-problems .problems-ok").inner_text() == page.evaluate("t('problem.none')"), "the list says so"
         page.keyboard.press("Escape")
         told(page, None, [FAULTY], [])
-        assert summary_icons(page)[1:] == ["#icon-radio-small+#mark-corner-x"], "the radio's cross"
+        assert cube_problem_icons(page)[1:] == ["#icon-radio-small+#mark-corner-x"], "the radio's cross"
         page.locator("#cube-problems .problems-sum").click()
         heads = page.locator("#cube-problems .problems-list > .problem-entry")
         assert heads.count() == 1, "one Cube"
@@ -64,7 +58,7 @@ def test_header_problems(page, case):
         assert sub.locator(".flag.bad").count() == 1, "with its badge"
         page.keyboard.press("Escape")
         told(page, "held", [FAULTY], [{"addr": "0.0.0.0:62910", "error": "in use"}])
-        icons = summary_icons(page)[1:]
+        icons = cube_problem_icons(page)[1:]
         assert icons[0] == "#icon-net-base+#mark-net-warn" and icons[-1] == "#icon-cog-small+#mark-corner-warn", \
             f"the held link first, the settings last ({icons})"
         page.locator("#cube-problems .problems-sum").click()

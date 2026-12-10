@@ -19,11 +19,10 @@ from collections import Counter
 
 import pytest
 
-from conftest import URL, api_call, server_holds_settings
+from conftest import URL, api_call, server_holds_settings, clear_user, operator_key
 from helpers import (OPERATOR_PASSWORD, QUIET_JS, answered, api_reads, frames, held_poll, held_stream, hold, open_personal_page, pause_clock,
                      route_matches, scaled_ms, scroll_settled, sent_requests, settled, show_view, wait_held, wait_rooms, wait_started, wait_until,
-                     sign_in)
-from test_preferences import clear_user, operator_key
+                     sign_in, own_page)
 
 # The walk: every page with a row and Rooms, twice.
 WALK = ("system", "maint", "info", "me", "cube", "tiles") * 2
@@ -315,10 +314,7 @@ def test_no_read_of_my_profile_while_signing_out(new_context, case, watch, guard
     op, op_id = operator_key()
     try:
         clear_user(op)
-        ctx = new_context()  # German, the case's locale
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         page.evaluate("setSetting('lang', 'fr')")
@@ -420,10 +416,7 @@ def test_a_sign_out_forgets_before_the_language(new_context, case, watch, guard)
     op, op_id = operator_key()
     try:
         clear_user(op)
-        ctx = new_context()  # German, the case's locale
-        page = ctx.new_page()
-        guard.page = page
-        page.on("pageerror", lambda e: watch.problems.append(f"page error: {e}"))
+        page = own_page(new_context, guard, watch)
         page.goto(URL)
         sign_in(page, "operator", OPERATOR_PASSWORD)
         page.evaluate("setSetting('lang', 'fr')")

@@ -12,11 +12,11 @@ test_discover.py 1
 test_header.py 5
 test_icon_choice.py 2
 test_log.py 3
-test_parts_guard.py 2
+test_parts_guard.py 1
 test_room_marks.py 5
 test_room_updates.py 3
 test_rooms.py 8
 test_scroll.py 2
 test_server_sign.py 1
-test_unsaved.py 5
+test_unsaved.py 4
 test_update.py 3

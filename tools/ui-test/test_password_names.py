@@ -17,11 +17,8 @@ import json
 import pytest
 
 from conftest import URL, api_call
-from helpers import (OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in)
-from test_first_owner import OPEN, owner_card, start_page, stub_creation
-from test_password_eye import fresh_page
-from test_password_rule import CASES, line, words, writes
-from test_users import remove_user
+from helpers import (OPERATOR_PASSWORD, frames, show_view, wait_until, sign_in, own_page, remove_user, stub_creation, OPEN_SERVER, PASSWORD_CASES,
+                     owner_card, rule_line, user_writes, page_text)
 
 # The suite's server at a host name whose first label is a word:
 # Chromium resolves *.localhost to the loopback by itself, and the
@@ -36,16 +33,16 @@ FINE = "password.fine"
 def said(page, field, key, invalid=None):
     """The field's line says key, with the warning's sign where it refuses,
     and the field is marked invalid as invalid says."""
-    s = line(page, field)
+    s = rule_line(page, field)
     sign = "#icon-check" if key == FINE else "#mark-warn"
-    assert s["text"] == words(page, key) and s["sign"] == sign and s["invalid"] == invalid, f"{field}: {key}: {s}"
+    assert s["text"] == page_text(page, key) and s["sign"] == sign and s["invalid"] == invalid, f"{field}: {key}: {s}"
 
 
 def test_the_page_answers_each_host_as_go(page, case):
     """Every host of internal/password/testdata/cases.json, given to the
     page's hostWord through its handle, gets Go's HostWord answer. Fails
     on the page before: no handle."""
-    with open(CASES, encoding="utf-8") as f:
+    with open(PASSWORD_CASES, encoding="utf-8") as f:
         hosts = json.load(f).get("hosts", [])
     assert len(hosts) >= 10, f"the hosts read: {len(hosts)}"
     answers = page.evaluate("""(hosts) => hosts.map((h) => {
@@ -65,7 +62,7 @@ def test_the_first_owners_line_follows_the_name(new_context, case, watch, guard)
     a name's change event without an input event (a password manager's
     fill) is followed too; massimo is refused with no name at all. Fails
     on the page before: the names refused nothing."""
-    page = start_page(new_context, guard, watch, OPEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER)
     owner_card(page)
     made = []
     stub_creation(page, made)
@@ -116,7 +113,7 @@ def test_the_first_owner_in_the_app_takes_the_servers_name(new_context, case, wa
     fine. Fails on the page before: the names refused nothing."""
     app = {"status": {"can": True, "user": "", "ask": "start", "plain": False,
                       "server": {"url": URL.rstrip("/"), "name": "Attic Box", "node": "", "fp": ""}}}
-    page = start_page(new_context, guard, watch, OPEN, app=app)
+    page = own_page(new_context, guard, watch, OPEN_SERVER, app=app)
     owner_card(page)
     assert wait_until(page, "!!document.getElementById('setup-password')", 5), "the form"
     page.locator("#setup-user").fill("bert")
@@ -138,7 +135,7 @@ def test_my_profile_refuses_the_users_name(page, case):
     if not page.locator("#me-password").evaluate("(d) => d.open"):
         page.locator("#me-password-title").click()
     page.locator("#me-new").wait_for(state="visible")
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     try:
         page.locator("#me-new").fill("ferry-lamp-7")
         frames(page)
@@ -171,7 +168,7 @@ def test_adding_a_user_follows_its_names(page, case):
     name = f"dora-{case.width}-{case.lang}"
     remove_user(name)
     show_view(page, "system")
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     field = "user-new-password"
     try:
         page.locator("#user-add").click()
@@ -215,7 +212,7 @@ def test_a_users_panel_follows_its_names(page, case):
     remove_user(name)
     api_call("POST", "api/v1/users", {"name": name, "role": "viewer", "password": "fixed-pw-01"})
     field = f"user-{name}-password"
-    out, stop = writes(page)
+    out, stop = user_writes(page)
     try:
         show_view(page, "system")
         panel = page.locator(".user-panel[data-name='%s']" % name)
@@ -255,7 +252,7 @@ def test_the_page_at_a_host_name_takes_its_first_label(new_context, case, watch,
     is the server's name, a password with it is refused and the same with
     one letter changed is fine. Fails without the page's host among the
     server's names."""
-    page = start_page(new_context, guard, watch, OPEN, url=KITCHEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER, url=KITCHEN)
     owner_card(page)
     assert page.evaluate("location.hostname") == "kitchen.localhost", "the page at kitchen.localhost"
     owner_line(page, "my-KITCHEN-26")
@@ -271,7 +268,7 @@ def test_the_apps_name_that_is_the_host_gives_no_word(new_context, case, watch, 
     host = KITCHEN.split("//", 1)[1].rstrip("/")
     app = {"status": {"can": True, "user": "", "ask": "start", "plain": False,
                       "server": {"url": KITCHEN.rstrip("/"), "name": host, "node": "", "fp": ""}}}
-    page = start_page(new_context, guard, watch, OPEN, app=app, url=KITCHEN)
+    page = own_page(new_context, guard, watch, OPEN_SERVER, app=app, url=KITCHEN)
     owner_card(page)
     owner_line(page, "my-localhost-1")
     said(page, "setup-password", FINE)
@@ -283,7 +280,7 @@ def test_the_apps_name_that_is_an_address_gives_no_word(new_context, case, watch
     name."""
     app = {"status": {"can": True, "user": "", "ask": "start", "plain": False,
                       "server": {"url": URL.rstrip("/"), "name": "https://lake.example", "node": "", "fp": ""}}}
-    page = start_page(new_context, guard, watch, OPEN, app=app)
+    page = own_page(new_context, guard, watch, OPEN_SERVER, app=app)
     owner_card(page)
     owner_line(page, "my-example-1")
     said(page, "setup-password", FINE)
@@ -320,7 +317,7 @@ def test_my_profile_takes_the_display_name(new_context, case, watch, guard):
     before = api_call("GET", "api/v1/users/operator").get("display_name") or ""
     api_call("PUT", "api/v1/users/operator", {"display_name": "River Stone"})
     try:
-        page = fresh_page(new_context, guard, watch)
+        page = own_page(new_context, guard, watch, ready="card")
         sign_in(page, "operator", OPERATOR_PASSWORD)
         show_view(page, "profile")
         if not page.locator("#me-password").evaluate("(d) => d.open"):

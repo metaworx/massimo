@@ -4,57 +4,11 @@
 and DELETE /api/v1/reboot are stubbed, and /healthz once the reboot has
 begun, so nothing is rebooted; the routes have their Go tests."""
 import json
-from datetime import datetime, timedelta, timezone
 
 from conftest import api_call
-from helpers import css_hidden, safe_route, show_view, wait_until
+from helpers import css_hidden, safe_route, show_view, wait_until, REBOOT_AVAILABLE, RebootStub, reboot_text
 
-AVAILABLE = {"available": True, "by": "systemd"}
 MISSING = "no reboot helper installed: sudo massimo install -reboot-helper"
-ROUTE = "**/api/v1/reboot"
-
-
-def iso(seconds):
-    """The time seconds from now, as the server writes it."""
-    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-class RebootStub:
-    """GET answers self.answer; a POST or a DELETE is kept with its body
-    and moves the answer on: a POST to a reboot that waits (or has begun,
-    with no delay), a DELETE back to available. Its route is safe_route's
-    (AP ServerTraffic, D5-A): a page that follows a reboot reads it every
-    two seconds, and where close takes the page's last route away while
-    such a read is in the handler, Playwright has sent the read on to the
-    server by the time the handler answers it, whose answer then fails
-    with "Route is already handled!"; safe_route lets it go."""
-
-    def __init__(self, page, answer):
-        self.page, self.answer, self.requests = page, dict(answer), []
-        safe_route(page, ROUTE, self.handle)
-
-    def handle(self, route):
-        req = route.request
-        if req.method == "GET":
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(self.answer))
-            return
-        self.requests.append((req.method, json.loads(req.post_data) if req.post_data else None))
-        if req.method == "POST":
-            delay = json.loads(req.post_data).get("delay", 60)
-            at = iso(delay)
-            self.answer = {"available": False, "by": "systemd", "at": at,
-                           "blocked": "the reboot has begun" if delay == 0 else "a reboot is waiting", "begun": delay == 0}
-            route.fulfill(status=202, content_type="application/json", body=json.dumps({"ok": True, "by": "systemd", "at": at}))
-        else:
-            self.answer = dict(AVAILABLE)
-            route.fulfill(status=200, content_type="application/json", body='{"ok": true}')
-
-    def close(self):
-        self.page.unroute(ROUTE)
-
-
-def reboot_text(page):
-    return page.locator("#reboot-text").inner_text()
 
 
 def test_reboot_not_offered(page):
@@ -75,7 +29,7 @@ def test_reboot_asks_with_its_delay(page):
     """The button asks in Maintenance, naming the delay, 60 s to begin
     with, or now for 0; Cancel takes the question back without a request,
     and a delay the server would refuse is refused in the page."""
-    stub = RebootStub(page, AVAILABLE)
+    stub = RebootStub(page, REBOOT_AVAILABLE)
     try:
         show_view(page, "maint")
         btn = page.locator("#reboot-btn")
@@ -106,7 +60,7 @@ def test_reboot_asks_with_its_delay(page):
 def test_reboot_waits_and_is_taken_back(page):
     """A reboot after a delay is asked for with that delay; while it waits
     the row says when, and Take the reboot back takes it back."""
-    stub = RebootStub(page, AVAILABLE)
+    stub = RebootStub(page, REBOOT_AVAILABLE)
     try:
         show_view(page, "maint")
         page.locator("#reboot-btn").wait_for(state="visible")
@@ -137,7 +91,7 @@ def test_reboot_follows_the_computer_back(page):
     """With no delay the page follows the computer at once: it asks
     /healthz until it reports a new start, then says the computer is
     back."""
-    stub = RebootStub(page, AVAILABLE)
+    stub = RebootStub(page, REBOOT_AVAILABLE)
     health = api_call("GET", "healthz")
     later = dict(health, started_at="2099-01-02T03:04:05Z")
     calls = {"after": 0}
@@ -169,7 +123,7 @@ def test_reboot_follows_the_computer_back(page):
 def test_reboot_that_failed(page):
     """A reboot that began but failed, while the old server still answers,
     is drawn again with the server's reason."""
-    stub = RebootStub(page, AVAILABLE)
+    stub = RebootStub(page, REBOOT_AVAILABLE)
     try:
         show_view(page, "maint")
         page.locator("#reboot-btn").wait_for(state="visible")
@@ -180,7 +134,7 @@ def test_reboot_that_failed(page):
         assert wait_until(page, "document.getElementById('reboot-text').textContent === %s" % json.dumps(rebooting), 5), \
             "the page follows the reboot"
         error = "the reboot helper did not take the request within 30s"
-        stub.answer = dict(AVAILABLE, error=error)
+        stub.answer = dict(REBOOT_AVAILABLE, error=error)
         want = page.evaluate("t('maint.rebootText') + ' ' + t('reboot.lastFailed', {error: %s})" % json.dumps(error))
         assert wait_until(page, "document.getElementById('reboot-text').textContent === %s" % json.dumps(want), 10), \
             "the page stops following, and says why"
