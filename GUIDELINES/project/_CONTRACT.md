@@ -168,7 +168,7 @@ the ones an agent trips over most come first:
   A test helper is extended or updated, always towards generalization,
   unless thorough reasons speak against it, and is never copied;
   a new one says why no helper of the kit could be extended
-  (the shared rule is `CODE_STYLE.md` §3 and `lang/go/TESTING.md` §9).
+  (the shared rule is `{{shared_root}}/CODE_STYLE.md` §3 and `{{shared_root}}/lang/go/TESTING.md` §9).
   The kits are `tools/ui-test/helpers.py` and `conftest.py`,
   and `internal/testkit` with `cubewatch` and `storekit`;
   their lists are `docs/ui-testing.md` section 1 (the index)

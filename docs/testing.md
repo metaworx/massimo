@@ -107,7 +107,8 @@ The owner's rule for whoever writes a test helper, in the contract's "Tests" too
 a helper is extended or updated, always towards generalization,
 unless thorough reasons speak against it.
 The shared guidelines say it as well:
-`CODE_STYLE.md` section 3 and `lang/go/TESTING.md` section 9,
+`GUIDELINES/shared/CODE_STYLE.md` section 3
+and `GUIDELINES/shared/lang/go/TESTING.md` section 9,
 "Test Helpers and Flaky-Test Fixes".
 A fix of a flaky test is one case of it (AP SteadyTests, 2026-11-27):
 a fix that is a pattern is no local fix.
