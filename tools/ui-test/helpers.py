@@ -88,6 +88,8 @@ OWNER_PASSWORD = "bolted-gate-1"
 
 OPEN = {"en": "open", "de": "offen"}
 USED = "0" * 48
+# the dialog that asks about unsaved changes as the page is left
+LEAVING_DIALOG = "#leaving dialog.forms-dialog"
 FOUND2 = {"serial": "LEQ0000506", "configured": False, "address": "192.168.1.78", "rf_address": "0a1b2e",
           "firmware": "1.1.3", "found_at": "2026-11-05T18:40:00+01:00", "last_seen": "2026-11-05T18:40:00+01:00"}
 CHANGES = {"en": "window opened, set 18.0 → 5.0", "de": "Fenster geöffnet, Soll 18,0 → 5,0"}
@@ -589,10 +591,34 @@ def sent_requests(page, method, pattern):
     route of the test's or the server answers them as before. For a
     request that no route of the test's notes: the settings the page
     pushes by itself a second after a sign-in, and the stream's tickets
-    (test_sign_in_resend.py); wait_held waits for the next."""
+    (stream_tickets); wait_held waits for the next."""
     sent = []
     page.on("request", lambda r: sent.append(r) if r.method == method and route_matches(pattern, r.url) else None)
     return sent
+
+
+def stream_tickets(page):
+    """The stream's tickets the page asks for from now on, a list that
+    grows (sent_requests): taken before a sign-in of the test's own, for
+    started_again."""
+    return sent_requests(page, "POST", "**/events/ticket")
+
+
+def started_again(page, seen, before=0, seconds=10):
+    """Waits until the page's start after a sign-in of the test's own is
+    over, for seconds (scaled): a stream ticket asked for after the before
+    first of seen (stream_tickets, taken before the sign-in), and the
+    stream open. The page asks for that ticket last, once who is in and
+    the user's settings are read and applied (login.js afterLogin,
+    loadMeAndPreferences), so that what those reads bring is drawn by
+    then: the settings, the notice of the changes not saved. The stream
+    open alone is no such moment on a page whose session ended while it
+    ran: its stream stays open behind the sign-in card, and a wait for it
+    returns at once, before the settings are read (AP SteadyTests v2.8,
+    Block 24). A ticket the page asked for before the sign-in, refused and
+    sent again after it, is one more to wait past (before + 1)."""
+    came, _ = settled(page, lambda: len(seen) > before and page.evaluate("state.eventsOpen"), bool, seconds)
+    assert came, f"the page started again after the sign-in, its stream open: {len(seen) - before} new ticket(s)"
 
 
 # TAKEN_KIT notes in window.__uiTaken, from its first run in a document on,

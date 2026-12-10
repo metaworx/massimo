@@ -2008,7 +2008,14 @@ export interface Cube {
    * What setting the Cube's clock and its devices' (POST …/clock) is expected
    * to cost of its duty cycle, in points: about 8 per device it shows
    */
-  clock_estimate_pct?: number;
+  clock_estimate_pct: number;
+  /**
+   * The room the Cube's duty cycle leaves below the queue's limit, at which
+   * radio commands wait (95 %), in points, by the budget it last reported: what
+   * a client shows next to clock_estimate_pct, since POST …/clock does not
+   * wait for that room (AP ClockWakeup v1.2, D16-A)
+   */
+  clock_room_pct: number;
   /**
    * The Cube's visible devices with a problem (a communication or link error, a
    * battery level weak or low, or the battery flag where the server keeps no

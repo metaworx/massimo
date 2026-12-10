@@ -122,6 +122,19 @@ a fix that is a pattern is no local fix.
   and its commit says so.
 - **No test file copies a helper of the kit**:
   the idioms guard counts a copy ("The guards and the soak").
+- **No test file takes a helper from another test file, nor copies one**:
+  the idioms guard counts the names a test file imports from another,
+  and fails a pair of functions of two files of the suite that are alike
+  (AP TestHelpers v1.1, Block 3);
+  a pair that stays carries its reason in the guard's list.
+  The Go tests have the same guard, `tools/helpers`:
+  a helper whose body is another package's word for word,
+  or that has the name and the types of a function of `internal/testkit`,
+  fails `go test` unless `tools/helpers/allowed.txt` names the pair with its reason.
+  The list started with the copies there were and only falls:
+  a pair is not added to get past the guard,
+  the author extends the kit's helper or moves the helper to the kit under a name of its own,
+  and documents it under "The kit".
 
 ## The kit by pattern
 
@@ -195,6 +208,7 @@ two reads where one moment is compared.
 | UI | `QUIET_JS` | a page script that applies a source and reads the page again within the page, once its requests are quiet | "The scale" |
 | UI | `stream.mark()`, `stream.wait(…)` | the page's next event after a mark | "The stream watched" |
 | UI | `wait_rooms`, `wait_started`, `wait_log_live` | the page's start, after a load, a reload or a sign-in of a test's own too; the log taking the stream's state events | "The page's start"; "The log live" |
+| UI | `stream_tickets(page)`, then `started_again(page, seen)` | what the reads after a sign-in of the test's own bring, the settings or the notice of the changes not saved: never `state.eventsOpen` alone, which a session ended on a running page leaves true | "The page's start after a sign-in" |
 | UI | `open_fold`, `close_fold`, `toggle_fold` | a step inside a fold, after the fold's `toggle` | "A fold opened" |
 | UI | `commit_field(field, value, keep_focus=False)` | a value typed into a field the page saves or pushes at its `change`: one change, the browser's as the field is left, not one of the test's that the field's blur repeats later | "A value typed and committed once" |
 | UI | `mark`, `replaced`, `frames` | that data which came took nothing from the user | "The same element" |
@@ -260,6 +274,7 @@ a port another program takes, the tests running beside it.
 | Go | `testkit.BindOrSkip(t, err)` | a listen that failed: a skip only where the platform lacks the address | "Ports" |
 | Go | the host's load per core, the scale where `MASSIMO_TEST_SCALE` is not set; `testkit.TimedOut` in a failure of the test's own words | a local run beside other runs, on a loaded host: no test sets it, and a wait's failure names the scale it used | "The scale" |
 | Go | `make race`, with its scale and `RACEGCFLAGS` | a `-race` run, by hand too | "The scale"; "The race detector" |
+| Scripts | `workdir_until <pid> <seconds> <command>` of `tools/workdir/workdir.sh` | a suite's script that waits for a program it started to say it listens, or to answer: as long as the program runs, for two minutes at most, one that has exited failing at once | [tools/workdir/README.md](../tools/workdir/README.md), "The functions" |
 | Go | `awayWait` | a wait for the Cube client to see a fake that closed: the kit's wait, a poll on its way ending with the connection | "Parallel tests" |
 | Go | `regreeted(t, fc, rt)` | the fake Cube drops the client's connection, as a Cube that closes it does, and the test goes on once the client has read the next greeting, within `awayWait` | "Parallel tests" |
 | Go | `movedTo3` of the moving Cube's rig, its client's backoff 50 ms (`cubeOptions`) | a wait for a Cube at its new address: the connections since the move, a refused dial tried again soon | `internal/server/discovery_test.go`, `movingCube` |
@@ -277,8 +292,9 @@ the soak finds a flaky test that the runs of its pull request did not.
 
 | Suite | Guard | What it holds | In full |
 |-------|-------|---------------|---------|
-| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, each against its list, whose counts may fall and may not rise | "The old idioms counted"; "The page's state written" |
+| UI | `tools/ui-test/idioms/` (`go test ./tools/ui-test/idioms`) | per test file, the fixed pauses (`wait_for_timeout`), the plain routes, a copy of a kit helper's name, the writes of the page's state, the fills followed by a change of the test's own and the deadlines of a test's own, and per file of the suite the literal timeouts of 1000 ms or more, and the names a test file imports from another test file, each against its list, whose counts may fall and may not rise; and two functions of two files of the suite that are copies of each other, unless `copies.txt` lists the pair with its reason | "The old idioms counted"; "A helper taken from a test file, or copied"; "The page's state written" |
 | UI | `guard` (`conftest.py`, autouse) | a test fails on a console error, a page error, a route's problem (`safe_route`) or a horizontal scroll left at its end | `tools/ui-test/README.md`, "The fixtures" |
+| Go | `tools/helpers` (`go test ./tools/helpers`) | a helper, a function without a receiver that is no test, of a test file under `cmd`, `internal`, `packaging` and `tools`, whose body (comments and blanks apart) is another package's, or whose name, its first letter folded, and parameter and result types are those of an exported function of `internal/testkit`: a pair not in `tools/helpers/allowed.txt`, with its reason, fails the test, and so does a line no pair needs, so the list only falls | "The authors' rule"; "The kit" |
 | Go | `TestOnlyTestsImportTheKit`; `TestParallelOrListed` | only test files import the kit and the fake push receiver (`internal/push/pushtest`); each test runs in parallel or is listed with its reason | "The kit"; "Parallel tests" |
 | UI | the soak: `UI_TEST_REPEAT`, `UI_TEST_SHUFFLE`, `soak_summary.py` | each test three times in a seed's order: one that leans on the test before it, on a file before it on its worker or on a window a loaded runner overruns fails in some of its repeats | `GUIDELINES/project/CI.md`, section 2; `tools/ui-test/README.md` |
 

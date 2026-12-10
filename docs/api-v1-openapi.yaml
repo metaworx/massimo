@@ -3605,9 +3605,12 @@ paths:
         the Cube answered A: and then sent the new time to its devices by
         radio on its own (docs/cube-protocol.md). That costs about 8 points
         of the duty cycle per device the Cube shows (estimate_pct, the
-        Cube's clock_estimate_pct), and the queue holds the line until the
-        duty cycle leaves room for it below the queue's limit, 95 %; an
-        estimate above it waits for an empty duty cycle. A line still held
+        Cube's clock_estimate_pct). The queue holds the line for its normal
+        holds alone, a duty cycle at its limit of 95 % or above and too few
+        free memory slots, not until the duty cycle has room for the
+        estimate: a client shows the estimate next to the Cube's
+        clock_room_pct, and the person decides (AP ClockWakeup v1.2,
+        D16-A). A line still held
         when the request ends, after two minutes, is not sent. Once the Cube
         took the line, the log's clock_set event records it, and the server
         reads the Cube again 15 s later: its greeting's clock settles a
@@ -7204,7 +7207,7 @@ components:
         warning: {type: string, description: Set while something needs the owner.}
     Cube:
       type: object
-      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated]
+      required: [serial, address, configured_address, follow_discovery, proxy_virtual, hidden, backups, connected, link, budget, pending_radiograms, updated, clock_estimate_pct, clock_room_pct]
       properties:
         serial: {type: string}
         name: {type: string, description: "User-friendly name from the store (seeded from MASSIMO_CUBE_<SN>_NAME), when set"}
@@ -7259,6 +7262,7 @@ components:
             since: {type: string, format: date-time, description: "The first greeting of the run that found it off, or the stored warning's"}
             logged: {type: string, format: date-time, description: When the log's cube_clock warning was given}
         clock_estimate_pct: {type: integer, description: "What setting the Cube's clock and its devices' (POST …/clock) is expected to cost of its duty cycle, in points: about 8 per device it shows"}
+        clock_room_pct: {type: integer, description: "The room the Cube's duty cycle leaves below the queue's limit, at which radio commands wait (95 %), in points, by the budget it last reported: what a client shows next to clock_estimate_pct, since POST …/clock does not wait for that room (AP ClockWakeup v1.2, D16-A)"}
         problems:
           type: array
           description: "The Cube's visible devices with a problem (a communication or link error, a battery level weak or low, or the battery flag where the server keeps no level, a window open), each with its room's name; absent where none"

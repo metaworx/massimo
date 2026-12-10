@@ -70,6 +70,10 @@ var (
 	// defRE is a function's definition, with its indentation.
 	defRE      = regexp.MustCompile(`^([ \t]*)(?:async[ \t]+)?def[ \t]`)
 	listLineRE = regexp.MustCompile(`^(\w+\.py)\s+([0-9]+)$`)
+	// testImportRE is an import from another test file, at any depth:
+	// from test_x import names, the names in brackets over lines or
+	// continued with a backslash; or import test_x.
+	testImportRE = regexp.MustCompile(`(?m)^[ \t]*(?:from[ \t]+test_\w+[ \t]+import[ \t]*(\([^)]*\)|(?:[^\n\\]|\\\n)*)|import[ \t]+(test_\w+(?:[ \t]+as[ \t]+\w+)?))`)
 )
 
 // number is a number as Python writes it, and product numbers multiplied.
@@ -123,6 +127,29 @@ func literalTimeouts(text string) []string {
 	for _, m := range timeoutRE.FindAllStringSubmatchIndex(text, -1) {
 		if !seconds[m[2]] {
 			count(m, 1)
+		}
+	}
+	return out
+}
+
+// testImports is find for the names a test file takes from another test
+// file (from test_x import a, b as c; its brackets and continued lines
+// too; import test_x is one): each name, as written, once per import.
+func testImports(text string) []string {
+	var out []string
+	for _, m := range testImportRE.FindAllStringSubmatch(text, -1) {
+		if m[2] != "" {
+			out = append(out, m[2])
+			continue
+		}
+		names := strings.NewReplacer("(", " ", ")", " ", "\\\n", " ").Replace(m[1])
+		for _, line := range strings.Split(names, "\n") {
+			line, _, _ = strings.Cut(line, "#")
+			for _, n := range strings.Split(line, ",") {
+				if n = strings.Join(strings.Fields(n), " "); n != "" {
+					out = append(out, n)
+				}
+			}
 		}
 	}
 	return out
@@ -432,6 +459,11 @@ func idioms(t *testing.T) []idiom {
 				"open_details, wait for the page's start with wait_rooms, and send a request of the test's own with " +
 				"api_call or api_open of conftest.py",
 			find: literalTimeouts, named: true, kit: true},
+		{what: "names imported from another test file", list: "cross_imports.txt",
+			instead: "a test file is not a kit: running one imports the other test module with it, its fixtures and its module-level state. " +
+				"A helper several test files need goes to helpers.py or conftest.py under a name of its own " +
+				"(docs/testing.md, \"The authors' rule\" and \"The kit\")",
+			find: testImports, named: true, kit: true},
 		{what: "deadlines of a test's own", list: "deadline.txt",
 			instead: "a wait written on the host's clock states a time no scale reaches and waits in its own way: " +
 				"wait with wait_until, settled, wait_held, Stream.wait or answered of helpers.py",
@@ -600,6 +632,11 @@ func TestFind(t *testing.T) {
 		{literalTimeouts, `urlopen(req, timeout=scaled(10)); x.wait_for(timeout=999); urlopen(req, timeout=0.5)`, 0},
 		{literalTimeouts, `x.wait_for(timeout=scaled_ms(10)); y.click(timeout=look_ms()); z.wait_for(timeout=limit)`, 0},
 		{literalTimeouts, `page.set_default_timeout(scaled_ms(5)); launch_timeout=5000; if timeout == 5000:`, 0},
+		// a name taken from another test file
+		{testImports, "from test_login import sign_in\n", 1},
+		{testImports, "def t():\n    from test_users import remove_user, keys_only_page  # two\n    import test_x as x\n", 3},
+		{testImports, "from test_a import (\n    one,\n    two as b,  # why\n    three,\n)\nfrom test_b import c, \\\n    d\n", 5},
+		{testImports, "from helpers import sign_in, wait_until\nfrom conftest import api_call\nimport helpers\nx = 'from test_a import b'\n", 0},
 		// a wait written on the host's clock
 		{matches(deadlineRE), "end = time.time() + 5\nwhile time.time() < end:\n    pass\n", 1},
 		{matches(deadlineRE), `deadline = time.monotonic() + scaled(5); end=time.time()+seconds`, 2},

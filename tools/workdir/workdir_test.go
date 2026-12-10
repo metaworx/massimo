@@ -289,3 +289,48 @@ func TestDoneRemovesOrKeeps(t *testing.T) {
 		}
 	}
 }
+
+// untilScript starts a stand-in for a program a suite starts, the shell
+// commands prog in the background, its output in a log, and waits for
+// its line "listening" with workdir_until, limit seconds at most; it
+// prints workdir_until's code, then stops the stand-in where it still
+// runs.
+const untilScript = `log="$TMPDIR/prog.log"; : >"$log"
+(eval "$PROG") >"$log" 2>&1 &
+p=$!
+rc=0
+workdir_until "$p" "$LIMIT" grep -qF listening "$log" || rc=$?
+echo "$rc"
+kill "$p" 2>/dev/null || :`
+
+// TestUntilWaitsAsLongAsTheProgramRuns: workdir_until (AP SteadyTests
+// v2.8, Block 25) answers 0 for a program that says it listens later
+// than a wait of a fixed time would have, 1 at once for one that has
+// exited without saying it, a line it wrote as it exited still taken,
+// and 2 at its limit for one that runs and says nothing; it prints
+// nothing itself.
+func TestUntilWaitsAsLongAsTheProgramRuns(t *testing.T) {
+	cases := []struct {
+		name, prog, limit, code string
+		least, most             time.Duration
+	}{
+		{"late", "sleep 1.5; echo listening; sleep 30", "20", "0", 1500 * time.Millisecond, 15 * time.Second},
+		{"exited", "sleep 0.3; echo 'port in use'; exit 1", "20", "1", 0, 5 * time.Second},
+		{"said as it exited", "sleep 0.3; echo listening; exit 0", "20", "0", 0, 5 * time.Second},
+		{"silent", "sleep 30", "3", "2", 2 * time.Second, 15 * time.Second}, // the limit in whole seconds of date +%s
+	}
+	for _, shell := range shells(t) {
+		for _, c := range cases {
+			tmp := t.TempDir()
+			start := time.Now()
+			out, errs, code := run(t, shell, tmp, untilScript, "PROG="+c.prog, "LIMIT="+c.limit)
+			took := time.Since(start)
+			if code != 0 || out != c.code+"\n" || errs != "" {
+				t.Errorf("%s, %s: exit %d, workdir_until's code %q, want %s, errors %q", shell, c.name, code, out, c.code, errs)
+			}
+			if took < c.least || took > c.most {
+				t.Errorf("%s, %s: took %v, want %v to %v", shell, c.name, took, c.least, c.most)
+			}
+		}
+	}
+}

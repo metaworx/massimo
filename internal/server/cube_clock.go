@@ -21,13 +21,17 @@ package server
 // v: with the server's time and the Cube's own time-zone rules
 // (cube.CmdSetTime), which the Cube answered A: on the test Cube and then
 // pushed to its devices by radio on its own (docs/cube-protocol.md): about
-// 8 points of the duty cycle per device (D13-A), which the queue holds the
-// command for as its expected cost (engine.Command.DutyCost). The line is
-// built again as it is sent, so that a hold does not make it carry an old
-// time. Once the Cube took it, the log's clock_set event records the push,
-// which can change the devices' clocks (Block 5), and a refresh
-// clockReadBack later reads the Cube's clock back, whose greeting settles
-// the warning where it agrees.
+// 8 points of the duty cycle per device (D13-A). The queue holds the
+// command, as radio traffic of its own (engine.Command.Radio), for its
+// normal holds alone, a duty cycle at its limit and too few memory slots,
+// not until the duty cycle has room for the estimate, which held the
+// whole queue: the Cube's view shows the estimate next to the room left
+// below the limit (clock_room_pct), and the person decides (AP
+// ClockWakeup v1.2, D16-A). The line is built again as it is sent, so
+// that a hold does not make it carry an old time. Once the Cube took it,
+// the log's clock_set event records the push, which can change the
+// devices' clocks (Block 5), and a refresh clockReadBack later reads the
+// Cube's clock back, whose greeting settles the warning where it agrees.
 
 import (
 	"context"
@@ -105,6 +109,14 @@ func (s *Server) cubeClockNow() time.Time {
 // expected to cost of its duty cycle, in points (D13-A).
 func clockEstimate(devices int) int {
 	return devices * clockPointsPerDevice
+}
+
+// clockRoom is the room the Cube's duty cycle leaves below the queue's
+// limit, at which radio commands wait, in points, by the budget b the
+// Cube last reported: what the confirmation of "Set the clocks" shows
+// next to the estimate (AP ClockWakeup v1.2, D16-A).
+func clockRoom(q *engine.Queue, b cubelan.Budget) int {
+	return max(0, q.MaxDutyPct()-b.DutyCyclePct)
 }
 
 // cubeZone is the Cube's own configuration, with its time-zone rules,
@@ -243,8 +255,8 @@ func (rt *runtime) clockState() *clockOff {
 // setCubeClock handles POST /api/v1/cubes/{sn}/clock: 409 while the
 // Cube's serial or address is not known yet or it reboots, 503 before its
 // greeting brought its time-zone rules; else the v: with the server's
-// time through the queue, held until the duty cycle leaves room for the
-// estimate, and 200 with whether the Cube accepted it, the line sent, the
+// time through the queue, held for the queue's normal holds alone (D16-A),
+// and 200 with whether the Cube accepted it, the line sent, the
 // time it carries, the devices and the estimate, and the budget the Cube
 // last reported (an A: carries none). The queue's error is the command's
 // (commandError).
@@ -290,7 +302,7 @@ func (s *Server) setCubeClock(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	var mu sync.Mutex
 	sent, sentAt := first, at
-	cmd := engine.Command{Key: "clock", Priority: engine.PriorityHigh, Lines: []cube.Message{first}, DutyCost: estimate,
+	cmd := engine.Command{Key: "clock", Priority: engine.PriorityHigh, Lines: []cube.Message{first}, Radio: true,
 		// a command held past its request is not sent at the hold's end
 		Wanted: func() bool { return ctx.Err() == nil },
 		Stamp: func() ([]cube.Message, error) {

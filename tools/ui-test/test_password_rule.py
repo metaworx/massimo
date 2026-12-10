@@ -35,11 +35,10 @@ import os
 import pytest
 
 from conftest import TOKEN, api_call
-from helpers import OPERATOR_PASSWORD, frames, safe_route, scroll_width, show_view, sign_out, wait_held, wait_until
+from helpers import LEAVING_DIALOG, OPERATOR_PASSWORD, frames, safe_route, scroll_width, show_view, sign_out, wait_held, wait_until
 from test_first_owner import OPEN, mismatch_said_once, owner_card, sent, start_page, stub_creation
 from test_login import sign_in
 from test_password_eye import fresh_page
-from test_unsaved import DIALOG as LEAVING
 from test_users import keys_only_page, remove_user
 
 CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "internal", "password", "testdata", "cases.json")
@@ -1233,7 +1232,7 @@ def test_signed_out_while_it_asks(new_context, case, watch, guard):
             asked(page, form)
             out, stop = writes(page)
             sign_out(page)
-            page.locator(f"{LEAVING} .dialog-go").click()  # what is typed is unsaved: signed out all the same
+            page.locator(f"{LEAVING_DIALOG} .dialog-go").click()  # what is typed is unsaved: signed out all the same
             assert wait_until(page, "document.getElementById('login-dialog').open", 5), f"{form}: signed out"
             frames(page)
             assert page.locator(ASK).count() == 0, f"{form}: no question left"

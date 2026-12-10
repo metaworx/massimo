@@ -3416,12 +3416,17 @@ After a restart a warning in the store stands, with its `since`,
 and is not logged again.
 `POST …/clock` (below) gives the Cube and its devices the server's time;
 `clock_estimate_pct` is what it is expected to cost of the Cube's duty cycle,
-in points: about 8 per device the Cube shows (`devices`).
+in points: about 8 per device the Cube shows (`devices`),
+and `clock_room_pct` the room left below the queue's limit,
+at which radio commands wait (95 %), in points,
+by the `budget` the Cube last reported, 0 at the limit or above.
+The request does not wait for that room (AP ClockWakeup v1.2, D16-A),
+so a client shows the estimate next to it before it sends one.
 
 ```json
 "clock_off": {"offset_s": 390, "cube_time": "2026-11-03 19:51", "server_time": "2026-11-03 19:45:00",
   "since": "2026-11-03T20:45:00+01:00", "logged": "2026-11-03T20:45:01+01:00"},
-"clock_estimate_pct": 48
+"clock_estimate_pct": 48, "clock_room_pct": 91
 ```
 
 `problems` lists, where there are any,
@@ -3897,12 +3902,17 @@ its `H` line showed the time set,
 and on its own it then used 15 points of its duty cycle within a minute
 for its two devices, after which the wall thermostat showed the new time.
 So the request is expected to cost about 8 points per device the Cube shows
-(`estimate_pct`, the Cube's `clock_estimate_pct`, D13-A),
-and the Cube's queue holds the line until the duty cycle leaves room for it
-below the queue's limit, 95 %:
-the log's `hold` with `reason` `duty_cycle` names the room it waits for (`cost_pct`),
-and the budget is read again after each wait (`duty_wait`).
-An estimate above the limit waits for an empty duty cycle.
+(`estimate_pct`, the Cube's `clock_estimate_pct`, D13-A).
+The Cube's queue holds the line for its normal holds alone, as a radiogram:
+while the duty cycle is at its limit of 95 % or above
+(the log's `hold` with `reason` `duty_cycle`,
+the budget read again after each wait, `duty_wait`),
+and while too few memory slots are free;
+it does not wait for room for the estimate (AP ClockWakeup v1.2, D16-A).
+A client shows the estimate next to the room left (the Cube's `clock_room_pct`),
+and the person decides:
+where the push uses up the room left,
+the queue then holds the other radio commands until the duty cycle falls again.
 The line is built again as it is sent,
 so that a hold does not make it carry an old time;
 one still held when the request ends, after two minutes, is not sent.
@@ -6158,9 +6168,7 @@ discarded it, the communication error of the devices it reaches was reset
 and it was sent again),
 `dropped` and `failed` with their `error`;
 `hold` at `warn`, the radio commands waiting (`reason` `duty_cycle` with
-`duty_pct` and `until`, and `cost_pct` where a command's expected cost,
-the Cube's clock set (`POST …/clock`), finds no room for it,
-or `memory_slots` with `free_slots` and `wait_s`).
+`duty_pct` and `until`, or `memory_slots` with `free_slots` and `wait_s`).
 `structure`, source `cube`, a removal,
 placement or move read back (see "Structure changes read back"),
 or a repair's radiograms ("Repairs"),

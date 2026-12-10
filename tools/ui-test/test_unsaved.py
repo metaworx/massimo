@@ -38,7 +38,7 @@ import time
 import pytest
 
 from conftest import URL, api_call
-from helpers import (safe_route, CLOCK, CUBES, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll, held_stream,
+from helpers import (safe_route, CLOCK, CUBES, LEAVING_DIALOG, OPERATOR_PASSWORD, answered, choose_cube, describe_event, focus_in_turn, found_only, held_poll, held_stream,
                      held_timers, hold, open_cube_panel, open_personal_page, settled, show_view, sign_out, unhold, wait_held, wait_until)
 from test_login import sign_in
 
@@ -716,7 +716,7 @@ def test_vwt_settings_forgotten(page, case, gone, reads):
 
 # --- leaving the page (AP UnsavedMarks, Block 3) ---
 
-DIALOG = "#leaving dialog.forms-dialog"
+DIALOG = LEAVING_DIALOG
 SIGN_OUT = {"en": "Sign out", "de": "Abmelden"}
 FORGET_KEY = {"en": "Forget key", "de": "Schlüssel vergessen"}
 

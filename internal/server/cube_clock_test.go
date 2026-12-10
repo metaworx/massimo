@@ -8,8 +8,10 @@ package server
 // once, whichever way the H line's lost seconds fall; one within settles
 // the alert; a warning in the store stands after a restart. "Set the
 // clocks" sends the v: with the server's time and the Cube's own rules,
-// waits while the duty cycle leaves no room for its estimate, and needs
-// the capability cubes. The recorded greeting's H line says 2026-11-03
+// waits for the queue's normal holds alone, not for room for its estimate
+// (AP ClockWakeup v1.2, D16-A), and needs the capability cubes; the
+// Cube's view shows the estimate and the room left. The recorded
+// greeting's H line says 2026-11-03
 // 19:51, its C line the rules GMT and BST: in November the Cube's local
 // time is UTC.
 
@@ -94,9 +96,16 @@ func clockEvents(t *testing.T, r *rig, kind string) []event {
 // clockOffOf is the Cube's view's clock_off and clock_estimate_pct.
 func clockOffOf(t *testing.T, r *rig) (*clockOff, int) {
 	t.Helper()
+	v := clockView(t, r)
+	return v.ClockOff, v.ClockEstimatePct
+}
+
+// clockView is the Cube's view.
+func clockView(t *testing.T, r *rig) cubeView {
+	t.Helper()
 	var v cubeView
 	getJSON(t, r.ts, "", "/api/v1/cubes/KEQ0000100", &v)
-	return v.ClockOff, v.ClockEstimatePct
+	return v
 }
 
 // clockAlerts are the levels of the cube_clock alerts.
@@ -245,17 +254,48 @@ func TestCubeClockSet(t *testing.T) {
 	}
 }
 
-// The v: waits while the duty cycle leaves less room than its estimate,
-// the hold naming the cost, and nothing goes within the hold; at its
+// The v: goes at once at a duty cycle of 80 %, though its estimate, 48
+// points, is more than the 15 left below the queue's limit, which the
+// Cube's view shows next to it; no hold comes (D16-A).
+func TestCubeClockGoesPastItsEstimate(t *testing.T) {
+	t.Parallel()
+	at := clockGreeting.Add(20 * time.Second)
+	r, _ := startClockCube(t, at, withFake(func(fc *fakecube.Server) { fc.Duty = 0x50 })) // 80 %
+	// A radiogram's answer reads the duty cycle.
+	if code, out := do(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`); code != 200 {
+		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	if v := clockView(t, r); v.ClockEstimatePct != 48 || v.ClockRoomPct != 15 {
+		t.Fatalf("clock_estimate_pct %d, clock_room_pct %d: want 48 and 15", v.ClockEstimatePct, v.ClockRoomPct)
+	}
+	received := cubewatch.Lines(r.fc)
+	sent := received.Mark()
+	code, out := do(t, r.ts, "POST", "/api/v1/cubes/KEQ0000100/clock", "")
+	if code != http.StatusOK || out["accepted"] != true || out["line"] != clockLine(at) || out["estimate_pct"] != float64(48) {
+		t.Fatalf("answer %d %v", code, out)
+	}
+	if got := lineStrings(received.Since(sent, cubewatch.Except('l', 'q'))); !slices.Equal(got, []string{clockLine(at)}) {
+		t.Fatalf("sent %v", got)
+	}
+	if holds := clockEvents(t, r, "hold"); len(holds) != 0 {
+		t.Fatalf("hold events %+v, want none", holds)
+	}
+}
+
+// At a duty cycle of 95 % the v: waits as a radiogram does, the hold
+// naming the duty cycle alone, and nothing goes within the hold; at its
 // end, the budget read again, it carries the server's time as it goes.
 func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 	t.Parallel()
 	r, clock := startClockCube(t, clockGreeting.Add(20*time.Second),
-		withFake(func(fc *fakecube.Server) { fc.Duty = 0x50 }), // 80 %
+		withFake(func(fc *fakecube.Server) { fc.Duty = 0x5f }), // 95 %
 		editOptions(func(o *Options) { o.Queue.DutyWait = time.Millisecond }))
 	// A radiogram's answer reads the duty cycle.
 	if code, out := do(t, r.ts, "PUT", "/api/v1/cubes/KEQ0000100/rooms/6/setpoint", `{"mode":"auto"}`); code != 200 {
 		t.Fatalf("setpoint: %d %v", code, out)
+	}
+	if v := clockView(t, r); v.ClockRoomPct != 0 {
+		t.Fatalf("clock_room_pct %d at the limit, want 0", v.ClockRoomPct)
 	}
 	received := cubewatch.Lines(r.fc)
 	sent := received.Mark()
@@ -274,8 +314,8 @@ func TestCubeClockWaitsForTheDutyCycle(t *testing.T) {
 		t.Fatalf("sent within the hold: %v", lineStrings(got))
 	}
 	holds := clockEvents(t, r, "hold")
-	if len(holds) != 1 || holds[0].Summary["duty_pct"] != float64(80) || holds[0].Summary["cost_pct"] != float64(48) {
-		t.Fatalf("hold events %+v, want one at 80 %% for the cost 48", holds)
+	if len(holds) != 1 || holds[0].Summary["duty_pct"] != float64(95) || holds[0].Summary["reason"] != engine.HoldDutyCycle || len(holds[0].Summary) != 3 {
+		t.Fatalf("hold events %+v, want one at 95 %% with its reason, duty and end alone", holds)
 	}
 	clock.Add(2 * time.Minute)
 	release()
