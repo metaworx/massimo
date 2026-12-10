@@ -29,8 +29,11 @@ var (
 	// plainRouteRE is a route of Playwright's own, a page's or a
 	// context's; helpers.py's safe_route( and an unroute( are not.
 	plainRouteRE = regexp.MustCompile(`\.route\(`)
-	// kitDefRE is a name helpers.py defines at its top level.
-	kitDefRE = regexp.MustCompile(`(?m)^(?:def|class)\s+([A-Za-z]\w*)`)
+	// kitDefRE is a function or a class a kit file defines at its top level.
+	kitDefRE = regexp.MustCompile(`^(?:async[ \t]+)?(?:def|class)[ \t]+([A-Za-z]\w*)`)
+	// fixtureNameRE is a fixture decorator that gives the fixture a name of
+	// its own: the tests ask for that name, not for the function's.
+	fixtureNameRE = regexp.MustCompile(`^@(?:pytest\.)?fixture\(.*\bname\s*=\s*["'](\w+)["']`)
 	// localDefRE is a name a test file defines, at any depth.
 	localDefRE = regexp.MustCompile(`(?m)^[ \t]*(?:def|class)\s+(\w+)`)
 	// stateRefRE is a field of the page's state, app.js's state, as a page
@@ -413,19 +416,43 @@ func indentOf(line string) int {
 	return len(line) - len(strings.TrimLeft(line, " \t"))
 }
 
-// kitNames are the public names helpers.py defines at its top level,
-// its functions and classes.
-func kitNames(t *testing.T) map[string]bool {
-	b, err := os.ReadFile(filepath.Join(suite, "helpers.py"))
+// kitNames are the public names a kit file (helpers.py or conftest.py)
+// defines at its top level, its functions, classes and fixtures: a def or a
+// class at the left margin outside a triple-quoted string, a fixture under
+// the name its decorator gives it, and neither a name with a leading
+// underscore nor a pytest hook (pytest_*).
+func kitNames(t *testing.T, file string) map[string]bool {
+	b, err := os.ReadFile(filepath.Join(suite, file))
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := map[string]bool{}
-	for _, m := range kitDefRE.FindAllStringSubmatch(string(b), -1) {
-		names[m[1]] = true
-	}
+	names := namesIn(string(b))
 	if len(names) == 0 {
-		t.Fatal("helpers.py defines no name at its top level")
+		t.Fatalf("%s defines no name at its top level", file)
+	}
+	return names
+}
+
+// namesIn is kitNames of a file's text.
+func namesIn(text string) map[string]bool {
+	names := map[string]bool{}
+	in, fixture := false, ""
+	for _, line := range strings.Split(text, "\n") {
+		if !in {
+			if m := fixtureNameRE.FindStringSubmatch(line); m != nil {
+				fixture = m[1]
+			} else if m := kitDefRE.FindStringSubmatch(line); m != nil {
+				name := m[1]
+				if fixture != "" {
+					name = fixture
+				}
+				fixture = ""
+				if !strings.HasPrefix(name, "pytest_") {
+					names[name] = true
+				}
+			}
+		}
+		in = inString(in, line)
 	}
 	return names
 }
@@ -444,7 +471,7 @@ func idioms(t *testing.T) []idiom {
 		{what: "local definitions of a name helpers.py defines", list: "kit_names.txt",
 			instead: "a local copy of a helper of the kit drifts from it: " +
 				"import the name from helpers.py, and a helper several files need goes there under its own name",
-			find: localKitDefs(kitNames(t)), named: true},
+			find: localKitDefs(kitNames(t, "helpers.py")), named: true},
 		{what: "writes of the page's state", list: "state_writes.txt",
 			instead: "data put into the page alone lasts until its next read or event: tell the page's reads what it shows " +
 				"through Reads of helpers.py (reads.cube, reads.device, reads.room, reads.change), or the fake Cube",

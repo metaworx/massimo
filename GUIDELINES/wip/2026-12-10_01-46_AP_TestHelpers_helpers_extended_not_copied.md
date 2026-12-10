@@ -1,4 +1,4 @@
-# AP TestHelpers v1.1: Helpers extended, not copied
+# AP TestHelpers v1.2: Helpers extended, not copied
 
 ## TL;DR
 
@@ -6,7 +6,7 @@ The owner's rule written down and checked:
 a test helper is extended towards the general case, not copied,
 unless thorough reasons speak against it.
 Then today's copies merged into the kits, the sign-in first.
-Decided: D1-C, D2-A, D3-A, D4-A; D5 open.
+Decided: D1-C, D2-A, D3-A, D4-A, D5-A.
 
 - rule → flaky-test fixes only → every helper, shared and Massimo's (D2)
 - the kits' helpers → partly listed → all listed, checked
@@ -16,6 +16,7 @@ Decided: D1-C, D2-A, D3-A, D4-A; D5 open.
 - other copies → 9 UI groups, 108 shared test-file names,
   7 fake-Cube starters, about 10 Go copies → into the kits (D3)
 - branch → `maint/0.18`, merged up, merged once green (D4)
+- Blocks 4 to 7 → a pull request each (D5)
 
 ### Blocks
 
@@ -56,6 +57,8 @@ The owner, 2026-12-10, at v1.0's gate:
 "also tell CommonPasswords session your change so they can merge it into
 their open PR, if required", "also tell other sessions with active edits
 once you're done", "merge PRs once green", "EXEC++ rest as recommended".
+It then asked: "or would multiple PRs be better?", and answered D5
+at v1.1: "Three PRs (D5-A)".
 
 - **D1-C. The sign-in helpers** (was SteadyTests.D107):
   one `sign_in` in `helpers.py`, a password or a key, any page,
@@ -75,23 +78,17 @@ once you're done", "merge PRs once green", "EXEC++ rest as recommended".
   so that it can merge it into its open pull request where it needs to;
   the other sessions with edits open are told once the run is done.
 
+- **D5-A. How Blocks 4 to 7 are sent:**
+  Block 7 (Go) in a pull request of its own, beside the others;
+  Blocks 4, 5 and 6 one after another, each from `maint/0.18` once the
+  one before is merged.
+  That is four pull requests: v1.1 called it three,
+  counting Blocks 4 to 6 as one sequence.
+  It replaces D3-A's "one PR with four commits".
+
 ### What is still open
 
-The owner then asked: "or would multiple PRs be better?"
-
-- **D5. How Blocks 4 to 7 are sent**
-  - **A (recommended).** Three pull requests:
-    Block 7 (Go) on its own, beside the others;
-    Blocks 4, 5 and 6 one after another, each from `maint/0.18` once the
-    one before is merged.
-    Each lands as soon as it is green, a failure holds back only its block,
-    and the sessions that must merge it into their work get smaller
-    changes sooner.
-    Costs three upward merges instead of one, made by the session.
-  - **B.** One pull request, four commits, each pushed once CI is green on
-    the one before (the owner's first word):
-    one merge, but the request stays open over four CI rounds and a soak,
-    and the conflicts with other sessions' work pile up meanwhile.
+Nothing.
 
 ## Analysis
 
@@ -226,7 +223,7 @@ for them alone.
 Each block is built by a Sonnet sub-agent in a worktree of its own and
 read by an Opus sub-agent before it is committed (owner, 2026-12-10);
 the session checks the diff and the proof.
-Blocks 1 and 3 run side by side, then Block 2, then Blocks 4 to 7 as D5
+Blocks 1 and 3 run side by side, then Block 2, then Blocks 4 to 7 as D5-A
 says.
 Each Massimo pull request goes into `maint/0.18`
 and is merged by the session once its CI is green (owner, 2026-12-10);
@@ -407,3 +404,5 @@ CI's Go jobs.
   the session merges each pull request once green, and tells session
   "CommonPasswords" and the others; D5 open, one pull request for
   Blocks 4 to 7 or three.
+- v1.2 (2026-12-10): D5-A, a pull request for each of Blocks 4 to 7
+  (four; v1.1 said three).

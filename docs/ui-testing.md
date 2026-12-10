@@ -1,4 +1,4 @@
-# Testing the web UI (v1.61.0)
+# Testing the web UI (v1.62.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -22,6 +22,554 @@ Their figures were measured on 2026-11-06 on the development machine (WSL 2)
 and on the CI runs of that day, unless a section says otherwise.
 
 ## 1. The page's own reads and its stream
+
+### The kit's names
+
+Every public function, class and fixture of the suite's two kit files,
+`tools/ui-test/helpers.py` and `conftest.py`,
+their public constants (names in capitals),
+and the public methods of their classes (as `Class.method`),
+a line each or several names to a line:
+the name, what it is for,
+and the title of its entry below where it has one.
+Pytest's hooks (`pytest_*`) and names with a leading underscore are left out.
+Before a test file or a helper writes something of its own,
+it looks here ("The authors' rule", `docs/testing.md`):
+the closest name is extended, not copied.
+The idioms guard fails where a name has no line here or a line names one that is gone,
+and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
+
+**helpers.py, the scale and the waits**
+
+- `parse_scale`:
+  the value of `UI_TEST_SCALE` as a number, 1 where it is empty.
+  ("The scale")
+- `scaled`:
+  seconds times the scale.
+  ("The scale")
+- `scaled_ms`:
+  seconds, scaled, in milliseconds, for a Playwright timeout.
+  ("The scale")
+- `look_ms`:
+  the timeout of a Playwright call within a look of a wait.
+- `LookThrew`:
+  the error of a wait that looks again and gave up with its last look thrown.
+- `looked`:
+  one look of such a wait, its result or its error.
+- `gave_up`:
+  the `LookThrew` of a wait of a given name.
+- `wait_until`:
+  polls a page expression for a scaled time.
+- `settled`:
+  looks until a condition holds of what it saw.
+- `fixed_read`:
+  waits until a control is read-only and returns its line.
+  ("A setting read, not a control disabled")
+- `pause_clock`:
+  Playwright's clock paused at the page's now plus a few milliseconds.
+- `scroll_settled`:
+  waits until the page has not scrolled for ten animation frames.
+- `scrolled_to`:
+  scrolls to a position at once and waits until the page rests there.
+- `ApiReads`:
+  the page's requests to the server that have no answer yet.
+- `api_reads`:
+  the `ApiReads` of a page.
+- `page_defaults`:
+  the defaults every page of a context gets, popups among them.
+- `answered`:
+  waits until the page's reads have all answered and none starts.
+  ("The page's reads all answered")
+- `load_cubes`:
+  a load of the Cubes' list as the poll makes it.
+- `scroll_width`:
+  the page's width with what sticks out of it.
+- `named_buttons`:
+  every button of the page has an accessible name.
+- `found_text`:
+  the text of the found-Cubes line in a language.
+- `open_found`:
+  opens the Cubes' fold of what was found on the network.
+- `update_json`:
+  the answer of `GET /api/v1/update` with the update helper in a given state.
+- `used_ticket_first`:
+  a route handler that gives the first ticket request a used ticket.
+- `hold`:
+  holds the requests of a method to a pattern until the test lets them go.
+  ("The page's read after one of its own")
+- `unhold`:
+  the cleanup of a route that holds writes.
+  ("A held write")
+- `wait_held`:
+  waits until a number of requests are held.
+  ("The request itself")
+- `sent_requests`:
+  the page's requests of a method that match a pattern.
+  ("The request itself")
+- `stream_tickets`:
+  the stream tickets the page asks for from now on.
+  ("The page's start after a sign-in")
+- `started_again`:
+  waits until the page's start after a sign-in is over.
+  ("The page's start after a sign-in")
+- `taken`:
+  the response a block's action brings, waited for.
+  ("The answer taken")
+
+**helpers.py, a held request let go**
+
+- `page_limit`:
+  how long the page waits for a request's answer before it gives up.
+- `released`:
+  lets a held request go and waits until the page has taken it.
+  ("A held request let go")
+- `PollHold`:
+  the page's poll as `held_poll` holds it.
+  ("The poll held")
+- `held_poll`:
+  the page's poll held for a with block.
+  ("The poll held")
+
+**helpers.py, a timed state held**
+
+- `held_timers`:
+  the page's timed states held for a with block.
+  ("A timed state held")
+- `start_pushed`:
+  whether the server holds the settings the page pushed.
+  ("Whether the server holds the user's settings")
+
+**helpers.py, the stream held**
+
+- `held_stream`:
+  the server's events held at the page's listeners for a with block.
+  ("The stream held")
+
+**helpers.py, what the page reads and what its stream brings**
+
+- `report_to`:
+  has `safe_route` add what a route handler raised to a list.
+- `report`:
+  a route handler's problem, for the guard.
+- `safe_route`:
+  `page.route` with a handler that lets a request go on its failure.
+  ("One safe route")
+- `route_matches`:
+  whether a route's pattern matches a URL.
+- `configured_only`:
+  the Cubes' list without the Cubes found on the network.
+- `found_only`:
+  the Cubes' list with the found Cubes alone.
+- `Reads`:
+  the page's own reads answered with the server's data as the test changes it.
+  ("The page's reads answered")
+- `reads_of`:
+  the `Reads` of a page, made at the first call.
+  ("The page's reads answered")
+- `Stream`:
+  the page's event stream as the page took it.
+  ("The stream watched")
+- `describe_event`:
+  an event of the stream in a few words.
+- `wait_log_live`:
+  waits until the log takes the stream's state events.
+  ("The log live")
+- `no_lines`:
+  a page of the log without a line.
+- `isolate_log`:
+  has the log hold the test's own lines alone.
+  ("A log of the test's own lines")
+- `own_id`:
+  an id of the test's own, new at each call.
+  ("An id of the test's own")
+- `undo`:
+  a cleanup's step, naming what it undoes.
+- `cleanup`:
+  runs every step of a cleanup in turn and reports each failure.
+- `busy_state`:
+  a button's disabled, turning and busy state.
+- `assert_busy`:
+  the button is off, turns and is `aria-busy`.
+- `css_hidden`:
+  whether the page's style hides an element.
+- `grant_clipboard`:
+  the page's origin may read and write the clipboard.
+  ("A copy checked")
+- `copies`:
+  the shared Copy with its icon, checked.
+  ("A copy checked")
+- `icon_after_last_line`:
+  whether the copy icon follows the text's last line.
+  ("A copy checked")
+- `cube_item`:
+  an entry of the Cube choice by its value.
+- `choose_cube`:
+  the Cube choice opened and an entry chosen, as a user does.
+- `open_main_menu`:
+  the main menu opened, as a user does.
+- `press_watched`:
+  presses a key and watches what the page does with it.
+- `press_prevented`:
+  presses a key and says whether the page prevented it.
+- `open_by_key`:
+  a menu opened by a key.
+- `click_aside`:
+  a click in the page's margin.
+- `open_personal_page`:
+  the personal page, opened from the main menu.
+- `sign_out`:
+  sign out at the top of the personal page.
+- `controls_reached`:
+  the sign-in card showing all it holds.
+- `assert_login_card_centred`:
+  the sign-in card is in the middle of the window.
+- `same_box`:
+  the sign-in card is where it was and as tall.
+- `centred_across`:
+  the card is in the middle across a measure.
+- `assert_login_card_placed`:
+  the sign-in card is where the signed-out page places it.
+- `assert_login_row`:
+  the sign-in card's row is on one line.
+- `stub_me`:
+  the page signed in with given capabilities.
+- `show_view`:
+  a view of the main area, opened as a user opens it.
+- `open_cube_panel`:
+  System settings, Cubes, with the fake Cube's panel open.
+
+**helpers.py, the same element**
+
+- `mark`:
+  marks the element of each selector.
+  ("The same element")
+- `replaced`:
+  the selectors whose element is not the marked one.
+  ("The same element")
+- `same_and_open`:
+  whether a fold is the marked element and open.
+  ("The same element")
+- `focus_in_turn`:
+  clicks an element and reports whether focus went in turn.
+  ("The same element")
+- `frames`:
+  two frames and a task, for a part drawn again.
+  ("The same element")
+
+**helpers.py, a value typed and committed**
+
+- `commit_field`:
+  types a value into a field and commits it once.
+  ("A value typed and committed once")
+
+**helpers.py, the bubble**
+
+- `bubble`:
+  the page's bubble while it shows.
+- `bubble_at`:
+  where the bubble saying a text shows against an element.
+- `wait_bubble_at`:
+  waits until the bubble says a text above or below an element.
+- `wait_bubble_foot`:
+  waits until the bubble says a text at its foot.
+
+**helpers.py, one moment**
+
+- `boxes`:
+  the boxes of several targets read at one moment.
+  ("One moment for several boxes")
+
+**helpers.py, a fold**
+
+- `toggle_fold`:
+  a fold opened or closed by its summary, its toggle event taken.
+  ("A fold opened")
+- `open_fold`:
+  a fold open.
+  ("A fold opened")
+- `close_fold`:
+  a fold closed.
+  ("A fold opened")
+- `open_details`:
+  a `<details>` of a locator opened by its summary.
+
+**helpers.py, the page's start**
+
+- `wait_started`:
+  waits until the page's start is over.
+  ("The page's start")
+- `wait_rooms`:
+  waits until the page shows its room tiles.
+  ("The page's start")
+
+**helpers.py, the password asked again**
+
+- `proofs_of`:
+  the requests a page sends to a path with the password's proof.
+- `answer_ask`:
+  answers the password dialog for a user.
+
+**helpers.py, a page of its own**
+
+- `owner_page`:
+  a page of its own with the owner's key.
+
+**helpers.py, the repairs' routes**
+
+- `repair_nothing`:
+  the preview of a repair with nothing to send.
+- `RepairStub`:
+  the repairs' routes.
+  ("The repairs' routes")
+
+**helpers.py, a state event per device**
+
+- `state_events`:
+  a state event per device, as the stream sends them.
+
+**helpers.py, the log's own lines**
+
+- `log_event`:
+  the log's event number n, a hello of the Cube unless told otherwise,
+  with the fields the keywords give.
+- `log_lines`:
+  the test's lines, oldest first.
+- `StubLog`:
+  answers the log's reads from the test's lines.
+- `stub_log_command`:
+  the test's command's detail.
+
+**helpers.py, the log's open alerts**
+
+- `alerts_after`:
+  the page's reads of the log's alerts after a floor.
+- `AlertsStub`:
+  the log's alerts and their settling answered.
+  ("The log's open alerts answered")
+
+**conftest.py, the cases and the run**
+
+- `Case`:
+  one width and one language.
+- `Watch`:
+  what the page did that a test or the guard looks at afterwards.
+- `case_id`:
+  a case's id, such as `1100-en`.
+- `chosen_cases`:
+  the cases `UI_TEST_CASES` names.
+- `case`:
+  the fixture of each case.
+- `env_number`:
+  a whole number from the environment.
+- `ui_test_repeat`:
+  the fixture of the repeat a test runs as.
+- `shuffled`:
+  the items in a seed's order.
+- `file_halves`:
+  each test file and its half.
+- `half_of`:
+  the half a collected test belongs to.
+- `deselect_half`:
+  the tests of the other half deselected.
+- `deselect_cases`:
+  a test runs only in the cases its mark names.
+- `calls_pause_at`:
+  the lines of a module that call a clock's `pause_at`.
+- `DirectPause`:
+  a test module that pauses the clock itself, which fails.
+- `browser_context_args`:
+  the fixture of a case's context arguments.
+- `new_context`:
+  the fixture of contexts whose sign-ins are ended.
+- `watch`:
+  the fixture of the page's `Watch`.
+
+**conftest.py, the server's API and the Cube**
+
+- `api_open`:
+  urllib's request of the test's own to the server's API.
+- `password_proof`:
+  a proof of a user's password.
+- `api_call`:
+  a request to the server's API from the test itself.
+- `newest_connected`:
+  the id of the newest connected event in the Cube's log.
+- `cube_entry`:
+  the set's Cube as the Cubes' list gives it.
+- `writes_on_their_way`:
+  the writes to the Cube whose devices do not show them yet.
+- `writes_shown`:
+  no write is on its way when the fake Cube is reset.
+- `reset_cube`:
+  the fake Cube back to its greeting.
+- `server_as_found`:
+  what the API shows of the server that a test file may not change.
+  ("A test file leaves the server as it found it")
+- `server_left`:
+  fails where the server shows otherwise than found.
+  ("A test file leaves the server as it found it")
+- `window_limits_kept`:
+  the window limits put back to the kit's.
+- `known_cube`:
+  the fixture that starts each test file from the recorded Cube.
+  ("A test file starts from the recorded Cube")
+
+**conftest.py, sign-ins, sessions and settings**
+
+- `address_failures`:
+  the failed checks the store counts against an address.
+- `settle_failed_sign_ins`:
+  settles every failed sign-in the server holds open.
+  ("A test's failed sign-ins settled")
+- `failed_sign_ins_settled`:
+  the fixture that settles them after every test.
+  ("A test's failed sign-ins settled")
+- `failed_checks_forgotten`:
+  the fixture that forgets the failed checks of a context without the token.
+- `live_sessions`:
+  the sessions the server holds.
+- `ended_sessions`:
+  the fixture that ends a test's sign-ins.
+  ("A test's sessions ended")
+- `clear_preferences`:
+  the token's user's settings cleared on the server.
+  ("The warnings seen")
+- `server_holds_settings`:
+  sets whether the server holds the token's user's settings.
+  ("Whether the server holds the user's settings")
+- `token_user`:
+  the name of the test token's user.
+- `fresh_session`:
+  the token of a new session of the test token's user.
+- `owner_password`:
+  the fixture that gives the token's user its password.
+
+**conftest.py, the page and its guard**
+
+- `page`:
+  the fixture of the page loaded with the token and its room tiles shown.
+- `reads`:
+  the fixture of the page's `Reads`.
+  ("The page's reads answered")
+- `stream`:
+  the fixture of the page's `Stream`.
+  ("The stream watched")
+- `Guard`:
+  the checks every test ends with.
+- `guard`:
+  the fixture of the guard.
+
+**helpers.py, the constants**
+
+- `OWNER_PASSWORD`, `OPERATOR_PASSWORD`:
+  the passwords of the test's owner and operator.
+- `OPEN`, `SEARCHING`, `FOUND_N`, `STALE`, `ECO_BUTTON`, `CONTRAST_SCHEME`,
+  `SAVED`, `HEX_LABEL`, `HEX_BAD`, `NAME_BAD`, `NAME_TAKEN`, `KEY_COPY`,
+  `NOT_A_SCHEME`, `CHANGES`, `PANEL_TEXTS`: the page's texts the tests look for,
+  by language.
+- `USED`:
+  a ticket the server has used.
+- `FOUND2`:
+  a Cube found on the network, as the Cubes' list gives it.
+- `SCALE`:
+  the value of `UI_TEST_SCALE`.
+  ("The scale")
+- `PAGE_SECONDS`, `LOOK_SECONDS`, `START_SECONDS`: the default waits of a page,
+  of a look and of the page's start, before the scale.
+- `QUIET_JS`:
+  the page script that waits for the page's reads to rest.
+- `TAKEN_KIT`, `PAGE_KIT`:
+  the page scripts of `taken` and of the stream's record.
+- `PAGE_LIMIT`, `CLEAR_POLL`, `HOLD_TIMED`, `END_TIMED`, `HOLD_STREAM`,
+  `RELEASE_STREAM`, `TIMED`, `CLOCK`: what the holds of the poll,
+  the timers and the stream run in the page, and the timers' kinds.
+- `CUBES`, `ROOMS`, `ROOMS_READ`: the routes of the Cubes' and the rooms' reads,
+  and the rooms' read as a URL.
+- `LOG_PROBE`, `CUBE_LOG`, `LOG_ALERTS`: what the log's tests look for:
+  the page's probe, the Cube log's and the alerts' URLs.
+- `ICON_PLACE`, `CUBE_ITEM`, `KEY_WATCH`, `KEY_TRAIL`, `KEY_DONE`, `KEY_QUIET`:
+  the scripts and selectors of the copy icon,
+  the Cube choice and the watched keys.
+- `LOGIN_CARD`, `LOGIN_CARD_LOOK`, `LOGIN_BOX`:
+  the page scripts that measure the sign-in card.
+- `VIEWER`, `VIEW_BUTTON`, `VIEW_MENU`, `VIEW_CARD`, `VIEW_SECTION`,
+  `CUBE_PANEL`: the viewer's `/me` answer and the selectors of the views.
+- `FIELD_CHANGES`, `BUBBLE`, `BUBBLE_STATUS`, `BUBBLE_AT`, `BUBBLE_FOOT`,
+  `BOXES`, `FOLD_TOGGLE`: the page scripts of `commit_field`, the bubble,
+  `boxes` and the folds.
+- `PROOF_HEADER`, `ASK_OPEN`:
+  the header of a password's proof and the selector of the dialog that asks.
+- `REPAIR_BUDGET`:
+  the budget a repair's preview shows.
+- `STATE_EVENTS_JS`:
+  the page script of `state_events`.
+- `LOG_BASE`, `LOG_FIRST`, `LOG_CMD`, `LOG_CMD_LINE`, `LOG_TEXT_LINE`,
+  `LOG_ALERT_A`, `LOG_ALERT_B`, `LOG_CMD_DETAIL`: the test log's time,
+  first id and the ids and detail of its command and alert lines.
+
+**helpers.py, the methods**
+
+- `ApiReads.page`, `ApiReads.pending`, `ApiReads.answered`: the page,
+  its reads without an answer, and the wait until they have one.
+  ("The page's reads all answered")
+- `PollHold.again`:
+  holds the poll again where the page has started it anew.
+  ("The poll held")
+- `Reads.page`, `Reads.change`, `Reads.clear`: the page,
+  a path's answer changed by a function,
+  and the path answered by the server alone again.
+  ("The page's reads answered")
+- `Reads.keep`:
+  a device kept as the test told it.
+  ("What the reads keep")
+- `Reads.device`, `Reads.room`:
+  the entry of a device or a room in the rooms' read with fields set.
+  ("What a test tells of a device or a room")
+- `Reads.age`:
+  how old the values of a room's devices are.
+  ("How old the values are")
+- `Reads.cube`, `Reads.found`: the server's entry of a Cube,
+  and a Cube found on the network, in the Cubes' list.
+- `Stream.mark`, `Stream.since`, `Stream.wait`: the number of events so far,
+  the events since a mark, and the wait for an event of a kind.
+  ("The stream watched")
+- `RepairStub.handle`, `RepairStub.close`: the repairs' route handler,
+  and the routes answered by the server again.
+  ("The repairs' routes")
+- `StubLog.answer`, `StubLog.off`:
+  the log's reads answered from the test's lines, and no more.
+- `AlertsStub.answer`, `AlertsStub.off`: the alerts' routes answered,
+  and no more.
+  ("The log's open alerts answered")
+
+**conftest.py, the constants**
+
+- `URL`, `TOKEN`, `CONTROL`: the server's address,
+  the test token and the fake Cube's control address.
+- `LOCALE`, `HEIGHT`, `CASES`: the languages,
+  the window's height and the cases' widths and languages.
+- `HOST_NOISE`:
+  the host's console lines the guard lets pass.
+  ("The host's console lines")
+- `REPEAT`, `SHUFFLE`, `HALF`, `BAD_CASES`, `HALVES_BY_TEST`:
+  the run's stash keys and the files whose halves are fixed.
+- `API_SECONDS`, `RESET_SECONDS`, `SHOWN_SECONDS`: the waits of the API calls,
+  the Cube's reset and the writes shown, before the scale.
+- `CUBE`:
+  the serial of the fake Cube.
+- `LEFT_FOR_GOOD`, `WINDOW_LIMITS`: what a test file may leave in the server,
+  and the window limits the kit puts back.
+- `SETTINGS_DEFAULTS`:
+  the settings the server holds for a user who has set none.
+
+**conftest.py, the methods**
+
+- `DirectPause.collect`:
+  the collection of a module that pauses the clock itself, which fails.
+- `Guard.verify`:
+  the checks every test ends with.
+
+### The entries
 
 The page takes its data anew at every read: its poll (every 10 s by default,
 `startPolling` in `app.js`) reads the Cubes,
