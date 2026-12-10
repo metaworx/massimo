@@ -462,7 +462,7 @@ def test_credits_fetched_once(page, case):
     assert len(seen) == 1, f"fetched once as it opens: {seen}"
     names = page.evaluate("[...document.querySelectorAll('#credits-info .credit')].map((e) => e.dataset.name)")
     assert names[:2] == ["Massimo", "Go"], f"Massimo first, then Go: {names[:3]}"
-    assert {"golang.org/x/crypto", "modernc.org/sqlite", "@preact/signals", "@tabler/icons", "@serenity-kit/opaque"} <= set(names), \
+    assert {"golang.org/x/crypto", "modernc.org/sqlite", "rsc.io/qr", "@preact/signals", "@tabler/icons", "@serenity-kit/opaque"} <= set(names), \
         "the modules, the vendored packages, the icons and the OPAQUE client"
     assert "pwned-passwords" in names, f"the list of common passwords: {names}"
     assert entry(page, "pwned-passwords").locator(".credit-licence").inner_text() == page.evaluate("t('credits.seeText')"), \

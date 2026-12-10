@@ -9,10 +9,11 @@
  * personal page is shown and after each change made here), the enabled
  * sign-in providers for its Link buttons, the counter at which its
  * sessions, keys and identities are read again, a link come back from a
- * provider shown before it is stored, Change password open, the key
+ * provider shown before it is stored, Change password open, the second
+ * factor's fold open, the key
  * the page's address marks, and the outcomes its two message lines show.
- * A password typed and a key just made are never here: they are a part's
- * own state alone.
+ * A password typed, a key just made, a second factor's secret and its
+ * recovery codes are never here: they are a part's own state alone.
  */
 
 import type { LoginProvider, PendingLink, User } from "../api";
@@ -30,7 +31,8 @@ export interface Confirm {
  * The signed-in user as My profile last read it, null before the page
  * was shown; the enabled providers; reads, counted at every read of it,
  * at which the sessions, keys and identities are read again; the link
- * shown to confirm; Change password open; the id of the API key whose
+ * shown to confirm; Change password open; the second factor's fold open;
+ * the id of the API key whose
  * row is marked, null for none (markKey).
  */
 export const profile = live({
@@ -39,6 +41,7 @@ export const profile = live({
   reads: 0,
   confirm: null as Confirm | null,
   passwordOpen: false,
+  factorOpen: false,
   marked: null as number | null,
 });
 
@@ -52,13 +55,14 @@ export const PASSWORD_FORM = "profile:password";
 /**
  * forgetProfile forgets what My profile kept of the user who was signed
  * in (MassimoParts.signedOut): the user read, the providers, the link
- * shown, Change password open and the messages.
+ * shown, the folds open and the messages.
  */
 export function forgetProfile(): void {
   profile.user = null;
   profile.providers = [];
   profile.confirm = null;
   profile.passwordOpen = false;
+  profile.factorOpen = false;
   said.profile = said.password = null;
 }
 

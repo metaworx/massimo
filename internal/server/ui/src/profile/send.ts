@@ -10,6 +10,8 @@
  * password (PUT …/users/{name}, the password registered by OPAQUE in the
  * browser after the current one is proved), a link of the own account
  * at a provider started, shown and stored or dropped (…/identities/link);
+ * the own second factor read, turned on and off and its recovery codes
+ * renewed (…/second-factor, Factor.tsx);
  * the sessions, keys and identities through shared/account.ts with this
  * card's runner. A change reads the users again where the signed-in user
  * may read them (System settings → Users), then My profile, and says how
@@ -19,7 +21,7 @@
  * a sign-out is dropped (shared/session.ts).
  */
 
-import type { PendingLink, User } from "../api";
+import type { PendingLink, RecoveryCodes, SecondFactor, SecondFactorOn, SecondFactorSecret, User } from "../api";
 import { type Run, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
 import { canManageUsersOf, me, profileOf } from "../shared/me";
@@ -165,4 +167,44 @@ export async function cancelLink(name: string, c: { code: string; p: PendingLink
   if (!stillSession(n)) return;
   if (profile.confirm === c) profile.confirm = null;
   profileMsg(t("profile.linkCancelled"), true);
+}
+
+/** What turns a factor off: the app's code, or a recovery code. */
+export type Proof = { code?: string; recovery?: string };
+
+/** factorPath is the path of a user's second factor. */
+function factorPath(name: string, rest = ""): string {
+  return userPath(name, "/second-factor" + rest);
+}
+
+/** readFactor reads whether the own second factor is on, and what is left of it. */
+export function readFactor(name: string): Promise<SecondFactor> {
+  return api<SecondFactor>("GET", factorPath(name));
+}
+
+/** startFactor asks for a new secret (POST), the password asked first; nothing is on until its first code. */
+export function startFactor(name: string): Promise<SecondFactorSecret> {
+  return api<SecondFactorSecret>("POST", factorPath(name));
+}
+
+/** confirmFactor turns the factor on with the app's first code (PUT), ending the other sessions and keys with endOthers. */
+export function confirmFactor(name: string, code: string, endOthers: boolean): Promise<SecondFactorOn> {
+  return api<SecondFactorOn>("PUT", factorPath(name), { code, end_others: endOthers });
+}
+
+/** turnOffFactor turns the own factor off (DELETE). */
+export function turnOffFactor(name: string, p: Proof): Promise<unknown> {
+  return api("DELETE", factorPath(name), p);
+}
+
+/** renewCodes replaces the recovery codes (POST …/recovery). */
+export function renewCodes(name: string, code: string): Promise<RecoveryCodes> {
+  return api<RecoveryCodes>("POST", factorPath(name, "/recovery"), { code });
+}
+
+/** factorChanged reads again what a change of the factor changes: who is in, the users where they may be read, and My profile with its sessions and keys. */
+export async function factorChanged(): Promise<void> {
+  loadMe();
+  if (canManageUsersOf()) await window.MassimoParts.users.load();
+  await loadProfile();
 }

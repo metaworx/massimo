@@ -1948,6 +1948,25 @@ the line keeps it once the toast has gone:
   a new password typed is marked as the display name is,
   but kept nowhere but in its field, and gone at a sign-out;
   the current one alone, as a password manager fills it in, is no change.
+- **Second factor**, for a user with a password (AP SecondFactor v1.4, Block 7),
+  a fold that says whether it is on.
+  **Turn on** asks for the password first where it was not just entered (D78-B),
+  and shows the new secret as a QR code, as a key in groups of four to type,
+  which copies, and as an `otpauth` link;
+  the app's first code turns it on,
+  with **End my other sessions and keys** beside it, off at first.
+  The ten recovery codes then show, once, with **Copy**,
+  until **I have kept them**.
+  On, the fold says since when and how many recovery codes are left, with
+  **Turn off**, which takes a code or a recovery code,
+  and **New recovery codes**, which takes a code.
+  Both ask for the password first (D90-A);
+  its dialog takes a code too, which is then used up,
+  so the form says to enter the next one.
+  Where the server can no longer read the factor, a notice says
+  that someone who manages users has to reset it;
+  after 30 wrong codes, that it is turned off with a recovery code
+  and turned on again.
 - **Sessions and keys**:
   the own sessions and API keys, each with its id (AP MobileApp, D66-A),
   where and when it was last used and **Revoke**,
@@ -2440,7 +2459,8 @@ as is a name Massimo does not know, beside "unknown name" (`docs/api-v1.md`,
 Last, for every role, **Credits and licences** lists everything the server includes:
 Massimo itself, Go's runtime and standard library, the Go modules it links,
 and what the repository vendors (Preact and its signals, Tabler's icons,
-the OPAQUE client), its head the number of entries;
+the OPAQUE client, the QR encoder of `rsc.io/qr`),
+its head the number of entries;
 each entry a fold of its own, its head the name, the version and the licence,
 Go's and each Go module's the version the server was built with,
 none for a module that only another platform's build links,
@@ -2766,7 +2786,12 @@ settings forms and have none of it.
   and a new user's no `integration`, which no new user is given.
   Every user in a panel whose head shows the display name,
   the login apart from it and, at the right edge, the badges: **you** first,
-  the role, the state and **keys only**; in the panel the display name, role,
+  the role, the state, **keys only** and **second factor**;
+  where a user has a second factor, a holder of `users` who outranks it has
+  **Reset second factor** in its panel, which asks first, saying that the
+  user's sessions end and the password alone then signs in
+  (AP SecondFactor v1.4, Block 7); one's own is turned off in My profile.
+  In the panel the display name, role,
   whether it is disabled, a guest's end, and a new password,
   which ends the user's sessions and, as every password the page sets,
   is registered by OPAQUE in the browser and never sent; **Save**,

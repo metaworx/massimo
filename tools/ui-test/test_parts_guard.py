@@ -829,6 +829,24 @@ def profile(page):
         page.locator("#me-password-title").click()
 
 
+FACTOR_STUB = {"enabled": True, "kind": "totp", "since": "2026-11-15T10:00:00Z", "recovery_left": 10}
+
+
+def factor_off(page):
+    """My profile's second factor on (its reads stubbed, so that nothing is
+    stored), Turn off chosen and a code typed."""
+    name = page.evaluate("state.me.user.name")
+    reads_of(page).change(f"**/api/v1/users/{name}", lambda body: dict(body, has_password=True, second_factor=True))
+    safe_route(page, "**/second-factor", lambda route: route.fulfill(status=200, content_type="application/json", body=json.dumps(FACTOR_STUB)))
+    show_view(page, "tiles")
+    personal("profile")(page)
+    if not page.locator("#me-factor-code").is_visible():  # chosen already in a view before
+        if not page.locator("#me-factor-off").is_visible():
+            page.locator("#me-factor-title").click()
+        page.locator("#me-factor-off").click()
+    page.locator("#me-factor-code").fill("123456")
+
+
 def scheme_editor(page):
     personal("prefs")(page)
     page.locator("#scheme-customise").click()
@@ -1130,7 +1148,10 @@ REGIONS = (
         View("the scheme editor open", scheme_editor),
     )),
     Region("notifications", ("#notify-sec",), (View("Notifications", personal("notify")),), sources=("the page shown again: me",)),
-    Region("my-profile", ("#profile-sec",), (View("My profile", profile),), sources=("the page shown again: me",)),
+    Region("my-profile", ("#profile-sec",), (
+        View("My profile", profile),
+        View("its second factor being turned off, a code typed", factor_off, "#me-factor-code"),
+    ), sources=("the page shown again: me",)),
     # The pages' rows are parts (AP UiParts, Block 14), drawn from who is
     # in as well, and the cards' folds are the skeleton's, their badges and
     # pills parts: a card folded, the focus on its fold, passed on the page

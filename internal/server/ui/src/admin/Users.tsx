@@ -12,7 +12,8 @@
  * typed outlives an action in another panel, a reload of the list and
  * the panel's closing, with Reset, Save by its state and the disk in the
  * section's pill where it is unsaved; its sessions and keys; its
- * identities at the providers. A new password, one's current one and a
+ * identities at the providers; for a user with a second factor its badge
+ * and, for who may, Reset second factor, which asks first. A new password, one's current one and a
  * key just made are a part's own state alone, never in the forms' store.
  */
 
@@ -30,10 +31,10 @@ import { type Changes, Identities } from "../shared/identities";
 import { Tokens } from "../shared/tokens";
 import { UserNameField, useNameCheck } from "../shared/username";
 import { PasswordField, passwordRefusal, useListWait } from "../shared/password";
-import { firstOwnerOf, isMe, me, needsCurrent } from "../shared/me";
+import { can, firstOwnerOf, isMe, me, needsCurrent } from "../shared/me";
 import { askOwner, keptOpen } from "../shared/owner";
 import { adding, enabled, identityFormKey, identityUI, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, said, userFormKey, userUI, users } from "./store";
-import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
+import { createUser, keepOpenOff, mayManage, mayPassword, removeUser, resetSecondFactor, roleOptions, run, saveUser, setKeyIdleDays, setPasswordLogin, setPasswordReveal, usersAdmin, usersMsg } from "./sendUsers";
 import { cardBadges, showCard } from "../shared/card";
 import { isShown, showView } from "../shared/pages";
 import { useLook } from "../shared/look";
@@ -82,6 +83,7 @@ function badges(u: User) {
   else if (u.expires_at && Date.parse(u.expires_at) <= Date.now()) out.push(<Badge key="state" kind="bad" text={t("users.state.expired")} />);
   else if (u.expires_at) out.push(<Badge key="state" kind="warn" text={t("users.state.until", { date: fmtShortTime(Date.parse(u.expires_at)) })} />);
   if (!u.has_password) out.push(<Badge key="keys" kind="mode" text={t("users.keysOnly")} />);
+  if (u.second_factor) out.push(<Badge key="second" kind="ok" text={t("users.secondFactor")} />);
   // an integration's user, and the integrations' users that act as this one
   const ig = u.integration;
   if (ig) out.push(<Badge key="ig" kind="mode" text={t(ig.id ? "users.integrationUser" : "users.integrationOwn")} />);
@@ -131,6 +133,7 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
   const [refused, setRefused] = useState(0);
   const listWait = useListWait();
   const ask = useAsk<HTMLButtonElement>();
+  const reset = useAsk<HTMLButtonElement>();
   const body: Record<string, unknown> = {};
   if ((manage || self) && display.changed) body.display_name = display.value.trim();
   if (manage) {
@@ -207,6 +210,17 @@ function UserForm({ u, off, open }: { u: User; off: boolean; open: boolean }) {
         </>
       )}
       {listWait.question}
+      {u.second_factor && manage && !self && can("users") && (reset.asking ? (
+        <Question text={t("users.resetSecondConfirm", { name: u.name })} yes={t("users.resetSecond")} no={t("action.keep")} onNo={() => reset.done()}
+          onYes={async () => {
+            const taken = await resetSecondFactor(u);
+            reset.done(!taken); // taken, the button is gone with the factor
+          }} />
+      ) : (
+        <div class="actions">
+          <button ref={reset.ref} type="button" class="reset-second" onClick={reset.ask}>{t("users.resetSecond")}</button>
+        </div>
+      ))}
       {ask.asking ? (
         <Question text={t("users.removeConfirm", { name: u.name })} yes={t("users.remove")} no={t("action.keep")} onNo={() => ask.done()}
           onYes={async () => {

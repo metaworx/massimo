@@ -771,6 +771,8 @@ hence `failed_checks_forgotten`.
   a role with `backup` alone (`/me` stubbed) has Maintenance with Cube backups
   and no System settings.
 - `test_users.py`, System settings → Users and Roles as the owner:
+  **Reset second factor** of a user who has one asks first and takes it away,
+  badge and button with it;
   the owner and the operator the runner creates (`massimo user add operator`,
   password `op-password`) are listed with the operator's tokens,
   and the six default roles with the operator's eight capabilities,
@@ -847,7 +849,12 @@ hence `failed_checks_forgotten`.
   for My profile's Change password, in a dialog of its own;
   with the password sign-in off, Change password of an old-kind password
   sending the code beside the current one;
-  the card's measures with the step in six languages.
+  the card's measures with the step in six languages;
+  My profile turns the factor on, a wrong first code refused,
+  the other sessions and keys ended and the ten recovery codes shown once
+  and copied; new recovery codes; **Turn off**;
+  a code the password's dialog took said to be used;
+  a secret that took too long starting again.
 - `test_password_eye.py`, the password fields' eye (AP MobileApp, D84-A):
   the sign-in's password, My profile's current one and the new user's have it,
   and a new password typed twice, the first owner's and My profile's,
