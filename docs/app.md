@@ -965,8 +965,11 @@ on a server's page, signed in with the password again, its key is made.
   The page sees `pending: true` on an entry whose code waits, never the code.
   The codes are posted without a token, the probe's trust pinning the
   certificate as for every call: by `session(id, url)` before its check,
-  that is at the app's start, a return, ↻ and a probe, and by `open` at the
-  address it opens, a server opened at the start among them (D43-A).
+  that is at the app's start, a return, ↻ and a probe,
+  by `open` at the address it opens,
+  a server opened at the start among them (D43-A),
+  and by a fingerprint login before its session's check
+  ("A fingerprint login ends the others", D169-C).
   A session whose sign-out is running in this process is left out (AP MobileApp,
   D126-A): Sign out, Sign out of all and a sign-in that replaces
   a session note it in `unended` and then send its logout,
