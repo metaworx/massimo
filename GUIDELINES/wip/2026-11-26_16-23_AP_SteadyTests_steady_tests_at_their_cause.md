@@ -1,4 +1,4 @@
-# AP SteadyTests v2.12: Three more places that could ask the server twice
+# AP SteadyTests v2.14: The last two tests
 
 ## TL;DR
 
@@ -7,8 +7,11 @@ v2 replaces it: a check for each point v1 left to look into,
 the flakes seen since,
 and the changes the owner chose from what the checks and the builds found.
 
-Left to build: Block 29,
-three more places where the page may ask the server for the same thing twice.
+Left to build: Block 31,
+the two tests Block 29's fix lacks:
+a device removed, and a virtual WT's settings saved,
+while the page is reading the device.
+The plan retires with that block's pull request.
 
 Of Block 5's three server changes one was seen on a real Cube;
 the other two are recorded as not observed.
@@ -25,8 +28,11 @@ faster CI: the UI cases in two halves and armv6 on an ARM runner
 a notice read too early, a server's start and a proxy search's wait
 (Blocks 24 to 26),
 the three server changes looked for on a real Cube (Block 5),
-and two CI failures of 2026-12-10: the armv6 tests on an ARM machine
-that runs no 32-bit programs, and the roles read twice (Blocks 27, 28).
+two CI failures of 2026-12-10: the armv6 tests on an ARM machine
+that runs no 32-bit programs, and the roles read twice (Blocks 27, 28),
+the three other places that could ask the server twice (Block 29),
+and a test of the app's signature that failed
+where a 30-second window ended while it ran (Block 30).
 
 ### Blocks
 
@@ -59,6 +65,8 @@ that runs no 32-bit programs, and the roles read twice (Blocks 27, 28).
 27. ArmFallback: the armv6 tests on a machine without 32-bit
 28. RolesReadOnce: System settings reads the roles once
 29. LastDoubleReads: a device's details, a time zone, the sign-in providers
+30. ProofWindowHeld: a window of the app's signature ends inside a test
+31. LateWriteTests: a removal and a virtual WT's save, while the device is read
 
 ## Discussion
 
@@ -186,6 +194,30 @@ on what was left before the plan retires (D118): "Fix the three".
   when it retires.
   Not taken: all of it to that analysis (A).
 
+The owner, 2026-12-10,
+on a test of `main` that failed in CI (D119): "Yes, fix it".
+
+- D119-A: the test is fixed: Block 30.
+  Not taken: putting it on the list of what is left open (B).
+
+The owner, 2026-12-10,
+on how Block 29 gets into `main` (D120): "Yes, push it".
+
+- D120-A: its upward merge is pushed straight to `main`.
+  The merge commit of #628 on `maint/0.18` has a summary over 108 characters,
+  so any pull request that carries it fails Guidelines.
+  Not taken: opening Block 30's pull request with that check red (B).
+
+The owner, 2026-12-10,
+on two writes that Block 29's fix covers and no test does
+(D121: a device removed, and a virtual WT's settings saved,
+while the page is reading the device):
+"D121-B", and then "EXEC retire as the last commit on that branch".
+
+- D121-B: the two tests are added first: Block 31.
+  Not taken: putting the two on the list of what is left open (A).
+- The plan retires in Block 31's pull request, as its last commit.
+
 ### Decided in the writing
 
 - **Block 1 joins the six carried points:**
@@ -205,7 +237,9 @@ on what was left before the plan retires (D118): "Fix the three".
   "EXEC++" with D111-B Block 5,
   its one write with D114-A,
   "Yes, build both" on D116 and D117 Blocks 27 and 28,
-  and "Fix the three" on D118 Block 29.
+  "Fix the three" on D118 Block 29,
+  "Yes, fix it" on D119 Block 30,
+  and "D121-B" Block 31.
 - **Nothing is sent to a real Cube** without the owner's go for that write.
 - **Block 8 changes tests, not the product.**
   If its proof shows the product slow, that is a finding and a decision for the owner.
@@ -238,12 +272,16 @@ on what was left before the plan retires (D118): "Fix the three".
   Two more: Block 21, and Blocks 22 and 23, a commit each.
   And two for Blocks 27 and 28, one each:
   Block 27 holds up every other pull request, so it does not wait for 28.
-  One more for Block 29.
+  One more for Block 29,
+  one into `main` for Block 30, whose test `main` alone has,
+  and one for Block 31, which carries the plan's retirement as well.
 - **The Pi 1's processor stays checked:**
   where the armv6 tests leave QEMU for a real ARM machine,
   a short run under QEMU as the Pi 1's core stays,
   so that an instruction the Pi 1 lacks still fails.
-- **This revision's commit** goes onto `maint/0.18`, where its blocks ship.
+- **This revision's commit** goes into `maint/0.18` with Block 31.
+  Its text starts from v2.13, which only `main` has,
+  so the file on `maint/0.18` goes from v2.12 to v2.14.
 
 ### What v1 leaves in force
 
@@ -263,6 +301,8 @@ on what was left before the plan retires (D118): "Fix the three".
   `test_search_held_then_answered`, `test_revoke_ends_after_the_limit`,
   `test_leaving_dialog_shows_a_failed_form_and_closes_itself`
   and `test_the_start_reads_the_rooms_once`.
+  At the retirement they go back to that analysis with a home of their own,
+  as does what else the plan leaves open (D118-B).
 
 ## Analysis
 
@@ -871,6 +911,36 @@ By reading, not shown by a run:
   without looking whether another load is reading them.
   No ordinary way for two to overlap was found.
 
+### For Block 30: a window that ends inside a test
+
+`test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more`
+(`test_key_proof.py`, on `main` only)
+failed in CI on #616 (run 48527356476, 390-en):
+a request failed with no status and no code, where `401 clock_off` was expected.
+
+The app on the phone signs for one window of 30 seconds,
+and the page asks it again once that window has passed.
+The test replaces the fake phone's answers with two whose window it works out once.
+Where a window ends before its last request, the page refuses the old signature
+("the app could not sign the request").
+The page is right; the test is at fault.
+
+Shown on 2026-12-10: with the page's clock moved on by 30 s before the second request,
+the test fails with CI's message.
+
+### For Block 31: two writes no test covers
+
+By reading: after a write that changes a device,
+the page forgets what it holds of it (`forgetDetails`, `app.js`),
+so that a read begun before the write is neither kept nor shown.
+Block 29's test, `test_a_configuration_read_before_a_write_is_not_kept`
+(`test_shell_updates.py`), saves an offset in the room's configuration.
+Two other writes have no test:
+
+- a device's removal (`removeFromCube`, `src/rooms/send.ts`),
+- the save of a virtual WT's settings
+  (`VirtualSettings`, `src/rooms/Devices.tsx`).
+
 ## Implementation Plan
 
 ### Block 1: SoakRead
@@ -1317,8 +1387,9 @@ By reading, not shown by a run:
 
 - **Status:** done: merged 2026-12-10, #613.
   `workdir_until` waits as long as the program runs, 120 s at most,
-  in the UI suite's, the emulator suite's and the store fixture's scripts;
-  the store fixture's, not run then, ran later that day without a fault.
+  in the UI suite's, the emulator suite's and the store fixture's scripts.
+  The last, `tools/store-fixture/make.sh`, was run on 2026-12-10
+  into a scratch directory: exit 0.
 - **Goal:**
   a test server that is slow to start does not fail the run,
   and one that has died fails it at once.
@@ -1392,7 +1463,9 @@ By reading, not shown by a run:
 
 ### Block 29: LastDoubleReads
 
-- **Status:** not built.
+- **Status:** done: merged 2026-12-10, #628.
+  All three could be made to ask twice,
+  and a configuration read before a write was shown after it.
 - **Goal:**
   the page asks once for a device's configuration, a Cube's time zone
   and the sign-in providers, however its loads overlap,
@@ -1410,11 +1483,59 @@ By reading, not shown by a run:
   one `fix(ui)` commit, in a pull request of its own into `maint/0.18`;
   a CHANGELOG bullet only where a user can see the difference.
 
+### Block 30: ProofWindowHeld
+
+- **Status:** done: merged 2026-12-10, #635, into `main`.
+  With the page's clock moved on by 30 s,
+  the old test failed with CI's message and the new one passes.
+- **Goal:**
+  no end of a 30-second window can fail the test.
+- **Steps:**
+  1. The cause shown first: the page's clock moved on past a window's end
+     fails the test with CI's message.
+  2. The fake phone takes new answers while the page runs,
+     so that a test need not write its own in the fake's place;
+     it works their window out at each call, as it does already.
+  3. The kit gets a helper for that,
+     and one that holds the page's clock inside a window.
+  4. A sweep for other tests with a window of their own:
+     each takes the helpers.
+  5. The move of the clock of step 1 then passes.
+- **Result:**
+  one `test(ui-test)` commit, no CHANGELOG bullet,
+  in a pull request into `main`.
+
+### Block 31: LateWriteTests
+
+- **Status:** not built.
+- **Goal:**
+  a test fails where either write keeps what was read before it.
+- **Steps:**
+  1. Block 29's test gets the two writes as further cases:
+     the read held back, the write made,
+     the old answer given before the new one or after it.
+  2. Proof for each: with its `forgetDetails` call taken out the test fails,
+     with it back it passes.
+  3. Where a test shows the page wrong, the page is fixed.
+- **Result:**
+  one `test(ui-test)` commit, no CHANGELOG bullet,
+  in a pull request into `maint/0.18` that ends with the plan's retirement.
+
 ## Proposed commit message
 
-This revision: `chore(aps): +SteadyTests v2.12`, onto `maint/0.18`.
+This revision: `chore(aps): +SteadyTests v2.14`, into `maint/0.18` with Block 31.
 
 ## Change History
+
+- v2.14 (2026-12-10): adds Block 31 on the owner's "D121-B",
+  with the plan's retirement in its pull request
+  ("EXEC retire as the last commit on that branch"),
+  records Block 30 as merged (#635),
+  and says how `tools/store-fixture/make.sh` of Block 25 was run.
+
+- v2.13 (2026-12-10): adds Block 30 on the owner's "Yes, fix it" (D119-A),
+  records Block 29 as merged (#628)
+  and its upward merge as pushed straight to `main` (D120-A).
 
 - v2.12 (2026-12-10): adds Block 29 on the owner's "Fix the three" (D118-B)
   and records Blocks 27 and 28 as merged (#625, #626).
