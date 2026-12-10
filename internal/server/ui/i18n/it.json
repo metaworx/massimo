@@ -2392,7 +2392,7 @@
   "repair.roomReset": "Azzera gli errori di comunicazione",
   "repair.roomResetHelp": "Cancella l'errore di comunicazione dei dispositivi della stanza che ne hanno uno: un azzeramento ciascuno, senza costi radio.",
   "repair.master": "Designa il dispositivo principale della stanza",
-  "repair.masterHelp": "Dove l'elenco del Cube non indica alcun termostato della stanza come principale, indica il suo termostato a parete, altrimenti il suo primo termostato per radiatori, saltando quelli di cui il Cube non ha uno stato. Nessuna radio.",
+  "repair.masterHelp": "Dove l'elenco del Cube non indica alcun termostato della stanza come principale, indica il suo termostato a parete, altrimenti il suo primo termostato per radiatori, saltando quelli di cui il Cube non ha uno stato. In una stanza senza termostato per radiatori né termostato a parete, secondo il Cube e il suo elenco, non ne indica nessuno (000000). Nessuna radio.",
   "repair.relink": "Ricollega la stanza",
   "repair.relinkHelp": "Reinvia a ogni dispositivo della stanza i suoi collegamenti con gli altri e la sua stanza, solo aggiungendo: nulla viene scollegato.",
   "repair.unlinkRelink": "Scollega tutto e ricollega",

@@ -2390,7 +2390,7 @@
   "repair.roomReset": "Reset the communication errors",
   "repair.roomResetHelp": "Clears the Cube's communication error of the room's devices that have one: one reset each, at no radio cost.",
   "repair.master": "Name the room's master",
-  "repair.masterHelp": "Where the Cube's list names no thermostat of the room as its master, names its wall thermostat, else its first radiator thermostat, one the Cube has no state for passed over. No radio.",
+  "repair.masterHelp": "Where the Cube's list names no thermostat of the room as its master, names its wall thermostat, else its first radiator thermostat, one the Cube has no state for passed over. In a room with no radiator or wall thermostat, by the Cube and by its list, names none (000000). No radio.",
   "repair.relink": "Re-link the room",
   "repair.relinkHelp": "Sends every device of the room its links with the others and its room again, adding only: nothing is unlinked.",
   "repair.unlinkRelink": "Unlink all and re-link",

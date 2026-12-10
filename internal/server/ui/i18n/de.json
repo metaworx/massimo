@@ -2390,7 +2390,7 @@
   "repair.roomReset": "Kommunikationsstörungen zurücksetzen",
   "repair.roomResetHelp": "Löscht die Kommunikationsstörung der Geräte des Raums, die eine haben: je eine Rücksetzung, ohne Funkkosten.",
   "repair.master": "Hauptgerät des Raums festlegen",
-  "repair.masterHelp": "Wo die Liste des Cubes keinen Thermostat des Raums als Hauptgerät nennt, wird sein Wandthermostat, sonst sein erster Heizkörperthermostat eingetragen; einer, für den der Cube keinen Zustand hat, wird übergangen. Kein Funk.",
+  "repair.masterHelp": "Wo die Liste des Cubes keinen Thermostat des Raums als Hauptgerät nennt, wird sein Wandthermostat, sonst sein erster Heizkörperthermostat eingetragen; einer, für den der Cube keinen Zustand hat, wird übergangen. In einem Raum ohne Heizkörper- oder Wandthermostat, laut dem Cube und seiner Liste, wird keines eingetragen (000000). Kein Funk.",
   "repair.relink": "Raum neu verknüpfen",
   "repair.relinkHelp": "Sendet jedem Gerät des Raums seine Verknüpfungen mit den anderen und seinen Raum erneut, nur hinzufügend: nichts wird getrennt.",
   "repair.unlinkRelink": "Alle Verknüpfungen trennen und neu verknüpfen",
