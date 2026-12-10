@@ -24,6 +24,7 @@
     <string name="err_plain">Hier niet versleuteld: de app stuurt de bewaarde aanmelding alleen via HTTPS of op het thuisnetwerk.</string>
     <string name="err_no_biometric">Registreer eerst een vingerafdruk op de telefoon: aanmelden met vingerafdruk heeft er een nodig.</string>
     <string name="err_no_session">Niet aangemeld: meld je eerst aan met je wachtwoord.</string>
+    <string name="err_password_needed">De server vraagt eerst opnieuw om het wachtwoord.</string>
     <string name="err_no_login">Voor deze server is geen aanmelding bewaard.</string>
     <string name="err_login_changed">De server is niet die waarvoor de aanmelding was bewaard: de app is haar vergeten. Meld je aan met je wachtwoord.</string>
     <string name="err_key_invalidated">De telefoon opent de bewaarde aanmelding niet meer (een nieuwe vingerafdruk, of de schermvergrendeling is gewijzigd): de app is haar vergeten. Meld je aan met je wachtwoord.</string>

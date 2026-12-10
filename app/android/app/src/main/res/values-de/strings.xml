@@ -23,6 +23,7 @@
     <string name="err_plain">Hier nicht verschlüsselt: Die App sendet die gespeicherte Anmeldung nur über HTTPS oder im Heimnetz.</string>
     <string name="err_no_biometric">Zuerst einen Fingerabdruck auf dem Telefon einrichten: Die Anmeldung mit Fingerabdruck braucht einen.</string>
     <string name="err_no_session">Nicht angemeldet: zuerst mit dem Passwort anmelden.</string>
+    <string name="err_password_needed">Der Server verlangt zuerst noch einmal das Passwort.</string>
     <string name="err_no_login">Für diesen Server ist keine Anmeldung gespeichert.</string>
     <string name="err_login_changed">Der Server ist nicht der, für den die Anmeldung gespeichert wurde: Die App hat sie vergessen. Mit dem Passwort anmelden.</string>
     <string name="err_key_invalidated">Das Telefon öffnet die gespeicherte Anmeldung nicht mehr (ein neuer Fingerabdruck oder eine geänderte Displaysperre): Die App hat sie vergessen. Mit dem Passwort anmelden.</string>

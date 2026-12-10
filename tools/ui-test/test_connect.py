@@ -28,9 +28,9 @@ import json
 from axe_playwright_python.sync_playwright import Axe
 
 from conftest import TOKEN, URL, api_call, clear_preferences
-from helpers import (safe_route, OPERATOR_PASSWORD, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers, named_buttons,
-                     open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until, sign_in, own_page,
-                     toast_gone, page_text)
+from helpers import (safe_route, ASK_OPEN, OPERATOR_PASSWORD, answer_ask, assert_login_card_centred, assert_login_row, cleanup, frames, held_timers,
+                     named_buttons, open_by_key, open_personal_page, scaled_ms, settled, undo, wait_bubble_foot, wait_rooms, wait_until, sign_in,
+                     own_page, toast_gone, page_text)
 
 CONNECT = URL + "ui/connect.html"
 
@@ -2410,6 +2410,71 @@ def test_connect_store_login(new_context, case, watch, guard):
     store = settings_of(weak, "Home", "login").locator(".server-store-login")
     assert wait_until(weak, "document.querySelector('.server-store-login').disabled", 3), "off without a strong biometric"
     assert store.get_attribute("title") == page_text(weak, "connect.storeLoginNoBiometric"), store.get_attribute("title")
+
+
+def test_connect_store_login_asks_the_password(new_context, case, watch, guard):
+    """Store login where the server asks for the password first (403
+    password_needed, AP KeyLife v1.3 D30-A; AP MobileApp D162-A): the page
+    asks for it in its dialog, as a server's page does; Cancel keeps
+    nothing and says the refusal in plain words in the settings, never the
+    server's text; the password given, the page makes its proof by OPAQUE
+    against the real server through the bridge's proofStart and
+    proofFinish, no request carrying the password, and keeps again with
+    the proof, once, and the login is kept. A provider's sign-in, which
+    the dialog cannot answer at once, keeps nothing, said so."""
+    user = "operator"
+    config = {"servers": [server("s1", "Home", NODE1, lan=HOME_LAN, session=user)], "answers": {HOME_LAN: {"node": NODE1}},
+              "keys": {"s1": {"user": user, "id": 62}}, "storeLogin": [{"asked": {"user": user, "way": "password"}}]}
+    page = open_connect(new_context, guard, watch, config)
+    bodies = []
+    page.on("request", lambda r: bodies.append(r.post_data or ""))
+    wait_state(page, "Home", STATE[case.lang]["lan"])
+    ask = page.locator("dialog.password-ask")
+
+    # Cancel: nothing kept, the refusal in plain words
+    panel = settings_of(page, "Home", "login")
+    panel.locator(".server-store-login").click()
+    assert wait_until(page, ASK_OPEN, 5), "the password asked in its dialog"
+    assert ask.locator(".password-ask-text").inner_text() == page_text(page, "passwordAsk.text", user=user), "its words name the user"
+    assert ask.locator("#password-ask-send").is_disabled(), "Confirm off while the field is empty"
+    named_buttons(page, "the password asked in its dialog")
+    assert_axe(page, "the password asked in its dialog")
+    ask.locator("#password-ask-cancel").click()
+    assert wait_until(page, "!" + ASK_OPEN, 3), "Cancel closes it"
+    line = panel.locator(".server-msg")
+    said = page_text(page, "connect.storeLoginAsked", user=user)
+    assert wait_until(page, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), \
+        f"the refusal in plain words: {line.inner_text()!r}"
+    assert calls(page, "keep") == [["keep", "s1", HOME_LAN]] and not calls(page, "proofStart"), "asked once, no proof made"
+    assert panel.locator(".server-login-kept").count() == 0 and panel.locator(".server-store-login").is_visible(), "nothing kept"
+
+    # the password given: its proof made, and kept again with it
+    panel.locator(".server-store-login").click()
+    answer_ask(page, user, OPERATOR_PASSWORD)
+    wait_toast(page, page_text(page, "connect.storeLoginDone", name="Home"))
+    keeps = calls(page, "keep")
+    assert len(keeps) == 3 and keeps[1] == ["keep", "s1", HOME_LAN], f"asked, then kept with the proof: {keeps!r}"
+    assert keeps[2][:3] == ["keep", "s1", HOME_LAN] and len(keeps[2]) == 4 and keeps[2][3], "the second keep carries the proof"
+    assert calls(page, "proofStart") == [["proofStart", "s1", HOME_LAN, user]], "the proof's start at the address the probe found"
+    assert calls(page, "proofFinish") == [["proofFinish", "s1", HOME_LAN]], "and its end"
+    assert not any(OPERATOR_PASSWORD in b for b in bodies), "no request carries the password"
+    kept = panel.locator(".server-login-kept")
+    kept.wait_for(state="visible")
+    assert kept.inner_text().startswith(page_text(page, "connect.loginKeptKey", name=user, id=62)), f"the login kept: {kept.inner_text()!r}"
+
+    # a provider's sign-in: the dialog says how, and keeps nothing
+    provider = open_connect(new_context, guard, watch, dict(config, storeLogin=[{"asked": {"user": user, "way": "provider"}}]))
+    wait_state(provider, "Home", STATE[case.lang]["lan"])
+    panel = settings_of(provider, "Home", "login")
+    panel.locator(".server-store-login").click()
+    assert wait_until(provider, ASK_OPEN, 5), "the dialog shows"
+    ask = provider.locator("dialog.password-ask")
+    assert ask.locator(".password-ask-text").inner_text() == page_text(provider, "passwordAsk.providerApp", user=user), "how to sign in again"
+    assert not ask.locator("#password-ask-input").is_visible() and not ask.locator("#password-ask-send").is_visible(), "no password field"
+    ask.locator("#password-ask-cancel").click()
+    said = page_text(provider, "connect.storeLoginAsked", user=user)
+    assert wait_until(provider, f"document.querySelector('.server-login .server-msg').textContent === {json.dumps(said)}", 3), "said so"
+    assert calls(provider, "keep") == [["keep", "s1", HOME_LAN]] and not calls(provider, "proofStart"), "no proof made"
 
 
 def test_connect_pull_down(new_context, case, watch, guard):

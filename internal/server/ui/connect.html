@@ -3,19 +3,23 @@
      with the list's ☰ in the header; discovery, adding one by its address, the fingerprint
      of a self-signed certificate, a server's settings in three sections,
      Connection, Login with its session and its login by fingerprint, and
-     Certificate, the app's own settings,
+     Certificate, the password asked again for Store login, the app's own
+     settings,
      and the server on the
      phone, through the app's bridge window.massimo (connect.js). The
      server serves it at ui/connect.html, the app its own copy of ui/;
      <base> makes its URLs resolve as the page at / resolves them, and
      the policy is in a meta element for the app's copy, which is served
-     without the server's header. -->
+     without the server's header; it lets WebAssembly compile
+     ('wasm-unsafe-eval', no eval of JavaScript), as the server's does, for
+     the OPAQUE client that makes the password's proof Store login may ask
+     for (AP MobileApp, D162-A). -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; img-src 'self' data:; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data:; base-uri 'self'; form-action 'self'">
 <base href="../">
 <title>Massimo</title>
 <link rel="stylesheet" href="ui/style.css">
@@ -141,6 +145,29 @@
   <div class="fp-row"><span class="muted small" data-i18n="connect.fpNew">The server's certificate</span><span id="fp-new" class="mono tls-fp"></span></div>
   <p class="muted small" data-i18n="connect.fpCompare">Compare it with the fingerprint in the server's log, or with massimo tls show on the box, before you trust it.</p>
   <div class="actions"><button type="button" id="fp-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="fp-trust" class="primary" data-i18n="connect.trust">Trust</button></div>
+</dialog>
+
+<!-- The password asked again (AP MobileApp, D162-A): Store login that the
+     server refused 403 password_needed asks here, as a server's page asks
+     in its own dialog (src/shared/passwordask.tsx), with its texts and its
+     classes: by the refusal's way, the user's password, whose proof the
+     page makes by OPAQUE, the bridge carrying its two messages, so that
+     the password stays in the page; a sign-in through a provider, which
+     the app cannot make, to sign out and in again; or who can give the user
+     a password, with Close in Cancel's place. Cancel, Close, Escape and
+     Back keep nothing (connect.js askPassword). -->
+<dialog id="password-ask" class="password-ask" aria-labelledby="password-ask-title">
+  <h3 id="password-ask-title" data-i18n="passwordAsk.title">Confirm with your password</h3>
+  <form id="password-ask-form" class="password-ask-form">
+    <p id="password-ask-text" class="password-ask-text"></p>
+    <input type="text" id="password-ask-user" name="username" autocomplete="username" readonly hidden>
+    <div id="password-ask-field" class="field wide">
+      <label for="password-ask-input" data-i18n="passwordAsk.password">Password</label>
+      <input type="password" id="password-ask-input" class="field-control" name="password" autocomplete="current-password">
+    </div>
+    <p id="password-ask-error" class="small bad password-ask-error" role="alert"></p>
+    <div class="actions"><span class="actions-right"><button type="button" id="password-ask-cancel" class="form-cancel" data-i18n="action.cancel">Cancel</button><button type="button" id="password-ask-close" class="form-cancel hidden" data-i18n="action.close">Close</button><button type="submit" id="password-ask-send" class="primary" data-i18n="passwordAsk.send">Confirm</button></span></div>
+  </form>
 </dialog>
 
 <!-- A server's certificate in the Certificate section of its settings
