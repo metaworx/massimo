@@ -20,7 +20,7 @@
  * capabilities'.
  */
 
-import type { Role, User } from "../api";
+import type { User } from "../api";
 import { type Run, userPath } from "../shared/account";
 import { actionRunner } from "../shared/action";
 import { forgetForms } from "../shared/forms";
@@ -29,6 +29,7 @@ import { wordNameError } from "../shared/username";
 import { enabled, keptOff, keyIdleDays, passwordLogin, passwordReveal, reads, roles, said, userFormKey, userUI, users } from "./store";
 import { reveal } from "../shared/password";
 import { can, canManageUsersOf, isMe, me } from "../shared/me";
+import { takeRoles } from "./sendRoles";
 
 /** usersAdmin says what the signed-in user may do with users where the server's may says nothing, and so whether it adds one: everything, guests only, or nothing but its own user, which with passwords or integrations alone adds none. */
 export function usersAdmin(): "all" | "guests" | "self" {
@@ -73,16 +74,14 @@ export function roleOptions(current?: string, u?: User, chosen?: string): [strin
   return keys.map((k) => [k, roleLabel(k, (read || []).find((x) => x.key === k)?.name)]);
 }
 
-/** loadRolesForUsers reads the roles once for the role choice, where they may be read; none where they may not. */
-async function loadRolesForUsers(n: number): Promise<void> {
-  if (!can("roles") || roles.list) return;
-  let list: Role[] | null;
+/** loadRolesForUsers has the roles read for the role choice where the page holds none, taking the read under way (takeRoles); none where they may not be read. */
+async function loadRolesForUsers(): Promise<void> {
+  if (roles.list) return;
   try {
-    list = (await api<{ roles?: Role[] }>("GET", "api/v1/roles"))?.roles || null;
+    await takeRoles();
   } catch {
-    list = null;
+    // the choice offers the default roles; the roles card says why it has none
   }
-  if (stillSession(n)) roles.list = list;
 }
 
 /** The number of the newest read of the users asked for (loadUsers). */
@@ -122,7 +121,7 @@ export async function loadUsers(): Promise<void> {
   const providers = await loadLoginProviders();
   if (!newest()) return;
   enabled.value = providers;
-  await loadRolesForUsers(n);
+  await loadRolesForUsers();
 }
 
 /** The users' runner: its message under the list; a change read again, and the open panels' sessions, keys and identities with it. */

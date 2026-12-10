@@ -12,11 +12,13 @@
  * or on for every role but the owner (PUT /api/v1/capabilities/{key}). A
  * change reads the roles again and says how it went under the roles; a
  * role gone from a load that went through forgets its form and its open
- * panel; an answer after a sign-out is dropped (shared/session.ts).
+ * panel; an answer after a sign-out is dropped (shared/session.ts). The
+ * user list's role choice takes the read under way (takeRoles).
  */
 
 import type { Capability, Role } from "../api";
 import { actionRunner } from "../shared/action";
+import { sharedReader } from "../shared/burst";
 import { capLabel } from "../model/cap";
 import { forgetForms } from "../shared/forms";
 import { session, stillSession } from "../shared/session";
@@ -28,13 +30,8 @@ function rolePath(key: string, rest = ""): string {
   return "api/v1/roles/" + encodeURIComponent(key) + rest;
 }
 
-/**
- * loadRoles reads the roles and the capabilities, for a holder of roles;
- * a role the list no longer gives forgets its form. A load that fails
- * throws before it and leaves the lists as they were.
- */
-export async function loadRoles(): Promise<void> {
-  if (!can("roles")) return;
+/** readRoles reads the roles and the capabilities; a role the list no longer gives forgets its form. */
+async function readRoles(): Promise<void> {
   const n = session();
   const res = (await api<{ roles?: Role[]; capabilities?: Capability[] }>("GET", "api/v1/roles")) || {};
   if (!stillSession(n)) return; // signed out meanwhile: nothing of it is the next user's
@@ -48,6 +45,28 @@ export async function loadRoles(): Promise<void> {
   roles.list = list;
   roles.caps = res.capabilities || [];
   roles.loaded = true;
+}
+
+/** The roles' reader: the roles card reads them anew (loadRoles), the user list takes the read under way (takeRoles). */
+const rolesReader = sharedReader(readRoles);
+
+/**
+ * loadRoles reads the roles and the capabilities, for a holder of roles;
+ * a role the list no longer gives forgets its form. A load that fails
+ * throws before it and leaves the lists as they were.
+ */
+export async function loadRoles(): Promise<void> {
+  if (can("roles")) await rolesReader.fresh();
+}
+
+/**
+ * takeRoles is loadRoles for a load that only needs the roles where the
+ * page holds none: the read under way, as the one the roles card asks for
+ * as System settings is shown, else a read of its own (AP SteadyTests
+ * v2.11, Block 28, D117-A).
+ */
+export async function takeRoles(): Promise<void> {
+  if (can("roles")) await rolesReader.take();
 }
 
 /** The roles' runner: its message under the roles, the roles read again after a change. */

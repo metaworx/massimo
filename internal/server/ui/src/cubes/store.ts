@@ -12,6 +12,7 @@
 
 import { signal } from "@preact/signals";
 import type { Device } from "../api";
+import { sharedReader } from "../shared/burst";
 import { live, liveMap } from "../shared/live";
 import { cubePath } from "../shared/path";
 import { session, stillSession } from "../shared/session";
@@ -42,8 +43,8 @@ export function deviceOf(rf: string): Device | undefined {
   return undefined;
 }
 
-/** loadDevices reads a Cube's visible devices for the hide choice; none on an error. */
-export async function loadDevices(serial: string): Promise<void> {
+/** readDevices reads a Cube's visible devices for the hide choice; none on an error. */
+async function readDevices(serial: string): Promise<void> {
   const n = session();
   let list: Device[] = [];
   try {
@@ -55,13 +56,21 @@ export async function loadDevices(serial: string): Promise<void> {
   devices.value = { ...devices.value, [serial]: list };
 }
 
+/** The reader of the Cubes' devices, by their serials: a panel that has none yet takes the read under way (panelLoads). */
+const devicesReader = sharedReader(readDevices);
+
+/** loadDevices reads a Cube's visible devices anew, for the hide choice. */
+export function loadDevices(serial: string): Promise<void> {
+  return devicesReader.fresh(serial);
+}
+
 /**
  * panelLoads are what a panel loads when it is opened or shown: its
- * devices where not yet loaded, its pairing, and the rooms its pairing
- * offers (flow.ts).
+ * devices where not yet loaded, a read of them under way taken, its
+ * pairing, and the rooms its pairing offers (flow.ts).
  */
 export function panelLoads(serial: string): void {
-  if (!devices.value[serial]) loadDevices(serial);
+  if (!devices.value[serial]) devicesReader.take(serial);
   loadPairing(serial);
   loadCubeRooms(serial);
 }
