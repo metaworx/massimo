@@ -1,4 +1,4 @@
-# Testing the web UI (v1.67.0)
+# Testing the web UI (v1.68.0)
 
 The kit of the web UI's tests comes first:
 what a test does about the page's own reads and its stream,
@@ -628,6 +628,12 @@ and says which line to add or remove (`tools/ui-test/idioms/kitindex_test.go`).
 - `bridge_calls`:
   the calls the page made to the app's bridge, or those of one name.
   ("The helpers the test files shared")
+- `bridge_proofs`:
+  the fake phone's signatures from now on, while the page runs.
+  ("The phone's signature held")
+- `held_proof_window`:
+  the page's clock held in one signing window for a with block.
+  ("The phone's signature held")
 - `head_problem_icons`:
   the icons of a tile head's problems, by their symbols.
   ("The helpers the test files shared")
@@ -1198,6 +1204,30 @@ Block 7):
   which a metadata, mismatch, unconfirmed or hello event would add to.
   `test_shell_updates.py`'s count of the start's reads holds nothing:
   its window is a reload, a document of its own.
+- **The phone's signature held**
+  (`with held_proof_window(page) as slot:`, `bridge_proofs(page, *answers)`,
+  AP SteadyTests v2.13, Block 30):
+  a page in the app signs its requests with the phone's signature,
+  which serves one window of 30 seconds,
+  and asks the phone again once that window has passed (`keyProofHeader` of `app.js`).
+  A test that gives the page signatures of its own,
+  or checks what the phone is asked, holds the page's clock while it does,
+  15 s into a window, `Date.now` alone, so that no window ends in the block.
+  `bridge_proofs` gives the fake phone (`fake_bridge.js`) its answers from then on,
+  in turn, the last one repeated,
+  and drops the signature the page keeps, so that its next request asks:
+  `w: "now"` signs the window of the moment it is asked,
+  and a window the test works out from `slot` is for the held clock alone.
+  A test never writes its own `window.massimo.proof` in the fake's place.
+  `test_a_clock_off_asks_the_app_to_learn_the_clock_and_sends_once_more`
+  worked its window out once,
+  and failed where one ended before its second request,
+  which the page rightly refuses to sign with the old one,
+  with an error that has no status and no code (on #616, 390-en, 2026-12-10).
+  The page's clock moved on by 30 s before that request
+  failed the old test with the same line, and passed the new.
+  The sweep found no other test with a window worked out once;
+  the three of `test_key_proof.py` that held the clock by hand take the hold.
 - **Whether the server holds the user's settings**
   (`server_holds_settings(holds, token=None, schemes=(), **values)` of `conftest.py`,
   AP SteadyTests v1.1, D14-A, and v1.2, Block 19):
