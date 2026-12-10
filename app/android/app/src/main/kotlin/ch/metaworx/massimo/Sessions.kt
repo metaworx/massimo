@@ -103,7 +103,9 @@ class Checks {
  * into `unended` at the next start (D102-A). A session the server ended
  * itself, made from the key a new one was made from (D31-A) or from a key
  * revoked, is forgotten without a logout and goes into no `unended`
- * (D100-A). What was checked is [checks]', which outlive the activity.
+ * (D100-A). A login just kept bound has the password's session it was
+ * kept with traded for one of its key ([trade], D165-A). What was checked
+ * is [checks]', which outlive the activity.
  * Once [stopped] (the list's Exit, AP MobileApp D91-A), a check asks and
  * writes nothing more, not even one asked for just before: the requests of
  * every method end at [ServerApi]'s gate as a broken connection (D134-A),
@@ -242,6 +244,39 @@ class Sessions(
         } catch (e: Exception) {
             // not ended: the session stays noted as left, for the check
         }
+    }
+
+    /**
+     * trade makes a session from [key], the key of the login just kept bound
+     * for [s], whose id is [keyId], at [url] (`POST /api/v1/login/key`, which
+     * [ServerApi] signs with the phone's proof as a fingerprint's opening does),
+     * in place of the password's session the login was kept with, so that every
+     * session the app holds at a server that binds is bound (AP MobileApp,
+     * D165-A). With [hold] the app takes it itself (Store login, where no page
+     * holds the session): [replace] ends the password's session at [url] before
+     * the new one is checked (D68-A, D127-A). Without it the session is made
+     * alone, for the page to take with `setToken`, whose replace ends the
+     * password's once the page holds the new one. Where the trade fails, a
+     * broken connection, a phone locked whose key cannot sign, a refusal or
+     * Exit, it answers null and changes nothing: the password's session stays
+     * held as it is, and the login stays kept. It is not tried again: the key
+     * opens again only by the prompt, and the next session the fingerprint
+     * makes is the key's.
+     */
+    fun trade(s: Server, url: String, key: String, keyId: Long, hold: Boolean): String? {
+        if (stopped() || !s.has(url)) return null
+        val session = try {
+            api.loginKey(url, s.fp, key)
+        } catch (e: Exception) {
+            // D134-A: after the list's Exit nothing is logged as failed
+            if (e !is ServerApi.StoppedIO) log.warn("keep: the session of ${s.id} was not traded at ${where(url)}: ${if (e is IOException) what(e) else e.javaClass.simpleName}")
+            return null
+        }
+        if (hold) {
+            replace(s, session, url, keyId)
+            runCatching { look(s, url) }
+        }
+        return session
     }
 
     /** user is the user the last check found for the session held for [s], null where none is held or none was checked. */

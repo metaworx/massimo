@@ -121,6 +121,22 @@ function setToken(token) {
   return answer;
 }
 
+// takeKeyed takes the session the app made from the login it has just kept
+// bound (login.keep(true)'s answer, contract version 8; AP MobileApp,
+// D165-A) in place of the password's session the login was kept with. The
+// proof the page kept is dropped first (keyProofAgain, app.js), since it may
+// say the login is not bound, and setToken then hands the session to the
+// app, whose replace ends the password's at the server (D68-A): the page
+// holds the new session before the old one ends, so that a read still under
+// way with the old one, refused, is of an earlier sign-in (earlierSignIn,
+// app.js), sent again and opening no card. No write is under way meanwhile:
+// it comes inside the sign-in, before its card closes, the page signed out
+// behind it and its pushes held. It returns setToken's answer.
+async function takeKeyed(token) {
+  await keyProofAgain();
+  return setToken(token);
+}
+
 // endSession ends a session at the server that the page does not keep:
 // POST /api/v1/logout with it, not awaited and a refusal ignored; nothing
 // for no token, which would send the page's own. For a session setToken

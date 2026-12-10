@@ -55,7 +55,11 @@
 //            of login.keep in turn, true, false or "error:<message>"],
 //            fingerprint: the token login.fingerprint resolves to, null,
 //            or "error:<message>", a token it resolves to kept as
-//            setToken keeps one}; a keep that resolves true keeps the
+//            setToken keeps one, traded: read at each call, the session
+//            login.keep(true) resolves to in place of true, one the app
+//            made from the key it kept bound (contract version 8, AP
+//            MobileApp D165-A), which the fake holds not: the page hands
+//            it to setToken}; a keep that resolves true keeps the
 //            user given as keepAs; without it the page has no login.
 //            setToken, and login.fingerprint's token, end at the server
 //            the session they replace, as the app does (POST
@@ -192,10 +196,12 @@
           call("login.status");
           return later(rec.status);
         },
-        keep() {
-          call("login.keep");
+        keep(trade) {
+          call("login.keep", trade);
           const a = keeps.length > 1 ? keeps.shift() : keeps[0];
           if (a === true) rec.status.user = cfg.login.keepAs || "operator";
+          // a login kept bound, its session traded for one of the key, which the page takes with setToken (D165-A)
+          if (a === true && trade === true && cfg.login.traded) return later(cfg.login.traded, 30);
           return answerOf(a, 30);
         },
         off() {

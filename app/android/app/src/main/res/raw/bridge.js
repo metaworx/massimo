@@ -84,7 +84,8 @@
     api.setToken = (t) => call("setToken", t === undefined ? null : t);
     api.login = Object.freeze({
       status: () => call("login.status"),
-      keep: () => call("login.keep"),
+      // trade true: a login kept bound answers the session made from its key, for the page's setToken (version 8)
+      keep: (trade) => call("login.keep", trade === true),
       fingerprint: () => call("login.fingerprint"),
       off: () => call("login.off"),
     });

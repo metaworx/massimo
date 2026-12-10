@@ -5,6 +5,7 @@ package ch.metaworx.massimo
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,7 +27,9 @@ import java.security.PrivateKey
  * phone no longer gives turns the login off; a login kept before binding
  * asks the password once and is replaced by a bound one, the old key
  * revoked; and the phone's clock, which the signer is given an offset of
- * here, is corrected from the server's Date.
+ * here, is corrected from the server's Date. A login kept bound, at the
+ * sign-in or by Store login, holds a session of its key, the password's
+ * signed out (D165-A).
  */
 @RunWith(AndroidJUnit4::class)
 class BoundTest : EmulatorTest() {
@@ -74,6 +77,63 @@ class BoundTest : EmulatorTest() {
         assertTrue("from an address: $row", row.optString("refused_from").isNotEmpty())
         // and the page itself goes on
         page.waitFor("state.me && state.me.user", "the page still signed in")
+    }
+
+    @Test
+    fun aLoginKeptAtTheSignInHoldsASessionOfItsKeyAndThePasswordsIsSignedOut() {
+        // D165-A, the phone check's F51: the password's session the login was kept with is traded for one made from the
+        // bound key, which the page takes, and the password's is signed out; a copy of what the page holds is worth nothing
+        val t = Rig.a
+        val h = Host(t)
+        val id = add(t, A)
+        val mark = h.mark()
+        tap(id)
+        signIn(t, A, keep = true)
+        val token = page.run("return await massimo.token();", "the app's session") as? String ?: return fail("the app holds no session")
+        assertEquals("the page holds the app's session", true, page.run("return state.token === await massimo.token();", "the page's session and the app's"))
+        toList()
+        val key = server(id).optLong("login_key")
+        assertTrue("the kept login's key has no id", key > 0)
+        assertEquals("a copy, without the phone's signature, is refused", 401, h.status(token))
+        val (code, body) = h.get("api/v1/me", token, process.keyProof.header(BindKey.alias(id), t.url, key))
+        assertEquals("with the phone's signature it answers", 200, code)
+        val session = JSONObject(body).getJSONObject("token")
+        assertEquals("a session of the bound key", key, session.optLong("key_id"))
+        Wait.until("the password's session signed out") {
+            h.since(mark).any { it.action == "logout" && it.result == "ok" && it.tokenId > 0 && it.tokenId != session.getLong("id") }
+        }
+    }
+
+    @Test
+    fun storeLoginHoldsASessionOfItsKeyAndThePasswordsIsSignedOut() {
+        // D165-A: Store login, where no page holds the session, has the app take the bound key's session itself
+        val t = Rig.b
+        val h = Host(t)
+        val id = add(t, B)
+        tap(id)
+        signIn(t, B, keep = false)
+        val password = page.run("return await massimo.token();", "the password's session") as? String ?: return fail("the app holds no session")
+        toList()
+        openSettings(id)
+        section(id, "login")
+        val store = row(id) + " .server-store-login"
+        page.waitFor("!!document.querySelector(${q(store)}) && !document.querySelector(${q(store)}).disabled", "Store login, on")
+        page.click(store)
+        Prompt.pass(Prompt.keep(B))
+        page.waitFor("!!conn.servers.find((s) => s.id === ${q(id)}).login", "the login kept")
+        assertTrue("the login is bound: ${server(id)}", server(id).getBoolean("login_bound"))
+        val key = server(id).optLong("login_key")
+        assertTrue("the kept login's key has no id", key > 0)
+        Wait.until("the password's session ended at the server") { h.status(password) == 401 }
+        // the page opened again with the session held: the key's
+        tap(id)
+        signedIn(t)
+        val token = page.run("return await massimo.token();", "the page's session") as? String ?: return fail("the page holds no session")
+        assertNotEquals("a new session", password, token)
+        assertEquals("a copy, without the phone's signature, is refused", 401, h.status(token))
+        val (code, body) = h.get("api/v1/me", token, process.keyProof.header(BindKey.alias(id), t.url, key))
+        assertEquals("with the phone's signature it answers", 200, code)
+        assertEquals("a session of the bound key", key, JSONObject(body).getJSONObject("token").optLong("key_id"))
     }
 
     @Test

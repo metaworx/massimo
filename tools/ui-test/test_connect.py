@@ -1590,7 +1590,7 @@ def test_server_page_keeps_the_login(new_context, case, watch, guard):
     page.locator("#login-keep-row .slider").click()
     page.locator("#login-form button[type=submit]").click()
     page.locator("#login-keep-failed").wait_for(state="visible")
-    assert bridge_calls(page, "login.keep") == [["login.keep"]], "the app is asked to keep it, once"
+    assert bridge_calls(page, "login.keep") == [["login.keep", True]], "the app is asked to keep it, once, a session of a key it binds taken"
     sets = bridge_calls(page, "setToken")
     assert len(sets) == 1 and isinstance(sets[0][1], str), f"the session went to the app first: {sets}"
     assert page.locator("#login-form").is_hidden() and page.locator("#login-keep-retry").is_visible()
@@ -1653,6 +1653,43 @@ def test_server_page_rebind_with_the_switch_off_turns_the_old_login_off(new_cont
     sign_in(page, "operator", OPERATOR_PASSWORD)
     assert len(bridge_calls(page, "login.off")) == 1, "the old login turned off"
     assert not bridge_calls(page, "login.keep"), "and none kept"
+
+
+KEY_PROOF = "x-massimo-key-proof"
+
+
+def test_server_page_takes_the_session_of_a_login_kept_bound(new_context, case, watch, guard):
+    """A login kept bound after a password's sign-in (AP MobileApp, D165-A):
+    the page asks login.keep to trade (true) and takes the session it
+    answers, made from the key, in place of the password's: handed to the
+    app by setToken, whose replace ends the password's session at the
+    server (D68-A), the proof asked anew though the page was told "not
+    bound" a moment before, and the page signed in with no second card.
+    The session traded here is a second session of the user's at the
+    suite's server, since the fake makes none from a key, and the server
+    reads a header of a session not bound as none (test_key_proof.py).
+    The console is not watched, as in test_server_page_keeps_the_login."""
+    app = {"status": {"can": True, "user": "", "ask": "start", "plain": False}, "keepAs": "operator"}
+    page = own_page(new_context, guard, watch, app=app, bridge_token=None, more={"proofs": [{"w": "now", "s": "c2lnbmF0dXJl", "off": 0}]},
+                    fresh_preferences=True)
+    page.locator("#login-dialog[open]").wait_for()
+    traded = page.evaluate("async ([u, p]) => (await signIn(u, p)).token", ["operator", OPERATOR_PASSWORD])
+    # the page told "not bound" a moment before, as a request of the password's session is told of a login not yet kept
+    page.evaluate("(t) => { window.__fakeBridgeConfig.login.traded = t; keyProof = { none: Date.now() + 30000 }; }", traded)
+    seen = []
+    page.on("request", lambda r: seen.append((r.headers.get("authorization"), r.headers.get(KEY_PROOF))) if "/api/v1/" in r.url else None)
+    page.locator("#login-keep-row .slider").click()
+    assert page.locator("#login-keep").is_checked()
+    sign_in(page, "operator", OPERATOR_PASSWORD)
+    assert bridge_calls(page, "login.keep") == [["login.keep", True]], "the app asked to keep the login, a session of its key taken"
+    sets = [c[1] for c in bridge_calls(page, "setToken")]
+    assert len(sets) == 2 and sets[0] and sets[0] != traded and sets[1] == traded, f"the password's session, then the key's: {len(sets)} calls"
+    assert page.evaluate("(t) => state.token === t", traded), "the page holds the key's session"
+    assert not page.evaluate("document.getElementById('login-dialog').open"), "no second card"
+    code = page.evaluate("(tok) => fetch('api/v1/me', { headers: { Authorization: 'Bearer ' + tok } }).then((r) => r.status)", sets[0])
+    assert code == 401, f"the password's session ended at the server: {code}"
+    signed = [h for (auth, h) in seen if auth == "Bearer " + traded]
+    assert signed and all(signed), "each request of the key's session signed, the proof asked anew"
 
 
 def test_server_page_sign_out_shows_the_list(new_context, case, watch, guard):

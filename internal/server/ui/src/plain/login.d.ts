@@ -47,7 +47,8 @@ declare global {
   /** In the app, the bridge's login by fingerprint (contract version 2 and later); null in a browser. */
   function appLogin(): {
     status(): Promise<AppLoginStatus | null>;
-    keep(): Promise<boolean>;
+    /** Keeps the login after a sign-in; with trade true (contract version 8, AP MobileApp D165-A) a login kept bound answers the session made from its key, which the page takes in place of the password's (takeKeyed), and true where it kept the password's. */
+    keep(trade?: boolean): Promise<boolean | string>;
     fingerprint(): Promise<string | null>;
     /** Contract version 8: turns the login kept before binding off, ending its key, the session staying. */
     off?(): Promise<boolean>;
@@ -74,6 +75,8 @@ declare global {
   function startProvider(key: string): Promise<string>;
   /** Keeps the page's token, or forgets it with null: in the browser's storage, or in the app's; a session it replaces is ended at the server once. Its promise is the bridge's answer, null in a browser and where the bridge failed. */
   function setToken(token: string | null): Promise<unknown>;
+  /** Takes the session the app made from the login it has just kept bound in place of the password's (AP MobileApp, D165-A): the proof kept dropped, then setToken, whose bridge call ends the password's session once the page holds the new one. */
+  function takeKeyed(token: string): Promise<unknown>;
   /** Ends a session at the server that the page does not keep, a sign-in's that answered once its opening had ended: POST /api/v1/logout with it, not awaited, a refusal ignored, nothing for no token; kept, the app's bridge keeps it (the login by fingerprint's), which is left with none where the page holds no token. */
   function endSession(token: string, kept?: boolean): void;
   /** The bridge's answer to the last token setToken handed it, a sign-in's ({revoked}, contract version 5); null in a browser, before any, and where the bridge failed. */
