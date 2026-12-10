@@ -83,10 +83,19 @@
 //   appVersion the app's version about() gives, "0.18.0-test" by default
 //   canStrong false for a phone without a strong biometric enrolled, as
 //            about()'s can says (true by default)
-//   storeLogin keep(id, url)'s answers in turn (Store login, contract
-//            version 7): true (the default), the server's session's user
-//            then its login, its key's id from keys; false; or
-//            "error:<message>"; a server without a session refuses it
+//   storeLogin keep(id, url, proof)'s answers in turn (Store login,
+//            contract version 7): true (the default), the server's
+//            session's user then its login, its key's id from keys;
+//            false; "error:<message>"; or {asked: {user, way}}, a server
+//            that asks for the password first (AP MobileApp, D162-A): a
+//            keep without a proof rejects as the app's bridge passes the
+//            refusal on, with the code password_needed and those params,
+//            and one with a proof is true; a server without a session
+//            refuses it. proofStart and proofFinish, the two messages of
+//            the proof the page makes by OPAQUE, go to the page's own
+//            server (api/v1/login/start and /finish), whatever
+//            the server and the address, as the app's bridge carries them,
+//            a refusal rejecting with its code and params
 //
 // The connect page's bridge is version 7: save keeps start at one server
 // at most and turns it on for the first one added, as the adapters do,
@@ -109,7 +118,9 @@
 // server's unended by its id in sessionIds; Remove signs out first. A
 // session found (session) revokes the keys and the sessions left there for
 // its user.
-// Every call is recorded in window.__fakeBridge.calls as [name, args…],
+// Every call is recorded in window.__fakeBridge.calls as [name, args…]
+// (keep's proof only where one is given, proofStart's without its ke1,
+// proofFinish's without its login and ke3),
 // and the servers, the settings and the token as they stand in
 // window.__fakeBridge.
 (() => {
@@ -124,6 +135,27 @@
   window.__fakeBridge = rec;
   const call = (name, ...args) => rec.calls.push([name, ...copy(args)]);
   const later = (v, ms) => new Promise((resolve) => setTimeout(() => resolve(copy(v)), ms || 0));
+  // refused rejects as the app's bridge passes a refusal of the server's
+  // on: its words, its code and its params (contract version 7, D162-A).
+  const refused = (message, code, params, ms) =>
+    new Promise((_, reject) =>
+      setTimeout(() => {
+        const e = new Error(message);
+        e.code = code;
+        e.params = copy(params || {});
+        reject(e);
+      }, ms || 0),
+    );
+  // relay posts body to path at the page's own server (the connect page's
+  // <base> is the server's root), as the app's bridge carries a proof's
+  // message, and resolves what pick takes of the answer, or rejects with
+  // the refusal's words, code and params.
+  const relay = async (path, body, pick) => {
+    const resp = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const o = await resp.json().catch(() => ({}));
+    if (!resp.ok) return refused(o.error || "status " + resp.status, o.code || "", o.params, 0);
+    return pick(o);
+  };
   // answerOf resolves an answer, or rejects one of "error:<message>".
   const answerOf = (v, ms) => (typeof v === "string" && v.startsWith("error:") ? new Promise((_, reject) => setTimeout(() => reject(new Error(v.slice(6))), ms || 0)) : later(v, ms));
   // hold keeps the token t as the server's page's, returning the one it replaces.
@@ -421,17 +453,31 @@
         call("exit");
         return later(null);
       },
-      keep(id, url) {
-        call("keep", id, url);
+      keep(id, url, proof) {
+        if (proof) call("keep", id, url, proof);
+        else call("keep", id, url);
         const s = server(id);
         if (!s || !s.session) return answerOf("error:Not signed in: sign in with your password first.", 20);
         if (url !== s.lan && url !== s.remote) return answerOf("error:That address is not one of the server's.", 20);
-        const a = stores.length > 1 ? stores.shift() : stores[0];
+        let a = stores.length > 1 ? stores.shift() : stores[0];
+        if (a && typeof a === "object" && a.asked) {
+          if (!proof) return refused("The server asks for the password again first.", "password_needed", a.asked, 30);
+          a = true;
+        }
         if (a === true) {
           s.login = s.session;
           s.login_key = ((cfg.keys || {})[id] || {}).id || 0;
         }
         return answerOf(a, 30);
+      },
+      // the proof's two messages (D162-A), carried to the page's own server
+      proofStart(id, url, user, ke1) {
+        call("proofStart", id, url, user);
+        return relay("api/v1/login/start", { user, ke1, purpose: "proof" }, (o) => ({ login: o.login, ke2: o.ke2, ksf: o.ksf, v1: !!o.v1 }));
+      },
+      proofFinish(id, url, login, ke3) {
+        call("proofFinish", id, url);
+        return relay("api/v1/login/finish", { login, ke3 }, (o) => o.proof);
       },
     });
   }

@@ -24,6 +24,7 @@
     <string name="err_plain">Non chiffré ici : l\'application n\'envoie la connexion conservée qu\'en HTTPS ou sur le réseau domestique.</string>
     <string name="err_no_biometric">Enregistrez d\'abord une empreinte digitale sur le téléphone : la connexion par empreinte en a besoin.</string>
     <string name="err_no_session">Non connecté : connectez-vous d\'abord avec votre mot de passe.</string>
+    <string name="err_password_needed">Le serveur demande d\'abord à nouveau le mot de passe.</string>
     <string name="err_no_login">Aucune connexion n\'est conservée pour ce serveur.</string>
     <string name="err_login_changed">Le serveur n\'est pas celui pour lequel la connexion a été conservée : l\'application l\'a oubliée. Connectez-vous avec votre mot de passe.</string>
     <string name="err_key_invalidated">Le téléphone n\'ouvre plus la connexion conservée (une nouvelle empreinte, ou le verrouillage d\'écran a changé) : l\'application l\'a oubliée. Connectez-vous avec votre mot de passe.</string>

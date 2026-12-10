@@ -3647,6 +3647,8 @@ which revokes its key and signs out,
 or **Store login** where the app holds a session there and keeps no login,
 which keeps one made with that session after one prompt,
 off while the server does not answer, its title saying why,
+asking for the password first in the dialog of a server's page
+where the server asks for it (AP MobileApp, D162-A),
 a line for each key of the phone's still valid there with **Show in My profile**,
 which checks the server first and opens its page at My profile with the key marked,
 or says it does not answer,
@@ -5018,9 +5020,10 @@ which the sign-in needs and which the browser does not offer
 (`ui/vendor/README.md` says which version, its licence and how to update it;
 `ui/vendor/opaque.LICENSE-3RD-PARTY` the licence texts of the Rust crates in it,
 which the credits carry and the page does not serve).
-`login.js` imports it when a sign-in first needs it, not with the page,
+`components.js` imports it when a sign-in first needs it, not with the page,
+for `login.js` and for the connect page's password ask (AP MobileApp, D162-A),
 and the page's `Content-Security-Policy` allows WebAssembly to compile
-(`'wasm-unsafe-eval'`) for it;
+(`'wasm-unsafe-eval'`) for it, the connect page's too;
 `go test ./internal/server` checks the file's SHA-256.
 Nor is the Preact the bundle holds, which `go test ./internal/server`
 checks the same way (`third_party/preact/README.md`).

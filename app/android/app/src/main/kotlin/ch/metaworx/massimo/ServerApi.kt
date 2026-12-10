@@ -20,8 +20,9 @@ import javax.net.ssl.SSLContext
  * address [base], a URL ending in `/`, over a connection that trusts what
  * the probe trusts: a certificate the system trusts, or the server's pinned
  * fingerprint: the login by fingerprint's, and the check and the end of a
- * session the app holds. The page never sees what they carry. No key or
- * token is ever written to a log. Once [stopped] (the list's Exit, AP
+ * session the app holds. The page never sees what they carry, but for the
+ * two messages of a proof of the password, which it makes (D162-A). No key,
+ * token or proof is ever written to a log. Once [stopped] (the list's Exit, AP
  * MobileApp D91-A), no request is made: each call throws [StoppedIO] before
  * it connects (D134-A).
  */
@@ -38,11 +39,29 @@ class ServerApi(
      */
     class StoppedIO : IOException("stopped: the app has exited")
 
-    /** Refused is an answer 401: the server takes the bearer no more. */
-    class Refused(message: String) : IOException(message)
+    /**
+     * Refused is an answer 401: the server takes the bearer no more, or,
+     * for a proof's end, the password was wrong; [code] is the refusal's
+     * code where the server gives one (`login_wrong`), else "".
+     */
+    class Refused(message: String, val code: String = "") : IOException(message)
 
-    /** Failed is any other answer than the one asked for, with the server's message. */
-    class Failed(val status: Int, message: String) : IOException(message)
+    /**
+     * Failed is any other answer than the one asked for, with the server's
+     * message, and the refusal's [code] and [params] where the server gives
+     * them, else "" and null: `403` `password_needed` with the user asked
+     * and its way (AP KeyLife v1.3, D30-A), which Store login answers with
+     * the password's proof (AP MobileApp, D162-A).
+     */
+    class Failed(val status: Int, message: String, val code: String = "", val params: JSONObject? = null) : IOException(message)
+
+    /**
+     * ProofStarted is the server's answer to the start of a proof of the
+     * password ([proofStart]): the sign-in's [login], the server's [ke2] and
+     * its key stretching [ksf] for the page's OPAQUE client, and whether the
+     * server still takes the password sign-in ([v1]).
+     */
+    data class ProofStarted(val login: String, val ke2: String, val ksf: String, val v1: Boolean)
 
     /** Key is an API key just made: shown once, and its row. */
     data class Key(val token: String, val id: Long) {
@@ -126,12 +145,49 @@ class ServerApi(
         }
     }
 
-    /** createKey makes an API key of [user]'s, labelled [label], with the user's [session]. */
-    fun createKey(base: String, fp: String, session: String, user: String, label: String): Key {
-        val o = request("POST", base, "api/v1/users/${segment(user)}/tokens", fp, session, JSONObject().put("label", label), HttpURLConnection.HTTP_CREATED)
+    /**
+     * createKey makes an API key of [user]'s, labelled [label], with the
+     * user's [session]. [proof], where not empty, is a proof of the user's
+     * password ([proofFinish]), sent as [PROOF_HEADER] (AP KeyLife v1.3,
+     * D28-A; AP MobileApp, D162-A): a server that asks for the password
+     * refuses the key without it, [Failed] `403` `password_needed`, where
+     * none was entered on the session in the last 5 minutes.
+     */
+    fun createKey(base: String, fp: String, session: String, user: String, label: String, proof: String = ""): Key {
+        val headers = if (proof.isEmpty()) emptyMap() else mapOf(PROOF_HEADER to proof)
+        val o = request("POST", base, "api/v1/users/${segment(user)}/tokens", fp, session, JSONObject().put("label", label), HttpURLConnection.HTTP_CREATED, headers)
         val token = ServerStore.str(o, "token")
         if (token.isEmpty()) throw Failed(HttpURLConnection.HTTP_CREATED, "no key in the answer")
         return Key(token, o.optLong("id"))
+    }
+
+    /**
+     * proofStart starts a proof of [user]'s password by OPAQUE
+     * (`POST /api/v1/login/start` with the purpose `proof`, without
+     * `Authorization`) with [ke1], the connect page's: the page runs the
+     * OPAQUE client, so the password stays in the page, and the adapter
+     * carries its two messages alone (AP MobileApp, D162-A).
+     */
+    fun proofStart(base: String, fp: String, user: String, ke1: String): ProofStarted {
+        val body = JSONObject().put("user", user).put("ke1", ke1).put("purpose", PURPOSE_PROOF)
+        val o = request("POST", base, "api/v1/login/start", fp, null, body, HttpURLConnection.HTTP_OK)
+        val login = ServerStore.str(o, "login")
+        val ke2 = ServerStore.str(o, "ke2")
+        if (login.isEmpty() || ke2.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no sign-in in the answer")
+        return ProofStarted(login, ke2, ServerStore.str(o, "ksf"), o.optBoolean("v1"))
+    }
+
+    /**
+     * proofFinish ends the proof [proofStart] began (`POST
+     * /api/v1/login/finish`, without `Authorization`) with [ke3], the
+     * page's, and answers the proof, good once for its user; [Refused]
+     * `login_wrong` for a wrong password.
+     */
+    fun proofFinish(base: String, fp: String, login: String, ke3: String): String {
+        val o = request("POST", base, "api/v1/login/finish", fp, null, JSONObject().put("login", login).put("ke3", ke3), HttpURLConnection.HTTP_OK)
+        val proof = ServerStore.str(o, "proof")
+        if (proof.isEmpty()) throw Failed(HttpURLConnection.HTTP_OK, "no proof in the answer")
+        return proof
     }
 
     /** loginKey makes a session from [key] (`POST /api/v1/login/key`); [Refused] where the server takes the key no more. */
@@ -192,8 +248,17 @@ class ServerApi(
         }
     }
 
-    private fun request(method: String, base: String, path: String, fp: String, bearer: String, body: JSONObject?, want: Int): JSONObject {
-        val text = send(method, base, path, fp, bearer, body, want)
+    private fun request(
+        method: String,
+        base: String,
+        path: String,
+        fp: String,
+        bearer: String?,
+        body: JSONObject?,
+        want: Int,
+        headers: Map<String, String> = emptyMap(),
+    ): JSONObject {
+        val text = send(method, base, path, fp, bearer, body, want, headers)
         return try {
             if (text.isBlank()) JSONObject() else JSONObject(text)
         } catch (e: JSONException) {
@@ -203,9 +268,19 @@ class ServerApi(
 
     // send makes a request and returns the answer's text where its status
     // is [want]; [Refused] for a 401, [Failed] with the server's words for
-    // any other. A null [bearer] sends no Authorization.
+    // any other, each with the refusal's code, and [Failed] with its params.
+    // A null [bearer] sends no Authorization; [headers] go as they are.
     // Once [stopped] it throws [StoppedIO] before anything connects (D134-A).
-    private fun send(method: String, base: String, path: String, fp: String, bearer: String?, body: JSONObject?, want: Int): String {
+    private fun send(
+        method: String,
+        base: String,
+        path: String,
+        fp: String,
+        bearer: String?,
+        body: JSONObject?,
+        want: Int,
+        headers: Map<String, String> = emptyMap(),
+    ): String {
         if (stopped()) throw StoppedIO()
         val target = Prober.healthz(base)?.removeSuffix("healthz")?.plus(path) ?: throw IOException("not the address of a server")
         val conn = URL(target).openConnection() as HttpURLConnection
@@ -217,6 +292,7 @@ class ServerApi(
         conn.setRequestProperty("User-Agent", userAgent)
         conn.setRequestProperty("Accept", "application/json")
         if (bearer != null) conn.setRequestProperty("Authorization", "Bearer $bearer")
+        for ((name, value) in headers) conn.setRequestProperty(name, value)
         (conn as? HttpsURLConnection)?.let { https ->
             val accept = fp.ifEmpty { null }?.let(Fingerprint::canonical)
             val tm = PinningTrustManager(systemTrust, https.url.host.removePrefix("[").removeSuffix("]"), accept)
@@ -238,8 +314,9 @@ class ServerApi(
                 JSONObject()
             }
             val said = ServerStore.str(o, "error").ifEmpty { "status $code" }
-            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said)
-            throw Failed(code, said)
+            val refusal = ServerStore.str(o, "code")
+            if (code == HttpURLConnection.HTTP_UNAUTHORIZED) throw Refused(said, refusal)
+            throw Failed(code, said, refusal, o.optJSONObject("params"))
         } finally {
             conn.disconnect()
         }
@@ -249,6 +326,13 @@ class ServerApi(
         private const val TIMEOUT_MS = 10_000
         private const val MAX_BODY = 64 * 1024
         private const val HTTP_TOO_MANY = 429
+        private const val PURPOSE_PROOF = "proof"
+
+        /** PROOF_HEADER carries a proof of the password with a request the server asks it of (asks.go's ProofHeader; AP KeyLife v1.3, D28-A). */
+        const val PROOF_HEADER = "X-Massimo-Password-Proof"
+
+        /** PASSWORD_NEEDED is the code of the server's refusal that asks for the password first (`403`, AP KeyLife v1.3, D30-A). */
+        const val PASSWORD_NEEDED = "password_needed"
 
         /** segment is [s] as one segment of a URL's path. */
         fun segment(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")

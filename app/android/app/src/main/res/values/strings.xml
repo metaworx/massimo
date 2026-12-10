@@ -27,6 +27,7 @@
     <string name="err_plain">Not encrypted here: the app sends the kept login only over HTTPS or on the home network.</string>
     <string name="err_no_biometric">Enroll a fingerprint on the phone first: the login by fingerprint needs one.</string>
     <string name="err_no_session">Not signed in: sign in with your password first.</string>
+    <string name="err_password_needed">The server asks for the password again first.</string>
     <string name="err_no_login">No login is kept for this server.</string>
     <string name="err_login_changed">The server is not the one the login was kept for: the app forgot it. Sign in with your password.</string>
     <string name="err_key_invalidated">The phone no longer opens the kept login (a new fingerprint, or the screen lock changed): the app forgot it. Sign in with your password.</string>

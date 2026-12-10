@@ -8,8 +8,10 @@
 // channel the shell adds, window.massimoChannel, which answers each one;
 // the shell checks every message's origin, so this script only gives the
 // calls their shape: each returns a Promise, an error rejects with an
-// Error whose message the page shows, and an event the shell sends is a
-// "massimo" CustomEvent on window.
+// Error whose message the page shows, with the code and the params of the
+// server's refusal where the shell passes one on (within version 7, AP
+// MobileApp D162-A), and an event the shell sends is a "massimo"
+// CustomEvent on window.
 (function (kind) {
   "use strict";
   if (window.massimo) return;
@@ -31,8 +33,20 @@
     const p = pending.get(m.id);
     if (!p) return;
     pending.delete(m.id);
-    if (typeof m.error === "string") p.reject(new Error(m.error));
+    if (typeof m.error === "string") p.reject(refusal(m));
     else p.resolve(m.result === undefined ? null : m.result);
+  }
+
+  // refusal is the Error of a failed call: the words the page shows, and
+  // the code and the params of a refusal of the server's the shell passed
+  // on, which the page reads (password_needed, login_wrong; D162-A).
+  function refusal(m) {
+    const e = new Error(m.error);
+    if (typeof m.code === "string" && m.code) {
+      e.code = m.code;
+      e.params = m.params && typeof m.params === "object" ? m.params : {};
+    }
+    return e;
   }
 
   // open finds the channel, which the shell adds beside this script, and
@@ -78,7 +92,12 @@
     api.saveSettings = (s) => call("saveSettings", s || {});
     api.about = () => call("about");
     api.exit = () => call("exit");
-    api.keep = (id, url) => call("keep", id, url);
+    // keep's proof, and proofStart and proofFinish, the two messages of a
+    // proof of the password the page makes by OPAQUE, within version 7: the
+    // page and the shell ship together (AP MobileApp, D162-A)
+    api.keep = (id, url, proof) => call("keep", id, url, proof || "");
+    api.proofStart = (id, url, user, ke1) => call("proofStart", id, url, user, ke1);
+    api.proofFinish = (id, url, login, ke3) => call("proofFinish", id, url, login, ke3);
   } else {
     api.token = () => call("token");
     api.setToken = (t) => call("setToken", t === undefined ? null : t);

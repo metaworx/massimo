@@ -28,7 +28,10 @@ the page at `<origin>/ui/connect.html` and the files beside it under `<origin>/u
 so that `<base href="../">` makes every URL of the page resolve as the server's
 page resolves its own (`ui/style.css`, `ui/i18n/de.json`).
 The page carries its Content-Security-Policy in a `<meta>` element as well,
-since the shell's copy is served without the server's header.
+since the shell's copy is served without the server's header;
+like the server's, it lets WebAssembly compile (`'wasm-unsafe-eval'`)
+for the OPAQUE client (`ui/vendor/`, which the copy carries with its licences),
+with which Store login makes a proof of the password (AP MobileApp, D162-A).
 
 What the page shows, the cards at the page's full width,
 up to the 1100 px of a server's page (AP MobileApp, D92-A):
@@ -123,6 +126,13 @@ up to the 1100 px of a server's page (AP MobileApp, D92-A):
     where the phone has no strong biometric enrolled (`about`'s `can`) and at an
     address of plain HTTP outside the private ranges, its title saying why,
     its toast saying the login is kept;
+    where the server asks for the password first (`403 password_needed`),
+    the page asks for it in the dialog a server's page asks in,
+    makes its proof by OPAQUE (`proofStart`, `proofFinish`)
+    and keeps again with it, once (`keep`'s `proof`; AP MobileApp, D162-A);
+    Cancel, a sign-in through a provider, which the dialog cannot answer at once,
+    and a server that asks again keep nothing,
+    the line under it saying so in plain words;
     a line for each key of the phone's still valid there, its id and user,
     with **Show in My profile**, which probes the server first,
     waiting for a newer probe that replaces its own,
@@ -210,6 +220,10 @@ the page sees only what follows.
   A biometric prompt, a probe and a search take their time,
   and neither platform's channel answers synchronously.
   A failed call rejects with an `Error` whose message the page shows as it is.
+  Where it passes a refusal of the server's on that the page answers,
+  the `Error` carries the refusal's `code` and `params` beside it
+  (`password_needed` of `keep`, `login_wrong` of `proofFinish`;
+  within version 7, AP MobileApp, D162-A).
 - **Values are JSON**:
   objects, arrays, strings, numbers, booleans and `null`.
 - **`massimo.version`** is the contract's version, the number `7`.
@@ -218,6 +232,11 @@ the page sees only what follows.
   with no new number (AP MobileApp, D137-A, D142-A);
   the page tests `forget`'s `refused` and `remove`'s `refusedUnknown` with `=== true`,
   while `refused` of `forgetAll` and of `remove` are arrays of ids.
+  `keep`'s `proof`, `proofStart`, `proofFinish`
+  and a refusal's `code` and `params` on the `Error` came within version 7 too
+  (AP MobileApp, D162-A):
+  the connect page and the adapter ship in the same app,
+  and the page asks for the password only where `proofStart` and `proofFinish` are there.
   A later version adds calls and fields;
   the page tests for what it uses (`massimo.login`, `massimo.session`,
   `massimo.settings`, `massimo.core`, `massimo.push`) rather than for a version.
@@ -312,7 +331,9 @@ the page sees only what follows.
 | `saveSettings(s)` | the app's settings as saved | keeps what `s` gives, the rest as it was, and applies it; an appearance that is none is refused |
 | `about()` | `{version, can}` | the app's version, the build's `versionName` (Android), which the list's ☰ shows first, and `can`, whether the phone has a strong biometric enrolled, as `login.status()`'s, which Store login needs; asked again as a server's settings open (version 7) |
 | `exit()` | `null` | ends the app as a swipe from the recent apps does (version 7; AP MobileApp, D91-A): drops the sessions held in memory, each one recorded as held moving into its server's `unended` with its revoke code at once (`MassimoApp.exit`), sends nothing to a server from then on, a check the page asked for just before among it, and a run begun before it (a check, Sign out of all, Turn off, Remove, Forget all) ends at its next request, what it left staying noted for the next start (D134-A), answers the page no more, and ends the task (`finishAndRemoveTask`); the codes go at the next start's contact. Android only |
-| `keep(id, url)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there |
+| `keep(id, url, proof)` | `true`, or `false` | Store login (version 7): keeps the login by fingerprint for the session the app holds for the server at `url`, one of its addresses without a fragment, the one the probe found, as `login.keep` does for a server's page: the user from `GET /api/v1/me`, a key of the user's made with the session (`POST /api/v1/users/{name}/tokens`, labelled with the phone), the fingerprint asked once and the key sealed under the app key with its revoke code beside its id; `false`, nothing kept and the key revoked again, where the prompt was not passed; never over plain HTTP outside the private ranges; refused without a session held there. `proof`, optional (within version 7, AP MobileApp, D162-A), a proof of the user's password that `proofFinish` answered, goes with the key's request as `X-Massimo-Password-Proof`; where the server asks for the password first, it rejects with the `code` `password_needed` and its `params`, `user` and `way` (docs/api-v1.md, "The password asked again"), in plain words, as `login.keep` does |
+| `proofStart(id, url, user, ke1)` | `{login, ke2, ksf, v1}` | the start of a proof of `user`'s password (within version 7, D162-A): `POST /api/v1/login/start` with `ke1`, the page's OPAQUE client's, and the purpose `proof`, without a token, at `url`, one of the server's addresses, the one the probe found, never over plain HTTP outside the private ranges; the server's answer as it is, but `expires_at`; a refusal rejects with its `code` and `params` |
+| `proofFinish(id, url, login, ke3)` | the proof, a string | its end: `POST /api/v1/login/finish` with the page's `ke3`, at the same address; a wrong password rejects with the `code` `login_wrong`. The page makes both messages, so the password stays in the page, as on a server's page |
 | `core.start()`, `core.stop()`, `core.status()` | the core's status | the server on the phone (Block 7); absent where it is not built in |
 | `push` | | push to this phone (Block 8); absent where the app has none |
 
@@ -391,6 +412,8 @@ The page then keeps no token in `localStorage` (in a browser it keeps it there,
 as before).
 OPAQUE runs in the page as in a browser;
 the password never reaches the adapter.
+The connect page's Store login makes a proof of the password the same way,
+the adapter carrying OPAQUE's two messages alone (`proofStart`, `proofFinish`; D162-A).
 
 Where the bridge is there, the page also leaves out the web UI's
 notice of a self-signed certificate, on the sign-in and under the header,
@@ -641,14 +664,18 @@ the page forgets that as the app leaves the screen (`visibilitychange` to hidden
 so that the next change asks again, whoever picks the phone up.
 A move inside the app (to the list of servers, after `pagehide`) keeps it.
 Store login (`keep`, and the page's `login.keep`) makes its key with the session
-the app holds (`POST /api/v1/users/{name}/tokens`),
-which sends no password's proof:
+the app holds (`POST /api/v1/users/{name}/tokens`):
 more than 5 minutes after the session's sign-in with the password,
 or once the app left the screen, the key is refused with `403 password_needed`,
-never `401`,
-and the app says "The server did not answer as expected:" with the refusal's
-English text after it (AP KeyLife v1.3, D30-A);
-signed in with the password again, Store login then makes its key.
+never `401` (AP KeyLife v1.3, D30-A).
+The app passes the refusal on in plain words, with its `code` and `params`;
+the connect page's Store login then asks for the password in its dialog,
+makes its proof (`proofStart`, `proofFinish`) and keeps again with it,
+which the key's request carries as `X-Massimo-Password-Proof`
+(AP MobileApp, D162-A).
+A way the dialog cannot answer at once, a sign-in through a provider,
+or a password that has none of OPAQUE yet (`v1`), keeps nothing, said so;
+on a server's page, signed in with the password again, its key is made.
 
 - **Enabling.**
   The sign-in form asks `login.status()` when it is drawn,

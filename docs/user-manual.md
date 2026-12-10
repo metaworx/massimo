@@ -78,6 +78,13 @@ They have three tabs, **Connection** first; ✕ at the top closes them.
   the next time the app reaches the server.
 - **Store login**, where you signed in without the login by fingerprint,
   keeps it now: the phone asks for your fingerprint once.
+  Where you signed in more than 5 minutes ago,
+  or the app left the screen since,
+  the server asks for your password first:
+  the app asks for it, as the server's page does, then for your fingerprint.
+  Cancel keeps nothing, and the line under the button says so.
+  Where you sign in through a provider,
+  sign out and in again on the server's page, then store the login.
 - **A session of this phone is still valid here**,
   where the app forgot a session while the server did not answer (Sign out,
   Turn off, Forget all, or a new sign-in in its place,

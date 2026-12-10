@@ -29,6 +29,7 @@ class ServerApiTest {
     private val seen = mutableListOf<String>() // "<method> <path> <bearer> <body>"
     private var keyRevoked = false
     private var selfRoute = 200 // what DELETE /api/v1/me/token answers: 200 where it is there, 404 or 405 at an older server
+    private val proofs = mutableListOf<String>() // the password's proof each request carried, "" for none
 
     private fun answer(ex: HttpExchange, code: Int, body: String) {
         val b = body.toByteArray()
@@ -45,8 +46,25 @@ class ServerApiTest {
             val body = ex.requestBody.readBytes().toString(Charsets.UTF_8)
             val path = ex.requestURI.rawPath.removePrefix("/massimo")
             seen.add("${ex.requestMethod} $path $bearer $body".trim())
+            val proof = ex.requestHeaders.getFirst(ServerApi.PROOF_HEADER).orEmpty()
+            proofs.add(proof)
             assertEquals("Massimo/test (Android 17; SM-X)", ex.requestHeaders.getFirst("User-Agent"))
+            val tokens = ex.requestMethod == "POST" && path == "/api/v1/users/anna%20maria/tokens"
             when {
+                // session-3's: no password entered on it lately, so a key needs the password's proof (AP KeyLife v1.3, D30-A)
+                tokens && bearer == "session-3" && proof == "proof-1" ->
+                    answer(ex, 201, """{"token":"key-secret","id":43,"kind":"api","label":"x"}""")
+                tokens && bearer == "session-3" && proof.isEmpty() ->
+                    answer(ex, 403, """{"error":"this needs a fresh sign-in of user anna maria","code":"password_needed","params":{"user":"anna maria","way":"password"}}""")
+                tokens && bearer == "session-3" ->
+                    answer(ex, 403, """{"error":"the password's proof does not stand","code":"password_proof_wrong"}""")
+                ex.requestMethod == "POST" && path == "/api/v1/login/start" && bearer.isEmpty() && JSONObject(body).optString("purpose") == "proof" ->
+                    answer(ex, 200, """{"login":"login-1","ke2":"ke2-x","ksf":"m=19456,t=2,p=1","v1":false,"expires_at":"2026-12-10T12:01:00Z"}""")
+                ex.requestMethod == "POST" && path == "/api/v1/login/finish" && bearer.isEmpty() &&
+                    JSONObject(body).let { it.optString("login") == "login-1" && it.optString("ke3") == "ke3-x" } ->
+                    answer(ex, 200, """{"proof":"proof-1","expires_at":"2026-12-10T12:05:00Z"}""")
+                ex.requestMethod == "POST" && path == "/api/v1/login/finish" ->
+                    answer(ex, 401, """{"error":"wrong name or password","code":"login_wrong"}""")
                 ex.requestMethod == "GET" && path == "/api/v1/me" && bearer == "session-1" ->
                     answer(ex, 200, """{"mode":"users","user":{"name":"anna maria","role":"operator"}}""")
                 ex.requestMethod == "POST" && path == "/api/v1/users/anna%20maria/tokens" && bearer == "session-1" ->
@@ -134,6 +152,50 @@ class ServerApiTest {
         } catch (e: ServerApi.Refused) {
             assertEquals("missing or wrong token", e.message)
         }
+    }
+
+    @Test
+    fun theKeysRequestCarriesTheProof() {
+        // without the proof: Failed, with the refusal's code and params, which the bridge hands to the page (D162-A)
+        try {
+            api.createKey(base, "", "session-3", "anna maria", "x")
+            fail("created without the password")
+        } catch (e: ServerApi.Failed) {
+            assertEquals(403, e.status)
+            assertEquals(ServerApi.PASSWORD_NEEDED, e.code)
+            assertEquals("anna maria", e.params?.optString("user"))
+            assertEquals("password", e.params?.optString("way"))
+        }
+        assertEquals("no proof sent where none is given", "", proofs.last())
+        // the proof made by OPAQUE through the adapter: no bearer, the purpose proof
+        val started = api.proofStart(base, "", "anna maria", "ke1-x")
+        assertEquals(ServerApi.ProofStarted("login-1", "ke2-x", "m=19456,t=2,p=1", false), started)
+        val start = JSONObject(seen.last().removePrefix("POST /api/v1/login/start").trim())
+        assertEquals(listOf("anna maria", "ke1-x", "proof"), listOf(start.optString("user"), start.optString("ke1"), start.optString("purpose")))
+        val proof = api.proofFinish(base, "", started.login, "ke3-x")
+        assertEquals("proof-1", proof)
+        // with it: the key's request carries it as X-Massimo-Password-Proof
+        val key = api.createKey(base, "", "session-3", "anna maria", "x", proof)
+        assertEquals(ServerApi.Key("key-secret", 43), key)
+        assertEquals("proof-1", proofs.last())
+        assertTrue(seen.last().startsWith("POST /api/v1/users/anna%20maria/tokens session-3 "))
+        // a proof that does not stand fails with its code, no params
+        try {
+            api.createKey(base, "", "session-3", "anna maria", "x", "proof-2")
+            fail("created with a wrong proof")
+        } catch (e: ServerApi.Failed) {
+            assertEquals("password_proof_wrong", e.code)
+            assertEquals(null, e.params)
+        }
+        // a wrong password: Refused, with the code login_wrong
+        try {
+            api.proofFinish(base, "", started.login, "A".repeat(86))
+            fail("proved")
+        } catch (e: ServerApi.Refused) {
+            assertEquals("login_wrong", e.code)
+        }
+        // no other request carries a proof
+        assertEquals(listOf("proof-1", "proof-2"), proofs.filter { it.isNotEmpty() })
     }
 
     @Test
