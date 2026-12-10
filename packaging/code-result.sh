@@ -133,6 +133,11 @@ is_code_job() { # <name>
 	case "$1" in
 	"What to test" | Guidelines | Site | "Code result" | "All tests passed" | "Deploy site") return 1 ;;
 	Build | "Build / "* | Release | "Release / "*) return 1 ;;
+	# A job skipped, or cancelled before it started, shows the text of its
+	# name expression, not the name it evaluates to (AP BranchCI, D2-A):
+	# the verdict job and Guidelines then carry the manual run's name quoted
+	# inside it, whatever GitHub makes of the rest.
+	*"'All tests passed (manual run)'"* | *"'Guidelines (manual run)'"*) return 1 ;;
 	esac
 	return 0
 }

@@ -706,6 +706,12 @@ func TestCodeResultUnrun(t *testing.T) {
 			"The code passed in run"},
 		{"another job no runner took", []ciJob{vet(1), notRun(4, 1, "Race", "cancelled")}, 1,
 			"Race (cancelled before a runner took it)"},
+		// Skipped or cancelled unstarted, the verdict job and Guidelines show
+		// their name expressions (AP BranchCI): no code job, so no verdict.
+		{"raw verdict and Guidelines names", []ciJob{vet(1),
+			notRun(4, 1, "github.event_name == 'workflow_dispatch' && 'All tests passed (manual run)' || 'All tests passed'", "cancelled"), notRun(5, 1, "(github.event_name == 'workflow_dispatch') && 'Guidelines (manual run)' || 'Guidelines'", "cancelled"),
+			ran(14, 2, "All tests passed", "success", 20), ran(15, 2, "Guidelines", "success", 20)}, 0,
+			"The code passed in run"},
 	} {
 		code, out := runCodeResult(t, tc.jobs)
 		if code != tc.code {

@@ -34,7 +34,7 @@ skip="${SKIP-}"
 split() {
 	local w
 	for w in $1; do
-		echo "$w"
+		printf '%s\n' "$w"
 	done
 }
 mapfile -t only_words < <(split "$only")
@@ -75,4 +75,4 @@ for w in "${WORDS[@]}"; do
 		! has "$w" "${skip_words[@]}" || left+=("$w")
 	fi
 done
-echo "${left[*]-}"
+printf '%s\n' "${left[*]-}"

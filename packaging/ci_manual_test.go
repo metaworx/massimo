@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -17,30 +18,11 @@ import (
 // checks, and the base its Guidelines job reads commits from
 // (packaging/ci-base.sh).
 
-// ciJobBlock returns the lines of the job of ci.yml with the id given, from
-// its id's line to the next job's, comments before the next one included.
+// ciJobBlock returns the lines of the job of ci.yml with the id given,
+// after its id's line (workflowJob).
 func ciJobBlock(t *testing.T, id string) string {
 	t.Helper()
-	lines := strings.Split(readWorkflow(t, "ci.yml"), "\n")
-	start := -1
-	for i, line := range lines {
-		if line == "  "+id+":" {
-			start = i
-			break
-		}
-	}
-	if start < 0 {
-		t.Fatalf("ci.yml has no job %q", id)
-	}
-	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
-		l := lines[i]
-		if strings.HasPrefix(l, "  ") && !strings.HasPrefix(l, "   ") && !strings.HasPrefix(l, "  #") && strings.HasSuffix(l, ":") {
-			end = i
-			break
-		}
-	}
-	return strings.Join(lines[start:end], "\n")
+	return workflowJob(t, readWorkflow(t, "ci.yml"), id)
 }
 
 // ciJobIf returns the if: line of a ci.yml job.
@@ -59,8 +41,8 @@ func ciJobIf(t *testing.T, id string) string {
 // deploy are push-only, so a manual run never runs them.
 func TestCIManualRunBuildsNothing(t *testing.T) {
 	for _, id := range []string{"fuzz", "build", "release", "deploy-site"} {
-		if cond := ciJobIf(t, id); !strings.Contains(cond, "github.event_name == 'push'") {
-			t.Errorf("ci.yml's %s does not name github.event_name == 'push': a manual run would take it\n%s", id, cond)
+		if cond := ciJobIf(t, id); !strings.Contains(cond, "!cancelled() && github.event_name == 'push' && ") {
+			t.Errorf("ci.yml's %s does not AND in github.event_name == 'push': a manual run might take it\n%s", id, cond)
 		}
 	}
 }
@@ -96,7 +78,7 @@ func TestCIManualRunTrigger(t *testing.T) {
 func TestCIManualRunNamesApart(t *testing.T) {
 	for id, plain := range map[string]string{"guidelines": "Guidelines", "tests": "All tests passed"} {
 		name := "${{ github.event_name == 'workflow_dispatch' && '" + plain + " (manual run)' || '" + plain + "' }}"
-		if !strings.Contains(ciJobBlock(t, id), "\n    name: "+name+"\n") {
+		if !strings.HasPrefix(ciJobBlock(t, id), "    name: "+name+"\n") {
 			t.Errorf("ci.yml's %s is not named %s", id, name)
 		}
 	}
@@ -289,6 +271,8 @@ func TestCIWords(t *testing.T) {
 		{name: "unknown word in skip", skip: "fuzz", wantErr: "unknown word 'fuzz'"},
 		{name: "guidelines is no word", only: "guidelines", wantErr: "unknown word 'guidelines'"},
 		{name: "a pattern is no word", skip: "*", wantErr: "unknown word '*'"},
+		{name: "-n is no option of echo", only: "-n", wantErr: "unknown word '-n'"},
+		{name: "-e is a word", skip: "go -e", wantErr: "unknown word '-e'"},
 		{name: "a comma is no blank", only: "go,ui", wantErr: "unknown word 'go,ui'"},
 		{name: "both set", only: "go", skip: "ui", wantErr: "only and skip are both set"},
 		{name: "both set, one unknown", only: "x", skip: "ui", wantErr: "only and skip are both set"},
@@ -337,7 +321,7 @@ func runWhatToTestManually(t *testing.T, only, skip string) whatToTestRun {
 	cmd := exec.Command(bash, "-e", "-c", stepScript(t, "ci.yml", "What to test"))
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_REF=refs/heads/feature",
-		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_OUTPUT="+outputs, "ONLY="+only, "SKIP="+skip)
+		"GITHUB_STEP_SUMMARY="+summary, "GITHUB_OUTPUT="+outputs, "RUNNER_TEMP="+dir, "ONLY="+only, "SKIP="+skip)
 	out, err := cmd.CombinedOutput()
 	if _, isExit := err.(*exec.ExitError); err != nil && !isExit {
 		t.Fatal(err)
@@ -465,15 +449,22 @@ func TestCIManualRunWordsGateTheirJobs(t *testing.T) {
 			t.Errorf("ci.yml's %s reads a word: Guidelines always runs, and All tests passed follows the suite", id)
 		}
 	}
-	// A job's word is in the script's list.
+	// The words of ci.yml, the six answers' and the left ones, are the
+	// script's WORDS, no more and no fewer.
 	script, err := os.ReadFile("ci-words.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, w := range regexpWords(ci) {
-		if !strings.Contains(string(script), " "+w+" ") && !strings.Contains(string(script), "("+w+" ") && !strings.Contains(string(script), " "+w+")") {
-			t.Errorf("ci.yml names the word %q, which ci-words.sh lacks", w)
-		}
+	m := regexp.MustCompile(`(?m)^WORDS=\(([^)]*)\)$`).FindSubmatch(script)
+	if m == nil {
+		t.Fatal("ci-words.sh has no WORDS=(...) line")
+	}
+	want := strings.Fields(string(m[1]))
+	got := append(regexpWords(ci), "ui", "lan", "targets", "android", "macos", "windows")
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(want, got) {
+		t.Errorf("ci-words.sh's WORDS %v, the words ci.yml's jobs read %v", want, got)
 	}
 }
 

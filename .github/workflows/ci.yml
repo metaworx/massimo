@@ -75,7 +75,7 @@ permissions:
 env:
   GO_VERSION: '1.26'
   GOVULNCHECK_VERSION: v1.9.0
-  # The jobs that a pull request and a push to main count as not run where
+  # The jobs that a pull request, a manual run and a push to main count as not run where
   # no runner took them (AP TestSpeed, D5-A, D16-A), by the names the API
   # gives them, with their caller's id among All tests passed's needs:
   # All tests passed's report, and Code result, which takes such a job for
@@ -258,7 +258,10 @@ jobs:
             # A manual run of any branch has no base to compare with and
             # no record to read: base and prev stay empty.
             say "a manual run has no base: it tests everything, less the words only and skip leave out."
-            if ! words="$(packaging/ci-words.sh 2>&1)"; then
+            # Standard output alone is the words; the message of a failure
+            # is the script's standard error, read on that path only.
+            if ! words="$(packaging/ci-words.sh 2>"${RUNNER_TEMP:-/tmp}/ci-words.err")"; then
+              words="$(cat "${RUNNER_TEMP:-/tmp}/ci-words.err")"
               # An unknown word, or only and skip both: this step fails, and
               # its outputs say suite=false first, so that no job runs, All
               # tests passed among them, and the run is red.

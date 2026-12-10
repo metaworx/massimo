@@ -532,7 +532,7 @@ func testUnrunOnAPullRequest(t *testing.T, needs string) {
 // included: the run passes, and the summary says that nothing is recorded
 // and that the branch's pull request runs it.
 func TestCIReportUnrunOnAManualRun(t *testing.T) {
-	for _, ref := range []string{"", "refs/heads/maint/0.18"} {
+	for _, ref := range []string{"", "refs/heads/main", "refs/heads/maint/0.18"} {
 		for _, result := range []string{"abandoned", "cancelled", "failure"} {
 			t.Run(strings.ReplaceAll(ref, "/", "_")+result, func(t *testing.T) {
 				res := runCIReport(t, ciReportRun{attempt: 1, manual: true, ref: ref, needs: platformsNeeds(result), latest: unrunJobs(false)})

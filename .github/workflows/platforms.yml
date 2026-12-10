@@ -10,7 +10,7 @@ name: Platforms
 # LaunchDaemon": All tests passed's UNRUN_JOBS, Code result and Retry
 # know them by those names. GitHub's macOS runners are few, and a job can
 # wait for one and end cancelled with no runner and no step: a pull
-# request and a push to main count it as not run, and a tag's run and the
+# request, a manual run and a push to main count it as not run, and a tag's run and the
 # nightly run have Retry (retry.yml) run it again (D5-A, D16-A).
 #
 # inputs.windows and inputs.macos choose the jobs. They check out the
